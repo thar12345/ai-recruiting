@@ -214,7 +214,7 @@ export type SourcingRunBlockedReason =
 /** PRO-327. Why New chat is disabled: the Role already has ten open chats. */
 export type SourcingThreadsBlockedReason = "limit_reached";
 
-/** PRO-327. One chat of the Role as the tab strip lists it. */
+/** PRO-327. One chat of the Role as the chat selector lists it. */
 export type SourcingThreadView = Readonly<{
   approved: boolean;
   archivedAt: string | null;
@@ -225,7 +225,7 @@ export type SourcingThreadView = Readonly<{
   /** Decimal string: a bigint cannot cross the server/client boundary. */
   lockVersion: string;
   threadNumber: number;
-  /** Null until the first message names the chat; the strip reads "New chat". */
+  /** Null until the first message names the chat; the selector reads "New chat". */
   title: string | null;
 }>;
 
@@ -446,7 +446,7 @@ export type SourcingWorkspaceView = Readonly<{
   hasActiveTurn: boolean;
   /** S4 (PRO-304). The newest estimate a turn on the current version produced
    * or reused; null until any turn on the current version has estimated. The
-   * Run card re-projects it for whatever "Matches to find" count the CPL
+   * action footer re-projects it for whatever "Matches to find" count the CPL
    * actually chooses through `projectSourcingChecklistScan`. */
   latestEstimate: SourcingChatEstimateView | null;
   /** Null until a `crust_search` run has ever been requested for this Role. */

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
+import { createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -17,6 +18,7 @@ import type {
   SourcingResultsReviewRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { approveThroughDialog } from "./approve-through-dialog";
 import { CandidateDecisionControls } from "./candidate-decision-controls";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
@@ -78,7 +80,7 @@ const presentation: SourcingResultsDecisionPresentation = Object.freeze({
   tier: "all",
   score: "all",
   company: null,
-  view: "table",
+  view: "cards",
   page: 2,
   pageSize: 25,
   ordinalOnPage: 3,
@@ -102,9 +104,11 @@ function render(
   row: SourcingResultsReviewRowView = reviewable,
   onDecided: (decision: SourcingResultsDecisionView) => void = vi.fn(),
   corrections: readonly CriterionCorrectionDraft[] = [],
+  approveLabel?: string,
 ) {
   return renderWithIntl(
     <CandidateDecisionControls
+      approveLabel={approveLabel}
       corrections={corrections}
       onDecided={onDecided}
       presentation={presentation}
@@ -231,7 +235,7 @@ describe("CandidateDecisionControls", () => {
       contextReview: "all",
       contextScore: "all",
       contextTier: "all",
-      contextView: "table",
+      contextView: "cards",
     });
     expect(posted.contextShownAt).toMatch(/^[1-9][0-9]{12}$/u);
     expect(posted.contextDialogOpenedAt).toMatch(/^[1-9][0-9]{12}$/u);
@@ -255,7 +259,7 @@ describe("CandidateDecisionControls", () => {
       settle({ status: "success", decision: approvedDecision });
     });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Approved")).toBeVisible();
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
     expect(
       screen.getByText("by Synthetic Operator · Sep 21, 2026"),
     ).toBeVisible();
@@ -273,7 +277,7 @@ describe("CandidateDecisionControls", () => {
       reviewDisposition: "approved",
       unavailableReason: "already_decided",
     });
-    expect(screen.getByText("Approved")).toBeVisible();
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
   });
@@ -286,12 +290,159 @@ describe("CandidateDecisionControls", () => {
       reviewDisposition: "rejected",
       unavailableReason: "already_decided",
     });
-    expect(screen.getByText("Rejected")).toBeVisible();
-    expect(screen.getByText("Too senior — Leadership scope")).toBeVisible();
+    expect(
+      screen.getByText("Rejected · Too senior — Leadership scope"),
+    ).toBeVisible();
     expect(
       screen.getByText("by Synthetic Operator · Sep 21, 2026"),
     ).toBeVisible();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("reads a stored rejection with no saved reason as Rejected alone", () => {
+    render({
+      ...reviewable,
+      decision: { ...rejectedDecision, note: null, reasonText: null },
+      reviewable: false,
+      reviewDisposition: "rejected",
+      unavailableReason: "already_decided",
+    });
+    expect(screen.getByText("Rejected")).toBeVisible();
+  });
+
+  it("draws the stored decision with a decorative icon, not colour alone", () => {
+    const { container } = render({
+      ...reviewable,
+      decision: approvedDecision,
+      reviewable: false,
+      reviewDisposition: "approved",
+      unavailableReason: "already_decided",
+    });
+    const badge = screen.getByText("Approved · in the Ready pool");
+    expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelectorAll("svg")).toHaveLength(1);
+  });
+
+  it("names the Approve trigger with the label it is given, and the dialog keeps its own buttons", async () => {
+    mocks.approve.mockResolvedValue({
+      status: "success",
+      decision: approvedDecision,
+    });
+    render(reviewable, vi.fn(), [], "Approve and next");
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
+    expect(mocks.approve).toHaveBeenCalledOnce();
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
+  });
+
+  it("hands both triggers to the caller for a keyboard shortcut", () => {
+    const approve = createRef<HTMLButtonElement>();
+    const reject = createRef<HTMLButtonElement>();
+    renderWithIntl(
+      <CandidateDecisionControls
+        approveTriggerRef={approve}
+        presentation={presentation}
+        reasons={reasons}
+        rejectTriggerRef={reject}
+        roleId={roleId}
+        row={reviewable}
+        runId={runId}
+      />,
+    );
+    expect(approve.current).toBe(
+      screen.getByRole("button", { name: "Approve" }),
+    );
+    expect(reject.current).toBe(screen.getByRole("button", { name: "Reject" }));
+  });
+
+  it("prints a hint after each trigger's label without renaming it", () => {
+    renderWithIntl(
+      <CandidateDecisionControls
+        approveHint={<kbd aria-hidden="true">A</kbd>}
+        presentation={presentation}
+        reasons={reasons}
+        rejectHint={<kbd aria-hidden="true">R</kbd>}
+        roleId={roleId}
+        row={reviewable}
+        runId={runId}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveTextContent(
+      "ApproveA",
+    );
+    expect(screen.getByRole("button", { name: "Reject" })).toHaveTextContent(
+      "RejectR",
+    );
+  });
+
+  it("prints no hint unless one is given", () => {
+    render();
+    expect(document.querySelector("kbd")).toBeNull();
+  });
+
+  it("reports pending while an approval is being saved, then settled", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    const onPendingChange = vi.fn();
+    renderWithIntl(
+      <CandidateDecisionControls
+        onPendingChange={onPendingChange}
+        presentation={presentation}
+        reasons={reasons}
+        roleId={roleId}
+        row={reviewable}
+        runId={runId}
+      />,
+    );
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    await clickApprove();
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    await act(async () => {
+      settle({ status: "success", decision: approvedDecision });
+    });
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("reports settled when the controls go away mid-save", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    const onPendingChange = vi.fn();
+    const { unmount } = renderWithIntl(
+      <CandidateDecisionControls
+        onPendingChange={onPendingChange}
+        presentation={presentation}
+        reasons={reasons}
+        roleId={roleId}
+        row={reviewable}
+        runId={runId}
+      />,
+    );
+    await clickApprove();
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    await act(async () => {
+      settle({ status: "error", code: "unavailable" });
+    });
+  });
+
+  it("folds an approval's reason into the badge", () => {
+    render({
+      ...reviewable,
+      decision: { ...approvedDecision, reasonText: "Strong trajectory" },
+      reviewable: false,
+      reviewDisposition: "approved",
+      unavailableReason: "already_decided",
+    });
+    expect(
+      screen.getByText("Approved · Strong trajectory · in the Ready pool"),
+    ).toBeVisible();
   });
 
   it("names a Member with no display name", () => {
@@ -370,7 +521,7 @@ describe("CandidateDecisionControls", () => {
     });
     expect(submission(1)).toEqual(submission(0));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Approved")).toBeVisible();
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
   });
 
   it("regenerates the key after a definitive refusal", async () => {
@@ -442,12 +593,11 @@ describe("CandidateDecisionControls", () => {
       contextBand: "match",
       contextOrdinalOnPage: "3",
       contextPage: "2",
-      contextView: "table",
+      contextView: "cards",
     });
     expect(rejection.contextShownAt).toMatch(/^[1-9][0-9]{12}$/u);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Rejected")).toBeVisible();
-    expect(screen.getByText("Too senior")).toBeVisible();
+    expect(screen.getByText("Rejected · Too senior")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(onDecided).toHaveBeenCalledOnce();
   });
@@ -467,7 +617,6 @@ describe("CandidateDecisionControls", () => {
         within(dialog).getByRole("button", { name: "Moves too often" }),
       );
     });
-    expect(screen.getByText("Rejected")).toBeVisible();
-    expect(screen.getByText("Moves too often")).toBeVisible();
+    expect(screen.getByText("Rejected · Moves too often")).toBeVisible();
   });
 });

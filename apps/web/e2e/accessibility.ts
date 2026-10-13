@@ -27,6 +27,13 @@ export async function expectNoAccessibilityViolations({
   page,
   testInfo,
 }: AccessibilityOptions) {
+  // A scan right after a load can run before the page's heading is in the
+  // document, which axe reports as a missing level-one heading. The check is
+  // on the DOM because a modal hides the page behind it from the role tree.
+  if (!allowPageWithoutHeading) {
+    await expect(page.locator("h1").first()).toBeAttached();
+  }
+
   await page.evaluate(async (timeoutMs) => {
     const finiteAnimations = document.getAnimations().filter((animation) => {
       const endTime = animation.effect?.getComputedTiming().endTime;

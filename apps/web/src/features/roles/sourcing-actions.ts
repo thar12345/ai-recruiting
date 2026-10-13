@@ -1615,7 +1615,7 @@ export async function requestSourcingRunRescoreAction(
 }
 
 // ---------------------------------------------------------------------------
-// PRO-327: the chat strip's commands
+// PRO-327: the chat selector's commands
 // ---------------------------------------------------------------------------
 
 function threadState(
@@ -1636,7 +1636,7 @@ type SourcingThreadRefusalCode =
   | "sourcing_workspace_thread_not_found"
   | "sourcing_workspace_turn_in_flight";
 
-/** The one mapping from a thread door's refusal to what the strip reads. */
+/** The one mapping from a thread door's refusal to what the chat selector reads. */
 function threadRefusal(
   code: SourcingThreadRefusalCode,
   roleId: string,
@@ -1647,7 +1647,7 @@ function threadRefusal(
   switch (code) {
     case "sourcing_workspace_conflict":
     case "sourcing_workspace_thread_archived":
-      // Another Member's rename or archive landed first: show the strip as it
+      // Another Member's rename or archive landed first: show the chat list as it
       // is now, so the Member sees who won before being told they lost.
       revalidatePath(`/roles/${roleId}/sourcing`);
       refresh();
@@ -1770,7 +1770,7 @@ const archiveThreadInputSchema = z
 
 /**
  * Close a chat's tab: archive it, refused while it has a turn or a search in
- * flight. On success the Member lands on the chat the tab strip chose, which is
+ * flight. On success the Member lands on the chat the selector chose, which is
  * the one they were already on when they closed a different tab.
  */
 export async function archiveSourcingChatThreadAction(

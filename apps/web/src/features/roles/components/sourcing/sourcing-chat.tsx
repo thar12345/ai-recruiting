@@ -1,26 +1,29 @@
 "use client";
 
-import {
-  useActionState,
-  useEffect,
-  useOptimistic,
-  useState,
-  useTransition,
-} from "react";
-import { useRouter } from "next/navigation";
+import { useActionState, useOptimistic, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import {
   AlertCircleIcon,
   ArrowUpIcon,
+  ChevronDownIcon,
   ExternalLinkIcon,
-  FileTextIcon,
   LoaderCircleIcon,
   SparklesIcon,
 } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
@@ -49,8 +52,8 @@ import type {
 import { cn } from "@/lib/utils";
 
 import { currentRoleText } from "./sourcing-current-role-text";
+import { useSourcingRoutePoller } from "./sourcing-route-poller";
 
-const pollIntervalMilliseconds = 2_000;
 // Three bounded 120-second attempts plus retry scheduling fit in eight minutes.
 const maximumPollTicks = 240;
 // A bare JSX string literal is refused by `react/jsx-no-literals`
@@ -96,18 +99,6 @@ const sendErrorKeys = {
   unavailable: "chat.sendError.unavailable",
 } as const satisfies Record<SourcingChatActionErrorCode, string>;
 
-function ContextChip({ label }: { label: string }) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/50 px-1.5 py-0.5 type-caption font-semibold text-foreground">
-      <FileTextIcon
-        aria-hidden="true"
-        className="size-3 text-muted-foreground"
-      />
-      {label}
-    </span>
-  );
-}
-
 function MemberBubble({ message, t }: { message: string; t: Translate }) {
   return (
     <li className="flex flex-col items-end gap-1">
@@ -145,7 +136,11 @@ function AgentBubble({
   );
 }
 
-/** The agent's stated assumptions, at most eight, as a labelled list beside its reply. */
+/**
+ * The agent's stated assumptions, at most eight, folded behind an "N
+ * assumptions" toggle beside its reply. Collapsed by default every time: the
+ * state is local, and the turn's key keeps it across a refresh.
+ */
 function AssumptionsList({
   assumptions,
   t,
@@ -153,21 +148,40 @@ function AssumptionsList({
   assumptions: readonly string[];
   t: Translate;
 }) {
+  const [open, setOpen] = useState(false);
   if (assumptions.length === 0) return null;
   return (
-    <div className="mt-2 border-t border-border/60 pt-2">
-      <span className="type-caption font-semibold text-muted-foreground">
-        {t("chat.assumptionsLabel")}
-      </span>
-      <ul
-        aria-label={t("chat.assumptionsLabel")}
-        className="mt-1 list-disc space-y-0.5 pl-4 type-caption text-muted-foreground"
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="mt-2 border-t border-border/60 pt-2"
+    >
+      <CollapsibleTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="xs"
+            className="-ml-2 type-caption font-semibold text-muted-foreground"
+          />
+        }
       >
-        {assumptions.map((assumption, index) => (
-          <li key={index}>{assumption}</li>
-        ))}
-      </ul>
-    </div>
+        {t("chat.assumptionsToggle", { count: assumptions.length })}
+        <ChevronDownIcon
+          aria-hidden="true"
+          className={open ? "rotate-180" : undefined}
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul
+          aria-label={t("chat.assumptionsLabel")}
+          className="mt-1 list-disc space-y-0.5 pl-4 type-caption text-muted-foreground"
+        >
+          {assumptions.map((assumption, index) => (
+            <li key={index}>{assumption}</li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -619,7 +633,6 @@ export function SourcingChat({
   // own reason (Restore, not "this Role is archived").
   const archived = roleArchived || view.threadArchived;
   const t = useTranslations("Product.Role.sourcing");
-  const router = useRouter();
   const [message, setMessage] = useState("");
   // The Member's own message is painted on the current frame through
   // `useOptimistic`: a plain `useState` setter called in the same event as
@@ -654,27 +667,8 @@ export function SourcingChat({
     pendingMessage === null;
 
   // The request action refreshes the route when it queues the work, but the
-  // workflow answers it later. Keep polling while a turn is in flight and the
-  // tab is visible, following `sequence-card.tsx`; a bounded tick count stops
-  // a forgotten tab from polling forever.
-  useEffect(() => {
-    if (!view.hasActiveTurn) return;
-
-    let ticks = 0;
-    const refreshIfVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      ticks += 1;
-      if (ticks > maximumPollTicks) return;
-      router.refresh();
-    };
-    const timer = setInterval(refreshIfVisible, pollIntervalMilliseconds);
-    document.addEventListener("visibilitychange", refreshIfVisible);
-
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
-    };
-  }, [view.hasActiveTurn, router]);
+  // workflow answers it later; keep polling while a turn is in flight.
+  useSourcingRoutePoller(view.hasActiveTurn, maximumPollTicks);
 
   const resend = (previousMessage: string) => {
     const formData = new FormData();
@@ -727,26 +721,23 @@ export function SourcingChat({
         : null;
 
   return (
-    <Card className="min-h-0 gap-0 py-0">
+    <Card className="gap-0 py-0">
       <CardHeader className="border-b py-3">
         <CardTitle className="flex items-center gap-2 type-section-title">
           <SparklesIcon aria-hidden="true" className="size-4 text-info" />
           <h2>{t("chat.title")}</h2>
         </CardTitle>
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="type-caption text-muted-foreground">
-            {t("chat.contextLabel")}
-          </span>
-          <ContextChip label={t("chat.roleBrain")} />
-          <ContextChip label={t("chat.companyBrain")} />
-        </div>
+        <CardDescription className="pt-1 type-caption">
+          {t("chat.contextCaption")}
+        </CardDescription>
       </CardHeader>
 
       <div
         role="log"
         aria-label={t("chat.transcriptLabel")}
         aria-live="polite"
-        className="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto p-4 lg:min-h-0"
+        className="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto p-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset lg:max-h-[70vh]"
+        tabIndex={0}
       >
         {view.turns.length === 0 && pendingMessage === null ? (
           <p className="m-auto max-w-sm text-center type-body text-muted-foreground">

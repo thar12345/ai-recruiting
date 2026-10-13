@@ -47,6 +47,9 @@ function Harness() {
   return (
     <CandidateCardGrid
       asOfUtc="2026-01-15"
+      focusHref={(resultId) =>
+        `/roles/${roleId}/sourcing?candidate=${resultId}`
+      }
       query={{
         ...baseQuery,
         band: "near_miss",

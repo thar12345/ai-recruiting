@@ -35,6 +35,7 @@ import englishMessages from "../../../../messages/en.json";
 // Copy comes from the catalog, never from a literal.
 const sourcing = englishMessages.Product.Role.sourcing;
 const decision = sourcing.results.decision;
+const approvedStatus = sourcing.results.candidateStatus.approved;
 
 const oneFilterSpec = Object.freeze({
   filters: Object.freeze([
@@ -133,7 +134,7 @@ test.describe("the Sourcing tab's card view", () => {
     const first = candidateCard(page, "Candidate 1");
     await first.getByRole("button", { name: decision.approve }).click();
     await expect(
-      first.getByText(decision.approved, { exact: true }),
+      first.getByText(approvedStatus, { exact: true }),
     ).toBeVisible();
     await expect(first.getByRole("status")).toBeFocused();
 
@@ -147,7 +148,7 @@ test.describe("the Sourcing tab's card view", () => {
 
     await page.reload();
     await expect(
-      candidateCard(page, "Candidate 1").getByText(decision.approved, {
+      candidateCard(page, "Candidate 1").getByText(approvedStatus, {
         exact: true,
       }),
     ).toBeVisible();

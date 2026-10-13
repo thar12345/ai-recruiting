@@ -6,6 +6,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { waitForLandmark } from "./landmarks";
+import { openReviewStep } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   drawSourcingLabelSamples,
@@ -154,7 +155,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 
@@ -172,7 +173,9 @@ async function judgedRun(
     "Requirements: 12-24 months in current role; has worked on payments infrastructure (AI-judged); Preferences: mentors other engineers (AI-judged)",
   );
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -218,6 +221,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
     const pipelineBefore = await readSourcingPipelineFootprint(fixture.roleId);
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await openReviewStep(page);
     const region = await waitForLandmark(calibrationRegion(page));
     await expect(region.getByText(copy.description)).toBeVisible();
     await expect(
@@ -346,6 +350,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
 
     // A reload lists one fewer sample and counts this label.
     await page.reload();
+    await openReviewStep(page);
     const reloaded = await waitForLandmark(calibrationRegion(page));
     await expect(
       reloaded.getByText(countsLine(sampled.length - 1, 1), { exact: true }),
@@ -371,6 +376,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
     const fixture = await judgedRun(page, syntheticSession.ids.memberId);
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await openReviewStep(page);
     let region = await waitForLandmark(calibrationRegion(page));
     await expect(region.getByText(copy.empty.noSamples.title)).toBeVisible();
     await expect(region.getByRole("article")).toHaveCount(0);
@@ -391,6 +397,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
       0,
     );
     await page.reload();
+    await openReviewStep(page);
     region = await waitForLandmark(calibrationRegion(page));
     await expect(region.getByText(copy.empty.unavailable.title)).toBeVisible();
     await expect(region.getByRole("article")).toHaveCount(0);
@@ -431,6 +438,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
     );
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await openReviewStep(page);
     const region = await waitForLandmark(calibrationRegion(page));
     await expect(region.getByRole("article")).toHaveCount(sampled.length - 1);
     await expect(

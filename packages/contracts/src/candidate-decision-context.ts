@@ -20,11 +20,15 @@ import {
  * a new `schemaVersion`, a new schema in the union and a new database
  * validator.
  *
+ * The view names where the Member decided: the table, the cards, or the Focus
+ * view (PRO-370). `private.review_decision_context_v1_valid` lists the same
+ * three, and version 2 validates through it.
+ *
  * Version 2 (PRO-346) adds what the decision dialog measured: which reason the
  * Member picked first and how long the dialog was open, so a later reader can
  * tell a considered label from a quick one.
  */
-export const candidateDecisionViewModes = ["table", "cards"] as const;
+export const candidateDecisionViewModes = ["table", "cards", "focus"] as const;
 export const candidateDecisionViewModeSchema = z.enum(
   candidateDecisionViewModes,
 );

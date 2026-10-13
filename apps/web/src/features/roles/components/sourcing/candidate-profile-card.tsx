@@ -2,6 +2,8 @@
 
 import { useId, type ReactNode } from "react";
 
+import Link from "next/link";
+import type { Route } from "next";
 import type { CandidateReviewProfile } from "@provena/application";
 import { Building2Icon, ExternalLinkIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -56,17 +58,17 @@ function CollectionNotes({
   );
 }
 
-function Experience({
+/** The profile's employment history, grouped by employer. The results card,
+ * the Focus detail pane and the calibration card all show it. */
+export function CandidateExperience({
   asOfUtc,
-  locale,
   profile,
-  tc,
 }: Readonly<{
   asOfUtc: string;
-  locale: string;
   profile: CandidateReviewProfile;
-  tc: CandidateCardTranslate;
 }>) {
+  const tc = useTranslations("Product.Role.sourcing.candidateCard");
+  const locale = useLocale();
   const groups = groupEmployerStints(
     profile.currentEmployment,
     profile.pastEmployment,
@@ -157,15 +159,11 @@ function Experience({
   );
 }
 
-function Education({
-  locale,
+export function CandidateEducation({
   profile,
-  tc,
-}: Readonly<{
-  locale: string;
-  profile: CandidateReviewProfile;
-  tc: CandidateCardTranslate;
-}>) {
+}: Readonly<{ profile: CandidateReviewProfile }>) {
+  const tc = useTranslations("Product.Role.sourcing.candidateCard");
+  const locale = useLocale();
   return (
     <section className="space-y-2">
       <h4 className="type-section-title">{tc("education")}</h4>
@@ -232,6 +230,9 @@ export type CandidateProfileCardProps = Readonly<{
   linkedinUrl: string | null;
   /** The accessible name of the LinkedIn link, which names the person. */
   linkedinLabel: string;
+  /** Makes the name a link, described by a screen-reader hint rather than
+   * renamed by it (PRO-370). Absent where the name is plain text. */
+  nameLink?: Readonly<{ href: string; hint: string }>;
   /** The saved, decoded profile, or null when it cannot be shown. */
   profile: CandidateReviewProfile | null;
   /** Today's UTC day, read once on the server (PRO-331, P-1). */
@@ -257,11 +258,12 @@ export function CandidateProfileCard({
   headline,
   linkedinLabel,
   linkedinUrl,
+  nameLink,
   profile,
 }: CandidateProfileCardProps) {
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
-  const locale = useLocale();
   const headingId = useId();
+  const nameHintId = useId();
 
   return (
     <article
@@ -282,8 +284,24 @@ export function CandidateProfileCard({
             </Avatar>
             <div className="min-w-0 flex-1">
               <h3 className="type-card-title break-words" id={headingId}>
-                {fullName}
+                {nameLink === undefined ? (
+                  fullName
+                ) : (
+                  <Link
+                    aria-describedby={nameHintId}
+                    className="underline-offset-2 hover:underline focus-visible:underline"
+                    href={nameLink.href as Route}
+                    prefetch={false}
+                  >
+                    {fullName}
+                  </Link>
+                )}
               </h3>
+              {nameLink === undefined ? null : (
+                <span className="sr-only" id={nameHintId}>
+                  {nameLink.hint}
+                </span>
+              )}
               {headline === null ? null : (
                 <p className="type-caption break-words text-muted-foreground">
                   {headline}
@@ -320,18 +338,13 @@ export function CandidateProfileCard({
             </p>
           ) : (
             <>
-              <Experience
-                asOfUtc={asOfUtc}
-                locale={locale}
-                profile={profile}
-                tc={tc}
-              />
-              <Education locale={locale} profile={profile} tc={tc} />
+              <CandidateExperience asOfUtc={asOfUtc} profile={profile} />
+              <CandidateEducation profile={profile} />
             </>
           )}
         </CardContent>
         {/* The default muted footer fill drops the dark-mode Rejected badge's
-            contrast under 4.5:1; the card surface is where the table shows it. */}
+            contrast under 4.5:1, so the footer takes the card surface. */}
         <CardFooter className="flex flex-wrap items-start gap-2 bg-card">
           {footer}
         </CardFooter>

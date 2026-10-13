@@ -1,3 +1,5 @@
+import type { CandidateReviewProfile } from "@provena/application";
+
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type { SourcingResultsReviewData } from "@/features/roles/sourcing-results-data";
 import type {
@@ -6,7 +8,7 @@ import type {
   SourcingResultsReviewRunView,
 } from "@/features/roles/sourcing-results-view-model";
 
-/** Shared fixtures for the results table, filters, evidence and shell tests. */
+/** Shared fixtures for the Review step's list, detail, cards, filters, evidence and shell tests. */
 
 export const roleId = "11111111-1111-4111-8111-111111111111";
 export const runId = "33333333-3333-4333-8333-333333333333";
@@ -19,7 +21,7 @@ export const query: SourcingResultsPageQuery = Object.freeze({
   score: "all",
   band: "all",
   review: "all",
-  view: "table",
+  view: "focus",
 });
 export const signalScores = Object.freeze({
   tenure: Object.freeze({ averageMonths: 35, currentMonths: 35, employers: 1 }),
@@ -170,4 +172,78 @@ export function reviewRow(
     criteria: [],
     ...overrides,
   };
+}
+
+/** A saved candidate profile with every section filled. */
+export const noEvidence = {
+  invalidWithinLimitCount: 0,
+  omittedByLimitCount: 0,
+  receivedCount: 0,
+};
+export const riverProfile: CandidateReviewProfile = {
+  collectionEvidence: {
+    currentEmployment: noEvidence,
+    pastEmployment: noEvidence,
+    schools: noEvidence,
+  },
+  currentCompanyName: "Rippling",
+  currentEmployment: [
+    {
+      employerName: "Rippling",
+      endDate: null,
+      startDate: { precision: "month", value: "2025-10" },
+      title: "Senior Sales Development Representative",
+    },
+  ],
+  currentTitle: "Senior Sales Development Representative",
+  fullName: "River Bista",
+  headline: "Senior SDR",
+  linkedinUrl: "https://www.linkedin.com/in/river-bista",
+  location: "New York, New York, United States",
+  pastEmployment: [
+    {
+      employerName: "Rippling",
+      endDate: { precision: "month", value: "2025-10" },
+      startDate: { precision: "month", value: "2024-07" },
+      title: "Sales Development Representative",
+    },
+    {
+      employerName: "Ping Identity",
+      endDate: { precision: "month", value: "2023-11" },
+      startDate: { precision: "month", value: "2022-04" },
+      title: "Associate Account Manager",
+    },
+    {
+      employerName: "Ping Identity",
+      endDate: { precision: "month", value: "2022-04" },
+      startDate: { precision: "month", value: "2021-09" },
+      title: "Outbound Sales Development Representative",
+    },
+    {
+      employerName: "Ping Identity",
+      endDate: { precision: "month", value: "2021-09" },
+      startDate: { precision: "month", value: "2021-06" },
+      title: "Inbound Sales Development Representative",
+    },
+  ],
+  photoUrl: "https://images.example.test/river.jpg",
+  richerDetailsSaved: true,
+  schools: [
+    {
+      degree: "Bachelor of Arts - BA",
+      degreeTruncated: false,
+      description: null,
+      descriptionTruncated: false,
+      endDate: { precision: "year", value: "2021" },
+      location: "New York",
+      locationTruncated: false,
+      name: "Baruch College",
+      startDate: { precision: "year", value: "2017" },
+    },
+  ],
+};
+
+/** A loaded, run-pinned profile snapshot as the facet read returns it. */
+export function loaded(profile: CandidateReviewProfile = riverProfile) {
+  return { profile, schemaVersion: 4, status: "loaded" as const };
 }

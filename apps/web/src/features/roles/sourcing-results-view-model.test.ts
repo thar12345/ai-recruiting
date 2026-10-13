@@ -5,12 +5,21 @@ import type {
   SourcingRunResultsPageResult,
 } from "@provena/application";
 import {
+  adjacentResultId,
+  candidateStatus,
+  decisionControlsShown,
+  focusSelection,
+  isUndecidedReviewable,
+  nextUndecidedResultId,
   parseSourcingResultsPage,
+  sourcingCandidateHref,
   sourcingResultsHref,
   sourcingResultsQuerySignature,
   toSourcingResultsDecisionPresentation,
   toSourcingResultsReviewRowView,
   toSourcingResultsView,
+  type SourcingResultsDecisionView,
+  type SourcingResultsReviewRowView,
 } from "@/features/roles/sourcing-results-view-model";
 
 const defaults = {
@@ -21,7 +30,7 @@ const defaults = {
   score: "all",
   band: "all",
   review: "all",
-  view: "table",
+  view: "focus",
 } as const;
 
 describe("Sourcing results URL", () => {
@@ -72,16 +81,24 @@ describe("Sourcing results URL", () => {
       );
     },
   );
-  it("reads resultsView=cards as cards and anything else as the table (PRO-329)", () => {
+  it("reads resultsView=cards as cards and anything else as Focus (PRO-370)", () => {
     expect(parseSourcingResultsPage({ resultsView: "cards" }).view).toBe(
       "cards",
     );
+    expect(parseSourcingResultsPage({ resultsView: "focus" }).view).toBe(
+      "focus",
+    );
     expect(parseSourcingResultsPage({ resultsView: "grid" }).view).toBe(
-      "table",
+      "focus",
     );
     expect(
-      parseSourcingResultsPage({ resultsView: ["cards", "table"] }).view,
-    ).toBe("table");
+      parseSourcingResultsPage({ resultsView: ["cards", "focus"] }).view,
+    ).toBe("focus");
+  });
+  it("reads the old resultsView=table as Focus (PRO-370)", () => {
+    expect(parseSourcingResultsPage({ resultsView: "table" }).view).toBe(
+      "focus",
+    );
   });
   it("ignores an unrecognized Band value", () => {
     expect(parseSourcingResultsPage({ resultsBand: "bogus" }).band).toBe("all");
@@ -131,7 +148,7 @@ describe("Sourcing results URL", () => {
         score: "50_to_80",
         band: "all",
         review: "all",
-        view: "table",
+        view: "focus",
       },
       "new",
     );
@@ -183,6 +200,36 @@ describe("Sourcing results URL", () => {
       ),
     ).toBe("/roles/role-1/sourcing?run=r");
   });
+  it("strips an old resultsView=table when it builds the canonical address (PRO-370)", () => {
+    expect(
+      sourcingResultsHref(
+        "role-1",
+        "step=review&resultsView=table&resultsPage=2",
+        { ...defaults, page: 2 },
+      ),
+    ).toBe("/roles/role-1/sourcing?step=review&resultsPage=2");
+  });
+  it("carries the view across a filter, band and page change (PRO-370)", () => {
+    const cards = { ...defaults, view: "cards" } as const;
+    expect(
+      sourcingResultsHref("role-1", "step=review", {
+        ...cards,
+        review: "undecided",
+      }),
+    ).toBe(
+      "/roles/role-1/sourcing?step=review&resultsReview=undecided&resultsView=cards",
+    );
+    expect(
+      sourcingResultsHref("role-1", "step=review", { ...cards, band: "match" }),
+    ).toBe(
+      "/roles/role-1/sourcing?step=review&resultsBand=match&resultsView=cards",
+    );
+    expect(
+      sourcingResultsHref("role-1", "step=review", { ...cards, page: 3 }),
+    ).toBe(
+      "/roles/role-1/sourcing?step=review&resultsPage=3&resultsView=cards",
+    );
+  });
   it("changes the results signature when the Decision filter or the view changes (PRO-329)", () => {
     const base = sourcingResultsQuerySignature(new URLSearchParams("run=r"));
     expect(
@@ -223,6 +270,65 @@ describe("Sourcing results URL", () => {
     expect(sourcingResultsQuerySignature({ thread: "chat-a" })).toBe(
       sourcingResultsQuerySignature(new URLSearchParams("thread=chat-a")),
     );
+  });
+  it("drops the open candidate on a page, filter or band change and keeps the step (PRO-357)", () => {
+    const search = "thread=chat-a&step=review&candidate=row-1&resultsPage=2";
+    expect(
+      sourcingResultsHref("role-1", search, { ...defaults, page: 3 }),
+    ).toBe("/roles/role-1/sourcing?thread=chat-a&step=review&resultsPage=3");
+    expect(
+      sourcingResultsHref("role-1", search, {
+        ...defaults,
+        review: "undecided",
+      }),
+    ).toBe(
+      "/roles/role-1/sourcing?thread=chat-a&step=review&resultsReview=undecided",
+    );
+    expect(
+      sourcingResultsHref("role-1", search, { ...defaults, band: "near_miss" }),
+    ).toBe(
+      "/roles/role-1/sourcing?thread=chat-a&step=review&resultsBand=near_miss",
+    );
+    expect(
+      sourcingResultsHref("role-1", search, defaults, "run-a", "chat-a"),
+    ).toBe("/roles/role-1/sourcing?thread=chat-a&step=review&run=run-a");
+  });
+  it("keeps the open candidate only when asked, for canonicalizing the live URL (PRO-357)", () => {
+    const search = "step=review&candidate=row-1&resultsPage=9";
+    expect(
+      sourcingResultsHref(
+        "role-1",
+        search,
+        { ...defaults, page: 2 },
+        undefined,
+        undefined,
+        { keepCandidate: true },
+      ),
+    ).toBe("/roles/role-1/sourcing?step=review&candidate=row-1&resultsPage=2");
+    expect(
+      sourcingResultsHref("role-1", search, defaults, undefined, undefined, {
+        keepCandidate: false,
+      }),
+    ).toBe("/roles/role-1/sourcing?step=review");
+    expect(
+      sourcingResultsHref("role-1", search, defaults, undefined, undefined, {}),
+    ).toBe("/roles/role-1/sourcing?step=review");
+  });
+  it("leaves the results signature unchanged by the step and the open candidate (PRO-357)", () => {
+    const base = sourcingResultsQuerySignature({ run: "r", resultsPage: "2" });
+    expect(
+      sourcingResultsQuerySignature({
+        run: "r",
+        resultsPage: "2",
+        step: "review",
+        candidate: "row-1",
+      }),
+    ).toBe(base);
+    expect(
+      sourcingResultsQuerySignature(
+        new URLSearchParams("candidate=row-1&step=setup&resultsPage=2&run=r"),
+      ),
+    ).toBe(base);
   });
   it("matches server and live URL signatures only for the same results state", () => {
     expect(sourcingResultsQuerySignature({ run: "r", resultsPage: "2" })).toBe(
@@ -516,6 +622,408 @@ describe("toSourcingResultsDecisionPresentation", () => {
       page: 2,
       pageSize: 50,
       ordinalOnPage: 7,
+    });
+  });
+});
+
+describe("candidateStatus (PRO-357)", () => {
+  const alsoIn = {
+    decision: "approved",
+    runId: "44444444-4444-4444-8444-444444444444",
+    runNumber: 3,
+    strategyId: "99999999-9999-4999-8999-999999999999",
+    threadNumber: 1,
+    threadTitle: null,
+  } as const;
+  const decision = (
+    action: SourcingResultsDecisionView["action"],
+    reasonText: string | null = null,
+  ): SourcingResultsDecisionView => ({
+    action,
+    actorMemberId: "55555555-5555-4555-8555-555555555555",
+    actorDisplayName: "Reviewer",
+    occurredAt: "2026-10-08T23:29:44.628Z",
+    reasonText,
+    note: null,
+  });
+  const review = (
+    reviewDisposition: SourcingResultsReviewRowView["reviewDisposition"],
+    stored: SourcingResultsDecisionView | null = null,
+  ): SourcingResultsReviewRowView => ({
+    resultId,
+    candidacyId: null,
+    profileSnapshotId: "66666666-6666-4666-8666-666666666666",
+    strategyVersionId: "77777777-7777-4777-8777-777777777777",
+    candidacyLockVersion: "0",
+    reviewDisposition,
+    reviewable: true,
+    unavailableReason: null,
+    decision: stored,
+    profile: null,
+    criteria: [],
+  });
+  const row = {
+    alsoIn: null,
+    eligibility: "eligible",
+    review: null,
+  } as const;
+
+  it("reads a stored approval from the decision or the disposition", () => {
+    expect(
+      candidateStatus({
+        ...row,
+        review: review("approved", decision("approve")),
+      }),
+    ).toEqual({ kind: "approved", reasonText: null });
+    expect(candidateStatus({ ...row, review: review("approved") })).toEqual({
+      kind: "approved",
+      reasonText: null,
+    });
+  });
+
+  it("carries the reason a stored approval was given", () => {
+    expect(
+      candidateStatus({
+        ...row,
+        review: review("approved", decision("approve", "Strong fit")),
+      }),
+    ).toEqual({ kind: "approved", reasonText: "Strong fit" });
+  });
+
+  it("reads a stored rejection with its reason, or without one", () => {
+    expect(
+      candidateStatus({
+        ...row,
+        review: review("rejected", decision("reject", "Too senior")),
+      }),
+    ).toEqual({ kind: "rejected", reasonText: "Too senior" });
+    expect(candidateStatus({ ...row, review: review("rejected") })).toEqual({
+      kind: "rejected",
+      reasonText: null,
+    });
+    expect(
+      candidateStatus({
+        ...row,
+        review: review("rejected", decision("reject")),
+      }),
+    ).toEqual({ kind: "rejected", reasonText: null });
+  });
+
+  it("lets a fresh action receipt override the stored decision", () => {
+    const pending = { ...row, review: review("pending") };
+    expect(candidateStatus(pending, decision("approve"))).toEqual({
+      kind: "approved",
+      reasonText: null,
+    });
+    expect(candidateStatus(pending, decision("approve", "Strong fit"))).toEqual(
+      { kind: "approved", reasonText: "Strong fit" },
+    );
+    expect(candidateStatus(pending, decision("reject", "Not local"))).toEqual({
+      kind: "rejected",
+      reasonText: "Not local",
+    });
+    expect(
+      candidateStatus(
+        { ...row, review: review("approved", decision("approve")) },
+        decision("reject", "Changed mind"),
+      ),
+    ).toEqual({ kind: "approved", reasonText: null });
+  });
+
+  it("reads an eligible row still to decide as undecided, a stored skip included", () => {
+    expect(candidateStatus({ ...row, review: review("pending") })).toEqual({
+      kind: "undecided_eligible",
+    });
+    expect(candidateStatus({ ...row, review: review("skipped") })).toEqual({
+      kind: "undecided_eligible",
+    });
+  });
+
+  it("puts a stored decision ahead of Also-in and Also-in ahead of eligibility", () => {
+    expect(
+      candidateStatus({
+        alsoIn,
+        eligibility: "duplicate",
+        review: review("approved", decision("approve")),
+      }),
+    ).toEqual({ kind: "approved", reasonText: null });
+    expect(
+      candidateStatus({ alsoIn, eligibility: "duplicate", review: null }),
+    ).toEqual({ kind: "also_in", alsoIn });
+    expect(
+      candidateStatus({
+        alsoIn,
+        eligibility: "duplicate",
+        review: review("not_reviewable"),
+      }),
+    ).toEqual({ kind: "also_in", alsoIn });
+  });
+
+  it("falls back to eligibility only when nothing else covers the row", () => {
+    expect(candidateStatus(row)).toEqual({
+      kind: "eligibility",
+      eligibility: "eligible",
+    });
+    expect(
+      candidateStatus({
+        ...row,
+        eligibility: "suppressed",
+        review: review("not_reviewable"),
+      }),
+    ).toEqual({ kind: "eligibility", eligibility: "suppressed" });
+    expect(
+      candidateStatus({
+        ...row,
+        eligibility: "awaiting_judgement",
+        review: review("pending"),
+      }),
+    ).toEqual({ kind: "eligibility", eligibility: "awaiting_judgement" });
+  });
+});
+
+describe("Focus selection helpers (PRO-370)", () => {
+  const review = (
+    overrides: Partial<SourcingResultsReviewRowView> = {},
+  ): SourcingResultsReviewRowView => ({
+    resultId,
+    candidacyId: "88888888-8888-4888-8888-888888888888",
+    profileSnapshotId: "66666666-6666-4666-8666-666666666666",
+    strategyVersionId: "77777777-7777-4777-8777-777777777777",
+    candidacyLockVersion: "0",
+    reviewDisposition: "pending",
+    reviewable: true,
+    unavailableReason: null,
+    decision: null,
+    profile: null,
+    criteria: [],
+    ...overrides,
+  });
+  const decision: SourcingResultsDecisionView = {
+    action: "approve",
+    actorMemberId: "55555555-5555-4555-8555-555555555555",
+    actorDisplayName: "Reviewer",
+    occurredAt: "2026-10-08T23:29:44.628Z",
+    reasonText: null,
+    note: null,
+  };
+  const undecided = (id: string) => ({
+    resultId: id,
+    review: review({ resultId: id }),
+  });
+  const approved = (id: string) => ({
+    resultId: id,
+    review: review({
+      resultId: id,
+      decision,
+      reviewDisposition: "approved",
+      reviewable: false,
+    }),
+  });
+
+  describe("isUndecidedReviewable", () => {
+    it.each([
+      ["pending", true],
+      ["skipped", true],
+      ["approved", false],
+      ["rejected", false],
+    ] as const)(
+      "reads a reviewable %s row as %s",
+      (reviewDisposition, expected) => {
+        expect(
+          isUndecidedReviewable({ review: review({ reviewDisposition }) }),
+        ).toBe(expected);
+      },
+    );
+
+    it("refuses a row that cannot be decided, one with a decision and one with no facet", () => {
+      expect(
+        isUndecidedReviewable({ review: review({ reviewable: false }) }),
+      ).toBe(false);
+      expect(isUndecidedReviewable({ review: review({ decision }) })).toBe(
+        false,
+      );
+      expect(isUndecidedReviewable({ review: null })).toBe(false);
+    });
+  });
+
+  describe("decisionControlsShown", () => {
+    const run = {
+      runId: "33333333-3333-4333-8333-333333333333",
+      runSuperseded: false,
+      roleActive: true,
+      roleBrainApproved: true,
+      undecidedCount: 1,
+      approvedCount: 0,
+      rejectedCount: 0,
+      unavailableCount: 0,
+      readyCount: 0,
+      rejectionReasons: {
+        standardCatalogVersion: 1,
+        standards: [],
+        brainVersionId: null,
+        brain: [],
+      },
+    } as const;
+
+    it("shows a decided row's decision and a reviewable row's controls", () => {
+      expect(decisionControlsShown(run, { review: review() })).toBe(true);
+      expect(
+        decisionControlsShown(run, {
+          review: review({ decision, reviewable: false }),
+        }),
+      ).toBe(true);
+    });
+
+    it("shows nothing for an unreviewable undecided row, a row with no facet or an unread run", () => {
+      expect(
+        decisionControlsShown(run, { review: review({ reviewable: false }) }),
+      ).toBe(false);
+      expect(decisionControlsShown(run, { review: null })).toBe(false);
+      expect(decisionControlsShown(null, { review: review() })).toBe(false);
+    });
+  });
+
+  describe("focusSelection", () => {
+    const rows = [approved("a"), undecided("b"), undecided("c")];
+
+    it("selects the candidate the URL names, explicitly", () => {
+      expect(focusSelection(rows, "c")).toEqual({
+        selectedId: "c",
+        explicit: true,
+        notOnPage: false,
+      });
+    });
+
+    it("defaults to the first undecided candidate without writing it down", () => {
+      expect(focusSelection(rows, null)).toEqual({
+        selectedId: "b",
+        explicit: false,
+        notOnPage: false,
+      });
+    });
+
+    it("falls back to the first row when everything is decided", () => {
+      expect(focusSelection([approved("a"), approved("b")], null)).toEqual({
+        selectedId: "a",
+        explicit: false,
+        notOnPage: false,
+      });
+    });
+
+    it("names a candidate this page does not hold and shows the default instead", () => {
+      expect(focusSelection(rows, "elsewhere")).toEqual({
+        selectedId: "b",
+        explicit: false,
+        notOnPage: true,
+      });
+    });
+
+    it("selects nothing on an empty page", () => {
+      expect(focusSelection([], null)).toEqual({
+        selectedId: null,
+        explicit: false,
+        notOnPage: false,
+      });
+    });
+  });
+
+  describe("nextUndecidedResultId", () => {
+    const rows = [
+      undecided("a"),
+      undecided("b"),
+      approved("c"),
+      undecided("d"),
+    ];
+
+    it("moves to the next undecided row, skipping a decided one", () => {
+      expect(nextUndecidedResultId(rows, "b", new Set(["b"]))).toBe("d");
+    });
+
+    it("wraps to the top of the page", () => {
+      expect(nextUndecidedResultId(rows, "d", new Set(["d"]))).toBe("a");
+    });
+
+    it("skips rows decided here that the page has not caught up with", () => {
+      expect(nextUndecidedResultId(rows, "a", new Set(["a", "b"]))).toBe("d");
+    });
+
+    it("never returns the current row and returns null when nothing is left", () => {
+      expect(
+        nextUndecidedResultId(rows, "a", new Set(["a", "b", "d"])),
+      ).toBeNull();
+      expect(
+        nextUndecidedResultId([undecided("a")], "a", new Set()),
+      ).toBeNull();
+    });
+
+    it("starts at the top when the current row left the page", () => {
+      expect(nextUndecidedResultId(rows, "gone", new Set(["gone"]))).toBe("a");
+      expect(nextUndecidedResultId(rows, null, new Set())).toBe("a");
+    });
+  });
+
+  describe("adjacentResultId", () => {
+    const rows = [undecided("a"), approved("b"), undecided("c")];
+
+    it("steps down and up the page, decided rows included", () => {
+      expect(adjacentResultId(rows, "a", 1)).toBe("b");
+      expect(adjacentResultId(rows, "b", 1)).toBe("c");
+      expect(adjacentResultId(rows, "c", -1)).toBe("b");
+      expect(adjacentResultId(rows, "b", -1)).toBe("a");
+    });
+
+    it("stops at either end of the page instead of wrapping", () => {
+      expect(adjacentResultId(rows, "c", 1)).toBeNull();
+      expect(adjacentResultId(rows, "a", -1)).toBeNull();
+    });
+
+    it("has no neighbour for a row that is not on the page", () => {
+      expect(adjacentResultId(rows, "gone", 1)).toBeNull();
+      expect(adjacentResultId(rows, null, -1)).toBeNull();
+      expect(adjacentResultId([], "a", 1)).toBeNull();
+    });
+  });
+
+  describe("sourcingCandidateHref", () => {
+    it("writes the candidate before the results keys, where the canonicalizer keeps it", () => {
+      const search = "step=review&thread=chat-a&run=run-a&resultsBand=match";
+      const href = sourcingCandidateHref(
+        "role-1",
+        search,
+        { ...defaults, band: "match" },
+        "row-1",
+      );
+      expect(href).toBe(
+        "/roles/role-1/sourcing?step=review&thread=chat-a&run=run-a&candidate=row-1&resultsBand=match",
+      );
+      // The canonicalizer reproduces it, so a replaceState needs no navigation.
+      expect(
+        sourcingResultsHref(
+          "role-1",
+          new URL(href, "https://example.test").search.slice(1),
+          { ...defaults, band: "match" },
+          undefined,
+          undefined,
+          { keepCandidate: true },
+        ),
+      ).toBe(href);
+    });
+
+    it("replaces a candidate already named and clears it on request", () => {
+      const search = "step=review&candidate=row-1&resultsPage=2";
+      expect(
+        sourcingCandidateHref(
+          "role-1",
+          search,
+          { ...defaults, page: 2 },
+          "row-2",
+        ),
+      ).toBe(
+        "/roles/role-1/sourcing?step=review&candidate=row-2&resultsPage=2",
+      );
+      expect(
+        sourcingCandidateHref("role-1", search, { ...defaults, page: 2 }, null),
+      ).toBe("/roles/role-1/sourcing?step=review&resultsPage=2");
     });
   });
 });

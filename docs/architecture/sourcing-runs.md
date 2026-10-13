@@ -139,9 +139,10 @@ Tables `app.company_facts` (key `provider_company_id`),
 
 ## Candidate review and the Ready pool
 
-- Review happens on the results table and cards in the Sourcing tab. The route
-  `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only redirects.
-  Skip and the review queue reads were retired by
+- Review happens in the Review step of the Sourcing tab, as a Focus view (a
+  candidate list beside one candidate) or a Cards view of the same page. The
+  route `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only
+  redirects. Skip and the review queue reads were retired by
   `supabase/migrations/20261010000000_retire_candidate_review_skip.sql`. Stored
   `skipped` rows can still be decided.
 - Facets come from `private.load_sourcing_run_review_facets` through
@@ -167,14 +168,15 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   unknown, repeated or more than three tags with `reason_invalid` and a note over
   2,000 characters with `reason_too_long`. The rejection standards keep catalogue
   version 1 on the reject door and the facets door.
-- The results table and cards open one decision dialog for each of approve and
-  reject (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
+- The Focus view and the Cards view open one decision dialog for each of approve
+  and reject (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
   The approve dialog preselects nothing, keeps Approve disabled until a tag is
   picked, and confirms with Enter. The facets door projects the saved reason for
   either action, so the decision caption reads an approval like a rejection.
 - Each command also carries a decision context. The web action builds it from
   form fields in `apps/web/src/features/roles/candidate-decision-context.ts`:
-  the filters and view of the page, the page and page size the server served,
+  the filters and view (`focus` or `cards`) of the page, the page and page size
+  the server served,
   the row's 1-based place on that page, and a dwell time the server computes from
   the client's clock and bounds to one day. The schema is in
   `packages/contracts/src/candidate-decision-context.ts`. The doors store it in

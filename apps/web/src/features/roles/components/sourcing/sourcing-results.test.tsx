@@ -1,5 +1,13 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
@@ -26,14 +34,18 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 
+import type { CandidateReviewRunSummary } from "@provena/application";
+import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import {
+  parseSourcingResultsPage,
   sourcingResultsQuerySignature,
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { approveThroughDialog } from "./approve-through-dialog";
 import { SourcingResults } from "./sourcing-results";
+import { StepNavigationPendingContext } from "./sourcing-step-navigation";
 import {
   data,
   idsOtherRun,
@@ -47,10 +59,44 @@ import {
   threadId,
 } from "./results-test-fixtures";
 
-function render(dataValue: SourcingResultsData, state = query) {
+const noOtherRuns: CandidateReviewRunsData = {
+  status: "ready",
+  result: { outcome: "loaded", runs: [], hasMore: false },
+};
+
+const otherChat = "88888888-8888-4888-8888-888888888888";
+const otherRun: CandidateReviewRunSummary = {
+  runId: "44444444-4444-4444-8444-444444444444",
+  runNumber: 1,
+  completedAt: new Date("2026-09-10T12:00:00Z"),
+  storedCount: 8,
+  pendingCount: 5,
+  skippedCount: 0,
+  approvedCount: 3,
+  rejectedCount: 0,
+  unavailableCount: 0,
+  entryPass: "pending",
+  entryResultId: "55555555-5555-4555-8555-555555555555",
+  strategyId: otherChat,
+  threadTitle: "Fintech ICs",
+  threadNumber: 2,
+};
+const otherRunsLoaded: CandidateReviewRunsData = {
+  status: "ready",
+  result: { outcome: "loaded", runs: [otherRun], hasMore: false },
+};
+
+function render(
+  dataValue: SourcingResultsData,
+  state = query,
+  reviewRuns: CandidateReviewRunsData = noOtherRuns,
+  candidateId: string | null = null,
+) {
   return renderWithIntl(
     <SourcingResults
+      candidateId={candidateId}
       data={dataValue}
+      reviewRuns={reviewRuns}
       roleId={roleId}
       query={state}
       querySignature={sourcingResultsQuerySignature(
@@ -60,35 +106,59 @@ function render(dataValue: SourcingResultsData, state = query) {
   );
 }
 
+/** The Focus view's two regions: the candidates on the page and the one
+ * chosen. A name appears in both, so a spec reads the one it means. */
+function candidateList() {
+  return within(
+    screen.getByRole("region", { name: "Candidates on this page" }),
+  );
+}
+function candidateDetail() {
+  return within(screen.getByRole("region", { name: "Selected candidate" }));
+}
+
 describe("SourcingResults", () => {
+  let replaceState: MockInstance<History["replaceState"]>;
   beforeEach(() => {
+    replaceState = vi
+      .spyOn(history, "replaceState")
+      .mockImplementation(() => {});
     mocks.search = "";
     mocks.push.mockClear();
     mocks.replace.mockClear();
     mocks.refresh.mockClear();
     mocks.requestSourcingRunRescoreAction.mockReset();
   });
-  it("renders exact persisted score near the Tier threshold and the separate columns", () => {
+  afterEach(() => {
+    replaceState.mockRestore();
+  });
+  it("renders exact persisted score near the Tier threshold in the list and the detail pane", () => {
     render(data());
-    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
-    expect(screen.getByText("Founding AE · Ramp")).toBeInTheDocument();
-    expect(screen.getByText("79.9999")).toBeInTheDocument();
-    expect(screen.getByText("Tier 2")).toBeInTheDocument();
-    expect(screen.getByText("Strong match")).toBeInTheDocument();
-    expect(screen.getByText("Ready to publish")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "LinkedIn profile for Jane Doe" }),
+      candidateList().getByRole("button", { name: /Jane Doe/u }),
+    ).toHaveAttribute("aria-current", "true");
+    expect(candidateList().getByText("79.9999")).toBeInTheDocument();
+    expect(candidateList().getByText("Eligible")).toBeInTheDocument();
+    const detail = candidateDetail();
+    expect(
+      detail.getByRole("heading", { level: 3, name: "Jane Doe" }),
+    ).toBeInTheDocument();
+    expect(detail.getByText("Sales leader")).toBeInTheDocument();
+    expect(detail.getByText("79.9999")).toBeInTheDocument();
+    expect(detail.getByText("Tier 2")).toBeInTheDocument();
+    expect(detail.getByText("Strong match")).toBeInTheDocument();
+    expect(
+      detail.getByRole("link", { name: "LinkedIn profile for Jane Doe" }),
     ).toHaveAttribute("href", "https://www.linkedin.com/in/jane-doe");
     expect(screen.getByText("1–1 of 1 candidates")).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Tier" }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText("Ready to publish")).toBeNull();
   });
 
   it("shows below-50 evidence without rounding it into the next score band", () => {
     render(data({ rows: [{ ...row, evaluatedScore: 49.9999, tier: 3 }] }));
-    expect(screen.getByText("49.9999")).toBeInTheDocument();
-    expect(screen.getByText("Tier 3")).toBeInTheDocument();
+    expect(candidateList().getByText("49.9999")).toBeInTheDocument();
+    expect(candidateDetail().getByText("Tier 3")).toBeInTheDocument();
   });
 
   it("distinguishes completed not-ranked from incomplete and ineligible rows", () => {
@@ -135,9 +205,16 @@ describe("SourcingResults", () => {
         },
       }),
     );
-    expect(screen.getAllByText("Not ranked").length).toBeGreaterThan(0);
-    expect(screen.getByText("Not fully scored")).toBeInTheDocument();
-    expect(screen.getByText("Not scored")).toBeInTheDocument();
+    const list = candidateList();
+    expect(list.getAllByText("Not ranked").length).toBeGreaterThan(0);
+    expect(list.getByText("Not judged")).toBeInTheDocument();
+    expect(list.getByText("Already a candidacy")).toBeInTheDocument();
+    // The detail pane names the Tier reading of the selected row.
+    expect(candidateDetail().getAllByText("Not ranked")).toHaveLength(2);
+    fireEvent.click(list.getByRole("button", { name: /Incomplete/u }));
+    expect(candidateDetail().getByText("Not fully scored")).toBeInTheDocument();
+    fireEvent.click(list.getByRole("button", { name: /Duplicate/u }));
+    expect(candidateDetail().getByText("Not scored")).toBeInTheDocument();
   });
 
   describe("the Also in badge (PRO-327)", () => {
@@ -174,8 +251,13 @@ describe("SourcingResults", () => {
         "Also in “Fintech SDRs” · Approved",
       );
       expect(screen.queryByText("Already a candidacy")).toBeNull();
+      // The list row is the button, so its words stay but its link does not.
+      expect(candidateList().queryByRole("link")).toBeNull();
+      expect(candidateList().getByRole("button")).toHaveTextContent(
+        "Also in “Fintech SDRs” · Approved",
+      );
       expect(
-        screen.queryByRole("button", { name: /approve|reject|skip/iu }),
+        screen.queryByRole("button", { name: /^(?:approve|reject|skip)/iu }),
       ).toBeNull();
     });
 
@@ -187,7 +269,7 @@ describe("SourcingResults", () => {
     ] as const)("reads a %s decision as words", (decision, word) => {
       render(data({ rows: [duplicateRow({ ...origin, decision })] }));
       expect(
-        screen.getByText(new RegExp(`· ${word}$`, "u")),
+        candidateList().getByText(new RegExp(`· ${word}$`, "u")),
       ).toBeInTheDocument();
     });
 
@@ -226,13 +308,18 @@ describe("SourcingResults", () => {
         }),
       );
       expect(
-        screen.getByText("Also a candidacy on this Role"),
+        candidateList().getByText("Also a candidacy on this Role"),
       ).toBeInTheDocument();
     });
 
     it("keeps the plain status for a duplicate row without a facet", () => {
       render(data({ rows: [duplicateRow(null)] }));
-      expect(screen.getByText("Already a candidacy")).toBeInTheDocument();
+      expect(
+        candidateList().getByText("Already a candidacy"),
+      ).toBeInTheDocument();
+      expect(
+        candidateDetail().getByText("Already a candidacy"),
+      ).toBeInTheDocument();
     });
   });
 
@@ -269,7 +356,9 @@ describe("SourcingResults", () => {
     mocks.search = "resultsCompany=name%3AUnlisted";
     rerender(
       <SourcingResults
+        candidateId={null}
         data={data()}
+        reviewRuns={noOtherRuns}
         roleId={roleId}
         query={{ ...query, company: "name:Unlisted" }}
         querySignature={sourcingResultsQuerySignature(
@@ -348,9 +437,9 @@ describe("SourcingResults", () => {
       screen.getByText("124 of 124 candidates fully scored"),
     ).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Score" })).toBeInTheDocument();
-    // The counts are whole-run values, whatever the visible page holds.
+    // The count is a whole-run value, whatever the visible page holds.
     expect(
-      screen.getByText("60 undecided · 0 approved · 0 rejected"),
+      screen.getByRole("button", { name: "Run 2 · Sep 18 · 60 undecided" }),
     ).toBeInTheDocument();
   });
 
@@ -386,7 +475,9 @@ describe("SourcingResults", () => {
       mocks.refresh.mockClear();
       rerender(
         <SourcingResults
+          candidateId={null}
           data={data({ run: { ...run, status: "failed" } })}
+          reviewRuns={noOtherRuns}
           roleId={roleId}
           query={query}
           querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
@@ -422,7 +513,9 @@ describe("SourcingResults", () => {
     expect(retry).toBeDisabled();
     rerender(
       <SourcingResults
+        candidateId={null}
         data={data({ run: { ...failed, id: idsOtherRun } })}
+        reviewRuns={noOtherRuns}
         roleId={roleId}
         query={query}
         querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
@@ -455,7 +548,9 @@ describe("SourcingResults", () => {
     expect(retry).toBeDisabled();
     rerender(
       <SourcingResults
+        candidateId={null}
         data={data({ run: { ...failed, evaluationJobId: newJob } })}
+        reviewRuns={noOtherRuns}
         roleId={roleId}
         query={query}
         querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
@@ -471,7 +566,7 @@ describe("SourcingResults", () => {
     }
   });
 
-  it("replaces a clamped page but ignores stale URL state", () => {
+  it("writes a clamped page into the URL without a navigation, but ignores stale URL state", () => {
     mocks.search = `run=${runId}&resultsPage=99&reviewRunsBefore=3`;
     const state = { ...query, page: 99 };
     const { rerender } = render(
@@ -489,15 +584,20 @@ describe("SourcingResults", () => {
       }),
       state,
     );
-    expect(mocks.replace).toHaveBeenCalledWith(
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
       `/roles/${roleId}/sourcing?run=${runId}&reviewRunsBefore=3&resultsPage=5`,
-      { scroll: false },
     );
-    mocks.replace.mockClear();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    replaceState.mockClear();
     mocks.search = `run=${runId}&resultsPage=4&reviewRunsBefore=3`;
     rerender(
       <SourcingResults
+        candidateId={null}
         data={data()}
+        reviewRuns={noOtherRuns}
         roleId={roleId}
         query={state}
         querySignature={sourcingResultsQuerySignature(
@@ -505,17 +605,101 @@ describe("SourcingResults", () => {
         )}
       />,
     );
-    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(replaceState).not.toHaveBeenCalled();
   });
 
-  it("replaces a removed run pin with the loaded run", () => {
+  it("writes the canonical URL once, and not again after the live URL catches up", () => {
+    const pinned = "22222222-2222-4222-8222-222222222222";
+    mocks.search = `run=${pinned}`;
+    const { rerender } = render(data());
+    expect(replaceState).toHaveBeenCalledOnce();
+
+    mocks.search = `run=${runId}`;
+    rerender(
+      <SourcingResults
+        candidateId={null}
+        data={data()}
+        reviewRuns={noOtherRuns}
+        roleId={roleId}
+        query={query}
+        querySignature={sourcingResultsQuerySignature(
+          new URLSearchParams(`run=${pinned}`),
+        )}
+      />,
+    );
+    expect(replaceState).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the URL alone while a move to the other step is on its way", () => {
+    mocks.search = "run=22222222-2222-4222-8222-222222222222";
+    renderWithIntl(
+      <StepNavigationPendingContext value={{ current: true }}>
+        <SourcingResults
+          candidateId={null}
+          data={data()}
+          reviewRuns={noOtherRuns}
+          roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(
+            new URLSearchParams(mocks.search),
+          )}
+        />
+      </StepNavigationPendingContext>,
+    );
+
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it("writes the loaded run over a removed run pin without a navigation", () => {
     mocks.search =
       "run=22222222-2222-4222-8222-222222222222&reviewRunsBefore=3";
     render(data());
-    expect(mocks.replace).toHaveBeenCalledWith(
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
       `/roles/${roleId}/sourcing?run=${runId}&reviewRunsBefore=3`,
-      { scroll: false },
     );
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("keeps the open candidate and the step when it replaces a clamped page (PRO-357)", () => {
+    const candidate = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    mocks.search = `step=review&candidate=${candidate}&run=${runId}&resultsPage=99`;
+    render(
+      data({
+        pagination: {
+          page: 5,
+          pageSize: 25,
+          totalCount: 124,
+          totalPages: 5,
+          rangeStart: 101,
+          rangeEnd: 124,
+          hasPrevious: true,
+          hasNext: false,
+        },
+      }),
+      { ...query, page: 99 },
+    );
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      `/roles/${roleId}/sourcing?step=review&candidate=${candidate}&run=${runId}&resultsPage=5`,
+    );
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("drops the open candidate when it replaces a removed run pin (PRO-357)", () => {
+    mocks.search = `step=review&candidate=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&run=22222222-2222-4222-8222-222222222222`;
+    render(data());
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      `/roles/${roleId}/sourcing?step=review&run=${runId}`,
+    );
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it("shows unavailable and no-run states", () => {
@@ -525,6 +709,7 @@ describe("SourcingResults", () => {
     ).toBeInTheDocument();
     rerender(
       <SourcingResults
+        candidateId={null}
         data={{
           status: "ready",
           view: { outcome: "no_completed_run" },
@@ -533,12 +718,18 @@ describe("SourcingResults", () => {
           threadId,
           asOfUtc: "2026-01-15",
         }}
+        reviewRuns={otherRunsLoaded}
         roleId={roleId}
         query={query}
         querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
       />,
     );
     expect(screen.getByText("No candidates yet")).toBeInTheDocument();
+    // The Role's other unfinished runs stay reachable from a chat with no run.
+    expect(
+      screen.getByRole("button", { name: "Choose a run" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /to Outreach/u })).toBeNull();
   });
 });
 
@@ -561,20 +752,53 @@ describe("SourcingResults inline review (PRO-329)", () => {
     mocks.reject.mockReset();
   });
 
-  it("shows the whole-run counts and the Outreach link from the review facet", () => {
+  it("shows the run picker and Send to Outreach from the review facet", () => {
     render(data({ rows: [reviewableRow] }));
     expect(
-      screen.getByText("2 undecided · 1 approved · 1 rejected"),
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: /· 2 undecided$/u }),
+    ).toHaveTextContent("Run 2 · Sep 18 · 2 undecided");
     expect(
-      screen.getByRole("link", {
-        name: "Go to Outreach · 1 Ready from this run",
-      }),
+      screen.getByRole("link", { name: "Send 1 to Outreach" }),
     ).toHaveAttribute("href", `/roles/${roleId}/outreach`);
     expect(screen.queryByRole("link", { name: /Review/u })).toBeNull();
+    expect(screen.queryByText(/approved/u)).toBeNull();
   });
 
-  it("adds a Decision column and offers Approve and Reject on a reviewable row only", () => {
+  it("offers no Outreach link when no candidate of the run is ready", () => {
+    render(data({ rows: [reviewableRow] }, {}, reviewReady({ readyCount: 0 })));
+    expect(
+      screen.getByRole("button", { name: /· 2 undecided$/u }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /to Outreach/u })).toBeNull();
+  });
+
+  it("lists the other unfinished runs under the picker, each opening on Review in its chat", async () => {
+    render(data({ rows: [reviewableRow] }), query, otherRunsLoaded);
+    fireEvent.click(screen.getByRole("button", { name: /^Run 2 · / }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Run 2 · Sep 18 · 2 undecided",
+      "Run 1 · Sep 10 · 5 undecided · Chat: Fintech ICs",
+    ]);
+    expect(items[1]).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?step=review&thread=${otherChat}&run=${otherRun.runId}`,
+    );
+  });
+
+  it("reports unavailable saved runs without hiding the candidates", () => {
+    render(data({ rows: [reviewableRow] }), query, { status: "unavailable" });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Saved review runs aren't available right now",
+    );
+    expect(candidateList().getByText("Jane Doe")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Run 2 · / }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers Approve and next and Reject on the selected reviewable candidate only", () => {
+    const duplicateId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     render(
       data({
         rows: [
@@ -582,8 +806,8 @@ describe("SourcingResults inline review (PRO-329)", () => {
           {
             ...row,
             fullName: "Dana Duplicate",
-            resultId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-            review: reviewRow("dddddddd-dddd-4ddd-8ddd-dddddddddddd", {
+            resultId: duplicateId,
+            review: reviewRow(duplicateId, {
               reviewable: false,
               unavailableReason: "suppressed",
             }),
@@ -596,11 +820,25 @@ describe("SourcingResults inline review (PRO-329)", () => {
         ],
       }),
     );
+    expect(screen.queryByRole("columnheader")).toBeNull();
     expect(
-      screen.getByRole("columnheader", { name: "Decision" }),
+      candidateDetail().getByRole("button", { name: "Approve and next" }),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Reject" })).toHaveLength(1);
+    expect(
+      candidateDetail().getByRole("button", { name: "Reject" }),
+    ).toBeInTheDocument();
+    // The list never carries the controls.
+    expect(
+      candidateList().queryByRole("button", { name: "Reject" }),
+    ).toBeNull();
+
+    fireEvent.click(candidateList().getByRole("button", { name: /Dana/u }));
+    expect(candidateDetail().getByRole("heading", { name: "Dana Duplicate" }));
+    expect(screen.queryByRole("button", { name: /^Approve/u })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+
+    fireEvent.click(candidateList().getByRole("button", { name: /No Facet/u }));
+    expect(screen.queryByRole("button", { name: /^Approve/u })).toBeNull();
   });
 
   it("shows a stored decision in place of the controls", () => {
@@ -619,25 +857,325 @@ describe("SourcingResults inline review (PRO-329)", () => {
         ],
       }),
     );
-    expect(screen.getByText("Approved")).toBeInTheDocument();
     expect(
-      screen.getByText("by Synthetic Operator · Sep 21, 2026"),
+      candidateList().getByText("Approved · in the Ready pool"),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    const detail = candidateDetail();
+    expect(
+      detail.getByText("Approved · in the Ready pool"),
+    ).toBeInTheDocument();
+    expect(
+      detail.getByText("by Synthetic Operator · Sep 21, 2026"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Approve/u })).toBeNull();
   });
 
-  it("shows the stored decision after a confirmed Approve without a second refresh or a navigation", async () => {
-    mocks.approve.mockResolvedValue({
-      status: "success",
-      decision: decidedDecision,
+  describe("Approve and next", () => {
+    const secondId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const thirdId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const person = (resultId: string, fullName: string) => ({
+      ...row,
+      fullName,
+      resultId,
+      review: reviewRow(resultId),
     });
-    render(data({ rows: [reviewableRow] }));
-    await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
-    expect(screen.getByText("Approved")).toBeInTheDocument();
-    // The action revalidates the Role's layout and its response carries the
-    // fresh page, so a second round trip would only repeat it.
-    expect(mocks.refresh).not.toHaveBeenCalled();
-    expect(mocks.push).not.toHaveBeenCalled();
+    const three = [
+      reviewableRow,
+      person(secondId, "Dana Second"),
+      person(thirdId, "Theo Third"),
+    ];
+    let replaceState: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      replaceState = vi.spyOn(history, "replaceState");
+    });
+    afterEach(() => {
+      replaceState.mockRestore();
+    });
+
+    /** The announced region holding the all-decided heading and its links. */
+    function allDecidedPanel() {
+      const region = screen
+        .getByRole("heading", {
+          name: "Every candidate on this page is decided",
+        })
+        .closest('[role="status"]');
+      if (!(region instanceof HTMLElement)) throw new Error("No panel.");
+      return within(region);
+    }
+
+    async function approveSelected() {
+      mocks.approve.mockResolvedValue({
+        status: "success",
+        decision: decidedDecision,
+      });
+      await approveThroughDialog(
+        candidateDetail().getByRole("button", { name: "Approve and next" }),
+      );
+    }
+
+    /** The page the decision's action revalidated, as the router delivers it:
+     * `decidedIds` carry their stored decision, the rest are as they were. */
+    function deliverRefreshedPage(
+      rerender: (ui: React.ReactElement) => void,
+      decidedIds: readonly string[],
+    ) {
+      rerender(
+        <SourcingResults
+          candidateId={null}
+          data={data({
+            rows: three.map((candidate) =>
+              decidedIds.includes(candidate.resultId)
+                ? {
+                    ...candidate,
+                    review: reviewRow(candidate.resultId, {
+                      decision: decidedDecision,
+                      reviewable: false,
+                      reviewDisposition: "approved",
+                      unavailableReason: "already_decided",
+                    }),
+                  }
+                : candidate,
+            ),
+          })}
+          reviewRuns={noOtherRuns}
+          roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(
+            new URLSearchParams(mocks.search),
+          )}
+        />,
+      );
+    }
+    const janeId = reviewableRow.resultId;
+
+    it("keeps the advance when the page arrives with the address's resolved band in its signature and the decided candidate in its address", async () => {
+      const { rerender } = render(data({ rows: three }));
+      await approveSelected();
+      rerender(
+        <SourcingResults
+          candidateId={janeId}
+          data={data({
+            rows: three.map((candidate) =>
+              candidate.resultId === janeId
+                ? {
+                    ...candidate,
+                    review: reviewRow(janeId, {
+                      decision: decidedDecision,
+                      reviewable: false,
+                      reviewDisposition: "approved",
+                      unavailableReason: "already_decided",
+                    }),
+                  }
+                : candidate,
+            ),
+          })}
+          reviewRuns={noOtherRuns}
+          roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(
+            new URLSearchParams("resultsBand=match"),
+          )}
+        />,
+      );
+      expect(
+        candidateList().getByRole("button", { name: /Dana Second/u }),
+      ).toHaveAttribute("aria-current", "true");
+      expect(replaceState).toHaveBeenLastCalledWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${secondId}`,
+      );
+    });
+
+    it("advances to the next undecided candidate at once and writes it to the address when the page carries the decision", async () => {
+      const { rerender } = render(data({ rows: three }));
+      await approveSelected();
+      expect(
+        candidateList().getByRole("button", { name: /Jane Doe/u }),
+      ).toHaveTextContent("Approved · in the Ready pool");
+      expect(
+        candidateList().getByRole("button", { name: /Dana Second/u }),
+      ).toHaveAttribute("aria-current", "true");
+      const heading = candidateDetail().getByRole("heading", {
+        level: 3,
+        name: "Dana Second",
+      });
+      expect(heading).toHaveFocus();
+      // Next fetches the page for the address as it stands once the action
+      // revalidates, and a rewrite in the meantime drops that fetch or turns it
+      // into a full page load.
+      expect(replaceState).not.toHaveBeenCalled();
+      deliverRefreshedPage(rerender, [janeId]);
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${secondId}`,
+      );
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(mocks.replace).not.toHaveBeenCalled();
+    });
+
+    it("writes only the latest choice, and only once the page carries the decision", async () => {
+      const { rerender } = render(data({ rows: three }));
+      await approveSelected();
+      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+      expect(
+        candidateList().getByRole("button", { name: /Theo/u }),
+      ).toHaveAttribute("aria-current", "true");
+      fireEvent.click(candidateList().getByRole("button", { name: /Dana/u }));
+      // A page that does not carry the decision yet is not the one waited for.
+      deliverRefreshedPage(rerender, []);
+      expect(replaceState).not.toHaveBeenCalled();
+      deliverRefreshedPage(rerender, [janeId]);
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${secondId}`,
+      );
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it("writes a choice at once when no decision is waiting on the page", async () => {
+      render(data({ rows: three }));
+      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${thirdId}`,
+      );
+    });
+
+    it("stores the filters, the page and the candidate's place in the Focus view (PRO-344)", async () => {
+      render(
+        data({
+          pagination: {
+            hasNext: true,
+            hasPrevious: true,
+            page: 3,
+            pageSize: 50,
+            rangeEnd: 102,
+            rangeStart: 101,
+            totalCount: 140,
+            totalPages: 3,
+          },
+          rows: three,
+        }),
+        { ...query, band: "near_miss", pageSize: 25, review: "undecided" },
+      );
+      fireEvent.click(candidateList().getByRole("button", { name: /Dana/u }));
+      await approveSelected();
+      expect(mocks.approve).toHaveBeenCalledOnce();
+      expect(
+        Object.fromEntries(
+          (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+        ),
+      ).toMatchObject({
+        resultId: secondId,
+        contextBand: "near_miss",
+        contextReview: "undecided",
+        contextOrdinalOnPage: "2",
+        contextPage: "3",
+        contextPageSize: "50",
+        contextView: "focus",
+      });
+    });
+
+    it("wraps past a decided candidate and then says every candidate is decided", async () => {
+      render(data({ rows: three }));
+      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+      await approveSelected();
+      // Theo is last, so the next undecided candidate wraps to Jane.
+      expect(
+        candidateDetail().getByRole("heading", { name: "Jane Doe" }),
+      ).toBeInTheDocument();
+      await approveSelected();
+      expect(
+        candidateDetail().getByRole("heading", { name: "Dana Second" }),
+      ).toBeInTheDocument();
+      await approveSelected();
+      const panel = allDecidedPanel();
+      expect(
+        screen.getByRole("heading", {
+          name: "Every candidate on this page is decided",
+        }),
+      ).toHaveFocus();
+      expect(
+        panel.getByRole("link", { name: "Send 1 to Outreach" }),
+      ).toHaveAttribute("href", `/roles/${roleId}/outreach`);
+      expect(panel.queryByRole("link", { name: "Next page" })).toBeNull();
+    });
+
+    it("offers the next page from the all-decided panel", async () => {
+      render(
+        data({
+          pagination: {
+            hasNext: true,
+            hasPrevious: false,
+            page: 1,
+            pageSize: 25,
+            rangeEnd: 25,
+            rangeStart: 1,
+            totalCount: 40,
+            totalPages: 2,
+          },
+          rows: [reviewableRow],
+        }),
+      );
+      await approveSelected();
+      expect(
+        allDecidedPanel().getByRole("link", { name: "Next page" }),
+      ).toHaveAttribute(
+        "href",
+        `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}&resultsPage=2`,
+      );
+    });
+
+    it("leaves the panel when a candidate is chosen from the list", async () => {
+      render(data({ rows: [reviewableRow] }));
+      await approveSelected();
+      expect(
+        screen.getByText("Every candidate on this page is decided"),
+      ).toBeInTheDocument();
+      fireEvent.click(candidateList().getByRole("button", { name: /Jane/u }));
+      expect(
+        screen.queryByText("Every candidate on this page is decided"),
+      ).toBeNull();
+      expect(
+        candidateDetail().getByRole("heading", { name: "Jane Doe" }),
+      ).toBeInTheDocument();
+    });
+
+    it("advances after a Reject too", async () => {
+      mocks.reject.mockResolvedValue({
+        status: "success",
+        decision: {
+          ...decidedDecision,
+          action: "reject",
+          reasonText: "Too senior",
+        },
+      });
+      render(data({ rows: three }));
+      await act(async () => {
+        fireEvent.click(
+          candidateDetail().getByRole("button", { name: "Reject" }),
+        );
+      });
+      const dialog = await screen.findByRole("dialog");
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Too senior" }),
+        );
+      });
+      expect(
+        candidateList().getByRole("button", { name: /Jane Doe/u }),
+      ).toHaveTextContent("Rejected · Too senior");
+      expect(
+        candidateDetail().getByRole("heading", { name: "Dana Second" }),
+      ).toBeInTheDocument();
+      expect(mocks.push).not.toHaveBeenCalled();
+    });
   });
 
   it("narrows by Decision, restarting at page one and pinning the run", async () => {
@@ -717,14 +1255,17 @@ describe("SourcingResults inline review (PRO-329)", () => {
     ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
   });
 
-  it("keeps the table and says controls are unavailable when the review read failed", () => {
+  it("keeps the candidates and says controls are unavailable when the review read failed", () => {
     render(data({ rows: [row] }, {}, { status: "unavailable" }));
     expect(
       screen.getByText("Review controls aren't available right now"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    expect(candidateList().getByText("Jane Doe")).toBeInTheDocument();
+    expect(candidateDetail().getByText("Eligible")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
-    expect(screen.queryByText(/undecided/u)).toBeNull();
+    // With no count to show, the picker names the run alone.
+    expect(screen.getByRole("button", { name: "Run 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /to Outreach/u })).toBeNull();
   });
 
   it("shows neither the counts nor the alert while a run is still evaluating", () => {
@@ -741,7 +1282,298 @@ describe("SourcingResults inline review (PRO-329)", () => {
     expect(
       screen.queryByText("Review controls aren't available right now"),
     ).toBeNull();
-    expect(screen.queryByText(/undecided/u)).toBeNull();
+    expect(screen.getByRole("button", { name: "Run 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /to Outreach/u })).toBeNull();
+  });
+});
+
+describe("SourcingResults Focus view (PRO-370)", () => {
+  const secondId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const thirdId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const person = (
+    resultId: string,
+    fullName: string,
+    overrides: Parameters<typeof reviewRow>[1] = {},
+  ) => ({
+    ...row,
+    fullName,
+    resultId,
+    review: reviewRow(resultId, overrides),
+  });
+  const decision = {
+    action: "approve" as const,
+    actorDisplayName: "Synthetic Operator",
+    actorMemberId: "77777777-7777-4777-8777-777777777777",
+    note: null,
+    occurredAt: "2026-09-21T12:00:00.000Z",
+    reasonText: null,
+  };
+  const approved = (resultId: string, fullName: string) =>
+    person(resultId, fullName, {
+      decision,
+      reviewable: false,
+      reviewDisposition: "approved",
+      unavailableReason: "already_decided",
+    });
+  // The first row is decided, so the default selection is the second.
+  const rows = [
+    approved(row.resultId, "Jane Doe"),
+    person(secondId, "Dana Second"),
+    person(thirdId, "Theo Third"),
+  ];
+  let replaceState: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    mocks.search = "";
+    mocks.push.mockClear();
+    mocks.replace.mockClear();
+    mocks.refresh.mockClear();
+    mocks.approve.mockReset();
+    mocks.reject.mockReset();
+    replaceState = vi.spyOn(history, "replaceState");
+  });
+  afterEach(() => {
+    replaceState.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  const selected = () =>
+    candidateList()
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-current") === "true");
+  const grid = () =>
+    screen
+      .getByRole("region", { name: "Candidates on this page" })
+      .closest("[data-explicit]");
+
+  it("selects the first undecided candidate by default and writes nothing to the address", () => {
+    render(data({ rows }));
+    expect(selected()).toHaveLength(1);
+    expect(selected()[0]).toHaveTextContent("Dana Second");
+    expect(
+      candidateDetail().getByRole("heading", { name: "Dana Second" }),
+    ).toBeInTheDocument();
+    expect(grid()).toHaveAttribute("data-explicit", "false");
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it("selects the candidate the address names, and says the list is not what it opens on", () => {
+    render(data({ rows }), query, noOtherRuns, thirdId);
+    expect(selected()[0]).toHaveTextContent("Theo Third");
+    expect(grid()).toHaveAttribute("data-explicit", "true");
+    expect(screen.queryByText(/isn't on this page/u)).toBeNull();
+  });
+
+  it("falls back to the default and says so when the named candidate is not on the page", () => {
+    render(
+      data({ rows }),
+      query,
+      noOtherRuns,
+      "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    );
+    expect(selected()[0]).toHaveTextContent("Dana Second");
+    expect(grid()).toHaveAttribute("data-explicit", "false");
+    expect(
+      screen.getByText(
+        "That candidate isn't on this page, so the first undecided candidate is shown.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("writes a chosen candidate with replaceState, never reading the page again", () => {
+    mocks.search = `step=review&run=${runId}`;
+    render(data({ rows }));
+    fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+      null,
+      "",
+      `/roles/${roleId}/sourcing?step=review&run=${runId}&candidate=${thirdId}`,
+    );
+    expect(selected()[0]).toHaveTextContent("Theo Third");
+    expect(grid()).toHaveAttribute("data-explicit", "true");
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus on the row on a desktop and moves it to the detail heading on a phone", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    render(data({ rows }));
+    const theo = candidateList().getByRole("button", { name: /Theo/u });
+    theo.focus();
+    fireEvent.click(theo);
+    expect(theo).toHaveFocus();
+
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const dana = candidateList().getByRole("button", { name: /Dana/u });
+    fireEvent.click(dana);
+    expect(
+      candidateDetail().getByRole("heading", { name: "Dana Second" }),
+    ).toHaveFocus();
+  });
+
+  it("goes back to the list on a phone, clearing the candidate and returning focus to its row", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    mocks.search = `step=review&candidate=${thirdId}`;
+    render(data({ rows }), query, noOtherRuns, thirdId);
+    expect(grid()).toHaveAttribute("data-explicit", "true");
+    fireEvent.click(
+      candidateDetail().getByRole("button", { name: "Back to candidates" }),
+    );
+    expect(grid()).toHaveAttribute("data-explicit", "false");
+    expect(replaceState).toHaveBeenLastCalledWith(
+      null,
+      "",
+      `/roles/${roleId}/sourcing?step=review`,
+    );
+    expect(
+      candidateList().getByRole("button", { name: /Theo/u }),
+    ).toHaveFocus();
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("prompts for a candidate where the list stands alone", () => {
+    render(data({ rows }));
+    expect(
+      screen.getByText("Choose a candidate to review."),
+    ).toBeInTheDocument();
+  });
+
+  it("falls back to the first undecided candidate when the selected one leaves the page", () => {
+    const view = (shown: typeof rows) => (
+      <SourcingResults
+        candidateId={null}
+        data={data({ rows: shown })}
+        reviewRuns={noOtherRuns}
+        roleId={roleId}
+        query={query}
+        querySignature={sourcingResultsQuerySignature(
+          new URLSearchParams(mocks.search),
+        )}
+      />
+    );
+    const { rerender } = renderWithIntl(view(rows));
+    fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+    replaceState.mockClear();
+    // A Decision filter dropped Theo from the refreshed page.
+    rerender(view([rows[0]!, rows[1]!]));
+    expect(selected()[0]).toHaveTextContent("Dana Second");
+    expect(
+      candidateDetail().getByRole("heading", { name: "Dana Second" }),
+    ).toHaveFocus();
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+      null,
+      "",
+      `/roles/${roleId}/sourcing?candidate=${secondId}`,
+    );
+  });
+
+  it("shows how many of the run's candidates are decided, whatever page this is", () => {
+    render(
+      data(
+        { rows },
+        {},
+        reviewReady({
+          approvedCount: 1,
+          rejectedCount: 1,
+          undecidedCount: 1,
+        }),
+      ),
+    );
+    expect(screen.getByText("2 of 3 decided")).toBeInTheDocument();
+    const bar = screen.getByRole("progressbar");
+    expect(bar).toHaveAttribute("aria-valuenow", "2");
+    expect(bar).toHaveAttribute("aria-valuemax", "3");
+    expect(bar).toHaveAttribute("aria-valuetext", "2 of 3 decided");
+    expect(
+      screen.getByText("2 of 3 decided").closest('[role="status"]'),
+    ).not.toBeNull();
+  });
+
+  it("shows no progress while a run is evaluating, when nothing is to decide or the review read failed", () => {
+    const { unmount } = render(
+      data(
+        { rows, run: { ...run, status: "evaluating", completedAt: null } },
+        {},
+        reviewReady(),
+      ),
+    );
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    unmount();
+    const none = render(
+      data(
+        { rows },
+        {},
+        reviewReady({
+          approvedCount: 0,
+          rejectedCount: 0,
+          undecidedCount: 0,
+        }),
+      ),
+    );
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    none.unmount();
+    render(data({ rows }, {}, { status: "unavailable" }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("pads the results inside the card, not against its edge", () => {
+    const { container } = render(data({ rows }));
+    const content = container.querySelector('[data-slot="card-content"]');
+    expect(content).not.toBeNull();
+    expect(content).toContainElement(
+      screen.getByRole("region", { name: "Candidates on this page" }),
+    );
+    expect(content).toContainElement(
+      screen.getByRole("combobox", { name: "Decision" }),
+    );
+    expect(content).toContainElement(
+      screen.getByRole("navigation", { name: "Candidate result pages" }),
+    );
+  });
+
+  it("keeps the page-size select in the pagination footer", () => {
+    render(data({ rows }));
+    const footer = within(
+      screen.getByRole("navigation", { name: "Candidate result pages" }),
+    );
+    expect(
+      footer.getByRole("combobox", { name: "Candidates per page" }),
+    ).toHaveTextContent("25");
+    expect(
+      within(
+        screen.getByRole("group", { name: "Filter candidates" }),
+      ).queryByRole("combobox", { name: "Candidates per page" }),
+    ).toBeNull();
+  });
+
+  it("shows the empty state in place of the list and detail when a filter matches nothing", () => {
+    render(
+      data({
+        pagination: {
+          hasNext: false,
+          hasPrevious: false,
+          page: 1,
+          pageSize: 25,
+          rangeEnd: 0,
+          rangeStart: 0,
+          totalCount: 0,
+          totalPages: 0,
+        },
+        rows: [],
+      }),
+      { ...query, review: "approved" },
+    );
+    expect(screen.getByText("No matching candidates")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Candidates on this page" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Selected candidate" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -810,48 +1642,195 @@ describe("SourcingResults card view (PRO-331)", () => {
   beforeEach(() => {
     mocks.search = "";
     mocks.push.mockClear();
+    mocks.replace.mockClear();
     mocks.refresh.mockClear();
     mocks.approve.mockReset();
     mocks.reject.mockReset();
   });
 
-  it("offers Table and Cards with Table pressed by default", () => {
+  it("offers Focus and Cards as links with Focus current by default", () => {
     render(data());
-    expect(screen.getByRole("group", { name: "View" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Table" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: "Cards" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(screen.getByRole("table")).toBeInTheDocument();
+    const group = within(screen.getByRole("group", { name: "View" }));
+    const focus = group.getByRole("link", { name: "Focus" });
+    const cards = group.getByRole("link", { name: "Cards" });
+    expect(focus).toHaveAttribute("aria-current", "page");
+    expect(cards).not.toHaveAttribute("aria-current");
+    expect(group.queryByRole("button", { name: /Focus|Cards/u })).toBeNull();
+    // Each link carries an icon beside its name, so neither rests on colour.
+    expect(focus.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(cards.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("region", { name: "Candidates on this page" }));
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("navigates to the card view keeping run, chat, page and filters", async () => {
+  it("reads resultsView=cards as the Cards view with Cards current", () => {
+    render(data({ rows: [cardRow] }), cardQuery);
+    const group = within(screen.getByRole("group", { name: "View" }));
+    expect(group.getByRole("link", { name: "Cards" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(group.getByRole("link", { name: "Focus" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(
+      screen.getByRole("article", { name: "Jane Doe" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Candidates on this page" }),
+    ).toBeNull();
+  });
+
+  it("reads a legacy resultsView=table as Focus and replaces the address once", () => {
+    const replaceState = vi
+      .spyOn(history, "replaceState")
+      .mockImplementation(() => {});
+    mocks.search = `run=${runId}&resultsView=table`;
+    // The server parses the old value as Focus; the live URL still names it.
+    render(
+      data({ rows: [cardRow] }),
+      parseSourcingResultsPage({
+        resultsView: "table",
+      }),
+    );
+    expect(
+      within(screen.getByRole("group", { name: "View" })).getByRole("link", {
+        name: "Focus",
+      }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      screen.getByRole("region", { name: "Candidates on this page" }),
+    ).toBeInTheDocument();
+    // PRO-366: the canonical URL is written without a navigation.
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+      null,
+      "",
+      `/roles/${roleId}/sourcing?run=${runId}`,
+    );
+    expect(mocks.replace).not.toHaveBeenCalled();
+    replaceState.mockRestore();
+  });
+
+  it("links each view keeping run, chat, page and filters", () => {
     mocks.search = `run=${runId}&resultsPage=2&resultsReview=undecided`;
-    render(data({ rows: [cardRow] }), {
-      ...query,
-      page: 2,
-      review: "undecided",
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Cards" }));
-    });
-    expect(mocks.push).toHaveBeenCalledOnce();
-    expect(mocks.push).toHaveBeenCalledWith(
+    render(
+      data({
+        pagination: {
+          hasNext: false,
+          hasPrevious: true,
+          page: 2,
+          pageSize: 25,
+          rangeEnd: 26,
+          rangeStart: 26,
+          totalCount: 26,
+          totalPages: 2,
+        },
+        rows: [cardRow],
+      }),
+      { ...query, page: 2, review: "undecided" },
+    );
+    const group = within(screen.getByRole("group", { name: "View" }));
+    expect(group.getByRole("link", { name: "Cards" })).toHaveAttribute(
+      "href",
       `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}&resultsPage=2&resultsReview=undecided&resultsView=cards`,
+    );
+    expect(group.getByRole("link", { name: "Focus" })).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}&resultsPage=2&resultsReview=undecided`,
+    );
+  });
+
+  it("keeps the open candidate when only the view changes, but drops it for another page", () => {
+    mocks.search = `run=${runId}&candidate=${row.resultId}`;
+    render(
+      data({
+        pagination: {
+          hasNext: true,
+          hasPrevious: false,
+          page: 1,
+          pageSize: 25,
+          rangeEnd: 25,
+          rangeStart: 1,
+          totalCount: 40,
+          totalPages: 2,
+        },
+        rows: [cardRow],
+      }),
+    );
+    expect(
+      within(screen.getByRole("group", { name: "View" })).getByRole("link", {
+        name: "Cards",
+      }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?run=${runId}&candidate=${row.resultId}&thread=${threadId}&resultsView=cards`,
+    );
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}&resultsPage=2`,
+    );
+  });
+
+  it("carries the Cards view across a filter, band and page change", async () => {
+    mocks.search = `run=${runId}&resultsView=cards`;
+    render(
+      data({
+        pagination: {
+          hasNext: true,
+          hasPrevious: false,
+          page: 1,
+          pageSize: 25,
+          rangeEnd: 25,
+          rangeStart: 1,
+          totalCount: 40,
+          totalPages: 2,
+        },
+        rows: [cardRow],
+      }),
+      cardQuery,
+    );
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}&resultsPage=2&resultsView=cards`,
+    );
+    const trigger = screen.getByRole("combobox", { name: "Decision" });
+    await act(async () => {
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    });
+    const undecided = await screen.findByRole("option", { name: "Undecided" });
+    await act(async () => {
+      undecided.focus();
+      fireEvent.keyDown(undecided, { key: "Enter" });
+    });
+    expect(mocks.push).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}&resultsReview=undecided&resultsView=cards`,
       { scroll: false },
     );
   });
 
-  it("ignores a press on the pressed view", async () => {
-    render(data());
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Table" }));
-    });
-    expect(mocks.push).not.toHaveBeenCalled();
+  it("shows the same candidates, tabs, filters, counts and pagination in either view", () => {
+    for (const view of ["focus", "cards"] as const) {
+      const { unmount } = render(data({ rows: [cardRow] }), {
+        ...query,
+        view,
+      });
+      expect(
+        screen.getByRole("combobox", { name: "Decision" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("1–1 of 1 candidates")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Run 2 · Sep 18 · 2 undecided" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Send 1 to Outreach" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 3, name: "Jane Doe" }),
+      ).toBeVisible();
+      unmount();
+    }
   });
 
   it("renders the page as cards with the shared tabs, filters, counts and pagination", () => {
@@ -859,34 +1838,52 @@ describe("SourcingResults card view (PRO-331)", () => {
     expect(
       screen.getByRole("article", { name: "Jane Doe" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.getByRole("button", { name: "Cards" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
     expect(
       screen.getByRole("combobox", { name: "Decision" }),
     ).toBeInTheDocument();
     expect(screen.getByText("1–1 of 1 candidates")).toBeInTheDocument();
     expect(
-      screen.getByText("2 undecided · 1 approved · 1 rejected"),
-    ).toBeInTheDocument();
-    expect(
       screen.getByRole("heading", { name: "Recent experience" }),
     ).toBeInTheDocument();
   });
 
-  it("returns to the table from the card view", async () => {
-    mocks.search = `run=${runId}&resultsView=cards`;
-    render(data({ rows: [cardRow] }), cardQuery);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Table" }));
-    });
-    expect(mocks.push).toHaveBeenCalledOnce();
-    expect(mocks.push).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}`,
-      { scroll: false },
+  it("opens a candidate in Focus from the card's name, keeping the run, chat and filters", () => {
+    mocks.search = `run=${runId}&resultsReview=undecided&resultsView=cards`;
+    render(data({ rows: [cardRow] }), { ...cardQuery, review: "undecided" });
+    expect(
+      within(screen.getByRole("article", { name: "Jane Doe" })).getByRole(
+        "link",
+        { name: "Jane Doe" },
+      ),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?run=${runId}&candidate=${row.resultId}&thread=${threadId}&resultsReview=undecided`,
     );
+  });
+
+  it("shows a decided card's decision and never Ready to publish", () => {
+    render(
+      data({
+        rows: [
+          {
+            ...cardRow,
+            review: reviewRow(row.resultId, {
+              decision: decidedDecision,
+              reviewable: false,
+              reviewDisposition: "approved",
+              unavailableReason: "already_decided",
+            }),
+          },
+        ],
+      }),
+      cardQuery,
+    );
+    const card = within(screen.getByRole("article", { name: "Jane Doe" }));
+    expect(card.getByText("Approved · in the Ready pool")).toBeInTheDocument();
+    expect(
+      card.getByText("by Synthetic Operator · Sep 21, 2026"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Ready to publish/u)).toBeNull();
   });
 
   it("approves from a card without a second refresh", async () => {
@@ -896,7 +1893,9 @@ describe("SourcingResults card view (PRO-331)", () => {
     });
     render(data({ rows: [cardRow] }), cardQuery);
     await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
-    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(
+      screen.getByText("Approved · in the Ready pool"),
+    ).toBeInTheDocument();
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
   });
@@ -1040,374 +2039,25 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows Score and Why columns in place of Match/Tier/Reason", () => {
+  it("shows Score in the list and the requirements against the checklist in the detail pane", () => {
     render(
       data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
     );
+    expect(candidateList().getByText("90")).toBeInTheDocument();
+    const detail = candidateDetail();
+    expect(detail.getByText("Score")).toBeInTheDocument();
+    expect(detail.getByText("90")).toBeInTheDocument();
     expect(
-      screen.getByRole("columnheader", { name: "Score" }),
+      detail.getByRole("heading", { level: 4, name: "Against your checklist" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Why" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("columnheader", { name: "Tier" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("90")).toBeInTheDocument();
-    expect(screen.getByText("Worked at Ramp · Met")).toBeInTheDocument();
+    expect(detail.getByText("Worked at Ramp · Met")).toBeInTheDocument();
     // A requirement id the current strategy no longer carries falls back to
     // the raw id, never colour alone.
     expect(
-      screen.getByText("unknown-requirement · Not known"),
+      detail.getByText("unknown-requirement · Not known"),
     ).toBeInTheDocument();
-  });
-
-  describe("figures each requirement was decided on (PRO-313)", () => {
-    const emptyDetail = {
-      ageBasis: null,
-      companyHeadcount: null,
-      companyRoundOn: null,
-      companyStage: null,
-      definitionId: null,
-      employer: null,
-      estimatedAge: null,
-      graduationYear: null,
-      growthMeasured: null,
-      growthPctPerYear: null,
-      inferredGender: null,
-      months: null,
-      promotions: null,
-      stageMeasured: null,
-      truncated: null,
-      years: null,
-    };
-    const evidenceDetail = (overrides: Record<string, unknown>) => ({
-      ...emptyDetail,
-      ...overrides,
-    });
-    const renderChip = (
-      detail: Record<string, unknown>,
-      status: "fail" | "near" | "pass" | "unverified" = "pass",
-    ) => {
-      const evidenceRow = {
-        ...checklistRow,
-        checklistEvidence: {
-          ...checklistRow.checklistEvidence,
-          requirements: [
-            {
-              closeness: status === "unverified" ? null : 1,
-              evidence: evidenceDetail(detail),
-              id: "attribute",
-              judgement: null,
-              status,
-            },
-          ],
-        },
-      };
-      return render(
-        data(
-          { rows: [evidenceRow], run: checklistRun },
-          { attribute: "Attribute" },
-        ),
-      );
-    };
-
-    it.each([
-      [
-        "a lower bound from the first job",
-        { ageBasis: "first_job", estimatedAge: 29, truncated: true },
-        "at least 29 · from first job",
-      ],
-      [
-        "an age from a graduation already past",
-        { ageBasis: "degree_end", estimatedAge: 24, graduationYear: 2020 },
-        "about 24 · graduated 2020",
-      ],
-      [
-        "an age from a graduation still ahead",
-        { ageBasis: "degree_start", estimatedAge: 20, graduationYear: 2099 },
-        "about 20 · graduates 2099",
-      ],
-      [
-        "an age from degree dates alone",
-        { ageBasis: "degree_end", estimatedAge: 24 },
-        "about 24 · from degree dates",
-      ],
-      [
-        "an age from high school dates",
-        { ageBasis: "high_school", estimatedAge: 24 },
-        "about 24 · from high school dates",
-      ],
-      [
-        "an age from the first job",
-        { ageBasis: "first_job", estimatedAge: 29 },
-        "about 29 · from first job",
-      ],
-      ["an age with no stated basis", { estimatedAge: 24 }, "about 24"],
-      [
-        "a graduation year already past",
-        { graduationYear: 2020 },
-        "Graduated 2020",
-      ],
-      [
-        "a graduation year still ahead",
-        { graduationYear: 2099 },
-        "Graduates 2099",
-      ],
-      [
-        "a female inference",
-        { inferredGender: "female" },
-        "Likely female · from first name",
-      ],
-      [
-        "a male inference",
-        { inferredGender: "male" },
-        "Likely male · from first name",
-      ],
-      [
-        "a stage and headcount read while there",
-        {
-          companyHeadcount: 120,
-          companyStage: "series_c",
-          stageMeasured: "while_there",
-        },
-        "Series C while there · 120 people while there",
-      ],
-      [
-        "a stage and headcount read today",
-        {
-          companyHeadcount: 120,
-          companyStage: "series_c",
-          stageMeasured: "today",
-        },
-        "Series C today · 120 people today",
-      ],
-      [
-        "a stage alone",
-        { companyStage: "series_c", stageMeasured: "while_there" },
-        "Series C while there",
-      ],
-      [
-        "a headcount alone",
-        { companyHeadcount: 120, stageMeasured: "today" },
-        "120 people today",
-      ],
-      [
-        "both figures with no provenance",
-        { companyHeadcount: 120, companyStage: "series_c" },
-        "Series C · 120 people",
-      ],
-      [
-        "an age and a gender together",
-        {
-          ageBasis: "degree_end",
-          estimatedAge: 24,
-          inferredGender: "female",
-        },
-        "about 24 · from degree dates · Likely female · from first name",
-      ],
-    ])("shows %s", (_name, detail, caption) => {
-      renderChip(detail);
-      expect(screen.getByText("Attribute · Met")).toBeInTheDocument();
-      expect(screen.getByText(caption)).toBeInTheDocument();
-    });
-
-    it("keeps the figures beside a failing gender requirement and a near age", () => {
-      renderChip({ inferredGender: "male" }, "fail");
-      expect(screen.getByText("Attribute · Not met")).toBeInTheDocument();
-      expect(
-        screen.getByText("Likely male · from first name"),
-      ).toBeInTheDocument();
-    });
-
-    it("shows a lower bound beside an unverified requirement as Not known", () => {
-      renderChip(
-        { ageBasis: "first_job", estimatedAge: 29, truncated: true },
-        "unverified",
-      );
-      expect(screen.getByText("Attribute · Not known")).toBeInTheDocument();
-      expect(
-        screen.getByText("at least 29 · from first job"),
-      ).toBeInTheDocument();
-    });
-
-    it("shows no caption when every figure is null", () => {
-      renderChip({}, "unverified");
-      expect(screen.getByText("Attribute · Not known")).toBeInTheDocument();
-      expect(document.querySelectorAll("li > p.type-caption")).toHaveLength(0);
-    });
-
-    it("keeps today's growth text and adds the stage beneath it", () => {
-      renderChip({
-        companyStage: "series_c",
-        growthMeasured: "while_there",
-        growthPctPerYear: 30,
-        stageMeasured: "while_there",
-      });
-      expect(
-        screen.getByText("Attribute · Met · +30%/yr while there"),
-      ).toBeInTheDocument();
-      expect(screen.getByText("Series C while there")).toBeInTheDocument();
-    });
-
-    it("renders a growth-only detail exactly as before", () => {
-      renderChip({ growthMeasured: "today", growthPctPerYear: 12 });
-      expect(
-        screen.getByText("Attribute · Met · +12%/yr measured today"),
-      ).toBeInTheDocument();
-      expect(document.querySelectorAll("li > p.type-caption")).toHaveLength(0);
-    });
-
-    describe("funding round figures (PRO-318)", () => {
-      it.each<
-        [
-          string,
-          Record<string, unknown>,
-          "fail" | "near" | "pass",
-          string,
-          string,
-        ]
-      >([
-        [
-          "a wanted round in the window",
-          { companyRoundOn: "2026-03-15", companyStage: "series_c" },
-          "pass",
-          "Attribute · Met",
-          "Raised Series C · Mar 2026",
-        ],
-        [
-          "a wanted round in the grace band",
-          { companyRoundOn: "2025-07-20", companyStage: "series_c" },
-          "near",
-          "Attribute · Near",
-          "Raised Series C · Jul 2025",
-        ],
-        [
-          "an untyped or post-IPO equity round",
-          { companyRoundOn: "2026-03-15" },
-          "pass",
-          "Attribute · Met",
-          "Raised Mar 2026",
-        ],
-        [
-          "an IPO in the window",
-          { companyRoundOn: "2026-03-15", companyStage: "ipo" },
-          "pass",
-          "Attribute · Met",
-          "Went public · Mar 2026",
-        ],
-        [
-          "a newest round that is too old",
-          { companyRoundOn: "2023-06-30", companyStage: "series_b" },
-          "fail",
-          "Attribute · Not met",
-          "Last raised Series B · Jun 2023",
-        ],
-        [
-          "a newest round inside the window but below the wanted stage",
-          { companyRoundOn: "2026-03-15", companyStage: "series_b" },
-          "fail",
-          "Attribute · Not met",
-          "Last raised Series B · Mar 2026",
-        ],
-        [
-          "a newest round with no stage",
-          { companyRoundOn: "2023-06-01" },
-          "fail",
-          "Attribute · Not met",
-          "Last raised Jun 2023",
-        ],
-        [
-          "a newest round at the Growth stage",
-          { companyRoundOn: "2025-06-15", companyStage: "growth" },
-          "fail",
-          "Attribute · Not met",
-          "Last raised Growth · Jun 2025",
-        ],
-        [
-          "an old IPO as the newest round",
-          { companyRoundOn: "2015-05-01", companyStage: "ipo" },
-          "fail",
-          "Attribute · Not met",
-          "Went public · May 2015",
-        ],
-        [
-          "a round dated after today",
-          { companyRoundOn: "2099-01-20", companyStage: "series_c" },
-          "pass",
-          "Attribute · Met",
-          "Raised Series C · Jan 2099",
-        ],
-        [
-          "the first day of a month, in UTC",
-          { companyRoundOn: "2026-03-01", companyStage: "series_c" },
-          "pass",
-          "Attribute · Met",
-          "Raised Series C · Mar 2026",
-        ],
-        [
-          "the last day of a month, in UTC",
-          { companyRoundOn: "2025-12-31", companyStage: "series_c" },
-          "pass",
-          "Attribute · Met",
-          "Raised Series C · Dec 2025",
-        ],
-      ])("shows %s", (_name, detail, status, badge, caption) => {
-        renderChip(detail, status);
-        expect(screen.getByText(badge)).toBeInTheDocument();
-        expect(screen.getByText(caption)).toBeInTheDocument();
-      });
-
-      it("keeps today's text when another operand failed and no round is written", () => {
-        renderChip({ companyHeadcount: 120, stageMeasured: "today" }, "fail");
-        expect(screen.getByText("Attribute · Not met")).toBeInTheDocument();
-        expect(screen.getByText("120 people today")).toBeInTheDocument();
-        expect(screen.queryByText(/raised/iu)).toBeNull();
-      });
-
-      it("shows no round for an unverified requirement with no funding record", () => {
-        renderChip({}, "unverified");
-        expect(screen.getByText("Attribute · Not known")).toBeInTheDocument();
-        expect(screen.queryByText(/raised/iu)).toBeNull();
-        expect(document.querySelectorAll("li > p.type-caption")).toHaveLength(
-          0,
-        );
-      });
-
-      it("does not print a round's stage as a held stage", () => {
-        renderChip({ companyRoundOn: "2026-03-15", companyStage: "series_c" });
-        expect(
-          screen.getByText("Raised Series C · Mar 2026"),
-        ).toBeInTheDocument();
-        expect(screen.queryByText("Series C", { exact: true })).toBeNull();
-        expect(screen.queryByText(/while there|today/u)).toBeNull();
-      });
-
-      it("keeps growth in the badge beside a round caption", () => {
-        renderChip({
-          companyRoundOn: "2026-03-15",
-          companyStage: "series_c",
-          growthMeasured: "while_there",
-          growthPctPerYear: 30,
-        });
-        expect(
-          screen.getByText("Attribute · Met · +30%/yr while there"),
-        ).toBeInTheDocument();
-        expect(
-          screen.getByText("Raised Series C · Mar 2026"),
-        ).toBeInTheDocument();
-      });
-
-      it("drops the caption and the stage for a value that is not a calendar day", () => {
-        renderChip({ companyRoundOn: "2026-3-5", companyStage: "series_c" });
-        expect(screen.getByText("Attribute · Met")).toBeInTheDocument();
-        expect(screen.queryByText(/Series C/u)).toBeNull();
-        expect(screen.queryByText(/Invalid/u)).toBeNull();
-        expect(document.querySelectorAll("li > p.type-caption")).toHaveLength(
-          0,
-        );
-      });
-    });
+    expect(detail.queryByText("Tier")).toBeNull();
+    expect(detail.queryByText("Match")).toBeNull();
   });
 
   it("navigates to the near_miss band and clears any stale tier on tab click", () => {
@@ -1577,10 +2227,13 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
           labels,
         ),
       );
-      // Why chip, status cell and summary note all read Scoring….
+      // The checklist line, the status and the summary note all read Scoring….
       expect(screen.getAllByText("Scoring…").length).toBeGreaterThanOrEqual(2);
       expect(
-        screen.getByText("71.5 · provisional, AI check pending"),
+        candidateList().getByText("71.5 · provisional, AI check pending"),
+      ).toBeInTheDocument();
+      expect(
+        candidateDetail().getByText("71.5 · provisional, AI check pending"),
       ).toBeInTheDocument();
       expect(
         screen.getByText(
@@ -1610,16 +2263,18 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     });
   });
 
-  it("renders a legacy run's table exactly as before, with no band tabs", () => {
+  it("renders a legacy run in Focus with Match, Tier and Reason and no band tabs", () => {
     render(data());
     expect(screen.queryByRole("tab", { name: /Matches/ })).toBeNull();
+    const detail = candidateDetail();
+    expect(detail.getByText("Match")).toBeInTheDocument();
+    expect(detail.getByText("Tier")).toBeInTheDocument();
+    expect(detail.getByText("Reason")).toBeInTheDocument();
+    expect(detail.getByText("Strong match")).toBeInTheDocument();
     expect(
-      screen.getByRole("columnheader", { name: "Match" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Tier" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "Why" })).toBeNull();
+      detail.queryByRole("heading", { name: "Against your checklist" }),
+    ).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Tier" })).toBeInTheDocument();
   });
 });
 
@@ -1821,7 +2476,9 @@ describe("SourcingResults verdict corrections (PRO-347)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
     });
-    await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
     const submitted = mocks.approve.mock.calls[0]?.[1] as FormData;
     expect(JSON.parse(String(submitted.get("criterionCorrections")))).toEqual([
       {
@@ -1830,11 +2487,57 @@ describe("SourcingResults verdict corrections (PRO-347)", () => {
         note: "Only adjacent work.",
       },
     ]);
-    // Decided here: the chip stops offering a change at once.
+    // The only candidate is decided, so the pane says so. Opening them again
+    // shows the chip held what the Member chose, and stopped offering a change
+    // the moment they were decided.
+    fireEvent.click(candidateList().getByRole("button", { name: /Jane Doe/u }));
     expect(
       screen.queryByRole("button", { name: /^Change your verdict/u }),
     ).toBeNull();
     expect(screen.getByText("You: Partly met")).toBeInTheDocument();
+  });
+
+  it("holds a pick while the Member looks at another candidate and sends only that candidate's picks", async () => {
+    mocks.approve.mockResolvedValue({ status: "success", decision });
+    const secondId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const secondRow = {
+      ...judgedRow(),
+      fullName: "Dana Second",
+      resultId: secondId,
+      review: reviewRow(secondId, {
+        criteria: [
+          {
+            ...criteria[0]!,
+            criterionEvaluationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3",
+          },
+          {
+            ...criteria[1]!,
+            criterionEvaluationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4",
+          },
+        ],
+      }),
+    };
+    render(data({ rows: [judgedRow(), secondRow], run: judgedRun }, labels));
+    await openPopover();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Not met" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    });
+
+    fireEvent.click(candidateList().getByRole("button", { name: /Dana/u }));
+    expect(screen.queryByText("You: Not met")).toBeNull();
+    fireEvent.click(candidateList().getByRole("button", { name: /Jane/u }));
+    expect(screen.getByText("You: Not met")).toBeInTheDocument();
+
+    fireEvent.click(candidateList().getByRole("button", { name: /Dana/u }));
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
+    const submitted = mocks.approve.mock.calls[0]?.[1] as FormData;
+    expect(submitted.get("resultId")).toBe(secondId);
+    expect(submitted.get("criterionCorrections")).toBe("[]");
   });
 
   it("sends the pick with Reject too, after Escape closed the form", async () => {
@@ -1874,7 +2577,9 @@ describe("SourcingResults verdict corrections (PRO-347)", () => {
   it("sends an empty list when the Member agreed with every verdict", async () => {
     mocks.approve.mockResolvedValue({ status: "error", code: "unavailable" });
     render(data({ rows: [judgedRow()], run: judgedRun }, labels));
-    await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
     const submitted = mocks.approve.mock.calls[0]?.[1] as FormData;
     expect(submitted.get("criterionCorrections")).toBe("[]");
   });

@@ -6,10 +6,12 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 
 import type { Route } from "next";
 import { useFormatter, useTranslations } from "next-intl";
+import { CircleCheckIcon, CircleXIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 
@@ -49,33 +51,60 @@ export type CandidateDecisionControlsProps = Readonly<{
    * `router.refresh()` here duplicated that round trip and could hold a later
    * lost response on "Saving". */
   onDecided?: ((decision: SourcingResultsDecisionView) => void) | undefined;
+  /** Replaces "Approve" on the trigger where the approval also moves on to
+   * the next candidate. The dialog's own buttons keep their names. */
+  approveLabel?: string | undefined;
+  /** The two triggers, for a keyboard shortcut that presses them. */
+  approveTriggerRef?: Ref<HTMLButtonElement> | undefined;
+  rejectTriggerRef?: Ref<HTMLButtonElement> | undefined;
+  /** PRO-371. Keyboard hints printed after each trigger's label. */
+  approveHint?: ReactNode;
+  rejectHint?: ReactNode;
+  /** PRO-371. Reports whether a decision is being saved, and false when these
+   * controls go away. */
+  onPendingChange?: ((pending: boolean) => void) | undefined;
 }>;
 
 /**
- * The stored decision as words, never colour alone: the badge names it, the
- * saved reason and note follow, and the caption says who decided and when.
+ * The stored decision as words and a shape, never colour alone: the badge
+ * names it with the same sentence the candidate status reads, the reason and
+ * note ride inside it, and the caption says who decided and when.
  */
 export function CandidateDecisionBadge({
   decision,
 }: Readonly<{ decision: SourcingResultsDecisionView }>): ReactNode {
   const t = useTranslations("Product.Role.sourcing.results.decision");
+  const tStatus = useTranslations(
+    "Product.Role.sourcing.results.candidateStatus",
+  );
   const format = useFormatter();
   const approved = decision.action === "approve";
+  const reason =
+    decision.reasonText === null || decision.note === null
+      ? decision.reasonText
+      : t("reasonWithNote", {
+          reason: decision.reasonText,
+          note: decision.note,
+        });
   return (
     <div className="space-y-1">
-      <Badge variant={approved ? "success" : "destructive"}>
-        {approved ? t("approved") : t("rejected")}
+      <Badge
+        className="h-auto min-h-5 max-w-full rounded-xl py-0.5 text-left whitespace-normal"
+        variant={approved ? "success" : "destructive"}
+      >
+        {approved ? (
+          <CircleCheckIcon aria-hidden="true" data-icon="inline-start" />
+        ) : (
+          <CircleXIcon aria-hidden="true" data-icon="inline-start" />
+        )}
+        {approved
+          ? reason === null
+            ? tStatus("approved")
+            : tStatus("approvedWithReason", { reason })
+          : reason === null
+            ? tStatus("rejectedNoReason")
+            : tStatus("rejected", { reason })}
       </Badge>
-      {decision.reasonText === null ? null : (
-        <p className="type-caption break-words">
-          {decision.note === null
-            ? decision.reasonText
-            : t("reasonWithNote", {
-                reason: decision.reasonText,
-                note: decision.note,
-              })}
-        </p>
-      )}
       <p className="type-caption text-muted-foreground">
         {t("byMemberOn", {
           name: decision.actorDisplayName ?? t("unknownMember"),
@@ -100,6 +129,12 @@ export function CandidateDecisionControls({
   corrections = [],
   threadId = null,
   onDecided,
+  approveHint,
+  approveLabel,
+  approveTriggerRef,
+  onPendingChange,
+  rejectHint,
+  rejectTriggerRef,
 }: CandidateDecisionControlsProps): ReactNode {
   // The browser's clock when this row appeared, for the dwell the action
   // computes. It is read when a decision is submitted, never during render.
@@ -118,6 +153,14 @@ export function CandidateDecisionControls({
   const [isRejecting, setIsRejecting] = useState(false);
   const decisionRegion = useRef<HTMLDivElement | null>(null);
   const decided = decidedHere ?? row.decision;
+  // A recorded decision closes its dialog before the dialog can report that
+  // it stopped saving.
+  const saving = decidedHere === null && (isApproving || isRejecting);
+
+  useEffect(() => {
+    onPendingChange?.(saving);
+    return () => onPendingChange?.(false);
+  }, [onPendingChange, saving]);
 
   useEffect(() => {
     // The controls the Member just used are gone; keep their place.
@@ -174,6 +217,9 @@ export function CandidateDecisionControls({
         onPending={setIsApproving}
         onRecorded={recorded}
         readShownAt={readShownAt}
+        triggerHint={approveHint}
+        triggerLabel={approveLabel}
+        triggerRef={approveTriggerRef}
         triggerSize="sm"
         variant="approve"
       />
@@ -184,6 +230,8 @@ export function CandidateDecisionControls({
         onRecorded={recorded}
         reasons={reasons}
         readShownAt={readShownAt}
+        triggerHint={rejectHint}
+        triggerRef={rejectTriggerRef}
         triggerSize="sm"
         variant="reject"
       />

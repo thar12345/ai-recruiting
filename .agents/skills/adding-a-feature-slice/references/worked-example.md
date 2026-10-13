@@ -79,16 +79,16 @@ Run it only against the disposable local stack, as `AGENTS.md` ("Validation cont
 - `apps/web/src/features/roles/components/sourcing/candidate-decision-controls.tsx`: the Approve and Reject triggers and the decision badge. Its test is `candidate-decision-controls.test.tsx` in the same folder.
 - `apps/web/src/features/roles/components/candidate-decision-dialog.tsx`: the reason dialog that calls the approve and reject actions, driven by `useActionState`, with its error alert inside it.
 - `apps/web/messages/en.json`: all visible and accessibility copy, under `Product.Role.sourcing.results.decision` and `Product.rejection`.
-- `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`: a thin page. It requires a member, parses the query, and wraps the unfinished-runs and results sections in Suspense.
+- `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`: a thin page. It requires a member, parses the query, and wraps the workspace section, which also reads unfinished review runs for the step default and run picker, and the Review step's results in their own Suspense boundaries.
 
 Open `adding-a-web-action-or-page` and `writing-ui-copy-and-tokens` for these files.
 
 ## 8. Browser tests
 
 - `apps/web/e2e/sourcing-candidate-cards.spec.ts`: the test "approves and rejects from a card with the row's footprints and keeps focus in the card" checks stored rows and focus.
-- `apps/web/e2e/sourcing-unfinished-reviews.spec.ts`: the unfinished-run listing and the old-bookmark redirect.
+- `apps/web/e2e/sourcing-unfinished-reviews.spec.ts`: the run picker and the old-bookmark redirect.
 - `apps/web/e2e/sourcing-fixture.ts` and `apps/web/e2e/sourcing-review-locators.ts`: shared fixture and locators.
-- `scripts/ci-browser-smoke.sh`: the blocking `production` case runs only "lists an unfinished run as undecided and opens it on Decision = Undecided" under the label "Candidate review". The approve and reject test runs in the full matrix.
+- `scripts/ci-browser-smoke.sh`: the blocking `production` case runs only "picks an unfinished run from the run picker and opens it on Review" under the label "Candidate review". The approve and reject test runs in the full matrix.
 
 Open `writing-browser-tests` before adding or choosing a smoke title.
 

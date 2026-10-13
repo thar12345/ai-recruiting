@@ -13,7 +13,16 @@ import {
 } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { reviewCountsLine as countsLine } from "./sourcing-review-locators";
+import {
+  approvedStatus,
+  candidateDetail,
+  candidateItem,
+  expectReviewProgress,
+  openReviewStep,
+  rejectedStatus,
+  reviewCandidateList,
+  switchReviewView,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   readCandidateApprovalFootprint,
@@ -76,7 +85,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 
@@ -236,6 +245,16 @@ async function attachScreenshot(
   await testInfo.attach(name, { contentType: "image/png", path });
 }
 
+/** One of the header toggle's two links. */
+function viewLink(page: Page, which: "cards" | "focus"): Locator {
+  return page
+    .getByRole("group", { name: view.label, exact: true })
+    .getByRole("link", {
+      name: which === "cards" ? view.cards : view.focus,
+      exact: true,
+    });
+}
+
 function cardsUrl(roleId: string, runId?: string): string {
   const params = new URLSearchParams();
   if (runId !== undefined) params.set("run", runId);
@@ -260,11 +279,14 @@ test.describe("the Sourcing tab's card view", () => {
     await routeFixturePhotos(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(cardsUrl(fixture.roleId));
+    await openReviewStep(page);
 
-    await expect(
-      page.getByRole("button", { name: view.cards, exact: true }),
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(viewLink(page, "cards")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expect(page.getByRole("table")).toHaveCount(0);
+    await expect(reviewCandidateList(page)).toHaveCount(0);
     await expect(page.getByRole("article")).toHaveCount(25);
 
     const riverCard = candidateCard(page, "River Bista");
@@ -377,22 +399,33 @@ test.describe("the Sourcing tab's card view", () => {
     await expect(page).toHaveURL(/resultsReview=undecided/u);
     await expect(page).toHaveURL(/resultsView=cards/u);
 
-    // The toggle, by mouse and by keyboard.
-    await page.getByRole("button", { name: view.table, exact: true }).click();
+    // The toggle, by mouse and by keyboard. Both choices are links, so Back
+    // and Forward restore them.
+    await viewLink(page, "focus").click();
     await expect(page).not.toHaveURL(/resultsView=/u);
-    await expect(page.getByRole("table")).toBeVisible();
-    await page.getByRole("button", { name: view.cards, exact: true }).focus();
+    await expect(viewLink(page, "focus")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(reviewCandidateList(page)).toBeVisible();
+    await expect(page.getByRole("article")).toHaveCount(0);
+    await viewLink(page, "cards").focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/resultsView=cards/u);
     await expect(page.getByRole("article").first()).toBeVisible();
-    await expect(
-      page.getByRole("group", { name: view.label, exact: true }),
-    ).toBeVisible();
+
+    await page.goBack();
+    await expect(page).not.toHaveURL(/resultsView=/u);
+    await expect(reviewCandidateList(page)).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(/resultsView=cards/u);
+    await expect(page.getByRole("article").first()).toBeVisible();
 
     await page.reload();
-    await expect(
-      page.getByRole("button", { name: view.cards, exact: true }),
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(viewLink(page, "cards")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expect(page.getByRole("article").first()).toBeVisible();
   });
 
@@ -409,9 +442,11 @@ test.describe("the Sourcing tab's card view", () => {
       plain(3),
     ]);
     await page.goto(cardsUrl(fixture.roleId));
-    await expect(page.getByText(countsLine(3, 0, 0))).toBeVisible();
+    await openReviewStep(page);
+    await expectReviewProgress(page, { undecided: 3, ready: 0 });
 
     const approvalBefore = await readCandidateApprovalFootprint(fixture.roleId);
+    const approvedTags = `${approvalTags.strong_trajectory}, ${approvalTags.target_company_match}`;
     const sourcingUrl = page.url();
     const first = candidateCard(page, "Candidate 1");
     const approvalDialog = await openApprovalDialog(
@@ -453,12 +488,7 @@ test.describe("the Sourcing tab's card view", () => {
     await page.keyboard.press("Enter");
     await expect(approvalDialog).toBeHidden();
     await expect(
-      first.getByText(decision.approved, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      first.getByText(
-        `${approvalTags.strong_trajectory}, ${approvalTags.target_company_match}`,
-      ),
+      first.getByText(approvedStatus(approvedTags), { exact: true }),
     ).toBeVisible();
     await expect(first.getByText(/^by Synthetic Operator ·/u)).toBeVisible();
     await expect(page).toHaveURL(sourcingUrl);
@@ -497,7 +527,7 @@ test.describe("the Sourcing tab's card view", () => {
         dialogOpenMs: expect.any(Number),
       },
     });
-    await expect(page.getByText(countsLine(2, 1, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 2, ready: 1 });
 
     const second = candidateCard(page, "Candidate 2");
     // Escape cancels the approval dialog and records nothing.
@@ -541,10 +571,9 @@ test.describe("the Sourcing tab's card view", () => {
       .getByRole("button", { name: rejection.standards.too_senior })
       .click();
     await expect(
-      second.getByText(decision.rejected, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      second.getByText(rejection.standards.too_senior),
+      second.getByText(rejectedStatus(rejection.standards.too_senior), {
+        exact: true,
+      }),
     ).toBeVisible();
     expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual({
       ...rejectionBefore,
@@ -563,13 +592,14 @@ test.describe("the Sourcing tab's card view", () => {
     await expect(
       third.getByText("Missing the required customer discovery experience"),
     ).toBeVisible();
-    await expect(page.getByText(countsLine(0, 1, 2))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 0, ready: 1 });
 
     await page.reload();
     await expect(
-      candidateCard(page, "Candidate 1").getByText(decision.approved, {
-        exact: true,
-      }),
+      candidateCard(page, "Candidate 1").getByText(
+        approvedStatus(approvedTags),
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       candidateCard(page, "Candidate 2").getByText(
@@ -587,7 +617,57 @@ test.describe("the Sourcing tab's card view", () => {
     await expect(
       page.getByRole("button", { name: rejection.trigger }),
     ).toHaveCount(0);
+    // A decided card says what was decided, and an eligible candidate is
+    // never "ready to publish" beside it.
+    await expect(page.getByText(/Ready to publish/u)).toHaveCount(0);
     await attachScreenshot(page, testInfo, "sourcing-candidate-cards-decided");
+  });
+
+  test("opens a candidate in Focus from the card's name", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [
+      plain(1),
+      plain(2),
+      plain(3),
+    ]);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(cardsUrl(fixture.roleId));
+    await openReviewStep(page);
+    await expect(page.getByRole("article")).toHaveCount(3);
+
+    await candidateCard(page, "Candidate 2")
+      .getByRole("link", { name: "Candidate 2", exact: true })
+      .click();
+    await expect(page).toHaveURL(/[?&]candidate=/u);
+    await expect(page).not.toHaveURL(/[?&]resultsView=/u);
+    await expect(viewLink(page, "focus")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(page.getByRole("article")).toHaveCount(0);
+    await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await expect(
+      candidateDetail(page).getByRole("heading", {
+        level: 3,
+        name: "Candidate 2",
+      }),
+    ).toBeVisible();
+    // The choice is the address, so it survives a reload.
+    await page.reload();
+    await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await switchReviewView(page, "cards");
+    await expect(page.getByRole("article")).toHaveCount(3);
   });
 });
 
@@ -604,7 +684,8 @@ test.describe("the Sourcing tab's card view in dark mode at phone width", () => 
     await settleQueuedSourcingRun(fixture.roleId, [river, plain(2)]);
     await routeFixturePhotos(page);
     await page.goto(cardsUrl(fixture.roleId));
-    await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
+    await openReviewStep(page);
+    await expectReviewProgress(page, { undecided: 2, ready: 0 });
 
     const approval = await openApprovalDialog(
       page,
@@ -633,14 +714,14 @@ test.describe("the Sourcing tab's card view in dark mode at phone width", () => 
       note: "Shipped the same platform",
     });
     await expect(approval).toBeHidden();
-    await expect(
-      candidateCard(page, "River Bista").getByText(decision.approved, {
-        exact: true,
-      }),
-    ).toBeVisible();
+    // The badge reads the decision as one sentence: the tags and the note ride
+    // inside the status, which also names the Ready pool.
     await expect(
       candidateCard(page, "River Bista").getByText(
-        `${approvalTags.other}, ${approvalTags.exact_skill_match} — Shipped the same platform`,
+        approvedStatus(
+          `${approvalTags.other}, ${approvalTags.exact_skill_match} — Shipped the same platform`,
+        ),
+        { exact: true },
       ),
     ).toBeVisible();
 
@@ -662,7 +743,9 @@ test.describe("the Sourcing tab's card view in dark mode at phone width", () => 
       .getByRole("button", { name: rejection.standards.too_senior })
       .click();
     await expect(
-      other.getByText(decision.rejected, { exact: true }),
+      other.getByText(rejectedStatus(rejection.standards.too_senior), {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await noHorizontalOverflow(page);

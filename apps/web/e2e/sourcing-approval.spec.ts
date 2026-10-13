@@ -4,6 +4,11 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
+  actionFooter,
+  footerStatus,
+  sourcingWorkspace,
+} from "./sourcing-review-locators";
+import {
   appendConcurrentStrategyVersion,
   createSourcingFixture,
   seedActiveSourcingRun,
@@ -71,22 +76,24 @@ test.describe("approving a Role's sourcing strategy", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText(sourcing.approval.status.notApproved, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.approval.status.notApproved,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       page.getByText(sourcing.run.notApproved, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toBeDisabled();
 
     await page.getByRole("button", { name: sourcing.approval.approve }).click();
 
-    await expect(
-      page
-        .getByRole("status")
-        .getByText(sourcing.approval.feedback.approved, { exact: true }),
-    ).toBeVisible();
+    // The result is announced by the footer's one status line, which now says
+    // who approved; no separate success alert is stacked beside it.
+    await expect(footerStatus(page)).toHaveText(/^Approved by /u);
+    await expect(actionFooter(page).getByRole("alert")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: sourcing.approval.undo }),
     ).toBeVisible();
@@ -95,7 +102,7 @@ test.describe("approving a Role's sourcing strategy", () => {
       page.getByText(sourcing.run.notApproved, { exact: true }),
     ).not.toBeVisible();
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toBeEnabled();
 
     await page.reload();
@@ -104,7 +111,7 @@ test.describe("approving a Role's sourcing strategy", () => {
     ).toBeVisible();
     await expect(page.getByText(/Approved by /u)).toBeVisible();
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toBeEnabled();
   });
 
@@ -181,7 +188,9 @@ test.describe("approving a Role's sourcing strategy", () => {
     // installed only after that reload, since it does not survive navigation.
     await page.reload();
     await expect(
-      page.getByText(sourcing.chat.thinking.queued, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(sourcing.chat.thinking.queued, {
+        exact: true,
+      }),
     ).toBeVisible();
     await page.clock.install();
 
@@ -224,7 +233,9 @@ test.describe("approving a Role's sourcing strategy", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText("Founding Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Founding Account Executive", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     // Another tab's edit lands first, while this one still holds the stale
@@ -270,17 +281,13 @@ test.describe("approving a Role's sourcing strategy", () => {
 
     await page.getByRole("button", { name: sourcing.approval.undo }).click();
 
-    await expect(
-      page
-        .getByRole("status")
-        .getByText(sourcing.approval.feedback.withdrawn, { exact: true }),
-    ).toBeVisible();
+    await expect(footerStatus(page)).toHaveText(
+      sourcing.approval.status.notApproved,
+    );
     await expect(
       page.getByRole("button", { name: sourcing.approval.approve }),
     ).toBeVisible();
-    await expect(
-      page.getByText(sourcing.approval.status.notApproved, { exact: true }),
-    ).toBeVisible();
+    await expect(actionFooter(page).getByRole("alert")).toHaveCount(0);
   });
 
   test("disables Undo with its reason while a search is active", async ({
@@ -332,6 +339,17 @@ test.describe("the Sourcing tab's approval card at phone width", () => {
     await expect(
       page.getByRole("button", { name: sourcing.approval.approve }),
     ).toBeVisible();
+
+    // Every enabled control in the pinned footer is a comfortable touch target.
+    const targets = await actionFooter(page)
+      .locator("button:not(:disabled), a[href]")
+      .all();
+    expect(targets.length).toBeGreaterThan(0);
+    for (const target of targets) {
+      const box = await target.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
 
     const hasHorizontalOverflow = await page.evaluate(
       () =>

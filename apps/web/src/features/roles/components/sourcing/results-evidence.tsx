@@ -2,24 +2,42 @@
 
 import Link from "next/link";
 import type { Route } from "next";
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  CircleDotIcon,
+  CircleHelpIcon,
+  CircleMinusIcon,
+  CircleXIcon,
+  LoaderCircleIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
 
 import type {
+  SourcingChecklistEvidence,
   SourcingChecklistEvidenceDetail,
   SourcingChecklistRequirementStatus,
   SourcingProfileJudgementVerdict,
 } from "@provena/contracts";
 
-import type { SourcingResultsRowView } from "@/features/roles/sourcing-results-view-model";
+import { cn } from "@/lib/utils";
+import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
+import type {
+  SourcingCandidateStatusView,
+  SourcingResultsReviewRowView,
+  SourcingResultsRowView,
+} from "@/features/roles/sourcing-results-view-model";
 
 import { CriterionVerdictPopover } from "./criterion-verdict-popover";
 import type { RowCriterionCorrections } from "./use-criterion-corrections";
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
-// against the whole message tree, following `sourcing-controls.tsx`.
+// against the whole message tree, following `sourcing-action-footer.tsx`.
 export type Translate = ReturnType<
   typeof useTranslations<"Product.Role.sourcing">
 >;
@@ -41,6 +59,14 @@ const alsoInDecisionKeys = {
   pending: "results.alsoIn.decision.pending",
   rejected: "results.alsoIn.decision.rejected",
   skipped: "results.alsoIn.decision.skipped",
+} as const;
+
+const candidateStatusKeys = {
+  approved: "results.candidateStatus.approved",
+  approvedWithReason: "results.candidateStatus.approvedWithReason",
+  rejected: "results.candidateStatus.rejected",
+  rejectedNoReason: "results.candidateStatus.rejectedNoReason",
+  undecidedEligible: "results.candidateStatus.undecidedEligible",
 } as const;
 
 const tierUnscoredKeys = {
@@ -94,11 +120,15 @@ export function eligibilityText(
  */
 export function AlsoInStatus({
   alsoIn,
+  linked = true,
   roleId,
   t,
   threadId,
 }: Readonly<{
   alsoIn: NonNullable<SourcingResultsRowView["alsoIn"]>;
+  /** False inside a control that is itself the link's target, such as a
+   * Focus list item: the words stay, the nested link goes. */
+  linked?: boolean;
   roleId: string;
   t: Translate;
   threadId: string | null;
@@ -113,11 +143,14 @@ export function AlsoInStatus({
   const decision = t(alsoInDecisionKeys[alsoIn.decision]);
   const href =
     `/roles/${roleId}/sourcing?thread=${alsoIn.strategyId}&run=${alsoIn.runId}` as Route;
-  const link = (chunks: React.ReactNode) => (
-    <Link className="underline underline-offset-2" href={href}>
-      {chunks}
-    </Link>
-  );
+  const link = (chunks: React.ReactNode) =>
+    linked ? (
+      <Link className="underline underline-offset-2" href={href}>
+        {chunks}
+      </Link>
+    ) : (
+      chunks
+    );
   return (
     <>
       {alsoIn.strategyId === threadId
@@ -133,6 +166,67 @@ export function AlsoInStatus({
           })}
     </>
   );
+}
+
+/**
+ * PRO-357. The one status line for a candidate, from `candidateStatus`: the
+ * decision when there is one, "Undecided · eligible" for an eligible row still
+ * to decide, and only otherwise the Also-in or eligibility reading. Run-time
+ * eligibility is never shown alone next to a decision.
+ */
+export function CandidateStatus({
+  fullyScored,
+  linked = true,
+  roleId,
+  runStatus,
+  status,
+  t,
+  threadId,
+}: Readonly<{
+  fullyScored: boolean;
+  linked?: boolean;
+  roleId: string;
+  runStatus: string;
+  status: SourcingCandidateStatusView;
+  t: Translate;
+  threadId: string | null;
+}>) {
+  switch (status.kind) {
+    case "approved":
+      return (
+        <>
+          {status.reasonText === null
+            ? t(candidateStatusKeys.approved)
+            : t(candidateStatusKeys.approvedWithReason, {
+                reason: status.reasonText,
+              })}
+        </>
+      );
+    case "rejected":
+      return (
+        <>
+          {status.reasonText === null
+            ? t(candidateStatusKeys.rejectedNoReason)
+            : t(candidateStatusKeys.rejected, { reason: status.reasonText })}
+        </>
+      );
+    case "undecided_eligible":
+      return <>{t(candidateStatusKeys.undecidedEligible)}</>;
+    case "also_in":
+      return (
+        <AlsoInStatus
+          alsoIn={status.alsoIn}
+          linked={linked}
+          roleId={roleId}
+          t={t}
+          threadId={threadId}
+        />
+      );
+    case "eligibility":
+      return (
+        <>{eligibilityText(t, status.eligibility, runStatus, fullyScored)}</>
+      );
+  }
 }
 
 export function matchText(t: Translate, row: SourcingResultsRowView): string {
@@ -354,6 +448,153 @@ export function whyDetails(
   return details;
 }
 
+type ChecklistRequirementEvidence =
+  SourcingChecklistEvidence["requirements"][number];
+
+/**
+ * One requirement as words: the sentence naming its label and status, and the
+ * caption beneath it. A judged requirement names the judge's verdict and shows
+ * its one-sentence explanation. A requirement the judge never resolved reads
+ * "Not judged" on a not-fully-scored row and "Scoring…" otherwise. A
+ * requirement an `employer_definition` branch decided carries a growth figure
+ * and whether it was measured while the person was there or against today's
+ * snapshot; the chip and the Focus list read the same figures.
+ */
+function requirementReading(
+  t: Translate,
+  format: Format,
+  row: SourcingResultsRowView,
+  item: ChecklistRequirementEvidence,
+  label: string,
+  currentYear: number,
+): Readonly<{ text: string; caption: string | null }> {
+  if (item.judgement !== null) {
+    return {
+      text: t("results.why.chip", {
+        label,
+        status: t(whyVerdictKey[item.judgement.verdict]),
+      }),
+      caption: item.judgement.explanation,
+    };
+  }
+  const status =
+    item.status === "pending_judgement" && row.notFullyScored
+      ? t("results.why.notJudged")
+      : t(whyStatusKey[item.status]);
+  const growthPercent = item.evidence.growthPctPerYear;
+  const growthMeasured = item.evidence.growthMeasured;
+  const text =
+    growthPercent === null || growthMeasured === null
+      ? t("results.why.chip", { label, status })
+      : t("results.why.chipWithGrowth", {
+          growth: t(growthMeasuredKey[growthMeasured], {
+            percent: growthPercent,
+          }),
+          label,
+          status,
+        });
+  const details = whyDetails(
+    t,
+    format,
+    item.evidence,
+    item.status,
+    currentYear,
+  );
+  return { text, caption: details.length === 0 ? null : details.join(" · ") };
+}
+
+type RowCriterion = SourcingResultsReviewRowView["criteria"][number];
+
+/** PRO-347. What a judged requirement's verdict carries beyond the judge's own
+ * word: the Member's stored correction, or the one being drafted. Null for a
+ * requirement the judge did not decide or whose criterion the facet read did
+ * not carry. */
+function criterionCorrectionOf(
+  row: SourcingResultsRowView,
+  item: ChecklistRequirementEvidence,
+  corrections: RowCriterionCorrections | undefined,
+): Readonly<{
+  criterion: RowCriterion;
+  stored: RowCriterion["correction"];
+  draft: CriterionCorrectionDraft | undefined;
+  editable: boolean;
+}> | null {
+  if (item.judgement === null) return null;
+  const criterion = row.review?.criteria.find(
+    (candidate) =>
+      candidate.role === "requirement" && candidate.requirementId === item.id,
+  );
+  if (criterion === undefined) return null;
+  return {
+    criterion,
+    stored: criterion.correction ?? null,
+    draft: corrections?.drafts.get(criterion.criterionEvaluationId),
+    editable: corrections?.editable === true && criterion.judgeVerdict !== null,
+  };
+}
+
+/** PRO-347. The words a correction reads in, beside a verdict: the stored
+ * one, or else the chosen one not yet sent, and "Disagree" while the row can
+ * still be decided. Shared by the Why chips and the Focus checklist list. */
+function CriterionCorrectionBadges({
+  corrections,
+  correction,
+  label,
+  t,
+}: Readonly<{
+  corrections: RowCriterionCorrections | undefined;
+  correction: NonNullable<ReturnType<typeof criterionCorrectionOf>>;
+  label: string;
+  t: Translate;
+}>) {
+  const { criterion, draft, editable, stored } = correction;
+  return (
+    <>
+      {stored === null ? null : (
+        <Badge variant="outline">
+          {t("results.why.correction.stored", {
+            verdict: t(whyVerdictKey[stored.humanVerdict]),
+          })}
+        </Badge>
+      )}
+      {stored !== null || draft === undefined ? null : (
+        <Badge variant="outline">
+          {t("results.why.correction.chosen", {
+            verdict: t(whyVerdictKey[draft.humanVerdict]),
+          })}
+        </Badge>
+      )}
+      {editable && criterion.judgeVerdict !== null ? (
+        <CriterionVerdictPopover
+          criterionEvaluationId={criterion.criterionEvaluationId}
+          draft={draft ?? null}
+          judgeVerdict={criterion.judgeVerdict}
+          label={label}
+          onChange={(next) =>
+            corrections?.onChange(criterion.criterionEvaluationId, next)
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** PRO-347. The note stored with a correction, in words. */
+function CriterionCorrectionNote({
+  correction,
+  t,
+}: Readonly<{
+  correction: NonNullable<ReturnType<typeof criterionCorrectionOf>>;
+  t: Translate;
+}>) {
+  const note = correction.stored?.note ?? null;
+  return note === null ? null : (
+    <p className="type-caption text-muted-foreground">
+      {t("results.why.correction.storedNote", { note })}
+    </p>
+  );
+}
+
 /** S1 (PRO-300). One chip per requirement, never colour alone: the badge
  * variant is a supplementary visual cue, but the label and status word are
  * both plain text a screen reader announces the same way a sighted Member
@@ -389,118 +630,176 @@ export function WhyChips({
   return (
     <ul className="flex flex-wrap gap-1.5">
       {row.checklistEvidence.requirements.map((item) => {
-        const label = requirementLabels[item.id] ?? item.id;
-        // S6 (PRO-305): a judged requirement names the judge's verdict, and
-        // its one-sentence explanation stays visible beneath the chip. A
-        // judgement requirement the judge never resolved reads "Not judged"
-        // on a not-fully-scored row and "Scoring…" otherwise.
-        if (item.judgement !== null) {
-          const verdict = t(whyVerdictKey[item.judgement.verdict]);
-          // PRO-347: the judged criterion this chip answers, when the facet
-          // read carried it. Its stored correction, or the one the Member is
-          // drafting, reads beside the chip in words.
-          const criterion = row.review?.criteria.find(
-            (candidate) =>
-              candidate.role === "requirement" &&
-              candidate.requirementId === item.id,
-          );
-          const stored = criterion?.correction ?? null;
-          const draft =
-            criterion === undefined
-              ? undefined
-              : corrections?.drafts.get(criterion.criterionEvaluationId);
-          const editable =
-            corrections?.editable === true &&
-            criterion !== undefined &&
-            criterion.judgeVerdict !== null;
-          return (
-            <li className="max-w-full space-y-0.5" key={item.id}>
-              <div className="flex flex-wrap items-center gap-1">
-                <Badge variant={whyBadgeVariant[item.status]}>
-                  {t("results.why.chip", { label, status: verdict })}
-                </Badge>
-                {stored === null ? null : (
-                  <Badge variant="outline">
-                    {t("results.why.correction.stored", {
-                      verdict: t(whyVerdictKey[stored.humanVerdict]),
-                    })}
-                  </Badge>
-                )}
-                {stored !== null || draft === undefined ? null : (
-                  <Badge variant="outline">
-                    {t("results.why.correction.chosen", {
-                      verdict: t(whyVerdictKey[draft.humanVerdict]),
-                    })}
-                  </Badge>
-                )}
-                {editable &&
-                criterion !== undefined &&
-                criterion.judgeVerdict !== null ? (
-                  <CriterionVerdictPopover
-                    criterionEvaluationId={criterion.criterionEvaluationId}
-                    draft={draft ?? null}
-                    judgeVerdict={criterion.judgeVerdict}
-                    label={label}
-                    onChange={(next) =>
-                      corrections?.onChange(
-                        criterion.criterionEvaluationId,
-                        next,
-                      )
-                    }
-                  />
-                ) : null}
-              </div>
-              <p className="type-caption text-muted-foreground">
-                {item.judgement.explanation}
-              </p>
-              {stored === null || stored.note === null ? null : (
-                <p className="type-caption text-muted-foreground">
-                  {t("results.why.correction.storedNote", {
-                    note: stored.note,
-                  })}
-                </p>
-              )}
-            </li>
-          );
-        }
-        const status =
-          item.status === "pending_judgement" && row.notFullyScored
-            ? t("results.why.notJudged")
-            : t(whyStatusKey[item.status]);
-        // S3 (PRO-302): a requirement an `employer_definition` branch decided
-        // carries a growth figure and whether it was measured while the
-        // person was there or against today's snapshot.
-        const growthPercent = item.evidence.growthPctPerYear;
-        const growthMeasured = item.evidence.growthMeasured;
-        const text =
-          growthPercent === null || growthMeasured === null
-            ? t("results.why.chip", { label, status })
-            : t("results.why.chipWithGrowth", {
-                growth: t(growthMeasuredKey[growthMeasured], {
-                  percent: growthPercent,
-                }),
-                label,
-                status,
-              });
-        const details = whyDetails(
+        const reading = requirementReading(
           t,
           format,
-          item.evidence,
-          item.status,
+          row,
+          item,
+          requirementLabels[item.id] ?? item.id,
           currentYear,
         );
+        const label = requirementLabels[item.id] ?? item.id;
+        const correction = criterionCorrectionOf(row, item, corrections);
         return (
           <li className="max-w-full space-y-0.5" key={item.id}>
-            <Badge variant={whyBadgeVariant[item.status]}>{text}</Badge>
-            {details.length === 0 ? null : (
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge variant={whyBadgeVariant[item.status]}>
+                {reading.text}
+              </Badge>
+              {correction === null ? null : (
+                <CriterionCorrectionBadges
+                  correction={correction}
+                  corrections={corrections}
+                  label={label}
+                  t={t}
+                />
+              )}
+            </div>
+            {reading.caption === null ? null : (
               <p className="type-caption text-muted-foreground">
-                {details.join(" · ")}
+                {reading.caption}
               </p>
+            )}
+            {correction === null ? null : (
+              <CriterionCorrectionNote correction={correction} t={t} />
             )}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+const requirementIcons = {
+  fail: { Icon: CircleXIcon, className: "text-destructive" },
+  near: { Icon: CircleDotIcon, className: "text-warning" },
+  pass: { Icon: CircleCheckIcon, className: "text-success" },
+  pending_judgement: {
+    Icon: LoaderCircleIcon,
+    className: "text-muted-foreground",
+  },
+  unverified: { Icon: CircleHelpIcon, className: "text-muted-foreground" },
+} as const satisfies Record<
+  SourcingChecklistRequirementStatus,
+  Readonly<{ Icon: LucideIcon; className: string }>
+>;
+
+/**
+ * PRO-370. The Focus detail pane's "Against your checklist": the same readings
+ * as `WhyChips`, one line per requirement, each led by an icon of its own
+ * shape so the status never rests on colour. The icon is decorative; the words
+ * say Met, Near, Not met, Not known or Scoring.
+ */
+export function ChecklistEvidenceList({
+  corrections,
+  requirementLabels,
+  row,
+  t,
+}: Readonly<{
+  /** PRO-347. Held verdict corrections, as for the Why chips. */
+  corrections?: RowCriterionCorrections;
+  requirementLabels: Readonly<Record<string, string>>;
+  row: SourcingResultsRowView;
+  t: Translate;
+}>) {
+  const format = useFormatter();
+  if (row.checklistEvidence === null) {
+    if (row.scoringState !== "pending") return null;
+    const { Icon, className } = requirementIcons.pending_judgement;
+    return (
+      <ul className="space-y-2">
+        <li className="flex items-start gap-2">
+          <Icon
+            aria-hidden="true"
+            className={cn("mt-0.5 size-4 shrink-0", className)}
+          />
+          <span>{t("results.why.pending")}</span>
+        </li>
+      </ul>
+    );
+  }
+  const currentYear = new Date().getUTCFullYear();
+  return (
+    <ul className="space-y-2">
+      {row.checklistEvidence.requirements.map((item) => {
+        const reading = requirementReading(
+          t,
+          format,
+          row,
+          item,
+          requirementLabels[item.id] ?? item.id,
+          currentYear,
+        );
+        const { Icon, className } = requirementIcons[item.status];
+        const label = requirementLabels[item.id] ?? item.id;
+        const correction = criterionCorrectionOf(row, item, corrections);
+        return (
+          <li className="flex items-start gap-2" key={item.id}>
+            <Icon
+              aria-hidden="true"
+              className={cn("mt-0.5 size-4 shrink-0", className)}
+            />
+            <div className="min-w-0 break-words">
+              <p>{reading.text}</p>
+              {correction === null ||
+              (correction.stored === null &&
+                correction.draft === undefined &&
+                !correction.editable) ? null : (
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  <CriterionCorrectionBadges
+                    correction={correction}
+                    corrections={corrections}
+                    label={label}
+                    t={t}
+                  />
+                </div>
+              )}
+              {reading.caption === null ? null : (
+                <p className="type-caption text-muted-foreground">
+                  {reading.caption}
+                </p>
+              )}
+              {correction === null ? null : (
+                <CriterionCorrectionNote correction={correction} t={t} />
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const candidateStatusIcons = {
+  also_in: CircleMinusIcon,
+  approved: CircleCheckIcon,
+  eligibility: CircleAlertIcon,
+  rejected: CircleXIcon,
+  undecided_eligible: CircleDashedIcon,
+} as const satisfies Record<SourcingCandidateStatusView["kind"], LucideIcon>;
+
+const candidateStatusIconClassNames = {
+  also_in: "text-muted-foreground",
+  approved: "text-success",
+  eligibility: "text-muted-foreground",
+  rejected: "text-destructive",
+  undecided_eligible: "text-muted-foreground",
+} as const satisfies Record<SourcingCandidateStatusView["kind"], string>;
+
+/** PRO-370. The decorative shape beside a `CandidateStatus` line; the words
+ * carry the meaning. */
+export function CandidateStatusIcon({
+  status,
+}: Readonly<{ status: SourcingCandidateStatusView }>) {
+  const Icon = candidateStatusIcons[status.kind];
+  return (
+    <Icon
+      aria-hidden="true"
+      className={cn(
+        "size-4 shrink-0",
+        candidateStatusIconClassNames[status.kind],
+      )}
+    />
   );
 }
 

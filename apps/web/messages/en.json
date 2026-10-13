@@ -616,9 +616,7 @@
       "sourcing": {
         "chat": {
           "title": "Sourcing agent",
-          "contextLabel": "Context",
-          "roleBrain": "Role Brain",
-          "companyBrain": "Company Brain",
+          "contextCaption": "Uses the Role Brain and Company Brain",
           "inputLabel": "Message the sourcing agent",
           "inputPlaceholder": "Describe who you want, e.g. founding AEs who worked at Ramp, based in NYC",
           "inputHint": "Enter to send · Shift+Enter for a new line",
@@ -628,6 +626,7 @@
           "agentLabel": "Sourcing agent",
           "emptyState": "Describe who you want, and the agent will set up a search strategy.",
           "assumptionsLabel": "Assumptions",
+          "assumptionsToggle": "{count, plural, one {# assumption} other {# assumptions}}",
           "thinking": {
             "queued": "Waiting to start…",
             "draftingFilters": "Drafting filters…",
@@ -883,7 +882,6 @@
             "titleHeldAny": "has held the title {values}",
             "school": "attended {values}",
             "judgement": "judged from the profile: {text}",
-            "withAllowance": "{rule} ({allowance})",
             "withMinMonths": "{rule} for at least {months, plural, one {# month} other {# months}}",
             "withMinYears": "{rule} for at least {years, plural, one {# year} other {# years}}"
           },
@@ -896,10 +894,12 @@
             "genderNote": "Gender is inferred from the first name. Ambiguous or unfamiliar names read as Not known, and coverage is uneven outside the US."
           },
           "requirementPassedCount": "{passedCount, number} scanned so far passed",
+          "editAllowance": "Edit allowance: {label}",
+          "editWeight": "Edit weight: {label}",
+          "editorClose": "Cancel",
           "definitions": {
             "title": "Definitions",
             "description": "Editable company-fact definitions an \"employer meets a definition\" requirement can reference.",
-            "empty": "No definitions yet.",
             "usedBy": "Used by {count, plural, =0 {no requirements} one {# requirement} other {# requirements}}",
             "edit": "Edit definition: {name}",
             "cancel": "Cancel",
@@ -963,6 +963,7 @@
             }
           },
           "allowanceEditor": {
+            "title": "Allowance",
             "minLabel": "Min (mo)",
             "maxLabel": "Max (mo)",
             "minLabelYears": "Min (yr)",
@@ -973,6 +974,7 @@
             "saveLabel": "Save allowance: {label}"
           },
           "weightEditor": {
+            "title": "Weight",
             "label": "Weight",
             "save": "Save",
             "saving": "Saving…",
@@ -980,7 +982,6 @@
           }
         },
         "approval": {
-          "title": "Approve the strategy",
           "approve": "Approve strategy",
           "undo": "Undo approval",
           "status": {
@@ -998,9 +999,7 @@
           },
           "feedback": {
             "refusedTitle": "That didn't go through",
-            "approved": "Strategy approved.",
-            "withdrawn": "Approval withdrawn.",
-            "conflict": "Someone else changed this strategy. The card below is up to date.",
+            "conflict": "Someone else changed this strategy. It now shows their change.",
             "notFound": "This Role could no longer be found.",
             "roleLocked": "This Role is archived, so its strategy cannot be approved.",
             "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be approved.",
@@ -1014,7 +1013,6 @@
           "title": "Role activation",
           "activate": "Activate Role",
           "pending": "Activating…",
-          "timeZone": "Reviewed time zone: {timeZone}",
           "timeZoneField": {
             "label": "Role time zone",
             "description": "Confirm the time zone this Role works in. Activation saves it.",
@@ -1048,11 +1046,16 @@
           },
           "otherThreadApproved": "This chat's strategy isn't approved yet. <chat>“{title}”</chat> is: activate from there."
         },
+        "footer": {
+          "approveChecklist": "Approve checklist",
+          "runSearch": "Run search",
+          "reviewCandidates": "Review {count, plural, one {# candidate} other {# candidates}}",
+          "viewCandidates": "View candidates"
+        },
         "run": {
-          "title": "Run the search",
-          "run": "Run",
           "runAgain": "Run again",
           "notApproved": "Approve the strategy before running a search.",
+          "notApprovedChecklist": "Approve the checklist before running a search.",
           "roleInactive": "This Role must be Active before running a search.",
           "batchSizeLabel": "Candidates to fetch",
           "queued": "Queued…",
@@ -1078,9 +1081,8 @@
             "workflowRetriesExhausted": "The search couldn't be reached.",
             "unknown": "The search could not finish."
           },
-          "queuedFeedback": "Search queued.",
           "error": {
-            "conflict": "Someone else changed this strategy. The card below is up to date.",
+            "conflict": "Someone else changed this strategy. It now shows their change.",
             "creditCapAcknowledgementRequired": "Confirm the credit cap warning before running.",
             "invalidRequest": "That request could not be understood.",
             "notFound": "This Role could no longer be found.",
@@ -1123,16 +1125,8 @@
           "rescoreCompleted": "Re-checked {recheckedCount, number} people: {matchCount, number} still match, {nearMissCount, number} near-misses · 0 credits{hasNotRechecked, select, true { · {notRecheckedCount, number} not re-checked (redacted)} other {}}",
           "continuationCompleted": "Found {scannedCount, number} more people scanned · {matchCount, number} matches and {nearMissCount, number} near-misses in all · stopped: {stopReasonText}",
           "findMore": {
-            "title": "Find more matches",
             "action": "Find more",
-            "matchesToFindLabel": "Matches to find more",
-            "unavailable": {
-              "notCompleted": "A search is still in progress.",
-              "poolExhausted": "The provider's pool for this search has been exhausted.",
-              "noCursor": "This search cannot be continued from where it left off.",
-              "notApproved": "Approve the current strategy before finding more matches.",
-              "poolChangedPossible": "The strategy has changed since this search ran. Run a new search to use the current pool."
-            }
+            "matchesToFindLabel": "Matches to find more"
           },
           "blocked": {
             "otherThread": "A search is running in <chat>“{title}”</chat>. Run and Find more wait until it finishes.",
@@ -1145,13 +1139,12 @@
           "emptyDescription": "Run a search to see candidates here.",
           "emptyAfterRunTitle": "No candidates found",
           "emptyAfterRunDescription": "This search returned no eligible candidates.",
-          "tableScrollLabel": "Candidate results table; scroll horizontally for all columns",
           "filters": {
             "title": "Filter candidates",
             "company": "Company",
             "tier": "Tier",
             "score": "Score",
-            "pageSize": "Rows per page",
+            "pageSize": "Candidates per page",
             "all": "All",
             "companyNotRecorded": "Company not recorded",
             "unknownSelectedCompany": "Selected company (not in this run)",
@@ -1195,17 +1188,13 @@
             }
           },
           "columns": {
-            "candidate": "Candidate",
-            "currentRole": "Current role",
             "match": "Match",
             "score": "Score",
             "why": "Why",
             "tier": "Tier",
             "reason": "Reason",
             "trajectory": "Growth trajectory",
-            "tenure": "Tenure",
-            "status": "Status",
-            "decision": "Decision"
+            "tenure": "Tenure"
           },
           "why": {
             "chip": "{label} · {status}",
@@ -1295,7 +1284,7 @@
             "unknown": "Not enough history"
           },
           "status": {
-            "eligible": "Ready to publish",
+            "eligible": "Eligible",
             "scoring": "Scoring…",
             "scoredRunIncomplete": "Scored — run incomplete",
             "scoringIncomplete": "Scoring incomplete",
@@ -1304,8 +1293,14 @@
             "recentContact": "Recently contacted",
             "error": "Could not be evaluated"
           },
+          "candidateStatus": {
+            "approved": "Approved · in the Ready pool",
+            "approvedWithReason": "Approved · {reason} · in the Ready pool",
+            "rejected": "Rejected · {reason}",
+            "rejectedNoReason": "Rejected",
+            "undecidedEligible": "Undecided · eligible"
+          },
           "linkedinLink": "LinkedIn profile for {name}",
-          "noCurrentRole": "Not available",
           "pagination": {
             "label": "Candidate result pages",
             "pageLabel": "Page",
@@ -1314,19 +1309,14 @@
             "previous": "Previous",
             "next": "Next"
           },
-          "review": {
-            "counts": "{undecided, number} undecided · {approved, number} approved · {rejected, number} rejected",
-            "outreach": "Go to Outreach · {count, number} Ready from this run"
-          },
           "view": {
             "label": "View",
-            "table": "Table",
-            "cards": "Cards"
+            "focus": "Focus",
+            "cards": "Cards",
+            "openInFocus": "Opens this candidate in the Focus view"
           },
           "decision": {
             "approve": "Approve",
-            "approved": "Approved",
-            "rejected": "Rejected",
             "byMemberOn": "by {name} · {date}",
             "unknownMember": "a Member",
             "reasonWithNote": "{reason} — {note}",
@@ -1361,7 +1351,7 @@
             "unavailableDescription": "Reload the page in a moment. The candidates are still listed below.",
             "banner": {
               "roleInactiveTitle": "Role not active",
-              "roleInactive": "This Role is not active. Activate it from the Role activation card above before approving or rejecting candidates.",
+              "roleInactive": "This Role is not active. Activate it from Set up search before approving or rejecting candidates.",
               "roleBrainNotApprovedTitle": "Role Brain not approved",
               "roleBrainNotApproved": "Approve the current Role Brain before reviewing candidates.",
               "roleBrainLink": "Open the Role overview",
@@ -1418,6 +1408,27 @@
           "detailsNotSaved": "Degree, location, and school description details were not saved in this older profile.",
           "shortenedText": "Saved source text was shortened by Provena.",
           "profileUnavailable": "Profile details aren't available right now"
+        },
+        "review": {
+          "listLabel": "Candidates on this page",
+          "detailLabel": "Selected candidate",
+          "progress": "{decided, number} of {total, number} decided",
+          "selectPrompt": "Choose a candidate to review.",
+          "allDecided": "Every candidate on this page is decided",
+          "nextPage": "Next page",
+          "back": "Back to candidates",
+          "againstChecklist": "Against your checklist",
+          "approveAndNext": "Approve and next",
+          "next": "Next candidate",
+          "previous": "Previous candidate",
+          "shortcuts": {
+            "description": "Shortcuts in this view: J next, K previous, A approve, R reject.",
+            "approve": "A",
+            "reject": "R",
+            "next": "J",
+            "previous": "K"
+          },
+          "notOnPage": "That candidate isn't on this page, so the first undecided candidate is shown."
         },
         "calibration": {
           "title": "Calibration",
@@ -1479,15 +1490,21 @@
           }
         },
         "reviewRuns": {
-          "title": "Unfinished candidate reviews",
+          "pickerLabel": "Choose a run",
           "run": "Run {run, number}",
-          "counts": "{count, number} undecided",
-          "review": "Review undecided · {count, number}",
-          "results": "View results",
+          "item": "Run {run, number} · {date} · {count, number} undecided",
+          "itemOtherChat": "Run {run, number} · {date} · {count, number} undecided · Chat: {title}",
+          "sendToOutreach": "Send {count, number} to Outreach",
           "more": "Show older runs",
           "unavailableTitle": "Saved review runs aren't available right now",
-          "unavailableDescription": "Results above remain available. Reload to try this review history again.",
-          "thread": "Chat: {title}"
+          "unavailableDescription": "The candidates below are still available. Reload to try loading other runs again."
+        },
+        "steps": {
+          "navLabel": "Sourcing steps",
+          "setup": "Set up search",
+          "review": "Review candidates",
+          "reviewWithCount": "Review candidates · {count, number} to review",
+          "number": "{number, number}"
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
@@ -1505,6 +1522,7 @@
         },
         "threads": {
           "navLabel": "Chats",
+          "selectorLabel": "Chat: {chat}",
           "untitled": "New chat",
           "new": "New chat",
           "newPending": "Opening…",
@@ -1516,7 +1534,6 @@
           "renameCancel": "Cancel rename",
           "close": "Close chat",
           "archivedBadge": "Archived",
-          "archivedMenu": "Archived chats ({count, number})",
           "archivedMenuHeading": "Archived chats",
           "archivedOn": "Closed {date}",
           "archivedBanner": "“{title}” is archived and read-only. Restore it to keep working in it.",
@@ -1533,7 +1550,7 @@
             "closeDialog": "Close dialog"
           },
           "error": {
-            "conflict": "Someone else changed this chat first. The strip is up to date.",
+            "conflict": "Someone else changed this chat first. The chat list is up to date.",
             "invalidRequest": "That name couldn't be saved. Use 1 to 80 characters.",
             "notFound": "This chat could no longer be found.",
             "roleLocked": "This Role is archived, so its chats can't be changed.",

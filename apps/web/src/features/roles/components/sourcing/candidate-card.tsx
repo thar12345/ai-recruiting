@@ -3,12 +3,14 @@
 import type { CandidateReviewProfile } from "@provena/application";
 import { useTranslations } from "next-intl";
 
-import type {
-  SourcingResultsDecisionPresentation,
-  SourcingResultsDecisionView,
-  SourcingResultsReviewRunView,
-  SourcingResultsRowView,
-  SourcingResultsRunView,
+import {
+  candidateStatus,
+  decisionControlsShown,
+  type SourcingResultsDecisionPresentation,
+  type SourcingResultsDecisionView,
+  type SourcingResultsReviewRunView,
+  type SourcingResultsRowView,
+  type SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 
 import { CandidateDecisionControls } from "./candidate-decision-controls";
@@ -18,9 +20,9 @@ import {
   type RowCriterionCorrections,
 } from "./use-criterion-corrections";
 import {
-  AlsoInStatus,
+  CandidateStatus,
+  CandidateStatusIcon,
   checklistScoreText,
-  eligibilityText,
   matchOrScoreColumnKey,
   matchText,
   reasonText,
@@ -42,6 +44,8 @@ export type CandidateCardProps = Readonly<{
   threadId: string | null;
   /** Today's UTC day, read once on the server (PRO-331, P-1). */
   asOfUtc: string;
+  /** The Focus view with this candidate selected (PRO-370). */
+  focusHref: string;
   t: Translate;
   onDecided?: ((decision: SourcingResultsDecisionView) => void) | undefined;
 }>;
@@ -122,10 +126,12 @@ function MatchEvidence({
 /**
  * PRO-331. One candidate of the results page as a profile card: the saved,
  * run-pinned snapshot beside the row's own match evidence, with the same
- * Approve and Reject controls the table row mounts.
+ * Approve and Reject controls the Focus view mounts. The name opens the
+ * candidate in the Focus view (PRO-370).
  */
 export function CandidateCard({
   asOfUtc,
+  focusHref,
   onDecided,
   presentation,
   requirementLabels,
@@ -145,11 +151,12 @@ export function CandidateCard({
 
   // A row with a stored decision always shows it; otherwise the controls
   // appear only where the commands would accept them. A row with no control
-  // still says why, so the footer is never empty.
-  const decisionContent =
+  // still says where it stands, so the footer is never empty.
+  const status = candidateStatus(row);
+  const footer =
     review !== null &&
     row.review !== null &&
-    (row.review.decision !== null || row.review.reviewable) ? (
+    decisionControlsShown(review, row) ? (
       <CandidateDecisionControls
         corrections={criterionCorrections.draftsOf(row)}
         onDecided={(decision) => {
@@ -163,23 +170,23 @@ export function CandidateCard({
         runId={run.id}
         threadId={threadId}
       />
-    ) : null;
-  const footer =
-    decisionContent ??
-    (row.alsoIn !== null ? (
-      <span className="text-sm">
-        <AlsoInStatus
-          alsoIn={row.alsoIn}
-          roleId={roleId}
-          t={t}
-          threadId={threadId}
-        />
-      </span>
     ) : (
-      <span className="text-sm">
-        {eligibilityText(t, row.eligibility, run.status, row.fullyScored)}
-      </span>
-    ));
+      <p className="flex items-start gap-2 text-sm">
+        <span className="mt-0.5">
+          <CandidateStatusIcon status={status} />
+        </span>
+        <span className="min-w-0 break-words">
+          <CandidateStatus
+            fullyScored={row.fullyScored}
+            roleId={roleId}
+            runStatus={run.status}
+            status={status}
+            t={t}
+            threadId={threadId}
+          />
+        </span>
+      </p>
+    );
 
   return (
     <CandidateProfileCard
@@ -199,6 +206,7 @@ export function CandidateCard({
       headline={row.headline}
       linkedinLabel={t("results.linkedinLink", { name: row.fullName })}
       linkedinUrl={row.linkedinUrl}
+      nameLink={{ href: focusHref, hint: t("results.view.openInFocus") }}
       profile={profile}
     />
   );

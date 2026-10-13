@@ -89,10 +89,6 @@ export function ResultsFilters({
     { value: "approved", label: t("results.filters.decisionApproved") },
     { value: "rejected", label: t("results.filters.decisionRejected") },
   ];
-  const pageSizeItems = ([25, 50, 100] as const).map((size) => ({
-    value: String(size),
-    label: String(size),
-  }));
   return (
     <div
       className="flex flex-wrap items-end gap-3"
@@ -218,39 +214,6 @@ export function ResultsFilters({
           </SelectTrigger>
           <SelectContent align="start">
             {reviewItems.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="min-w-32 space-y-1">
-        <label
-          className="type-label font-medium"
-          htmlFor="sourcing-results-size"
-        >
-          {t("results.filters.pageSize")}
-        </label>
-        <Select
-          disabled={busy}
-          items={pageSizeItems}
-          value={String(query.pageSize)}
-          onValueChange={(value) =>
-            change({
-              pageSize: Number(value) as SourcingResultsPageQuery["pageSize"],
-            })
-          }
-        >
-          <SelectTrigger
-            className="w-full"
-            id="sourcing-results-size"
-            size="sm"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {pageSizeItems.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}
               </SelectItem>

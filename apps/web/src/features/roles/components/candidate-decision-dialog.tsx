@@ -8,6 +8,8 @@ import {
   useState,
   useTransition,
   type KeyboardEvent,
+  type ReactNode,
+  type Ref,
 } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
@@ -104,6 +106,13 @@ type DecisionDialogProps = Readonly<{
   readShownAt: () => string;
   onRecorded: (decision: SourcingResultsDecisionView) => void;
   triggerSize?: "sm" | "default";
+  /** Replaces the trigger's name where the approval also moves on to the next
+   * candidate. The dialog's own buttons keep theirs. */
+  triggerLabel?: string | undefined;
+  /** A keyboard hint shown after the trigger's label. */
+  triggerHint?: ReactNode;
+  /** The trigger button, for a keyboard shortcut that presses it. */
+  triggerRef?: Ref<HTMLButtonElement> | undefined;
 }>;
 
 export type CandidateDecisionDialogProps = DecisionDialogProps &
@@ -133,7 +142,16 @@ export type CandidateDecisionDialogProps = DecisionDialogProps &
  * changed their mind. Both travel in the decision context.
  */
 export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
-  const { common, disabled, onPending, readShownAt, onRecorded } = props;
+  const {
+    common,
+    disabled,
+    onPending,
+    readShownAt,
+    onRecorded,
+    triggerHint,
+    triggerLabel,
+    triggerRef,
+  } = props;
   const triggerSize = props.triggerSize ?? "default";
   const approving = props.variant === "approve";
   const tReject = useTranslations("Product.rejection");
@@ -352,10 +370,13 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
             variant={approving ? "default" : "outline"}
             size={triggerSize}
             disabled={disabled || pending}
+            ref={triggerRef}
           />
         }
       >
-        {approving ? tDecision("approve") : tReject("trigger")}
+        {triggerLabel ??
+          (approving ? tDecision("approve") : tReject("trigger"))}
+        {triggerHint}
       </DialogTrigger>
       <DialogContent
         closeDisabled={pending || uncertain}

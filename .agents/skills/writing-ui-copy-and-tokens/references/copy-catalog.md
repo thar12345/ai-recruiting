@@ -63,7 +63,7 @@ Rules:
 - Always include `other` in `plural` and `select`. Use `#` for the number inside a plural branch.
 - Use `{count, number}` rather than a pre-formatted string so the locale decides the separators. Named formats live in `apps/web/src/i18n/formats.ts` (`shortDate`, `dayMonth`, `dayMonthTime`, `shortDateTime`, `monthYear`, `integer`, `percent`).
 - Dates passed as text come from `useFormatter()`, for example `format.dateTime(value, { dateStyle: "medium", timeStyle: "short" })` in `apps/web/src/features/company-brain/company-brain-panel.tsx`, and are handed to the message as an argument.
-- For markup inside a sentence, use `t.rich("key", { tag: (chunks) => <Link>{chunks}</Link>, title })` as in `apps/web/src/features/roles/components/sourcing/sourcing-controls.tsx`. Do not split a sentence into fragments.
+- For markup inside a sentence, use `t.rich("key", { tag: (chunks) => <Link>{chunks}</Link>, title })` as in `apps/web/src/features/roles/components/sourcing/sourcing-action-footer.tsx`. Do not split a sentence into fragments.
 - Do not build a sentence from several keys joined in code. Word order differs between languages. Give the whole sentence one key with arguments.
 - Arguments carry data (names, counts, titles), never sentences that need translating, unless that sentence is itself a `t(...)` result as in `sources.label`.
 

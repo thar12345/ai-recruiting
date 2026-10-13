@@ -4,6 +4,13 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
+  candidateItem,
+  footerStatus,
+  openReviewStep,
+  openSetupStep,
+  sourcingWorkspace,
+} from "./sourcing-review-locators";
+import {
   createSourcingFixture,
   finishSourcingScanRun,
   seedSourcingChatTurn,
@@ -126,7 +133,9 @@ async function seedApprovedChecklistRole(
     "Requirements: Currently an Account Executive; Preferences: tenure stability (high)",
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -145,7 +154,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 
@@ -215,13 +224,15 @@ async function seedApprovedChecklistRoleWithEstimate(
     estimate,
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
 }
 
-test.describe("the Sourcing tab's Run card selector", () => {
+test.describe("the Sourcing tab's action footer selector", () => {
   test("shows Matches to find for a checklist version, defaulting to 50", async ({
     page,
     syntheticSession,
@@ -237,8 +248,13 @@ test.describe("the Sourcing tab's Run card selector", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
 
+    // The label is on screen, and names the select it labels.
+    await expect(
+      page.getByText(sourcing.run.matchesToFindLabel, { exact: true }),
+    ).toBeVisible();
     const select = page.getByRole("combobox", {
       name: sourcing.run.matchesToFindLabel,
+      exact: true,
     });
     await expect(select).toBeVisible();
     await expect(select).toContainText("50");
@@ -296,7 +312,10 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await page.reload();
 
     await expect(
-      page.getByText("Scanning… scanned 2 · 2 matches", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "Scanning… scanned 2 · 2 matches",
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       page.getByText("2 scanned so far passed", { exact: true }),
@@ -307,11 +326,19 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await page.reload();
 
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Scanned 2 · 2 matches, 0 near misses · credits unknown · stopped: the provider's pool was exhausted",
         { exact: true },
       ),
     ).toBeVisible();
+    // Nothing more can be found, so Find more is not offered at all: no
+    // button, no select, and no caption saying why not.
+    await expect(
+      page.getByRole("button", { name: sourcing.run.findMore.action }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(sourcing.run.findMore.matchesToFindLabel),
+    ).toHaveCount(0);
     await expect(
       page.getByText("2 scanned so far passed", { exact: true }),
     ).toBeVisible();
@@ -328,7 +355,10 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await page.reload();
 
     await expect(
-      page.getByText("Currently an Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "Currently an Account Executive",
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(page.getByText(/scanned so far passed/u)).toHaveCount(0);
   });
@@ -350,7 +380,7 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await page.reload();
 
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Scanned 25 · 25 matches, 0 near misses · 15.0 credits · stopped: reached the requested match count",
         { exact: true },
       ),
@@ -371,6 +401,7 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await settleSourcingScanPage(fixture.roleId, 1, [matchRow(1)], 1_500);
     await finishSourcingScanRun(fixture.roleId, 2);
     await page.reload();
+    await openSetupStep(page);
 
     const actionResponse = page.waitForResponse(
       (response) =>
@@ -392,28 +423,25 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     }).toPass({ intervals: [1_000] });
     await finishSourcingScanRun(fixture.roleId, 2);
     await page.reload();
+    await openReviewStep(page);
 
     await expect(
-      page.getByText(sourcing.results.unavailableTitle, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.results.unavailableTitle,
+        { exact: true },
+      ),
     ).toHaveCount(0);
-    const repeated = page.getByRole("row", { name: /Match Person 1/u });
+    const repeated = candidateItem(page, "Match Person 1");
     await expect(repeated).toBeVisible();
-    await expect(
-      // A later run of the same chat re-finding a person reads the run that
-      // found them first, with the Candidacy's decision (PRO-327).
-      repeated.getByRole("cell", {
-        name: "Also in Run 1 · Pending",
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("row", { name: /Match Person 2/u }),
-    ).toBeVisible();
+    // A later run of the same chat re-finding a person reads the run that
+    // found them first, with the Candidacy's decision (PRO-327).
+    await expect(repeated).toContainText("Also in Run 1 · Pending");
+    await expect(candidateItem(page, "Match Person 2")).toBeVisible();
   });
 });
 
-test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation (S4, PRO-304)", () => {
-  test("shows the Run card's estimate line, re-projected for the selected count", async ({
+test.describe("the Sourcing tab's action footer estimate and credit-cap confirmation (S4, PRO-304)", () => {
+  test("shows the action footer's estimate line, re-projected for the selected count", async ({
     page,
     syntheticSession,
   }) => {
@@ -466,9 +494,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
     await expect(
       page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
     ).toHaveCount(0);
-    await expect(
-      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
-    ).toBeVisible();
+    await expect(footerStatus(page)).toHaveText(sourcing.run.queued);
   });
 
   test("opens the credit-cap confirmation instead of submitting, and Run proceeds once confirmed", async ({
@@ -484,7 +510,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
       overCapEstimate,
     );
 
-    await page.getByRole("button", { name: sourcing.run.run }).click();
+    await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
     await expect(
       page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
     ).toBeVisible();
@@ -504,9 +530,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
       .getByRole("button", { name: sourcing.run.creditCapDialog.confirm })
       .click();
     expect((await actionResponse).ok()).toBe(true);
-    await expect(
-      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
-    ).toBeVisible();
+    await expect(footerStatus(page)).toHaveText(sourcing.run.queued);
   });
 
   test("Cancel closes the confirmation without submitting and returns focus to Run", async ({
@@ -522,7 +546,9 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
       overCapEstimate,
     );
 
-    const runButton = page.getByRole("button", { name: sourcing.run.run });
+    const runButton = page.getByRole("button", {
+      name: sourcing.footer.runSearch,
+    });
     await runButton.click();
     await expect(
       page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
@@ -536,7 +562,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
       page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
     ).toHaveCount(0);
     await expect(
-      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
+      page.getByText(sourcing.run.queued, { exact: true }),
     ).toHaveCount(0);
     await expect(runButton).toBeFocused();
   });
@@ -557,7 +583,9 @@ test.describe("the Sourcing tab's scan progress at phone width", () => {
     await finishSourcingScanRun(fixture.roleId, 2);
     await page.reload();
 
-    await expect(page.getByText(/^Scanned 1 · 1 matches/u)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(/^Scanned 1 · 1 matches/u),
+    ).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
       () =>
@@ -575,7 +603,7 @@ test.describe("the Sourcing tab's scan progress at phone width", () => {
 });
 
 test.describe("the Sourcing tab's scan progress in dark mode", () => {
-  test("renders the Run card and pass counts without contrast violations", async ({
+  test("renders the action footer and pass counts without contrast violations", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -588,7 +616,9 @@ test.describe("the Sourcing tab's scan progress in dark mode", () => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
 
-    await expect(page.getByText(/^Scanned 1 · 1 matches/u)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(/^Scanned 1 · 1 matches/u),
+    ).toBeVisible();
     await expect(
       page.getByText("1 scanned so far passed", { exact: true }),
     ).toBeVisible();

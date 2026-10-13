@@ -4,7 +4,7 @@ import { parseScopedId } from "@/features/roles/scoped-id";
 import { requireMember } from "@/lib/auth/require-member";
 
 /**
- * PRO-332 (D19). Candidate review lives on the Sourcing results section; this
+ * PRO-332 (D19). Candidate review lives on the Sourcing tab's Review step; this
  * route is kept for one release so a bookmark into the old review screen lands
  * on its run. The old pass, candidate and cursor have no equivalent and are
  * dropped: every decision is visible on the run, and Decision = Undecided is

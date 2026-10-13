@@ -194,8 +194,12 @@ async function cardLines(page: Page): Promise<readonly string[]> {
     .map((match) => match[0]);
 }
 
+/** Case-insensitive: a requirement's rule sentence is printed under its label
+ * only when it differs, so the same words can appear as the label itself,
+ * capitalised. */
 async function expectCardText(page: Page, pattern: RegExp): Promise<void> {
-  await expect(page.getByText(pattern).first()).toBeVisible();
+  const anyCase = new RegExp(pattern.source, `${pattern.flags}i`);
+  await expect(page.getByText(anyCase).first()).toBeVisible();
 }
 
 async function sendMessage(page: Page, message: string): Promise<void> {
@@ -295,7 +299,9 @@ async function converse(
 }
 
 async function approveAndRun(page: Page): Promise<void> {
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -309,7 +315,7 @@ async function approveAndRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   const dialogTitle = page.getByText(sourcing.run.creditCapDialog.title, {
     exact: true,
   });
@@ -387,26 +393,30 @@ async function readCaptions(page: Page): Promise<{
   };
   let notKnown = 0;
   // Each band is loaded by address, not by clicking its tab: a click swaps the
-  // rows in a transition, and reading straight after it finds the table empty
-  // or still showing the other band.
+  // rows in a transition, and reading straight after it finds the page empty
+  // or still showing the other band. The address also names the Review step,
+  // which is the only step that renders the rows, and the Cards view, which
+  // shows every candidate's evidence at once where Focus shows one.
   const bands = [
     { band: "match", tabName: /^Matches \(/u },
     { band: "near_miss", tabName: /^Near misses \(/u },
   ] as const;
   for (const { band, tabName } of bands) {
     const address = new URL(page.url());
+    address.searchParams.set("step", "review");
     address.searchParams.set("resultsBand", band);
     address.searchParams.set("resultsPageSize", "100");
+    address.searchParams.set("resultsView", "cards");
     await page.goto(address.toString());
     const tab = page.getByRole("tab", { name: tabName }).first();
     await tab.waitFor({ state: "visible", timeout: 30_000 });
     const listed = /\((\d+)\)/u.exec(await tab.innerText());
     if (listed === null || Number.parseInt(listed[1]!, 10) === 0) continue;
-    // The header row plus at least one person.
+    // At least one person.
     await expect
-      .poll(async () => page.getByRole("row").count(), { timeout: 30_000 })
-      .toBeGreaterThan(1);
-    const text = (await page.getByRole("row").allInnerTexts()).join("\n");
+      .poll(async () => page.getByRole("article").count(), { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    const text = (await page.getByRole("article").allInnerTexts()).join("\n");
     age.push(
       ...[
         ...text.matchAll(

@@ -3,9 +3,21 @@ import type { CompanyFactsView } from "@provena/application";
 
 import englishMessages from "../messages/en.json";
 import { approveCandidate } from "./candidate-decision";
-import { candidateRow } from "./sourcing-review-locators";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import {
+  actionFooter,
+  approveAndNextButton,
+  approvedStatus,
+  candidateDetail,
+  candidateItem,
+  openAllowanceEditor,
+  openCandidate,
+  openReviewStep,
+  openSetupStep,
+  sourcingWorkspace,
+  switchReviewView,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   readCandidacyExistsByFullName,
@@ -441,7 +453,9 @@ async function seedApprovedChecklistRole(
     "Requirements: 12-24 months in current role; At least 5 years of experience; Preferences: tenure stability (high)",
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -453,7 +467,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 
@@ -510,6 +524,22 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(
       page.getByRole("tab", { name: sourcing.strategy.filtersTab }),
     ).toHaveCount(0);
+    // A version with no definitions has no Definitions section.
+    await expect(
+      page.getByRole("heading", { name: sourcing.checklist.definitions.title }),
+    ).toHaveCount(0);
+    // One line per requirement: the label is not printed again with its
+    // allowance, and the steppers wait behind each row's Edit button.
+    await expect(page.getByText(/years of experience \(/u)).toHaveCount(0);
+    const requirements = page.getByRole("region", {
+      name: sourcing.checklist.sections.requirements,
+    });
+    await expect(requirements.getByRole("textbox")).toHaveCount(0);
+    await expect(
+      requirements.getByRole("button", {
+        name: `Edit allowance: ${checklistSpec.requirements[0]!.label}`,
+      }),
+    ).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-checklist-card-axe-results",
@@ -550,7 +580,10 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
 
     await page.reload();
     await expect(
-      page.getByText("12-24 months in current role", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "12-24 months in current role",
+        { exact: true },
+      ),
     ).toHaveCount(0);
     await expect(
       page.getByText(/^At least 5 years of experience/),
@@ -572,13 +605,14 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     ]);
 
     await page.reload();
+    await openReviewStep(page);
 
     // Default tab is Matches; the Near-miss and Hidden people are absent.
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
     await expect(
       page.getByRole("tab", { name: "Near misses (1)" }),
     ).toBeVisible();
-    await expect(page.getByText("Morgan Match", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Morgan Match")).toBeVisible();
     await expect(page.getByText("Nia Nearmiss")).toHaveCount(0);
     await expect(page.getByText("Harper Hidden")).toHaveCount(0);
 
@@ -593,7 +627,7 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     // Switch tabs: the Near-miss person appears with its own Why evidence,
     // and the Matches person is gone from this tab.
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    await expect(page.getByText("Nia Nearmiss", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Nia Nearmiss")).toBeVisible();
     await expect(page.getByText("Morgan Match")).toHaveCount(0);
     await expect(
       page.getByText("12-24 months in current role · Near"),
@@ -634,7 +668,9 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
 
     await expect(
-      page.getByText("Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Account Executive", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
@@ -687,7 +723,9 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(page.getByText(ceilingText, { exact: true })).toHaveCount(0);
 
     await page.reload();
-    await expect(page.getByText(ceilingText, { exact: true })).toHaveCount(0);
+    await expect(
+      (await sourcingWorkspace(page)).getByText(ceilingText, { exact: true }),
+    ).toHaveCount(0);
     await expect(
       page.getByText("Account Executive", { exact: true }),
     ).toBeVisible();
@@ -695,7 +733,7 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
 });
 
 test.describe("the decision presentation context (PRO-344)", () => {
-  test("approves from page 2 of the Matches band and stores where the row sat, in the table and in the cards", async ({
+  test("approves from page 2 of the Matches band and stores where the row sat, in Focus and in the cards", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -716,6 +754,7 @@ test.describe("the decision presentation context (PRO-344)", () => {
       { ...nearMissRow, providerRank: 28 },
     ]);
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await openReviewStep(page);
 
     await expect(page.getByRole("tab", { name: "Matches (27)" })).toBeVisible();
     await page
@@ -723,27 +762,32 @@ test.describe("the decision presentation context (PRO-344)", () => {
       .click();
     await expect(page).toHaveURL(/resultsPage=2/u);
     await expect(page).toHaveURL(/resultsBand=match/u);
-    const approveButtons = page.getByRole("button", {
-      exact: true,
-      name: sourcing.results.decision.approve,
-    });
-    await expect(approveButtons).toHaveCount(2);
+    await expect(candidateItem(page, "Match Candidate 26")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await expect(candidateItem(page, "Match Candidate 27")).toBeVisible();
 
     // The first row of page 2 is the 26th Match and sits first on its page.
-    await approveCandidate(page, approveButtons.first());
+    await approveCandidate(page, approveAndNextButton(page));
     await expect
       .poll(
         async () =>
           (await readCandidateDecisionContexts(fixture.roleId)).length,
       )
       .toBe(1);
-    await expect(approveButtons).toHaveCount(1);
+    await expect(candidateItem(page, "Match Candidate 27")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
 
     // The remaining row, now in the cards, sits second on the same page.
-    await page
-      .getByRole("button", { name: sourcing.results.view.cards, exact: true })
-      .click();
-    await expect(page).toHaveURL(/resultsView=cards/u);
+    await switchReviewView(page, "cards");
+    await expect(page).toHaveURL(/resultsPage=2/u);
+    const approveButtons = page.getByRole("button", {
+      exact: true,
+      name: sourcing.results.decision.approve,
+    });
     await expect(approveButtons).toHaveCount(1);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-decision-context-cards-axe",
@@ -775,7 +819,7 @@ test.describe("the decision presentation context (PRO-344)", () => {
     await expect
       .poll(() => readCandidateDecisionContexts(fixture.roleId))
       .toEqual([
-        { ...shared, view: "table", ordinalOnPage: 1 },
+        { ...shared, view: "focus", ordinalOnPage: 1 },
         { ...shared, view: "cards", ordinalOnPage: 2 },
       ]);
   });
@@ -823,10 +867,9 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
       sourcing.checklist.definitions.fields.minGrowth,
     );
     await growthInput.fill("30");
-    // S5a/S5b (PRO-303) also gave this same requirement's own allowance
-    // stepper a "Save allowance: …" button on this page -- `exact` keeps
-    // this locator on the Definitions section's own plain "Save" button
-    // rather than substring-matching both.
+    // `exact` keeps this locator on the Definitions section's own plain
+    // "Save" button rather than substring-matching an allowance popover's
+    // "Save allowance: …" button when one is open.
     await page
       .getByRole("button", {
         exact: true,
@@ -851,13 +894,18 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
     // The edited value survives a reload, read back from the stored version.
     await page.reload();
     await expect(
-      page.getByText("headcount growth >= 30%/yr, measured while there", {
-        exact: true,
-      }),
+      (await sourcingWorkspace(page)).getByText(
+        "headcount growth >= 30%/yr, measured while there",
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
 
     // Approve the now-current (edited) version and run the search.
-    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await page
+      .getByRole("button", { name: sourcing.footer.approveChecklist })
+      .click();
     await expect(
       page.getByRole("button", { name: sourcing.approval.undo }),
     ).toBeVisible();
@@ -869,7 +917,8 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
     );
 
     await page.reload();
-    await expect(page.getByText("Gray Growth", { exact: true })).toBeVisible();
+    await openReviewStep(page);
+    await expect(candidateItem(page, "Gray Growth")).toBeVisible();
     await expect(
       page.getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
@@ -894,7 +943,9 @@ test.describe("the Checklist card's Definitions section at phone width", () => {
       "Requirements: worked at a high-growth company",
     );
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await page
+      .getByRole("button", { name: sourcing.footer.approveChecklist })
+      .click();
     await expect(
       page.getByRole("button", { name: sourcing.approval.undo }),
     ).toBeVisible();
@@ -909,19 +960,22 @@ test.describe("the Checklist card's Definitions section at phone width", () => {
     await expect(
       page.getByRole("heading", { name: sourcing.checklist.definitions.title }),
     ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-definitions-phone-setup-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
+    // At phone width the list stands alone until a candidate is chosen.
+    await openCandidate(page, "Gray Growth");
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
       ),
     ).toBeVisible();
-
-    const hasHorizontalOverflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth >
-        document.documentElement.clientWidth,
-    );
-    expect(hasHorizontalOverflow).toBe(false);
-
+    await expectNoHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-definitions-phone-axe-results",
       page,
@@ -944,7 +998,9 @@ test.describe("the Checklist card's Definitions section in dark mode", () => {
       "Requirements: worked at a high-growth company",
     );
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await page
+      .getByRole("button", { name: sourcing.footer.approveChecklist })
+      .click();
     await expect(
       page.getByRole("button", { name: sourcing.approval.undo }),
     ).toBeVisible();
@@ -960,14 +1016,20 @@ test.describe("the Checklist card's Definitions section in dark mode", () => {
     await expect(
       page.getByRole("heading", { name: sourcing.checklist.definitions.title }),
     ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-definitions-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
       ),
     ).toBeVisible();
-
     await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-definitions-dark-mode-axe-results",
+      attachmentName: "sourcing-definitions-why-chip-dark-mode-axe-results",
       page,
       testInfo,
     });
@@ -990,17 +1052,27 @@ test.describe("the checklist card and Match/Near-miss bands at phone width", () 
     await expect(
       page.getByRole("heading", { name: sourcing.checklist.title }),
     ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-checklist-phone-setup-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
-
-    const hasHorizontalOverflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth >
-        document.documentElement.clientWidth,
-    );
-    expect(hasHorizontalOverflow).toBe(false);
-
+    await expectNoHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-checklist-phone-axe-results",
+      page,
+      testInfo,
+    });
+
+    // The candidate chosen from the list opens in a pane of its own.
+    await openCandidate(page, "Morgan Match");
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-checklist-phone-detail-axe-results",
       page,
       testInfo,
     });
@@ -1019,14 +1091,55 @@ test.describe("the checklist card and Match/Near-miss bands at desktop width", (
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [matchRow, nearMissRow]);
     await page.reload();
+    await sourcingWorkspace(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-checklist-desktop-setup-axe-results",
+      page,
+      testInfo,
+    });
 
-    await expect(page.getByText("Morgan Match", { exact: true })).toBeVisible();
+    await openReviewStep(page);
+    await expect(candidateItem(page, "Morgan Match")).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-checklist-desktop-axe-results",
       page,
       testInfo,
     });
+  });
+});
+
+test.describe("the pinned action footer at desktop width (PRO-369)", () => {
+  // Short enough that the long checklist below runs past the fold.
+  test.use({ viewport: { width: 1280, height: 600 } });
+
+  test("stays at the foot of the viewport while the checklist card runs past it", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    const footer = actionFooter(page);
+    await expect(footer).toBeVisible();
+
+    const viewportHeight = 600;
+    const card = page.locator('[data-slot="card"]').filter({ has: footer });
+    const cardBox = await card.boundingBox();
+    expect(cardBox).not.toBeNull();
+    // Unpinned, the footer would sit below the fold at the card's own bottom.
+    expect(cardBox!.y + cardBox!.height).toBeGreaterThan(viewportHeight);
+
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(async () => {
+        const box = await footer.boundingBox();
+        return box === null ? null : box.y + box.height;
+      })
+      .toBeLessThanOrEqual(viewportHeight);
+
+    // At the end of the page it rests at the card's own foot, not over a row.
+    await page.mouse.wheel(0, 100_000);
+    await expect(footer).toBeInViewport({ ratio: 1 });
   });
 });
 
@@ -1045,8 +1158,17 @@ test.describe("the checklist card in dark mode", () => {
     await expect(
       page.getByRole("heading", { name: sourcing.checklist.title }),
     ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-checklist-dark-mode-setup-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
     await expect(
-      page.getByText("12-24 months in current role · Met"),
+      (await sourcingWorkspace(page)).getByText(
+        "12-24 months in current role · Met",
+      ),
     ).toBeVisible();
 
     await expectNoAccessibilityViolations({
@@ -1116,7 +1238,10 @@ test.describe("origin and safe-narrowing pool chips in dark mode (S4, PRO-304)",
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
 
     await expect(
-      page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.checklist.origin.chosen,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
@@ -1237,7 +1362,9 @@ async function seedApprovedJudgementRole(
     "Requirements: 12-24 months in current role; has worked on payments infrastructure (AI-judged); Preferences: mentors other engineers (AI-judged)",
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -1289,15 +1416,15 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
       requirementRow.getByText(sourcing.checklist.judgementSurvivorsNote),
     ).toBeVisible();
     await expect(
-      requirementRow.getByRole("button", { name: /Save allowance/u }),
+      requirementRow.getByRole("button", { name: /Edit allowance/u }),
     ).toHaveCount(0);
 
-    // The code requirement beside it keeps its allowance stepper.
+    // The code requirement beside it keeps its allowance editor.
     await expect(
       page
         .getByRole("listitem")
         .filter({ hasText: "12-24 months in current role" })
-        .getByRole("button", { name: /Save allowance/u }),
+        .getByRole("button", { name: /Edit allowance/u }),
     ).toBeVisible();
 
     const preferenceRow = page
@@ -1322,17 +1449,17 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await page.reload();
 
-    // Before evaluation: the Run card says how many survivors the AI is
-    // still checking, and every survivor row reads Scoring... provisionally.
+    // Before evaluation: the action footer on Set up says how many survivors the AI
+    // is still checking, and every survivor row on Review reads Scoring...
+    // provisionally.
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Scoring candidates… 4 still being checked by AI. Match counts are provisional and can drop.",
       ),
     ).toBeVisible();
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (4)" })).toBeVisible();
-    await expect(
-      page.getByText("Riley Rejected", { exact: true }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Riley Rejected")).toBeVisible();
     await expect(
       page.getByText(sourcing.results.why.pending, { exact: true }).first(),
     ).toBeVisible();
@@ -1372,9 +1499,7 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     await expect(
       page.getByRole("tab", { name: "Near misses (2)" }),
     ).toBeVisible();
-    await expect(
-      page.getByText("Morgan Judged", { exact: true }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Morgan Judged")).toBeVisible();
     await expect(page.getByText("Riley Rejected")).toHaveCount(0);
     await expect(page.getByText("Harper Codehidden")).toHaveCount(0);
     await expect(
@@ -1389,17 +1514,19 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     ).toHaveCount(0);
 
     await page.getByRole("tab", { name: "Near misses (2)" }).click();
-    await expect(page.getByText("Pat Partly", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Pat Partly")).toBeVisible();
+    await expect(candidateItem(page, "Nora Noevidence")).toBeVisible();
     await expect(
-      page.getByText("Nora Noevidence", { exact: true }),
+      (await openCandidate(page, "Pat Partly")).getByText(
+        `${paymentsLabel} · Partly met`,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
-      page.getByText(`${paymentsLabel} · Partly met`, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(`${paymentsLabel} · Not enough evidence`, {
-        exact: true,
-      }),
+      (await openCandidate(page, "Nora Noevidence")).getByText(
+        `${paymentsLabel} · Not enough evidence`,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-judged-axe-results",
@@ -1436,14 +1563,13 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await settleSourcingRunEvaluation(fixture.roleId, { judgement: "failed" });
     await page.reload();
+    await openReviewStep(page);
 
     // Every survivor is admitted on its provisional code band -- including
     // the person the judge would have hidden -- flagged as not fully scored,
     // and no Retry scoring control is offered for a checklist run.
     await expect(page.getByRole("tab", { name: "Matches (4)" })).toBeVisible();
-    await expect(
-      page.getByText("Riley Rejected", { exact: true }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Riley Rejected")).toBeVisible();
     await expect(
       page.getByText(`${paymentsLabel} · Not judged`, { exact: true }).first(),
     ).toBeVisible();
@@ -1474,8 +1600,12 @@ test.describe("disagreeing with a judged verdict (PRO-347)", () => {
     await runAndStageJudgementRole(page, roleId, memberId);
     await settleSourcingRunEvaluation(roleId, { verdicts: judgedVerdicts });
     await page.goto(`/roles/${roleId}/sourcing`);
+    await openReviewStep(page);
     await expect(
-      page.getByText(`${paymentsLabel} · ${verdicts.met}`, { exact: true }),
+      (await openCandidate(page, "Morgan Judged")).getByText(
+        `${paymentsLabel} · ${verdicts.met}`,
+        { exact: true },
+      ),
     ).toBeVisible();
   }
 
@@ -1497,7 +1627,7 @@ test.describe("disagreeing with a judged verdict (PRO-347)", () => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await stageJudgedMatch(page, fixture.memberId, fixture.roleId);
 
-    const row = candidateRow(page, "Morgan Judged");
+    const row = candidateDetail(page);
     const trigger = row.getByRole("button", { name: disagreeName });
     await trigger.focus();
     await page.keyboard.press("Enter");
@@ -1515,6 +1645,17 @@ test.describe("disagreeing with a judged verdict (PRO-347)", () => {
 
     // Focus opens on the first verdict; the arrow keys move and select.
     await expect(group.getByRole("radio").first()).toBeFocused();
+
+    // The Focus shortcuts are off inside the popover: no key opens a dialog,
+    // moves the selection or decides.
+    const addressInPopover = await page.evaluate(() => document.URL);
+    for (const letter of ["a", "r", "j", "k"])
+      await page.keyboard.press(letter);
+    expect(await page.evaluate(() => document.URL)).toBe(addressInPopover);
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await expect(popover).toBeVisible();
+    await expect(group.getByRole("radio").first()).toBeFocused();
+
     await page.keyboard.press("ArrowDown");
     await expect(
       group.getByRole("radio", { name: verdicts.not, exact: true }),
@@ -1546,13 +1687,7 @@ test.describe("disagreeing with a judged verdict (PRO-347)", () => {
       }),
     ).toBeVisible();
 
-    await approveCandidate(
-      page,
-      row.getByRole("button", {
-        name: sourcing.results.decision.approve,
-        exact: true,
-      }),
-    );
+    await approveCandidate(page, approveAndNextButton(page));
     await expect
       .poll(() => readCriterionVerdictCorrections(fixture.roleId))
       .toEqual([
@@ -1569,7 +1704,7 @@ test.describe("disagreeing with a judged verdict (PRO-347)", () => {
     // The decided row reads the stored correction in words, and offers no more.
     await page.reload();
     await expect(
-      candidateRow(page, "Morgan Judged").getByText(
+      (await openCandidate(page, "Morgan Judged")).getByText(
         correction.stored.replace("{verdict}", verdicts.partly),
         { exact: true },
       ),
@@ -1594,17 +1729,10 @@ test.describe("disagreeing with a judged verdict (PRO-347)", () => {
     test.setTimeout(120_000);
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await stageJudgedMatch(page, fixture.memberId, fixture.roleId);
-    const row = candidateRow(page, "Morgan Judged");
-    await approveCandidate(
-      page,
-      row.getByRole("button", {
-        name: sourcing.results.decision.approve,
-        exact: true,
-      }),
+    await approveCandidate(page, approveAndNextButton(page));
+    await expect(candidateItem(page, "Morgan Judged")).toContainText(
+      approvedStatus(),
     );
-    await expect(
-      row.getByText(sourcing.results.decision.approved),
-    ).toBeVisible();
     expect(await readCriterionVerdictCorrections(fixture.roleId)).toEqual([]);
   });
 });
@@ -1624,6 +1752,8 @@ test.describe("disagreeing with a judged verdict at phone width (PRO-347)", () =
       verdicts: judgedVerdicts,
     });
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await openReviewStep(page);
+    await openCandidate(page, "Morgan Judged");
     await page
       .getByRole("button", {
         name: correction.disagreeFor.replace("{label}", paymentsLabel),
@@ -1668,10 +1798,23 @@ test.describe("AI-judged results at phone width (S6, PRO-305)", () => {
     await page.reload();
 
     await expect(
-      page.getByText(`${paymentsLabel} · Met`, { exact: true }),
+      (await sourcingWorkspace(page))
+        .getByText(sourcing.checklist.aiJudged, { exact: true })
+        .first(),
     ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-phone-setup-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
+    await openCandidate(page, "Morgan Judged");
     await expect(
-      page.getByText(sourcing.checklist.aiJudged, { exact: true }).first(),
+      (await sourcingWorkspace(page)).getByText(`${paymentsLabel} · Met`, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
@@ -1688,9 +1831,13 @@ test.describe("AI-judged results at phone width (S6, PRO-305)", () => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await page.reload();
+    await expectNoHorizontalOverflow(page);
 
+    await openReviewStep(page);
     await expect(
-      page.getByText(sourcing.results.why.pending, { exact: true }).first(),
+      (await sourcingWorkspace(page))
+        .getByText(sourcing.results.why.pending, { exact: true })
+        .first(),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
@@ -1705,8 +1852,18 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
+    await sourcingWorkspace(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-setup-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
     await expect(
-      page.getByText(sourcing.results.why.pending, { exact: true }).first(),
+      (await sourcingWorkspace(page))
+        .getByText(sourcing.results.why.pending, { exact: true })
+        .first(),
     ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-scoring-dark-mode-axe-results",
@@ -1719,7 +1876,9 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
     });
     await page.reload();
     await expect(
-      page.getByText(`${paymentsLabel} · Met`, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(`${paymentsLabel} · Met`, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-judged-dark-mode-axe-results",
@@ -2003,7 +2162,9 @@ async function settleAttributeRun(
   page: Page,
   fixture: Readonly<{ memberId: string; roleId: string }>,
 ): Promise<void> {
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -2014,6 +2175,7 @@ async function settleAttributeRun(
     attributeCompanyFacts(),
   );
   await page.reload();
+  await openReviewStep(page);
 }
 
 /** Seeds, approves and runs the real evaluator over `rows` for a spec of one
@@ -2222,7 +2384,9 @@ async function seedAndApprove(
     "Requirements: one",
   );
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -2250,12 +2414,19 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await expect(age.getByText("Estimated", { exact: true })).toBeVisible();
     await expect(age).toContainText("at most 25 years old (estimated)");
     await expect(age).toContainText("Age is estimated from education dates");
-    await expect(age.getByText("Max (yr)", { exact: true })).toBeVisible();
-    await expect(age.getByText("Min (yr)", { exact: true })).toHaveCount(0);
-    await expect(age.getByRole("textbox")).toHaveAttribute(
+    const allowanceEditor = await openAllowanceEditor(page, "Under 25");
+    await expect(
+      allowanceEditor.getByText("Max (yr)", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      allowanceEditor.getByText("Min (yr)", { exact: true }),
+    ).toHaveCount(0);
+    await expect(allowanceEditor.getByRole("textbox")).toHaveAttribute(
       "aria-describedby",
       "age-under-25-estimate-note",
     );
+    await page.keyboard.press("Escape");
+    await expect(allowanceEditor).toBeHidden();
 
     const graduation = page
       .getByRole("listitem")
@@ -2275,7 +2446,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     );
     await expect(gender.getByRole("textbox")).toHaveCount(0);
     await expect(
-      gender.getByRole("button", { name: /Save allowance/u }),
+      gender.getByRole("button", { name: /Edit allowance/u }),
     ).toHaveCount(0);
 
     const stage = page
@@ -2329,7 +2500,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
 
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Series C or Series D stage · 50–300 people · measured while there",
         { exact: true },
       ),
@@ -2422,18 +2593,26 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, yearsRescoreRows);
     await page.reload();
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
 
-    const row = page
-      .getByRole("listitem")
-      .filter({ hasText: "At least 5 years of experience" });
-    await expect(row.getByText("Min (yr)", { exact: true })).toBeVisible();
-    await expect(row.getByText("Max (yr)", { exact: true })).toHaveCount(0);
+    // Tuning is on Set up.
+    await openSetupStep(page);
+    const label = "At least 5 years of experience";
+    const editor = await openAllowanceEditor(page, label);
+    await expect(editor.getByText("Min (yr)", { exact: true })).toBeVisible();
+    await expect(editor.getByText("Max (yr)", { exact: true })).toHaveCount(0);
     // 1 -> 5 years of tolerance below the floor.
     for (let step = 0; step < 4; step += 1) {
-      await row.getByRole("button", { name: "Increase" }).click();
+      await editor.getByRole("button", { name: "Increase" }).click();
     }
-    await saveAllowance(page, "At least 5 years of experience");
+    await saveAllowance(page, label);
+    // The popover closes, hands focus back to Edit, and the row carries the
+    // message.
+    await expect(editor).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: `Edit allowance: ${label}` }),
+    ).toBeFocused();
     await expect(
       page.getByText("Version 2 saved · re-checking scanned people.", {
         exact: true,
@@ -2445,7 +2624,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     expect(settled.nearMissCount).toBe(1);
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 2 people: 1 still match, 1 near-misses · 0 credits",
         { exact: true },
       ),
@@ -2461,15 +2640,17 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [ageUnknownRow]);
     await page.reload();
+    await openReviewStep(page);
 
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    await expect(page.getByText("Una Undated", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Una Undated")).toBeVisible();
     await expect(page.getByText("Under 25 · Not known")).toBeVisible();
     await expect(page.getByText("Under 25 · Unverified")).toHaveCount(0);
     await testInfo.attach("not-known-chip-ready", { body: "ok" });
 
-    const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
-    await row.getByRole("button", { name: "Increase" }).click();
+    await openSetupStep(page);
+    const editor = await openAllowanceEditor(page, "Under 25");
+    await editor.getByRole("button", { name: "Increase" }).click();
     await saveAllowance(page, "Under 25");
     await expect(
       page.getByText("Version 2 saved · re-checking scanned people.", {
@@ -2481,7 +2662,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     expect(settled.nearMissCount).toBe(1);
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 1 people: 0 still match, 1 near-misses · 0 credits",
         { exact: true },
       ),
@@ -2497,7 +2678,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await settleAttributeRun(page, fixture);
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
-    const first = page.getByRole("row").filter({ hasText: "Ava Attribute" });
+    const first = await openCandidate(page, "Ava Attribute");
     await expect(first).toContainText("Under 25 · Met");
     await expect(first).toContainText("about 24 · from degree dates");
     await expect(first).toContainText(`Graduated ${String(thisYear - 2)}`);
@@ -2506,11 +2687,11 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
       "Series C while there · 120 people while there",
     );
 
-    const student = page.getByRole("row").filter({ hasText: "Sarah Student" });
+    const student = await openCandidate(page, "Sarah Student");
     await expect(student).toContainText(`Graduates ${String(thisYear + 2)}`);
 
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    const near = page.getByRole("row").filter({ hasText: "Nora Nearmiss" });
+    const near = await openCandidate(page, "Nora Nearmiss");
     await expect(near).toContainText("Under 25 · Near");
     await expect(near).toContainText("about 26 · from first job");
     await expect(near).toContainText("Series C today · 120 people today");
@@ -2525,14 +2706,16 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, ageRescoreRows);
     await page.reload();
+    await openReviewStep(page);
 
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
     await expect(page.getByText(/Near misses \(1\)/u)).toHaveCount(0);
 
-    const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
+    await openSetupStep(page);
+    const editor = await openAllowanceEditor(page, "Under 25");
     // 2 -> 4 years of tolerance above the ceiling.
-    await row.getByRole("button", { name: "Increase" }).click();
-    await row.getByRole("button", { name: "Increase" }).click();
+    await editor.getByRole("button", { name: "Increase" }).click();
+    await editor.getByRole("button", { name: "Increase" }).click();
     await saveAllowance(page, "Under 25");
     await expect(
       page.getByText("Version 2 saved · re-checking scanned people.", {
@@ -2545,14 +2728,15 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     expect(settled.nearMissCount).toBe(1);
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 2 people: 1 still match, 1 near-misses · 0 credits",
         { exact: true },
       ),
     ).toBeVisible();
 
+    await openReviewStep(page);
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    const older = page.getByRole("row").filter({ hasText: "Olivia Older" });
+    const older = await openCandidate(page, "Olivia Older");
     await expect(older).toContainText("Under 25 · Near");
     await expect(older).toContainText("about 27 · from degree dates");
   });
@@ -2570,13 +2754,14 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
       stageSizeCompanyFacts(),
     );
     await page.reload();
+    await openReviewStep(page);
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
-    const today = page.getByRole("row").filter({ hasText: "Tess Today" });
+    const today = await openCandidate(page, "Tess Today");
     await expect(today).toContainText("Series C today · 120 people today");
 
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    const past = page.getByRole("row").filter({ hasText: "Paula Past" });
+    const past = await openCandidate(page, "Paula Past");
     await expect(past).toContainText(
       "Worked at a Series C company · Not known",
     );
@@ -2603,9 +2788,10 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
       stageSizeCompanyFacts(),
     );
     await page.reload();
+    await openReviewStep(page);
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
-    const mixed = page.getByRole("row").filter({ hasText: "Mia Mixed" });
+    const mixed = await openCandidate(page, "Mia Mixed");
     await expect(mixed).toContainText("Worked at a Series C company · Met");
     await expect(mixed).toContainText("Series C while there");
     await expect(mixed).not.toContainText("people");
@@ -2623,7 +2809,32 @@ test.describe("people and company attribute requirements at phone width (T6, PRO
     await seedAttributesRole(page, fixture);
     await settleAttributeRun(page, fixture);
 
+    await openCandidate(page, "Ava Attribute");
     await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await openSetupStep(page);
+    // The allowance popover fits the phone: both steppers and the buttons
+    // stay inside the viewport.
+    const allowanceEditor = await openAllowanceEditor(page, "Under 25");
+    const popover = await allowanceEditor.boundingBox();
+    expect(popover).not.toBeNull();
+    expect(popover!.x).toBeGreaterThanOrEqual(0);
+    expect(popover!.x + popover!.width).toBeLessThanOrEqual(375);
+    await expect(
+      allowanceEditor.getByRole("button", {
+        name: sourcing.checklist.editorClose,
+      }),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-popover-phone-axe-results",
+      page,
+      testInfo,
+    });
+    await page.keyboard.press("Escape");
+    await expect(allowanceEditor).toBeHidden();
+
     await page
       .getByRole("button", { name: "Edit definition: Series C company" })
       .click();
@@ -2668,13 +2879,31 @@ test.describe("people and company attribute requirements in dark mode (T6, PRO-3
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
 
-    await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
     await expect(
-      page.getByText("Inferred from first name", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("about 24 · from degree dates"),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-captions-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openSetupStep(page);
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Inferred from first name", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-attributes-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openAllowanceEditor(page, "Under 25");
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-popover-dark-mode-axe-results",
       page,
       testInfo,
     });
@@ -2877,7 +3106,10 @@ test.describe("funding milestone definitions (M3, PRO-318)", () => {
 
     await page.reload();
     await expect(
-      page.getByText("raised Series C in the last 12 months", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "raised Series C in the last 12 months",
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       page.getByText(raisedWithinNote, { exact: true }),
@@ -2970,43 +3202,30 @@ test.describe("funding milestone definitions (M3, PRO-318)", () => {
         name: sourcing.checklist.title,
       }),
     });
-    const body = card.locator(":scope > div.overflow-y-auto");
 
-    // The card clips whatever does not fit; nothing may be left over.
+    // The card grows with its open form instead of clipping it: nothing is
+    // left over in the card, so there is no region to scroll.
     expect(
       await card.evaluate(
         (element) => element.scrollHeight - element.clientHeight,
       ),
     ).toBeLessThanOrEqual(1);
-    // The card body is the one scroll region, and the open form needs it.
-    expect(
-      await body.evaluate(
-        (element) => element.scrollHeight - element.clientHeight,
-      ),
-    ).toBeGreaterThan(0);
 
-    // The Save button sits above the Preferences section, so the bottom of the
-    // region is past it: scroll the region until Save is in the middle.
+    // The Save button is fully inside the card as it stands, with no
+    // scrolling to reach it.
     const save = card.getByRole("button", {
       exact: true,
       name: sourcing.checklist.definitions.save,
     });
-    await save.evaluate((element) => {
-      element.scrollIntoView({ block: "center" });
-    });
     await expect(save).toBeVisible();
     const cardBox = await card.boundingBox();
-    const bodyBox = await body.boundingBox();
     const saveBox = await save.boundingBox();
     expect(cardBox).not.toBeNull();
-    expect(bodyBox).not.toBeNull();
     expect(saveBox).not.toBeNull();
-    for (const outer of [cardBox!, bodyBox!]) {
-      expect(saveBox!.y).toBeGreaterThanOrEqual(outer.y - 1);
-      expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(
-        outer.y + outer.height + 1,
-      );
-    }
+    expect(saveBox!.y).toBeGreaterThanOrEqual(cardBox!.y - 1);
+    expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(
+      cardBox!.y + cardBox!.height + 1,
+    );
   });
 });
 
@@ -3061,7 +3280,10 @@ test.describe("funding milestone definitions in dark mode (M3, PRO-318)", () => 
     await page.reload();
 
     await expect(
-      page.getByText("raised Series C in the last 12 months", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "raised Series C in the last 12 months",
+        { exact: true },
+      ),
     ).toBeVisible();
     await page
       .getByRole("button", {
@@ -3249,7 +3471,7 @@ const milestoneLabel =
   "Works at a company that raised Series C in the past year";
 
 /** Seeds, approves, requests and settles a run of the real evaluator over the
- * milestone fixture rows, then reloads. */
+ * milestone fixture rows, then reloads and opens Review. */
 async function settleMilestoneRun(
   page: Page,
   fixture: Readonly<{ memberId: string; roleId: string }>,
@@ -3260,6 +3482,7 @@ async function settleMilestoneRun(
   await requestRun(page);
   await settleQueuedSourcingRun(fixture.roleId, rows, milestoneCompanyFacts());
   await page.reload();
+  await openReviewStep(page);
 }
 
 test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
@@ -3278,19 +3501,19 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
       page.getByText(/1 matches · 2 near misses · 1 hidden/u),
     ).toBeVisible();
 
-    const pia = page.getByRole("row").filter({ hasText: "Pia Pass" });
+    const pia = await openCandidate(page, "Pia Pass");
     await expect(pia).toContainText(`${milestoneLabel} · Met`);
     await expect(pia).toContainText(
       `Raised Series C · ${monthYearOf(daysBeforeAsOf(raisedRecentlyDays))}`,
     );
 
     await page.getByRole("tab", { name: "Near misses (2)" }).click();
-    const nia = page.getByRole("row").filter({ hasText: "Nia Near" });
+    const nia = await openCandidate(page, "Nia Near");
     await expect(nia).toContainText(`${milestoneLabel} · Near`);
     await expect(nia).toContainText(
       `Raised Series C · ${monthYearOf(daysBeforeAsOf(raisedInBandDays))}`,
     );
-    const una = page.getByRole("row").filter({ hasText: "Una Unknown" });
+    const una = await openCandidate(page, "Una Unknown");
     await expect(una).toContainText(`${milestoneLabel} · Not known`);
     // Capital R: the requirement label itself says "raised" in lower case.
     await expect(una).not.toContainText("Raised ");
@@ -3311,11 +3534,16 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await settleMilestoneRun(page, fixture, ipoMilestoneSpec, [ipoRow]);
 
+    await openSetupStep(page);
     await expect(
-      page.getByText("went public in the last 18 months", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "went public in the last 18 months",
+        { exact: true },
+      ),
     ).toBeVisible();
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
-    const ian = page.getByRole("row").filter({ hasText: "Ian Ipo" });
+    const ian = await openCandidate(page, "Ian Ipo");
     await expect(ian).toContainText(
       `Went public · ${monthYearOf(daysBeforeAsOf(wentPublicDays))}`,
     );
@@ -3331,9 +3559,9 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
     for (const name of ["Pia Pass", "Olga Old"]) {
-      await expect(
-        page.getByRole("row").filter({ hasText: name }),
-      ).toContainText("Series C today");
+      await expect(await openCandidate(page, name)).toContainText(
+        "Series C today",
+      );
     }
 
     const editButton = page.getByRole("button", {
@@ -3345,6 +3573,7 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
       name: sourcing.checklist.definitions.save,
     });
 
+    await openSetupStep(page);
     await editButton.click();
     await windowField.fill("12");
     await save.click();
@@ -3361,15 +3590,17 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
     expect(windowed.hiddenCount).toBe(1);
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 2 people: 1 still match, 0 near-misses · 0 credits",
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(
-      page.getByRole("row").filter({ hasText: "Pia Pass" }),
-    ).toContainText("Raised Series C ·");
+    await openReviewStep(page);
+    await expect(await openCandidate(page, "Pia Pass")).toContainText(
+      "Raised Series C ·",
+    );
 
+    await openSetupStep(page);
     await editButton.click();
     await windowField.fill("");
     await save.click();
@@ -3384,9 +3615,10 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
     );
     expect(cleared.matchCount).toBe(2);
     await page.reload();
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
     for (const name of ["Pia Pass", "Olga Old"]) {
-      const row = page.getByRole("row").filter({ hasText: name });
+      const row = await openCandidate(page, name);
       await expect(row).toContainText("Series C today");
       await expect(row).not.toContainText("Raised");
     }
@@ -3403,8 +3635,10 @@ test.describe("funding milestone round chips at phone width (M3, PRO-318)", () =
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await settleMilestoneRun(page, fixture, milestoneSpec, milestoneRows);
 
+    await openCandidate(page, "Pia Pass");
     await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
     await page.getByRole("tab", { name: "Near misses (2)" }).click();
+    await openCandidate(page, "Nia Near");
     await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
@@ -3432,7 +3666,9 @@ test.describe("funding milestone round chips in dark mode (M3, PRO-318)", () => 
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
 
-    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(/^Raised Series C · /u).first(),
+    ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-milestone-chips-dark-axe-results-matches",
       page,

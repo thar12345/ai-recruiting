@@ -12,6 +12,7 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { cn } from "@/lib/utils";
 
 function subscribeToNothing() {
   return () => undefined;
@@ -45,12 +46,14 @@ export function RoleTimeZoneField({
   describedById,
   disabled,
   id,
+  inputClassName,
   onValueChange,
   value,
 }: Readonly<{
   describedById: string;
   disabled: boolean;
   id: string;
+  inputClassName?: string;
   onValueChange: (timeZone: string | null) => void;
   value: string | null;
 }>) {
@@ -75,7 +78,7 @@ export function RoleTimeZoneField({
         <ComboboxInput
           aria-describedby={describedById}
           aria-required="true"
-          className="w-full"
+          className={cn("w-full", inputClassName)}
           clearLabel={t("clear")}
           disabled={disabled}
           id={id}

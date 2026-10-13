@@ -39,7 +39,7 @@ const page = {
   score: "50_to_80" as const,
   band: "all" as const,
   review: "all" as const,
-  view: "table" as const,
+  view: "focus" as const,
   runId: "selected-run",
   runInvalid: false,
 };
@@ -261,7 +261,7 @@ describe("sourcing results data", () => {
   });
 
   describe("review facets (PRO-329)", () => {
-    it("reads the page's result ids without profiles, for the loaded run", async () => {
+    it("reads the page's result ids with profiles, for the loaded run", async () => {
       mocks.loadSourcingRunResultsPage.mockResolvedValue({
         ...read,
         rows: [row, { ...row, resultId: "result-two", matchRank: 2 }],
@@ -276,7 +276,7 @@ describe("sourcing results data", () => {
       expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(database, {
         actorAuthUserId: actor.authUserId,
         actorMemberId: actor.id,
-        includeProfiles: false,
+        includeProfiles: true,
         includeCriteria: false,
         resultIds: ["result-one", "result-two"],
         roleId: "role-id",
@@ -284,7 +284,13 @@ describe("sourcing results data", () => {
       });
     });
 
-    it("reads profiles only for the card view (PRO-331)", async () => {
+    it("reads profiles for every view (PRO-370)", async () => {
+      await loadSourcingResultsData("role-id", null, page);
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+        database,
+        expect.objectContaining({ includeProfiles: true }),
+      );
+
       await loadSourcingResultsData("role-id", null, {
         ...page,
         view: "cards",
@@ -292,12 +298,6 @@ describe("sourcing results data", () => {
       expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
         database,
         expect.objectContaining({ includeProfiles: true }),
-      );
-
-      await loadSourcingResultsData("role-id", null, page);
-      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
-        database,
-        expect.objectContaining({ includeProfiles: false }),
       );
     });
 
@@ -413,7 +413,7 @@ describe("sourcing results data", () => {
       expect(result.view.rows[1]?.review).toBeNull();
     });
 
-    it("leaves the table readable when the facet read throws", async () => {
+    it("leaves the results readable when the facet read throws", async () => {
       mocks.loadSourcingRunResultsPage.mockResolvedValue({
         ...read,
         rows: [row],
@@ -432,7 +432,7 @@ describe("sourcing results data", () => {
       expect(result.view.rows[0]?.review).toBeNull();
     });
 
-    it("leaves the table readable when the facet read refuses", async () => {
+    it("leaves the results readable when the facet read refuses", async () => {
       mocks.loadSourcingRunResultsPage.mockResolvedValue({
         ...read,
         rows: [row],
@@ -494,7 +494,7 @@ describe("sourcing results data", () => {
     expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
     expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(
       database,
-      expect.objectContaining({ includeProfiles: false, resultIds: [] }),
+      expect.objectContaining({ includeProfiles: true, resultIds: [] }),
     );
   });
 

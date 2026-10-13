@@ -6,20 +6,26 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { CircleAlertIcon, LayoutGridIcon, Table2Icon } from "lucide-react";
+import { CircleAlertIcon, LayoutGridIcon, PanelLeftIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress, ProgressLabel } from "@/components/ui/progress";
 
+import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type {
   SourcingResultsPageQuery,
   SourcingResultsReviewRunView,
+  SourcingResultsViewMode,
 } from "@/features/roles/sourcing-results-view-model";
-import { sourcingResultsHref } from "@/features/roles/sourcing-results-view-model";
-import { sourcingResultsQuerySignature } from "@/features/roles/sourcing-results-view-model";
+import {
+  sourcingCandidateHref,
+  sourcingResultsHref,
+  sourcingResultsQuerySignature,
+} from "@/features/roles/sourcing-results-view-model";
+import { cn } from "@/lib/utils";
 import { requestSourcingRunRescoreAction } from "@/features/roles/sourcing-actions";
 import {
   idleSourcingRescoreActionState,
@@ -31,7 +37,14 @@ import { ResultsBandTabs } from "./results-band-tabs";
 import type { Translate } from "./results-evidence";
 import { ResultsFilters } from "./results-filters";
 import { ResultsPagination } from "./results-pagination";
-import { ResultsEmptyCard, ResultsTable } from "./results-table";
+import { ResultsEmptyCard, ResultsPageEmpty } from "./results-empty";
+import { ReviewFocusView } from "./review-focus-view";
+import {
+  ReviewRunPicker,
+  ReviewRunsUnavailableAlert,
+} from "./review-run-picker";
+import { useSourcingRoutePoller } from "./sourcing-route-poller";
+import { useStepNavigationPending } from "./sourcing-step-navigation";
 
 /**
  * PRO-329 (D10). Why no row of this run can be decided, once for the page
@@ -104,42 +117,65 @@ function ReviewBanner({
   return null;
 }
 
-/** PRO-331 (D6, P-8). Table or cards, in the URL alone. */
-function ResultsViewToggle({
-  busy,
-  navigate,
-  query,
+const currentViewAriaValue = "page" as const;
+const viewSegmentClassNames = {
+  focus: "rounded-r-none",
+  cards: "-ml-px rounded-l-none",
+} as const satisfies Record<SourcingResultsViewMode, string>;
+const currentViewClassName = "bg-muted font-bold";
+
+const viewIcons = {
+  cards: LayoutGridIcon,
+  focus: PanelLeftIcon,
+} as const satisfies Record<SourcingResultsViewMode, typeof LayoutGridIcon>;
+
+/**
+ * PRO-370. Focus or Cards, in the URL alone: two links, so reload, Back and
+ * Forward restore the view, each with an icon and its name. The current one is
+ * `aria-current` and set in heavier type, so it is not told apart by fill
+ * alone. `href` keeps the run, chat, filters, band and page.
+ */
+function ReviewViewToggle({
+  href,
+  view,
   t,
 }: Readonly<{
-  busy: boolean;
-  navigate: (next: SourcingResultsPageQuery) => void;
-  query: SourcingResultsPageQuery;
+  href: (view: SourcingResultsViewMode) => string;
+  view: SourcingResultsViewMode;
   t: Translate;
 }>) {
+  const items = [
+    { id: "focus", label: t("results.view.focus") },
+    { id: "cards", label: t("results.view.cards") },
+  ] as const;
   return (
-    <ToggleGroup
+    <div
       aria-label={t("results.view.label")}
-      disabled={busy}
-      onValueChange={(value) => {
-        // Pressing the pressed item would otherwise empty the group.
-        const [next] = value;
-        if ((next === "table" || next === "cards") && next !== query.view) {
-          navigate({ ...query, view: next });
-        }
-      }}
-      size="sm"
-      value={[query.view]}
-      variant="outline"
+      className="flex items-center"
+      role="group"
     >
-      <ToggleGroupItem value="table">
-        <Table2Icon aria-hidden="true" />
-        {t("results.view.table")}
-      </ToggleGroupItem>
-      <ToggleGroupItem value="cards">
-        <LayoutGridIcon aria-hidden="true" />
-        {t("results.view.cards")}
-      </ToggleGroupItem>
-    </ToggleGroup>
+      {items.map((item) => {
+        const Icon = viewIcons[item.id];
+        const current = item.id === view;
+        return (
+          <Link
+            aria-current={current ? currentViewAriaValue : undefined}
+            className={cn(
+              buttonVariants({ size: "sm", variant: "outline" }),
+              viewSegmentClassNames[item.id],
+              current && currentViewClassName,
+            )}
+            href={href(item.id) as Route}
+            key={item.id}
+            prefetch={false}
+            scroll={false}
+          >
+            <Icon aria-hidden="true" data-icon="inline-start" />
+            {item.label}
+          </Link>
+        );
+      })}
+    </div>
   );
 }
 
@@ -147,20 +183,31 @@ function ResultsViewToggle({
  * The selected run's summary and one stable, server-filtered result page,
  * independently of the strategy and Run controls above it. A failed read
  * shows its own unavailable state.
+ *
+ * PRO-365: the header row holds the run picker and, once a completed run has
+ * candidates ready for Outreach, a link there. It renders above every state
+ * below, so a Role with other unfinished runs can reach them even when this
+ * one has no results.
  */
 export function SourcingResults({
+  candidateId,
   data,
+  reviewRuns,
   roleId,
   query,
   querySignature,
 }: Readonly<{
+  /** The `?candidate=` the server read: the Focus view's first selection. */
+  candidateId: string | null;
   data: SourcingResultsData;
+  reviewRuns: CandidateReviewRunsData;
   roleId: string;
   query: SourcingResultsPageQuery;
   querySignature: string;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const router = useRouter();
+  const stepNavigationPending = useStepNavigationPending();
   const [navigationPending, startNavigation] = useTransition();
   const liveSearchParams = useSearchParams();
   const currentSearch = liveSearchParams?.toString() ?? "";
@@ -203,10 +250,44 @@ export function SourcingResults({
         : query,
     [loadedView, query],
   );
+  // What a Focus selection belongs to: the run and the list it was made in.
+  // It reads the resolved query and the served page, not the address, because
+  // the address gains the resolved band and page after the first paint, and a
+  // reset on that would put the selection back to the one the address named.
+  const focusListKey =
+    loadedView === null
+      ? ""
+      : JSON.stringify([
+          loadedView.run.id,
+          data.status === "ready" ? data.threadId : null,
+          effectiveQuery.band,
+          effectiveQuery.tier,
+          effectiveQuery.score,
+          effectiveQuery.company,
+          effectiveQuery.review,
+          effectiveQuery.pageSize,
+          loadedView.pagination.page,
+        ]);
   const reviewRun =
     data.status === "ready" && data.review.status === "ready"
       ? data.review.run
       : null;
+  const currentRun =
+    loadedView === null
+      ? null
+      : {
+          runId: loadedView.run.id,
+          runNumber: loadedView.run.runNumber,
+          completedAt: loadedView.run.completedAt,
+          undecidedCount:
+            loadedView.run.status === "completed" && reviewRun !== null
+              ? reviewRun.undecidedCount
+              : null,
+        };
+  const readyCount =
+    loadedView?.run.status === "completed" && reviewRun !== null
+      ? reviewRun.readyCount
+      : 0;
   const band: "match" | "near_miss" =
     effectiveQuery.band === "near_miss" ? "near_miss" : "match";
   const navigate = (next: SourcingResultsPageQuery) => {
@@ -227,6 +308,9 @@ export function SourcingResults({
 
   useEffect(() => {
     if (loadedView === null || liveSignature !== querySignature) return;
+    // A move to the other step is already on its way, and the URL written
+    // here would be applied after it.
+    if (stepNavigationPending?.current === true) return;
     const pinnedRunId = new URLSearchParams(currentSearch).get("run");
     const canonical = sourcingResultsHref(
       roleId,
@@ -238,10 +322,21 @@ export function SourcingResults({
       pinnedRunId !== null && pinnedRunId !== loadedView.run.id
         ? loadedView.run.id
         : undefined,
+      undefined,
+      // Canonicalizing keeps the open candidate; replacing a removed run pin
+      // moves to another run, whose rows it does not name.
+      {
+        keepCandidate:
+          pinnedRunId === null || pinnedRunId === loadedView.run.id,
+      },
     );
     const current = `/roles/${roleId}/sourcing${currentSearch ? `?${currentSearch}` : ""}`;
-    if (canonical !== current)
-      router.replace(canonical as Route, { scroll: false });
+    // The canonical URL only names what the server already rendered (the
+    // resolved band, the clamped page, the loaded run), so it is written
+    // without a navigation. A router replace would fetch the page again and
+    // could land after a click and put the old URL back. The write changes
+    // the live signature, which ends this effect until the next real read.
+    if (canonical !== current) history.replaceState(null, "", canonical);
   }, [
     currentSearch,
     effectiveQuery,
@@ -249,78 +344,163 @@ export function SourcingResults({
     loadedView,
     querySignature,
     roleId,
-    router,
+    stepNavigationPending,
   ]);
 
-  useEffect(() => {
-    if (loadedRun?.status !== "evaluating" && !queuedRepairAwaitingRead) return;
-    let ticks = 0;
-    const timer = setInterval(() => {
-      ticks += 1;
-      if (ticks > 90) return;
-      if (document.visibilityState === "visible") router.refresh();
-    }, 2_000);
-    return () => clearInterval(timer);
-  }, [loadedRun?.status, queuedRepairAwaitingRead, router]);
+  useSourcingRoutePoller(
+    loadedRun?.status === "evaluating" || queuedRepairAwaitingRead,
+    90,
+  );
+
+  const threadId = data.status === "ready" ? data.threadId : null;
+  const pinnedHref = (
+    state: SourcingResultsPageQuery,
+    options?: Readonly<{ keepCandidate?: boolean }>,
+  ) =>
+    sourcingResultsHref(
+      roleId,
+      currentSearch,
+      state,
+      loadedView!.run.id,
+      threadId ?? undefined,
+      options,
+    );
+  // Another view of the same page keeps the open candidate; another page does
+  // not, because the candidate belongs to the page being left.
+  const toggleHref = (state: SourcingResultsPageQuery) =>
+    pinnedHref(state, { keepCandidate: true });
+  const focusHref = (resultId: string) =>
+    sourcingCandidateHref(
+      roleId,
+      currentSearch,
+      {
+        ...effectiveQuery,
+        page: loadedView!.pagination.page,
+        view: "focus",
+      },
+      resultId,
+      { runId: loadedView!.run.id, threadId: threadId ?? undefined },
+    );
+  const decidedCount =
+    reviewRun === null ? 0 : reviewRun.approvedCount + reviewRun.rejectedCount;
+  const totalCount =
+    reviewRun === null ? 0 : decidedCount + reviewRun.undecidedCount;
+  const progressText = t("review.progress", {
+    decided: decidedCount,
+    total: totalCount,
+  });
 
   return (
-    <Card className="min-w-0">
+    <Card className="min-w-0 overflow-clip">
       <CardHeader>
         <CardTitle className="type-section-title">
           <h2>{t("results.title")}</h2>
         </CardTitle>
       </CardHeader>
-      {data.status === "unavailable" ? (
-        <Alert variant="destructive">
-          <CircleAlertIcon aria-hidden="true" />
-          <AlertTitle>{t("results.unavailableTitle")}</AlertTitle>
-          <AlertDescription>
-            {t("results.unavailableDescription")}
-          </AlertDescription>
-        </Alert>
-      ) : data.view.outcome === "no_completed_run" ? (
-        <ResultsEmptyCard
-          description={t("results.emptyDescription")}
-          title={t("results.emptyTitle")}
+      <div className="flex flex-wrap items-center gap-2 px-4 empty:hidden">
+        <ReviewRunPicker
+          currentRun={currentRun}
+          currentSearch={currentSearch}
+          currentThreadId={threadId}
+          reviewRuns={reviewRuns}
+          roleId={roleId}
+          view={effectiveQuery.view}
         />
-      ) : (
-        <div className="flex flex-col gap-4">
-          <div
-            aria-busy={navigationPending}
-            className="@container/results min-w-0 space-y-3"
+        {loadedView === null ? null : (
+          <ReviewViewToggle
+            href={(view) =>
+              toggleHref({
+                ...effectiveQuery,
+                page: loadedView.pagination.page,
+                view,
+              })
+            }
+            t={t}
+            view={effectiveQuery.view}
+          />
+        )}
+        {readyCount > 0 ? (
+          <Link
+            className={cn(
+              buttonVariants({ size: "sm", variant: "outline" }),
+              "ml-auto",
+            )}
+            href={`/roles/${roleId}/outreach` as Route}
           >
-            <p className="type-caption text-muted-foreground">
-              {data.view.run.kind === "checklist"
-                ? t("results.summaryChecklist", {
-                    hiddenCount: data.view.run.hiddenCount,
-                    matchCount: data.view.run.matchCount,
-                    nearMissCount: data.view.run.nearMissCount,
-                    runNumber: data.view.run.runNumber,
-                  })
-                : t("results.summary", {
-                    netNewCount: data.view.run.netNewCount,
-                    returnedCount: data.view.run.returnedCount,
-                    runNumber: data.view.run.runNumber,
-                  })}
-              {data.view.run.status === "evaluating"
-                ? data.view.run.pendingJudgementCount > 0
-                  ? t("results.scoringNoteJudgement", {
-                      pendingCount: data.view.run.pendingJudgementCount,
+            {t("reviewRuns.sendToOutreach", { count: readyCount })}
+          </Link>
+        ) : null}
+      </div>
+      <CardContent className="flex min-w-0 flex-col gap-4">
+        {reviewRuns.status === "unavailable" ? (
+          <ReviewRunsUnavailableAlert />
+        ) : null}
+        {data.status === "unavailable" ? (
+          <Alert variant="destructive">
+            <CircleAlertIcon aria-hidden="true" />
+            <AlertTitle>{t("results.unavailableTitle")}</AlertTitle>
+            <AlertDescription>
+              {t("results.unavailableDescription")}
+            </AlertDescription>
+          </Alert>
+        ) : data.view.outcome === "no_completed_run" ? (
+          <ResultsEmptyCard
+            description={t("results.emptyDescription")}
+            title={t("results.emptyTitle")}
+          />
+        ) : (
+          <>
+            <div aria-busy={navigationPending} className="min-w-0 space-y-3">
+              <p className="type-caption text-muted-foreground">
+                {data.view.run.kind === "checklist"
+                  ? t("results.summaryChecklist", {
+                      hiddenCount: data.view.run.hiddenCount,
+                      matchCount: data.view.run.matchCount,
+                      nearMissCount: data.view.run.nearMissCount,
+                      runNumber: data.view.run.runNumber,
                     })
-                  : t("results.scoringNote")
-                : null}
-            </p>
-            {data.view.run.kind === "checklist" ? (
-              <ResultsBandTabs
-                band={band}
-                busy={navigationPending}
-                navigate={navigate}
-                query={effectiveQuery}
-                t={t}
-                view={data.view}
-              />
-            ) : null}
-            <div className="flex flex-wrap items-end justify-between gap-3">
+                  : t("results.summary", {
+                      netNewCount: data.view.run.netNewCount,
+                      returnedCount: data.view.run.returnedCount,
+                      runNumber: data.view.run.runNumber,
+                    })}
+                {data.view.run.status === "evaluating"
+                  ? data.view.run.pendingJudgementCount > 0
+                    ? t("results.scoringNoteJudgement", {
+                        pendingCount: data.view.run.pendingJudgementCount,
+                      })
+                    : t("results.scoringNote")
+                  : null}
+              </p>
+              {data.view.run.status !== "completed" ? null : data.review
+                  .status === "unavailable" ? (
+                <Alert variant="warning">
+                  <CircleAlertIcon aria-hidden="true" />
+                  <AlertTitle>
+                    {t("results.decision.unavailableTitle")}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {t("results.decision.unavailableDescription")}
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <ReviewBanner
+                  roleId={roleId}
+                  run={data.review.run}
+                  t={t}
+                  threadId={data.threadId}
+                />
+              )}
+              {data.view.run.kind === "checklist" ? (
+                <ResultsBandTabs
+                  band={band}
+                  busy={navigationPending}
+                  navigate={navigate}
+                  query={effectiveQuery}
+                  t={t}
+                  view={data.view}
+                />
+              ) : null}
               <ResultsFilters
                 busy={navigationPending}
                 hideTier={data.view.run.kind === "checklist"}
@@ -329,136 +509,117 @@ export function SourcingResults({
                 navigate={navigate}
                 t={t}
               />
-              <ResultsViewToggle
+              {reviewRun !== null &&
+              data.view.run.status === "completed" &&
+              totalCount > 0 ? (
+                <Progress
+                  aria-valuetext={progressText}
+                  max={totalCount}
+                  value={decidedCount}
+                >
+                  <ProgressLabel render={<span role="status" />}>
+                    {progressText}
+                  </ProgressLabel>
+                </Progress>
+              ) : null}
+              {data.view.rows.length === 0 ? (
+                <ResultsPageEmpty
+                  query={effectiveQuery}
+                  t={t}
+                  view={data.view}
+                />
+              ) : effectiveQuery.view === "cards" ? (
+                <CandidateCardGrid
+                  asOfUtc={data.asOfUtc}
+                  focusHref={focusHref}
+                  query={effectiveQuery}
+                  requirementLabels={data.requirementLabels}
+                  review={reviewRun}
+                  roleId={roleId}
+                  t={t}
+                  threadId={data.threadId}
+                  view={data.view}
+                />
+              ) : (
+                <ReviewFocusView
+                  asOfUtc={data.asOfUtc}
+                  candidateId={candidateId}
+                  currentSearch={currentSearch}
+                  key={focusListKey}
+                  nextPageHref={
+                    data.view.pagination.hasNext
+                      ? pinnedHref({
+                          ...effectiveQuery,
+                          page: data.view.pagination.page + 1,
+                        })
+                      : null
+                  }
+                  outreachReadyCount={readyCount > 0 ? readyCount : null}
+                  query={{
+                    ...effectiveQuery,
+                    page: data.view.pagination.page,
+                  }}
+                  requirementLabels={data.requirementLabels}
+                  review={reviewRun}
+                  roleId={roleId}
+                  threadId={data.threadId}
+                  view={data.view}
+                />
+              )}
+              <ResultsPagination
                 busy={navigationPending}
+                href={(page) => pinnedHref({ ...effectiveQuery, page })}
                 navigate={navigate}
                 query={effectiveQuery}
+                view={data.view}
                 t={t}
               />
             </div>
-            {data.view.run.status !== "completed" ? null : data.review
-                .status === "unavailable" ? (
-              <Alert variant="warning">
-                <CircleAlertIcon aria-hidden="true" />
-                <AlertTitle>
-                  {t("results.decision.unavailableTitle")}
-                </AlertTitle>
-                <AlertDescription>
-                  {t("results.decision.unavailableDescription")}
-                </AlertDescription>
-              </Alert>
-            ) : (
-              <ReviewBanner
-                roleId={roleId}
-                run={data.review.run}
-                t={t}
-                threadId={data.threadId}
-              />
-            )}
-            {effectiveQuery.view === "cards" ? (
-              <CandidateCardGrid
-                asOfUtc={data.asOfUtc}
-                query={effectiveQuery}
-                requirementLabels={data.requirementLabels}
-                review={reviewRun}
-                roleId={roleId}
-                t={t}
-                threadId={data.threadId}
-                view={data.view}
-              />
-            ) : (
-              <ResultsTable
-                query={effectiveQuery}
-                requirementLabels={
-                  data.status === "ready" ? data.requirementLabels : {}
-                }
-                review={reviewRun}
-                roleId={roleId}
-                t={t}
-                threadId={data.status === "ready" ? data.threadId : null}
-                view={data.view}
-              />
-            )}
-            <ResultsPagination
-              busy={navigationPending}
-              href={(page) =>
-                sourcingResultsHref(
-                  roleId,
-                  currentSearch,
-                  { ...effectiveQuery, page },
-                  loadedView!.run.id,
-                  data.status === "ready"
-                    ? (data.threadId ?? undefined)
-                    : undefined,
-                )
-              }
-              navigate={navigate}
-              query={effectiveQuery}
-              view={data.view}
-              t={t}
-            />
-          </div>
-          {data.view.run.eligibleCount > 0 ? (
-            <p className="px-4 text-sm text-muted-foreground">
-              {t("results.scoredCount", {
-                scored: data.view.run.scoredCount,
-                eligible: data.view.run.eligibleCount,
-              })}
-            </p>
-          ) : null}
-          {data.view.run.kind !== "checklist" &&
-          data.view.run.status === "failed" &&
-          data.view.run.failureCode === "sourcing_scoring_incomplete" ? (
-            <div className="space-y-3 border-t px-4 pt-4">
-              <Alert variant="destructive">
-                <CircleAlertIcon aria-hidden="true" />
-                <AlertTitle>{t("results.incomplete.title")}</AlertTitle>
-                <AlertDescription>
-                  {t("results.incomplete.description")}
-                </AlertDescription>
-              </Alert>
-              <form action={rescoreAction}>
-                <input name="roleId" type="hidden" value={roleId} />
-                <input name="runId" type="hidden" value={data.view.run.id} />
-                <input
-                  name="expectedEvaluationJobId"
-                  type="hidden"
-                  value={data.view.run.evaluationJobId ?? ""}
-                />
-                <input name="idempotencyKey" type="hidden" value="" />
-                <Button
-                  disabled={rescorePending || queuedRepairAwaitingRead}
-                  type="submit"
-                >
-                  {t("results.incomplete.retry")}
-                </Button>
-              </form>
-              {rescoreState.status === "error" ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {t(`results.incomplete.errors.${rescoreState.code}`)}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-          {reviewRun !== null && data.view.run.status === "completed" ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <p className="text-sm text-muted-foreground" role="status">
-                {t("results.review.counts", {
-                  undecided: reviewRun.undecidedCount,
-                  approved: reviewRun.approvedCount,
-                  rejected: reviewRun.rejectedCount,
+            {data.view.run.eligibleCount > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t("results.scoredCount", {
+                  scored: data.view.run.scoredCount,
+                  eligible: data.view.run.eligibleCount,
                 })}
               </p>
-              <Link
-                className={buttonVariants({ variant: "outline" })}
-                href={`/roles/${roleId}/outreach` as Route}
-              >
-                {t("results.review.outreach", { count: reviewRun.readyCount })}
-              </Link>
-            </div>
-          ) : null}
-        </div>
-      )}
+            ) : null}
+            {data.view.run.kind !== "checklist" &&
+            data.view.run.status === "failed" &&
+            data.view.run.failureCode === "sourcing_scoring_incomplete" ? (
+              <div className="space-y-3 border-t pt-4">
+                <Alert variant="destructive">
+                  <CircleAlertIcon aria-hidden="true" />
+                  <AlertTitle>{t("results.incomplete.title")}</AlertTitle>
+                  <AlertDescription>
+                    {t("results.incomplete.description")}
+                  </AlertDescription>
+                </Alert>
+                <form action={rescoreAction}>
+                  <input name="roleId" type="hidden" value={roleId} />
+                  <input name="runId" type="hidden" value={data.view.run.id} />
+                  <input
+                    name="expectedEvaluationJobId"
+                    type="hidden"
+                    value={data.view.run.evaluationJobId ?? ""}
+                  />
+                  <input name="idempotencyKey" type="hidden" value="" />
+                  <Button
+                    disabled={rescorePending || queuedRepairAwaitingRead}
+                    type="submit"
+                  >
+                    {t("results.incomplete.retry")}
+                  </Button>
+                </form>
+                {rescoreState.status === "error" ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    {t(`results.incomplete.errors.${rescoreState.code}`)}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        )}
+      </CardContent>
     </Card>
   );
 }

@@ -24,7 +24,7 @@ import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
 /** PRO-329. The run's review state, read beside the results page. A failed or
- * refused read is `unavailable`: the table still renders and offers no
+ * refused read is `unavailable`: the results still render and offer no
  * decision controls. */
 export type SourcingResultsReviewData =
   | Readonly<{ status: "ready"; run: SourcingResultsReviewRunView }>
@@ -70,16 +70,16 @@ function checklistRequirementLabels(
 }
 
 /** The page's review facets, never throwing: a failure only withholds the
- * controls. Profiles are requested only for the card view, which reads them
- * from the same page-scoped facet, and criteria only for a checklist run, whose
- * verdict chips a Member can correct. */
+ * controls. Profiles are always requested: the Focus detail pane and the Cards
+ * view both read them from the same page-scoped facet (PRO-370). Criteria are
+ * requested only for a checklist run, whose verdict chips a Member can
+ * correct. */
 async function loadReviewFacets(
   database: Database,
   actor: Readonly<{ authUserId: string; id: string }>,
   roleId: string,
   runId: string,
   resultIds: readonly string[],
-  includeProfiles: boolean,
   includeCriteria: boolean,
 ): Promise<
   Readonly<{
@@ -94,7 +94,7 @@ async function loadReviewFacets(
       roleId,
       runId,
       resultIds,
-      includeProfiles,
+      includeProfiles: true,
       includeCriteria,
     });
     if (outcome.outcome === "loaded") {
@@ -107,7 +107,7 @@ async function loadReviewFacets(
       });
     }
   } catch {
-    // The table still renders; the decision controls are withheld.
+    // The results still render; the decision controls are withheld.
   }
   return Object.freeze({
     review: Object.freeze({ status: "unavailable" as const }),
@@ -116,7 +116,7 @@ async function loadReviewFacets(
 }
 
 /**
- * Load the Sourcing tab's results table, independently of the strategy and
+ * Load the Review step's results, independently of the strategy and
  * Run controls above it: a read failure here shows its own unavailable
  * state rather than taking the whole tab down, following
  * `loadSourcingWorkspaceData`. `no_completed_run` -- no `crust_search` run
@@ -142,8 +142,9 @@ export async function loadSourcingResultsData(
       runtime: "web",
       readDiagnostics: await sourcingReadReporter(),
     });
-    // PRO-327: the chat the URL names, resolved exactly as the strategy card
-    // above resolves it. A Role with no chat has no results to show.
+    // PRO-327: the chat the URL names, resolved exactly as
+    // loadSourcingWorkspaceData resolves it. A Role with no chat has no
+    // results to show.
     const { result: workspace } = await readSourcingWorkspaceForThread(
       database,
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
@@ -233,7 +234,6 @@ export async function loadSourcingResultsData(
         roleId,
         result.run.id,
         result.rows.map((row) => row.resultId),
-        page.view === "cards",
         result.run.kind === "checklist",
       ),
       result.run.kind === "checklist" && workspace.ok

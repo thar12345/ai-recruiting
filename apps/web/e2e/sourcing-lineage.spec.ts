@@ -4,7 +4,17 @@ import englishMessages from "../messages/en.json";
 import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { candidateRow, reviewCountsLine } from "./sourcing-review-locators";
+import {
+  approveAndNextButton,
+  approvedStatus,
+  candidateItem,
+  expectReviewProgress,
+  openAllowanceEditor,
+  openCandidate,
+  openReviewStep,
+  openSetupStep,
+  sourcingWorkspace,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   finishSourcingScanRun,
@@ -119,7 +129,9 @@ async function seedApprovedChecklistRole(
     "Requirements: 12-24 months in current role; Preferences: tenure stability (medium)",
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -131,7 +143,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 
@@ -173,8 +185,9 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
     const parentFinish = await finishSourcingScanRun(fixture.roleId, 2);
     expect(parentFinish.stopReason).toBe("target_reached");
     await page.reload();
+    await openReviewStep(page);
 
-    await expect(page.getByText(reviewCountsLine(100, 0, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 100, ready: 0 });
 
     // Approve the very first candidate before continuing the search --
     // owner decision 1 (carry forward) means this decision must survive
@@ -185,20 +198,17 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
         response.request().method() === "POST" &&
         new URL(response.url()).pathname.endsWith("/sourcing"),
     );
-    await approveCandidate(
-      page,
-      candidateRow(page, "Match Person 1").getByRole("button", {
-        name: decision.approve,
-      }),
-    );
+    await openCandidate(page, "Match Person 1");
+    await approveCandidate(page, approveAndNextButton(page));
     expect((await actionResponse).ok()).toBe(true);
-    await expect(
-      candidateRow(page, "Match Person 1").getByText(decision.approved, {
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Match Person 1")).toContainText(
+      approvedStatus(),
+    );
 
+    // With 99 candidates still to decide, a bare visit opens Review; Find
+    // more is on Set up.
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await openSetupStep(page);
     await expect(
       page.getByRole("button", { name: sourcing.run.findMore.action }),
     ).toBeVisible();
@@ -220,21 +230,23 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
     expect(childFinish.stopReason).toBe("pool_exhausted");
     await page.reload();
 
-    // Combined results: 100 carried + 60 newly scanned = 160, all Match.
     await expect(
-      page.getByRole("tab", { name: "Matches (160)" }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Found 60 more people scanned · 160 matches and 0 near-misses in all · stopped: the provider's pool was exhausted",
         { exact: true },
       ),
     ).toBeVisible();
 
+    // Combined results: 100 carried + 60 newly scanned = 160, all Match.
+    await openReviewStep(page);
+    await expect(
+      page.getByRole("tab", { name: "Matches (160)" }),
+    ).toBeVisible();
+
     // The lineage tip counts the person already decided on the parent as
     // approved, not undecided -- 159 undecided, not 160 -- and its row reads
     // the carried decision with no control to decide it twice.
-    await expect(page.getByText(reviewCountsLine(159, 1, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 159 });
     // Match Person 1 is not on the first page of 160 equal scores; the
     // Decision filter brings the carried decision to it.
     await page
@@ -250,10 +262,10 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
       })
       .click();
     await expect(page).toHaveURL(/resultsReview=approved/u);
-    const carried = candidateRow(page, "Match Person 1");
-    await expect(
-      carried.getByText(decision.approved, { exact: true }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Match Person 1")).toContainText(
+      approvedStatus(),
+    );
+    const carried = await openCandidate(page, "Match Person 1");
     await expect(
       carried.getByRole("button", { name: decision.approve }),
     ).toHaveCount(0);
@@ -276,21 +288,21 @@ test.describe("A checklist tuning edit re-checks scanned people at zero cost (S5
     await page.reload();
 
     await expect(
-      page.getByText("Scanned 5 · 5 matches, 0 near misses", {
-        exact: false,
-      }),
+      (await sourcingWorkspace(page)).getByText(
+        "Scanned 5 · 5 matches, 0 near misses",
+        {
+          exact: false,
+        },
+      ),
     ).toBeVisible();
 
-    const requirementRow = page
-      .getByRole("listitem")
-      .filter({ hasText: "12-24 months in current role" });
-    await requirementRow
-      .getByRole("button", { name: "Increase" })
-      .first()
-      .click();
-    const saveButton = requirementRow.getByRole("button", {
-      name: "Save allowance: 12-24 months in current role",
+    const label = "12-24 months in current role";
+    const editor = await openAllowanceEditor(page, label);
+    const saveButton = editor.getByRole("button", {
+      name: `Save allowance: ${label}`,
     });
+    await expect(saveButton).toBeDisabled();
+    await editor.getByRole("button", { name: "Increase" }).first().click();
     await expect(saveButton).toBeEnabled();
 
     const saveResponse = page.waitForResponse(
@@ -300,6 +312,10 @@ test.describe("A checklist tuning edit re-checks scanned people at zero cost (S5
     );
     await saveButton.click();
     expect((await saveResponse).ok()).toBe(true);
+    await expect(editor).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: `Edit allowance: ${label}` }),
+    ).toBeFocused();
     await expect(
       page.getByText("Version 2 saved · re-checking scanned people.", {
         exact: true,
@@ -312,7 +328,7 @@ test.describe("A checklist tuning edit re-checks scanned people at zero cost (S5
     await page.reload();
 
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 5 people: 5 still match, 0 near-misses · 0 credits",
         { exact: true },
       ),
@@ -336,14 +352,12 @@ test.describe("The Sourcing tab's lineage controls at phone width", () => {
     await finishSourcingScanRun(fixture.roleId, 2);
     await page.reload();
 
-    const requirementRow = page
-      .getByRole("listitem")
-      .filter({ hasText: "12-24 months in current role" });
-    await requirementRow
-      .getByRole("button", { name: "Increase" })
-      .first()
-      .click();
-    await requirementRow
+    const editor = await openAllowanceEditor(
+      page,
+      "12-24 months in current role",
+    );
+    await editor.getByRole("button", { name: "Increase" }).first().click();
+    await editor
       .getByRole("button", {
         name: "Save allowance: 12-24 months in current role",
       })
@@ -353,7 +367,9 @@ test.describe("The Sourcing tab's lineage controls at phone width", () => {
     await settleSourcingRescore(fixture.roleId);
     await page.reload();
 
-    await expect(page.getByText(/^Re-checked 3 people/u)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(/^Re-checked 3 people/u),
+    ).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
       () =>

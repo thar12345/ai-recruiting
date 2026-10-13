@@ -23,7 +23,6 @@ import type {
 
 import { judgeVerdictFromOutcome } from "@/features/roles/criterion-verdict-corrections";
 
-export const sourcingResultsPageSize: SourcingResultsPageSize = 25;
 export const sourcingResultsQueryKeys = [
   "run",
   "resultsPage",
@@ -38,9 +37,9 @@ export const sourcingResultsQueryKeys = [
   "resultsView",
 ] as const;
 
-/** PRO-329 (D6): the results presentation. URL only, default table, nothing
- * stored; the cards are rendered by PRO-331. */
-export type SourcingResultsViewMode = "table" | "cards";
+/** PRO-370: the Review step's presentation. URL only, default Focus, nothing
+ * stored. An old `resultsView=table` is read as Focus. */
+export type SourcingResultsViewMode = "focus" | "cards";
 
 export type SourcingResultsPageQuery = Readonly<{
   page: number;
@@ -56,7 +55,7 @@ export type SourcingResultsPageQuery = Readonly<{
   /** PRO-329 (D7): the Decision filter, applied in SQL before pagination.
    * "undecided" is a stored pending or skipped disposition. */
   review: SourcingResultsReviewFilter;
-  /** PRO-329 (D6): table or cards. */
+  /** PRO-370: Focus (list and detail) or Cards. */
   view: SourcingResultsViewMode;
 }>;
 
@@ -223,7 +222,7 @@ export type SourcingResultsRowView = Readonly<{
   /** S1 (PRO-300): the grounded predicate-by-predicate evidence behind
    * `band`, null exactly when `band` is null. */
   checklistEvidence: SourcingChecklistEvidence | null;
-  /** S1 (PRO-300): what the results table shows as the row's score --
+  /** S1 (PRO-300): what a results row shows as its score --
    * `matchScore` scaled by the evidence's own closeness for a Near-miss row,
    * `matchScore` otherwise. Null exactly when `matchScore` is null. */
   displayedScore: number | null;
@@ -458,23 +457,29 @@ export function parseSourcingResultsPage(
       rawReview === "rejected"
         ? rawReview
         : "all",
-    view: rawView === "cards" ? "cards" : "table",
+    view: rawView === "cards" ? "cards" : "focus",
   });
 }
 
 /** One URL constructor preserves independent query state, removes old cursors,
- * and pins the exact loaded run on every deliberate results interaction. */
+ * and pins the exact loaded run on every deliberate results interaction.
+ * PRO-357: `candidate` names an open row of the page being left, so a page,
+ * filter or band change drops it. A caller that only canonicalizes the URL it
+ * is already on passes `keepCandidate`. `step` is never a results key, so it
+ * always survives. */
 export function sourcingResultsHref(
   roleId: string,
   currentSearch: string,
   state: SourcingResultsPageQuery,
   pinRunId?: string,
   pinThreadId?: string,
+  options?: Readonly<{ keepCandidate?: boolean }>,
 ): string {
   const params = new URLSearchParams(currentSearch);
   for (const key of sourcingResultsQueryKeys) {
     if (key !== "run") params.delete(key);
   }
+  if (options?.keepCandidate !== true) params.delete("candidate");
   if (pinRunId !== undefined) params.set("run", pinRunId);
   // PRO-327: a pinned run belongs to one chat, so the chat is pinned with it;
   // `thread` is otherwise left exactly as the URL has it.
@@ -494,7 +499,7 @@ export function sourcingResultsHref(
   if (state.score !== "all") params.set("resultsScore", state.score);
   if (state.band !== "all") params.set("resultsBand", state.band);
   if (state.review !== "all") params.set("resultsReview", state.review);
-  if (state.view !== "table") params.set("resultsView", state.view);
+  if (state.view !== "focus") params.set("resultsView", state.view);
   const query = params.toString();
   return `/roles/${roleId}/sourcing${query.length === 0 ? "" : `?${query}`}`;
 }
@@ -502,7 +507,8 @@ export function sourcingResultsHref(
 /** Only these keys determine which server result belongs to the live URL.
  * Independent review-list pagination may change without invalidating this
  * read. PRO-327: the chat is one of them, because the same run query reads a
- * different chat's results. */
+ * different chat's results. PRO-357: `step` and `candidate` are not, because
+ * neither changes the server read. */
 const sourcingResultsSignatureKeys = [
   ...sourcingResultsQueryKeys,
   "thread",
@@ -518,4 +524,183 @@ export function sourcingResultsQuerySignature(
     return value === undefined ? [] : Array.isArray(value) ? value : [value];
   });
   return JSON.stringify(values);
+}
+
+/** PRO-357. The one status a candidate shows beside their decision.
+ * `eligibility` is run-time eligibility, not review state, so it is only
+ * named when no decision, undecided-and-eligible or Also-in reading covers
+ * the row. A component maps each kind to copy. */
+export type SourcingCandidateStatusView =
+  | Readonly<{ kind: "approved"; reasonText: string | null }>
+  | Readonly<{ kind: "rejected"; reasonText: string | null }>
+  | Readonly<{ kind: "undecided_eligible" }>
+  | Readonly<{ kind: "also_in"; alsoIn: SourcingRunResultAlsoIn }>
+  | Readonly<{
+      kind: "eligibility";
+      eligibility: SourcingRunResultEligibility;
+    }>;
+
+/** A stored decision beats Also-in, as the cards read today. `decision`
+ * defaults to the stored one; a caller holding a fresher Server Action receipt
+ * passes it instead. */
+export function candidateStatus(
+  row: Pick<SourcingResultsRowView, "alsoIn" | "eligibility" | "review">,
+  decision: SourcingResultsDecisionView | null = row.review?.decision ?? null,
+): SourcingCandidateStatusView {
+  const disposition = row.review?.reviewDisposition ?? null;
+  if (decision?.action === "approve" || disposition === "approved") {
+    return Object.freeze({
+      kind: "approved" as const,
+      reasonText: decision?.action === "approve" ? decision.reasonText : null,
+    });
+  }
+  if (decision?.action === "reject" || disposition === "rejected") {
+    return Object.freeze({
+      kind: "rejected" as const,
+      reasonText: decision?.reasonText ?? null,
+    });
+  }
+  // D4: a stored skip is undecided.
+  if (
+    (disposition === "pending" || disposition === "skipped") &&
+    row.eligibility === "eligible"
+  ) {
+    return Object.freeze({ kind: "undecided_eligible" as const });
+  }
+  if (row.alsoIn !== null) {
+    return Object.freeze({ kind: "also_in" as const, alsoIn: row.alsoIn });
+  }
+  return Object.freeze({
+    kind: "eligibility" as const,
+    eligibility: row.eligibility,
+  });
+}
+
+/** PRO-370. Whether a row still awaits a decision the commands would accept: a
+ * stored pending or skipped disposition with no decision. D4: a stored skip is
+ * undecided. */
+export function isUndecidedReviewable(
+  row: Pick<SourcingResultsRowView, "review">,
+): boolean {
+  const review = row.review;
+  return (
+    review !== null &&
+    review.reviewable &&
+    review.decision === null &&
+    (review.reviewDisposition === "pending" ||
+      review.reviewDisposition === "skipped")
+  );
+}
+
+/** PRO-370. Whether a row shows decision controls: a row with a stored decision
+ * always shows it; otherwise the controls appear only where the commands would
+ * accept them. The run's review state is null when it could not be read, and
+ * then nothing is offered. */
+export function decisionControlsShown(
+  review: SourcingResultsReviewRunView | null,
+  row: Pick<SourcingResultsRowView, "review">,
+): boolean {
+  return (
+    review !== null &&
+    row.review !== null &&
+    (row.review.decision !== null || row.review.reviewable)
+  );
+}
+
+/** PRO-370. The Focus view's selected candidate. `?candidate=` on this page
+ * wins and is explicit; otherwise the first undecided candidate, then the
+ * first row, which is only a default: it is never written to the URL and, on
+ * a phone, never opens the detail pane. `notOnPage` is a named candidate this
+ * page does not hold. */
+export function focusSelection(
+  rows: readonly Pick<SourcingResultsRowView, "resultId" | "review">[],
+  candidateId: string | null,
+): Readonly<{
+  selectedId: string | null;
+  explicit: boolean;
+  notOnPage: boolean;
+}> {
+  if (
+    candidateId !== null &&
+    rows.some((row) => row.resultId === candidateId)
+  ) {
+    return Object.freeze({
+      selectedId: candidateId,
+      explicit: true,
+      notOnPage: false,
+    });
+  }
+  const fallback =
+    rows.find((row) => isUndecidedReviewable(row)) ?? rows[0] ?? null;
+  return Object.freeze({
+    selectedId: fallback?.resultId ?? null,
+    explicit: false,
+    notOnPage: candidateId !== null,
+  });
+}
+
+/** PRO-370. The candidate "Approve and next" moves to: the next undecided row
+ * after `currentId`, wrapping to the top of the page, skipping every row
+ * decided here. When the current row is no longer on the page the search starts
+ * at the top. Null when nothing on the page is left to decide. */
+export function nextUndecidedResultId(
+  rows: readonly Pick<SourcingResultsRowView, "resultId" | "review">[],
+  currentId: string | null,
+  decidedIds: ReadonlySet<string>,
+): string | null {
+  const start = rows.findIndex((row) => row.resultId === currentId);
+  for (let step = 1; step <= rows.length; step += 1) {
+    const row = rows[(start + step + rows.length) % rows.length];
+    if (
+      row !== undefined &&
+      row.resultId !== currentId &&
+      !decidedIds.has(row.resultId) &&
+      isUndecidedReviewable(row)
+    ) {
+      return row.resultId;
+    }
+  }
+  return null;
+}
+
+/** PRO-371. The row one step above (`-1`) or below (`1`) `currentId` on the
+ * page, decided or not, so the Member can look back at a decision. Null at
+ * either end, where moving stops, and when `currentId` is not on the page. */
+export function adjacentResultId(
+  rows: readonly Pick<SourcingResultsRowView, "resultId">[],
+  currentId: string | null,
+  step: 1 | -1,
+): string | null {
+  const index = rows.findIndex((row) => row.resultId === currentId);
+  if (index === -1) return null;
+  return rows[index + step]?.resultId ?? null;
+}
+
+/** PRO-370. The address of the page with `candidate` set (or cleared). It goes
+ * through `sourcingResultsHref` so the open candidate sits where the results
+ * canonicalizer keeps it, before the `results*` keys; any other order would
+ * make the canonicalizer navigate to move it. `history.replaceState` passes no
+ * pins, because the URL already names the run and the chat; a link to another
+ * view of the page pins them, as every deliberate results interaction does. */
+export function sourcingCandidateHref(
+  roleId: string,
+  currentSearch: string,
+  state: SourcingResultsPageQuery,
+  candidateId: string | null,
+  pins: Readonly<{
+    runId?: string | undefined;
+    threadId?: string | undefined;
+  }> = {},
+): string {
+  const params = new URLSearchParams(currentSearch);
+  if (candidateId === null) params.delete("candidate");
+  else params.set("candidate", candidateId);
+  return sourcingResultsHref(
+    roleId,
+    params.toString(),
+    state,
+    pins.runId,
+    pins.threadId,
+    { keepCandidate: true },
+  );
 }

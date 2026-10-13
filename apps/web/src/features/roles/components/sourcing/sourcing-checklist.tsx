@@ -1,6 +1,13 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import {
+  Fragment,
+  startTransition,
+  useActionState,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { MinusIcon, PencilIcon, XIcon } from "lucide-react";
 
@@ -24,6 +31,14 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from "@/components/ui/number-field";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -500,6 +515,15 @@ function tuningActionFeedback(
   });
 }
 
+/** The open editor shows only a refusal: a success closes it, and the row
+ * carries that message from then on. */
+function tuningErrorFeedback(
+  t: Translate,
+  state: SourcingChecklistTuningActionState,
+): ReturnType<typeof tuningActionFeedback> {
+  return state.status === "error" ? tuningActionFeedback(t, state) : null;
+}
+
 function RemoveButton({
   isPending,
   label,
@@ -555,36 +579,22 @@ function requirementPassedCount(
 }
 
 /**
- * S5a (PRO-303). One requirement's inline allowance stepper: a "months" unit
- * requirement (every predicate but `employer_definition`) edits both `min`
- * and `max`; a "points" unit requirement (`employer_definition`'s growth
- * tolerance) edits `min` only, since `sourcingSearchSpecSchema` refuses a
- * non-null `allowance.max` on a definition-referencing requirement --
- * `saveSourcingChecklistTuningAction` always posts an empty `allowanceMax`
- * for it. Saving posts through `saveSourcingChecklistTuningAction`, which
- * may itself trigger a zero-cost rescore of the Role's newest completed
- * checklist run in the same transaction.
+ * Each tuning editor's save state lives in its row, outside the popover:
+ * `PopoverContent` unmounts on close, and the success message ("Version N
+ * saved") has to outlive the popover that produced it.
+ *
+ * HTML forbids nesting a `<form>` inside another, and every row already sits
+ * inside the Requirements or Preferences section's own chip-removal `<form>`
+ * (a definition's save form lives in its own section below both for the same
+ * reason). `formAction` (from `useActionState`) is therefore called directly
+ * with a manually built `FormData` instead of being wired to a
+ * `<form action=...>`. The dispatch must run in a transition, or
+ * `useActionState` never reports `isPending` and React warns in development.
  */
-function AllowanceEditor({
-  canEdit,
-  currentVersionId,
-  describedBy,
-  lockVersion,
-  requirement,
-  roleId,
-  threadId,
-  t,
-}: {
-  canEdit: boolean;
-  currentVersionId: string | null;
-  /** Ids of the inference notes that qualify the value being tuned. */
-  describedBy: string | undefined;
-  lockVersion: string | null;
-  requirement: SourcingChecklistRequirementView;
-  roleId: string;
-  threadId: string;
-  t: Translate;
-}) {
+function useTuningEditor() {
+  const [open, setOpen] = useState(false);
+  const [closedState, setClosedState] =
+    useState<SourcingChecklistTuningActionState | null>(null);
   const [state, formAction, isPending] = useActionState(
     (previousState: SourcingChecklistTuningActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
@@ -592,6 +602,59 @@ function AllowanceEditor({
     },
     idleSourcingChecklistTuningActionState,
   );
+
+  // Close once per saved result, as `DefinitionRow` does: a success stays in
+  // the action state until the next save, so closing on every render that
+  // sees one would shut the popover again the moment it is reopened.
+  if (state.status === "success" && open && closedState !== state) {
+    setClosedState(state);
+    setOpen(false);
+  }
+
+  return {
+    dispatch: (data: FormData) => startTransition(() => formAction(data)),
+    isPending,
+    open,
+    setOpen,
+    state,
+  };
+}
+
+type TuningEditor = ReturnType<typeof useTuningEditor>;
+
+/**
+ * S5a (PRO-303). One requirement's allowance stepper, the body of its Edit
+ * popover: a "months" unit requirement (every predicate but
+ * `employer_definition`) edits both `min` and `max`; a "points" unit
+ * requirement (`employer_definition`'s growth tolerance) edits `min` only,
+ * since `sourcingSearchSpecSchema` refuses a non-null `allowance.max` on a
+ * definition-referencing requirement -- `saveSourcingChecklistTuningAction`
+ * always posts an empty `allowanceMax` for it. Saving posts through
+ * `saveSourcingChecklistTuningAction`, which may itself trigger a zero-cost
+ * rescore of the Role's newest completed checklist run in the same
+ * transaction. The popover unmounts on close, so a reopened editor starts
+ * from the saved values again.
+ */
+function AllowanceEditor({
+  currentVersionId,
+  describedBy,
+  editor,
+  lockVersion,
+  requirement,
+  roleId,
+  threadId,
+  t,
+}: {
+  currentVersionId: string | null;
+  /** Ids of the inference notes that qualify the value being tuned. */
+  describedBy: string | undefined;
+  editor: TuningEditor;
+  lockVersion: string | null;
+  requirement: SourcingChecklistRequirementView;
+  roleId: string;
+  threadId: string;
+  t: Translate;
+}) {
   const [min, setMin] = useState<number | null>(requirement.allowanceMinMonths);
   const [max, setMax] = useState<number | null>(requirement.allowanceMaxMonths);
   const isPoints = requirement.allowanceUnit === "points";
@@ -609,18 +672,10 @@ function AllowanceEditor({
   const dirty =
     min !== requirement.allowanceMinMonths ||
     (!isPoints && max !== requirement.allowanceMaxMonths);
-  const feedback = tuningActionFeedback(t, state);
+  const feedback = tuningErrorFeedback(t, editor.state);
   const minId = `${requirement.id}-allowance-min`;
   const maxId = `${requirement.id}-allowance-max`;
 
-  if (!canEdit) return null;
-
-  // HTML forbids nesting a `<form>` inside another -- this row already sits
-  // inside the Requirements section's own chip-removal `<form>`, mirroring
-  // why `DefinitionRow`'s save form lives in its own section below both
-  // requirement/preference forms instead. `formAction` (from `useActionState`)
-  // is called directly with a manually built `FormData` instead of being
-  // wired to a `<form action=...>`, so this stays a plain `<div>`.
   const save = () => {
     const data = new FormData();
     data.set("kind", "allowance");
@@ -631,79 +686,105 @@ function AllowanceEditor({
     data.set("requirementId", requirement.id);
     data.set("allowanceMin", min === null ? "" : String(min));
     data.set("allowanceMax", isPoints || max === null ? "" : String(max));
-    // The `useActionState` wrapper below sets a fresh idempotencyKey itself.
-    // A dispatch outside a <form action> must run in a transition, or
-    // useActionState never reports isPending and React warns in development.
-    startTransition(() => formAction(data));
+    editor.dispatch(data);
   };
 
   return (
-    <div className="flex flex-wrap items-end gap-3 pt-1.5">
-      {sides.min ? (
-        <div className="flex flex-col gap-1">
-          <label className="type-caption text-muted-foreground" htmlFor={minId}>
-            {isPoints
-              ? t("checklist.allowanceEditor.pointsLabel")
-              : t(labelKeys.min)}
-          </label>
-          <NumberField
-            id={minId}
-            disabled={isPending}
-            max={Math.max(unitCeiling, requirement.allowanceMinMonths ?? 0)}
-            min={0}
-            onValueChange={setMin}
-            value={min}
-          >
-            <NumberFieldGroup>
-              <NumberFieldDecrement />
-              <NumberFieldInput aria-describedby={describedBy} />
-              <NumberFieldIncrement />
-            </NumberFieldGroup>
-          </NumberField>
-        </div>
-      ) : null}
-      {sides.max ? (
-        <div className="flex flex-col gap-1">
-          <label className="type-caption text-muted-foreground" htmlFor={maxId}>
-            {t(labelKeys.max)}
-          </label>
-          <NumberField
-            id={maxId}
-            disabled={isPending}
-            max={Math.max(unitCeiling, requirement.allowanceMaxMonths ?? 0)}
-            min={0}
-            onValueChange={setMax}
-            value={max}
-          >
-            <NumberFieldGroup>
-              <NumberFieldDecrement />
-              <NumberFieldInput aria-describedby={describedBy} />
-              <NumberFieldIncrement />
-            </NumberFieldGroup>
-          </NumberField>
-        </div>
-      ) : null}
-      <Button
-        aria-label={t("checklist.allowanceEditor.saveLabel", {
-          label: requirement.label,
-        })}
-        disabled={isPending || !dirty}
-        onClick={save}
-        size="sm"
-        type="button"
-      >
-        {isPending
-          ? t("checklist.allowanceEditor.saving")
-          : t("checklist.allowanceEditor.save")}
-      </Button>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end gap-3">
+        {sides.min ? (
+          <div className="flex flex-col gap-1">
+            <label
+              className="type-caption text-muted-foreground"
+              htmlFor={minId}
+            >
+              {isPoints
+                ? t("checklist.allowanceEditor.pointsLabel")
+                : t(labelKeys.min)}
+            </label>
+            <NumberField
+              id={minId}
+              disabled={editor.isPending}
+              max={Math.max(unitCeiling, requirement.allowanceMinMonths ?? 0)}
+              min={0}
+              onValueChange={setMin}
+              value={min}
+            >
+              <NumberFieldGroup>
+                <NumberFieldDecrement />
+                <NumberFieldInput aria-describedby={describedBy} />
+                <NumberFieldIncrement />
+              </NumberFieldGroup>
+            </NumberField>
+          </div>
+        ) : null}
+        {sides.max ? (
+          <div className="flex flex-col gap-1">
+            <label
+              className="type-caption text-muted-foreground"
+              htmlFor={maxId}
+            >
+              {t(labelKeys.max)}
+            </label>
+            <NumberField
+              id={maxId}
+              disabled={editor.isPending}
+              max={Math.max(unitCeiling, requirement.allowanceMaxMonths ?? 0)}
+              min={0}
+              onValueChange={setMax}
+              value={max}
+            >
+              <NumberFieldGroup>
+                <NumberFieldDecrement />
+                <NumberFieldInput aria-describedby={describedBy} />
+                <NumberFieldIncrement />
+              </NumberFieldGroup>
+            </NumberField>
+          </div>
+        ) : null}
+      </div>
       {feedback === null ? null : (
-        <Alert className="w-full" role="alert" variant={feedback.variant}>
+        <Alert role="alert" variant={feedback.variant}>
           <AlertDescription>{feedback.text}</AlertDescription>
         </Alert>
       )}
+      <div className="flex justify-end gap-2">
+        <Button
+          onClick={() => editor.setOpen(false)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {t("checklist.editorClose")}
+        </Button>
+        <Button
+          aria-label={t("checklist.allowanceEditor.saveLabel", {
+            label: requirement.label,
+          })}
+          disabled={editor.isPending || !dirty}
+          onClick={save}
+          size="sm"
+          type="button"
+        >
+          {editor.isPending
+            ? t("checklist.allowanceEditor.saving")
+            : t("checklist.allowanceEditor.save")}
+        </Button>
+      </div>
     </div>
   );
 }
+
+/** Whether the rule sentence adds anything to the label above it. A label is
+ * the model's own phrasing of the rule, so "5–10 years of experience" and
+ * "5-10 years of experience" are the same sentence. */
+function repeatsLabel(label: string, ruleText: string): boolean {
+  const normalise = (text: string) =>
+    text.toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
+  return normalise(label) === normalise(ruleText);
+}
+
+const captionSeparator = " · ";
 
 function RequirementRow({
   canRemove,
@@ -731,18 +812,31 @@ function RequirementRow({
   threadId: string;
   t: Translate;
 }) {
+  const editor = useTuningEditor();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const allowanceText = describeAllowance(t, requirement);
   const ruleText = describeChecklistRule(t, requirement.rule, definitionNames);
   // S6 (PRO-305): a judgement requirement is read by the AI judge, never a
-  // number a Member can widen -- its allowance is fixed, so no stepper.
+  // number a Member can widen -- its allowance is fixed, so no editor.
   const isJudged = requirement.rule.kind === "judgement";
-  const ruleLine =
-    allowanceText === null
-      ? ruleText
-      : t("checklist.rule.withAllowance", {
-          allowance: allowanceText,
-          rule: ruleText,
-        });
+  const canEditAllowance =
+    canRemove && !isJudged && requirement.allowanceUnit !== "none";
+  // Each part keeps its own element so the pass count stays a text node of
+  // its own.
+  const captionParts = [
+    {
+      key: "rule",
+      text: repeatsLabel(requirement.label, ruleText) ? null : ruleText,
+    },
+    { key: "allowance", text: allowanceText },
+    {
+      key: "passed",
+      text:
+        passedCount === null
+          ? null
+          : t("checklist.requirementPassedCount", { passedCount }),
+    },
+  ].filter((part) => part.text !== null);
   const usesEstimatedAge = ruleUsesKind(requirement.rule, "estimated_age");
   const usesInferredGender = ruleUsesKind(requirement.rule, "inferred_gender");
   const estimateNoteId = `${requirement.id}-estimate-note`;
@@ -757,6 +851,7 @@ function RequirementRow({
       : requirement.origin === "chosen" || requirement.origin === "member"
         ? t("checklist.origin.chosen")
         : null;
+  const feedback = editor.open ? null : tuningActionFeedback(t, editor.state);
 
   return (
     <li className="flex items-start justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2.5">
@@ -778,7 +873,18 @@ function RequirementRow({
             <Badge variant="outline">{originBadge}</Badge>
           )}
         </p>
-        <p className="type-caption text-muted-foreground">{ruleLine}</p>
+        {captionParts.length === 0 ? null : (
+          <p className="type-caption text-muted-foreground">
+            {captionParts.map((part, index) => (
+              <Fragment key={part.key}>
+                {index === 0 ? null : (
+                  <span aria-hidden="true">{captionSeparator}</span>
+                )}
+                <span>{part.text}</span>
+              </Fragment>
+            ))}
+          </p>
+        )}
         {usesEstimatedAge ? (
           <p className="type-caption text-muted-foreground" id={estimateNoteId}>
             {t("checklist.inference.estimatedNote")}
@@ -794,90 +900,102 @@ function RequirementRow({
             {t("checklist.judgementSurvivorsNote")}
           </p>
         ) : null}
-        {passedCount === null ? null : (
-          <p className="type-caption text-muted-foreground">
-            {t("checklist.requirementPassedCount", { passedCount })}
-          </p>
-        )}
-        {isJudged || requirement.allowanceUnit === "none" ? null : (
-          <AllowanceEditor
-            canEdit={canRemove}
-            currentVersionId={currentVersionId}
-            describedBy={noteIds.length === 0 ? undefined : noteIds.join(" ")}
-            lockVersion={lockVersion}
-            requirement={requirement}
-            roleId={roleId}
-            threadId={threadId}
-            t={t}
-          />
+        {feedback === null ? null : (
+          <Alert role="alert" variant={feedback.variant}>
+            <AlertDescription>{feedback.text}</AlertDescription>
+          </Alert>
         )}
       </div>
-      {canRemove ? (
-        <RemoveButton
-          isPending={isPending}
-          label={t("checklist.removeRequirement", { label: requirement.label })}
-          name="chipKey"
-          removingLabel={t("checklist.removingRequirement", {
-            label: requirement.label,
-          })}
-          value={`requirement|${requirement.id}`}
-        />
-      ) : null}
+      <div className="flex shrink-0 items-center gap-1">
+        {canEditAllowance ? (
+          <Popover onOpenChange={editor.setOpen} open={editor.open}>
+            <PopoverTrigger
+              ref={triggerRef}
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t("checklist.editAllowance", {
+                    label: requirement.label,
+                  })}
+                />
+              }
+            >
+              <PencilIcon aria-hidden="true" />
+            </PopoverTrigger>
+            <PopoverContent align="end" finalFocus={triggerRef}>
+              <PopoverHeader>
+                <PopoverTitle className="type-overlay-title">
+                  {t("checklist.allowanceEditor.title")}
+                </PopoverTitle>
+                <PopoverDescription>{ruleText}</PopoverDescription>
+              </PopoverHeader>
+              <AllowanceEditor
+                currentVersionId={currentVersionId}
+                describedBy={
+                  noteIds.length === 0 ? undefined : noteIds.join(" ")
+                }
+                editor={editor}
+                lockVersion={lockVersion}
+                requirement={requirement}
+                roleId={roleId}
+                threadId={threadId}
+                t={t}
+              />
+            </PopoverContent>
+          </Popover>
+        ) : null}
+        {canRemove ? (
+          <RemoveButton
+            isPending={isPending}
+            label={t("checklist.removeRequirement", {
+              label: requirement.label,
+            })}
+            name="chipKey"
+            removingLabel={t("checklist.removingRequirement", {
+              label: requirement.label,
+            })}
+            value={`requirement|${requirement.id}`}
+          />
+        ) : null}
+      </div>
     </li>
   );
 }
 
 /**
- * S5a (PRO-303). One preference's inline weight `Select` plus Save, mirroring
- * `AllowanceEditor`. Saving posts through `saveSourcingChecklistTuningAction`
- * with `kind: "weight"`, which may itself trigger a zero-cost rescore.
+ * S5a (PRO-303). One preference's weight `Select` plus Save, the body of its
+ * Edit popover, mirroring `AllowanceEditor`. Saving posts through
+ * `saveSourcingChecklistTuningAction` with `kind: "weight"`, which may itself
+ * trigger a zero-cost rescore.
  */
 function WeightEditor({
-  canEdit,
   criterion,
   currentVersionId,
+  editor,
+  label,
   lockVersion,
   roleId,
   threadId,
   t,
 }: {
-  canEdit: boolean;
   criterion: SourcingRankingCriterionView;
   currentVersionId: string | null;
+  editor: TuningEditor;
+  label: string;
   lockVersion: string | null;
   roleId: string;
   threadId: string;
   t: Translate;
 }) {
-  const [state, formAction, isPending] = useActionState(
-    (previousState: SourcingChecklistTuningActionState, formData: FormData) => {
-      formData.set("idempotencyKey", crypto.randomUUID());
-      return saveSourcingChecklistTuningAction(previousState, formData);
-    },
-    idleSourcingChecklistTuningActionState,
-  );
   const [weight, setWeight] = useState<SourcingSearchCriterionWeight>(
     criterion.weight,
   );
   const dirty = weight !== criterion.weight;
-  const feedback = tuningActionFeedback(t, state);
+  const feedback = tuningErrorFeedback(t, editor.state);
   const selectId = `${criterion.key}-weight`;
-  const label =
-    criterion.kind === "signal" && criterion.signal !== null
-      ? t(`strategy.signals.${criterion.signal}`)
-      : (criterion.text ?? "");
 
-  if (!canEdit) {
-    return (
-      <Badge variant={WEIGHT_BADGE_VARIANT[criterion.weight]}>
-        {t(`strategy.weight.${criterion.weight}`)}
-      </Badge>
-    );
-  }
-
-  // HTML forbids nesting a `<form>` inside another -- this row already sits
-  // inside the Preferences section's own chip-removal `<form>`, mirroring
-  // `AllowanceEditor`'s identical fix above.
   const save = () => {
     const data = new FormData();
     data.set("kind", "weight");
@@ -887,24 +1005,22 @@ function WeightEditor({
     data.set("lockVersion", lockVersion ?? "");
     data.set("criterionKey", criterion.key);
     data.set("weight", weight);
-    // A dispatch outside a <form action> must run in a transition, or
-    // useActionState never reports isPending and React warns in development.
-    startTransition(() => formAction(data));
+    editor.dispatch(data);
   };
 
   return (
-    <div className="flex flex-1 flex-wrap items-end gap-2">
+    <div className="flex flex-col gap-3">
       <label className="sr-only" htmlFor={selectId}>
         {t("checklist.weightEditor.label")}
       </label>
       <Select
-        disabled={isPending}
+        disabled={editor.isPending}
         onValueChange={(value) =>
           setWeight(value as SourcingSearchCriterionWeight)
         }
         value={weight}
       >
-        <SelectTrigger id={selectId} size="sm">
+        <SelectTrigger className="w-full" id={selectId} size="sm">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -915,22 +1031,32 @@ function WeightEditor({
           ))}
         </SelectContent>
       </Select>
-      <Button
-        aria-label={t("checklist.weightEditor.saveLabel", { label })}
-        disabled={isPending || !dirty}
-        onClick={save}
-        size="sm"
-        type="button"
-      >
-        {isPending
-          ? t("checklist.weightEditor.saving")
-          : t("checklist.weightEditor.save")}
-      </Button>
       {feedback === null ? null : (
-        <Alert className="w-full" role="alert" variant={feedback.variant}>
+        <Alert role="alert" variant={feedback.variant}>
           <AlertDescription>{feedback.text}</AlertDescription>
         </Alert>
       )}
+      <div className="flex justify-end gap-2">
+        <Button
+          onClick={() => editor.setOpen(false)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {t("checklist.editorClose")}
+        </Button>
+        <Button
+          aria-label={t("checklist.weightEditor.saveLabel", { label })}
+          disabled={editor.isPending || !dirty}
+          onClick={save}
+          size="sm"
+          type="button"
+        >
+          {editor.isPending
+            ? t("checklist.weightEditor.saving")
+            : t("checklist.weightEditor.save")}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -954,39 +1080,80 @@ function PreferenceRow({
   threadId: string;
   t: Translate;
 }) {
+  const editor = useTuningEditor();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const label =
     criterion.kind === "signal" && criterion.signal !== null
       ? t(`strategy.signals.${criterion.signal}`)
       : (criterion.text ?? "");
+  const feedback = editor.open ? null : tuningActionFeedback(t, editor.state);
   return (
-    <li className="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5">
-      <span className="min-w-0 flex-1 type-body">
-        {label}
-        {criterion.kind === "judgement" ? (
-          <>
-            {" "}
-            <Badge variant="info">{t("checklist.aiJudged")}</Badge>
-          </>
-        ) : null}
-      </span>
-      <WeightEditor
-        canEdit={canRemove}
-        criterion={criterion}
-        currentVersionId={currentVersionId}
-        lockVersion={lockVersion}
-        roleId={roleId}
-        threadId={threadId}
-        t={t}
-      />
-      {canRemove ? (
-        <RemoveButton
-          isPending={isPending}
-          label={t("checklist.removePreference", { label })}
-          name="chipKey"
-          removingLabel={t("checklist.removingPreference", { label })}
-          value={`preference|${criterion.key}`}
-        />
-      ) : null}
+    <li className="flex flex-col gap-1.5 rounded-lg border border-border bg-background px-3 py-2.5">
+      <div className="flex items-center gap-3">
+        <span className="min-w-0 flex-1 type-body">
+          {label}
+          {criterion.kind === "judgement" ? (
+            <>
+              {" "}
+              <Badge variant="info">{t("checklist.aiJudged")}</Badge>
+            </>
+          ) : null}
+        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <Badge variant={WEIGHT_BADGE_VARIANT[criterion.weight]}>
+            {t(`strategy.weight.${criterion.weight}`)}
+          </Badge>
+          {canRemove ? (
+            <Popover onOpenChange={editor.setOpen} open={editor.open}>
+              <PopoverTrigger
+                ref={triggerRef}
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={t("checklist.editWeight", { label })}
+                  />
+                }
+              >
+                <PencilIcon aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverContent align="end" finalFocus={triggerRef}>
+                <PopoverHeader>
+                  <PopoverTitle className="type-overlay-title">
+                    {t("checklist.weightEditor.title")}
+                  </PopoverTitle>
+                  <PopoverDescription>{label}</PopoverDescription>
+                </PopoverHeader>
+                <WeightEditor
+                  criterion={criterion}
+                  currentVersionId={currentVersionId}
+                  editor={editor}
+                  label={label}
+                  lockVersion={lockVersion}
+                  roleId={roleId}
+                  threadId={threadId}
+                  t={t}
+                />
+              </PopoverContent>
+            </Popover>
+          ) : null}
+          {canRemove ? (
+            <RemoveButton
+              isPending={isPending}
+              label={t("checklist.removePreference", { label })}
+              name="chipKey"
+              removingLabel={t("checklist.removingPreference", { label })}
+              value={`preference|${criterion.key}`}
+            />
+          ) : null}
+        </div>
+      </div>
+      {feedback === null ? null : (
+        <Alert role="alert" variant={feedback.variant}>
+          <AlertDescription>{feedback.text}</AlertDescription>
+        </Alert>
+      )}
     </li>
   );
 }
@@ -1484,9 +1651,11 @@ function DefinitionRow({
  */
 export function SourcingChecklist({
   archived: roleArchived,
+  footer = null,
   view,
 }: {
   archived: boolean;
+  footer?: ReactNode;
   view: SourcingWorkspaceView;
 }) {
   // PRO-327: an archived chat is as read-only as an archived Role.
@@ -1510,7 +1679,7 @@ export function SourcingChecklist({
   const feedback = actionFeedback(t, state);
 
   return (
-    <Card className="min-h-0 gap-0 py-0">
+    <Card className="gap-0 overflow-clip py-0">
       <div className="border-b px-4 py-3">
         <h2 className="type-section-title">{t("checklist.title")}</h2>
       </div>
@@ -1523,11 +1692,8 @@ export function SourcingChecklist({
         </div>
       )}
 
-      {/* One scroll region for the three sections below the header: only the
-          Requirements form scrolled before, so an open definition edit form
-          was clipped by the card and its Save button could not be reached. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <form action={formAction} className="flex flex-col gap-6 p-4">
+      <div className="flex flex-col gap-6 p-4">
+        <form action={formAction} className="flex flex-col gap-6">
           <input type="hidden" name="roleId" value={view.roleId} />
           <input type="hidden" name="threadId" value={view.threadId ?? ""} />
           <input
@@ -1625,24 +1791,17 @@ export function SourcingChecklist({
           forbids nesting a `<form>` inside the one above, and the removal
           action's field set (`chipKey`) does not fit the structured edit
           fields anyway. */}
-        <section
-          aria-labelledby="checklist-definitions-heading"
-          className="px-4"
-        >
-          <h3
-            id="checklist-definitions-heading"
-            className="pb-1 type-label font-medium"
-          >
-            {t("checklist.definitions.title")}
-          </h3>
-          <p className="pb-3 type-caption text-muted-foreground">
-            {t("checklist.definitions.description")}
-          </p>
-          {view.checklistDefinitions.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
-              {t("checklist.definitions.empty")}
+        {view.checklistDefinitions.length === 0 ? null : (
+          <section aria-labelledby="checklist-definitions-heading">
+            <h3
+              id="checklist-definitions-heading"
+              className="pb-1 type-label font-medium"
+            >
+              {t("checklist.definitions.title")}
+            </h3>
+            <p className="pb-3 type-caption text-muted-foreground">
+              {t("checklist.definitions.description")}
             </p>
-          ) : (
             <ul className="flex flex-col gap-2">
               {view.checklistDefinitions.map((definition) => (
                 <DefinitionRow
@@ -1658,10 +1817,10 @@ export function SourcingChecklist({
                 />
               ))}
             </ul>
-          )}
-        </section>
+          </section>
+        )}
 
-        <form action={formAction} className="flex flex-col gap-6 p-4 pt-6">
+        <form action={formAction} className="flex flex-col gap-6">
           <input type="hidden" name="roleId" value={view.roleId} />
           <input type="hidden" name="threadId" value={view.threadId ?? ""} />
           <input
@@ -1736,6 +1895,8 @@ export function SourcingChecklist({
                 })}
         </p>
       )}
+
+      {footer}
     </Card>
   );
 }

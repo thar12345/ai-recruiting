@@ -1492,7 +1492,7 @@ export async function settleQueuedSourcingRun(
 
 /**
  * S2 (PRO-301). Claims and settles exactly one checklist scan page holding
- * `rows`, without completing the run -- proves the Run card's in-progress
+ * `rows`, without completing the run -- proves the action footer's in-progress
  * scan status against real settled counts. The real, pure scorer -- not a
  * fixture approximation -- computes each row's band before persisting, and
  * `requirementPassCountsForPage` derives the same requirement-pass evidence
@@ -1623,8 +1623,8 @@ export async function settleSourcingScanPage(
         const cursorState =
           rows.length < 100 ? "provider_exhausted" : "more_available";
         // Pool total left null (unknown): this fixture proves the "no pool
-        // count" branch of the Run card's progress copy, since the provider
-        // does not always report one either.
+        // count" branch of the action footer's progress copy, since the
+        // provider does not always report one either.
         const settled = await worker.query<{ outcome: string }>(
           `select outcome
            from private.settle_sourcing_run_page(
@@ -2611,7 +2611,7 @@ export type SourcingThreadFixture = Readonly<{
  * PRO-327. A second (or later) blank chat on the Role, written the way
  * `private.create_sourcing_chat_thread` leaves one: a bare `app.strategies`
  * row, numbered after the Role's highest by the `before insert` trigger, with
- * no version. The tab's own New chat button is exercised through the browser;
+ * no version. The chat selector's own New chat button is exercised through the browser;
  * this seeds the chats a spec needs to start from.
  */
 export async function createSourcingChatThread(

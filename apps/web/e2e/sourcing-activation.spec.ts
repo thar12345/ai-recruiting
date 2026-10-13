@@ -4,7 +4,19 @@ import englishMessages from "../messages/en.json";
 import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { candidateRow, reviewCountsLine } from "./sourcing-review-locators";
+import { workspaceMain } from "./landmarks";
+import {
+  approveAndNextButton,
+  approvedStatus,
+  candidateItem,
+  openCandidate,
+  openReviewStep,
+  openSetupStep,
+  expectReviewProgress,
+  rejectedStatus,
+  reviewCandidatesLink,
+  sourcingWorkspace,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   makeZonelessDraftRole,
@@ -53,7 +65,9 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   );
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
   await page.getByRole("button", { name: sourcing.approval.approve }).click();
-  const runButton = page.getByRole("button", { name: sourcing.run.run });
+  const runButton = page.getByRole("button", {
+    name: sourcing.footer.runSearch,
+  });
   await expect(runButton).toBeEnabled();
   const requestRun = page.waitForResponse(
     (response) =>
@@ -82,18 +96,25 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   });
 
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
+  await sourcingWorkspace(page);
   await expect(
-    page.getByText(role.header.status.draft, { exact: true }),
+    workspaceMain(page).getByText(role.header.status.draft, { exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: sourcing.run.runAgain }),
-  ).toBeDisabled();
   // One banner says why nothing can be decided yet; no row offers a control.
-  await expect(page.getByText(decision.banner.roleInactiveTitle)).toBeVisible();
+  await openReviewStep(page);
+  await expect(
+    (await sourcingWorkspace(page)).getByText(
+      decision.banner.roleInactiveTitle,
+    ),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: decision.approve }),
   ).toHaveCount(0);
-  await expect(page.getByText(reviewCountsLine(3, 0, 0))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 3, ready: 0 });
+  await openSetupStep(page);
+  await expect(
+    page.getByRole("button", { name: sourcing.run.runAgain }),
+  ).toBeDisabled();
   const activate = page.getByRole("button", {
     name: sourcing.activation.activate,
   });
@@ -120,14 +141,20 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   await expect(
     page.getByRole("button", { name: sourcing.run.runAgain }),
   ).toBeEnabled();
-  await expect(page.getByText(decision.banner.roleInactiveTitle)).toHaveCount(
-    0,
-  );
+  // The activated Role's next step is the review it could not start: the
+  // footer offers it, and no activation row is left.
+  await expect(reviewCandidatesLink(page, 3)).toBeVisible();
   await expect(
-    candidateRow(page, "Worker Candidate 001").getByRole("button", {
-      name: decision.approve,
-    }),
-  ).toBeEnabled();
+    page.getByRole("button", { name: sourcing.activation.activate }),
+  ).toHaveCount(0);
+  await openReviewStep(page);
+  await expect(
+    (await sourcingWorkspace(page)).getByText(
+      decision.banner.roleInactiveTitle,
+    ),
+  ).toHaveCount(0);
+  await openCandidate(page, "Worker Candidate 001");
+  await expect(approveAndNextButton(page)).toBeEnabled();
   await expectNoAccessibilityViolations({
     attachmentName: "historical-sourcing-activation-desktop-axe",
     page,
@@ -159,26 +186,20 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   });
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await approveCandidate(
-    page,
-    candidateRow(page, "Worker Candidate 001").getByRole("button", {
-      name: decision.approve,
-    }),
+  await approveCandidate(page, approveAndNextButton(page));
+  await expect(candidateItem(page, "Worker Candidate 001")).toContainText(
+    approvedStatus(),
   );
-  await expect(
-    candidateRow(page, "Worker Candidate 001").getByText(decision.approved, {
-      exact: true,
-    }),
-  ).toBeVisible();
-  const secondRow = candidateRow(page, "Worker Candidate 002");
-  await secondRow.getByRole("button", { name: rejection.trigger }).click();
+  // Approving moves on to the next candidate.
+  const secondDetail = await openCandidate(page, "Worker Candidate 002");
+  await secondDetail.getByRole("button", { name: rejection.trigger }).click();
   const dialog = page.getByRole("dialog", { name: rejection.title });
   await dialog
     .getByRole("button", { name: rejection.standards.too_senior })
     .click();
-  await expect(
-    secondRow.getByText(decision.rejected, { exact: true }),
-  ).toBeVisible();
+  await expect(candidateItem(page, "Worker Candidate 002")).toContainText(
+    rejectedStatus(rejection.standards.too_senior),
+  );
   // The third candidate is left undecided: there is no Skip to defer it with.
   const footprint = await readReviewPublicationFootprint(fixture.roleId);
   expect(footprint.reviewResults).toEqual([
@@ -192,7 +213,7 @@ test("a historical completed Draft run becomes reviewable through explicit activ
     publicationOutbox: [],
   });
   await page.reload();
-  await expect(page.getByText(reviewCountsLine(1, 1, 1))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 1 });
   expect(await readRoleActivationFootprint(fixture.roleId)).toEqual({
     status: "active",
     runCount: before.runCount,
@@ -264,11 +285,14 @@ test.describe("a Role that never recorded a time zone", () => {
     await expect(
       page.getByText(role.header.status.active, { exact: true }),
     ).toBeVisible();
+    // Active, the Role has nothing left to activate: the row is gone, and the
+    // zone it saved is read from the database, not from the page.
     await expect(
-      page.getByText(
-        sourcing.activation.timeZone.replace("{timeZone}", "Asia/Tokyo"),
-      ),
-    ).toBeVisible();
+      page.getByRole("button", { name: sourcing.activation.activate }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(sourcing.activation.title, { exact: true }),
+    ).toHaveCount(0);
     expect(await readRoleTimeZone(fixture.roleId)).toBe("Asia/Tokyo");
     expect(await readRoleActivationFootprint(fixture.roleId)).toMatchObject({
       status: "active",
@@ -276,7 +300,7 @@ test.describe("a Role that never recorded a time zone", () => {
       activationAudits: 1,
     });
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toBeEnabled();
 
     await page.setViewportSize({ width: 320, height: 800 });

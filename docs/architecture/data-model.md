@@ -174,7 +174,11 @@ allows one approve or reject per result.
 `review_actions.decision_context_json` is null or a schema-tagged object. Its
 check `review_actions_decision_context_check` calls
 `private.review_decision_context_valid`, which dispatches on `schemaVersion` to
-one validator per version. Versions 1 and 2 are valid.
+one validator per version. Versions 1 and 2 are valid. Both name where the
+Member decided in a `view` key, which is `table`, `cards` or `focus`. Rows
+stored before the Focus view keep `table` or `cards`, and the list only grows:
+`private.review_decision_context_v1_valid` is the one validator for it, and
+version 2 validates through it.
 
 `feedback_events.kind` includes `cpl_approval`, written by the approve door. The
 check `feedback_events_cpl_approval_shape_check` requires a Member actor, a

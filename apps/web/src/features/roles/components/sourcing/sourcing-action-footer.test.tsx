@@ -1,4 +1,4 @@
-import { soleThreadView } from "@/test/sourcing-thread-view";
+import { soleThreadView, soleThreadViewId } from "@/test/sourcing-thread-view";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -10,6 +10,14 @@ import type {
 import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+
+const mocks = vi.hoisted(() => ({
+  search: "thread=99999999-9999-4999-8999-999999999999",
+}));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(mocks.search),
+}));
 
 const setSourcingStrategyApprovalAction = vi.fn<
   (
@@ -39,8 +47,6 @@ const activateRoleForSourcingAction = vi.fn<
   ) => Promise<SourcingActivationActionState>
 >(async () => ({ status: "idle" }));
 
-const refresh = vi.fn();
-
 vi.mock("@/features/roles/sourcing-actions", () => ({
   activateRoleForSourcingAction: (
     previous: SourcingActivationActionState,
@@ -60,11 +66,7 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
   ) => setSourcingStrategyApprovalAction(previous, formData),
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh }),
-}));
-
-import { SourcingControls } from "./sourcing-controls";
+import { SourcingActionFooter, primaryAction } from "./sourcing-action-footer";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
@@ -125,10 +127,20 @@ const draftActivation: SourcingActivationData = {
   },
 };
 
-describe("SourcingControls", () => {
+/** Every control that carries the primary fill. */
+function filledControls() {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[data-slot="sourcing-action-footer"] .bg-primary',
+    ),
+  );
+}
+
+describe("SourcingActionFooter", () => {
   it("activates an eligible draft with its viewed fence and does not request a search", async () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={draftActivation}
         archived={false}
         view={{
@@ -142,7 +154,7 @@ describe("SourcingControls", () => {
         }}
       />,
     );
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run search" })).toBeDisabled();
     const button = screen.getByRole("button", { name: "Activate Role" });
     expect(button).toBeEnabled();
     fireEvent.click(button);
@@ -167,7 +179,8 @@ describe("SourcingControls", () => {
       .mockReturnValue(chicago);
     try {
       renderWithIntl(
-        <SourcingControls
+        <SourcingActionFooter
+          reviewCount={0}
           activation={{
             status: "ready",
             view: { ...draftActivation.view, timeZone: null },
@@ -199,9 +212,10 @@ describe("SourcingControls", () => {
     }
   });
 
-  it("shows the stored zone read-only once the Role is Active", () => {
+  it("hides activation once the Role is Active", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={baseView}
@@ -211,13 +225,56 @@ describe("SourcingControls", () => {
       screen.queryByRole("combobox", { name: "Role time zone" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText("Reviewed time zone: America/Toronto"),
+      screen.queryByRole("button", { name: "Activate Role" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Role activation")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reviewed time zone/u)).not.toBeInTheDocument();
+  });
+
+  it("states the Company's reason without a button when an Active Role's Company is inactive", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={{
+          status: "ready",
+          view: { ...activeActivation.view, readiness: "company_inactive" },
+        }}
+        archived={false}
+        view={{
+          ...baseView,
+          approval: {
+            kind: "approved",
+            at: "2026-09-18T09:00:00.000Z",
+            byName: "Sam Whitfield",
+          },
+          runBlockedReason: null,
+        }}
+      />,
+    );
+    expect(screen.getByText("Role activation")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The Company must be active before this Role can be activated.",
+      ),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Activate Role" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Role time zone" }),
+    ).not.toBeInTheDocument();
+    const run = screen.getByRole("button", { name: "Run search" });
+    expect(run).toBeDisabled();
+    expect(run).toHaveClass("bg-primary");
+    expect(run).toHaveAccessibleDescription(
+      "This Role must be Active before running a search.",
+    );
   });
 
   it("shows the missing prerequisite and closes activation and Run", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={{
           status: "ready",
           view: {
@@ -236,12 +293,17 @@ describe("SourcingControls", () => {
     expect(
       screen.getByText("Approve the current Role Brain before activation."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    const run = screen.getByRole("button", { name: "Run search" });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAccessibleDescription(
+      "This Role must be Active before running a search.",
+    );
   });
 
   it("closes both positive controls when the activation read is unavailable", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={{ status: "unavailable" }}
         archived={false}
         view={baseView}
@@ -250,11 +312,12 @@ describe("SourcingControls", () => {
     expect(
       screen.getByRole("button", { name: "Activate Role" }),
     ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run search" })).toBeDisabled();
   });
   it("offers Approve strategy and says it is not approved yet", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={baseView}
@@ -267,7 +330,46 @@ describe("SourcingControls", () => {
     expect(
       screen.getByText("Approve the strategy before running a search."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run search" })).toBeDisabled();
+  });
+
+  it("labels Approve for a checklist version and keeps it the only filled button", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{ ...baseView, isChecklist: true }}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Approve checklist" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Approve strategy" }),
+    ).not.toBeInTheDocument();
+    expect(filledControls()).toHaveLength(1);
+    expect(filledControls()[0]).toBe(
+      screen.getByRole("button", { name: "Approve checklist" }),
+    );
+  });
+
+  it("names the checklist, not the strategy, as what Run waits for", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{ ...baseView, isChecklist: true }}
+      />,
+    );
+    expect(
+      screen.getByText("Approve the checklist before running a search."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Approve the strategy before running a search."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run search" })).toBeDisabled();
   });
 
   it("posts approved=true and the current operands when Approve is clicked", async () => {
@@ -275,7 +377,8 @@ describe("SourcingControls", () => {
       status: "idle",
     });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={baseView}
@@ -294,7 +397,8 @@ describe("SourcingControls", () => {
 
   it("disables Approve and names the Role Brain reason", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -315,7 +419,8 @@ describe("SourcingControls", () => {
 
   it("disables Approve and names the empty-strategy reason", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{ ...baseView, approveBlockedReason: "empty_strategy" }}
@@ -331,7 +436,8 @@ describe("SourcingControls", () => {
 
   it("disables Approve and Run on an archived Role", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived
         view={baseView}
@@ -340,7 +446,7 @@ describe("SourcingControls", () => {
     expect(
       screen.getByRole("button", { name: "Approve strategy" }),
     ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run search" })).toBeDisabled();
     expect(
       screen.getAllByText(
         "This Role is archived, so its strategy cannot be approved.",
@@ -350,7 +456,8 @@ describe("SourcingControls", () => {
 
   it("offers Undo approval, shows who approved it and enables Run, once approved", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -364,9 +471,14 @@ describe("SourcingControls", () => {
         }}
       />,
     );
-    expect(screen.getByRole("button", { name: "Undo approval" })).toBeEnabled();
+    const undo = screen.getByRole("button", { name: "Undo approval" });
+    expect(undo).toBeEnabled();
+    expect(undo).not.toHaveClass("bg-primary");
     expect(screen.getByText(/Sam Whitfield/u)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    const run = screen.getByRole("button", { name: "Run search" });
+    expect(run).toBeEnabled();
+    expect(run).toHaveClass("bg-primary");
+    expect(filledControls()).toEqual([run]);
   });
 
   it("posts approved=false when Undo is clicked", async () => {
@@ -374,7 +486,8 @@ describe("SourcingControls", () => {
       status: "idle",
     });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -397,7 +510,8 @@ describe("SourcingControls", () => {
 
   it("disables Undo and names the reason while a search is active", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -412,19 +526,23 @@ describe("SourcingControls", () => {
         }}
       />,
     );
-    expect(
-      screen.getByRole("button", { name: "Undo approval" }),
-    ).toBeDisabled();
+    const undo = screen.getByRole("button", { name: "Undo approval" });
+    expect(undo).toBeDisabled();
     expect(
       screen.getByText(
         "A search is currently running against this strategy; undo isn't available until it finishes.",
       ),
     ).toBeInTheDocument();
+    expect(undo).toHaveAccessibleDescription(
+      "A search is currently running against this strategy; undo isn't available until it finishes.",
+    );
+    expect(filledControls()).toHaveLength(0);
   });
 
   it("says a stale version was approved but this one is not", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -450,7 +568,8 @@ describe("SourcingControls", () => {
       status: "error",
     });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={baseView}
@@ -459,28 +578,122 @@ describe("SourcingControls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve strategy" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
-      "Someone else changed this strategy. The card below is up to date.",
+      "Someone else changed this strategy. It now shows their change.",
     );
   });
 
-  it("reports success without claiming the run is available", async () => {
+  it("announces the approval in the status line instead of an alert", async () => {
     setSourcingStrategyApprovalAction.mockResolvedValueOnce({
       approved: true,
       status: "success",
     });
-    renderWithIntl(
-      <SourcingControls
+    const view = baseView;
+    const { rerender } = renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
-        view={baseView}
+        view={view}
       />,
     );
+    const status = screen.getByRole("status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveTextContent("Not approved yet.");
+
     fireEvent.click(screen.getByRole("button", { name: "Approve strategy" }));
-    const status = await screen.findByRole("status");
-    expect(status).toHaveTextContent("Strategy approved.");
+    await waitFor(() =>
+      expect(setSourcingStrategyApprovalAction).toHaveBeenCalled(),
+    );
+    expect(screen.queryByText("Strategy approved.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+
+    rerender(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...view,
+          approval: {
+            kind: "approved",
+            at: "2026-09-18T09:00:00.000Z",
+            byName: "Sam Whitfield",
+          },
+          runBlockedReason: null,
+        }}
+      />,
+    );
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent(/^Approved by Sam Whitfield on /u);
+    expect(screen.getAllByText(/Approved by /u)).toHaveLength(1);
+  });
+
+  it("keeps the newest run in the status line when a tuning edit withdraws the approval", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...baseView,
+          approval: { approvedVersionNumber: 1, kind: "stale" },
+          latestRun: legacyLatestRun({ netNewCount: 12, returnedCount: 40 }),
+        }}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Found 12 new out of 40 returned.",
+    );
     expect(
-      screen.getByText("Approve the strategy before running a search."),
+      screen.getByText("Version 1 was approved; this version isn't."),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Approve strategy" }),
+    ).toBeEnabled();
+  });
+
+  it("describes a blocked Approve by the caption beside it while the status line reports the run", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...baseView,
+          approveBlockedReason: "brain_not_approved",
+          latestRun: legacyLatestRun(),
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Approve strategy" }),
+    ).toHaveAccessibleDescription(
+      "The Role Brain must be approved before the strategy can be approved.",
+    );
+  });
+
+  it("keeps the approval's attribution beside Undo while the status line reports the run", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          latestRun: legacyLatestRun({
+            netNewCount: 12,
+            returnedCount: 40,
+            status: "completed",
+          }),
+        }}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Found 12 new out of 40 returned.",
+    );
+    expect(screen.getAllByText(/Approved by /u)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Undo approval" })).toBeEnabled();
   });
 });
 
@@ -493,6 +706,50 @@ const approvedView: SourcingWorkspaceView = Object.freeze({
   }),
   runBlockedReason: null,
 });
+
+// A legacy (single-request) run summary, shaped exactly like
+// `SourcingRunSummaryView`, for the cases that only vary its status and counts.
+function legacyLatestRun(overrides: Readonly<Record<string, unknown>> = {}) {
+  return Object.freeze({
+    batchSize: 300,
+    completedAt: null,
+    createdAt: "2026-09-18T09:05:00.000Z",
+    failureCode: null,
+    id: "44444444-4444-4444-8444-444444444444",
+    companyCreditsUsedMilli: 0,
+    creditCapMilli: null,
+    creditsKnown: false,
+    creditsUsedMilli: null,
+    hiddenCount: null,
+    pendingJudgementCount: 0,
+    matchCount: null,
+    nearMissCount: null,
+    pageCount: 0,
+    lineageKind: null,
+    parentRunId: null,
+    lineageScanPoolAsOfDate: null,
+    lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+    resultMatchCount: 0,
+    resultNearMissCount: 0,
+    recheckedCount: null,
+    notRecheckedCount: null,
+    findMore: Object.freeze({
+      available: false,
+      reason: "not_completed" as const,
+    }),
+    poolTotalCount: null,
+    requestedMatchCount: null,
+    requirementPassCounts: [],
+    scannedCount: null,
+    stopReason: null,
+    strategyVersionId: "66666666-6666-4666-8666-666666666666",
+    netNewCount: 0,
+    returnedCount: 0,
+    runNumber: 1,
+    status: "completed" as const,
+    ...overrides,
+  });
+}
 
 // S4 (PRO-304). matchCount 1 / sampleSize 100 -> a 1% rate; projected for
 // the default 50 "Matches to find": pages = ceil(50 / 1) = 50, capped at
@@ -527,17 +784,18 @@ const underCapEstimate = Object.freeze({
   nearMissCount: 20,
 });
 
-describe("SourcingControls Run", () => {
+describe("SourcingActionFooter Run", () => {
   it("posts the roleId and the selected batch size when Run is clicked", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={approvedView}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
     await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
     const [, formData] = runSourcingSearchAction.mock.calls[0]!;
     expect(formData.get("roleId")).toBe(roleId);
@@ -547,13 +805,14 @@ describe("SourcingControls Run", () => {
 
   it("disables Run and names the not-approved reason", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={baseView}
       />,
     );
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run search" })).toBeDisabled();
     expect(
       screen.getByText("Approve the strategy before running a search."),
     ).toBeInTheDocument();
@@ -561,27 +820,49 @@ describe("SourcingControls Run", () => {
 
   it("disables Run on an archived Role even when approved", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived
         view={approvedView}
       />,
     );
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run search" })).toBeDisabled();
   });
 
-  it("shows a queued confirmation without claiming the run is done", async () => {
+  it("announces a queued search in the status line, not an alert", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "queued" });
-    renderWithIntl(
-      <SourcingControls
+    const { rerender } = renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={approvedView}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
-    const status = await screen.findByRole("status");
-    expect(status).toHaveTextContent("Search queued.");
+    const status = screen.getByRole("status");
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalled());
+    expect(screen.queryByText("Search queued.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    rerender(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          latestRun: legacyLatestRun({ status: "queued" }),
+          runActive: true,
+          runBlockedReason: "run_active",
+          undoBlockedReason: "run_active",
+        }}
+      />,
+    );
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent("Queued…");
+    expect(filledControls()).toHaveLength(0);
   });
 
   it("shows the run-active alert without claiming the strategy changed", async () => {
@@ -590,13 +871,14 @@ describe("SourcingControls Run", () => {
       status: "error",
     });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={approvedView}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
       "A search is already running for this Role.",
@@ -605,7 +887,8 @@ describe("SourcingControls Run", () => {
 
   it("shows a running status and disables Run while a search is active", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -652,13 +935,17 @@ describe("SourcingControls Run", () => {
         }}
       />,
     );
-    expect(screen.getByText("Running…")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run again" })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Running…");
+    const runAgain = screen.getByRole("button", { name: "Run again" });
+    expect(runAgain).toBeDisabled();
+    expect(runAgain).toHaveAccessibleDescription("Running…");
+    expect(filledControls()).toHaveLength(0);
   });
 
   it("reports a completed run's counts and offers Run again", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -707,12 +994,62 @@ describe("SourcingControls Run", () => {
     expect(
       screen.getByText("Found 12 new out of 40 returned."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
+    const runAgain = screen.getByRole("button", { name: "Run again" });
+    expect(runAgain).toBeEnabled();
+    expect(filledControls()).toEqual([runAgain]);
+    expect(
+      screen.getByRole("link", { name: "View candidates" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?step=review&thread=${soleThreadViewId}`,
+    );
+  });
+
+  it("makes Review the primary action while candidates await a decision", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={3}
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          latestRun: legacyLatestRun({ netNewCount: 12, returnedCount: 40 }),
+        }}
+      />,
+    );
+    const review = screen.getByRole("link", { name: "Review 3 candidates" });
+    expect(review).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?step=review&thread=${soleThreadViewId}`,
+    );
+    expect(review).toHaveClass("bg-primary");
+    expect(
+      screen.queryByRole("link", { name: "View candidates" }),
+    ).not.toBeInTheDocument();
+    const runAgain = screen.getByRole("button", { name: "Run again" });
+    expect(runAgain).toBeEnabled();
+    expect(runAgain).not.toHaveClass("bg-primary");
+    expect(filledControls()).toEqual([review]);
+  });
+
+  it("reads a single waiting candidate in the singular", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={1}
+        activation={activeActivation}
+        archived={false}
+        view={{ ...approvedView, latestRun: legacyLatestRun() }}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "Review 1 candidate" }),
+    ).toBeVisible();
   });
 
   it("names a failed run's provider-timeout reason", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -766,7 +1103,8 @@ describe("SourcingControls Run", () => {
 
   it("directs a failed scoring run to retry its saved results", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -821,7 +1159,8 @@ describe("SourcingControls Run", () => {
 
   it("falls back to the generic failure reason for an unrecognised code", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -875,13 +1214,14 @@ describe("SourcingControls Run", () => {
   it("posts requestedMatchCount instead of batchSize for a checklist version", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{ ...approvedView, isChecklist: true }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
     await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
     const [, formData] = runSourcingSearchAction.mock.calls[0]!;
     expect(formData.get("roleId")).toBe(roleId);
@@ -891,7 +1231,8 @@ describe("SourcingControls Run", () => {
 
   it("shows scan progress for a running checklist scan", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -946,7 +1287,8 @@ describe("SourcingControls Run", () => {
 
   it("reports a completed checklist scan's counts, credits and stop reason", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1002,7 +1344,8 @@ describe("SourcingControls Run", () => {
 
   it("splits credits into people and company spend once a company-facts definition has been priced (PRO-302 S3)", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1058,7 +1401,8 @@ describe("SourcingControls Run", () => {
 
   it("names an unknown credit spend rather than a fabricated zero", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1112,9 +1456,10 @@ describe("SourcingControls Run", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the Run card's own estimate line, re-projected for the selected count", () => {
+  it("shows the footer's own estimate line, re-projected for the selected count", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1129,11 +1474,34 @@ describe("SourcingControls Run", () => {
         "~18,500 in pool · 50% of a 100-person sample passed · about 3 credits for 50 matches",
       ),
     ).toBeInTheDocument();
+    // The select is labelled on screen, not only for a screen reader.
+    const label = screen.getByText("Matches to find");
+    expect(label).not.toHaveClass("sr-only");
+    expect(label).toBeVisible();
+    expect(
+      screen.getByRole("combobox", { name: "Matches to find" }),
+    ).toBeEnabled();
+  });
+
+  it("labels the legacy batch-size select on screen", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={approvedView}
+      />,
+    );
+    expect(screen.getByText("Candidates to fetch")).toBeVisible();
+    expect(
+      screen.getByRole("combobox", { name: "Candidates to fetch" }),
+    ).toBeEnabled();
   });
 
   it("opens the credit-cap confirmation instead of submitting when the projection exceeds the cap", async () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1143,7 +1511,7 @@ describe("SourcingControls Run", () => {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
     expect(runSourcingSearchAction).not.toHaveBeenCalled();
     expect(
       screen.getByText("This search may hit the credit cap"),
@@ -1164,7 +1532,8 @@ describe("SourcingControls Run", () => {
 
   it("closes the credit-cap confirmation and returns focus on Cancel", async () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1174,7 +1543,7 @@ describe("SourcingControls Run", () => {
         }}
       />,
     );
-    const runButton = screen.getByRole("button", { name: "Run" });
+    const runButton = screen.getByRole("button", { name: "Run search" });
     fireEvent.click(runButton);
     expect(
       screen.getByText("This search may hit the credit cap"),
@@ -1193,7 +1562,8 @@ describe("SourcingControls Run", () => {
   it("submits directly at exactly 250 credits", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1203,7 +1573,7 @@ describe("SourcingControls Run", () => {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
     expect(
       screen.queryByText("This search may hit the credit cap"),
     ).not.toBeInTheDocument();
@@ -1215,7 +1585,8 @@ describe("SourcingControls Run", () => {
   it("submits directly for a projection the 100-credit cap used to stop", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1229,7 +1600,7 @@ describe("SourcingControls Run", () => {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
     expect(
       screen.queryByText("This search may hit the credit cap"),
     ).not.toBeInTheDocument();
@@ -1241,7 +1612,8 @@ describe("SourcingControls Run", () => {
   it("submits directly, without the confirmation, when the projection stays under the cap", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1251,7 +1623,7 @@ describe("SourcingControls Run", () => {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
     expect(
       screen.queryByText("This search may hit the credit cap"),
     ).not.toBeInTheDocument();
@@ -1304,10 +1676,11 @@ function checklistCompletedLatestRun(
   });
 }
 
-describe("SourcingControls Find N more (S5a, PRO-303)", () => {
+describe("SourcingActionFooter Find N more (S5a, PRO-303)", () => {
   it("offers the selector and button once findMore is available", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1325,7 +1698,8 @@ describe("SourcingControls Find N more (S5a, PRO-303)", () => {
   it("opens the credit-cap confirmation instead of submitting when the projection exceeds the cap", async () => {
     findMoreSourcingMatchesAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1358,7 +1732,8 @@ describe("SourcingControls Find N more (S5a, PRO-303)", () => {
   it("posts the roleId and the selected match count when Find more is clicked", async () => {
     findMoreSourcingMatchesAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1378,9 +1753,10 @@ describe("SourcingControls Find N more (S5a, PRO-303)", () => {
     expect(formData.get("idempotencyKey")).toEqual(expect.any(String));
   });
 
-  it("names why Find more is unavailable instead of offering the control", () => {
+  it("leaves Find more out entirely when it is unavailable", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1398,16 +1774,37 @@ describe("SourcingControls Find N more (S5a, PRO-303)", () => {
     expect(
       screen.queryByRole("button", { name: "Find more" }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText("Matches to find more")).not.toBeInTheDocument();
     expect(
-      screen.getByText(
+      screen.queryByText(
         "The strategy has changed since this search ran. Run a new search to use the current pool.",
       ),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
+  });
+
+  it("labels the Find more select on screen", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun(),
+        }}
+      />,
+    );
+    expect(screen.getByText("Matches to find more")).toBeVisible();
+    expect(
+      screen.getByRole("combobox", { name: "Matches to find more" }),
+    ).toBeEnabled();
   });
 
   it("shows the rescore status line for a rescore lineage member", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1432,7 +1829,8 @@ describe("SourcingControls Find N more (S5a, PRO-303)", () => {
 
   it("shows the continuation status line for a completed continuation", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1456,10 +1854,11 @@ describe("SourcingControls Find N more (S5a, PRO-303)", () => {
   });
 });
 
-describe("SourcingControls judgement scoring (S6, PRO-305)", () => {
+describe("SourcingActionFooter judgement scoring (S6, PRO-305)", () => {
   it("reads plain scoring for an evaluating checklist run with nothing awaiting the judge", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1477,7 +1876,8 @@ describe("SourcingControls judgement scoring (S6, PRO-305)", () => {
 
   it("names how many survivors the AI is still checking and that counts are provisional", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1499,7 +1899,8 @@ describe("SourcingControls judgement scoring (S6, PRO-305)", () => {
 
   it("reads scoring, not re-checking, for a rescore that reached the judge", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1523,7 +1924,7 @@ describe("SourcingControls judgement scoring (S6, PRO-305)", () => {
   });
 });
 
-describe("SourcingControls chats (PRO-327)", () => {
+describe("SourcingActionFooter chats (PRO-327)", () => {
   const otherChat = "55555555-5555-4555-8555-555555555555";
   const searchInOtherChat = Object.freeze({
     ownedByViewedThread: false,
@@ -1543,7 +1944,8 @@ describe("SourcingControls chats (PRO-327)", () => {
 
   it("names the chat whose search is running, links to it and disables Run", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={blockedByOtherChat}
@@ -1558,14 +1960,15 @@ describe("SourcingControls chats (PRO-327)", () => {
     expect(link.parentElement).toHaveTextContent(
       "A search is running in “Fintech SDRs”. Run and Find more wait until it finishes.",
     );
-    const run = screen.getByRole("button", { name: "Run" });
+    const run = screen.getByRole("button", { name: "Run search" });
     expect(run).toBeDisabled();
     expect(run).toHaveAttribute("aria-describedby", link.parentElement!.id);
   });
 
   it("reads an untitled chat as New chat", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1580,7 +1983,8 @@ describe("SourcingControls chats (PRO-327)", () => {
 
   it("disables Find more with the same reason and still lets this chat's approval be undone", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1591,10 +1995,19 @@ describe("SourcingControls chats (PRO-327)", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Find more" })).toBeDisabled();
+    const findMore = screen.getByRole("button", { name: "Find more" });
+    expect(findMore).toBeDisabled();
+    const links = screen.getAllByRole("link", { name: "“Fintech SDRs”" });
+    expect(links).toHaveLength(1);
+    // Run, Find more and both selects name the one note as their reason.
+    const note = links[0]!.parentElement!;
+    expect(findMore).toHaveAttribute("aria-describedby", note.id);
     expect(
-      screen.getAllByRole("link", { name: "“Fintech SDRs”" }),
-    ).toHaveLength(2);
+      screen.getByRole("combobox", { name: "Matches to find" }),
+    ).toHaveAttribute("aria-describedby", note.id);
+    expect(
+      screen.getByRole("combobox", { name: "Matches to find more" }),
+    ).toHaveAttribute("aria-describedby", note.id);
     expect(screen.getByRole("button", { name: "Undo approval" })).toBeEnabled();
   });
 
@@ -1603,7 +2016,8 @@ describe("SourcingControls chats (PRO-327)", () => {
     runSourcingSearchAction.mockClear();
     findMoreSourcingMatchesAction.mockClear();
     const { unmount } = renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{ ...baseView, approval: { kind: "not_approved" } }}
@@ -1619,13 +2033,14 @@ describe("SourcingControls chats (PRO-327)", () => {
     unmount();
 
     const second = renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={approvedView}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
     await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
     expect(runSourcingSearchAction.mock.calls[0]![1].get("threadId")).toBe(
       soleThreadView.threadId,
@@ -1633,7 +2048,8 @@ describe("SourcingControls chats (PRO-327)", () => {
     second.unmount();
 
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1654,7 +2070,8 @@ describe("SourcingControls chats (PRO-327)", () => {
 
   it("reads an archived chat as read-only with its own reason, not the Role's", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{ ...approvedView, threadArchived: true }}
@@ -1664,7 +2081,7 @@ describe("SourcingControls chats (PRO-327)", () => {
     expect(
       screen.getByRole("button", { name: "Undo approval" }),
     ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run search" })).toBeDisabled();
     expect(
       screen.getAllByText(
         "This chat is archived, so its strategy cannot be approved. Restore it first.",
@@ -1675,7 +2092,8 @@ describe("SourcingControls chats (PRO-327)", () => {
 
   it("points an unapproved chat at the approved one when activating", () => {
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={{
           status: "ready",
           view: {
@@ -1710,7 +2128,8 @@ describe("SourcingControls chats (PRO-327)", () => {
 
   it("stays quiet about other chats once this one is ready, and for an active Role", () => {
     const { unmount } = renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={draftActivation}
         archived={false}
         view={{
@@ -1727,7 +2146,8 @@ describe("SourcingControls chats (PRO-327)", () => {
     unmount();
 
     renderWithIntl(
-      <SourcingControls
+      <SourcingActionFooter
+        reviewCount={0}
         activation={activeActivation}
         archived={false}
         view={{
@@ -1741,5 +2161,366 @@ describe("SourcingControls chats (PRO-327)", () => {
       />,
     );
     expect(screen.queryByRole("link", { name: "“NYC sellers”" })).toBeNull();
+  });
+});
+
+describe("primaryAction", () => {
+  const idle = {
+    activateShown: false,
+    approved: true,
+    hasRun: false,
+    ownRunActive: false,
+    readOnly: false,
+    reviewCount: 0,
+  };
+
+  it.each([
+    ["a running search of this chat leaves none", { ownRunActive: true }, null],
+    [
+      "a running search outranks waiting candidates",
+      { ownRunActive: true, reviewCount: 4 },
+      null,
+    ],
+    [
+      "a read-only chat with nothing to review leaves none",
+      { readOnly: true },
+      null,
+    ],
+    [
+      "a read-only chat still offers Review",
+      { readOnly: true, reviewCount: 2 },
+      "review",
+    ],
+    ["an unapproved version offers Approve", { approved: false }, "approve"],
+    [
+      "Approve outranks Activate",
+      { approved: false, activateShown: true },
+      "approve",
+    ],
+    [
+      "an approved draft Role offers Activate",
+      { activateShown: true },
+      "activate",
+    ],
+    [
+      "Activate outranks Review",
+      { activateShown: true, reviewCount: 1 },
+      "activate",
+    ],
+    ["waiting candidates offer Review", { reviewCount: 3 }, "review"],
+    ["Review outranks Run again", { reviewCount: 3, hasRun: true }, "review"],
+    ["a first search offers Run", {}, "run"],
+    ["a decided run offers Run again", { hasRun: true }, "runAgain"],
+  ] as const)("%s", (_name, overrides, expected) => {
+    expect(primaryAction({ ...idle, ...overrides })).toBe(expected);
+  });
+});
+
+describe("SourcingActionFooter one primary per state", () => {
+  const otherChat = "55555555-5555-4555-8555-555555555555";
+  const draftReady: SourcingActivationData = draftActivation;
+  const draftBlocked: SourcingActivationData = {
+    status: "ready",
+    view: {
+      ...draftActivation.view,
+      readiness: "role_brain_not_approved",
+      roleBrainVersionId: null,
+    },
+  };
+  const companyInactive: SourcingActivationData = {
+    status: "ready",
+    view: { ...activeActivation.view, readiness: "company_inactive" },
+  };
+
+  type Row = Readonly<{
+    activation: SourcingActivationData;
+    archived?: boolean;
+    filled: string | null;
+    name: string;
+    reviewCount?: number;
+    view: SourcingWorkspaceView;
+  }>;
+
+  const rows: readonly Row[] = [
+    {
+      name: "no strategy yet",
+      activation: activeActivation,
+      view: {
+        ...baseView,
+        approval: { kind: "unavailable" },
+        approveBlockedReason: "empty_strategy",
+        currentVersionId: null,
+        hasStrategy: false,
+      },
+      filled: "Approve strategy",
+    },
+    {
+      name: "not approved, the Role Brain not approved",
+      activation: activeActivation,
+      view: { ...baseView, approveBlockedReason: "brain_not_approved" },
+      filled: "Approve strategy",
+    },
+    {
+      name: "not approved and ready to approve",
+      activation: activeActivation,
+      view: baseView,
+      filled: "Approve strategy",
+    },
+    {
+      name: "a stale approval",
+      activation: activeActivation,
+      view: {
+        ...baseView,
+        approval: { approvedVersionNumber: 1, kind: "stale" },
+      },
+      filled: "Approve strategy",
+    },
+    {
+      name: "approved, the Role still a draft and ready",
+      activation: draftReady,
+      view: approvedView,
+      filled: "Activate Role",
+    },
+    {
+      name: "approved, activation blocked",
+      activation: draftBlocked,
+      view: approvedView,
+      filled: "Activate Role",
+    },
+    {
+      name: "approved, activation unavailable",
+      activation: { status: "unavailable" },
+      view: approvedView,
+      filled: "Activate Role",
+    },
+    {
+      name: "approved, the Role Active under an inactive Company",
+      activation: companyInactive,
+      view: approvedView,
+      filled: "Run search",
+    },
+    {
+      name: "approved and Active with no search yet",
+      activation: activeActivation,
+      view: approvedView,
+      filled: "Run search",
+    },
+    {
+      name: "another chat's search running",
+      activation: activeActivation,
+      view: {
+        ...approvedView,
+        activeRun: {
+          ownedByViewedThread: false,
+          runId: "66666666-6666-4666-8666-666666666666",
+          runNumber: 4,
+          status: "running",
+          strategyId: otherChat,
+          threadNumber: 1,
+          threadTitle: "Fintech SDRs",
+        },
+        runActive: true,
+        runBlockedReason: "other_thread_run_active",
+      },
+      filled: "Run search",
+    },
+    {
+      name: "this chat's search running",
+      activation: activeActivation,
+      view: {
+        ...approvedView,
+        latestRun: legacyLatestRun({ status: "running" }),
+        runActive: true,
+        runBlockedReason: "run_active",
+        undoBlockedReason: "run_active",
+      },
+      filled: null,
+    },
+    {
+      name: "a completed search with candidates to review",
+      activation: activeActivation,
+      reviewCount: 3,
+      view: { ...approvedView, latestRun: legacyLatestRun() },
+      filled: "Review 3 candidates",
+    },
+    {
+      name: "a completed search, every candidate decided",
+      activation: activeActivation,
+      view: { ...approvedView, latestRun: legacyLatestRun() },
+      filled: "Run again",
+    },
+    {
+      name: "a failed search",
+      activation: activeActivation,
+      view: {
+        ...approvedView,
+        latestRun: legacyLatestRun({
+          failureCode: "provider_timeout",
+          status: "failed",
+        }),
+      },
+      filled: "Run again",
+    },
+    {
+      name: "an archived Role with nothing to review",
+      activation: activeActivation,
+      archived: true,
+      view: approvedView,
+      filled: null,
+    },
+    {
+      name: "an archived chat with candidates to review",
+      activation: activeActivation,
+      reviewCount: 2,
+      view: { ...approvedView, threadArchived: true },
+      filled: "Review 2 candidates",
+    },
+  ];
+
+  it.each(rows)("fills exactly one control, or none, for $name", (row) => {
+    renderWithIntl(
+      <SourcingActionFooter
+        activation={row.activation}
+        archived={row.archived ?? false}
+        reviewCount={row.reviewCount ?? 0}
+        view={row.view}
+      />,
+    );
+    expect(
+      filledControls().map((control) => control.textContent?.trim()),
+    ).toEqual(row.filled === null ? [] : [row.filled]);
+  });
+
+  it.each(rows)(
+    "states a reason for every disabled control for $name",
+    (row) => {
+      renderWithIntl(
+        <SourcingActionFooter
+          activation={row.activation}
+          archived={row.archived ?? false}
+          reviewCount={row.reviewCount ?? 0}
+          view={row.view}
+        />,
+      );
+      const footer = document.querySelector<HTMLElement>(
+        '[data-slot="sourcing-action-footer"]',
+      )!;
+      for (const control of footer.querySelectorAll<HTMLElement>(
+        "button:disabled",
+      )) {
+        expect(control).toHaveAccessibleDescription();
+      }
+    },
+  );
+
+  it("renders no Activate or time zone control, and no activation heading, for an Active Role", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        activation={activeActivation}
+        archived={false}
+        reviewCount={0}
+        view={approvedView}
+      />,
+    );
+    expect(screen.queryByText("Role activation")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Activate Role" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the time zone field and Activate for a draft Role", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        activation={draftActivation}
+        archived={false}
+        reviewCount={0}
+        view={approvedView}
+      />,
+    );
+    expect(screen.getByText("Role activation")).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Role time zone" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Activate Role" })).toBeEnabled();
+  });
+
+  it("announces a finished activation in the status line, not an alert", async () => {
+    activateRoleForSourcingAction.mockClear();
+    activateRoleForSourcingAction.mockResolvedValueOnce({ status: "success" });
+    renderWithIntl(
+      <SourcingActionFooter
+        activation={draftActivation}
+        archived={false}
+        reviewCount={0}
+        view={approvedView}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Activate Role" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Role activated. Saved runs can now be reviewed.",
+      ),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps every touch target at least 44px tall below lg", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        activation={draftActivation}
+        archived={false}
+        reviewCount={0}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun(),
+        }}
+      />,
+    );
+    const footer = document.querySelector<HTMLElement>(
+      '[data-slot="sourcing-action-footer"]',
+    )!;
+    const controls = Array.from(
+      footer.querySelectorAll<HTMLElement>(
+        'button[type="submit"], button[role="combobox"], a[href], [data-slot="input-group"]',
+      ),
+    );
+    // Approve/Undo, Activate, Run, Find more, both selects, the time zone
+    // field's group and the View candidates link.
+    expect(controls.length).toBeGreaterThanOrEqual(8);
+    for (const control of controls) {
+      expect(control.className).toContain("min-h-11");
+      expect(control.className).toContain("lg:min-h-0");
+    }
+  });
+
+  it("moves focus to the next step once activation removes Activate", async () => {
+    activateRoleForSourcingAction.mockClear();
+    activateRoleForSourcingAction.mockResolvedValueOnce({ status: "success" });
+    const { rerender } = renderWithIntl(
+      <SourcingActionFooter
+        activation={draftActivation}
+        archived={false}
+        reviewCount={0}
+        view={approvedView}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Activate Role" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Role activated. Saved runs can now be reviewed.",
+      ),
+    );
+    rerender(
+      <SourcingActionFooter
+        activation={activeActivation}
+        archived={false}
+        reviewCount={0}
+        view={approvedView}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run search" })).toHaveFocus(),
+    );
   });
 });

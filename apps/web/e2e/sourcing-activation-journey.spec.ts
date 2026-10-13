@@ -13,7 +13,16 @@ import englishMessages from "../messages/en.json";
 import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { candidateRow, reviewCountsLine } from "./sourcing-review-locators";
+import {
+  approveAndNextButton,
+  approvedStatus,
+  candidateItem,
+  expectReviewProgress,
+  openCandidate,
+  openReviewStep,
+  rejectedStatus,
+  sourcingWorkspace,
+} from "./sourcing-review-locators";
 import {
   readCandidateApprovalFootprint,
   readNewestSourcingRunIdentity,
@@ -26,7 +35,6 @@ import { runSourcingWorkerBridge } from "./sourcing-worker-bridge";
 const roles = englishMessages.Product.Roles;
 const role = englishMessages.Product.Role;
 const sourcing = role.sourcing;
-const decision = sourcing.results.decision;
 const rejection = englishMessages.Product.rejection;
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -160,7 +168,8 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
   );
   await expect(brain.getByText("Approved (v1)")).toBeVisible();
   await page.getByRole("link", { name: role.header.tabs.sourcing }).click();
-  await expect(page).toHaveURL(`/roles/${roleId}/sourcing`);
+  // A Role with nothing to review opens on Set up, and the URL names it.
+  await expect(page).toHaveURL(`/roles/${roleId}/sourcing?step=setup`);
   await expect(
     page.getByText(role.header.status.draft, { exact: true }),
   ).toBeVisible();
@@ -174,7 +183,9 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
   );
   expect((await settleActivationJourneyJob("chat", roleId)).portCalls).toBe(1);
   await page.reload();
-  await expect(page.getByText("Engineer", { exact: true })).toBeVisible();
+  await expect(
+    (await sourcingWorkspace(page)).getByText("Engineer", { exact: true }),
+  ).toBeVisible();
   await submitAction(
     page,
     page.getByRole("button", { name: sourcing.approval.approve }),
@@ -186,7 +197,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     page.getByText(role.header.status.draft, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: sourcing.run.run }),
+    page.getByRole("button", { name: sourcing.footer.runSearch }),
   ).toBeDisabled();
   await expect(
     page.getByText(sourcing.run.roleInactive, { exact: true }),
@@ -206,8 +217,16 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     page.getByText(role.header.status.active, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: sourcing.run.run }),
+    page.getByRole("button", { name: sourcing.footer.runSearch }),
   ).toBeEnabled();
+  // The Role is Active, so the footer's activation row is gone and Run search
+  // is the one filled action.
+  await expect(
+    page.getByRole("button", { name: sourcing.activation.activate }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(sourcing.activation.title, { exact: true }),
+  ).toHaveCount(0);
   expect(await readRoleActivationFootprint(roleId)).toEqual({
     status: "active",
     runCount: 0,
@@ -245,7 +264,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
 
   await submitAction(
     page,
-    page.getByRole("button", { name: sourcing.run.run }),
+    page.getByRole("button", { name: sourcing.footer.runSearch }),
   );
   const queued = await readNewestSourcingRunIdentity(roleId);
   const settled = await runSourcingWorkerBridge(roleId, queued.runId, 3);
@@ -255,11 +274,8 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     forbiddenNetworkAttempts: 0,
   });
   await page.reload();
-  await expect(page.getByText(reviewCountsLine(3, 0, 0))).toBeVisible();
-  const firstRow = candidateRow(page, "Worker Candidate 001");
-  await expect(
-    firstRow.getByRole("button", { name: decision.approve }),
-  ).toBeEnabled();
+  await openReviewStep(page);
+  await expectReviewProgress(page, { undecided: 3, ready: 0 });
   await expectNoAccessibilityViolations({
     attachmentName: "created-role-review-narrow-axe",
     page,
@@ -270,6 +286,14 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     testInfo,
     "synthetic-sourcing-created-review-320",
   );
+  // At phone width the list stands alone until a candidate is chosen.
+  await openCandidate(page, "Worker Candidate 001");
+  await expect(approveAndNextButton(page)).toBeEnabled();
+  await expectNoAccessibilityViolations({
+    attachmentName: "created-role-review-detail-narrow-axe",
+    page,
+    testInfo,
+  });
   await page.setViewportSize({ width: 1280, height: 800 });
   await expectNoAccessibilityViolations({
     attachmentName: "created-role-review-desktop-axe",
@@ -282,22 +306,20 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     "synthetic-sourcing-created-review-desktop",
   );
 
-  await approveCandidate(
-    page,
-    firstRow.getByRole("button", { name: decision.approve }),
+  await approveCandidate(page, approveAndNextButton(page));
+  await expect(candidateItem(page, "Worker Candidate 001")).toContainText(
+    approvedStatus(),
   );
-  await expect(
-    firstRow.getByText(decision.approved, { exact: true }),
-  ).toBeVisible();
-  const secondRow = candidateRow(page, "Worker Candidate 002");
-  await secondRow.getByRole("button", { name: rejection.trigger }).click();
+  // Approving moves on to the next candidate.
+  const secondDetail = await openCandidate(page, "Worker Candidate 002");
+  await secondDetail.getByRole("button", { name: rejection.trigger }).click();
   await page
     .getByRole("dialog", { name: rejection.title })
     .getByRole("button", { name: rejection.standards.too_senior })
     .click();
-  await expect(
-    secondRow.getByText(decision.rejected, { exact: true }),
-  ).toBeVisible();
+  await expect(candidateItem(page, "Worker Candidate 002")).toContainText(
+    rejectedStatus(rejection.standards.too_senior),
+  );
   // The third candidate stays undecided: there is no Skip to defer it with.
   expect(await readReviewPublicationFootprint(roleId)).toMatchObject({
     batches: 0,
@@ -315,7 +337,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     enrichmentOutbox: 0,
   });
   await page.reload();
-  await expect(page.getByText(reviewCountsLine(1, 1, 1))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 1, ready: 1 });
   expect(await readRoleActivationFootprint(roleId)).toMatchObject({
     status: "active",
     runCount: 1,
