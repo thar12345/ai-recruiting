@@ -149,6 +149,13 @@ decisions from production only:
 `private.load_candidate_decision_lineage`, writes under `dry-run/` with a fixed
 non-secret key and records nothing.
 
+The export writes the bundle to a local directory and uploads nothing. Storage
+in an encrypted bucket in the company's own cloud account, deletion after
+twelve months and the login's provisioning and revocation are operator steps in
+`.agents/skills/operating-runbooks/references/training-dataset-export.md`.
+`app.training_dataset_releases` refuses update and delete, so the ledger keeps
+every release.
+
 ## Observability
 
 - Logger: `packages/observability/src/index.ts` (pino). Message key `event`. Base

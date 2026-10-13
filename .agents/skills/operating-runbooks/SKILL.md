@@ -34,6 +34,7 @@ Needs explicit approval, one command at a time:
 - Hosted provisioning (`pnpm db:hosted:provision`) and any hosted read or write of staging or production data.
 - Workflow dispatch (`gh workflow run`), Inngest pause, resume, invoke or sync, and Vercel rollback.
 - Backup create, publish, restore or cleanup (`pnpm backup:*`), and recovery drills.
+- Training dataset login provisioning or revocation, a production export and a release check (`pnpm dataset:database:provision`, `pnpm dataset:production:export` without `--dry-run`, `pnpm dataset:production:verify` with `--check-release`).
 - Credential rotation, secret changes, gate changes and provider account changes.
 - Real outreach or any paid provider call.
 
@@ -62,6 +63,7 @@ All runbooks below are hosted. Each also names its local-safe steps (rehearsals 
 | triage-enablement                     | `references/triage-enablement.md`                     | Enabling Triage gates, an open Triage task flag, reopening a dismissed reply     | yes    |
 | batched-releases                      | `references/batched-releases.md`                      | Activate, pause or repair automatic staging-to-production batches                | yes    |
 | failed-application-release            | `references/failed-application-release.md`            | A staging or production release run failed or was cancelled                      | yes    |
+| training-dataset-export               | `references/training-dataset-export.md`               | A training dataset release is requested, or a Company withdraws training use     | yes    |
 
 Shared: `references/guardrails.md` (confirmation flags, target verification, content-free failures, evidence hygiene).
 
@@ -91,7 +93,7 @@ Every reference has: Trigger, Preconditions, Steps (numbered, each with the exac
 
 ## Where the live procedures come from
 
-- Operator CLIs: `scripts/operators/`, `scripts/outreach/admit-staging-ready-pool.ts`, `scripts/members/`, `scripts/backup/`, `scripts/local/`.
+- Operator CLIs: `scripts/operators/`, `scripts/outreach/admit-staging-ready-pool.ts`, `scripts/members/`, `scripts/backup/`, `scripts/dataset/`, `scripts/local/`.
 - Workflows: `.github/workflows/` (backup, recovery, release, maintenance, bootstrap, scoped health).
 - Release and AWS runbooks that still exist: `infrastructure/vercel/README.md`, `infrastructure/vercel/PRODUCTION_RELEASE.md`, `infrastructure/aws/README.md`.
 - Registry manifest: `scripts/local/verify-workflow-runtime.ts`. Compatibility window: `packages/database/src/schema-compatibility.ts`.

@@ -120,7 +120,8 @@ revision other than the current head. The reader may also execute
 `private.company_training_use_allowed_at`.
 `scripts/dataset/export-training-dataset.ts` is its only caller, through
 `provena_dataset_reader_login`, after it writes a release bundle; a dry run
-never calls it.
+never calls it. A production export connects only while
+`scripts/dataset/export-sign-off.ts` names the legal sign-off.
 
 Door rules:
 

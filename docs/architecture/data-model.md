@@ -312,6 +312,14 @@ Protection layers:
 5. Backups: `infrastructure/backups/production-classification.json` assigns a
    disposition per table. See
    [operations-and-infrastructure.md](operations-and-infrastructure.md).
+6. Training export de-identification:
+   `packages/domain/src/training-dataset-redaction.ts` replaces identifiers
+   with keyed HMAC pseudonyms, coarsens dates and moves protected-attribute
+   evidence to an audit partition. Member notes and other free text are
+   dropped when they match personal data or a name token. Candidate names and
+   client Company names and domains are read only to scrub them. Each release
+   is one immutable `app.training_dataset_releases` row written by
+   `private.record_training_dataset_release`.
 
 ## Known gaps
 
