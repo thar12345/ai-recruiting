@@ -38,8 +38,8 @@ select is(
   -- activates the teaching v16; M1 (PRO-316) retires v16 and activates the
   -- schema-only v17; M4 (PRO-319) retires v17 and activates the teaching v18;
   -- M7 (PRO-322) retires v18 and activates v19.
-  '19',
-  'prompt v19 is the sole active sourcing chat turn prompt'
+  '20',
+  'prompt v20 is the sole active sourcing chat turn prompt'
 );
 
 -- ---------------------------------------------------------------------------
