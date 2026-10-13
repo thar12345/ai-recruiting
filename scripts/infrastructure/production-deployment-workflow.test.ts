@@ -1628,11 +1628,18 @@ fi
       3,
     );
     assert.doesNotMatch(args, /--request|--data/u);
+    for (const response of [
+      { data: { id: "provena-workflows", isArchived: false } },
+      { data: { id: "provena-workflows" } },
+    ]) {
+      assert.equal(execute(response).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
     assert.notEqual(execute(archived).status, 0);
     assert.equal(readFileSync(countFile, "utf8"), "60");
     for (const response of [
       { data: { id: "another-app", isArchived: false } },
-      { data: { id: "provena-workflows" } },
+      { data: { id: "provena-workflows", isArchived: null } },
       { data: { id: "provena-workflows", isArchived: "false" } },
       null,
     ]) {

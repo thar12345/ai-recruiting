@@ -1634,12 +1634,15 @@ jobs:
                 200)
                   if ! jq --exit-status '
                     .data.id == "provena-workflows" and
-                    (.data.isArchived | type == "boolean")
+                    (.data | if has("isArchived") then
+                      .isArchived | type == "boolean"
+                    else true end)
                   ' "${app_file}" > /dev/null 2>&1; then
                     echo "Inngest app verification failed: http_status=200 reason=response_contract_invalid" >&2
                     exit 1
                   fi
-                  if jq --exit-status '.data.isArchived == false' "${app_file}" > /dev/null; then
+                  # Inngest v2 uses proto3 JSON: the default false boolean is omitted.
+                  if jq --exit-status '(.data.isArchived // false) == false' "${app_file}" > /dev/null; then
                     active=true
                     break
                   fi
