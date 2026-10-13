@@ -32,6 +32,10 @@ export function approvedStatus(
   return candidateStatusMessages.approvedWithReason.replace("{reason}", reason);
 }
 
+/** The words a candidate's status reads when another Member approved without a
+ * reason, as the fixtures do. */
+export const approvedNoReasonStatus = candidateStatusMessages.approved;
+
 /** The words a candidate's status reads once rejected for `reason`. */
 export function rejectedStatus(reason: string): string {
   return candidateStatusMessages.rejected.replace("{reason}", reason);
@@ -199,14 +203,13 @@ export async function openCandidate(
     level: 3,
     name: namePrefix(name),
   });
-  if (
-    (await item.getAttribute("aria-current")) !== "true" ||
-    !(await heading.isVisible())
-  ) {
-    await item.click();
-  }
-  await expect(item).toHaveAttribute("aria-current", "true");
+  if (!(await heading.isVisible())) await item.click();
   await expect(heading).toBeVisible();
+  // At phone width the list is hidden behind an open pane, so the selection
+  // can only be read where the list shows.
+  if (await item.isVisible()) {
+    await expect(item).toHaveAttribute("aria-current", "true");
+  }
   return detail;
 }
 

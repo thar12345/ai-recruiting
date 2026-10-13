@@ -6,6 +6,7 @@ import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
   candidateDetail,
+  candidateItem,
   openAllowanceEditor,
   openReviewStep,
   sourcingWorkspace,
@@ -711,9 +712,7 @@ test.describe("the Sourcing tab's stored strategy", () => {
     await expect(
       page.getByRole("tab", { name: "Near misses (1)" }),
     ).toBeVisible();
-    await expect(
-      page.getByText("Judged Match Maya", { exact: true }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Judged Match Maya")).toBeVisible();
     // Let the initial checklist URL canonicalization and the step pin finish
     // before measuring idle requests; the default Matches tab is reflected in
     // the URL once, behind the step the server chose.

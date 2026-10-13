@@ -20,6 +20,7 @@ import { readSourcingScoringFootprint } from "./sourcing-scoring-fixture";
 import {
   actionFooter,
   approveAndNextButton,
+  approvedNoReasonStatus,
   approvedStatus,
   candidateDetail,
   candidateItem,
@@ -1270,7 +1271,13 @@ test.describe("the Sourcing tab's Run", () => {
     // The back navigation returns to the Sourcing tab and reads the
     // publication-invalidated count: one approved candidate remains Ready.
     await page.goBack();
-    await expect(page).toHaveURL(sourcingUrl);
+    // Focus writes the open candidate into the address, so only the tab and
+    // the step are compared.
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === new URL(sourcingUrl).pathname &&
+        url.searchParams.get("step") === "review",
+    );
     await page.reload();
     await expect(
       page.getByRole("link", {
@@ -1433,7 +1440,7 @@ test.describe("the Sourcing tab's inline review across Members", () => {
 
     await page.reload();
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus(),
+      approvedNoReasonStatus,
     );
     await expect(
       (await openCandidate(page, "Candidate 1")).getByText(
