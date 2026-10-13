@@ -282,9 +282,9 @@ export type RunSourcingJudgementBatchOutcome =
       errorCode: SourcingProfileJudgementFailureCode;
       outcome: "unscored";
       /** True when this exact attempt's own failure might succeed on a fresh
-       * attempt (a transport timeout, a 5xx, a rate limit) -- `runSourcingJudgementBatchWithRetries`
-       * is what actually spends a bounded number of them; this flag is what
-       * it decides on. */
+       * attempt (a transport timeout, a 5xx, a rate limit). The worker spends
+       * at most `sourcingJudgementBatchMaxAttempts` of them, one per step, and
+       * this flag is what it decides on. */
       retryable: boolean;
     }>
   | Readonly<{ outcome: "scored"; scoredCount: number }>;
@@ -479,34 +479,9 @@ export async function runSourcingJudgementBatch(
   });
 }
 
-/** At most this many attempts of one batch index, including the first. */
+/** At most this many attempts of one batch index, including the first. The
+ * database owns the budget across duplicate delivery; `evaluate-sourcing-run-v1`
+ * runs each attempt in its own step and stops at the first scored or
+ * non-retryable outcome. Exhaustion leaves successfully scored peers intact
+ * and causes run finalization to fail closed. */
 export const sourcingJudgementBatchMaxAttempts = 3;
-
-/**
- * `evaluate-sourcing-run-v1`'s own `score-judgement-batch-${i}` step calls
- * this once: every attempt happens inside the one step, so a transient
- * provider failure is retried here rather than by Inngest re-invoking the
- * whole function. Exhaustion leaves successfully scored peers intact and
- * causes run finalization to fail closed.
- */
-export async function runSourcingJudgementBatchWithRetries(
-  port: SourcingRunEvaluationPort,
-  judge: SourcingProfileJudgePort,
-  jobId: string,
-  batchIndex: number,
-  maxAttempts: number = sourcingJudgementBatchMaxAttempts,
-): Promise<RunSourcingJudgementBatchOutcome> {
-  let last: RunSourcingJudgementBatchOutcome = Object.freeze({
-    errorCode: "provider_unavailable" as const,
-    outcome: "unscored" as const,
-    retryable: false,
-  });
-  const localLimit = Number.isSafeInteger(maxAttempts)
-    ? Math.min(sourcingJudgementBatchMaxAttempts, Math.max(1, maxAttempts))
-    : sourcingJudgementBatchMaxAttempts;
-  for (let attempt = 0; attempt < localLimit; attempt += 1) {
-    last = await runSourcingJudgementBatch(port, judge, jobId, batchIndex);
-    if (last.outcome !== "unscored" || !last.retryable) return last;
-  }
-  return last;
-}

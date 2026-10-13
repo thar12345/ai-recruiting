@@ -20,7 +20,7 @@ under a Role row lock across threads.
 | --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                     |
 | `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
-| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. One per Role.       | Judgement batches. Short-circuits on auth, credits, refusal or configuration failures.                                                       |
+| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. One per Role.       | Judgement batches, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.       |
 | `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                    |
 | `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.  |
 | `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                             |
@@ -118,10 +118,14 @@ Tables `app.company_facts` (key `provider_company_id`),
 - Blend: `sourcing-judgement-blend.ts` combines preference judgements with
   signals using weighted tiers.
 - Durable state: `app.sourcing_judgement_batches` (bounded size and attempts,
-  claim token and lease, `current_ai_run_id`), `app.strategy_criteria`,
+  claim token and a 200 second lease that outlives the judge's 150 second
+  provider timeout, `current_ai_run_id`), `app.strategy_criteria`,
   `app.candidate_evaluations` and `app.criterion_evaluations`. Finalization
-  completes only with exact coverage. Otherwise the run fails with valid evidence
-  kept, for a missing-only repair through `requestSourcingRunRescoreAction`.
+  completes only with exact coverage, for checklist and legacy runs alike. An
+  exhausted batch leaves its rows `awaiting_judgement`, never admitted on their
+  provisional band, and the run fails with `sourcing_scoring_incomplete` and
+  valid evidence kept, for a missing-only repair through
+  `requestSourcingRunRescoreAction`.
 
 ## Continuation and rescore
 

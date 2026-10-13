@@ -115,6 +115,18 @@ function checklistSpec(titleValue: string) {
         radiusKm: null,
         values: [titleValue],
       },
+      // The reference requests name a place; the NYC acceptance requires it
+      // to stay in the pool rather than become a profile judgement.
+      {
+        companyIds: null,
+        field: "person_city" as const,
+        max: null,
+        min: null,
+        mode: "include" as const,
+        origin: "agent" as const,
+        radiusKm: null,
+        values: ["Synthetic City"],
+      },
     ],
     kind: "checklist" as const,
     notes: { answers: [], assumptions: [] },

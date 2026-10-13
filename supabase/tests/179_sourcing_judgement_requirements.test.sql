@@ -1,11 +1,13 @@
 -- S6 (PRO-305): AI-judged requirements and preferences, only on survivors.
 -- Proves the awaiting_judgement eligibility, the shared judgement-criteria
 -- helper, admit_checklist_survivor's fresh duplicate/suppression re-check at
--- settle, a judged Hidden verdict, the "not fully scored" finalize fallback,
--- and that awaiting rows cannot be reviewed.
+-- settle, a judged Hidden verdict, the fail-closed finalize (an unjudged row
+-- fails the run sourcing_scoring_incomplete and is judged on the repair
+-- door's retry, never admitted on its provisional band), and that awaiting
+-- rows cannot be reviewed.
 begin;
 
-select plan(71);
+select plan(91);
 
 select ok(
   exists (
@@ -198,8 +200,8 @@ from private.persist_sourcing_run_chunk(
     -- suppresses this exact person before settle.
     '{"providerRank":5,"providerPersonId":"crust-suppressed-1","linkedinUrl":null,"firstName":"Sky","lastName":"Suppressed","fullName":"Sky Suppressed","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"schemaVersion":4,"fullName":"Sky Suppressed"},"contentChecksum":"s555555555555555555555555555555555555555555555555555555555555555","matchRank":4,"matchScore":60,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":1,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}},"band":"match","checklistEvidence":{"schemaVersion":3,"closeness":1,"judgement":{"state":"none"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pending_judgement","closeness":null,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null}]}},' ||
     -- Row 6: passes the code requirement, awaits judgement -- the judge
-    -- never resolves it (a permanently failed batch), so finalize admits
-    -- it on its provisional band with the "not fully scored" fallback.
+    -- never resolves it (a permanently failed batch), so finalize fails the
+    -- run sourcing_scoring_incomplete and the repair door's retry judges it.
     '{"providerRank":6,"providerPersonId":"crust-exhausted-1","linkedinUrl":null,"firstName":"Exa","lastName":"Exhausted","fullName":"Exa Exhausted","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"schemaVersion":4,"fullName":"Exa Exhausted"},"contentChecksum":"x666666666666666666666666666666666666666666666666666666666666666","matchRank":5,"matchScore":60,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":1,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}},"band":"match","checklistEvidence":{"schemaVersion":3,"closeness":1,"judgement":{"state":"none"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pending_judgement","closeness":null,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null}]}}' ||
   ']')::jsonb
 ) \gset chunk_
@@ -448,7 +450,8 @@ select is(
 -- ---------------------------------------------------------------------------
 -- settle_sourcing_judgement_batch: settles four of the five rows -- one
 -- admitted (met), one judged Hidden (not), one re-checked duplicate, one
--- re-checked suppressed -- leaving the fifth (exhausted) for finalize.
+-- re-checked suppressed -- leaving the fifth (exhausted) unjudged for
+-- finalize to fail closed on.
 -- ---------------------------------------------------------------------------
 
 select criterion.value ->> 'strategyCriterionId' as preference_criterion_id
@@ -641,42 +644,234 @@ select ok(
 select is(
   (select eligibility from app.sourcing_run_results where id = :'exhausted_id'::uuid),
   'awaiting_judgement',
-  'the row the batch never reached stays awaiting_judgement until finalize'
+  'the row the batch never reached is still awaiting_judgement when finalize runs'
 );
 
 -- ---------------------------------------------------------------------------
--- finalize_sourcing_run_evaluation: admits the exhausted row on its
--- provisional band with the "not fully scored" fallback, re-ranks and
--- completes the run -- never sourcing_scoring_incomplete.
+-- finalize_sourcing_run_evaluation: a checklist run with an unjudged row
+-- fails closed -- sourcing_scoring_incomplete on the run and the job, the
+-- row left awaiting_judgement with no Candidacy and no evaluation -- rather
+-- than admitting it on its provisional band.
 -- ---------------------------------------------------------------------------
 
-select outcome, run_id
+select outcome, run_id, scored_count, eligible_count
 from private.finalize_sourcing_run_evaluation(:'eval_evaluation_job_id'::uuid)
 \gset finalize_
 
-select is(:'finalize_outcome'::text, 'completed', 'finalize always completes a checklist run');
+select is(
+  :'finalize_outcome'::text || ':' || :'finalize_scored_count'::text || ':'
+    || :'finalize_eligible_count'::text,
+  'failed:1:2',
+  'finalize fails a checklist run short of coverage, reporting one judged row of two eligible'
+);
+
+select is(
+  (select status::text || ':' || coalesce(failure_code, 'null') from app.sourcing_runs
+    where id = :'completed_run_id'::uuid),
+  'failed:sourcing_scoring_incomplete',
+  'the run reads failed with sourcing_scoring_incomplete, never completed on a provisional band'
+);
+
+select is(
+  (
+    select eligibility || ':' || (candidacy_id is null)::text
+      || ':' || (code_checklist_evidence_json is not null)::text
+    from app.sourcing_run_results where id = :'exhausted_id'::uuid
+  ),
+  'awaiting_judgement:true:true',
+  'the never-judged row stays awaiting_judgement with no Candidacy, its staged code evidence kept for the retry'
+);
+
+select ok(
+  not exists (
+    select 1 from app.candidate_evaluations where sourcing_run_result_id = :'exhausted_id'::uuid
+  ),
+  'no fallback evaluation is written for the never-judged row'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer from app.sourcing_run_results
+    where sourcing_run_id = :'claim_run_id'::uuid and eligibility = 'awaiting_judgement'
+  ),
+  1,
+  'exactly the one never-judged row remains awaiting_judgement'
+);
+
+select is(
+  (
+    select status::text || ':' || error_code || ':' || (output_summary_json ->> 'eligibleCount')
+      || ':' || (output_summary_json ->> 'scoredCount')
+      || ':' || (output_summary_json ->> 'missingCount')
+    from app.job_runs where id = :'eval_evaluation_job_id'::uuid
+  ),
+  'failed:sourcing_scoring_incomplete:2:1:1',
+  'the evaluation job fails with sourcing_scoring_incomplete and reports the one missing row'
+);
+
+select run_json, rows_json
+from private.load_sourcing_run_results_filtered_page(
+  '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+  '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid, 1, 25,
+  null, 'all', 'all', 'all'
+) \gset failed_page_
+
+select is(
+  (:'failed_page_run_json'::jsonb ->> 'status') || ':'
+    || (:'failed_page_run_json'::jsonb ->> 'failureCode') || ':'
+    || (:'failed_page_run_json'::jsonb ->> 'pendingJudgementCount') || ':'
+    || (:'failed_page_run_json'::jsonb ->> 'missingCount'),
+  'failed:sourcing_scoring_incomplete:1:1',
+  'the results page still loads the scoring-incomplete run and reports one row pending judgement'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from pg_catalog.jsonb_array_elements(:'failed_page_rows_json'::jsonb) row_value(value)
+    where (row_value.value ->> 'notFullyScored')::boolean
+  ),
+  0,
+  'no row reads notFullyScored -- the fallback form is never written'
+);
+
+select is(
+  (
+    select pg_catalog.string_agg(
+      (row_value.value ->> 'resultId') || ':' || (row_value.value ->> 'scoringState'), ','
+    )
+    from pg_catalog.jsonb_array_elements(:'failed_page_rows_json'::jsonb) row_value(value)
+    where row_value.value ->> 'scoringState' is not null
+  ),
+  :'exhausted_id'::text || ':pending',
+  'exactly the never-judged row shows a pending scoringState on the failed run'
+);
+
+select eligible_count, scored_count, missing_count, inconsistent_evidence
+from private.sourcing_run_evaluation_coverage(:'claim_run_id'::uuid)
+\gset failed_cov_
+
+select is(
+  :'failed_cov_eligible_count'::text || ':' || :'failed_cov_scored_count'::text || ':'
+    || :'failed_cov_missing_count'::text || ':' || :'failed_cov_inconsistent_evidence'::text,
+  '2:1:1:f',
+  'coverage counts the awaiting row as eligible and missing, with no inconsistent evidence'
+);
+
+-- ---------------------------------------------------------------------------
+-- request_sourcing_run_rescore repairs the failed run: a second evaluation
+-- job cohorts exactly the awaiting row, which is judged and admitted, and
+-- finalize then completes the run with exact coverage.
+-- ---------------------------------------------------------------------------
+
+select outcome, job_id
+from private.request_sourcing_run_rescore(
+  '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+  '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid,
+  :'eval_evaluation_job_id'::uuid, pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+) \gset repair_
+
+select is(:'repair_outcome'::text, 'created', 'the scoring-incomplete checklist run re-enqueues an evaluation job');
+
+select is(
+  (select attempt_number::text || ':' || status::text from app.job_runs where id = :'repair_job_id'::uuid),
+  '2:pending',
+  'the repair evaluation job is attempt 2 and pending'
+);
+
+select is(
+  (select status::text || ':' || coalesce(failure_code, 'null') from app.sourcing_runs
+    where id = :'claim_run_id'::uuid),
+  'evaluating:null',
+  'the repaired run re-enters evaluating with its failure code cleared'
+);
+
+select outcome, batch_count
+from private.begin_sourcing_run_evaluation(:'repair_job_id'::uuid)
+\gset repair_begin_
+
+select is(
+  :'repair_begin_outcome'::text || ':' || :'repair_begin_batch_count'::integer,
+  'claimed:1',
+  'the repair evaluation claims one batch for the one awaiting row'
+);
+
+select is(
+  (
+    select cohort.original_result_ids
+    from app.sourcing_judgement_batches as cohort
+    where cohort.evaluation_job_id = :'repair_job_id'::uuid and cohort.batch_index = 0
+  ),
+  array[:'exhausted_id'::uuid],
+  'the repair batch cohorts exactly the never-judged row'
+);
+
+select outcome, ai_run_id, claim_token, attempt_number
+from private.begin_sourcing_judgement_batch(:'repair_job_id'::uuid, 0)
+\gset repair_batch_
+
+select is(
+  :'repair_batch_outcome'::text || ':' || :'repair_batch_attempt_number'::text,
+  'claimed:1',
+  'the repair batch claims a first attempt of its own'
+);
+
+-- The eligible row's v6 settle row, re-addressed to the never-judged row.
+select pg_catalog.jsonb_build_array(
+  pg_catalog.jsonb_set(
+    :'settle_rows'::jsonb -> 0, '{resultId}', pg_catalog.to_jsonb(:'exhausted_id'::text)
+  )
+) as repair_rows
+\gset
+
+select outcome, scored_count
+from private.settle_sourcing_judgement_batch(
+  :'repair_job_id'::uuid, 0, :'repair_batch_ai_run_id'::uuid, :'repair_batch_claim_token'::uuid,
+  :'repair_rows'::jsonb,
+  '{"expectedCount":1,"validCount":1,"missingCount":0,"invalidCount":0,"reasons":{}}'::jsonb,
+  null, false, 300, 150, 0, 1
+) \gset repair_settle_
+
+select is(
+  :'repair_settle_outcome'::text || ':' || :'repair_settle_scored_count'::integer,
+  'settled:1',
+  'the repair batch settles its one row as judged'
+);
+
+select is(
+  (
+    select b.status from app.sourcing_judgement_batches b
+    where b.evaluation_job_id = :'repair_job_id'::uuid and b.batch_index = 0
+  ),
+  'settled',
+  'the repair batch settles -- no row of it is left unresolved'
+);
+
+select outcome, run_id, scored_count, eligible_count
+from private.finalize_sourcing_run_evaluation(:'repair_job_id'::uuid)
+\gset repaired_
+
+select is(
+  :'repaired_outcome'::text || ':' || :'repaired_scored_count'::text || ':'
+    || :'repaired_eligible_count'::text,
+  'completed:2:2',
+  'finalize completes the repaired checklist run with exact coverage'
+);
 
 select is(
   (select status::text || ':' || coalesce(failure_code, 'null') from app.sourcing_runs
     where id = :'completed_run_id'::uuid),
   'completed:null',
-  'the run settles completed with no failure code, never sourcing_scoring_incomplete'
-);
-
-select is(
-  (select eligibility from app.sourcing_run_results where id = :'exhausted_id'::uuid),
-  'eligible',
-  'the never-judged row is admitted on its provisional band by the fallback'
+  'the repaired run settles completed with no failure code'
 );
 
 select is(
   (
-    select (ai_run_id is null)::text || ':' || (checklist_evidence_json -> 'judgement' ->> 'state')
-      || ':' || score::text || ':' || tier::text
-    from app.candidate_evaluations where sourcing_run_result_id = :'exhausted_id'::uuid
+    select attempt_number::text || ':' || status::text || ':' || (output_summary_json ->> 'missingCount')
+    from app.job_runs where id = :'repair_job_id'::uuid
   ),
-  'true:unavailable:60.0000:1',
-  'the fallback evaluation carries no ai_run_id, judgement.state unavailable, and the row''s own provisional band/score'
+  '2:succeeded:0',
+  'the repair job succeeds with no missing row'
 );
 
 select is(
@@ -685,7 +880,27 @@ select is(
     where sourcing_run_id = :'claim_run_id'::uuid and eligibility = 'awaiting_judgement'
   ),
   0,
-  'no row remains awaiting_judgement once the run has finalized'
+  'no row remains awaiting_judgement once the repaired run has finalized'
+);
+
+select is(
+  (
+    select eligibility || ':' || (candidacy_id is not null)::text
+    from app.sourcing_run_results where id = :'exhausted_id'::uuid
+  ),
+  'eligible:true',
+  'the retried row is admitted by its judge verdict -- a Candidacy is opened'
+);
+
+select is(
+  (
+    select (ai_run_id = :'repair_batch_ai_run_id'::uuid)::text || ':'
+      || (checklist_evidence_json -> 'judgement' ->> 'state')
+      || ':' || score::text || ':' || tier::text
+    from app.candidate_evaluations where sourcing_run_result_id = :'exhausted_id'::uuid
+  ),
+  'true:complete:90.0000:1',
+  'the retried row''s evaluation is judged -- the repair batch''s ai_run_id, judgement complete, the judge''s own score and band'
 );
 
 select run_json, rows_json
@@ -705,23 +920,14 @@ select is(
     select pg_catalog.count(*)::integer
     from pg_catalog.jsonb_array_elements(:'final_page_rows_json'::jsonb) row_value(value)
     where (row_value.value ->> 'notFullyScored')::boolean
-  ),
-  1,
-  'exactly the fallback-admitted row reads notFullyScored'
-);
-
-select is(
-  (
-    select pg_catalog.count(*)::integer
-    from pg_catalog.jsonb_array_elements(:'final_page_rows_json'::jsonb) row_value(value)
-    where row_value.value ->> 'scoringState' is not null
+      or row_value.value ->> 'scoringState' is not null
   ),
   0,
-  'no row shows a pending scoringState once the run has finalized'
+  'no row reads notFullyScored or a pending scoringState once the repaired run has finalized'
 );
 
 -- ---------------------------------------------------------------------------
--- Coverage requires the judged evaluation (or the not-fully-scored form).
+-- Coverage requires the judged evaluation.
 -- ---------------------------------------------------------------------------
 
 select eligible_count, scored_count, missing_count, inconsistent_evidence
@@ -732,14 +938,18 @@ select is(
   :'cov_eligible_count'::text || ':' || :'cov_scored_count'::text || ':'
     || :'cov_missing_count'::text || ':' || :'cov_inconsistent_evidence'::text,
   '2:2:0:f',
-  'a judged evaluation and a not-fully-scored evaluation both read complete'
+  'two judged evaluations read complete'
 );
 
+-- candidate_evaluations_kind_check ties ai_run_id to a complete judgement,
+-- so the code-only shape (no AI run, judgement state none) is reproduced in
+-- one statement.
 reset role;
 set local session_replication_role = replica;
 set local role provena_migrator;
 update app.candidate_evaluations
-set checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{judgement,state}', '"none"')
+set ai_run_id = null,
+  checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{judgement,state}', '"none"')
 where sourcing_run_result_id = :'exhausted_id'::uuid;
 reset role;
 set local session_replication_role = origin;
@@ -754,11 +964,17 @@ reset role;
 set local session_replication_role = replica;
 set local role provena_migrator;
 update app.candidate_evaluations
-set checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{judgement,state}', '"unavailable"')
+set ai_run_id = :'repair_batch_ai_run_id'::uuid,
+  checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{judgement,state}', '"complete"')
 where sourcing_run_result_id = :'exhausted_id'::uuid;
 reset role;
 set local session_replication_role = origin;
 set local role provena_migrator;
+
+select is(
+  private.sourcing_run_result_evaluation_complete(:'exhausted_id'::uuid), true,
+  'restoring the AI run and its complete judgement makes the evaluation complete again'
+);
 
 create temporary table saved_requirement_criterion as
 select criterion.* from app.criterion_evaluations criterion
@@ -807,17 +1023,27 @@ select is(
   'the results page reports both judgement criteria through the shared helper'
 );
 
--- A completed checklist run whose rows are complete or not fully scored has
--- nothing to repair.
+-- A completed, fully judged checklist run has nothing to repair, and a
+-- caller still holding the superseded evaluation job id is told so.
+select outcome
+from private.request_sourcing_run_rescore(
+  '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+  '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid,
+  :'repair_job_id'::uuid, pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+) \gset repair_done_
+
+select is(:'repair_done_outcome'::text, 'already_complete',
+  'a completed, fully judged checklist run answers already_complete');
+
 select outcome
 from private.request_sourcing_run_rescore(
   '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
   '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid,
   :'eval_evaluation_job_id'::uuid, pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
-) \gset repair_done_
+) \gset repair_stale_
 
-select is(:'repair_done_outcome'::text, 'already_complete',
-  'a completed checklist run with not-fully-scored rows answers already_complete');
+select is(:'repair_stale_outcome'::text, 'conflict',
+  'a rescore naming the superseded evaluation job answers conflict');
 
 -- ---------------------------------------------------------------------------
 -- Find N more on a judged run carries ai_run_id and the criterion rows.
@@ -839,8 +1065,8 @@ select is(
     join app.sourcing_run_results rr on rr.id = cand.sourcing_run_result_id
     where rr.sourcing_run_id = :'jc_run_id'::uuid and cand.ai_run_id is not null
   ),
-  1,
-  'the carried judged evaluation keeps its ai_run_id'
+  2,
+  'both carried judged evaluations keep their ai_run_id'
 );
 
 select is(
@@ -850,8 +1076,8 @@ select is(
     join app.sourcing_run_results rr on rr.id = cand.sourcing_run_result_id
     where rr.sourcing_run_id = :'jc_run_id'::uuid
   ),
-  2,
-  'the carried evaluation keeps its requirement and preference criterion rows'
+  4,
+  'each carried evaluation keeps its requirement and preference criterion rows'
 );
 
 select is(
@@ -861,7 +1087,7 @@ select is(
     where missing_count = 0 and scored_count = 2
   ),
   1,
-  'the carried judged and not-fully-scored evaluations are complete on the child run'
+  'both carried judged evaluations are complete on the child run'
 );
 
 select outcome from private.dead_letter_sourcing_scan(:'jc_job_id'::uuid) \gset jc_dead_

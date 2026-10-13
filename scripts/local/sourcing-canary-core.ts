@@ -92,6 +92,9 @@ export interface SourcingCanaryAcceptance {
   /** The turn asked between `min` and `max` clarifying questions and saved
    * no spec. */
   readonly questionCount?: Readonly<{ max: number; min: number }>;
+  /** The saved checklist keeps a person location in its pool: a non-derived
+   * filter on person_city, person_region or person_country. */
+  readonly poolLocationFilter?: true;
   /** The turn saved a spec of this kind. */
   readonly savedSpec?: "checklist";
   /** The scan ended on a named stop reason other than a failure. */
@@ -211,6 +214,7 @@ const rescoreAcceptance: SourcingCanaryAcceptance = Object.freeze({
 
 const nycTurnAcceptance: SourcingCanaryAcceptance = Object.freeze({
   definitionRequirement: true,
+  poolLocationFilter: true,
   savedSpec: "checklist",
   turnCompleted: true,
 });
@@ -552,6 +556,9 @@ export interface SourcingCanaryObservations {
   /** A saved checklist has a requirement naming an employer or a definition
    * (an OR of the two counts). */
   readonly definitionRequirement: boolean | null;
+  /** A saved checklist narrows its pool by a person location filter; null
+   * when no checklist was saved. */
+  readonly poolLocationFilter: boolean | null;
   /** A scan's own stop reason; `failed` when it never completed. */
   readonly stopReason: string | null;
   readonly pageCount: number | null;
@@ -596,6 +603,7 @@ export function emptySourcingCanaryObservations(): SourcingCanaryObservations {
     nearMissCount: null,
     notApplicableReason: null,
     pageCount: null,
+    poolLocationFilter: null,
     providerCalls: null,
     questionCount: null,
     repairRoundUsed: null,
@@ -893,6 +901,12 @@ export function acceptanceMet(
   if (
     acceptance.definitionRequirement === true &&
     observed.definitionRequirement !== true
+  ) {
+    return false;
+  }
+  if (
+    acceptance.poolLocationFilter === true &&
+    observed.poolLocationFilter !== true
   ) {
     return false;
   }

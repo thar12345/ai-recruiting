@@ -46,6 +46,9 @@ function observationsFor(caseId: SourcingCanaryCaseId): {
   if (acceptance?.definitionRequirement === true) {
     observations = { ...observations, definitionRequirement: true };
   }
+  if (acceptance?.poolLocationFilter === true) {
+    observations = { ...observations, poolLocationFilter: true };
+  }
   if (acceptance?.scanStopped === true) {
     observations = { ...observations, stopReason: "target_reached" };
   }

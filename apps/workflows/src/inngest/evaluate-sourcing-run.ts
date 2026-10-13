@@ -1,7 +1,8 @@
 import { eventType, type Inngest } from "inngest";
 
 import {
-  runSourcingJudgementBatchWithRetries,
+  runSourcingJudgementBatch,
+  sourcingJudgementBatchMaxAttempts,
   type RunSourcingJudgementBatchOutcome,
   type SourcingProfileJudgePort,
   type SourcingRunEvaluationPort,
@@ -61,12 +62,14 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
  * only with exact evaluation coverage; otherwise it retains valid evidence
  * and marks the run failed for an explicit missing-only repair.
  *
- * Every batch's own provider call and its bounded local retries happen
- * inside that one `score-judgement-batch-${i}` step (`runSourcingJudgementBatchWithRetries`),
- * never by Inngest re-invoking the whole function: a step here never throws
- * for an expected outcome, so `retries: 3` exists only to recover a genuine
- * crash in `begin-judgement` or `finalize-judgement` -- memoization means a
- * batch that already scored is never re-billed on such a retry.
+ * Each provider attempt is its own `score-judgement-batch-${i}-attempt-${n}`
+ * step, so one attempt may use the judge's whole provider timeout without the
+ * three attempts of a batch sharing a single step's duration budget. The
+ * database owns the attempt budget: the claim door refuses a fourth attempt.
+ * A step here never throws for an expected outcome, so `retries: 3` exists
+ * only to recover a genuine crash in `begin-judgement` or `finalize-judgement`
+ * -- memoization means a batch that already scored is never re-billed on such
+ * a retry.
  */
 export function createEvaluateSourcingRun(
   inngest: Inngest,
@@ -102,6 +105,24 @@ export function createEvaluateSourcingRun(
     async ({ event, step }) => {
       const jobId = event.data.recordId;
 
+      const scoreBatch = async (
+        batchIndex: number,
+      ): Promise<RunSourcingJudgementBatchOutcome> => {
+        let last: RunSourcingJudgementBatchOutcome = unexpectedBatchFailure;
+        for (
+          let attempt = 1;
+          attempt <= sourcingJudgementBatchMaxAttempts;
+          attempt += 1
+        ) {
+          last = await step.run(
+            `score-judgement-batch-${batchIndex}-attempt-${attempt}`,
+            () => runSourcingJudgementBatch(database, judge, jobId, batchIndex),
+          );
+          if (last.outcome !== "unscored" || !last.retryable) return last;
+        }
+        return last;
+      };
+
       const begin = await step.run("begin-judgement", () =>
         database.beginSourcingRunEvaluation(jobId),
       );
@@ -125,15 +146,7 @@ export function createEvaluateSourcingRun(
         );
         const waveResults = await Promise.all(
           waveBatchIndexes.map((batchIndex) =>
-            step
-              .run(`score-judgement-batch-${batchIndex}`, () =>
-                runSourcingJudgementBatchWithRetries(
-                  database,
-                  judge,
-                  jobId,
-                  batchIndex,
-                ),
-              )
+            scoreBatch(batchIndex)
               // An unexpected crash must not abort sibling batches already
               // in flight. Finalization waits for any live claim to expire.
               .catch(() => unexpectedBatchFailure),
