@@ -89,7 +89,7 @@ test("activation verifies reviewed main blobs and idle deployments before enabli
     result.records.filter((args) =>
       args.some((arg) => arg.includes("contents/")),
     ).length,
-    6,
+    8,
   );
   const changes = mutations(result.records);
   assert.equal(changes.filter((args) => args.includes("DELETE")).length, 1);

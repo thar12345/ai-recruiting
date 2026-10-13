@@ -15,7 +15,6 @@ import {
 import type { MigrationFile } from "./migration-contract.js";
 import {
   connectHostedRuntime,
-  isReviewedCandidateReviewContractBridge,
   hostedRuntimeProvisioningSql,
   runHostedDatabaseProvisioningCli,
   sslEnforcementIsEnabled,
@@ -2112,6 +2111,24 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 303"]),
     version: "20261012151000",
   }),
+  Object.freeze({
+    filename: "20261012204026_scope_triage_submission_link_normalization.sql",
+    name: "scope_triage_submission_link_normalization",
+    statements: Object.freeze(["select 304"]),
+    version: "20261012204026",
+  }),
+  Object.freeze({
+    filename: "20261012204221_ground_client_notes_in_full_profile_and_role.sql",
+    name: "ground_client_notes_in_full_profile_and_role",
+    statements: Object.freeze(["select 305"]),
+    version: "20261012204221",
+  }),
+  Object.freeze({
+    filename: "20261012220000_training_dataset_reader.sql",
+    name: "training_dataset_reader",
+    statements: Object.freeze(["select 306"]),
+    version: "20261012220000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2778,6 +2795,9 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261012150800", "20261012150000"],
       ["20261012150900", "20261012150000"],
       ["20261012151000", "20261012150000"],
+      ["20261012204026", "20261012150000"],
+      ["20261012204221", "20261012204221"],
+      ["20261012220000", "20261012204221"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2817,6 +2837,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261012150800", "20261009000000"],
       ["20261012150900", "20261009000000"],
       ["20261012151000", "20261009000000"],
+      ["20261012220000", "20261009000000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3646,38 +3667,7 @@ test("production Sourcing preview reads project and compatibility without changi
   ]);
 });
 
-test("candidate review bridge pins exact source, retry and target contracts", () => {
-  for (const revision of ["20261008010000", "20261009000000", "20261010000000"])
-    assert.equal(
-      isReviewedCandidateReviewContractBridge(
-        revision,
-        revision,
-        "20261010000000",
-        "20261010000000",
-      ),
-      true,
-    );
-  for (const [head, floor, target, targetFloor] of [
-    ["20261008010000", "20261008000000", "20261010000000", "20261010000000"],
-    ["20261009000000", "20261008010000", "20261010000000", "20261010000000"],
-    ["20261010000000", "20261009000000", "20261010000000", "20261010000000"],
-    ["20261007000000", "20261007000000", "20261010000000", "20261010000000"],
-    ["20261012150000", "20261012150000", "20261010000000", "20261010000000"],
-    ["20261008010000", "20261008010000", "20261012150000", "20261012150000"],
-    ["20261008010000", "20261008010000", "20261010000000", "20261009000000"],
-  ])
-    assert.equal(
-      isReviewedCandidateReviewContractBridge(
-        head!,
-        floor!,
-        target!,
-        targetFloor!,
-      ),
-      false,
-    );
-});
-
-test("production candidate review bridge refuses after the checked head passes its reviewed target", async () => {
+test("retired production lineage bridge stays closed once the head moves past its pinned target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261008010000";
   let floor = revision;
@@ -3731,15 +3721,18 @@ test("production candidate review bridge refuses after the checked head passes i
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
     );
-    // The bridge was pinned to the October 10 release it was reviewed for.
-    // Once the checked head moves past that release, every boundary it once
-    // admitted, including the target itself, is refused.
+    // The bridge was pinned to the judgement-lineage release it was reviewed
+    // for. Once the checked head moves past that release, every boundary it
+    // once admitted, including the current head, is refused.
     for (const target of [
-      "20261008010000",
-      "20261009000000",
       "20261010000000",
+      "20261012204221",
       MAX_SCHEMA_REVISION,
     ]) {
+      revision = floor = target;
+      await assert.rejects(verify());
+    }
+    for (const target of ["20261008010000", "20261009000000"]) {
       revision = floor = target;
       await assert.rejects(verify());
     }
@@ -3747,7 +3740,7 @@ test("production candidate review bridge refuses after the checked head passes i
       ["20261008000000", "20261008000000"],
       ["20261009000000", "20261008010000"],
       ["20261010000000", "20261009000000"],
-      ["20261012150000", "20261012150000"],
+      ["20261012150101", "20261012150000"],
     ]) {
       revision = head!;
       floor = minimum!;

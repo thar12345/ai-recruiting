@@ -678,6 +678,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.training_dataset_releases",
+      "disposition": "exported"
+    },
+    {
       "name": "app.transcript_lines",
       "disposition": "exported"
     },
