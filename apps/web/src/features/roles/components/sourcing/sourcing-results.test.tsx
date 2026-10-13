@@ -914,8 +914,24 @@ describe("SourcingResults inline review (PRO-329)", () => {
       );
     }
 
-    it("advances to the next undecided candidate, writing it with replaceState and never navigating or refreshing", async () => {
-      render(data({ rows: three }));
+    /** The page the decision's action revalidated, as the router delivers it. */
+    function deliverRefreshedPage(rerender: (ui: React.ReactElement) => void) {
+      rerender(
+        <SourcingResults
+          candidateId={null}
+          data={data({ rows: three })}
+          reviewRuns={noOtherRuns}
+          roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(
+            new URLSearchParams(mocks.search),
+          )}
+        />,
+      );
+    }
+
+    it("advances to the next undecided candidate at once and writes it to the address when the refreshed page arrives", async () => {
+      const { rerender } = render(data({ rows: three }));
       await approveSelected();
       expect(
         candidateList().getByRole("button", { name: /Jane Doe/u }),
@@ -928,16 +944,32 @@ describe("SourcingResults inline review (PRO-329)", () => {
         name: "Dana Second",
       });
       expect(heading).toHaveFocus();
+      // Next fetches the page for the address as it stands once the action
+      // revalidates, and a rewrite in the meantime drops that fetch or turns it
+      // into a full page load.
+      expect(replaceState).not.toHaveBeenCalled();
+      deliverRefreshedPage(rerender);
       expect(replaceState).toHaveBeenLastCalledWith(
         null,
         "",
         `/roles/${roleId}/sourcing?candidate=${secondId}`,
       );
-      // The action revalidates the Role's layout and its response carries the
-      // fresh page, so a second round trip would only repeat it.
       expect(mocks.refresh).not.toHaveBeenCalled();
       expect(mocks.push).not.toHaveBeenCalled();
       expect(mocks.replace).not.toHaveBeenCalled();
+    });
+
+    it("lets a choice made before the refreshed page arrives replace the advance", async () => {
+      const { rerender } = render(data({ rows: three }));
+      await approveSelected();
+      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${thirdId}`,
+      );
+      deliverRefreshedPage(rerender);
+      expect(replaceState).toHaveBeenCalledOnce();
     });
 
     it("stores the filters, the page and the candidate's place in the Focus view (PRO-344)", async () => {
@@ -973,6 +1005,30 @@ describe("SourcingResults inline review (PRO-329)", () => {
         contextPageSize: "50",
         contextView: "focus",
       });
+    });
+
+    it("asks for a refresh when another candidate is chosen before the decision's page has arrived", async () => {
+      render(data({ rows: three }));
+      await approveSelected();
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      fireEvent.click(candidateList().getByRole("button", { name: /Dana/u }));
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves the address change alone when nothing is waiting on a refresh", () => {
+      render(data({ rows: three }));
+      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it("stops asking once the refreshed page has arrived", async () => {
+      const { rerender } = render(data({ rows: three }));
+      await approveSelected();
+      deliverRefreshedPage(rerender);
+      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+      expect(mocks.refresh).not.toHaveBeenCalled();
     });
 
     it("wraps past a decided candidate and then says every candidate is decided", async () => {

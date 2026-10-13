@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 import type { Route } from "next";
+import { useRouter } from "next/navigation";
 import { ArrowLeftIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -48,6 +49,14 @@ type PendingFocus = "detail" | "panel" | "item";
  * decision yet, so `decisions` holds the receipts. When nothing is left, the
  * pane says so and offers the next page and Outreach.
  *
+ * A decision's action revalidates the Role's layout, and Next then fetches the
+ * page for the address as it stands. Rewriting the address while that fetch is
+ * in flight either drops its result, which leaves the run's counts stale until
+ * a reload, or turns it into a full page load. So the advance after a decision
+ * is shown at once but written to the address only when the refreshed page has
+ * arrived, and a choice or Back made before then writes at once and asks for a
+ * refresh of its own.
+ *
  * The verdicts the Member disagrees with are held here, once for the page, so
  * a disagreement survives choosing another candidate and goes with the
  * decision when this one is approved or rejected.
@@ -81,6 +90,7 @@ export function ReviewFocusView({
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
+  const router = useRouter();
   const { pagination, rows, run } = view;
   const { draftsOf, forRow, markDecided } = useCriterionCorrections();
   const initial = focusSelection(rows, candidateId);
@@ -91,6 +101,8 @@ export function ReviewFocusView({
     ReadonlyMap<string, SourcingResultsDecisionView>
   >(() => new Map());
   const [allDecided, setAllDecided] = useState(false);
+  const refreshOwed = useRef(false);
+  const deferredAdvance = useRef<string | null>(null);
   const pendingFocus = useRef<PendingFocus | null>(null);
   const adoptedFallbackFor = useRef<string | null>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
@@ -114,6 +126,12 @@ export function ReviewFocusView({
     );
   };
 
+  const writeChosenCandidate = (resultId: string | null) => {
+    deferredAdvance.current = null;
+    writeCandidate(resultId);
+    if (refreshOwed.current) router.refresh();
+  };
+
   const choose = (resultId: string) => {
     // Only a phone hides the list when a candidate is chosen, so only there
     // does focus have to move; on a desktop it stays on the row.
@@ -127,7 +145,7 @@ export function ReviewFocusView({
     setExplicit(true);
     setNotOnPage(false);
     setAllDecided(false);
-    writeCandidate(resultId);
+    writeChosenCandidate(resultId);
   };
 
   const back = () => {
@@ -135,11 +153,12 @@ export function ReviewFocusView({
     setExplicit(false);
     setNotOnPage(false);
     setAllDecided(false);
-    writeCandidate(null);
+    writeChosenCandidate(null);
   };
 
   const decided = (resultId: string, decision: SourcingResultsDecisionView) => {
     markDecided(resultId);
+    refreshOwed.current = true;
     const receipts = new Map(decisions).set(resultId, decision);
     setDecisions(receipts);
     const next = nextUndecidedResultId(
@@ -156,8 +175,17 @@ export function ReviewFocusView({
     setSelectedId(next);
     setExplicit(true);
     setNotOnPage(false);
-    writeCandidate(next);
+    deferredAdvance.current = next;
   };
+
+  // The page the decision asked for has arrived.
+  useEffect(() => {
+    refreshOwed.current = false;
+    const advance = deferredAdvance.current;
+    deferredAdvance.current = null;
+    if (advance !== null) writeCandidate(advance);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- writeCandidate only reads the address inputs, and the write belongs to the arrival of the page, not to a change of those.
+  }, [review, view]);
 
   useEffect(() => {
     if (vanished && adoptedFallbackFor.current !== selectedId) {
