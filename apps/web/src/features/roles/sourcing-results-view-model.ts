@@ -1,5 +1,6 @@
 import type {
   SourcingChecklistEvidence,
+  SourcingProfileJudgementVerdict,
   SourcingResultsBandFilter,
   SourcingResultsPageSize,
   SourcingResultsReviewFilter,
@@ -8,6 +9,7 @@ import type {
 } from "@provena/contracts";
 import type {
   SourcingReviewDisposition,
+  SourcingReviewFacetsCriterion,
   SourcingReviewFacetsProfile,
   SourcingReviewFacetsRejectionReasons,
   SourcingReviewFacetsRow,
@@ -18,6 +20,8 @@ import type {
   SourcingRunResultsPageResult,
   SourcingSignalScores,
 } from "@provena/application";
+
+import { judgeVerdictFromOutcome } from "@/features/roles/criterion-verdict-corrections";
 
 export const sourcingResultsQueryKeys = [
   "run",
@@ -74,6 +78,21 @@ export type SourcingResultsDecisionView = Readonly<{
 
 export type SourcingResultsProfileView = SourcingReviewFacetsProfile;
 
+/** PRO-347. One judged criterion of a row's stored evaluation as the verdict
+ * chips read it: the judge's verdict in the judge's own words and, once the
+ * row is decided, the verdict a Member stored against it. `judgeVerdict` is
+ * null for an outcome the judge never writes, which cannot be corrected. */
+export type SourcingResultsCriterionView = Readonly<{
+  criterionEvaluationId: string;
+  requirementId: string | null;
+  role: "requirement" | "preference";
+  judgeVerdict: SourcingProfileJudgementVerdict | null;
+  correction: Readonly<{
+    humanVerdict: SourcingProfileJudgementVerdict;
+    note: string | null;
+  }> | null;
+}>;
+
 /** PRO-329. One row's review state, read beside the results page: the fence
  * operands the commands check, whether the row can be decided and, when not,
  * the closed reason, and the stored decision. `profile` is null unless the
@@ -89,6 +108,8 @@ export type SourcingResultsReviewRowView = Readonly<{
   unavailableReason: SourcingReviewUnavailableReason | null;
   decision: SourcingResultsDecisionView | null;
   profile: SourcingResultsProfileView | null;
+  /** Empty unless the facet read asked for criteria. */
+  criteria: readonly SourcingResultsCriterionView[];
 }>;
 
 /** PRO-329. The run-level review state: counts, Role and Brain flags,
@@ -123,6 +144,24 @@ export function toSourcingResultsReviewRunView(
   });
 }
 
+function toSourcingResultsCriterionView(
+  criterion: SourcingReviewFacetsCriterion,
+): SourcingResultsCriterionView {
+  return Object.freeze({
+    criterionEvaluationId: criterion.criterionEvaluationId,
+    requirementId: criterion.requirementId,
+    role: criterion.role,
+    judgeVerdict: judgeVerdictFromOutcome(criterion.judgeOutcome),
+    correction:
+      criterion.correction === null
+        ? null
+        : Object.freeze({
+            humanVerdict: criterion.correction.humanVerdict,
+            note: criterion.correction.note,
+          }),
+  });
+}
+
 export function toSourcingResultsReviewRowView(
   row: SourcingReviewFacetsRow,
 ): SourcingResultsReviewRowView {
@@ -147,6 +186,9 @@ export function toSourcingResultsReviewRowView(
             note: row.decision.feedback?.note ?? null,
           }),
     profile: row.profile,
+    criteria: Object.freeze(
+      (row.criteria ?? []).map(toSourcingResultsCriterionView),
+    ),
   });
 }
 
@@ -230,6 +272,41 @@ export type SourcingResultsPaginationView = Readonly<{
   hasPrevious: boolean;
   hasNext: boolean;
 }>;
+
+/** PRO-344. Where a row sat when the Member decided it: the filters, page and
+ * presentation that rebuild the list it was shown in, and its 1-based place
+ * on the page. The Approve and Reject commands store it beside the decision.
+ * `page` and `pageSize` are the page the server actually served, not the URL
+ * as typed. */
+export type SourcingResultsDecisionPresentation = Readonly<{
+  band: SourcingResultsBandFilter;
+  review: SourcingResultsReviewFilter;
+  tier: SourcingResultsTierFilter;
+  score: SourcingResultsScoreFilter;
+  company: string | null;
+  view: SourcingResultsViewMode;
+  page: number;
+  pageSize: SourcingResultsPageSize;
+  ordinalOnPage: number;
+}>;
+
+export function toSourcingResultsDecisionPresentation(
+  query: SourcingResultsPageQuery,
+  pagination: SourcingResultsPaginationView,
+  ordinalOnPage: number,
+): SourcingResultsDecisionPresentation {
+  return Object.freeze({
+    band: query.band,
+    review: query.review,
+    tier: query.tier,
+    score: query.score,
+    company: query.company,
+    view: query.view,
+    page: pagination.page,
+    pageSize: pagination.pageSize,
+    ordinalOnPage,
+  });
+}
 
 export type SourcingResultsView =
   | Readonly<{ outcome: "no_completed_run" }>
@@ -454,7 +531,7 @@ export function sourcingResultsQuerySignature(
  * named when no decision, undecided-and-eligible or Also-in reading covers
  * the row. A component maps each kind to copy. */
 export type SourcingCandidateStatusView =
-  | Readonly<{ kind: "approved" }>
+  | Readonly<{ kind: "approved"; reasonText: string | null }>
   | Readonly<{ kind: "rejected"; reasonText: string | null }>
   | Readonly<{ kind: "undecided_eligible" }>
   | Readonly<{ kind: "also_in"; alsoIn: SourcingRunResultAlsoIn }>
@@ -472,7 +549,10 @@ export function candidateStatus(
 ): SourcingCandidateStatusView {
   const disposition = row.review?.reviewDisposition ?? null;
   if (decision?.action === "approve" || disposition === "approved") {
-    return Object.freeze({ kind: "approved" as const });
+    return Object.freeze({
+      kind: "approved" as const,
+      reasonText: decision?.action === "approve" ? decision.reasonText : null,
+    });
   }
   if (decision?.action === "reject" || disposition === "rejected") {
     return Object.freeze({

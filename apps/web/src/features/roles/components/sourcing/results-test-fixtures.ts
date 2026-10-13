@@ -169,6 +169,7 @@ export function reviewRow(
     unavailableReason: null,
     decision: null,
     profile: null,
+    criteria: [],
     ...overrides,
   };
 }

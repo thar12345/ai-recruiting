@@ -152,7 +152,8 @@ function companySelectionMatches(
         normalized.companyId === provided.companyId
     : provided.kind === "new" &&
         normalized.name === provided.name &&
-        normalized.primaryDomain === provided.primaryDomain;
+        normalized.primaryDomain === provided.primaryDomain &&
+        normalized.trainingUse === provided.trainingUse;
 }
 
 function isCanonicalCreateCommand(
@@ -330,10 +331,16 @@ function preparedValues(
 
 function companyValues(
   company: NormalizedRoleCompanySelection,
-): readonly [string, string | null, string | null, string | null] {
+): readonly [
+  string,
+  string | null,
+  string | null,
+  string | null,
+  string | null,
+] {
   return company.kind === "existing"
-    ? ["existing", company.companyId, null, null]
-    : ["new", null, company.name, company.primaryDomain];
+    ? ["existing", company.companyId, null, null, null]
+    : ["new", null, company.name, company.primaryDomain, company.trainingUse];
 }
 
 export function createRoleIntakeRepository(
@@ -348,8 +355,13 @@ export function createRoleIntakeRepository(
         }
         const [kind, value, extractedText, contentChecksum] =
           preparedValues(command);
-        const [companyKind, companyId, companyName, companyPrimaryDomain] =
-          companyValues(command.company);
+        const [
+          companyKind,
+          companyId,
+          companyName,
+          companyPrimaryDomain,
+          companyTrainingUse,
+        ] = companyValues(command.company);
         const rows = await execute`
           select
             created.outcome,
@@ -358,13 +370,14 @@ export function createRoleIntakeRepository(
             created.role_brain_id as "roleBrainId",
             created.job_description_version_id as "jobDescriptionVersionId",
             created.was_replayed as "wasReplayed"
-          from private.create_role_draft_with_company_and_job_description(
+          from private.create_role_draft_with_company_policy_and_job_description(
             ${command.actorMemberId}::pg_catalog.uuid,
             ${command.actorAuthUserId}::pg_catalog.uuid,
             ${companyKind}::pg_catalog.text,
             ${companyId}::pg_catalog.uuid,
             ${companyName}::pg_catalog.text,
             ${companyPrimaryDomain}::pg_catalog.text,
+            ${companyTrainingUse}::pg_catalog.text,
             ${command.title}::pg_catalog.text,
             ${command.hiringManagerName}::pg_catalog.text,
             ${command.hiringManagerEmail}::pg_catalog.text,

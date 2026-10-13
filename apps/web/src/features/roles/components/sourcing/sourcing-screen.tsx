@@ -30,11 +30,12 @@ import type { SourcingStep } from "@/features/roles/sourcing-step-view-model";
  * Suspense-wrapped server component rather than a prop this screen reads
  * itself, so a failed results page never blocks the chat selector and step
  * switch from rendering. It is null on the Set up step, which never reads
- * results.
+ * results. `calibrationSection` is the same, and renders under the results.
  */
 export function SourcingScreen({
   activation,
   archived,
+  calibrationSection,
   data,
   pinStep,
   reviewCount,
@@ -43,6 +44,9 @@ export function SourcingScreen({
 }: {
   activation: SourcingActivationData;
   archived: boolean;
+  /** PRO-351. The Calibration card, loaded and failing on its own. Null on
+   * the Set up step, which never reads it. */
+  calibrationSection: ReactNode;
   data: SourcingWorkspaceData;
   pinStep: boolean;
   reviewCount: number;
@@ -105,7 +109,14 @@ export function SourcingScreen({
         runActive={data.view.runActive}
         step={step}
       >
-        {step === "setup" ? setupPanel : resultsSection}
+        {step === "setup" ? (
+          setupPanel
+        ) : (
+          <div className="flex min-w-0 flex-col gap-4">
+            {resultsSection}
+            {calibrationSection}
+          </div>
+        )}
       </SourcingWorkspaceShell>
     </section>
   );

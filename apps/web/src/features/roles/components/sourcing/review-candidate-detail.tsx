@@ -9,8 +9,10 @@ import { useTranslations } from "next-intl";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { personInitials } from "@/features/roles/candidate-card-view-model";
+import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import {
   candidateStatus,
+  type SourcingResultsDecisionPresentation,
   type SourcingResultsDecisionView,
   type SourcingResultsReviewRunView,
   type SourcingResultsRowView,
@@ -21,7 +23,7 @@ import { cn } from "@/lib/utils";
 import {
   CandidateEducation,
   CandidateExperience,
-} from "./candidate-profile-sections";
+} from "./candidate-profile-card";
 import {
   CandidateStatus,
   CandidateStatusIcon,
@@ -34,8 +36,8 @@ import {
   tierText,
   trajectoryText,
 } from "./results-evidence";
-import type { CandidateDecisionShortcuts } from "./candidate-decision-controls";
 import { ReviewActionBar } from "./review-action-bar";
+import type { RowCriterionCorrections } from "./use-criterion-corrections";
 
 /** PRO-371. Previous and Next beside Back: the same move J and K make. They
  * stop at the ends of the page, and wait while a decision is being saved. */
@@ -59,37 +61,56 @@ const valueClassName = "min-w-0 break-words";
  * the next candidate. The Back button only shows where the list and this pane
  * stack, on a phone.
  *
- * PRO-371. Previous and Next step through the page. `shortcuts` reaches the
- * decision controls, which print the Focus view's keyboard hints.
+ * PRO-371. Previous and Next step through the page. The hints and the pending
+ * report reach the decision controls, which print the Focus view's keys.
  */
 export function ReviewCandidateDetail({
+  approveHint,
+  approveTriggerRef,
   asOfUtc,
+  corrections,
+  correctionDrafts,
   decision,
   headingRef,
   notOnPage,
   onBack,
   onDecided,
+  onPendingChange,
+  presentation,
+  rejectHint,
+  rejectTriggerRef,
   requirementLabels,
   review,
   roleId,
   row,
   run,
-  shortcuts,
   stepper,
   threadId,
 }: Readonly<{
+  /** A keyboard hint shown in the Approve button. */
+  approveHint?: ReactNode;
+  approveTriggerRef?: Ref<HTMLButtonElement> | undefined;
   asOfUtc: string;
+  /** The chips' view of the Member's disagreements with this candidate. */
+  corrections: RowCriterionCorrections;
+  /** The same disagreements, as Approve or Reject sends them. */
+  correctionDrafts: readonly CriterionCorrectionDraft[];
   decision: SourcingResultsDecisionView | null;
   headingRef: Ref<HTMLHeadingElement>;
   notOnPage: boolean;
   onBack: () => void;
   onDecided: (decision: SourcingResultsDecisionView) => void;
+  /** Reports whether a decision is being saved. */
+  onPendingChange?: ((pending: boolean) => void) | undefined;
+  presentation: SourcingResultsDecisionPresentation;
+  /** A keyboard hint shown in the Reject button. */
+  rejectHint?: ReactNode;
+  rejectTriggerRef?: Ref<HTMLButtonElement> | undefined;
   requirementLabels: Readonly<Record<string, string>>;
   review: SourcingResultsReviewRunView | null;
   roleId: string;
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
-  shortcuts?: CandidateDecisionShortcuts | undefined;
   stepper: ReviewDetailStepper;
   threadId: string | null;
 }>) {
@@ -230,6 +251,7 @@ export function ReviewCandidateDetail({
         <section className="space-y-2">
           <h4 className="type-section-title">{t("review.againstChecklist")}</h4>
           <ChecklistEvidenceList
+            corrections={corrections}
             requirementLabels={requirementLabels}
             row={row}
             t={t}
@@ -263,13 +285,19 @@ export function ReviewCandidateDetail({
         </>
       )}
       <ReviewActionBar
+        approveHint={approveHint}
+        approveTriggerRef={approveTriggerRef}
+        corrections={correctionDrafts}
         decision={decision}
         onDecided={onDecided}
+        onPendingChange={onPendingChange}
+        presentation={presentation}
+        rejectHint={rejectHint}
+        rejectTriggerRef={rejectTriggerRef}
         review={review}
         roleId={roleId}
         row={row}
         runId={run.id}
-        shortcuts={shortcuts}
         threadId={threadId}
       />
     </section>

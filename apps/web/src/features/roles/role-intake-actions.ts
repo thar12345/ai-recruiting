@@ -38,6 +38,7 @@ const requiredKeys = new Set([
   "jobDescriptionValue",
   "newCompanyDomain",
   "newCompanyName",
+  "newCompanyTrainingUse",
   "roleTitle",
   "schedulingUrl",
   "weeklyApprovalTarget",
@@ -67,12 +68,14 @@ const inputSchema = z.discriminatedUnion("companyKind", [
     companyKind: z.literal("existing"),
     newCompanyDomain: z.literal(""),
     newCompanyName: z.literal(""),
+    newCompanyTrainingUse: z.literal(""),
   }),
   commonInputSchema.extend({
     companyId: z.literal(""),
     companyKind: z.literal("new"),
     newCompanyDomain: z.string().max(maximumCompanyDomainTransportLength),
     newCompanyName: z.string().max(maximumCompanyNameTransportLength),
+    newCompanyTrainingUse: z.enum(["allowed", "denied"]),
   }),
 ]);
 
@@ -112,6 +115,7 @@ function actionField(field: string): RoleIntakeField | null {
         hiring_manager_name: "hiringManagerName",
         company_name: "newCompanyName",
         company_primary_domain: "newCompanyDomain",
+        company_training_use: "newCompanyTrainingUse",
         job_description: "jobDescription",
         job_description_mode: "jobDescription",
         scheduling_url: "schedulingUrl",
@@ -195,6 +199,7 @@ export async function createRoleDraftAction(
               kind: "new" as const,
               name: parsed.data.newCompanyName,
               primaryDomain: parsed.data.newCompanyDomain,
+              trainingUse: parsed.data.newCompanyTrainingUse,
             }),
       correlationId: randomUUID(),
       hiringManagerEmail: parsed.data.hiringManagerEmail,

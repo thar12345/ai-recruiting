@@ -10,6 +10,7 @@ import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -302,9 +303,9 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     "synthetic-sourcing-created-review-desktop",
   );
 
-  await approveAndNextButton(page).click();
+  await approveCandidate(page, approveAndNextButton(page));
   await expect(candidateItem(page, "Worker Candidate 001")).toContainText(
-    approvedStatus,
+    approvedStatus(),
   );
   // Approving moves on to the next candidate.
   const secondDetail = await openCandidate(page, "Worker Candidate 002");

@@ -1,15 +1,29 @@
 "use client";
 
+import { useId, type ReactNode } from "react";
+
+import Link from "next/link";
+import type { Route } from "next";
 import type { CandidateReviewProfile } from "@provena/application";
-import { Building2Icon } from "lucide-react";
+import { Building2Icon, ExternalLinkIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+} from "@/components/ui/card";
 import {
   groupEmployerStints,
+  personInitials,
   type CandidateCardDuration,
   type CandidateCardRole,
 } from "@/features/roles/candidate-card-view-model";
 import { formatCandidateReviewDate } from "@/features/roles/candidate-profile-view-model";
+import { cn } from "@/lib/utils";
 
 type CandidateCardTranslate = ReturnType<
   typeof useTranslations<"Product.Role.sourcing.candidateCard">
@@ -44,8 +58,8 @@ function CollectionNotes({
   );
 }
 
-/** The profile's employment history, grouped by employer, shared by the
- * Cards view's card and the Focus view's detail pane. */
+/** The profile's employment history, grouped by employer. The results card,
+ * the Focus detail pane and the calibration card all show it. */
 export function CandidateExperience({
   asOfUtc,
   profile,
@@ -207,5 +221,134 @@ export function CandidateEducation({
         tc={tc}
       />
     </section>
+  );
+}
+
+export type CandidateProfileCardProps = Readonly<{
+  fullName: string;
+  headline: string | null;
+  linkedinUrl: string | null;
+  /** The accessible name of the LinkedIn link, which names the person. */
+  linkedinLabel: string;
+  /** Makes the name a link, described by a screen-reader hint rather than
+   * renamed by it (PRO-370). Absent where the name is plain text. */
+  nameLink?: Readonly<{ href: string; hint: string }>;
+  /** The saved, decoded profile, or null when it cannot be shown. */
+  profile: CandidateReviewProfile | null;
+  /** Today's UTC day, read once on the server (PRO-331, P-1). */
+  asOfUtc: string;
+  /** Rendered above the saved profile. The results card puts its match
+   * evidence here; the calibration card puts nothing. */
+  evidence?: ReactNode;
+  footer: ReactNode;
+}>;
+
+/**
+ * The saved, run-pinned profile of one person as a card: header, recent
+ * experience and education, with a footer the caller fills. PRO-331's
+ * candidate card and PRO-351's calibration card share it, so the calibration
+ * card shows exactly the profile a reviewer sees and none of the pipeline's
+ * evidence.
+ */
+export function CandidateProfileCard({
+  asOfUtc,
+  evidence = null,
+  footer,
+  fullName,
+  headline,
+  linkedinLabel,
+  linkedinUrl,
+  nameLink,
+  profile,
+}: CandidateProfileCardProps) {
+  const tc = useTranslations("Product.Role.sourcing.candidateCard");
+  const headingId = useId();
+  const nameHintId = useId();
+
+  return (
+    <article
+      aria-labelledby={headingId}
+      className="flex h-full min-w-0 flex-col"
+    >
+      <Card className="h-full min-w-0 break-words">
+        <CardHeader>
+          <div className="flex min-w-0 items-start gap-3">
+            <Avatar size="lg">
+              <AvatarImage
+                alt=""
+                decoding="async"
+                referrerPolicy="no-referrer"
+                src={profile?.photoUrl ?? undefined}
+              />
+              <AvatarFallback>{personInitials(fullName)}</AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <h3 className="type-card-title break-words" id={headingId}>
+                {nameLink === undefined ? (
+                  fullName
+                ) : (
+                  <Link
+                    aria-describedby={nameHintId}
+                    className="underline-offset-2 hover:underline focus-visible:underline"
+                    href={nameLink.href as Route}
+                    prefetch={false}
+                  >
+                    {fullName}
+                  </Link>
+                )}
+              </h3>
+              {nameLink === undefined ? null : (
+                <span className="sr-only" id={nameHintId}>
+                  {nameLink.hint}
+                </span>
+              )}
+              {headline === null ? null : (
+                <p className="type-caption break-words text-muted-foreground">
+                  {headline}
+                </p>
+              )}
+              {profile === null || profile.location === null ? null : (
+                <p className="type-caption break-words text-muted-foreground">
+                  {profile.location}
+                </p>
+              )}
+            </div>
+            {linkedinUrl === null ? null : (
+              <a
+                aria-label={linkedinLabel}
+                className={cn(
+                  buttonVariants({ size: "sm", variant: "outline" }),
+                  "shrink-0",
+                )}
+                href={linkedinUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                <ExternalLinkIcon aria-hidden="true" />
+                {tc("linkedin")}
+              </a>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-1 flex-col gap-4">
+          {evidence}
+          {profile === null ? (
+            <p className="text-sm text-muted-foreground">
+              {tc("profileUnavailable")}
+            </p>
+          ) : (
+            <>
+              <CandidateExperience asOfUtc={asOfUtc} profile={profile} />
+              <CandidateEducation profile={profile} />
+            </>
+          )}
+        </CardContent>
+        {/* The default muted footer fill drops the dark-mode Rejected badge's
+            contrast under 4.5:1, so the footer takes the card surface. */}
+        <CardFooter className="flex flex-wrap items-start gap-2 bg-card">
+          {footer}
+        </CardFooter>
+      </Card>
+    </article>
   );
 }

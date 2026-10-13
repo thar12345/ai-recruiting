@@ -122,7 +122,7 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   }
 });
 
-test("candidate review maintenance admits its current pin and refuses substituted boundaries before platform reads", async () => {
+test("candidate review maintenance refuses a later checked head before platform reads", async () => {
   const closed = {
     ...environment,
     SENDING_RELEASE_ENABLED: undefined,
@@ -132,10 +132,12 @@ test("candidate review maintenance admits its current pin and refuses substitute
     SLACK_CLIENT_APPROVAL_ENABLED: undefined,
   };
   let reads = 0;
-  await verifyCandidateReviewProductionMaintenance(closed, async () => {
-    reads++;
-  });
-  assert.equal(reads, 1);
+  await assert.rejects(
+    verifyCandidateReviewProductionMaintenance(closed, async () => {
+      reads++;
+    }),
+  );
+  assert.equal(reads, 0);
   for (const patch of [
     { APP_ENV: "staging" },
     { GITHUB_REF: "refs/heads/main" },

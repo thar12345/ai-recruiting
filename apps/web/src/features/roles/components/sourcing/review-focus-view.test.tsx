@@ -147,7 +147,7 @@ describe("the Focus view's keyboard shortcuts", () => {
     it("describe the shortcuts to the selected candidate and move with the selection", () => {
       render(data({ rows: three }));
       const description = screen.getByText(
-        "Shortcuts in this view: J next, K previous, A approve and next, R reject.",
+        "Shortcuts in this view: J next, K previous, A approve, R reject.",
       );
       expect(description).toHaveClass("max-lg:sr-only");
       expect(item(/Jane/u)).toHaveAccessibleDescription(
@@ -283,22 +283,52 @@ describe("the Focus view's keyboard shortcuts", () => {
   });
 
   describe("A", () => {
-    it("submits the approve form once with the selected candidate's fields, then moves on", async () => {
+    /** Picks a tag and presses the open Approve dialog's own Approve. */
+    async function confirmApproval(dialog: HTMLElement) {
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Strong trajectory" }),
+        );
+      });
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Approve" }),
+        );
+      });
+    }
+
+    it("opens the Approve dialog and approves nothing until it is confirmed", async () => {
+      render(data({ rows: three }));
+      item(/Jane/u).focus();
+      await pressInAct(item(/Jane/u), "a");
+      const dialog = await screen.findByRole("dialog", {
+        name: "Why are you approving this candidate?",
+      });
+      expect(mocks.approve).not.toHaveBeenCalled();
+      expect(
+        within(dialog).getByRole("button", { name: "Approve" }),
+      ).toBeDisabled();
+    });
+
+    it("records the approval once with the selected candidate's fields, then moves on", async () => {
       mocks.approve.mockResolvedValue({ decision, status: "success" });
       render(data({ rows: three }));
       item(/Jane/u).focus();
       await pressInAct(item(/Jane/u), "a");
+      await confirmApproval(await screen.findByRole("dialog"));
       expect(mocks.approve).toHaveBeenCalledOnce();
       const posted = Object.fromEntries(
         (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
       );
       expect(posted).toMatchObject({
+        contextView: "focus",
         expectedLockVersion: "0",
         expectedReviewDisposition: "pending",
+        reasonCodes: "strong_trajectory",
         resultId: row.resultId,
         roleId,
       });
-      expect(item(/Jane/u)).toHaveTextContent("Approved · in the Ready pool");
+      expect(item(/Jane/u)).toHaveTextContent("Approved");
       expect(selectedNames()[0]).toContain("Dana Second");
       expect(
         detail().getByRole("heading", { level: 3, name: "Dana Second" }),
@@ -306,10 +336,9 @@ describe("the Focus view's keyboard shortcuts", () => {
     });
 
     it("reads a capital letter from Caps Lock the same way", async () => {
-      mocks.approve.mockResolvedValue({ decision, status: "success" });
       render(data({ rows: three }));
       await pressInAct(item(/Jane/u), "A");
-      expect(mocks.approve).toHaveBeenCalledOnce();
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
     });
 
     it("does nothing on a decided candidate", async () => {
@@ -373,6 +402,32 @@ describe("the Focus view's keyboard shortcuts", () => {
       expect(screen.getAllByRole("dialog")).toHaveLength(1);
     });
 
+    it("do nothing inside the open Approve dialog, in its tags and note too", async () => {
+      render(data({ rows: three }));
+      const jane = item(/Jane/u);
+      await pressInAct(jane, "a");
+      const dialog = await screen.findByRole("dialog");
+      const note = within(dialog).getByRole("textbox");
+      const tag = within(dialog).getByRole("button", {
+        name: "Strong trajectory",
+      });
+      replaceState.mockClear();
+      for (const target of [dialog, note, tag]) {
+        for (const name of ["a", "r", "j", "k"]) {
+          await pressInAct(target, name);
+        }
+      }
+      expect(mocks.approve).not.toHaveBeenCalled();
+      expect(replaceState).not.toHaveBeenCalled();
+      expect(jane).toHaveAttribute("aria-current", "true");
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expect(
+        within(dialog).getByRole("heading", {
+          name: "Why are you approving this candidate?",
+        }),
+      ).toBeVisible();
+    });
+
     it.each([
       ["Ctrl", { ctrlKey: true }],
       ["Meta", { metaKey: true }],
@@ -428,27 +483,37 @@ describe("the Focus view's keyboard shortcuts", () => {
         () => new Promise((resolve) => (settle = resolve)),
       );
       render(data({ rows: three }));
-      await pressInAct(item(/Jane/u), "a");
+      // The open dialog hides the page from queries, so keep what is needed.
+      const jane = item(/Jane/u);
+      const next = detail().getByRole("button", { name: "Next candidate" });
+      const previous = detail().getByRole("button", {
+        name: "Previous candidate",
+      });
+      await pressInAct(jane, "a");
+      const dialog = await screen.findByRole("dialog");
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Strong trajectory" }),
+        );
+      });
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Approve" }),
+        );
+      });
       expect(mocks.approve).toHaveBeenCalledOnce();
-      expect(
-        detail().getByRole("button", { name: "Approving…" }),
-      ).toBeDisabled();
-      expect(
-        detail().getByRole("button", { name: "Next candidate" }),
-      ).toBeDisabled();
-      expect(
-        detail().getByRole("button", { name: "Previous candidate" }),
-      ).toBeDisabled();
+      expect(next).toBeDisabled();
+      expect(previous).toBeDisabled();
 
       replaceState.mockClear();
       for (const name of ["a", "r", "j", "k"]) {
-        await pressInAct(item(/Jane/u), name);
+        await pressInAct(jane, name);
       }
-      await pressInAct(item(/Jane/u), "ArrowDown");
+      await pressInAct(jane, "ArrowDown");
       expect(mocks.approve).toHaveBeenCalledOnce();
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
       expect(replaceState).not.toHaveBeenCalled();
-      expect(selectedNames()[0]).toContain("Jane Doe");
+      expect(jane).toHaveAttribute("aria-current", "true");
 
       await act(async () => {
         settle({ decision, status: "success" });

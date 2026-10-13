@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  sourcingChecklistEvidenceV5Schema,
+  sourcingChecklistEvidenceV6Schema,
   sourcingSearchSpecSchema,
   type SourcingChecklistEvidence,
   type SourcingChecklistSpec,
@@ -146,7 +146,7 @@ describe("inferred gender requirement (PRO-310)", () => {
     });
     expect(result.band).toBe("match");
     expect(
-      sourcingChecklistEvidenceV5Schema.safeParse(result.checklistEvidence)
+      sourcingChecklistEvidenceV6Schema.safeParse(result.checklistEvidence)
         .success,
     ).toBe(true);
   });
@@ -251,6 +251,7 @@ describe("judgement resolution keeps the inferred value (PRO-310)", () => {
   it("carries inferredGender through a requirement the judge does not assess", () => {
     const evidence: SourcingChecklistEvidence = {
       closeness: 1,
+      evaluatorVersion: 1,
       judgement: { state: "none" },
       requirements: [
         {
@@ -268,7 +269,7 @@ describe("judgement resolution keeps the inferred value (PRO-310)", () => {
           status: "pending_judgement",
         },
       ],
-      schemaVersion: 5,
+      schemaVersion: 6,
     };
     const resolved = resolveSourcingChecklistJudgement({
       assessments: [

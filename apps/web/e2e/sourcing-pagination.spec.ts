@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { test } from "./authenticated-test";
 import {
   approveAndNextButton,
@@ -401,7 +402,7 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
 
   const firstName = rows[scored[0]!.providerRank - 1]!.fullName;
   await openCandidate(page, firstName);
-  await approveAndNextButton(page).click();
+  await approveCandidate(page, approveAndNextButton(page));
   // The confirmed save returns the refreshed page with it, so the decided row
   // is gone and the counts have moved by the time the Member sees either; the
   // pane has already moved on to another candidate.

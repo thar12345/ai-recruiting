@@ -22,7 +22,8 @@ under a Role row lock across threads.
 | `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
 | `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. One per Role.       | Judgement batches. Short-circuits on auth, credits, refusal or configuration failures.                                                       |
 | `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                    |
-| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, after a retention window.                                                    |
+| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.  |
+| `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                             |
 
 ### Scan page mechanics
 
@@ -99,6 +100,21 @@ Tables `app.company_facts` (key `provider_company_id`),
   (`packages/contracts/src/sourcing-profile-judgement.ts`). Profiles are
   referenced by opaque refs and stripped of identity. A requirement verdict needs
   evidence, otherwise it is `not_enough_evidence`.
+- Versions pinned in the lineage. `sourcingJudgeProfileProjectionVersion`
+  (`packages/contracts/src/sourcing-profile-judgement.ts`) versions the
+  identity-stripped profile the judge sees (`toModelPreviewSample`). The worker
+  passes it to `settle_sourcing_judgement_batch`, which stores it as
+  `projectionVersion` in the settled `ai_runs.output_json`; it is not part of
+  the settlement hash. The 11-argument settle signature stays as a wrapper that
+  records version 1. `sourcingChecklistEvaluatorVersion`
+  (`packages/contracts/src/sourcing-checklist.ts`) versions
+  `evaluateSourcingChecklist`. Evidence v6 carries it as `evaluatorVersion` in
+  `sourcing_run_results.code_checklist_evidence_json` and
+  `candidate_evaluations.checklist_evidence_json`, and the evaluation constraint
+  requires a positive value on a stored v6 row. Older rows read back with a
+  null `evaluatorVersion`. A change to either output must bump its constant,
+  and `sourcing-profile-projection.test.ts` pins the projection bytes.
+  `criterion_evaluations.evidence_json` stays `{"schemaVersion":1}`.
 - Blend: `sourcing-judgement-blend.ts` combines preference judgements with
   signals using weighted tiers.
 - Durable state: `app.sourcing_judgement_batches` (bounded size and attempts,
@@ -135,8 +151,64 @@ Tables `app.company_facts` (key `provider_company_id`),
 - Approve and reject are in `packages/application/src/candidate-review.ts` and
   `packages/database/src/candidate-review-repository.ts`. Commands carry fence
   operands: run, result, Candidacy, snapshot, strategy version, expected lock
-  version, expected disposition, idempotency key and correlation id. Reject needs
-  a reason and writes a feedback event.
+  version, expected disposition, idempotency key and correlation id. Both need a
+  reason and write a feedback event: `cpl_rejection` for a reject, `cpl_approval`
+  for an approve. The doors link it from `review_actions.feedback_event_id`.
+- An approval reason is one to three tags and an optional note, which the tag
+  `other` makes mandatory. The tags come from the approval catalogue in
+  `packages/domain/src/candidate-review-reason.ts`, version 2, and are stored in
+  pick order. The feedback event's `structured_feedback_json` is
+  `{schemaVersion: 2, sourceKind: "approval", sourceCatalogVersion, tags,
+sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
+  the note. The catalogue is written in the domain package and as SQL literals in
+  `private.approve_reviewed_candidate_unchecked`, `private.reject_reviewed_candidate`
+  and `private.load_sourcing_run_review_facets`;
+  `scripts/database/candidate-review-reason-catalogue.test.ts` fails when they
+  differ. The approve door refuses a missing reason with `reason_required`, an
+  unknown, repeated or more than three tags with `reason_invalid` and a note over
+  2,000 characters with `reason_too_long`. The rejection standards keep catalogue
+  version 1 on the reject door and the facets door.
+- The Focus view and the Cards view open one decision dialog for each of approve
+  and reject (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
+  The approve dialog preselects nothing, keeps Approve disabled until a tag is
+  picked, and confirms with Enter. The facets door projects the saved reason for
+  either action, so the decision caption reads an approval like a rejection.
+- Each command also carries a decision context. The web action builds it from
+  form fields in `apps/web/src/features/roles/candidate-decision-context.ts`:
+  the filters and view (`focus` or `cards`) of the page, the page and page size
+  the server served,
+  the row's 1-based place on that page, and a dwell time the server computes from
+  the client's clock and bounds to one day. The schema is in
+  `packages/contracts/src/candidate-decision-context.ts`. The doors store it in
+  `review_actions.decision_context_json` and refuse a malformed one with
+  `invalid_request`. Version 2 adds `firstReasonCode`, the reason the Member
+  picked first even if they unpicked it, and `dialogOpenMs`, how long the
+  decision dialog was open, so a later reader can tell a considered label from a
+  quick one. The idempotency request hash includes the context except `dwellMs`
+  and `dialogOpenMs`, and includes the approval reason, so a retry replays. The
+  12- and 13-argument approve and the 18-argument reject remain as wrappers for
+  web builds from before the context or the reason. The approve wrappers record no
+  reason and leave `feedback_event_id` null. They are removed once the web floor
+  moves past `20261012150400`.
+- A Member can disagree with the judge about a checklist requirement's verdict
+  chip before deciding. Each disagreement is `{criterionEvaluationId,
+humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
+  `not_enough_evidence`); the web action takes the list as one JSON form field,
+  `criterionCorrections`, validated by
+  `packages/contracts/src/criterion-verdict-correction.ts`. The approve door's
+  17-argument and the reject door's 20-argument signature take it as
+  `p_criterion_corrections` and write one `app.criterion_verdict_corrections` row
+  per entry, in the decision's transaction, so a refused decision stores none.
+  Every entry must name a criterion of the evaluation stored for the fenced
+  result and strategy version, or the door answers `evidence_conflict`, and must
+  differ from the judge's verdict, or `invalid_request`: only a disagreement is
+  stored, with the judge's outcome copied beside it. Rows are immutable and
+  reference the criterion row, the review action and its Member by composite
+  keys. The idempotency request includes the corrections as sent, with none and
+  an empty list the same request. `private.load_sourcing_run_review_facets` with
+  `p_include_criteria` returns each row's judged criteria and the correction
+  stored with its decision, which the chips show as words. The 16-, 13- and
+  12-argument approve and the 19- and 18-argument reject store none.
 - Refusals: `actor_forbidden`, `run_not_finished`, `run_superseded`,
   `evidence_conflict`, `state_conflict`, `suppressed`, `idempotency_conflict`,
   `already_decided`, `role_inactive`, `role_brain_not_approved`, `ineligible`,
@@ -144,6 +216,70 @@ Tables `app.company_facts` (key `provider_company_id`),
 - Approval moves the Candidacy `surfaced` to `cpl_approved`. A `cpl_approved`
   Candidacy is in the Ready pool. The publish gate in
   [outreach-and-sending.md](outreach-and-sending.md) moves it to `published`.
+
+## Calibration samples and retention
+
+Recruiters only label candidates that passed the code filters, so hidden rows
+would never reach a label. `draw-sourcing-label-samples-v1` takes an explicit
+random sample from every completed run, and redaction honours it.
+
+- The cron calls the worker-only door `private.draw_sourcing_label_samples` on
+  completed runs whose `sourcing_runs.label_samples_drawn_at` is null. The door
+  locks a bounded batch with `for update skip locked`, inserts the samples,
+  stamps the marker in one statement, and creates no Candidacy and no
+  `sourcing_run_results` write. A replay finds the marker set and writes nothing.
+  A run without samples is stamped too.
+- `app.sourcing_label_samples` holds one row per sampled result, keyed
+  `(sourcing_run_id, sourcing_run_result_id)`. A composite foreign key to
+  `sourcing_run_results` carries role, person, profile snapshot and strategy
+  version, so each sample names the exact pinned decision.
+- Kinds, up to five per run each: `hidden_random` (band `hidden`),
+  `near_miss_random` (eligible `near_miss`) and `match_undecided` (eligible
+  `match` still `pending` or `skipped`). A row whose snapshot is already
+  redacted is not sampled.
+- Order is `md5(run id || ':' || result id)` then result id, so one run and one
+  set of rows give one sample. `draw_seed` records the run id.
+- `retain_until` is `least(drawn_at + 180 days, labelled_at + 30 days)`. The draw
+  sets `drawn_at + 180 days`. The labelling door sets `labelled_at` on an
+  unlabelled row and writes nothing else. The trigger
+  `private.protect_sourcing_label_sample` refuses deletes, other column changes
+  and a second label, and recomputes `retain_until`, which can only shrink.
+- `private.redact_expired_filtered_profile_snapshots` skips a snapshot while any
+  sample for it has `retain_until` after the clock it was given. Redaction
+  resumes after that instant. Labels (verdicts, no profile text) are kept.
+
+### Labelling a sample
+
+The Calibration card on the Sourcing tab lists up to five samples of a Role and
+stores a Member's labels. Labels teach the judge and never reach the pipeline:
+a label creates no Candidacy and no state event, writes no review action and
+changes no result's eligibility or disposition.
+
+- `private.load_sourcing_label_queue` is the web-only read. It applies the
+  review gates (active Member pair, Role exists with an active Company, Role
+  active, Role Brain approved) and returns a counts row plus one row per
+  sample. A sample is listed only while its profile snapshot is not redacted and
+  no active Company suppression matches its person, so suppression and
+  redaction fail closed and count as withheld or expired in the counts row. A
+  Role that is not active or whose Role Brain is not approved lists no sample.
+- A sample row carries the saved profile and the judgement criteria of its
+  strategy version. It never carries the band, the sample kind, the rank, the
+  checklist evidence or a judge verdict, and the browser never receives them.
+  The order interleaves the sample kinds and breaks ties by a hash of the id.
+- `private.label_sourcing_sample` is the web-only write. It re-checks the gates
+  and the sample's Role and strategy version, refuses a suppressed person or a
+  redacted profile, and replays by idempotency key per sample and Member.
+- `app.sourcing_sample_labels` is immutable and holds one row per judgement
+  criterion (`strategy_criterion_id`, a verdict in the judge's vocabulary) plus
+  one overall row (`strategy_criterion_id` null, `overall_would_approve`, an
+  optional `note`) for each Member. The key `(sample_id, strategy_criterion_id,
+actor_member_id)` treats null as a value, so a Member labels a sample once and
+  several Members label it independently. The submitted criteria must be exactly
+  those of the version the sample was judged under.
+- The door sets `labelled_at` on the first label of any Member and writes
+  nothing else on the sample. `retain_until` follows from the trigger, so the
+  30 day rule counts from the first label. The door writes one
+  `sourcing.sample_labelled` audit event without the note.
 
 ## Cost and caps
 
