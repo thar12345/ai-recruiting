@@ -505,7 +505,7 @@ from private.approve_reviewed_candidate(
   (select candidacy_id from app.sourcing_run_results where id = :'root_result_1'::uuid),
   (select profile_snapshot_id from app.sourcing_run_results where id = :'root_result_1'::uuid),
   '00000000-0000-4000-8000-000000017808', 0, 'pending',
-  pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+  pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb
 ) \gset superseded_approve_
 
 select is(

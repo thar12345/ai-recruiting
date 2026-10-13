@@ -21,7 +21,7 @@ select is(pg_catalog.has_function_privilege('provena_worker',
     'private.request_sourcing_run_rescore(uuid,uuid,uuid,uuid,uuid,uuid,uuid)',
     'EXECUTE'),false,'worker cannot impersonate a Member repair');
 select is(pg_catalog.has_function_privilege('provena_web',
-    'private.approve_reviewed_candidate_unchecked(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,boolean,jsonb)',
+    'private.approve_reviewed_candidate_unchecked(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,jsonb)',
     'EXECUTE'),false,'web cannot call the historical approval fixture door');
 select ok(pg_catalog.to_regprocedure(
     'private.complete_sourcing_judgement_batch(uuid,uuid,jsonb,integer,integer,bigint)') is null
@@ -272,14 +272,14 @@ select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015931',:'judged_run_id'::uuid,
   pg_catalog.gen_random_uuid(),:'first_candidacy_id'::uuid,
   :'first_profile_snapshot_id'::uuid,:'first_strategy_version_id'::uuid,
-  1,'pending',pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid())),
+  1,'pending',pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),
   'evidence_conflict','unknown result keeps its typed refusal before run-wide coverage');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015911','00000000-0000-4000-8000-000000015901',
   '00000000-0000-4000-8000-000000015931',:'judged_run_id'::uuid,
   :'first_result_id'::uuid,:'first_candidacy_id'::uuid,
   :'first_profile_snapshot_id'::uuid,:'first_strategy_version_id'::uuid,
-  1,'pending',pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid())),
+  1,'pending',pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),
   'run_not_finished','legacy completed label cannot approve partial evidence');
 select is((select (row_json->>'reviewable')||':'||(row_json->>'unavailableReason')
   from private.load_sourcing_run_review_facets(
@@ -298,7 +298,7 @@ select outcome from private.approve_reviewed_candidate_unchecked(
   :'first_result_id'::uuid,:'first_candidacy_id'::uuid,
   :'first_profile_snapshot_id'::uuid,:'first_strategy_version_id'::uuid,
   :'historical_lock_version'::bigint,'pending',
-  pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid(),null,null,null,null,true,null) \gset historical_approval_
+  pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid(),null,array['strong_trajectory'],2,null,null) \gset historical_approval_
 select is(:'historical_approval_outcome'::text,'approved',
   'owner-only legacy fixture creates an identified historical approval');
 select is(private.sourcing_approval_origin_complete(:'first_candidacy_id'::uuid),

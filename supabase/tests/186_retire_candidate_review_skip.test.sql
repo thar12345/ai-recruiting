@@ -25,8 +25,8 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as p
     'load_candidate_review_queue_unchecked','load_candidate_review_detail','load_candidate_review_detail_unchecked')),
   0,'no overload of a retired function survives under any signature');
 
-select has_function('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'],'Approve stays');
-select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'],'provena_web',array['EXECUTE'],'the web runtime keeps Approve');
+select has_function('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','jsonb'],'Approve stays');
+select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','jsonb'],'provena_web',array['EXECUTE'],'the web runtime keeps Approve');
 select has_function('private','reject_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','text','text','integer','uuid','uuid','text'],'Reject stays');
 select function_privs_are('private','reject_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','text','text','integer','uuid','uuid','text'],'provena_web',array['EXECUTE'],'the web runtime keeps Reject');
 select has_function('private','load_unfinished_candidate_review_runs',array['uuid','uuid','uuid','bigint','integer'],'the unfinished-review list read stays');
@@ -105,11 +105,11 @@ select throws_ok(
   '42883',null,'the web runtime has no Skip to call');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000018611','00000000-0000-4000-8000-000000018601','00000000-0000-4000-8000-000000018631',:'retire_run_id'::uuid,
-  :'r1'::uuid,:'c1'::uuid,:'p1'::uuid,'00000000-0000-4000-8000-000000018671',0,'skipped','00000000-0000-4000-8000-000000018681',pg_catalog.gen_random_uuid())),
+  :'r1'::uuid,:'c1'::uuid,:'p1'::uuid,'00000000-0000-4000-8000-000000018671',0,'skipped','00000000-0000-4000-8000-000000018681',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),
   'approved','Approve accepts a stored skipped disposition');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000018611','00000000-0000-4000-8000-000000018601','00000000-0000-4000-8000-000000018631',:'retire_run_id'::uuid,
-  :'r3'::uuid,:'c3'::uuid,:'p3'::uuid,'00000000-0000-4000-8000-000000018671',0,'pending','00000000-0000-4000-8000-000000018682',pg_catalog.gen_random_uuid())),
+  :'r3'::uuid,:'c3'::uuid,:'p3'::uuid,'00000000-0000-4000-8000-000000018671',0,'pending','00000000-0000-4000-8000-000000018682',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),
   'state_conflict','a stored skipped row still fences the exact disposition the caller saw');
 select is((select outcome from private.reject_reviewed_candidate(
   '00000000-0000-4000-8000-000000018611','00000000-0000-4000-8000-000000018601','00000000-0000-4000-8000-000000018631',:'retire_run_id'::uuid,

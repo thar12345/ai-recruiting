@@ -95,13 +95,15 @@ argument. Example, candidate approval:
 
 - Caller: `packages/database/src/candidate-review-repository.ts` (the
   `select ... from private.approve_reviewed_candidate(...)` statement passes
-  `${command.correlationId}::uuid` last).
+  `${command.correlationId}::uuid` as `p_correlation_id`).
 - Signature: `private.approve_reviewed_candidate(p_actor_member_id uuid,
 p_actor_auth_user_id uuid, p_role_id uuid, p_run_id uuid, p_result_id uuid,
 p_candidacy_id uuid, p_profile_snapshot_id uuid, p_strategy_version_id uuid,
 p_expected_lock_version bigint, p_expected_review_disposition text,
-p_idempotency_key uuid, p_correlation_id uuid)` in
-  `supabase/migrations/20260923073824_complete_sourcing_profile_scoring.sql`.
+p_idempotency_key uuid, p_correlation_id uuid, p_context jsonb,
+p_reason_codes text[], p_reason_catalog_version integer, p_reason_text text,
+p_criterion_corrections jsonb)` in
+  `supabase/migrations/20261013071000_drop_reasonless_approve_wrappers.sql`.
 - It returns `outcome` and `receipt_json`. Outcomes such as `approved`,
   `replayed`, `actor_forbidden`, `run_superseded`, `idempotency_conflict`,
   `state_conflict` and `evidence_conflict` are the first thing to read. A

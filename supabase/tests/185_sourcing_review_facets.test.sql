@@ -234,7 +234,7 @@ select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000018511', '00000000-0000-4000-8000-000000018501',
   '00000000-0000-4000-8000-000000018531', :'one_run_id'::uuid,
   :'r1'::uuid, :'c1'::uuid, :'p1'::uuid, '00000000-0000-4000-8000-000000018571',
-  0, 'pending', '00000000-0000-4000-8000-000000018581', pg_catalog.gen_random_uuid()
+  0, 'pending', '00000000-0000-4000-8000-000000018581', pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb
 ) \gset approve_
 select outcome from private.reject_reviewed_candidate(
   '00000000-0000-4000-8000-000000018511', '00000000-0000-4000-8000-000000018501',
@@ -412,8 +412,8 @@ select is(
       (row_value #>> '{decision,occurredAt}' is not null)::text)
     from (select pg_temp.pro329_row(:'f1_rows'::jsonb, :'r1'::uuid) as row_value) as picked
   ),
-  'false:already_decided:approve:00000000-0000-4000-8000-000000018511:Facet Reviewer:true:true',
-  'an approved row is decided, named and carries no feedback'
+  'false:already_decided:approve:00000000-0000-4000-8000-000000018511:Facet Reviewer:false:true',
+  'an approved row is decided, named and carries its reason'
 );
 select is(
   (
