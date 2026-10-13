@@ -21,6 +21,7 @@ import {
   openCandidate,
   openReviewStep,
   rejectedStatus,
+  sourcingWorkspace,
 } from "./sourcing-review-locators";
 import {
   readCandidateApprovalFootprint,
@@ -182,7 +183,9 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
   );
   expect((await settleActivationJourneyJob("chat", roleId)).portCalls).toBe(1);
   await page.reload();
-  await expect(page.getByText("Engineer", { exact: true })).toBeVisible();
+  await expect(
+    (await sourcingWorkspace(page)).getByText("Engineer", { exact: true }),
+  ).toBeVisible();
   await submitAction(
     page,
     page.getByRole("button", { name: sourcing.approval.approve }),

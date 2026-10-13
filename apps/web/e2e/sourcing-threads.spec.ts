@@ -19,6 +19,7 @@ import {
   openReviewStep,
   openSetupStep,
   undecidedEligibleStatus,
+  sourcingWorkspace,
 } from "./sourcing-review-locators";
 import {
   bumpSourcingThreadLock,
@@ -197,7 +198,9 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await expect(page.getByText("Founding Account Executive")).toHaveCount(0);
     await openReviewStep(page);
     await expect(
-      page.getByText(sourcing.results.emptyTitle, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(sourcing.results.emptyTitle, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByText("Founding Account Executive")).toHaveCount(0);
     await openSetupStep(page);
@@ -486,7 +489,9 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await page.goto(
       `/roles/${fixture.roleId}/sourcing?thread=00000000-0000-4000-8000-000000000042`,
     );
-    await expect(page.getByText(threads.notFound)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(threads.notFound),
+    ).toBeVisible();
     await openChatMenu(page);
     await expect(
       page.locator('[role="menuitem"][aria-current="page"]'),
@@ -496,14 +501,18 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await expect(page.getByText(threads.notFound)).toHaveCount(0);
 
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=not-a-chat`);
-    await expect(page.getByText(threads.notFound)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(threads.notFound),
+    ).toBeVisible();
 
     // A run pinned for one chat does not appear under another.
     await page.goto(
       `/roles/${fixture.roleId}/sourcing?thread=${second.id}&run=${run.runId}`,
     );
     await expect(
-      page.getByText(sourcing.results.emptyTitle, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(sourcing.results.emptyTitle, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByText("Pat Overlap", { exact: true })).toHaveCount(0);
 
@@ -743,7 +752,9 @@ test.describe("the chat selector in dark mode", () => {
     await page.goto(
       `/roles/${fixture.roleId}/sourcing?thread=00000000-0000-4000-8000-000000000042`,
     );
-    await expect(page.getByText(threads.notFound)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(threads.notFound),
+    ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-chat-selector-dark-mode-notice-axe-results",
       page,
@@ -810,7 +821,15 @@ test.describe("a person another chat already found", () => {
       "Also in “Fintech SDRs” · Approved",
     );
     const patPane = await openCandidate(page, "Pat Overlap");
-    await expect(patPane.getByRole("button")).toHaveCount(0);
+    // Previous and Next only move the selection; no decision is offered.
+    await expect(
+      patPane.getByRole("button", { name: sourcing.review.approveAndNext }),
+    ).toHaveCount(0);
+    await expect(
+      patPane.getByRole("button", {
+        name: englishMessages.Product.rejection.trigger,
+      }),
+    ).toHaveCount(0);
     const link = patPane.getByRole("link", { name: "“Fintech SDRs”" });
     await expect(link).toHaveAttribute(
       "href",

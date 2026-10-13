@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { sourcingWorkspace } from "./sourcing-review-locators";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
   completeClaimedSourcingChatTurn,
@@ -207,7 +208,9 @@ test.describe("the Sourcing tab's chat", () => {
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText(sourcing.chat.thinking.queued, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(sourcing.chat.thinking.queued, {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await settleSourcingChatTurn(
@@ -233,7 +236,7 @@ test.describe("the Sourcing tab's chat", () => {
 
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "I added a title filter for founding account executives.",
         { exact: true },
       ),
@@ -259,7 +262,7 @@ test.describe("the Sourcing tab's chat", () => {
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         sourcing.chat.thinking.lookingUp.replace("{names}", "Ramp"),
         { exact: true },
       ),
@@ -297,9 +300,12 @@ test.describe("the Sourcing tab's chat", () => {
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText(sourcing.chat.thinking.previewingPeople, {
-        exact: true,
-      }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.chat.thinking.previewingPeople,
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
 
     const preview = Object.freeze({
@@ -344,7 +350,7 @@ test.describe("the Sourcing tab's chat", () => {
 
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         sourcing.chat.preview.matchCount.replace("{count}", "1240"),
         { exact: true },
       ),
@@ -370,9 +376,12 @@ test.describe("the Sourcing tab's chat", () => {
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText(sourcing.chat.thinking.exploringValues, {
-        exact: true,
-      }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.chat.thinking.exploringValues,
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
 
     await completeClaimedSourcingChatTurn(
@@ -408,9 +417,12 @@ test.describe("the Sourcing tab's chat", () => {
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText(sourcing.chat.thinking.findingCompanies, {
-        exact: true,
-      }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.chat.thinking.findingCompanies,
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
 
     const foundCompaniesSpec = Object.freeze({
@@ -541,7 +553,10 @@ test.describe("the Sourcing tab's chat", () => {
 
     await page.reload();
     await expect(
-      page.getByText(sourcing.chat.webSources.label, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.chat.webSources.label,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(titledSourceLink).toBeVisible();
     await expect(
@@ -570,9 +585,12 @@ test.describe("the Sourcing tab's chat", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText("I set up a search for founding account executives.", {
-        exact: true,
-      }),
+      (await sourcingWorkspace(page)).getByText(
+        "I set up a search for founding account executives.",
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
     await expect(page.getByText(sourcing.chat.preview.label)).not.toBeVisible();
   });
@@ -710,7 +728,9 @@ test.describe("the Sourcing tab's chat", () => {
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText("Founding Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Founding Account Executive", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await settleSourcingChatTurn(
@@ -767,7 +787,10 @@ test.describe("the Sourcing tab's chat", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText("Quick question before I search.", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "Quick question before I search.",
+        { exact: true },
+      ),
     ).toBeVisible();
 
     const defaultOption = page.getByRole("radio", { name: "5+ people" });
@@ -806,7 +829,9 @@ test.describe("the Sourcing tab's chat", () => {
 
     await page.reload();
     await expect(
-      page.getByText("You answered: 1-4 people", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("You answered: 1-4 people", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByRole("radio")).toHaveCount(0);
     await expect(
@@ -845,7 +870,7 @@ test.describe("the Sourcing tab's chat", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "~18,500 in pool · 24% of a 100-person sample pass · about 13 credits for 50 matches",
         { exact: true },
       ),
@@ -980,7 +1005,7 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "I added a title filter for founding account executives.",
         { exact: true },
       ),

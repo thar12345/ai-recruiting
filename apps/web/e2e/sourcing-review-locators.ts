@@ -2,12 +2,26 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { approvalTags } from "./candidate-decision";
+import { waitForLandmark } from "./landmarks";
 
 const sourcingMessages = englishMessages.Product.Role.sourcing;
 const steps = sourcingMessages.steps;
 const review = sourcingMessages.review;
 const resultsView = sourcingMessages.results.view;
 const candidateStatusMessages = sourcingMessages.results.candidateStatus;
+
+/** The Sourcing tab's own region, once it is in the live document. Scope every
+ * page-wide text assertion that follows a load or a step switch through it:
+ * the streaming container that can still hold a second copy of the markup is
+ * outside this landmark (see `waitForLandmark`). */
+export function sourcingWorkspace(page: Page): Promise<Locator> {
+  return waitForLandmark(
+    page.getByRole("region", {
+      exact: true,
+      name: sourcingMessages.chat.title,
+    }),
+  );
+}
 
 /** The words a candidate's status reads once approved through the dialog
  * (PRO-370). `reason` is the approval tag the Member picked, the dialog's
@@ -17,6 +31,10 @@ export function approvedStatus(
 ): string {
   return candidateStatusMessages.approvedWithReason.replace("{reason}", reason);
 }
+
+/** The words a candidate's status reads when another Member approved without a
+ * reason, as the fixtures do. */
+export const approvedNoReasonStatus = candidateStatusMessages.approved;
 
 /** The words a candidate's status reads once rejected for `reason`. */
 export function rejectedStatus(reason: string): string {
@@ -185,14 +203,13 @@ export async function openCandidate(
     level: 3,
     name: namePrefix(name),
   });
-  if (
-    (await item.getAttribute("aria-current")) !== "true" ||
-    !(await heading.isVisible())
-  ) {
-    await item.click();
-  }
-  await expect(item).toHaveAttribute("aria-current", "true");
+  if (!(await heading.isVisible())) await item.click();
   await expect(heading).toBeVisible();
+  // At phone width the list is hidden behind an open pane, so the selection
+  // can only be read where the list shows.
+  if (await item.isVisible()) {
+    await expect(item).toHaveAttribute("aria-current", "true");
+  }
   return detail;
 }
 

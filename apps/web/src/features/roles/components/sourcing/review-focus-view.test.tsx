@@ -230,6 +230,50 @@ describe("the Focus view's keyboard shortcuts", () => {
       expect(replaceState).not.toHaveBeenCalled();
     });
 
+    it("write the address only once the page carries a decision made here", async () => {
+      mocks.approve.mockResolvedValue({ decision, status: "success" });
+      const ui = (rows: readonly SourcingResultsRowView[]) => (
+        <SourcingResults
+          candidateId={null}
+          data={data({ rows: [...rows] })}
+          reviewRuns={{
+            status: "ready",
+            result: { outcome: "loaded", runs: [], hasMore: false },
+          }}
+          roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
+        />
+      );
+      const { rerender } = renderWithIntl(ui(three));
+      await pressInAct(item(/Jane/u), "a");
+      const dialog = await screen.findByRole("dialog");
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Strong trajectory" }),
+        );
+      });
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Approve" }),
+        );
+      });
+      expect(selectedNames()[0]).toContain("Dana Second");
+      key(item(/Dana/u), "j");
+      expect(selectedNames()[0]).toContain("Theo Third");
+      // The refreshed page is still on its way: writing the address now would
+      // drop the fetch for it.
+      expect(replaceState).not.toHaveBeenCalled();
+      rerender(
+        ui([decidedPerson(row.resultId, "Jane Doe"), three[1]!, three[2]!]),
+      );
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${thirdId}`,
+      );
+    });
+
     it("keep focus in the detail pane when pressed there", () => {
       render(data({ rows: three }));
       approveButton().focus();
