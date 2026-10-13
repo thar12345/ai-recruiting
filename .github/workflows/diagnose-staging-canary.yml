@@ -1,0 +1,63 @@
+name: Diagnose staging canary lookup
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Exact infrastructure canary run ID already verified in staging
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment: staging
+    steps:
+      - name: Inspect only the synthetic canary lookup contract
+        env:
+          CANARY_RUN_ID: ${{ inputs.run_id }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REF" = refs/heads/main
+          test "$INNGEST_ENVIRONMENT" = staging
+          [[ "$CANARY_RUN_ID" =~ ^[A-Z0-9]{26}$ ]]
+          for include_output in false true; do
+            response="$RUNNER_TEMP/canary-lookup.json"
+            http_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+              --output "$response" --write-out "%{http_code}" \
+              "https://api.inngest.com/v2/runs/${CANARY_RUN_ID}?includeOutput=${include_output}")"
+            printf 'Canary lookup: include_output=%s http_status=%s\n' "$include_output" "$http_status"
+            if [[ "$http_status" == 200 ]]; then
+              jq --compact-output --arg id "$CANARY_RUN_ID" '{
+                id_matches:(.data.id == $id),
+                app_matches:(.data.app.id == "provena-workflows"),
+                function_matches:(.data.function.id == "infrastructure-canary"),
+                completed:(.data.status == "COMPLETED"),
+                output_type:(.data.output | type),
+                output_ok:(.data.output == {"status":"ok"})
+              }' "$response"
+            fi
+          done
+          http_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${INNGEST_SIGNING_KEY}" \
+            --output "$response" --write-out "%{http_code}" \
+            "https://api.inngest.com/v1/runs/${CANARY_RUN_ID}")"
+          printf 'Stable canary lookup: http_status=%s\n' "$http_status"
+          if [[ "$http_status" == 200 ]]; then
+            jq --compact-output --arg id "$CANARY_RUN_ID" '{
+              id_matches:(.data.run_id == $id),
+              completed:(.data.status == "Completed"),
+              output_type:(.data.output | type),
+              output_ok:(.data.output == {"status":"ok"})
+            }' "$response"
+          fi
+          rm -f "$RUNNER_TEMP/canary-lookup.json"

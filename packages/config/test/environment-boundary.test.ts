@@ -39,6 +39,8 @@ const CONTROL_PLANE_ENVIRONMENT_NAMES = [
   "AWS_RESTORE_ROLE_ARN",
   "AWS_BACKUP_BUCKET",
   "AWS_BACKUP_KMS_KEY_ARN",
+  "DATASET_DATABASE_URL",
+  "TRAINING_DATASET_PSEUDONYM_KEY",
 ] as const;
 
 describe("deployment environment boundaries", () => {

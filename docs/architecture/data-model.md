@@ -216,15 +216,16 @@ Provider effect states live in `packages/domain/src/provider-effect.ts`:
 
 ## Cross-cutting tables
 
-| Table                                                         | Purpose                                                                                                                        |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `app.schema_revisions`                                        | One row per migration with `minimum_runtime_revision`. Excluded from Prisma.                                                   |
-| `app.idempotency_records`                                     | Unique `(scope, idempotency_key)`, `request_hash`, stored receipt, claim token and generation. Also the provider-effect store. |
-| `app.audit_events`                                            | Append-only. Actor kind, correlation id, before and after JSON, `ip_hash`.                                                     |
-| `app.outbox_events`                                           | Transactional outbox. See [background-jobs.md](background-jobs.md).                                                            |
-| `app.job_runs`                                                | Durable worker attempt with lane, lease and heartbeat.                                                                         |
-| `app.ai_prompt_versions`, `app.ai_runs`, `app.ai_run_sources` | Prompt rows, one row per model call, immutable input sources. See [ai-platform.md](ai-platform.md).                            |
-| `app.webhook_inbox`                                           | Verified provider payloads with lease and retention columns.                                                                   |
+| Table                                                         | Purpose                                                                                                                                                                                                                            |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.schema_revisions`                                        | One row per migration with `minimum_runtime_revision`. Excluded from Prisma.                                                                                                                                                       |
+| `app.idempotency_records`                                     | Unique `(scope, idempotency_key)`, `request_hash`, stored receipt, claim token and generation. Also the provider-effect store.                                                                                                     |
+| `app.audit_events`                                            | Append-only. Actor kind, correlation id, before and after JSON, `ip_hash`.                                                                                                                                                         |
+| `app.outbox_events`                                           | Transactional outbox. See [background-jobs.md](background-jobs.md).                                                                                                                                                                |
+| `app.job_runs`                                                | Durable worker attempt with lane, lease and heartbeat.                                                                                                                                                                             |
+| `app.ai_prompt_versions`, `app.ai_runs`, `app.ai_run_sources` | Prompt rows, one row per model call, immutable input sources. See [ai-platform.md](ai-platform.md).                                                                                                                                |
+| `app.webhook_inbox`                                           | Verified provider payloads with lease and retention columns.                                                                                                                                                                       |
+| `app.training_dataset_releases`                               | Immutable ledger of training dataset releases: as-of bound, production project ref, head, versions, pseudonym key id, selection, counts and a unique manifest checksum. Written only by `private.record_training_dataset_release`. |
 
 ## Modelling conventions
 
@@ -296,7 +297,10 @@ Tables that hold personal data:
 Protection layers:
 
 1. Structural: RLS on every table, no runtime table grants, access only through
-   doors.
+   doors. The non-runtime `provena_dataset_reader` reads only granted columns.
+   It never reads `people`, `members`, chat turns or message bodies, and it
+   reads snapshot names and Company names and domains only so an export can
+   scrub them. See [database-access.md](database-access.md).
 2. Hashing instead of storage: `value_hmac`, `checked_identifier_hashes_json`,
    `ip_hash`, test recipient hashes.
 3. Retention doors: `private.redact_expired_webhook_payloads`,
@@ -308,6 +312,14 @@ Protection layers:
 5. Backups: `infrastructure/backups/production-classification.json` assigns a
    disposition per table. See
    [operations-and-infrastructure.md](operations-and-infrastructure.md).
+6. Training export de-identification:
+   `packages/domain/src/training-dataset-redaction.ts` replaces identifiers
+   with keyed HMAC pseudonyms, coarsens dates and moves protected-attribute
+   evidence to an audit partition. Member notes and other free text are
+   dropped when they match personal data or a name token. Candidate names and
+   client Company names and domains are read only to scrub them. Each release
+   is one immutable `app.training_dataset_releases` row written by
+   `private.record_training_dataset_release`.
 
 ## Known gaps
 

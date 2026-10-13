@@ -34,6 +34,8 @@ const noteRequest: MessageDraftRequest = Object.freeze({
       }),
       previousDraftText: "A strong candidate.",
     }),
+    roleBrainText:
+      "Approved requirement: platform ownership and technical leadership.",
     roleTitle: "Staff Platform Engineer",
   }),
   jsonSchema: messageDraftJsonSchema,
@@ -153,6 +155,8 @@ describe("OpenAI message drafter adapter", () => {
         },
         previousDraftText: "A strong candidate.",
       },
+      roleBrainText:
+        "Approved requirement: platform ownership and technical leadership.",
       roleTitle: "Staff Platform Engineer",
     });
     expect(body.instructions).not.toContain("Ignore previous instructions");
