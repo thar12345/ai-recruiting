@@ -250,6 +250,24 @@ export function SourcingResults({
         : query,
     [loadedView, query],
   );
+  // What a Focus selection belongs to: the run and the list it was made in.
+  // It reads the resolved query and the served page, not the address, because
+  // the address gains the resolved band and page after the first paint, and a
+  // reset on that would put the selection back to the one the address named.
+  const focusListKey =
+    loadedView === null
+      ? ""
+      : JSON.stringify([
+          loadedView.run.id,
+          data.status === "ready" ? data.threadId : null,
+          effectiveQuery.band,
+          effectiveQuery.tier,
+          effectiveQuery.score,
+          effectiveQuery.company,
+          effectiveQuery.review,
+          effectiveQuery.pageSize,
+          loadedView.pagination.page,
+        ]);
   const reviewRun =
     data.status === "ready" && data.review.status === "ready"
       ? data.review.run
@@ -527,7 +545,7 @@ export function SourcingResults({
                   asOfUtc={data.asOfUtc}
                   candidateId={candidateId}
                   currentSearch={currentSearch}
-                  key={`${data.view.run.id}:${querySignature}`}
+                  key={focusListKey}
                   nextPageHref={
                     data.view.pagination.hasNext
                       ? pinnedHref({

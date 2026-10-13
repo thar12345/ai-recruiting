@@ -54,6 +54,13 @@ type PendingFocus = "detail" | "panel" | "item";
  * decision yet, so `decisions` holds the receipts. When nothing is left, the
  * pane says so and offers the next page and Outreach.
  *
+ * A decision's action revalidates the Role's layout, and Next then fetches the
+ * page for the address as it stands. Rewriting the address while that fetch is
+ * in flight either drops its result, which leaves the run's counts stale until
+ * a reload, or turns it into a full page load. So until the page carries every
+ * decision made here, the advance, a choice and Back are shown at once and the
+ * address is written once, with the latest of them, when that page arrives.
+ *
  * The verdicts the Member disagrees with are held here, once for the page, so
  * a disagreement survives choosing another candidate and goes with the
  * decision when this one is approved or rejected.
@@ -104,6 +111,9 @@ export function ReviewFocusView({
     ReadonlyMap<string, SourcingResultsDecisionView>
   >(() => new Map());
   const [allDecided, setAllDecided] = useState(false);
+  // The address to write once the page carries the decisions made here: a
+  // candidate, null for none, undefined when nothing waits.
+  const waitingAddress = useRef<string | null | undefined>(undefined);
   const pendingFocus = useRef<PendingFocus | null>(null);
   const adoptedFallbackFor = useRef<string | null>(null);
   const [decisionPending, setDecisionPending] = useState(false);
@@ -131,6 +141,18 @@ export function ReviewFocusView({
     );
   };
 
+  // A decision is on the page once its row carries it, or the row left the
+  // page because of a Decision filter.
+  const pageCarriesDecisions = [...decisions.keys()].every((resultId) => {
+    const decidedRow = rows.find((row) => row.resultId === resultId);
+    return decidedRow === undefined || decidedRow.review?.decision != null;
+  });
+
+  const writeAddress = (resultId: string | null) => {
+    if (pageCarriesDecisions) writeCandidate(resultId);
+    else waitingAddress.current = resultId;
+  };
+
   const stacked = () =>
     typeof matchMedia === "function" && !matchMedia(sideBySideQuery).matches;
 
@@ -140,7 +162,7 @@ export function ReviewFocusView({
     setExplicit(true);
     setNotOnPage(false);
     setAllDecided(false);
-    writeCandidate(resultId);
+    writeAddress(resultId);
   };
 
   // Only a phone hides the list when a candidate is chosen, so only there
@@ -185,7 +207,7 @@ export function ReviewFocusView({
     setExplicit(false);
     setNotOnPage(false);
     setAllDecided(false);
-    writeCandidate(null);
+    writeAddress(null);
   };
 
   const decided = (resultId: string, decision: SourcingResultsDecisionView) => {
@@ -206,8 +228,15 @@ export function ReviewFocusView({
     setSelectedId(next);
     setExplicit(true);
     setNotOnPage(false);
-    writeCandidate(next);
+    waitingAddress.current = next;
   };
+
+  useEffect(() => {
+    if (!pageCarriesDecisions || waitingAddress.current === undefined) return;
+    const address = waitingAddress.current;
+    waitingAddress.current = undefined;
+    writeCandidate(address);
+  });
 
   useEffect(() => {
     if (vanished && adoptedFallbackFor.current !== selectedId) {

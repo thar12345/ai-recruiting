@@ -11,6 +11,7 @@ import {
   openSetupStep,
   expectReviewProgress,
   reviewCandidateList,
+  sourcingWorkspace,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -346,7 +347,9 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
     `/roles/${fixture.roleId}/sourcing?run=${settled.runId}&resultsCompany=name%3Aabsent`,
   );
   await expect(
-    page.getByText(sourcing.results.filters.noMatchesTitle),
+    (await sourcingWorkspace(page)).getByText(
+      sourcing.results.filters.noMatchesTitle,
+    ),
   ).toBeVisible();
   await expect(
     page.getByRole("combobox", { name: sourcing.results.filters.company }),
