@@ -187,7 +187,7 @@ export function groundCompanyBrainResearch(
   const sources = new Map<string, GroundedCompanyBrainSource>();
   for (const source of consultedSources) {
     const url = normalizeCompanyBrainSourceUrl(source.url);
-    if (url === null || sources.has(url)) {
+    if (url === null) {
       return invalid("company_brain_sources_invalid");
     }
     const hostname = new URL(url).hostname.toLowerCase();
@@ -200,6 +200,8 @@ export function groundCompanyBrainResearch(
     ) {
       return invalid("company_brain_sources_invalid");
     }
+    // Validate every observation before coalescing repeated canonical sources.
+    if (sources.has(url)) continue;
     sources.set(
       url,
       Object.freeze({

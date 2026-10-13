@@ -310,10 +310,14 @@ describe("schema compatibility", () => {
     // a Member's click. The deployed web build calls the 17-argument door, whose
     // signature and result shape are unchanged, so only the head moves and
     // every floor and runtime minimum stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261013071000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012231252");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012204221");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012204221");
+    //
+    // Sourcing prompt v20 corrects the provider schema for judgement ranking.
+    // Both runtimes require this immutable prompt activation; older builds
+    // must fail readiness against its schema floor.
+    expect(MAX_SCHEMA_REVISION).toBe("20261013194934");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261013194934");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261013194934");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261013194934");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

@@ -910,7 +910,10 @@ export const sourcingSearchSpecJsonSchema = Object.freeze({
         kind: { enum: ["signal", "judgement"], type: "string" },
         max: { type: ["integer", "null"] },
         min: { type: ["integer", "null"] },
-        signal: { enum: [...sourcingSearchSignals], type: ["string", "null"] },
+        signal: {
+          enum: [...sourcingSearchSignals, null],
+          type: ["string", "null"],
+        },
         text: {
           maxLength: maximumCriterionTextLength,
           type: ["string", "null"],

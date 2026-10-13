@@ -1,77 +1,19 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import Ajv from "ajv";
 
 import {
   sourcingChatQuestionsJsonSchema,
+  sourcingChecklistSpecSchema,
   sourcingChecklistSpecJsonSchema,
+  sourcingSearchCriterionSchema,
+  sourcingSearchSpecJsonSchema,
 } from "@provena/contracts";
 
-/**
- * S3 (PRO-302). Prompt v9's own embedded checklist branch was hand-pasted
- * into the migration with no check that it matched the contracts package's
- * own JSON Schema; this test closes that gap for v10 onward. The migration
- * hoists the checklist shape's own `$defs` to the envelope's top-level
- * `$defs` (required for OpenAI Structured Outputs' `$ref` resolution, which
- * is always relative to the whole schema document, never to a nested
- * subschema) and keeps the remaining `additionalProperties`/`properties`/
- * `required`/`type` keys as the `spec` field's checklist `anyOf` branch. This
- * test undoes exactly that split and asserts the reunited object is
- * byte-identical (by deep structural equality) to `sourcingChecklistSpecJsonSchema`,
- * so the two can never silently drift again.
- *
- * S4 (PRO-304) adds the same proof for prompt v11's new `questions` property
- * against `sourcingChatQuestionsJsonSchema`, and moves the "unchanged from
- * the previous prompt" comparison to v10: assumptions/reply/the legacy
- * branch are still byte-identical, and `questions` plus the checklist
- * branch's own `origin` requirement are the only new envelope surface.
- *
- * S6 (PRO-305) repoints this to prompt v12, whose only schema change from
- * v11 is the checklist branch's own `checklistRankingCriterion` and
- * `checklistRulePredicate` defs (the judgement predicate/preference) --
- * `assumptions`, `reply`, `questions` and the legacy branch stay
- * byte-identical.
- *
- * S7 (PRO-306) repoints this to prompt v14, whose only schema change from
- * v12 is the checklist branch's nullable array properties (`values`,
- * `companyIds`), rewritten from `type: ["array", "null"]` to
- * `anyOf: [array, null]` after OpenAI strict Structured Outputs answered the
- * v9-v12 form with `400 invalid_json_schema` (live canary attempt,
- * 2026-09-29).
- *
- * S7 (PRO-306) repoints this to prompt v14, whose only schema change from
- * v13 is `minItems: 1` on the checklist pool `filters` array and on every
- * nullable array's array branch (canary attempt 3: an empty pool passed strict
- * mode and failed zod), and whose template is v13's plus one sentence.
- *
- * T1 (PRO-308) repoints this to prompt v15, a schema-only prompt whose
- * template is v14's byte for byte and whose only schema change is the
- * checklist branch's new predicate kinds and nullable keys (`minMonths`,
- * `value`, and the definition's `fundingStages`/`minHeadcount`/`maxHeadcount`).
- * The teaching template is v16's, so the template test below asserts identity
- * with v14 rather than a sentence of difference.
- *
- * T7 (PRO-314) repoints this to prompt v16, the teaching template: its schema
- * is v15's byte for byte, and its template differs from v15's in five
- * paragraphs plus one new paragraph that holds all of the inferred-gender
- * teaching, so a later version can drop that paragraph and change nothing
- * else.
- *
- * M1 (PRO-316) repoints this to prompt v17, a schema-only prompt whose
- * template is v16's byte for byte and whose only schema change is the
- * definition predicate's `raisedWithinMonths`. The teaching template is v18's.
- *
- * M4 (PRO-319) repoints this to prompt v18, the teaching template for
- * `raisedWithinMonths`: its schema is v17's byte for byte, and its template
- * differs from v17's (which is v16's) in four paragraphs and adds none.
- *
- * M7 (PRO-322) repoints this to prompt v19: its schema is v18's byte for
- * byte, and its template differs from v18's in one paragraph, the `web_search`
- * one, and adds none.
- */
-
+/** The persisted provider schema and runtime contract must admit the same judgement preference. */
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261007000000_sourcing_chat_prompt_v19.sql",
+  "../../supabase/migrations/20261013194934_sourcing_chat_prompt_v20.sql",
   import.meta.url,
 );
 
@@ -83,12 +25,12 @@ async function readEmbeddedSchema(): Promise<unknown> {
     );
   assert.ok(
     match,
-    "prompt v19 migration must embed a $schema$-delimited schema",
+    "prompt v20 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v19's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v20's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -112,7 +54,7 @@ test("prompt v19's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v19's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v20's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -142,7 +84,7 @@ async function readMigration(name: string): Promise<string> {
 // Canary attempt 3 (2026-09-29): a checklist with an empty search pool passed
 // strict mode and failed zod. The stored schema holds the model to a non-empty
 // pool and to null rather than `[]` wherever a nullable array is used.
-test("prompt v19's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
+test("prompt v20's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
   const embedded = (await readEmbeddedSchema()) as EnvelopeSchema & {
     readonly $defs: unknown;
   };
@@ -196,46 +138,36 @@ async function readParagraphs(name: string): Promise<readonly string[]> {
   return match[1]!.split("\n\n");
 }
 
-const v18File = "20261005030000_sourcing_chat_prompt_v18.sql";
-const v19File = "20261007000000_sourcing_chat_prompt_v19.sql";
+const previousFile = "20261007000000_sourcing_chat_prompt_v19.sql";
+const currentFile = "20261013194934_sourcing_chat_prompt_v20.sql";
 
-// M7 (PRO-322): v19 changes the template only, so its embedded schema is v18's
-// string, byte for byte.
-test("prompt v19's embedded schema is v18's, byte for byte", async () => {
-  const v18 = schemaPattern.exec(await readMigration(v18File));
-  const v19 = schemaPattern.exec(await readMigration(v19File));
-  assert.ok(v18 && v19);
-  assert.equal(v19[1], v18[1]);
+test("prompt v20 changes only the nullable ranking signal enum from v19", async () => {
+  const previous = schemaPattern.exec(await readMigration(previousFile));
+  const current = schemaPattern.exec(await readMigration(currentFile));
+  assert.ok(previous && current);
+  const schema = JSON.parse(previous[1]!);
+  schema.$defs.checklistRankingCriterion.properties.signal.enum.push(null);
+  assert.deepEqual(JSON.parse(current[1]!), schema);
 });
 
-test("prompt v19's template has v18's paragraph count", async () => {
-  const v18 = await readParagraphs(v18File);
-  const v19 = await readParagraphs(v19File);
+test("prompt v20's template has v19's paragraph count", async () => {
+  const v18 = await readParagraphs(previousFile);
+  const v19 = await readParagraphs(currentFile);
   assert.equal(v18.length, 20);
   assert.equal(v19.length, 20);
 });
 
-// The web_search paragraph changes in place; every other paragraph is
-// byte-identical.
-const changedV18Paragraphs = [13];
-
-test("prompt v19 changes exactly one v18 paragraph, in place", async () => {
-  const v18 = await readParagraphs(v18File);
-  const v19 = await readParagraphs(v19File);
-  v18.forEach((paragraph, index) => {
-    const unchanged = v19[index] === paragraph;
-    assert.equal(
-      unchanged,
-      !changedV18Paragraphs.includes(index),
-      `paragraph ${index} ${unchanged ? "is unchanged" : "changed"} in v19`,
-    );
-  });
+test("prompt v20 keeps the v19 template byte for byte", async () => {
+  assert.deepEqual(
+    await readParagraphs(currentFile),
+    await readParagraphs(previousFile),
+  );
 });
 
 const genderPattern = /gender|\bmale\b|female/iu;
 
-test("prompt v19 keeps inferred gender in exactly one removable paragraph", async () => {
-  const v19 = await readParagraphs(v19File);
+test("prompt v20 keeps inferred gender in exactly one removable paragraph", async () => {
+  const v19 = await readParagraphs(currentFile);
   const matching = v19
     .map((paragraph, index) => ({ index, paragraph }))
     .filter(({ paragraph }) => genderPattern.test(paragraph));
@@ -246,8 +178,8 @@ test("prompt v19 keeps inferred gender in exactly one removable paragraph", asyn
   assert.equal(genderPattern.test(without), false);
 });
 
-test("prompt v19 keeps web search for public facts and off the message's own wording", async () => {
-  const paragraphs = await readParagraphs(v19File);
+test("prompt v20 keeps web search for public facts and off the message's own wording", async () => {
+  const paragraphs = await readParagraphs(currentFile);
   const search = paragraphs[13]!;
   for (const required of [
     "When a `web_search` tool is offered",
@@ -259,7 +191,7 @@ test("prompt v19 keeps web search for public facts and off the message's own wor
   ]) {
     assert.ok(
       search.includes(required),
-      `v19's search paragraph needs ${required}`,
+      `v20's search paragraph needs ${required}`,
     );
   }
   const template = paragraphs.join("\n\n");
@@ -301,7 +233,7 @@ test("prompt v19 keeps web search for public facts and off the message's own wor
 // array written as `type: ["array", "null"]` inside the recursive rule
 // definition (`400 invalid_json_schema`). The stored schema must never carry
 // that form anywhere in the checklist branch or its hoisted definitions.
-test("prompt v19's embedded schema writes no nullable array as a type array", async () => {
+test("prompt v20's embedded schema writes no nullable array as a type array", async () => {
   const embedded = await readEmbeddedSchema();
   const offenders: string[] = [];
   const walk = (node: unknown, path: string): void => {
@@ -327,4 +259,114 @@ test("prompt v19's embedded schema writes no nullable array as a type array", as
   walk(envelope.$defs, "$defs");
   walk(envelope.properties.spec.anyOf[1], "spec.anyOf[1]");
   assert.deepEqual(offenders, []);
+});
+
+test("stored provider schema and runtime both admit null judgement signals", async () => {
+  const envelope = (await readEmbeddedSchema()) as {
+    $defs: Record<string, unknown>;
+    properties: { spec: { anyOf: Record<string, unknown>[] } };
+  };
+  const providerSchema = {
+    ...envelope.properties.spec.anyOf[1],
+    $defs: envelope.$defs,
+  };
+  const validate = new Ajv({ strict: false }).compile(providerSchema);
+  const spec = {
+    kind: "checklist",
+    schemaVersion: 1,
+    sort: "stable",
+    filters: [
+      {
+        field: "current_title",
+        mode: "include",
+        origin: "chosen",
+        values: ["Engineer"],
+        companyIds: null,
+        min: null,
+        max: null,
+        radiusKm: null,
+      },
+    ],
+    requirements: [],
+    ranking: [
+      {
+        kind: "judgement",
+        signal: null,
+        text: "Has built developer tools",
+        weight: "medium",
+        values: null,
+        companyIds: null,
+        min: null,
+        max: null,
+      },
+    ],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  };
+  assert.equal(validate(spec), true, JSON.stringify(validate.errors));
+  assert.equal(sourcingChecklistSpecSchema.safeParse(spec).success, true);
+  const previousText = await readMigration(previousFile);
+  const match = schemaPattern.exec(previousText);
+  assert.ok(match);
+  const previousEnvelope = JSON.parse(match[1]!);
+  const previousValidate = new Ajv({ strict: false }).compile({
+    ...previousEnvelope.properties.spec.anyOf[1],
+    $defs: previousEnvelope.$defs,
+  });
+  assert.equal(previousValidate(spec), false);
+  assert.ok(
+    previousValidate.errors?.some(
+      (issue) =>
+        issue.instancePath === "/ranking/0/signal" && issue.keyword === "enum",
+    ),
+  );
+  const invalid = {
+    ...spec,
+    ranking: [{ ...spec.ranking[0], signal: "title_match" }],
+  };
+  assert.equal(sourcingChecklistSpecSchema.safeParse(invalid).success, false);
+});
+
+test("stored nullable enums admit null throughout the provider schema", async () => {
+  const offenders: string[] = [];
+  function walk(value: unknown, path: string): void {
+    if (Array.isArray(value)) {
+      value.forEach((child, index) => walk(child, `${path}[${index}]`));
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    const record = value as Record<string, unknown>;
+    if (
+      Array.isArray(record.type) &&
+      record.type.includes("null") &&
+      Array.isArray(record.enum) &&
+      !record.enum.includes(null)
+    )
+      offenders.push(path);
+    for (const [key, child] of Object.entries(record))
+      walk(child, `${path}.${key}`);
+  }
+  walk(await readEmbeddedSchema(), "schema");
+  assert.deepEqual(offenders, []);
+});
+
+test("legacy ranking provider schema admits the runtime judgement criterion", () => {
+  const criterion = {
+    kind: "judgement",
+    signal: null,
+    text: "Has built developer tools",
+    weight: "medium",
+    values: null,
+    companyIds: null,
+    min: null,
+    max: null,
+  };
+  const validate = new Ajv({ strict: false }).compile(
+    sourcingSearchSpecJsonSchema.$defs.rankingCriterion,
+  );
+  assert.equal(validate(criterion), true, JSON.stringify(validate.errors));
+  assert.equal(
+    sourcingSearchCriterionSchema.safeParse(criterion).success,
+    true,
+  );
 });

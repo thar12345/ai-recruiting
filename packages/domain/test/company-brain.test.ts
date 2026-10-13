@@ -49,6 +49,40 @@ describe("Company Brain grounding", () => {
     );
   });
 
+  it("coalesces repeated canonical sources after validating every observation", () => {
+    const sources = [
+      { title: "Synthetic profile", url: "https://research.example/company" },
+      { title: "Another title", url: "https://Research.Example:443/company" },
+      { url: "https://research.example/company" },
+    ];
+    const single = groundCompanyBrainResearch(
+      output(),
+      sources.slice(0, 1),
+      companyBrainSections,
+    );
+    expect(
+      groundCompanyBrainResearch(output(), sources, companyBrainSections),
+    ).toEqual(single);
+    expect(single.ok).toBe(true);
+    for (const invalidSource of [
+      { url: "https://127.0.0.1/private" },
+      { url: "not-a-url" },
+      { title: "person@example.com", url: "https://research.example/company" },
+      { title: "x".repeat(301), url: "https://research.example/company" },
+    ]) {
+      expect(
+        groundCompanyBrainResearch(
+          output(),
+          [...sources, invalidSource],
+          companyBrainSections,
+        ),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "company_brain_sources_invalid" },
+      });
+    }
+  });
+
   it("rejects unconsulted, unsafe, and out-of-scope sources", () => {
     const unconsulted = output();
     unconsulted.what_they_do.items[0]!.source_urls = [
@@ -85,6 +119,31 @@ describe("Company Brain grounding", () => {
       error: { code: "company_brain_output_invalid" },
       ok: false,
     });
+  });
+
+  it("still rejects duplicate and invalid citations when consulted sources repeat", () => {
+    const sources = [
+      { url: "https://research.example/company" },
+      { url: "https://Research.Example:443/company" },
+    ];
+    for (const citations of [
+      [
+        "https://research.example/company",
+        "https://Research.Example:443/company",
+      ],
+      ["https://unconsulted.example/about"],
+      ["https://127.0.0.1/private"],
+      ["malformed"],
+    ]) {
+      const research = output();
+      research.what_they_do.items[0]!.source_urls = citations;
+      expect(
+        groundCompanyBrainResearch(research, sources, companyBrainSections),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "company_brain_sources_invalid" },
+      });
+    }
   });
 
   it("rejects obvious personal contact data", () => {

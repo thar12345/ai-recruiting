@@ -131,23 +131,29 @@ describe("sourcingChecklistSpecSchema", () => {
     }
   });
 
-  // S6 (PRO-305) lifts S1's own ban on a judgement ranking preference.
-  it("accepts a judgement ranking preference", () => {
-    const spec = sdrChecklistSpec();
-    spec.ranking = [
-      {
-        companyIds: null,
-        kind: "judgement",
-        max: null,
-        min: null,
-        signal: null,
-        text: "Seems ambitious",
-        values: null,
-        weight: "medium",
-      },
-    ] as never;
-    const result = sourcingChecklistSpecSchema.safeParse(spec);
-    expect(result.success).toBe(true);
+  it("accepts a judgement ranking preference in provider and runtime schemas", () => {
+    const judgement = {
+      companyIds: null,
+      kind: "judgement",
+      max: null,
+      min: null,
+      signal: null,
+      text: "Seems ambitious",
+      values: null,
+      weight: "medium",
+    };
+    const spec = { ...sdrChecklistSpec(), ranking: [judgement] };
+    expect(sourcingChecklistSpecSchema.safeParse(spec).success).toBe(true);
+    const providerSignal =
+      sourcingChecklistSpecJsonSchema.$defs.checklistRankingCriterion.properties
+        .signal;
+    expect(providerSignal.type).toContain("null");
+    expect(providerSignal.enum).toContain(judgement.signal);
+    const invalid = {
+      ...spec,
+      ranking: [{ ...judgement, signal: "title_match" }],
+    };
+    expect(sourcingChecklistSpecSchema.safeParse(invalid).success).toBe(false);
   });
 
   it("refuses a numeric predicate with no bound", () => {

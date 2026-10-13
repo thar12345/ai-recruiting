@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { companyBrainResearchJsonSchema } from "@provena/contracts";
+import {
+  companyBrainResearchJsonSchema,
+  companyBrainResearchOutputSchema,
+} from "@provena/contracts";
+import { groundCompanyBrainResearch } from "@provena/domain";
 
 import { createOpenAICompanyBrainResearchFromSender } from "../src/company-brain/openai-company-brain.js";
 
@@ -135,6 +139,57 @@ describe("OpenAI Company Brain adapter", () => {
       "$defs.item.properties.source_urls.uniqueItems",
       true,
     );
+  });
+
+  it("grounds research when completed searches repeat a canonical source", async () => {
+    const output = {
+      competitors: { coverage: "unknown", items: [] },
+      selling_points: { coverage: "unknown", items: [] },
+      stage_and_funding: { coverage: "unknown", items: [] },
+      talent_sources: { coverage: "unknown", items: [] },
+      what_they_do: {
+        coverage: "supported",
+        items: [
+          {
+            text: "Builds synthetic workflow software.",
+            source_urls: ["https://northstar.example/about"],
+          },
+        ],
+      },
+    };
+    const calls = [
+      "https://northstar.example/about",
+      "https://Northstar.Example:443/about",
+    ].map((url, index) => ({
+      action: {
+        queries: ["Synthetic company"],
+        sources: [{ type: "url", url }],
+        type: "search",
+      },
+      id: `search_synthetic_${index}`,
+      status: "completed",
+      type: "web_search_call",
+    }));
+    const result = await createOpenAICompanyBrainResearchFromSender({
+      create: vi
+        .fn()
+        .mockResolvedValue(
+          response({ output: calls, output_text: JSON.stringify(output) }),
+        ),
+    }).research(request);
+    expect(result.outcome).toBe("succeeded");
+    if (result.outcome !== "succeeded") return;
+    const grounded = groundCompanyBrainResearch(
+      companyBrainResearchOutputSchema.parse(result.output),
+      result.consultedSources,
+      request.requestedSections,
+    );
+    expect(grounded.ok).toBe(true);
+    if (!grounded.ok) return;
+    expect(grounded.value.sources).toHaveLength(1);
+    expect(grounded.value.items[0]?.sourceUrls).toEqual([
+      "https://northstar.example/about",
+    ]);
   });
 
   it("keeps injected identity text escaped inside the untrusted input", async () => {
