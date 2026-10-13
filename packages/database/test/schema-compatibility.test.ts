@@ -294,7 +294,14 @@ describe("schema compatibility", () => {
     // stored ledger floor and the worker minimum stay at 20261012204221. A web build that sends
     // it against a database without this revision would fail at the Member's
     // decision, so the web minimum follows the head and readiness fails first.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012231252");
+    //
+    // 20261013070000 revokes the web grant on the 17-argument pre-opt-in
+    // creation door (PRO-400). The function stays as the owner-run inner door
+    // of create_role_draft_with_company_policy_and_job_description, which the
+    // deployed web build already calls, and every build from before PRO-348 is
+    // already below the 20261012204221 floor. Nothing a runtime reads or
+    // writes changes shape, so only the head moves and every floor stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261013070000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012231252");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012204221");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012204221");
