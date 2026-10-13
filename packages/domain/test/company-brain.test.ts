@@ -121,6 +121,54 @@ describe("Company Brain grounding", () => {
     });
   });
 
+  it("admits a citation of a consulted site's front page and no other unconsulted URL", () => {
+    const consulted = [{ url: "https://research.example/company" }];
+    const frontPage = output();
+    frontPage.what_they_do.items[0]!.source_urls = [
+      "https://Research.Example/",
+      "https://research.example/company",
+    ];
+    const result = groundCompanyBrainResearch(
+      frontPage,
+      consulted,
+      companyBrainSections,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.items[0]?.sourceUrls).toEqual([
+      "https://research.example/",
+      "https://research.example/company",
+    ]);
+    expect(result.value.sources).toEqual([
+      expect.objectContaining({ url: "https://research.example/company" }),
+      {
+        checksumInput: JSON.stringify({
+          publisher: "research.example",
+          title: "research.example",
+          url: "https://research.example/",
+        }),
+        publisher: "research.example",
+        title: "research.example",
+        url: "https://research.example/",
+      },
+    ]);
+
+    for (const unconsulted of [
+      "https://research.example/other",
+      "https://other.example/",
+      "https://sub.research.example/",
+    ]) {
+      const cited = output();
+      cited.what_they_do.items[0]!.source_urls = [unconsulted];
+      expect(
+        groundCompanyBrainResearch(cited, consulted, companyBrainSections),
+      ).toMatchObject({
+        error: { code: "company_brain_sources_invalid" },
+        ok: false,
+      });
+    }
+  });
+
   it("still rejects duplicate and invalid citations when consulted sources repeat", () => {
     const sources = [
       { url: "https://research.example/company" },

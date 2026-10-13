@@ -198,7 +198,15 @@ function consultedSources(
         if (!isRecord(source) || typeof source.url !== "string") return null;
         sources.push(Object.freeze({ title: null, url: source.url }));
       }
-    } else if (action.type === "open_page" || action.type === "find") {
+    } else if (action.type === "open_page") {
+      if (
+        action.url !== undefined &&
+        action.url !== null &&
+        typeof action.url !== "string"
+      ) {
+        return null;
+      }
+    } else if (action.type === "find_in_page") {
       if (typeof action.url !== "string") return null;
     } else {
       return null;
