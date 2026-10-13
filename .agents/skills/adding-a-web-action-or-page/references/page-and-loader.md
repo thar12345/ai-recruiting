@@ -99,7 +99,7 @@ A client form uses `useActionState` with the server action and the idle constant
 When regions can fail separately, load them separately.
 
 - `apps/web/src/app/(workspace)/triage/page.tsx` uses `Promise.all` over four loaders, each returning its own status.
-- The sourcing page, `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`, wraps each region in its own `Suspense`, so a slow or failed results read never blocks the strategy cards.
+- The sourcing page, `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`, wraps the workspace, the Review step's results and its calibration card in their own `Suspense` boundaries, so a slow or failed results read never blocks the chat selector or the step switch.
 
 ## Gate closed
 

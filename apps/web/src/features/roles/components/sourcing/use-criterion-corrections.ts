@@ -19,8 +19,8 @@ export type RowCriterionCorrections = Readonly<{
 /**
  * PRO-347. The verdicts a Member has disagreed with, by criterion, until
  * Approve or Reject sends them. A criterion id belongs to one row, so one map
- * serves a whole table. A row decided from this screen stops being editable at
- * once, before the refreshed page shows what was stored.
+ * serves every candidate the view shows. A row decided from this screen stops
+ * being editable at once, before the refreshed page shows what was stored.
  */
 export function useCriterionCorrections() {
   const [drafts, setDrafts] = useState<
