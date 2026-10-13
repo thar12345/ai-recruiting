@@ -14,12 +14,17 @@ are in [triage.md](triage.md). The generic provider-effect protocol is in
 - Job states `pending`, `processing`, `succeeded`, `failed`, `dead_lettered`,
   `cancelled`. Draft states `suggested`, `edited`, `approved`, `sent`, `discarded`.
   The `message_drafts` row exists only once a job completes.
-- Inputs: a note uses the profile snapshot text and the candidate's messages. A
-  reply uses both sides of the thread, the approved Role Brain selling points, the
+- Inputs: submission-note v2 uses the complete saved sourcing profile (including
+  all retained employment and education), the candidate's messages, and all items
+  of the approved Role Brain. Profile and Brain renderings are checksum-pinned;
+  a changed or missing source refuses the claim. Queued v1 notes retain their
+  original profile projection and input shape. Without an approved Brain, v2
+  notes cannot assert specific role requirements. A reply uses both sides of the thread, the approved Role Brain selling points, the
   Company Brain summary and domain, the scheduling URL and the mailbox person.
   Sources are pinned at request time.
 - Grounding: `packages/domain/src/triage/note-grounding.ts` requires every note
-  sentence to trace to the profile or the candidate's words.
+  sentence to trace to the profile or the candidate's words. Role Brain context
+  supports fit reasoning and known terminology, never candidate qualifications.
   `reply-grounding.ts` restricts links to the Company domain or scheduling URL and
   forbids compensation figures and claims to know the recipient. `reply-body.ts`
   is the single plain-text sanitiser. A refusal is `draft_grounding_refused`.

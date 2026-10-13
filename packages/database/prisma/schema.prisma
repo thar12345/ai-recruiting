@@ -1707,6 +1707,7 @@ model members {
   submissions                                                             submissions[]
   submissions_submissions_withdrawn_by_member_idTomembers                 submissions[]                               @relation("submissions_withdrawn_by_member_idTomembers")
   suppression_events                                                      suppression_events[]
+  training_dataset_releases                                               training_dataset_releases[]
   triage_edge_cases                                                       triage_edge_cases[]
   triage_reply_send_history_corrections                                   triage_reply_send_history_corrections[]
   triage_reply_sends                                                      triage_reply_sends[]
@@ -3615,6 +3616,28 @@ model suppression_events {
   company_suppressions         company_suppressions  @relation(fields: [suppression_id], references: [id], onUpdate: NoAction)
 
   @@index([suppression_id, occurred_at], map: "suppression_events_suppression_occurred_idx")
+  @@schema("app")
+}
+
+model training_dataset_releases {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  as_of                DateTime @db.Timestamptz(6)
+  source_project_ref   String
+  source_environment   String
+  schema_revision      String
+  code_sha             String
+  projection_version   Int
+  evaluator_version    Int
+  redaction_version    Int
+  consent_policy_rule  String
+  pseudonym_key_id     String
+  selection_json       Json
+  row_counts_json      Json
+  manifest_checksum    String   @unique(map: "training_dataset_releases_manifest_key")
+  created_by_member_id String   @db.Uuid
+  created_at           DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members              members  @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "training_dataset_releases_created_by_fkey")
+
   @@schema("app")
 }
 
