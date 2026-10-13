@@ -260,6 +260,7 @@ test.describe("the Review step's Focus view", () => {
     ).toBeFocused();
     await expect(page).toHaveURL(/[?&]candidate=/u);
     expect(await readCandidateApprovalFootprint(roleId)).toEqual({
+      approvalFeedback: approvalBefore.approvalFeedback + 1,
       enrichmentOutbox: approvalBefore.enrichmentOutbox,
       memberships: approvalBefore.memberships,
       ready: approvalBefore.ready + 1,
