@@ -31,7 +31,7 @@
 --   refusal while it is in flight is asserted;
 -- - a `candidate_reply` job: its prompt is inactive here; suite 144 drafts one.
 begin;
-select plan(83);
+select plan(90);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -54,6 +54,8 @@ set local role provena_migrator;
 -- seeded lifecycle inside its own rolled-back transaction, as suite 135 rewinds
 -- the classifier prompt, and activates it again below.
 alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set activated_at = null, retired_at = null
+where capability = 'triage_submission_note';
 update app.ai_prompt_versions set activated_at = null
 where id = 'b7000000-0000-4000-8000-000000000002';
 alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
@@ -1218,6 +1220,46 @@ select is(
     || (pg_temp.d('awaiting-null') ->> 'outcome'),
   'actor_forbidden,not_found,invalid_request',
   'the awaiting-delivery read refuses a revoked Member, an unknown Role and a missing Role');
+
+-- New requests pin the complete profile and approved Brain. Clearing the
+-- approval pointer after enqueue must not change that queued context.
+insert into app.role_brain_items(role_brain_version_id,stable_key,section,display_text,structured_value_json,ordinal,origin_kind,created_by_member_id)
+values
+  (pg_temp.tid(4021),'submission-must-have','must_have','Outbound prospecting experience','{"minimumYears":2}',0,'human_authored',pg_temp.tid(11)),
+  (pg_temp.tid(4021),'submission-selling-point','selling_point','Sell a technical product',null,0,'human_authored',pg_temp.tid(11)),
+  (pg_temp.tid(4021),'submission-anti-pattern','anti_pattern','Avoid unsupported quota claims',null,0,'human_authored',pg_temp.tid(11));
+select is(pg_catalog.jsonb_array_length(private.triage_submission_role_brain_text(pg_temp.tid(4021))::jsonb->'items'),3,
+  'full Brain includes requirements, selling points and anti-patterns');
+select ok(exists(select 1 from pg_catalog.jsonb_array_elements(private.triage_submission_role_brain_text(pg_temp.tid(4021))::jsonb->'items')item
+  where item->>'section'='must_have' and item->'structuredValue'='{"minimumYears":2}'::jsonb),
+  'Brain context retains structured requirement values');
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set retired_at = now() where capability = 'triage_submission_note' and version_number = 1;
+update app.ai_prompt_versions set activated_at = now(), retired_at = null where capability = 'triage_submission_note' and version_number = 2;
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+set local role provena_web;
+insert into tr select 'rq-v2', to_jsonb(r) from private.request_message_draft(pg_temp.tid(12), pg_temp.tid(2),
+  pg_temp.k('c4s'), pg_temp.tid(6501), pg_temp.tid(900), 'submission_note', null, null, null, null) as r;
+set local role provena_migrator;
+select is(pg_temp.dv('rq-v2', 'outcome'), 'created', 'v2 request is accepted through the authorized Member door');
+select ok((select run.prompt_version_id = 'b7000000-0000-4000-8000-000000000004'
+  and run.input_manifest_json ? 'roleBrainVersionId'
+  from app.ai_runs run where run.id = pg_temp.du('rq-v2', 'ai_run_id')), 'v2 manifest pins the new prompt and approved Brain ID');
+select ok((select count(*) = 1 from app.ai_run_sources source where source.ai_run_id = pg_temp.du('rq-v2', 'ai_run_id')
+  and source.source_type = 'role_brain_version'), 'approved Brain is an explicit source');
+update app.role_brains set latest_approved_version_id = null where role_id = pg_temp.s(4, 'role_id');
+set local role provena_worker;
+insert into tr select 'claim-v2', to_jsonb(c) from private.claim_message_draft(pg_temp.du('rq-v2', 'job_id')) as c;
+set local role provena_migrator;
+select ok(pg_temp.dv('claim-v2', 'outcome') = 'claimed'
+  and pg_temp.d('claim-v2')->'input_json'->>'profileSnapshotText' = (
+    select private.triage_submission_profile_text(source.source_id) from app.ai_run_sources source
+    where source.ai_run_id = pg_temp.du('rq-v2', 'ai_run_id') and source.source_type = 'profile_snapshot'),
+  'worker receives the complete pinned profile');
+select is(pg_temp.d('claim-v2')->'input_json'->>'roleBrainText', (
+    select private.triage_submission_role_brain_text(source.source_id) from app.ai_run_sources source
+    where source.ai_run_id = pg_temp.du('rq-v2', 'ai_run_id') and source.source_type = 'role_brain_version'),
+  'worker receives the original approved Brain even after approval pointer changes');
 
 select * from finish();
 rollback;

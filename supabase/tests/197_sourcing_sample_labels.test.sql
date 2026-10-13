@@ -92,8 +92,8 @@ select is(
     from pg_catalog.pg_policy as policy
     where policy.polrelid = 'app.sourcing_sample_labels'::pg_catalog.regclass
   ),
-  array['backup_select'],
-  'only the backup read policy exists on the labels table'
+  array['backup_select', 'sourcing_sample_labels_dataset_reader_select'],
+  'only the backup and dataset reader read policies exist on the labels table'
 );
 select ok(
   pg_catalog.has_table_privilege('provena_backup', 'app.sourcing_sample_labels', 'select'),

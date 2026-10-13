@@ -34,7 +34,7 @@ on:
         type: boolean
 
 permissions:
-  actions: read
+  actions: write
   contents: read
   deployments: write
 
@@ -103,6 +103,15 @@ jobs:
             test "${GITHUB_REF}" = "refs/heads/main"
             node scripts/infrastructure/release-batches-cli.ts manual "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" "${RELEASE_BATCHES_ENABLED}"
           fi
+
+      - name: Wake release controller
+        if: always() && inputs.release_batch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/release-batches.yml/dispatches" --input - <<'JSON'
+          {"ref":"main","inputs":{"operation":"tick"}}
+          JSON
 
       - name: Preflight staging release configuration
         env:
@@ -546,8 +555,8 @@ jobs:
           if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            test "${TARGET_SCHEMA_HEAD}" = "20261012151000"
-            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261012150000"
+            test "${TARGET_SCHEMA_HEAD}" = "20261012220000"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261012204221"
             test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"
             test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
             test "${EXPECTED_SENDING_RELEASE_ENABLED}" != "1"
@@ -646,10 +655,10 @@ jobs:
                 expected_sha="${GITHUB_SHA}"
                 jq --exit-status --arg minimum "${target_minimum}" '
                   .status == "ready" and
-                  .schemaRevision == "20261012151000" and
-                  .minimumRuntimeSchemaRevision == "20261012150000" and
+                  .schemaRevision == "20261012220000" and
+                  .minimumRuntimeSchemaRevision == "20261012204221" and
                   .runtimeMinimumSchemaRevision == $minimum and
-                  .runtimeMaximumSchemaRevision == "20261012151000" and
+                  .runtimeMaximumSchemaRevision == "20261012220000" and
                   .sendingReleaseEnabled == false and
                   .slackClientApprovalEnabled == false
                 ' "${source_file}" > /dev/null

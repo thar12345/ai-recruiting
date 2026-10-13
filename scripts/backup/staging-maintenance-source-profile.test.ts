@@ -14,7 +14,14 @@ test("review source pins the hosted October 8 contract without changing older pr
     webMinimum: "20261008010000",
     workerMinimum: "20261008010000",
   });
-  for (const profile of ["sending", "slack", "sourcing", "review"] as const) {
+  for (const profile of [
+    "sending",
+    "slack",
+    "sourcing",
+    "review",
+    "lineage",
+    "judgement",
+  ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];
     assert.equal(
@@ -26,7 +33,6 @@ test("review source pins the hosted October 8 contract without changing older pr
   for (const [head, floor] of [
     ["20261008010000", "20261008000000"],
     ["20261009000000", "20261009000000"],
-    ["20261010000000", "20261010000000"],
   ])
     assert.throws(() => stagingMaintenanceSourceFromLedger(head!, floor!));
 });
@@ -61,4 +67,49 @@ test("review maintenance requires each hosted environment's pinned branch and pr
       maintenanceEnvironmentMatches(environment, ref, "review", project),
       false,
     );
+});
+
+test("completed judgement recovery pins the current schema and refuses a different floor or target", () => {
+  assert.equal(
+    stagingMaintenanceSourceFromLedger("20261012204221", "20261012204221"),
+    "judgement",
+  );
+  assert.deepEqual(stagingMaintenanceSources.judgement, {
+    head: "20261012204221",
+    floor: "20261012204221",
+    webMinimum: "20261012204221",
+    workerMinimum: "20261012204221",
+  });
+  for (const [head, floor] of [
+    ["20261012204221", "20261012150000"],
+    ["20261013000000", "20261013000000"],
+  ])
+    assert.throws(() => stagingMaintenanceSourceFromLedger(head!, floor!));
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      "refs/heads/production-release",
+      "judgement",
+      "rnhlaavrhzcjalzhsomi",
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      "refs/heads/main",
+      "judgement",
+      "rnhlaavrhzcjalzhsomi",
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      "refs/heads/production-release",
+      "judgement",
+      "awlmdhtbmdygijyshhyp",
+    ),
+    false,
+  );
 });

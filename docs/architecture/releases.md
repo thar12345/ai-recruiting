@@ -75,6 +75,10 @@ Maintenance and operator workflows, all manual:
 
 The controller is `.github/workflows/release-batches.yml`.
 It runs after workflow completion, on a bounded schedule and on manual dispatch.
+After admission, child workflows dispatch a controller tick before hosted effects.
+The shared lock queues that tick until the child concludes, including on failure.
+A failed dispatch prevents hosted effects rather than relabeling a completed cutover.
+The schedule is a recovery fallback rather than the observation clock.
 It checks out trusted main and consumes no artifacts from the triggering run.
 
 1. Admission selects the newest green main commit after the successful production
@@ -95,12 +99,16 @@ It checks out trusted main and consumes no artifacts from the triggering run.
    readiness, schema windows, sending gates, the active Inngest registry and the
    triggerless infrastructure canary. It is
    `.github/workflows/observe-release-batch.yml`.
-7. A healthy window lasts at least two hours. Samples occur at bounded intervals.
-   A long sample gap restarts the window. Promotion requires a recent sample and
-   its successful workflow conclusion.
+7. One bounded runner holds the release lane throughout the two-hour health
+   window. It probes staging at ten-minute intervals and persists each passing
+   sample in the ledger. The loop is
+   `scripts/infrastructure/observe-release-window.ts`.
+   A long sample gap restarts the window. A failed probe stops the observer.
+   Promotion requires a recent sample and a successful observer conclusion.
 8. Production receives the exact staged source SHA. Main can advance without
    changing the candidate. The production child rejects expired samples.
-9. Successful production closes the batch. The next admission coalesces waiting
+9. Successful production closes the batch and explicitly wakes admission.
+   The next admission coalesces waiting
    merges into the newest green main commit.
 
 ## Gates and authority
@@ -109,8 +117,7 @@ It checks out trusted main and consumes no artifacts from the triggering run.
 `1` enables transitions. Blank or absent pauses them. Pause does not interrupt an
 already executing deployment.
 
-The shared concurrency queue never cancels a running release. No runner sleeps
-through the observation window. Manual deploys cannot replace a healthy held batch. A paused blocked batch
+The shared concurrency queue never cancels a running release. The observer holds a runner for the bounded observation window. Manual deploys cannot replace a healthy held batch. A paused blocked batch
 permits explicit manual repair under the same lock.
 Automated production permits only candidate branches in its environment policy;
 staging also permits guarded manual main deployments. The controller verifies

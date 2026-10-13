@@ -10,13 +10,14 @@ Group roles are `NOLOGIN`, `NOINHERIT` and `NOBYPASSRLS`, with no passwords.
 `supabase/migrations/20260827114317_create_database_foundations.sql` creates
 them.
 
-| Group role                 | Purpose                                                                                                                                                                                                          |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                     |
-| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                         |
-| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                               |
-| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                   |
-| `provena_release_operator` | Non-login. May execute only the sending-release authority functions. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`. |
+| Group role                 | Purpose                                                                                                                                                                                                                                  |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                                             |
+| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                                                 |
+| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                       |
+| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                           |
+| `provena_release_operator` | Non-login. May execute only the sending-release authority functions. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`.                         |
+| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012220000_training_dataset_reader.sql`. |
 
 Each runtime connects through its own login role that inherits one group:
 `provena_web_login`, `provena_worker_login`, their `_blue` and `_green` slot
@@ -38,6 +39,19 @@ Provisioning:
   (`packages/config/src/internal/release-env.ts`). Passwords travel through
   transaction-local settings, never SQL text.
 - Backup: `scripts/backup/provision-database-login.ts`.
+- Training dataset: `scripts/dataset/provision-database-login.ts`
+  (`pnpm dataset:database:provision -- production`) creates
+  `provena_dataset_reader_login` on production only.
+  `packages/config/src/internal/dataset-env.ts` refuses any `APP_ENV` other
+  than `production` and any project other than the pinned production project.
+  The login inherits `provena_dataset_reader`, has `connection limit 1` and
+  expires four hours after it is provisioned. The script then connects as the
+  login, checks its attributes, membership, function authority, timeouts and
+  schema revision, requires a select on `app.people` to fail with `42501`,
+  requires the reader's column grants and policies to equal the training dataset
+  classification, and requires a second session to be refused. `--revoke` removes the login
+  attribute, password and membership, and refuses while the login has a
+  session. `pnpm local:health` fails when the login exists locally.
 
 Per-login timeouts: web has short statement, lock and idle limits. Worker has a
 longer statement limit and no lock timeout. The client repeats them in
@@ -95,6 +109,20 @@ described in [data-model.md](data-model.md), and
 `private.load_protected_attribute_rule_usage`, described in
 [sourcing.md](sourcing.md), are report doors.
 
+The training dataset reader has one write door,
+`private.record_training_dataset_release`. It appends one
+`app.training_dataset_releases` row per manifest checksum and one audit event.
+It raises `22023` for malformed input, including any source environment but
+`production`. Its outcomes are `recorded`, `replayed`, `conflict`,
+`actor_forbidden` and `schema_mismatch`, the last when the release names a
+revision other than the current head. The reader may also execute
+`app.current_backup_schema_state()` and
+`private.company_training_use_allowed_at`.
+`scripts/dataset/export-training-dataset.ts` is its only caller, through
+`provena_dataset_reader_login`, after it writes a release bundle; a dry run
+never calls it. A production export connects only while
+`scripts/dataset/export-sign-off.ts` names the legal sign-off.
+
 Door rules:
 
 - Functions are owned by `provena_migrator`, set `search_path = ''`, are revoked
@@ -110,6 +138,14 @@ Door rules:
   `provena_backup`. Later migrations repeat this per new table.
 - Runtime roles have no policies. RLS is defence in depth: a stray table grant
   would still return no rows.
+- `provena_dataset_reader` holds no table-level privilege. Each table it reads
+  has a column grant and one `<table>_dataset_reader_select` policy, so
+  `select *` fails wherever a column is unclassified. The policies on
+  `review_actions`, `ai_runs`, `ai_run_sources` and `ai_prompt_versions` filter
+  rows to Approve and Reject decisions and to the sourcing profile judge, so the
+  role never reads a Skip or sourcing chat output. The rest use `true`.
+  `supabase/tests/201_training_dataset_reader.test.sql` pins the exact column
+  set and the filters.
 - `storage.objects` policies for `authenticated` key on `auth.uid()` and call
   `private.authorize_intake_transcript_object`. Buckets are listed in
   [operations-and-infrastructure.md](operations-and-infrastructure.md).
@@ -223,6 +259,18 @@ lists Storage buckets. `scripts/backup/classification.ts` requires the list to
 equal the live set of tables and checks backup read policies. `pnpm local:health`
 runs the check. Recovery design is in
 [operations-and-infrastructure.md](operations-and-infrastructure.md).
+
+## Training dataset classification
+
+`infrastructure/training-dataset/column-classification.json` lists every column
+`provena_dataset_reader` may read, with a disposition: `include`,
+`pseudonymize`, `coarsen`, `gate`, `audit-only`, `read-for-scrub` or
+`selection-only`. It also names each table's release file and its policy row
+filter as Postgres renders it. `read-for-scrub` and `selection-only` columns are
+granted but never written to a release. `scripts/dataset/classification.ts`
+requires the live column grants and `<table>_dataset_reader_select` policies to
+equal the file, and refuses any table-level grant to the role. `pnpm local:health`
+runs the check.
 
 ## Known gaps
 
