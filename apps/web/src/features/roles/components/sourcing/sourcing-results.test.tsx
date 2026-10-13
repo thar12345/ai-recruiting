@@ -914,12 +914,30 @@ describe("SourcingResults inline review (PRO-329)", () => {
       );
     }
 
-    /** The page the decision's action revalidated, as the router delivers it. */
-    function deliverRefreshedPage(rerender: (ui: React.ReactElement) => void) {
+    /** The page the decision's action revalidated, as the router delivers it:
+     * `decidedIds` carry their stored decision, the rest are as they were. */
+    function deliverRefreshedPage(
+      rerender: (ui: React.ReactElement) => void,
+      decidedIds: readonly string[],
+    ) {
       rerender(
         <SourcingResults
           candidateId={null}
-          data={data({ rows: three })}
+          data={data({
+            rows: three.map((candidate) =>
+              decidedIds.includes(candidate.resultId)
+                ? {
+                    ...candidate,
+                    review: reviewRow(candidate.resultId, {
+                      decision: decidedDecision,
+                      reviewable: false,
+                      reviewDisposition: "approved",
+                      unavailableReason: "already_decided",
+                    }),
+                  }
+                : candidate,
+            ),
+          })}
           reviewRuns={noOtherRuns}
           roleId={roleId}
           query={query}
@@ -929,8 +947,9 @@ describe("SourcingResults inline review (PRO-329)", () => {
         />,
       );
     }
+    const janeId = reviewableRow.resultId;
 
-    it("advances to the next undecided candidate at once and writes it to the address when the refreshed page arrives", async () => {
+    it("advances to the next undecided candidate at once and writes it to the address when the page carries the decision", async () => {
       const { rerender } = render(data({ rows: three }));
       await approveSelected();
       expect(
@@ -948,8 +967,8 @@ describe("SourcingResults inline review (PRO-329)", () => {
       // revalidates, and a rewrite in the meantime drops that fetch or turns it
       // into a full page load.
       expect(replaceState).not.toHaveBeenCalled();
-      deliverRefreshedPage(rerender);
-      expect(replaceState).toHaveBeenLastCalledWith(
+      deliverRefreshedPage(rerender, [janeId]);
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
         null,
         "",
         `/roles/${roleId}/sourcing?candidate=${secondId}`,
@@ -959,17 +978,34 @@ describe("SourcingResults inline review (PRO-329)", () => {
       expect(mocks.replace).not.toHaveBeenCalled();
     });
 
-    it("lets a choice made before the refreshed page arrives replace the advance", async () => {
+    it("writes only the latest choice, and only once the page carries the decision", async () => {
       const { rerender } = render(data({ rows: three }));
       await approveSelected();
+      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
+      expect(
+        candidateList().getByRole("button", { name: /Theo/u }),
+      ).toHaveAttribute("aria-current", "true");
+      fireEvent.click(candidateList().getByRole("button", { name: /Dana/u }));
+      // A page that does not carry the decision yet is not the one waited for.
+      deliverRefreshedPage(rerender, []);
+      expect(replaceState).not.toHaveBeenCalled();
+      deliverRefreshedPage(rerender, [janeId]);
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${secondId}`,
+      );
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it("writes a choice at once when no decision is waiting on the page", async () => {
+      render(data({ rows: three }));
       fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
       expect(replaceState).toHaveBeenCalledExactlyOnceWith(
         null,
         "",
         `/roles/${roleId}/sourcing?candidate=${thirdId}`,
       );
-      deliverRefreshedPage(rerender);
-      expect(replaceState).toHaveBeenCalledOnce();
     });
 
     it("stores the filters, the page and the candidate's place in the Focus view (PRO-344)", async () => {
@@ -1005,30 +1041,6 @@ describe("SourcingResults inline review (PRO-329)", () => {
         contextPageSize: "50",
         contextView: "focus",
       });
-    });
-
-    it("asks for a refresh when another candidate is chosen before the decision's page has arrived", async () => {
-      render(data({ rows: three }));
-      await approveSelected();
-      expect(mocks.refresh).not.toHaveBeenCalled();
-      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
-      expect(mocks.refresh).toHaveBeenCalledOnce();
-      fireEvent.click(candidateList().getByRole("button", { name: /Dana/u }));
-      expect(mocks.refresh).toHaveBeenCalledTimes(2);
-    });
-
-    it("leaves the address change alone when nothing is waiting on a refresh", () => {
-      render(data({ rows: three }));
-      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
-      expect(mocks.refresh).not.toHaveBeenCalled();
-    });
-
-    it("stops asking once the refreshed page has arrived", async () => {
-      const { rerender } = render(data({ rows: three }));
-      await approveSelected();
-      deliverRefreshedPage(rerender);
-      fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
-      expect(mocks.refresh).not.toHaveBeenCalled();
     });
 
     it("wraps past a decided candidate and then says every candidate is decided", async () => {

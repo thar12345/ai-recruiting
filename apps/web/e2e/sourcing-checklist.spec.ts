@@ -1091,6 +1091,7 @@ test.describe("the checklist card and Match/Near-miss bands at desktop width", (
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [matchRow, nearMissRow]);
     await page.reload();
+    await sourcingWorkspace(page);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-checklist-desktop-setup-axe-results",
       page,
@@ -1840,6 +1841,7 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
+    await sourcingWorkspace(page);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-setup-dark-mode-axe-results",
       page,
