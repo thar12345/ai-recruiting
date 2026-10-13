@@ -212,6 +212,12 @@ export function groundCompanyBrainResearch(
       }),
     );
   }
+  // The provider's search reports deep pages of a site while the model cites
+  // that site's front page for site-wide facts. The front page of a consulted
+  // site is the one citation admitted beyond the reported source set.
+  const consultedSiteRoots = new Set(
+    [...sources.keys()].map((url) => `${new URL(url).origin}/`),
+  );
 
   const requested = new Set(requestedSections);
   const coverage = {} as Record<CompanyBrainSection, CompanyBrainCoverage>;
@@ -242,10 +248,29 @@ export function groundCompanyBrainResearch(
       const sourceUrls = item.source_urls.map(normalizeCompanyBrainSourceUrl);
       if (
         sourceUrls.some((url) => url === null) ||
-        new Set(sourceUrls).size !== sourceUrls.length ||
-        sourceUrls.some((url) => url === null || !sources.has(url))
+        new Set(sourceUrls).size !== sourceUrls.length
       ) {
         return invalid("company_brain_sources_invalid");
+      }
+      for (const url of sourceUrls as readonly string[]) {
+        if (sources.has(url)) continue;
+        if (!consultedSiteRoots.has(url) || sources.size >= 100) {
+          return invalid("company_brain_sources_invalid");
+        }
+        const hostname = new URL(url).hostname.toLowerCase();
+        sources.set(
+          url,
+          Object.freeze({
+            checksumInput: JSON.stringify({
+              publisher: hostname,
+              title: hostname,
+              url,
+            }),
+            publisher: hostname,
+            title: hostname,
+            url,
+          }),
+        );
       }
       items.push(
         Object.freeze({

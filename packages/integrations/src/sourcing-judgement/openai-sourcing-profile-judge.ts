@@ -52,12 +52,14 @@ export type SourcingProfileJudgeOpenAIResponseSender = Readonly<{
     options: Readonly<{
       maxRetries: 0;
       signal: AbortSignal;
-      timeout: 60_000;
+      timeout: 150_000;
     }>,
   ) => Promise<Response>;
 }>;
 
-const timeoutMilliseconds = 60_000 as const;
+// One attempt runs in its own worker step and must settle inside the batch
+// claim's 200 second lease.
+const timeoutMilliseconds = 150_000 as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

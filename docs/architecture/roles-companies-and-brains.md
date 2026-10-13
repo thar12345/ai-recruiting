@@ -200,10 +200,13 @@ Web-researched, source-cited knowledge about a client Company. Sections are in
   `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
   approval step.
 - Grounding: `groundCompanyBrainResearch` accepts an item only when every cited
-  URL is in the completed provider `web_search` source set. It rejects obvious
-  personal data. Each consulted URL and title is validated before repeated
-  canonical URLs are coalesced. The first validated observation supplies the
-  stored title. Duplicate citations within an item remain invalid.
+  URL is in the completed provider `web_search` source set or is the front page
+  (`https://<host>/`) of a site in that set, which the search reports by its
+  deep pages while the model cites the site itself. An admitted front page is
+  stored as a source titled by its host. Any other unconsulted URL is rejected,
+  as is obvious personal data. Each consulted URL and title is validated before
+  repeated canonical URLs are coalesced. The first validated observation
+  supplies the stored title. Duplicate citations within an item remain invalid.
 - Adapter: `packages/integrations/src/company-brain/openai-company-brain.ts`,
   one Responses call with the hosted `web_search` tool required.
 - Paths: automatic on inline Company creation; manual `start_company_brain_generation`

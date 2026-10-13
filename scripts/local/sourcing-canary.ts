@@ -4,12 +4,14 @@ import { pathToFileURL } from "node:url";
 import {
   collectEmployerCompanyIds,
   evaluateSourcingChecklist,
-  runSourcingJudgementBatchWithRetries,
+  runSourcingJudgementBatch,
+  sourcingJudgementBatchMaxAttempts,
   runSourcingRun,
   setSourcingChecklistAllowance,
   type CompanyFactsClockPort,
   type CompanyFactsProviderPort,
   type CompleteSourcingChatTurnCommand,
+  type RunSourcingJudgementBatchOutcome,
   type SettleSourcingJudgementBatchCommand,
   type SourcingChatRecentTurn,
   type SourcingChatTurnClaim,
@@ -102,10 +104,34 @@ import {
   type LocalCompanyFacts,
 } from "./sourcing-local-company-facts.js";
 
+/** The worker spends the judge's attempts one step at a time; the canary spends
+ * them in one loop and stops at the first scored or non-retryable outcome. */
+async function runJudgementBatchAttempts(
+  port: SourcingRunEvaluationPort,
+  judge: SourcingProfileJudgePort,
+  jobId: string,
+  batchIndex: number,
+): Promise<RunSourcingJudgementBatchOutcome> {
+  let last: RunSourcingJudgementBatchOutcome = Object.freeze({
+    errorCode: "provider_unavailable" as const,
+    outcome: "unscored" as const,
+    retryable: false,
+  });
+  for (
+    let attempt = 0;
+    attempt < sourcingJudgementBatchMaxAttempts;
+    attempt += 1
+  ) {
+    last = await runSourcingJudgementBatch(port, judge, jobId, batchIndex);
+    if (last.outcome !== "unscored" || !last.retryable) return last;
+  }
+  return last;
+}
+
 /**
  * F14 (PRO-264). Mirrors A15 (`ai-account-canary.ts`): real provider
  * adapters (OpenAI, Crust) driven through the real application use cases
- * (`runSourcingChatTurn`, `runSourcingRun`, `runSourcingJudgementBatchWithRetries`)
+ * (`runSourcingChatTurn`, `runSourcingRun`, `runSourcingJudgementBatch`)
  * against inline, frozen in-memory ports with `unreachable` stubs, so nothing
  * is written to PostgreSQL. Only `preview` (the default) is safe to run
  * without a reviewed go-ahead; `execute` makes real, billed provider calls.
@@ -319,6 +345,7 @@ function turnObservations(
     ...emptySourcingCanaryObservations(),
     definitionRequirement:
       spec === undefined ? null : hasDefinitionRequirement(spec),
+    poolLocationFilter: spec === undefined ? null : hasPoolLocationFilter(spec),
     questionCount: completion?.questions?.length ?? null,
     repairRoundUsed: execution.repairRoundUsed,
     specKind: specKindOf(completion) ?? "none",
@@ -722,12 +749,7 @@ async function invokeRunCase(
 
   await Promise.all(
     batches.map((_batch, batchIndex) =>
-      runSourcingJudgementBatchWithRetries(
-        evaluationPort,
-        judge,
-        jobId,
-        batchIndex,
-      ),
+      runJudgementBatchAttempts(evaluationPort, judge, jobId, batchIndex),
     ),
   );
 
@@ -871,6 +893,21 @@ function hasDefinitionRequirement(spec: SourcingChecklistSpec): boolean {
     });
   }
   return found;
+}
+
+const poolLocationFields: ReadonlySet<string> = new Set([
+  "person_city",
+  "person_region",
+  "person_country",
+]);
+
+/** Whether the pool carries a person location the recruiter asked for --
+ * what "based in NYC" becomes, rather than a judgement about the profile. */
+function hasPoolLocationFilter(spec: SourcingChecklistSpec): boolean {
+  return spec.filters.some(
+    (filter) =>
+      (filter.derived ?? null) === null && poolLocationFields.has(filter.field),
+  );
 }
 
 function savedChecklistSpec(
@@ -1524,12 +1561,7 @@ async function invokeNycJudgementCase(
 
   await Promise.all(
     batches.map((_batch, batchIndex) =>
-      runSourcingJudgementBatchWithRetries(
-        evaluationPort,
-        judge,
-        jobId,
-        batchIndex,
-      ),
+      runJudgementBatchAttempts(evaluationPort, judge, jobId, batchIndex),
     ),
   );
 

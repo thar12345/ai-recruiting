@@ -1647,7 +1647,6 @@ export {
 export { toModelPreviewSample } from "./sourcing-profile-projection.ts";
 export {
   runSourcingJudgementBatch,
-  runSourcingJudgementBatchWithRetries,
   sourcingJudgementBatchMaxAttempts,
   sourcingProfileJudgementFailureCodes,
   unavailableSourcingProfileJudge,

@@ -13,7 +13,7 @@ import {
 
 /** The persisted provider schema and runtime contract must admit the same judgement preference. */
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261013194934_sourcing_chat_prompt_v20.sql",
+  "../../supabase/migrations/20261013221715_sourcing_chat_prompt_v21.sql",
   import.meta.url,
 );
 
@@ -25,12 +25,12 @@ async function readEmbeddedSchema(): Promise<unknown> {
     );
   assert.ok(
     match,
-    "prompt v20 migration must embed a $schema$-delimited schema",
+    "prompt v21 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v20's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v21's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -54,7 +54,7 @@ test("prompt v20's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v20's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v21's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -84,7 +84,7 @@ async function readMigration(name: string): Promise<string> {
 // Canary attempt 3 (2026-09-29): a checklist with an empty search pool passed
 // strict mode and failed zod. The stored schema holds the model to a non-empty
 // pool and to null rather than `[]` wherever a nullable array is used.
-test("prompt v20's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
+test("prompt v21's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
   const embedded = (await readEmbeddedSchema()) as EnvelopeSchema & {
     readonly $defs: unknown;
   };
@@ -138,47 +138,68 @@ async function readParagraphs(name: string): Promise<readonly string[]> {
   return match[1]!.split("\n\n");
 }
 
-const previousFile = "20261007000000_sourcing_chat_prompt_v19.sql";
-const currentFile = "20261013194934_sourcing_chat_prompt_v20.sql";
+const v19File = "20261007000000_sourcing_chat_prompt_v19.sql";
+const previousFile = "20261013194934_sourcing_chat_prompt_v20.sql";
+const currentFile = "20261013221715_sourcing_chat_prompt_v21.sql";
 
-test("prompt v20 changes only the nullable ranking signal enum from v19", async () => {
+test("prompt v21 keeps v20's schema byte for byte", async () => {
   const previous = schemaPattern.exec(await readMigration(previousFile));
   const current = schemaPattern.exec(await readMigration(currentFile));
   assert.ok(previous && current);
-  const schema = JSON.parse(previous[1]!);
-  schema.$defs.checklistRankingCriterion.properties.signal.enum.push(null);
-  assert.deepEqual(JSON.parse(current[1]!), schema);
+  assert.deepEqual(JSON.parse(current[1]!), JSON.parse(previous[1]!));
 });
 
-test("prompt v20's template has v19's paragraph count", async () => {
-  const v18 = await readParagraphs(previousFile);
-  const v19 = await readParagraphs(currentFile);
-  assert.equal(v18.length, 20);
-  assert.equal(v19.length, 20);
+test("prompt v21's template has v20's paragraph count", async () => {
+  const v20 = await readParagraphs(previousFile);
+  const v21 = await readParagraphs(currentFile);
+  assert.equal(v20.length, 20);
+  assert.equal(v21.length, 20);
 });
 
-test("prompt v20 keeps the v19 template byte for byte", async () => {
-  assert.deepEqual(
-    await readParagraphs(currentFile),
-    await readParagraphs(previousFile),
+// A live turn routed "New York City metro" to a judgement requirement with no
+// location pool filter, so the search pool was the whole dataset. v21 changes
+// only the routing paragraph: a named place is always a pool filter.
+test("prompt v21 changes only the routing paragraph from v20", async () => {
+  const v20 = await readParagraphs(previousFile);
+  const v21 = await readParagraphs(currentFile);
+  const routingIndex = 14;
+  for (const [index, paragraph] of v21.entries()) {
+    if (index === routingIndex) continue;
+    assert.equal(paragraph, v20[index], `paragraph ${index} must match v20`);
+  }
+  const routing = v21[routingIndex]!;
+  assert.ok(
+    routing.startsWith(
+      "Split the newest message into pieces and route each one:",
+    ),
   );
+  assert.notEqual(routing, v20[routingIndex]);
+  for (const required of [
+    "is always a pool filter on person_city, person_region or person_country",
+    "never a judgement requirement or preference in its stead",
+  ]) {
+    assert.ok(
+      routing.includes(required),
+      `v21's routing paragraph needs ${required}`,
+    );
+  }
 });
 
 const genderPattern = /gender|\bmale\b|female/iu;
 
-test("prompt v20 keeps inferred gender in exactly one removable paragraph", async () => {
-  const v19 = await readParagraphs(currentFile);
-  const matching = v19
+test("prompt v21 keeps inferred gender in exactly one removable paragraph", async () => {
+  const v21 = await readParagraphs(currentFile);
+  const matching = v21
     .map((paragraph, index) => ({ index, paragraph }))
     .filter(({ paragraph }) => genderPattern.test(paragraph));
   assert.equal(matching.length, 1);
   assert.equal(matching[0]!.index, 5);
   assert.ok(matching[0]!.paragraph.startsWith("Inferred gender."));
-  const without = v19.filter((_, index) => index !== 5).join("\n\n");
+  const without = v21.filter((_, index) => index !== 5).join("\n\n");
   assert.equal(genderPattern.test(without), false);
 });
 
-test("prompt v20 keeps web search for public facts and off the message's own wording", async () => {
+test("prompt v21 keeps web search for public facts and off the message's own wording", async () => {
   const paragraphs = await readParagraphs(currentFile);
   const search = paragraphs[13]!;
   for (const required of [
@@ -191,7 +212,7 @@ test("prompt v20 keeps web search for public facts and off the message's own wor
   ]) {
     assert.ok(
       search.includes(required),
-      `v20's search paragraph needs ${required}`,
+      `v21's search paragraph needs ${required}`,
     );
   }
   const template = paragraphs.join("\n\n");
@@ -211,7 +232,7 @@ test("prompt v20 keeps web search for public facts and off the message's own wor
     '"Under 30"',
     "or none recorded",
   ]) {
-    assert.ok(template.includes(required), `v19 must contain ${required}`);
+    assert.ok(template.includes(required), `v21 must contain ${required}`);
   }
   // The corpus sentence's own misspelling is never the template's example, so
   // the corpus case tests the rule and not recall of the example.
@@ -224,7 +245,7 @@ test("prompt v20 keeps web search for public facts and off the message's own wor
   ]) {
     assert.ok(
       !template.includes(forbidden),
-      `v19 must not contain ${forbidden}`,
+      `v21 must not contain ${forbidden}`,
     );
   }
 });
@@ -233,7 +254,7 @@ test("prompt v20 keeps web search for public facts and off the message's own wor
 // array written as `type: ["array", "null"]` inside the recursive rule
 // definition (`400 invalid_json_schema`). The stored schema must never carry
 // that form anywhere in the checklist branch or its hoisted definitions.
-test("prompt v20's embedded schema writes no nullable array as a type array", async () => {
+test("prompt v21's embedded schema writes no nullable array as a type array", async () => {
   const embedded = await readEmbeddedSchema();
   const offenders: string[] = [];
   const walk = (node: unknown, path: string): void => {
@@ -305,17 +326,17 @@ test("stored provider schema and runtime both admit null judgement signals", asy
   };
   assert.equal(validate(spec), true, JSON.stringify(validate.errors));
   assert.equal(sourcingChecklistSpecSchema.safeParse(spec).success, true);
-  const previousText = await readMigration(previousFile);
-  const match = schemaPattern.exec(previousText);
+  const v19Text = await readMigration(v19File);
+  const match = schemaPattern.exec(v19Text);
   assert.ok(match);
-  const previousEnvelope = JSON.parse(match[1]!);
-  const previousValidate = new Ajv({ strict: false }).compile({
-    ...previousEnvelope.properties.spec.anyOf[1],
-    $defs: previousEnvelope.$defs,
+  const v19Envelope = JSON.parse(match[1]!);
+  const v19Validate = new Ajv({ strict: false }).compile({
+    ...v19Envelope.properties.spec.anyOf[1],
+    $defs: v19Envelope.$defs,
   });
-  assert.equal(previousValidate(spec), false);
+  assert.equal(v19Validate(spec), false);
   assert.ok(
-    previousValidate.errors?.some(
+    v19Validate.errors?.some(
       (issue) =>
         issue.instancePath === "/ranking/0/signal" && issue.keyword === "enum",
     ),

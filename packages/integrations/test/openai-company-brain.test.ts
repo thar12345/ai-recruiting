@@ -379,6 +379,59 @@ describe("OpenAI Company Brain adapter", () => {
     });
   });
 
+  it("keeps the search's sources when the model also opened and searched within pages", async () => {
+    const result = await createOpenAICompanyBrainResearchFromSender({
+      create: vi.fn().mockResolvedValue(
+        response({
+          output: [
+            {
+              action: {
+                queries: ["Northstar northstar.example"],
+                sources: [
+                  { type: "url", url: "https://northstar.example/about" },
+                ],
+                type: "search",
+              },
+              id: "search_synthetic",
+              status: "completed",
+              type: "web_search_call",
+            },
+            {
+              action: { type: "open_page", url: null },
+              id: "open_synthetic",
+              status: "completed",
+              type: "web_search_call",
+            },
+            {
+              action: {
+                pattern: "founded",
+                type: "find_in_page",
+                url: "https://northstar.example/about",
+              },
+              id: "find_synthetic",
+              status: "completed",
+              type: "web_search_call",
+            },
+            {
+              content: [{ annotations: [], text: "{}", type: "output_text" }],
+              id: "message_synthetic",
+              role: "assistant",
+              status: "completed",
+              type: "message",
+            },
+          ],
+        }),
+      ),
+    }).research(request);
+    expect(result).toMatchObject({
+      consultedSources: [
+        { title: null, url: "https://northstar.example/about" },
+      ],
+      outcome: "succeeded",
+      toolCallCount: 3,
+    });
+  });
+
   it.each([
     [{ status: "incomplete" }, "provider_incomplete"],
     [

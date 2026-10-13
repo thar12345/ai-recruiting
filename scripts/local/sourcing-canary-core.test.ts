@@ -811,16 +811,18 @@ describe("sourcing canary acceptance", () => {
     }
   });
 
-  it("requires a checklist spec with a definition requirement for the NYC turn", () => {
+  it("requires a checklist spec with a definition requirement and a pool location for the NYC turn", () => {
     const plan = sourcingCanaryCases.find((item) => item.id === "nyc_sdr_turn");
     const observed = (
       specKind: "checklist" | "legacy" | "none",
       definitionRequirement: boolean,
+      poolLocationFilter: boolean | null = true,
     ) => ({
       ...base,
       observations: {
         ...emptySourcingCanaryObservations(),
         definitionRequirement,
+        poolLocationFilter,
         specKind,
       },
     });
@@ -834,6 +836,16 @@ describe("sourcing canary acceptance", () => {
     );
     assert.equal(
       acceptanceMet(plan?.acceptance, observed("legacy", true)),
+      false,
+    );
+    // A location the agent judged from profiles instead of filtering the pool
+    // is the failure the NYC reference exists to catch.
+    assert.equal(
+      acceptanceMet(plan?.acceptance, observed("checklist", true, false)),
+      false,
+    );
+    assert.equal(
+      acceptanceMet(plan?.acceptance, observed("checklist", true, null)),
       false,
     );
   });

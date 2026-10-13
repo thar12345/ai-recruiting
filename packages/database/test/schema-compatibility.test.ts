@@ -314,10 +314,18 @@ describe("schema compatibility", () => {
     // Sourcing prompt v20 corrects the provider schema for judgement ranking.
     // Both runtimes require this immutable prompt activation; older builds
     // must fail readiness against its schema floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261013194934");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261013194934");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261013194934");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261013194934");
+    //
+    // 20261013221711 makes sourcing judgement fail closed. Its ledger row keeps
+    // the 20261013194934 floor, so only the head passed through it.
+    //
+    // 20261013221715 is sourcing chat prompt v21: the routing paragraph makes a
+    // named place a pool filter rather than a judgement. Every sourcing chat
+    // prompt activation sets the runtime floor to its own revision, so the head
+    // and every floor move here together.
+    expect(MAX_SCHEMA_REVISION).toBe("20261013221715");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261013221715");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261013221715");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261013221715");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
