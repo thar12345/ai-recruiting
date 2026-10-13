@@ -736,7 +736,8 @@ export function SourcingChat({
         role="log"
         aria-label={t("chat.transcriptLabel")}
         aria-live="polite"
-        className="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto p-4"
+        className="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto p-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset lg:max-h-[70vh]"
+        tabIndex={0}
       >
         {view.turns.length === 0 && pendingMessage === null ? (
           <p className="m-auto max-w-sm text-center type-body text-muted-foreground">

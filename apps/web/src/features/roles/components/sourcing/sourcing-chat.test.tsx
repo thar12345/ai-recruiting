@@ -453,6 +453,15 @@ describe("SourcingChat", () => {
     ).toBeInTheDocument();
   });
 
+  it("caps the transcript height from the desktop breakpoint so the composer stays near the viewport", () => {
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
+    const log = screen.getByRole("log", { name: "Sourcing chat" });
+    expect(log).toHaveClass("lg:max-h-[70vh]", "overflow-y-auto");
+    // A scrollable region with no focusable content is unreachable by keyboard
+    // unless it is a tab stop itself.
+    expect(log).toHaveAttribute("tabindex", "0");
+  });
+
   it("shows no assumptions section when the agent stated none", () => {
     renderWithIntl(
       <SourcingChat
