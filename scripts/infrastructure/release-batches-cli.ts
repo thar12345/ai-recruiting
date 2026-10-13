@@ -1,10 +1,21 @@
 import { Releases, ghApi, number, sha } from "./release-batches.ts";
+import { runObservation } from "./observe-release-window.ts";
 
 const [command, repo, logUrl, ...args] = process.argv.slice(2);
 async function main(): Promise<void> {
   if (!repo || !logUrl) throw new Error("missing_repository_context");
   const releases = new Releases(ghApi(), repo, logUrl);
-  if (command === "policy") await releases.policy();
+  if (command === "production-source")
+    process.stdout.write("sha=" + (await releases.productionSource()) + "\n");
+  else if (command === "observe")
+    await runObservation(
+      releases,
+      number(Number(args[0])),
+      number(Number(args[1])),
+      number(Number(args[2])),
+    );
+  else if (command === "wake") await releases.wake();
+  else if (command === "policy") await releases.policy();
   else if (command === "tick") await releases.tick(args[0] ?? "");
   else if (command === "manual") await releases.manual(args[0] ?? "");
   else if (command === "stop")

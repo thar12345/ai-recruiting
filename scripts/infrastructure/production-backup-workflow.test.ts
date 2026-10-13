@@ -20,7 +20,7 @@ test("runs daily and manually only through the protected backup environment", ()
   assert.match(workflow, /schedule:[\s\S]*cron: "17 5 \* \* \*"/u);
   assert.match(workflow, /workflow_dispatch:/u);
   assert.match(workflow, /environment: production-backup/u);
-  assert.match(workflow, /group: production-backup/u);
+  assert.match(workflow, /group: release-lane\s+queue: max/u);
   assert.match(workflow, /cancel-in-progress: false/u);
   assert.match(workflow, /timeout-minutes: 30/u);
   assert.match(workflow, /test "\$\{GITHUB_REF\}" = "refs\/heads\/main"/u);
@@ -178,5 +178,23 @@ test("runs enrollment-control concurrency against the provisioned local database
   assert.match(
     regressionWorkflow,
     /Verify enrollment-control concurrency[\s\S]*run: pnpm test:enrollment-control-concurrency/u,
+  );
+});
+
+test("backup capture and recovery use the released production source, not main head", () => {
+  assert.match(workflow, /actions: read/u);
+  assert.match(workflow, /release-batches-cli[.]ts production-source/u);
+  assert.match(workflow, /ref: \$\{\{ steps[.]source[.]outputs[.]sha \}\}/u);
+  assert.match(
+    workflow,
+    /APP_VERSION: \$\{\{ steps[.]source[.]outputs[.]sha \}\}/u,
+  );
+  assert.ok(
+    workflow.indexOf("Check out the released production source") <
+      workflow.indexOf("Install dependencies"),
+  );
+  assert.ok(
+    workflow.indexOf("Select the released production source") <
+      workflow.indexOf("secrets.BACKUP_DATABASE_URL"),
   );
 });

@@ -453,8 +453,8 @@ test("reads protected schema state as the migrator before returning to the direc
   );
 });
 
-test("prepares reviewed Sourcing and candidate review sources on both hosted environments", async () => {
-  for (const profile of ["sourcing", "review"] as const) {
+test("prepares reviewed Sourcing, candidate review and lineage sources on both hosted environments", async () => {
+  for (const profile of ["sourcing", "review", "lineage"] as const) {
     for (const production of [false, true]) {
       const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
       const surface = {

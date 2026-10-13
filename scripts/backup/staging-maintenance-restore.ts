@@ -139,7 +139,7 @@ export async function verifyStagingRestoreBundle(
     manifest.environment === "staging" ||
       (manifest.environment === "production" &&
         manifest.projectRef === "rnhlaavrhzcjalzhsomi" &&
-        ["20261007000000", "20261008010000"].includes(
+        ["20261007000000", "20261008010000", "20261010000000"].includes(
           manifest.database.currentRevision,
         ) &&
         manifest.database.minimumRuntimeRevision ===

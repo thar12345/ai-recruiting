@@ -14,7 +14,13 @@ test("review source pins the hosted October 8 contract without changing older pr
     webMinimum: "20261008010000",
     workerMinimum: "20261008010000",
   });
-  for (const profile of ["sending", "slack", "sourcing", "review"] as const) {
+  for (const profile of [
+    "sending",
+    "slack",
+    "sourcing",
+    "review",
+    "lineage",
+  ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];
     assert.equal(
@@ -26,7 +32,6 @@ test("review source pins the hosted October 8 contract without changing older pr
   for (const [head, floor] of [
     ["20261008010000", "20261008000000"],
     ["20261009000000", "20261009000000"],
-    ["20261010000000", "20261010000000"],
   ])
     assert.throws(() => stagingMaintenanceSourceFromLedger(head!, floor!));
 });
