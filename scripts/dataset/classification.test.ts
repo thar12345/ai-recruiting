@@ -278,7 +278,7 @@ test("agrees with the exact column set and row filters the pgTAP suite pins", ()
   const suite = readFileSync(
     fileURLToPath(
       new URL(
-        "../../supabase/tests/199_training_dataset_reader.test.sql",
+        "../../supabase/tests/201_training_dataset_reader.test.sql",
         import.meta.url,
       ),
     ),
