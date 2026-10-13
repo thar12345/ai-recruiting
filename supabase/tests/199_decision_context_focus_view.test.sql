@@ -25,6 +25,8 @@ select function_privs_are('private', 'review_decision_context_v1_valid', array['
 select function_privs_are('private', 'review_decision_context_v1_valid', array['jsonb'],
   'anon', array[]::text[], 'the anonymous role cannot call the validator');
 
+-- The validator is callable by its owner only.
+set local role provena_migrator;
 \set k '{"schemaVersion":1,"band":"match","review":"all","tier":"all","score":"all","company":null,"view":"focus","page":2,"pageSize":25,"ordinalOnPage":3,"dwellMs":5321}'
 select is(private.review_decision_context_valid(:'k'::jsonb), true,
   'a version 1 context from the focus view is valid');
@@ -44,6 +46,8 @@ select is(private.review_decision_context_valid(
 select is(private.review_decision_context_valid(
   (:'k'::jsonb || '{"schemaVersion":2,"firstReasonCode":null,"dialogOpenMs":1200,"view":"grid"}'::jsonb)), false,
   'a version 2 context with an unknown view is refused');
+
+reset role;
 
 select * from finish();
 rollback;
