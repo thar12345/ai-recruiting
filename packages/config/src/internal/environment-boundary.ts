@@ -51,9 +51,15 @@ const BACKUP_ONLY_NAMES = [
   "AWS_BACKUP_KMS_KEY_ARN",
 ] as const;
 
+const DATASET_ONLY_NAMES = [
+  "DATASET_DATABASE_URL",
+  "TRAINING_DATASET_PSEUDONYM_KEY",
+] as const;
+
 const RUNTIME_FORBIDDEN_NAMES = new Set<string>([
   ...RELEASE_ONLY_NAMES,
   ...BACKUP_ONLY_NAMES,
+  ...DATASET_ONLY_NAMES,
 ]);
 
 function setDifference(

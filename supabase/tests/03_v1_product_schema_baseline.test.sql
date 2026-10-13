@@ -177,6 +177,7 @@ values
   ('submission_transcript_messages'),
   ('submissions'),
   ('suppression_events'),
+  ('training_dataset_releases'),
   ('transcript_lines'),
   ('triage_edge_cases'),
   ('triage_reply_send_history_corrections'),
@@ -1687,6 +1688,7 @@ values
   ('submission_slack_transcript_chunks'),
   ('submission_transcript_messages'),
   ('suppression_events'),
+  ('training_dataset_releases'),
   ('transcript_lines'),
   ('triage_edge_cases');
 
@@ -1816,7 +1818,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 51 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 52 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;
