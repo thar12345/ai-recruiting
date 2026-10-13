@@ -370,7 +370,12 @@ test("live maintenance preflight refuses active apps, open Auth or a substituted
 });
 
 test("production snapshots confine the reviewed profiles to the named project and closed gates", () => {
-  for (const sourceProfile of ["sourcing", "review", "lineage"] as const) {
+  for (const sourceProfile of [
+    "sourcing",
+    "review",
+    "lineage",
+    "judgement",
+  ] as const) {
     const project = "rnhlaavrhzcjalzhsomi";
     const production = {
       ...environment,

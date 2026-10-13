@@ -1614,28 +1614,55 @@ jobs:
           test "${INNGEST_ENVIRONMENT}" = "production"
           echo "Canonical worker is ready. Waiting up to 120 seconds for operator unarchive."
           app_file="${RUNNER_TEMP}/production-review-unarchive.json"
+          headers_file="${RUNNER_TEMP}/production-review-unarchive-headers.txt"
           deadline=$((SECONDS + 120))
           active=false
           for ((attempt = 1; attempt <= 60; attempt++)); do
             remaining=$((deadline - SECONDS))
             if ((remaining <= 0)); then break; fi
-            app_status="$(curl --silent --show-error --proto '=https' --tlsv1.2 \
-              --connect-timeout 10 --max-time "${remaining}" \
+            request_timeout=${remaining}
+            if ((request_timeout > 10)); then request_timeout=10; fi
+            : > "${headers_file}"
+            delay=2
+            if app_status="$(curl --silent --show-error --proto '=https' --tlsv1.2 \
+              --connect-timeout 10 --max-time "${request_timeout}" \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+              --dump-header "${headers_file}" \
               --output "${app_file}" --write-out "%{http_code}" \
-              "https://api.inngest.com/v2/apps/provena-workflows")"
-            test "${app_status}" = "200"
-            jq --exit-status '
-              .data.id == "provena-workflows" and
-              (.data.isArchived | type == "boolean")
-            ' "${app_file}" > /dev/null
-            if jq --exit-status '.data.isArchived == false' "${app_file}" > /dev/null; then
-              active=true
-              break
+              "https://api.inngest.com/v2/apps/provena-workflows" 2>/dev/null)"; then
+              case "${app_status}" in
+                200)
+                  if ! jq --exit-status '
+                    .data.id == "provena-workflows" and
+                    (.data.isArchived | type == "boolean")
+                  ' "${app_file}" > /dev/null 2>&1; then
+                    echo "Inngest app verification failed: http_status=200 reason=response_contract_invalid" >&2
+                    exit 1
+                  fi
+                  if jq --exit-status '.data.isArchived == false' "${app_file}" > /dev/null; then
+                    active=true
+                    break
+                  fi
+                  ;;
+                429|500|502|503|504)
+                  echo "Inngest app verification retry: http_status=${app_status}" >&2
+                  retry_after="$(awk -v remaining="${remaining}" 'tolower($1) == "retry-after:" {gsub("\r", "", $2); if ($2 ~ /^[0-9]+$/) {value=$2 + 0; if (value > remaining) value=remaining; found=1}} END {if (found) printf "%.0f", value}' "${headers_file}")"
+                  if [[ "${retry_after}" =~ ^[0-9]{1,6}$ ]] && ((10#${retry_after} > delay)); then
+                    delay=$((10#${retry_after}))
+                  fi
+                  ;;
+                *)
+                  echo "Inngest app verification failed: http_status=${app_status}" >&2
+                  exit 1
+                  ;;
+              esac
+            else
+              echo "Inngest app verification retry: reason=transport_failed" >&2
             fi
             remaining=$((deadline - SECONDS))
             if ((attempt == 60 || remaining <= 0)); then break; fi
-            if ((remaining < 2)); then sleep "${remaining}"; else sleep 2; fi
+            if ((delay > remaining)); then delay=${remaining}; fi
+            sleep "${delay}"
           done
           if [[ "${active}" != "true" ]]; then
             echo "Operator unarchive was not verified within the bounded window; retain maintenance." >&2

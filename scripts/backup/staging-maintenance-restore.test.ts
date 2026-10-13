@@ -418,7 +418,12 @@ test("restore container has no network, published port, mutable backup mount, or
 });
 
 test("production restore preserves full bundles for the reviewed sources only", async () => {
-  for (const profile of ["sourcing", "review", "lineage"] as const) {
+  for (const profile of [
+    "sourcing",
+    "review",
+    "lineage",
+    "judgement",
+  ] as const) {
     const f = await bundle(profile);
     const project = "rnhlaavrhzcjalzhsomi";
     try {
