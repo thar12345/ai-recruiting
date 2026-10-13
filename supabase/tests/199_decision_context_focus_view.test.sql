@@ -7,7 +7,7 @@ select plan(15);
 
 select ok(exists (select 1 from app.schema_revisions as revision
   where revision.revision = '20261012231252'
-    and revision.minimum_runtime_revision = '20261012150000'
+    and revision.minimum_runtime_revision = '20261012204221'
     and revision.release_sha is null),
   'the focus view revision keeps the previous runtime floor');
 
