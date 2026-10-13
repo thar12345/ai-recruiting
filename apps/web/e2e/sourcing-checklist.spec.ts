@@ -1645,6 +1645,17 @@ test.describe("disagreeing with a judged verdict (PRO-347)", () => {
 
     // Focus opens on the first verdict; the arrow keys move and select.
     await expect(group.getByRole("radio").first()).toBeFocused();
+
+    // The Focus shortcuts are off inside the popover: no key opens a dialog,
+    // moves the selection or decides.
+    const addressInPopover = await page.evaluate(() => document.URL);
+    for (const letter of ["a", "r", "j", "k"])
+      await page.keyboard.press(letter);
+    expect(await page.evaluate(() => document.URL)).toBe(addressInPopover);
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await expect(popover).toBeVisible();
+    await expect(group.getByRole("radio").first()).toBeFocused();
+
     await page.keyboard.press("ArrowDown");
     await expect(
       group.getByRole("radio", { name: verdicts.not, exact: true }),

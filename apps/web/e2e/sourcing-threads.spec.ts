@@ -821,7 +821,15 @@ test.describe("a person another chat already found", () => {
       "Also in “Fintech SDRs” · Approved",
     );
     const patPane = await openCandidate(page, "Pat Overlap");
-    await expect(patPane.getByRole("button")).toHaveCount(0);
+    // Previous and Next only move the selection; no decision is offered.
+    await expect(
+      patPane.getByRole("button", { name: sourcing.review.approveAndNext }),
+    ).toHaveCount(0);
+    await expect(
+      patPane.getByRole("button", {
+        name: englishMessages.Product.rejection.trigger,
+      }),
+    ).toHaveCount(0);
     const link = patPane.getByRole("link", { name: "“Fintech SDRs”" });
     await expect(link).toHaveAttribute(
       "href",

@@ -742,6 +742,7 @@ test.describe("the Sourcing tab's Run", () => {
       page.getByRole("status").filter({ hasText: "1–25 of 120 candidates" }),
     ).toBeVisible();
     const previousButton = page.getByRole("button", {
+      exact: true,
       name: sourcing.results.pagination.previous,
     });
     await expect(previousButton).toBeDisabled();
