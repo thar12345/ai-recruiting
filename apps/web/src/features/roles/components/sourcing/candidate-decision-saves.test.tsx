@@ -252,7 +252,7 @@ describe("CandidateDecisionSavesProvider", () => {
     expect(counts()).toBe("delta 1 pending true ids 1");
     // The latest thing that happened is what the status region says.
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Decision for Jane Doe was not saved. Open the candidate to see why.",
+      "Decision for Jane Doe was not saved. Check that candidate to see why.",
     );
 
     await act(async () => {
@@ -330,6 +330,50 @@ describe("CandidateDecisionSavesProvider", () => {
     expect(shown()).toMatch(/^approve:Strong trajectory:Synthetic Operator /u);
   });
 
+  it("drops an uncertain refusal once a later page stores the decision, and keeps a settled one", async () => {
+    mocks.approve.mockResolvedValue({ code: "unavailable", status: "error" });
+    mocks.reject.mockResolvedValue({ code: "forbidden", status: "error" });
+    const { rerender } = renderProbe();
+    await press("approve first");
+    await press("reject second");
+    expect(shown()).toMatch(/^none!unavailable \| none!forbidden /u);
+
+    // The response to the first was lost after the write; the page the second
+    // save refreshed carries the first as stored.
+    rerender(
+      <WithDecisionSaves
+        rows={[
+          person(firstId, "Jane Doe", {
+            decision: {
+              ...storedDecision,
+              actorDisplayName: "Synthetic Operator",
+            },
+            reviewable: false,
+            reviewDisposition: "approved",
+            unavailableReason: "already_decided",
+          }),
+          rows[1]!,
+          rows[2]!,
+        ]}
+      >
+        <Probe />
+      </WithDecisionSaves>,
+    );
+    expect(shown()).toMatch(
+      /^approve:Exact skill match:Synthetic Operator \| none!forbidden /u,
+    );
+    expect(counts()).toBe("delta 0 pending false ids 0");
+  });
+
+  it("announces an uncertain save as unconfirmed, not as unsaved", async () => {
+    mocks.approve.mockResolvedValue({ code: "unavailable", status: "error" });
+    renderProbe();
+    await press("approve first");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Could not confirm whether the decision for Jane Doe was saved. Check that candidate and retry.",
+    );
+  });
+
   it("offers no retry for a settled refusal", async () => {
     mocks.approve.mockResolvedValue({ code: "forbidden", status: "error" });
     renderProbe();
@@ -402,7 +446,7 @@ describe("CandidateDecisionSavesProvider", () => {
     );
     await press("reject second");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Decision for Dana Second was not saved. Open the candidate to see why.",
+      "Decision for Dana Second was not saved. Check that candidate to see why.",
     );
     expect(screen.getAllByRole("status")).toHaveLength(1);
   });

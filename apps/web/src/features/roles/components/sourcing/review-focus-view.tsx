@@ -128,14 +128,18 @@ export function ReviewFocusView({
   // decided) falls back to the page's default, the first undecided candidate.
   const vanished =
     selectedId !== null && !rows.some((row) => row.resultId === selectedId);
-  const effectiveId = vanished
-    ? focusSelection(rows, null).selectedId
-    : selectedId;
-  const selected = rows.find((row) => row.resultId === effectiveId) ?? null;
   // A refused decision puts its candidate back among those left to decide, and
-  // the panel that said none were left is then wrong.
-  const showAllDecided =
-    allDecided && nextUndecidedResultId(rows, null, saves.decidedIds) === null;
+  // the panel that said none were left is then wrong: the view returns to that
+  // candidate.
+  const returnedTo = allDecided
+    ? nextUndecidedResultId(rows, null, saves.decidedIds)
+    : null;
+  const showAllDecided = allDecided && returnedTo === null;
+  const effectiveId =
+    returnedTo ??
+    (vanished ? focusSelection(rows, null).selectedId : selectedId);
+  const selected = rows.find((row) => row.resultId === effectiveId) ?? null;
+  const panelShown = useRef(false);
 
   const writeCandidate = (resultId: string | null) => {
     writeAddressWhenIdle(
@@ -220,6 +224,13 @@ export function ReviewFocusView({
   };
 
   useEffect(() => {
+    if (panelShown.current && returnedTo !== null) {
+      // The panel held focus and is gone; without this focus falls to the page
+      // and the keys stop working.
+      pendingFocus.current = "detail";
+      writeCandidate(returnedTo);
+    }
+    panelShown.current = showAllDecided;
     if (advancedAddress.current !== undefined) {
       const address = advancedAddress.current;
       advancedAddress.current = undefined;

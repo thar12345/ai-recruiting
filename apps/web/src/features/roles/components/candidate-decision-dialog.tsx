@@ -83,6 +83,9 @@ type DecisionDialogProps = Readonly<{
   triggerHint?: ReactNode;
   /** The trigger button, for a keyboard shortcut that presses it. */
   triggerRef?: Ref<HTMLButtonElement> | undefined;
+  /** The request the server refused, whose words the dialog offers again: the
+   * note, and for an approval the tags that are still in the catalogue. */
+  seed?: FormData | undefined;
 }>;
 
 export type CandidateDecisionDialogProps = DecisionDialogProps &
@@ -118,6 +121,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
     triggerHint,
     triggerLabel,
     triggerRef,
+    seed,
   } = props;
   const triggerSize = props.triggerSize ?? "default";
   const approving = props.variant === "approve";
@@ -126,6 +130,28 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [picked, setPicked] = useState<readonly string[]>([]);
+  // A refused decision closed its dialog before the server answered, so its
+  // words come back here once, when the refusal arrives. Later edits are the
+  // Member's own.
+  const [seededFrom, setSeededFrom] = useState<FormData | null>(null);
+  if (seed !== undefined && seed !== seededFrom) {
+    const words = seed.get("reasonText");
+    const tags = seed.get("reasonCodes");
+    setSeededFrom(seed);
+    setNote(typeof words === "string" ? words : "");
+    setPicked(
+      approving && typeof tags === "string"
+        ? tags
+            .split(",")
+            .filter((code) =>
+              (
+                candidateReviewApprovalReasonCodes as readonly string[]
+              ).includes(code),
+            )
+            .slice(0, candidateReviewApprovalMaximumCodes)
+        : [],
+    );
+  }
   // The words are too long, or empty, for the command to accept.
   const [reasonError, setReasonError] = useState(false);
   // The browser's clock when the dialog opened; read when a decision is
@@ -254,7 +280,10 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
       "reasonCatalogVersion",
       String(candidateReviewReasonCatalogVersion),
     );
-    data.set("contextFirstReasonCode", firstPicked.current);
+    data.set(
+      "contextFirstReasonCode",
+      firstPicked.current || (picked[0] ?? ""),
+    );
     confirm(
       data,
       reason.value.codes

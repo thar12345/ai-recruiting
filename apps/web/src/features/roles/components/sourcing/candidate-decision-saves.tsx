@@ -56,6 +56,8 @@ export type CandidateDecisionRefusal = Readonly<{
   existingDecision?:
     | Readonly<{ action: "approve" | "reject"; reason: string | null }>
     | undefined;
+  /** The request that was refused, so a dialog can offer its words again. */
+  request: FormData;
   variant: CandidateDecisionVariant;
 }>;
 
@@ -68,7 +70,7 @@ type SaveEntry = Readonly<
 >;
 
 type Announcement = Readonly<{
-  kind: "saving" | "saved" | "failed";
+  kind: "saving" | "saved" | "failed" | "unconfirmed";
   name: string;
   variant: CandidateDecisionVariant;
 }>;
@@ -216,7 +218,14 @@ export function CandidateDecisionSavesProvider({
           variant,
         }),
       );
-      setAnnouncement({ kind: "failed", name, variant });
+      setAnnouncement({
+        kind:
+          result.status === "error" && result.code !== "unavailable"
+            ? "failed"
+            : "unconfirmed",
+        name,
+        variant,
+      });
     }
     return result;
   };
@@ -255,13 +264,16 @@ export function CandidateDecisionSavesProvider({
     decisionFor,
     refusalFor: (resultId) => {
       const entry = entries.get(resultId);
-      return entry?.status === "refused"
-        ? {
-            code: entry.code,
-            existingDecision: entry.existingDecision,
-            variant: entry.variant,
-          }
-        : null;
+      if (entry?.status !== "refused") return null;
+      // An uncertain save whose decision the page now stores was recorded after
+      // all (the response was lost, not the write), so there is nothing to say.
+      if (entry.code === "unavailable" && stored.has(resultId)) return null;
+      return {
+        code: entry.code,
+        existingDecision: entry.existingDecision,
+        request: entry.request,
+        variant: entry.variant,
+      };
     },
     retry: (resultId) => {
       const entry = entries.get(resultId);

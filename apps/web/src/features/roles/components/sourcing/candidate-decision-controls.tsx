@@ -130,14 +130,17 @@ function CandidateDecisionRefusalAlert({
   newestRunHref,
   onRetry,
   refusal,
+  region,
 }: Readonly<{
   newestRunHref: Route;
   onRetry: () => void;
   refusal: CandidateDecisionRefusal;
+  /** Where focus goes when the refusal replaces the decision it follows. */
+  region: Ref<HTMLDivElement>;
 }>): ReactNode {
   const copy = useCandidateDecisionRefusalCopy(refusal.variant);
   return (
-    <Alert variant="destructive">
+    <Alert ref={region} tabIndex={-1} variant="destructive">
       <CircleAlertIcon aria-hidden="true" />
       <AlertTitle>{copy.title}</AlertTitle>
       <AlertDescription>
@@ -208,6 +211,20 @@ export function CandidateDecisionControls({
       : `/roles/${roleId}/sourcing?thread=${threadId}`
   ) as Route;
 
+  // A refusal that turns the decision back into controls takes away the element
+  // that had focus, so focus moves to what says why. A Member who has gone
+  // elsewhere keeps their place.
+  const alertRegion = useRef<HTMLDivElement | null>(null);
+  const refused = refusal !== null;
+  const wasRefused = useRef(refused);
+  useEffect(() => {
+    const lost =
+      document.activeElement === null ||
+      document.activeElement === document.body;
+    if (refused && !wasRefused.current && lost) alertRegion.current?.focus();
+    wasRefused.current = refused;
+  }, [refused]);
+
   useEffect(() => {
     // The controls the Member just used are gone; keep their place.
     if (decided !== null && focusDecision.current) {
@@ -231,6 +248,7 @@ export function CandidateDecisionControls({
             newestRunHref={newestRunHref}
             onRetry={() => saves.retry(row.resultId)}
             refusal={refusal}
+            region={alertRegion}
           />
         )}
       </div>
@@ -276,6 +294,7 @@ export function CandidateDecisionControls({
           newestRunHref={newestRunHref}
           onRetry={() => saves.retry(row.resultId)}
           refusal={refusal}
+          region={alertRegion}
         />
       )}
       <div className="flex flex-wrap items-start gap-2">
@@ -286,6 +305,7 @@ export function CandidateDecisionControls({
           readShownAt={readShownAt}
           triggerHint={approveHint}
           triggerLabel={approveLabel}
+          seed={refusal?.variant === "approve" ? refusal.request : undefined}
           triggerRef={approveTriggerRef}
           triggerSize="sm"
           variant="approve"
@@ -297,6 +317,7 @@ export function CandidateDecisionControls({
           reasons={reasons}
           readShownAt={readShownAt}
           triggerHint={rejectHint}
+          seed={refusal?.variant === "reject" ? refusal.request : undefined}
           triggerRef={rejectTriggerRef}
           triggerSize="sm"
           variant="reject"

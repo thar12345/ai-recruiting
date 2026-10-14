@@ -334,6 +334,68 @@ describe("CandidateDecisionDialog approve variant", () => {
   });
 });
 
+describe("a refused decision's words", () => {
+  it("come back into an approval once, as the refusal arrives, and later edits are the Member's own", async () => {
+    const refused = new FormData();
+    refused.set("reasonCodes", "exact_skill_match,not_a_tag,strong_trajectory");
+    refused.set("reasonText", "Led the migration");
+    const ui = (seed: FormData | undefined) => (
+      <CandidateDecisionDialog
+        actor={decisionActor}
+        common={common}
+        onConfirm={onConfirm}
+        readShownAt={() => "1790000000000"}
+        seed={seed}
+        variant="approve"
+      />
+    );
+    const { rerender } = renderWithIntl(ui(undefined));
+    rerender(ui(refused));
+    const dialog = await openApprove();
+    expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue(
+      "Led the migration",
+    );
+    for (const [name, pressed] of [
+      ["Exact skill match", "true"],
+      ["Strong trajectory", "true"],
+      ["Near miss worth a look", "false"],
+    ] as const)
+      expect(within(dialog).getByRole("button", { name })).toHaveAttribute(
+        "aria-pressed",
+        pressed,
+      );
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Note" }), {
+      target: { value: "Edited" },
+    });
+    rerender(ui(refused));
+    expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue(
+      "Edited",
+    );
+  });
+
+  it("come back into a rejection as its note", async () => {
+    const refused = new FormData();
+    refused.set("reasonText", "Leadership scope");
+    renderWithIntl(
+      <CandidateDecisionDialog
+        actor={decisionActor}
+        common={common}
+        onConfirm={onConfirm}
+        readShownAt={() => ""}
+        reasons={reasons}
+        seed={refused}
+        variant="reject"
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    });
+    expect(
+      within(await screen.findByRole("dialog")).getByRole("textbox"),
+    ).toHaveValue("Leadership scope");
+  });
+});
+
 describe("verdict corrections", () => {
   it("travel with an approval exactly as the row sent them", async () => {
     renderApprove();

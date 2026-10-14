@@ -666,7 +666,7 @@ describe("the Focus view's keyboard shortcuts", () => {
       expect(item(/Dana/u)).not.toHaveTextContent("Could not record");
       expect(
         screen.getByText(
-          "Decision for Jane Doe was not saved. Open the candidate to see why.",
+          "Decision for Jane Doe was not saved. Check that candidate to see why.",
         ),
       ).toHaveAttribute("role", "status");
       // The Member was not pulled back: focus stays on the candidate they
@@ -704,6 +704,33 @@ describe("the Focus view's keyboard shortcuts", () => {
       expect(
         detail().getByRole("heading", { level: 3, name: "Jane Doe" }),
       ).toBeInTheDocument();
+    });
+
+    it("moves focus to the refused candidate when the all-decided panel had it, so the keys keep working", async () => {
+      let settle: (value: unknown) => void = () => undefined;
+      mocks.approve.mockReturnValue(
+        new Promise((resolve) => (settle = resolve)),
+      );
+      render(data({ rows: [three[0]!, three[1]!] }));
+      await approveSelected(item(/Jane/u));
+      await approveSelected(item(/Dana/u));
+      const panel = screen.getByRole("heading", {
+        name: "Every candidate on this page is decided",
+      });
+      expect(panel).toHaveFocus();
+
+      await act(async () => {
+        settle({ status: "error", code: "forbidden" });
+      });
+      expect(panel).not.toBeInTheDocument();
+      // The first refused candidate is open, with its heading focused.
+      expect(selectedNames()[0]).toContain("Jane Doe");
+      expect(
+        detail().getByRole("heading", { level: 3, name: "Jane Doe" }),
+      ).toHaveFocus();
+      expect(document.activeElement).not.toBe(document.body);
+      await pressInAct(document.activeElement!, "a");
+      expect(await screen.findByRole("dialog")).toBeVisible();
     });
 
     it("says every candidate is decided while the last one still saves", async () => {
