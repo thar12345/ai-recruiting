@@ -1409,7 +1409,8 @@
           "invalidHistory": "{count, plural, one {# returned entry was incomplete or unreadable and could not be saved.} other {# returned entries were incomplete or unreadable and could not be saved.}}",
           "detailsNotSaved": "Degree, location, and school description details were not saved in this older profile.",
           "shortenedText": "Saved source text was shortened by Provena.",
-          "profileUnavailable": "Profile details aren't available right now"
+          "profileUnavailable": "Profile details aren't available right now",
+          "profileLoading": "Loading profile"
         },
         "review": {
           "listLabel": "Candidates on this page",

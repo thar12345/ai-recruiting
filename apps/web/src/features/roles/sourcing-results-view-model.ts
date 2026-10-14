@@ -576,6 +576,49 @@ export function candidateStatus(
   });
 }
 
+/** Everything the Focus list's item draws from a row, its decision and its
+ * refusal, as one string: two renders of an item with the same key look the
+ * same, so the list can leave the item alone. A field the item starts to draw
+ * must be added here, or an edit to it would not show. */
+export function reviewCandidateItemKey(
+  row: Pick<
+    SourcingResultsRowView,
+    | "alsoIn"
+    | "band"
+    | "displayedScore"
+    | "eligibility"
+    | "evaluatedScore"
+    | "fullName"
+    | "fullyScored"
+    | "matchScore"
+    | "resultId"
+    | "review"
+    | "scoringState"
+    | "tier"
+  >,
+  decision: SourcingResultsDecisionView | null,
+  refusal: Readonly<{ code: string; variant: string }> | null,
+): string {
+  return JSON.stringify([
+    row.resultId,
+    row.fullName,
+    row.fullyScored,
+    row.displayedScore,
+    row.matchScore,
+    row.evaluatedScore,
+    row.tier,
+    row.band,
+    row.scoringState,
+    row.eligibility,
+    row.alsoIn,
+    row.review?.reviewDisposition ?? null,
+    decision === null
+      ? null
+      : [decision.action, decision.occurredAt, decision.reasonText],
+    refusal === null ? null : [refusal.code, refusal.variant],
+  ]);
+}
+
 /** PRO-370. Whether a row still awaits a decision the commands would accept: a
  * stored pending or skipped disposition with no decision. D4: a stored skip is
  * undecided. */

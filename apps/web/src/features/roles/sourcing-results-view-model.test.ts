@@ -12,6 +12,7 @@ import {
   isUndecidedReviewable,
   nextUndecidedResultId,
   parseSourcingResultsPage,
+  reviewCandidateItemKey,
   sourcingCandidateHref,
   sourcingResultsHref,
   sourcingResultsQuerySignature,
@@ -1025,5 +1026,91 @@ describe("Focus selection helpers (PRO-370)", () => {
         sourcingCandidateHref("role-1", search, { ...defaults, page: 2 }, null),
       ).toBe("/roles/role-1/sourcing?step=review&resultsPage=2");
     });
+  });
+});
+
+describe("reviewCandidateItemKey", () => {
+  const decision: SourcingResultsDecisionView = {
+    action: "approve",
+    actorDisplayName: "Reviewer",
+    actorMemberId: "55555555-5555-4555-8555-555555555555",
+    note: "not drawn",
+    occurredAt: "2026-10-08T23:29:44.628Z",
+    reasonText: "Strong trajectory",
+  };
+  const candidate = {
+    alsoIn: null,
+    band: null,
+    displayedScore: 83.2,
+    eligibility: "eligible" as const,
+    evaluatedScore: 79.9999,
+    fullName: "Jane Doe",
+    fullyScored: true,
+    matchScore: 83.2,
+    resultId: "result-1",
+    review: { reviewDisposition: "pending" as const },
+    scoringState: null,
+    tier: 2,
+  };
+  const key = (
+    overrides: Record<string, unknown> = {},
+    stored: SourcingResultsDecisionView | null = null,
+    refusal: Readonly<{ code: string; variant: string }> | null = null,
+  ) =>
+    reviewCandidateItemKey(
+      { ...candidate, ...overrides } as Parameters<
+        typeof reviewCandidateItemKey
+      >[0],
+      stored,
+      refusal,
+    );
+
+  it("is the same for the same values in new objects", () => {
+    expect(key()).toBe(key({ review: { reviewDisposition: "pending" } }));
+    expect(key({}, { ...decision })).toBe(key({}, { ...decision }));
+    expect(key({}, null, { code: "invalid", variant: "approve" })).toBe(
+      key({}, null, { code: "invalid", variant: "approve" }),
+    );
+    expect(key({ alsoIn: { threadId: "t", runNumber: 2 } })).toBe(
+      key({ alsoIn: { threadId: "t", runNumber: 2 } }),
+    );
+  });
+
+  it.each([
+    ["resultId", { resultId: "result-2" }],
+    ["fullName", { fullName: "Jane Roe" }],
+    ["fullyScored", { fullyScored: false }],
+    ["displayedScore", { displayedScore: 70 }],
+    ["matchScore", { matchScore: 70 }],
+    ["evaluatedScore", { evaluatedScore: 70 }],
+    ["tier", { tier: 3 }],
+    ["band", { band: "match" }],
+    ["scoringState", { scoringState: "pending" }],
+    ["eligibility", { eligibility: "awaiting_judgement" }],
+    ["alsoIn", { alsoIn: { threadId: "t", runNumber: 2 } }],
+    ["reviewDisposition", { review: { reviewDisposition: "approved" } }],
+    ["no review", { review: null }],
+  ])("changes with the row's %s", (_name, overrides) => {
+    expect(key(overrides)).not.toBe(key());
+  });
+
+  it.each([
+    ["action", { ...decision, action: "reject" as const }],
+    ["time", { ...decision, occurredAt: "2026-10-09T00:00:00.000Z" }],
+    ["reason", { ...decision, reasonText: "Too senior" }],
+  ])("changes with the decision's %s", (_name, changed) => {
+    expect(key({}, changed)).not.toBe(key({}, decision));
+    expect(key({}, decision)).not.toBe(key());
+  });
+
+  it("changes with the refusal's code and kind", () => {
+    const refused = key({}, null, { code: "invalid", variant: "approve" });
+    expect(refused).not.toBe(key());
+    expect(key({}, null, { code: "conflict", variant: "approve" })).not.toBe(
+      refused,
+    );
+    expect(key({}, null, { code: "invalid", variant: "reject" })).not.toBe(
+      refused,
+    );
   });
 });

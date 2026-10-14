@@ -636,6 +636,7 @@ function SourcingResultsContent({
                     requirementLabels={data.requirementLabels}
                     review={reviewRun}
                     roleId={roleId}
+                    selectedProfile={data.selectedProfile}
                     threadId={data.threadId}
                     view={data.view}
                   />

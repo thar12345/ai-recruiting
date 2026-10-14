@@ -288,7 +288,7 @@ describe("sourcing results data", () => {
   });
 
   describe("review facets (PRO-329)", () => {
-    it("reads the page's result ids with profiles, for the loaded run", async () => {
+    it("reads the page's result ids without profiles for a Focus page, for the loaded run", async () => {
       mocks.loadSourcingRunResultsPage.mockResolvedValue({
         ...read,
         rows: [row, { ...row, resultId: "result-two", matchRank: 2 }],
@@ -299,33 +299,44 @@ describe("sourcing results data", () => {
 
       await loadSourcingResultsData("role-id", null, page);
 
-      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
-      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(database, {
-        actorAuthUserId: actor.authUserId,
-        actorMemberId: actor.id,
-        includeProfiles: true,
-        includeCriteria: false,
-        resultIds: ["result-one", "result-two"],
-        roleId: "role-id",
-        runId: "selected-run",
-      });
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenNthCalledWith(
+        1,
+        database,
+        {
+          actorAuthUserId: actor.authUserId,
+          actorMemberId: actor.id,
+          includeProfiles: false,
+          includeCriteria: false,
+          resultIds: ["result-one", "result-two"],
+          roleId: "role-id",
+          runId: "selected-run",
+        },
+      );
     });
 
-    it("reads profiles for every view (PRO-370)", async () => {
-      await loadSourcingResultsData("role-id", null, page);
-      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
-        database,
-        expect.objectContaining({ includeProfiles: true }),
+    it("reads every row's profile for the Cards view in the one facet read, and no other (PRO-435)", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        rows: [row],
+      });
+      mocks.loadSourcingRunReviewFacets.mockResolvedValue(
+        facetsOutcome(["result-one"]),
       );
 
-      await loadSourcingResultsData("role-id", null, {
+      const result = await loadSourcingResultsData("role-id", null, {
         ...page,
         view: "cards",
       });
-      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(
         database,
-        expect.objectContaining({ includeProfiles: true }),
+        expect.objectContaining({
+          includeProfiles: true,
+          resultIds: ["result-one"],
+        }),
       );
+      expect(result).toMatchObject({ selectedProfile: null, status: "ready" });
     });
 
     it("reads judged criteria only for a checklist run (PRO-347)", async () => {
@@ -347,6 +358,231 @@ describe("sourcing results data", () => {
         database,
         expect.objectContaining({ includeCriteria: true }),
       );
+    });
+
+    describe("the Focus view's selected profile (PRO-435)", () => {
+      const two = { ...row, resultId: "result-two", matchRank: 2 };
+      const three = { ...row, resultId: "result-three", matchRank: 3 };
+      const loadedProfile = {
+        profile: minimalProfile,
+        schemaVersion: 4,
+        status: "loaded" as const,
+      };
+      function facetsWith(
+        decided: readonly string[],
+        resultIds: readonly string[] = [
+          "result-one",
+          "result-two",
+          "result-three",
+        ],
+      ) {
+        return {
+          outcome: "loaded" as const,
+          rows: resultIds.map((id) =>
+            decided.includes(id)
+              ? {
+                  ...facetRow(id),
+                  reviewable: false,
+                  reviewDisposition: "approved" as const,
+                }
+              : facetRow(id),
+          ),
+          run: reviewRun,
+        };
+      }
+      function selectedRead(resultId: string) {
+        return {
+          outcome: "loaded" as const,
+          rows: [{ ...facetRow(resultId), profile: loadedProfile }],
+          run: reviewRun,
+        };
+      }
+      /** The page's database is closed once its last read has answered, not
+       * between the page's facets and the selected profile. */
+      function closedAfterEveryRead() {
+        const lastRead = Math.max(
+          ...mocks.loadSourcingRunReviewFacets.mock.invocationCallOrder,
+        );
+        return Math.max(...mocks.close.mock.invocationCallOrder) > lastRead;
+      }
+      beforeEach(() => {
+        mocks.loadSourcingRunResultsPage.mockResolvedValue({
+          ...read,
+          rows: [row, two, three],
+        });
+      });
+
+      it("reads the first undecided candidate's profile alone, after the page's facets", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(facetsWith(["result-one"]))
+          .mockResolvedValueOnce(selectedRead("result-two"));
+
+        const result = await loadSourcingResultsData("role-id", null, page);
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledTimes(2);
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenNthCalledWith(
+          2,
+          database,
+          {
+            actorAuthUserId: actor.authUserId,
+            actorMemberId: actor.id,
+            includeProfiles: true,
+            includeCriteria: false,
+            resultIds: ["result-two"],
+            roleId: "role-id",
+            runId: "selected-run",
+          },
+        );
+        expect(result).toMatchObject({
+          selectedProfile: { profile: loadedProfile, resultId: "result-two" },
+          status: "ready",
+        });
+        expect(closedAfterEveryRead()).toBe(true);
+      });
+
+      it("opens on the first row when every candidate is decided", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(
+            facetsWith(["result-one", "result-two", "result-three"]),
+          )
+          .mockResolvedValueOnce(selectedRead("result-one"));
+
+        await loadSourcingResultsData("role-id", null, page);
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+          database,
+          expect.objectContaining({ resultIds: ["result-one"] }),
+        );
+      });
+
+      it("opens on the candidate the URL names when the page holds it", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(facetsWith([]))
+          .mockResolvedValueOnce(selectedRead("result-three"));
+
+        const result = await loadSourcingResultsData("role-id", null, {
+          ...page,
+          candidateId: "result-three",
+        });
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+          database,
+          expect.objectContaining({ resultIds: ["result-three"] }),
+        );
+        expect(result).toMatchObject({
+          selectedProfile: { resultId: "result-three" },
+        });
+      });
+
+      it("falls back to the first undecided candidate for one the page does not hold", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(facetsWith(["result-one"]))
+          .mockResolvedValueOnce(selectedRead("result-two"));
+
+        await loadSourcingResultsData("role-id", null, {
+          ...page,
+          candidateId: "result-elsewhere",
+        });
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+          database,
+          expect.objectContaining({ resultIds: ["result-two"] }),
+        );
+      });
+
+      it("carries an unsupported profile as the selected one", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(facetsWith([]))
+          .mockResolvedValueOnce({
+            outcome: "loaded" as const,
+            rows: [
+              {
+                ...facetRow("result-one"),
+                profile: { status: "unsupported_profile" as const },
+              },
+            ],
+            run: reviewRun,
+          });
+
+        const result = await loadSourcingResultsData("role-id", null, page);
+
+        expect(result).toMatchObject({
+          selectedProfile: {
+            profile: { status: "unsupported_profile" },
+            resultId: "result-one",
+          },
+        });
+      });
+
+      it.each([
+        [
+          "throws",
+          () =>
+            mocks.loadSourcingRunReviewFacets.mockRejectedValueOnce(
+              new Error("connection reset"),
+            ),
+        ],
+        [
+          "is refused",
+          () =>
+            mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+              outcome: "actor_forbidden",
+            }),
+        ],
+        [
+          "returns no row for the candidate",
+          () =>
+            mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+              outcome: "loaded",
+              rows: [],
+              run: reviewRun,
+            }),
+        ],
+      ])(
+        "leaves the page ready with no selected profile when the extra read %s",
+        async (_name, failSecondRead) => {
+          mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce(
+            facetsWith([]),
+          );
+          failSecondRead();
+
+          const result = await loadSourcingResultsData("role-id", null, page);
+
+          expect(result).toMatchObject({
+            review: { status: "ready" },
+            selectedProfile: null,
+            status: "ready",
+            view: { outcome: "loaded" },
+          });
+          expect(closedAfterEveryRead()).toBe(true);
+        },
+      );
+
+      it("makes no second read when the page's own facets failed", async () => {
+        mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+          outcome: "actor_forbidden",
+        });
+
+        const result = await loadSourcingResultsData("role-id", null, page);
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+        expect(result).toMatchObject({
+          review: { status: "unavailable" },
+          selectedProfile: null,
+        });
+      });
+
+      it("makes no second read for an empty page", async () => {
+        mocks.loadSourcingRunResultsPage.mockResolvedValue({
+          ...read,
+          rows: [],
+        });
+
+        const result = await loadSourcingResultsData("role-id", null, page);
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+        expect(result).toMatchObject({ selectedProfile: null });
+      });
     });
 
     it("attaches a loaded profile to its row", async () => {
@@ -521,8 +757,9 @@ describe("sourcing results data", () => {
     expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
     expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(
       database,
-      expect.objectContaining({ includeProfiles: true, resultIds: [] }),
+      expect.objectContaining({ includeProfiles: false, resultIds: [] }),
     );
+    expect(result).toMatchObject({ selectedProfile: null });
   });
 
   it("loads the latest run when a pinned run was removed", async () => {

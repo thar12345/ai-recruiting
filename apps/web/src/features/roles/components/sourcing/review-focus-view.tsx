@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 
 import Link from "next/link";
 import type { Route } from "next";
@@ -28,6 +35,10 @@ import {
 } from "./review-candidate-detail";
 import { ReviewCandidateList } from "./review-candidate-list";
 import { reviewShortcut } from "./review-shortcuts";
+import {
+  useCandidateProfile,
+  type CandidateProfileSeed,
+} from "./use-candidate-profile";
 import { useCriterionCorrections } from "./use-criterion-corrections";
 import { useSourcingAddressWriter } from "./sourcing-status-poller";
 
@@ -85,6 +96,7 @@ export function ReviewFocusView({
   requirementLabels,
   review,
   roleId,
+  selectedProfile,
   threadId,
   view,
 }: Readonly<{
@@ -100,6 +112,8 @@ export function ReviewFocusView({
   requirementLabels: Readonly<Record<string, string>>;
   review: SourcingResultsReviewRunView | null;
   roleId: string;
+  /** The profile of the candidate the page opens on. The rows carry none. */
+  selectedProfile: CandidateProfileSeed | null;
   threadId: string | null;
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
 }>) {
@@ -141,6 +155,15 @@ export function ReviewFocusView({
     (vanished ? focusSelection(rows, null).selectedId : selectedId);
   const selected = rows.find((row) => row.resultId === effectiveId) ?? null;
   const panelShown = useRef(false);
+  const profileState = useCandidateProfile({
+    nextResultId: showAllDecided
+      ? null
+      : nextUndecidedResultId(rows, effectiveId, saves.decidedIds),
+    resultId: showAllDecided || selected === null ? null : selected.resultId,
+    roleId,
+    runId: run.id,
+    seed: selectedProfile,
+  });
 
   const writeCandidate = (resultId: string | null) => {
     writeAddressWhenIdle(
@@ -164,6 +187,17 @@ export function ReviewFocusView({
   // does focus have to move; on a desktop it stays on the row.
   const choose = (resultId: string) =>
     select(resultId, stacked() ? "detail" : null);
+  // The list's items are compared by value and skipped when nothing about them
+  // changed, which holds only if the handler they are given is the same
+  // function every render.
+  const latestChoose = useRef(choose);
+  useEffect(() => {
+    latestChoose.current = choose;
+  });
+  const onSelect = useCallback(
+    (resultId: string) => latestChoose.current(resultId),
+    [],
+  );
 
   // Stepping unmounts the previous candidate's controls, so focus must move
   // or it would fall to the page. It follows the Member's place: the new row
@@ -306,7 +340,7 @@ export function ReviewFocusView({
           </p>
           <ReviewCandidateList
             describedBy={descriptionId}
-            onSelect={choose}
+            onSelect={onSelect}
             roleId={roleId}
             rows={rows}
             run={run}
@@ -373,6 +407,7 @@ export function ReviewFocusView({
                 pagination,
                 rows.indexOf(selected) + 1,
               )}
+              profileState={profileState}
               rejectHint={hint(t("review.shortcuts.reject"))}
               rejectTriggerRef={rejectTriggerRef}
               requirementLabels={requirementLabels}

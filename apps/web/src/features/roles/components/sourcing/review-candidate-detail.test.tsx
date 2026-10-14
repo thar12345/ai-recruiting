@@ -19,6 +19,7 @@ import {
   ReviewCandidateDetail,
   type ReviewDetailStepper,
 } from "./review-candidate-detail";
+import type { CandidateProfileState } from "./use-candidate-profile";
 import { WithDecisionSaves } from "./results-test-harness";
 import type { RowCriterionCorrections } from "./use-criterion-corrections";
 import {
@@ -47,6 +48,11 @@ const riverRow: SourcingResultsRowView = {
   headline: "Senior SDR",
   linkedinUrl: "https://www.linkedin.com/in/river-bista",
   review: reviewRow(row.resultId, { profile: loaded() }),
+};
+
+const riverProfileState: CandidateProfileState = {
+  profile: riverProfile,
+  status: "loaded",
 };
 
 const emptyDetail = {
@@ -141,6 +147,7 @@ function renderDetail(
     notOnPage?: boolean;
     onBack?: () => void;
     onConfirm?: (resultId: string) => void;
+    profileState?: CandidateProfileState;
     row?: SourcingResultsRowView;
     run?: SourcingResultsRunView;
     stepper?: Partial<ReviewDetailStepper>;
@@ -165,6 +172,7 @@ function renderDetail(
         onBack={props.onBack ?? vi.fn()}
         onConfirm={props.onConfirm ?? vi.fn()}
         presentation={presentation}
+        profileState={props.profileState ?? riverProfileState}
         requirementLabels={labels}
         review={reviewRun}
         roleId={roleId}
@@ -270,16 +278,34 @@ describe("ReviewCandidateDetail", () => {
     expect(pane().getByText("Baruch College")).toBeInTheDocument();
   });
 
-  it.each([
-    [
-      "an unsupported profile",
-      { profile: { status: "unsupported_profile" as const } },
-    ],
-    ["no profile", { profile: null }],
-  ])("keeps the header and controls when it has %s", (_label, overrides) => {
+  it("holds the profile's place with a skeleton and a status while it is read, keeping the header and controls", () => {
+    renderDetail({ profileState: { status: "loading" } });
+
+    expect(
+      pane().getByRole("heading", { name: "River Bista" }),
+    ).toBeInTheDocument();
+    expect(pane().getByRole("status")).toHaveTextContent("Loading profile");
+    expect(
+      pane().queryByText("Profile details aren't available right now"),
+    ).toBeNull();
+    expect(pane().queryByRole("heading", { name: "Education" })).toBeNull();
+    expect(pane().queryByText("New York, New York, United States")).toBeNull();
+    expect(
+      pane().getByRole("button", { name: "Approve and next" }),
+    ).toBeInTheDocument();
+  });
+
+  it("draws the profile from the state it is given, not from the row", () => {
     renderDetail({
-      row: { ...riverRow, review: reviewRow(row.resultId, overrides) },
+      row: { ...riverRow, review: reviewRow(row.resultId, { profile: null }) },
     });
+
+    expect(pane().queryByRole("status")).toBeNull();
+    expect(pane().getByText("Baruch College")).toBeInTheDocument();
+  });
+
+  it("keeps the header and controls when the profile is unavailable", () => {
+    renderDetail({ profileState: { status: "unavailable" } });
     expect(
       pane().getByRole("heading", { name: "River Bista" }),
     ).toBeInTheDocument();
@@ -405,11 +431,9 @@ describe("ReviewCandidateDetail", () => {
 
   it("uses the profile photo's initials as the fallback avatar", () => {
     renderDetail({
-      row: {
-        ...riverRow,
-        review: reviewRow(row.resultId, {
-          profile: loaded({ ...riverProfile, photoUrl: null }),
-        }),
+      profileState: {
+        profile: { ...riverProfile, photoUrl: null },
+        status: "loaded",
       },
     });
     expect(pane().getByText("RB")).toBeInTheDocument();

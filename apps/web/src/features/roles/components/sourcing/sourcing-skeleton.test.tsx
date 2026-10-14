@@ -6,6 +6,7 @@ import { renderWithIntl } from "@/test/render-with-intl";
 
 import {
   CalibrationCardSkeleton,
+  CandidateProfileSkeleton,
   SourcingResultsSkeleton,
   SourcingSkeleton,
 } from "./sourcing-skeleton";
@@ -55,5 +56,20 @@ describe("the Sourcing tab's other skeletons", () => {
         name: englishMessages.Product.Role.sourcing.results.title,
       }),
     ).toHaveAttribute("aria-busy", "true");
+  });
+});
+
+describe("CandidateProfileSkeleton", () => {
+  it("announces the load and holds a fixed height that stills for reduced motion", () => {
+    const { container } = renderWithIntl(<CandidateProfileSkeleton />);
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(status).toHaveTextContent(
+      englishMessages.Product.Role.sourcing.candidateCard.profileLoading,
+    );
+    const block = container.querySelector('[data-slot="skeleton"]');
+    expect(block).toHaveAttribute("aria-hidden", "true");
+    expect(block).toHaveClass("h-48", "motion-reduce:animate-none");
   });
 });

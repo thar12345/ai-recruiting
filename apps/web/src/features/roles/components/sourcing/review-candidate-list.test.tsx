@@ -1,14 +1,29 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
+import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
   reject: vi.fn(),
+  statusDrawn: vi.fn(),
 }));
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
   approveCandidateFromResultsAction: mocks.approve,
   rejectCandidateFromResultsAction: mocks.reject,
 }));
+
+vi.mock("./results-evidence", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./results-evidence")>();
+  const { createElement } = await import("react");
+  return {
+    ...actual,
+    // Drawn once per render of an item, so it counts the items that drew.
+    CandidateStatus: (props: Parameters<typeof actual.CandidateStatus>[0]) => {
+      mocks.statusDrawn();
+      return createElement(actual.CandidateStatus, props);
+    },
+  };
+});
 
 import type {
   SourcingResultsDecisionView,
@@ -117,6 +132,7 @@ const candidateButtons = () =>
 beforeEach(() => {
   mocks.approve.mockReset();
   mocks.reject.mockReset();
+  mocks.statusDrawn.mockReset();
 });
 
 describe("ReviewCandidateList", () => {
@@ -274,5 +290,117 @@ describe("ReviewCandidateList", () => {
   it("is at least 44px tall for a thumb", () => {
     renderList();
     expect(item("Jane Doe")).toHaveClass("min-h-11");
+  });
+});
+
+describe("ReviewCandidateList item memoisation (PRO-435)", () => {
+  const onSelect = vi.fn();
+  type View = Readonly<{
+    rows: readonly SourcingResultsRowView[];
+    select: (resultId: string) => void;
+    selectedId: string | null;
+  }>;
+  const controls: { show: (view: View) => void } = { show: () => undefined };
+
+  /** Holds the list's props in state, so changing them re-renders the list
+   * and nothing above it: the test's own intl provider builds new messages on
+   * every render, which would redraw every item whatever the list does. */
+  function Harness({ initial }: Readonly<{ initial: View }>) {
+    const [view, setView] = useState(initial);
+    useEffect(() => {
+      controls.show = setView;
+    }, []);
+    return (
+      <WithDecisionSaves rows={view.rows}>
+        <Confirm />
+        <ReviewCandidateList
+          onSelect={view.select}
+          roleId={roleId}
+          rows={view.rows}
+          run={{ ...run, kind: "legacy" }}
+          selectedId={view.selectedId}
+          threadId={threadId}
+        />
+      </WithDecisionSaves>
+    );
+  }
+  const renderHarness = (selectedId: string | null = null) => {
+    const rows = [first, second, third];
+    renderWithIntl(
+      <Harness initial={{ rows, select: onSelect, selectedId }} />,
+    );
+    return rows;
+  };
+  const show = (view: View) => act(() => controls.show(view));
+
+  it("draws every item once on first render", () => {
+    renderHarness();
+
+    expect(mocks.statusDrawn).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves every item alone when the page is read again with the same values", async () => {
+    const rows = renderHarness(first.resultId);
+    mocks.statusDrawn.mockClear();
+
+    await show({
+      rows: rows.map((candidate) => ({
+        ...candidate,
+        review: candidate.review && { ...candidate.review },
+      })),
+      select: onSelect,
+      selectedId: first.resultId,
+    });
+
+    expect(mocks.statusDrawn).not.toHaveBeenCalled();
+  });
+
+  it("draws only the two items whose selection changed when the selection moves", async () => {
+    const rows = renderHarness(first.resultId);
+    mocks.statusDrawn.mockClear();
+
+    await show({ rows, select: onSelect, selectedId: second.resultId });
+
+    expect(mocks.statusDrawn).toHaveBeenCalledTimes(2);
+    expect(item("Dana Second")).toHaveAttribute("aria-current", "true");
+    expect(item("Jane Doe")).not.toHaveAttribute("aria-current");
+  });
+
+  it("draws only the candidate whose decision was just confirmed", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+    renderHarness();
+    mocks.statusDrawn.mockClear();
+
+    await confirmFirst();
+
+    expect(item("Jane Doe")).toHaveTextContent("Approved");
+    expect(mocks.statusDrawn).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      settle({ decision, status: "success" });
+    });
+  });
+
+  it("draws an item again when what it shows changed, and every item when the handler did", async () => {
+    const rows = renderHarness();
+    mocks.statusDrawn.mockClear();
+    const renamed = [first, { ...second, fullName: "Dana Renamed" }, third];
+
+    await show({ rows: renamed, select: onSelect, selectedId: null });
+    expect(mocks.statusDrawn).toHaveBeenCalledTimes(1);
+    expect(item("Dana Renamed")).toBeInTheDocument();
+
+    mocks.statusDrawn.mockClear();
+    await show({ rows: renamed, select: () => undefined, selectedId: null });
+    expect(mocks.statusDrawn).toHaveBeenCalledTimes(rows.length);
+  });
+
+  it("still selects the candidate that was clicked", () => {
+    onSelect.mockClear();
+    renderHarness();
+
+    fireEvent.click(item("Dana Second"));
+
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(second.resultId);
   });
 });

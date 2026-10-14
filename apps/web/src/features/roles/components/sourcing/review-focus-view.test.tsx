@@ -40,7 +40,16 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import { decisionActor } from "./results-test-harness";
 import { SourcingResults } from "./sourcing-results";
 import { SourcingStatusPoller } from "./sourcing-status-poller";
-import { data, query, reviewRow, roleId, row } from "./results-test-fixtures";
+import {
+  data,
+  loaded,
+  query,
+  reviewRow,
+  riverProfile,
+  roleId,
+  row,
+  runId,
+} from "./results-test-fixtures";
 
 const secondId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const thirdId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
@@ -770,5 +779,161 @@ describe("the Focus view's keyboard shortcuts", () => {
       expect(replaceState).not.toHaveBeenCalled();
       expect(card).toHaveFocus();
     });
+  });
+});
+
+describe("the selected candidate's profile (PRO-435)", () => {
+  type Answer = (response: Response) => void;
+  let answers: Map<string, Answer>;
+  let requests: string[];
+  let replaceState: ReturnType<typeof vi.spyOn>;
+
+  const profileOf = (school: string) => ({
+    ...riverProfile,
+    schools: [{ ...riverProfile.schools[0]!, name: school }],
+  });
+  const body = (school: string) => ({
+    profile: profileOf(school),
+    schemaVersion: 4,
+    status: "loaded",
+  });
+  const urlFor = (resultId: string) =>
+    `/api/roles/${roleId}/sourcing/profile?run=${runId}&result=${resultId}`;
+  const answer = (resultId: string, response: Response) =>
+    act(async () => {
+      answers.get(urlFor(resultId))?.(response);
+    });
+
+  function renderOpenOnFirst() {
+    const base = data({ rows: three });
+    if (base.status !== "ready") throw new Error("Fixture must be ready.");
+    return render({
+      ...base,
+      selectedProfile: {
+        profile: loaded(profileOf("Jane University")),
+        resultId: row.resultId,
+      },
+    });
+  }
+
+  beforeEach(() => {
+    answers = new Map();
+    requests = [];
+    replaceState = vi.spyOn(history, "replaceState");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (url: string) =>
+          new Promise<Response>((resolve) => {
+            requests.push(url);
+            answers.set(url, resolve);
+          }),
+      ),
+    );
+  });
+  afterEach(() => {
+    replaceState.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("opens on the profile the page carried and reads only the next candidate's ahead", async () => {
+    renderOpenOnFirst();
+
+    expect(detail().getByText("Jane University")).toBeInTheDocument();
+    expect(detail().queryByRole("status")).toBeNull();
+    await waitFor(() => expect(requests).toEqual([urlFor(secondId)]));
+  });
+
+  it("shows a fixed-height skeleton with the header and controls while a chosen candidate's profile is read, then the profile", async () => {
+    renderOpenOnFirst();
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    fireEvent.click(item(/Theo/u));
+
+    expect(
+      detail().getByRole("heading", { level: 3, name: "Theo Third" }),
+    ).toBeInTheDocument();
+    expect(detail().getByRole("status")).toHaveTextContent("Loading profile");
+    expect(approveButton()).toBeEnabled();
+    expect(detail().queryByText("Jane University")).toBeNull();
+    await waitFor(() => expect(requests).toContain(urlFor(thirdId)));
+    expect(requests.filter((url) => url === urlFor(thirdId))).toHaveLength(1);
+
+    await answer(thirdId, Response.json(body("Theo University")));
+
+    expect(await detail().findByText("Theo University")).toBeInTheDocument();
+    expect(detail().queryByRole("status")).toBeNull();
+  });
+
+  it("says the profile is unavailable when the read is refused, and keeps the controls", async () => {
+    renderOpenOnFirst();
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    fireEvent.click(item(/Theo/u));
+    await waitFor(() => expect(requests).toContain(urlFor(thirdId)));
+    await answer(thirdId, new Response(null, { status: 403 }));
+
+    expect(
+      await detail().findByText("Profile details aren't available right now"),
+    ).toBeInTheDocument();
+    expect(approveButton()).toBeEnabled();
+    expect(requests.filter((url) => url === urlFor(thirdId))).toHaveLength(1);
+  });
+
+  it("moves with J at once and draws the profile when it arrives, and K back needs no request", async () => {
+    renderOpenOnFirst();
+    await waitFor(() => expect(requests).toEqual([urlFor(secondId)]));
+    item(/Jane/u).focus();
+
+    key(item(/Jane/u), "j");
+
+    expect(selectedNames()[0]).toContain("Dana Second");
+    expect(
+      detail().getByRole("heading", { level: 3, name: "Dana Second" }),
+    ).toBeInTheDocument();
+    expect(detail().getByRole("status")).toHaveTextContent("Loading profile");
+
+    await answer(secondId, Response.json(body("Dana University")));
+    expect(await detail().findByText("Dana University")).toBeInTheDocument();
+
+    key(item(/Dana/u), "k");
+    expect(detail().getByText("Jane University")).toBeInTheDocument();
+    expect(requests.filter((url) => url === urlFor(row.resultId))).toHaveLength(
+      0,
+    );
+  });
+
+  it("shows the next candidate's profile at once after Approve and next, having read it ahead", async () => {
+    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    renderOpenOnFirst();
+    await waitFor(() => expect(requests).toEqual([urlFor(secondId)]));
+    await answer(secondId, Response.json(body("Dana University")));
+    item(/Jane/u).focus();
+
+    await pressInAct(item(/Jane/u), "a");
+    await confirmApproval(await screen.findByRole("dialog"));
+
+    expect(selectedNames()[0]).toContain("Dana Second");
+    expect(detail().getByText("Dana University")).toBeInTheDocument();
+    expect(detail().queryByRole("status")).toBeNull();
+    expect(requests.filter((url) => url === urlFor(secondId))).toHaveLength(1);
+    // The Member is now on Dana, so Theo is the one read ahead.
+    await waitFor(() => expect(requests).toContain(urlFor(thirdId)));
+  });
+
+  it("makes no profile request in the Cards view, which draws every profile from its rows", () => {
+    const base = data({
+      rows: [
+        {
+          ...three[0]!,
+          review: reviewRow(row.resultId, { profile: loaded(riverProfile) }),
+        },
+      ],
+    });
+
+    render(base, { ...query, view: "cards" });
+
+    expect(screen.getByText("Baruch College")).toBeInTheDocument();
+    expect(requests).toEqual([]);
   });
 });

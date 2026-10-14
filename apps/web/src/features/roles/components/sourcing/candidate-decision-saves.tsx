@@ -268,12 +268,9 @@ export function CandidateDecisionSavesProvider({
       // An uncertain save whose decision the page now stores was recorded after
       // all (the response was lost, not the write), so there is nothing to say.
       if (entry.code === "unavailable" && stored.has(resultId)) return null;
-      return {
-        code: entry.code,
-        existingDecision: entry.existingDecision,
-        request: entry.request,
-        variant: entry.variant,
-      };
+      // The entry itself, so the same refusal is the same object from one
+      // render to the next and a list row can tell nothing has changed.
+      return entry;
     },
     retry: (resultId) => {
       const entry = entries.get(resultId);

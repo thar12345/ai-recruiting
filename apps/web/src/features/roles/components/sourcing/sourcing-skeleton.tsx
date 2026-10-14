@@ -109,3 +109,20 @@ export function CalibrationCardSkeleton() {
     </section>
   );
 }
+
+/** The detail pane's place for a profile that is still being read. It holds
+ * a fixed height, so the decision controls below it do not move when the
+ * profile arrives. */
+export function CandidateProfileSkeleton() {
+  const t = useTranslations("Product.Role.sourcing.candidateCard");
+
+  return (
+    <div aria-busy="true" role="status">
+      <span className="sr-only">{t("profileLoading")}</span>
+      <Skeleton
+        aria-hidden="true"
+        className="h-48 w-full motion-reduce:animate-none"
+      />
+    </div>
+  );
+}

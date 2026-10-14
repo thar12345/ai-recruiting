@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -265,6 +266,41 @@ describe("CandidateDecisionSavesProvider", () => {
       "none!forbidden | reject:Too senior:Synthetic Operator | approve:Exact skill match:Second Reviewer",
     );
     expect(counts()).toBe("delta 1 pending false ids 1");
+  });
+
+  it("hands back the same refusal object on every render until something changes (PRO-435)", async () => {
+    mocks.approve.mockResolvedValue({ code: "invalid", status: "error" });
+    const seen: unknown[] = [];
+    function Identity() {
+      const saves = useCandidateDecisionSaves();
+      const [, redraw] = useState(0);
+      seen.push(saves.refusalFor(firstId));
+      return (
+        <button onClick={() => redraw((count) => count + 1)} type="button">
+          redraw
+        </button>
+      );
+    }
+    renderWithIntl(
+      <WithDecisionSaves rows={rows}>
+        <Probe />
+        <Identity />
+      </WithDecisionSaves>,
+    );
+    await press("approve first");
+    const refused = seen.filter((refusal) => refusal !== null);
+    expect(refused.length).toBeGreaterThan(0);
+
+    await press("redraw");
+    await press("redraw");
+
+    const afterwards = seen.filter((refusal) => refusal !== null);
+    expect(afterwards.length).toBeGreaterThan(refused.length);
+    expect(new Set(afterwards).size).toBe(1);
+    expect(afterwards[0]).toMatchObject({
+      code: "invalid",
+      variant: "approve",
+    });
   });
 
   it("keeps saving the queue after one save is refused, in order", async () => {

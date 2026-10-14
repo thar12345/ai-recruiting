@@ -435,6 +435,7 @@ describe("SourcingResults", () => {
         status: "ready",
         view: filtered.view,
         asOfUtc: "2026-01-15",
+        selectedProfile: null,
         review: reviewReady({
           undecidedCount: 60,
           approvedCount: 0,
@@ -531,6 +532,7 @@ describe("SourcingResults", () => {
           requirementLabels: {},
           threadId,
           asOfUtc: "2026-01-15",
+          selectedProfile: null,
         }}
         reviewRuns={noOtherRuns}
         roleId={roleId}
@@ -814,6 +816,7 @@ describe("SourcingResults", () => {
           requirementLabels: {},
           threadId,
           asOfUtc: "2026-01-15",
+          selectedProfile: null,
         }}
         reviewRuns={otherRunsLoaded}
         roleId={roleId}

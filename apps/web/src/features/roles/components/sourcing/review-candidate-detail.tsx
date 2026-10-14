@@ -2,7 +2,6 @@
 
 import type { ReactNode, Ref } from "react";
 
-import type { CandidateReviewProfile } from "@provena/application";
 import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -37,6 +36,8 @@ import {
 } from "./results-evidence";
 import { useCandidateDecisionSaves } from "./candidate-decision-saves";
 import { ReviewActionBar } from "./review-action-bar";
+import { CandidateProfileSkeleton } from "./sourcing-skeleton";
+import type { CandidateProfileState } from "./use-candidate-profile";
 import type { RowCriterionCorrections } from "./use-criterion-corrections";
 
 /** PRO-371. Previous and Next beside Back: the same move J and K make. They
@@ -74,6 +75,7 @@ export function ReviewCandidateDetail({
   onBack,
   onConfirm,
   presentation,
+  profileState,
   rejectHint,
   rejectTriggerRef,
   requirementLabels,
@@ -98,6 +100,9 @@ export function ReviewCandidateDetail({
   /** Called as the Member confirms a decision on this candidate. */
   onConfirm: (resultId: string) => void;
   presentation: SourcingResultsDecisionPresentation;
+  /** The candidate's saved profile, which a Focus page does not carry in its
+   * rows: it is the one the page opened with or one read as it was chosen. */
+  profileState: CandidateProfileState;
   /** A keyboard hint shown in the Reject button. */
   rejectHint?: ReactNode;
   rejectTriggerRef?: Ref<HTMLButtonElement> | undefined;
@@ -112,10 +117,8 @@ export function ReviewCandidateDetail({
   const t = useTranslations("Product.Role.sourcing");
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
   const isChecklist = run.kind === "checklist";
-  const profile: CandidateReviewProfile | null =
-    row.review?.profile?.status === "loaded"
-      ? row.review.profile.profile
-      : null;
+  const profile =
+    profileState.status === "loaded" ? profileState.profile : null;
   const stored = useCandidateDecisionSaves().decisionFor(row.resultId);
   const status = candidateStatus(row, stored);
 
@@ -269,7 +272,9 @@ export function ReviewCandidateDetail({
           </dl>
         </section>
       )}
-      {profile === null ? (
+      {profileState.status === "loading" ? (
+        <CandidateProfileSkeleton />
+      ) : profile === null ? (
         <p className="text-sm text-muted-foreground">
           {tc("profileUnavailable")}
         </p>

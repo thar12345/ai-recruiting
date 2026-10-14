@@ -17,9 +17,11 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
 import {
+  focusSelection,
   toSourcingResultsReviewRunView,
   toSourcingResultsView,
   type SourcingResultsPageQuery,
+  type SourcingResultsProfileView,
   type SourcingResultsReviewRunView,
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
@@ -52,8 +54,19 @@ export type SourcingResultsData =
        * server so the card view's open-ended stint durations are measured
        * against one injected date rather than a clock in the browser. */
       asOfUtc: string;
+      /** The Focus view's first selection and its saved profile. A Focus page
+       * carries no profile in its rows, so the pane opens with this one and
+       * reads any other from the profile route. Null on Cards, which read
+       * every profile from the rows, on an empty page, and when the read
+       * failed: the pane then asks for the profile itself. */
+      selectedProfile: SelectedProfile | null;
     }>
   | Readonly<{ status: "unavailable" }>;
+
+export type SelectedProfile = Readonly<{
+  resultId: string;
+  profile: SourcingResultsProfileView;
+}>;
 
 export type SourcingReviewActor = Readonly<{
   displayName: string | null;
@@ -119,16 +132,17 @@ function hintedBand(
 }
 
 /** The page's review facets, never throwing: a failure only withholds the
- * controls. Profiles are always requested: the Focus detail pane and the Cards
- * view both read them from the same page-scoped facet (PRO-370). Criteria are
- * requested only for a checklist run, whose verdict chips a Member can
- * correct. */
+ * controls. Profiles are requested only for the Cards view, which draws every
+ * row's; the Focus view's list draws none, and its pane reads the selected
+ * candidate's alone (`loadSelectedProfile`). Criteria are requested only for a
+ * checklist run, whose verdict chips a Member can correct. */
 async function loadReviewFacets(
   database: Database,
   actor: Readonly<{ authUserId: string; id: string }>,
   roleId: string,
   runId: string,
   resultIds: readonly string[],
+  includeProfiles: boolean,
   includeCriteria: boolean,
 ): Promise<
   Readonly<{
@@ -143,7 +157,7 @@ async function loadReviewFacets(
       roleId,
       runId,
       resultIds,
-      includeProfiles: true,
+      includeProfiles,
       includeCriteria,
     });
     if (outcome.outcome === "loaded") {
@@ -164,6 +178,40 @@ async function loadReviewFacets(
   });
 }
 
+/** The saved profile of the candidate the Focus view opens on, from the same
+ * Member- and Role-scoped door as the page's facets. It never throws: a failure
+ * leaves the pane to ask for the profile itself. */
+async function loadSelectedProfile(
+  database: Database,
+  actor: Readonly<{ authUserId: string; id: string }>,
+  roleId: string,
+  runId: string,
+  resultId: string,
+): Promise<SelectedProfile | null> {
+  try {
+    const outcome = await loadSourcingRunReviewFacets(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId,
+      runId,
+      resultIds: [resultId],
+      includeProfiles: true,
+      includeCriteria: false,
+    });
+    if (outcome.outcome === "loaded") {
+      const profile = outcome.rows.find(
+        (row) => row.resultId === resultId,
+      )?.profile;
+      if (profile !== null && profile !== undefined) {
+        return Object.freeze({ resultId, profile });
+      }
+    }
+  } catch {
+    // The pane asks for the profile itself.
+  }
+  return null;
+}
+
 /**
  * Load the Review step's results, independently of the strategy and
  * Run controls above it: a read failure here shows its own unavailable
@@ -177,6 +225,8 @@ export async function loadSourcingResultsData(
   threadId: string | null,
   page: SourcingResultsPageQuery &
     Readonly<{
+      /** The `?candidate=` the Focus view opens on. */
+      candidateId?: string | null;
       runId: string | null;
       runInvalid: boolean;
     }>,
@@ -205,6 +255,7 @@ export async function loadSourcingResultsData(
       threadId: null,
       asOfUtc,
       view: Object.freeze({ outcome: "no_completed_run" as const }),
+      selectedProfile: null,
     });
   }
   const latestRun = workspace.ok ? workspace.snapshot.latestRun : null;
@@ -256,6 +307,7 @@ export async function loadSourcingResultsData(
           threadId: strategyId,
           asOfUtc,
           view: Object.freeze({ outcome: "no_completed_run" as const }),
+          selectedProfile: null,
         });
       }
       return Object.freeze({ status: "unavailable" });
@@ -293,6 +345,7 @@ export async function loadSourcingResultsData(
         roleId,
         result.run.id,
         result.rows.map((row) => row.resultId),
+        page.view === "cards",
         result.run.kind === "checklist",
       ),
       result.run.kind === "checklist" && workspace.ok
@@ -303,6 +356,21 @@ export async function loadSourcingResultsData(
           )
         : Promise.resolve({}),
     ]);
+    const view = toSourcingResultsView(result, facets);
+    const selectedId =
+      page.view === "focus" && facets !== null && view.outcome === "loaded"
+        ? focusSelection(view.rows, page.candidateId ?? null).selectedId
+        : null;
+    const selectedProfile =
+      selectedId === null
+        ? null
+        : await loadSelectedProfile(
+            database,
+            actor,
+            roleId,
+            result.run.id,
+            selectedId,
+          );
     await database.close();
 
     return Object.freeze({
@@ -311,7 +379,8 @@ export async function loadSourcingResultsData(
       status: "ready",
       threadId: strategyId,
       asOfUtc,
-      view: toSourcingResultsView(result, facets),
+      view,
+      selectedProfile,
     });
   } catch {
     await database?.close().catch(() => undefined);

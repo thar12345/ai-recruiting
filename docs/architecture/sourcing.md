@@ -200,6 +200,30 @@ Outreach is read from that page only. A refusal puts the decision back to the
 stored one, or to none, and the candidate shows the refusal. The poller's hold
 spans the whole queue.
 
+### Profiles on the Review step
+
+A Focus page carries no profile in its rows. The Cards view does.
+
+1. `loadSourcingResultsData` reads the page's review facets through
+   `loadSourcingRunReviewFacets`. Only the Cards view asks for every row's saved
+   profile in that read. A Focus page makes one more read, for the candidate it
+   opens on (the `?candidate=` it names, else the first undecided, else the first),
+   and passes it as `selectedProfile`. A failed read never fails the page.
+2. `useCandidateProfile`
+   (`apps/web/src/features/roles/components/sourcing/use-candidate-profile.ts`)
+   starts from `selectedProfile`, reads any other candidate from
+   `/api/roles/{roleId}/sourcing/profile` as the Member chooses it, keeps what it
+   read, and reads the next undecided candidate ahead. A failure shows the profile as
+   unavailable and is not repeated.
+3. `apps/web/src/app/api/roles/[roleId]/sourcing/profile/route.ts` calls
+   `requireActiveMember`, parses the params and the `run` and `result` query keys
+   strictly, and reads the same facets door for that one result. It answers 403 for
+   a Member the door refuses, 404 for a Role, run or candidate outside the Member's
+   scope, 400 for a malformed request, 503 when the read fails, and never caches.
+   `sourcingProfileResponseSchema`
+   (`apps/web/src/features/roles/sourcing-profile-contract.ts`) shapes the body,
+   and the browser parses it again.
+
 ## Invariants
 
 - Events carry identifiers only. All sourcing envelopes extend
