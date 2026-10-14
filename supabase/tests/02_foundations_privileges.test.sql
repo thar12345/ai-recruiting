@@ -508,13 +508,13 @@ reset role;
 
 select is(
   :'backup_current_revision'::text,
-  '20261013221715',
+  '20261014041423',
   'the backup role reads the current database head through its narrow function'
 );
 
 select is(
   :'backup_minimum_runtime_revision'::text,
-  '20261014041423',
+  '20261013221715',
   'the backup role reads the runtime floor without private-schema or table access'
 );
 
