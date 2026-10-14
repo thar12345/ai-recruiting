@@ -696,7 +696,14 @@ test.describe("the Sourcing tab's Run", () => {
     await requestRun(page);
 
     let refreshes = 0;
+    let statusRequests = 0;
     page.on("request", (request) => {
+      if (
+        new URL(request.url()).pathname ===
+        `/api/roles/${fixture.roleId}/sourcing/status`
+      ) {
+        statusRequests += 1;
+      }
       const described = describeOutreachRscRequest(
         {
           headers: request.headers(),
@@ -715,8 +722,10 @@ test.describe("the Sourcing tab's Run", () => {
     ).toBeVisible();
 
     const refreshesAtSettlement = refreshes;
+    const statusRequestsAtSettlement = statusRequests;
     await page.clock.runFor(60_000);
     expect(refreshes).toBe(refreshesAtSettlement);
+    expect(statusRequests).toBe(statusRequestsAtSettlement);
   });
 
   test("defaults to 25, pages 120 at 50 after selection, and survives reload", async ({

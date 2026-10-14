@@ -614,7 +614,14 @@ test.describe("the Sourcing tab's chat", () => {
     // not the poll this test counts, so the shared oracle classifies each RSC
     // request instead of counting every one of them.
     let refreshes = 0;
+    let statusRequests = 0;
     page.on("request", (request) => {
+      if (
+        new URL(request.url()).pathname ===
+        `/api/roles/${fixture.roleId}/sourcing/status`
+      ) {
+        statusRequests += 1;
+      }
       const described = describeOutreachRscRequest(
         {
           headers: request.headers(),
@@ -644,8 +651,10 @@ test.describe("the Sourcing tab's chat", () => {
     ).toBeVisible();
 
     const refreshesAtSettlement = refreshes;
+    const statusRequestsAtSettlement = statusRequests;
     await page.clock.runFor(60_000);
     expect(refreshes).toBe(refreshesAtSettlement);
+    expect(statusRequests).toBe(statusRequestsAtSettlement);
   });
 
   test("shows the agent's stated assumptions after settling, and after a reload", async ({
