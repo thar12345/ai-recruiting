@@ -16,6 +16,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  cache: (await import("@/test/memoising-react-cache")).memoisingReactCache
+    .cache,
+}));
 vi.mock("@provena/application", () => ({
   loadRoleBrainApproval: mocks.loadRoleBrainApproval,
   loadRoleIdentity: mocks.loadRoleIdentity,
@@ -36,6 +41,8 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
 
+import { memoisingReactCache } from "@/test/memoising-react-cache";
+
 import { loadRoleWorkspaceData } from "./role-workspace-data";
 
 const actor = Object.freeze({
@@ -47,6 +54,7 @@ const database = Object.freeze({ close: mocks.close });
 
 describe("loadRoleWorkspaceData", () => {
   beforeEach(() => {
+    memoisingReactCache.reset();
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
     mocks.loadRoleIdentity.mockReset().mockResolvedValue({
@@ -210,6 +218,7 @@ describe("loadRoleWorkspaceData", () => {
       status: "not_found",
     });
 
+    memoisingReactCache.reset();
     mocks.loadRoleIdentity.mockResolvedValueOnce({
       error: { code: "roles_dashboard_forbidden", kind: "forbidden" },
       ok: false,
@@ -236,4 +245,93 @@ describe("loadRoleWorkspaceData", () => {
       });
     },
   );
+
+  it("redirects an actor the Role Brain approval door refuses", async () => {
+    mocks.loadRoleBrainApproval.mockResolvedValueOnce({
+      error: { code: "role_brain_approval_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+
+    await expect(loadRoleWorkspaceData(roleId)).rejects.toThrow(
+      "redirect:/not-authorized",
+    );
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  describe("one read per request (PRO-427)", () => {
+    it("reads a Role once however many callers ask for it", async () => {
+      const [first, second] = await Promise.all([
+        loadRoleWorkspaceData(roleId),
+        loadRoleWorkspaceData(roleId),
+      ]);
+      const third = await loadRoleWorkspaceData(roleId);
+
+      expect(second).toBe(first);
+      expect(third).toBe(first);
+      expect(mocks.loadRoleIdentity).toHaveBeenCalledOnce();
+      expect(mocks.loadRoleBrainApproval).toHaveBeenCalledOnce();
+      expect(mocks.createDatabase).toHaveBeenCalledOnce();
+      expect(mocks.close).toHaveBeenCalledOnce();
+    });
+
+    it("reads each Role on its own", async () => {
+      const otherRoleId = "00000000-0000-4000-8000-000000000302";
+      await loadRoleWorkspaceData(roleId);
+      await loadRoleWorkspaceData(otherRoleId);
+
+      expect(mocks.loadRoleIdentity).toHaveBeenCalledTimes(2);
+      expect(mocks.loadRoleIdentity).toHaveBeenLastCalledWith(
+        database,
+        expect.objectContaining({ roleId: otherRoleId }),
+      );
+    });
+
+    it("asks both doors before either answers", async () => {
+      let answerIdentity: (value: unknown) => void = () => undefined;
+      let answerApproval: (value: unknown) => void = () => undefined;
+      mocks.loadRoleIdentity.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerIdentity = resolve;
+        }),
+      );
+      mocks.loadRoleBrainApproval.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerApproval = resolve;
+        }),
+      );
+      const read = loadRoleWorkspaceData(roleId);
+
+      await vi.waitFor(() => {
+        expect(mocks.loadRoleIdentity).toHaveBeenCalledOnce();
+        expect(mocks.loadRoleBrainApproval).toHaveBeenCalledOnce();
+      });
+      expect(mocks.close).not.toHaveBeenCalled();
+
+      answerIdentity({
+        error: { code: "role_not_found", kind: "not_found" },
+        ok: false,
+      });
+      answerApproval({
+        error: {
+          code: "role_brain_approval_role_not_found",
+          kind: "not_found",
+        },
+        ok: false,
+      });
+      await expect(read).resolves.toEqual({ status: "not_found" });
+      expect(mocks.close).toHaveBeenCalledOnce();
+    });
+
+    it("degrades to unavailable when either door throws after both were asked", async () => {
+      mocks.loadRoleBrainApproval.mockRejectedValueOnce(
+        new Error("private query detail"),
+      );
+
+      await expect(loadRoleWorkspaceData(roleId)).resolves.toEqual({
+        status: "unavailable",
+      });
+      expect(mocks.loadRoleIdentity).toHaveBeenCalledOnce();
+      expect(mocks.close).toHaveBeenCalledOnce();
+    });
+  });
 });
