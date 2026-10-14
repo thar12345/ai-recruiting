@@ -1,0 +1,138 @@
+begin;
+
+set local lock_timeout = '5s';
+set local statement_timeout = '60s';
+set role provena_migrator;
+set search_path = '';
+
+-- ---------------------------------------------------------------------------
+-- PRO-434: private.load_unfinished_candidate_review_runs ran on every Sourcing
+-- render and poll tick and joined every completed run of the Role to every
+-- result and candidacy, called private.find_person_suppression for each row,
+-- grouped the whole set and only then applied limit p_limit + 1, so its cost
+-- grew with the Role's history.
+--
+-- The rewrite walks the Role's runs newest first and stops at the page limit.
+-- A run reaches the per-run aggregate only when it has at least one eligible
+-- result still pending or skipped, which is a necessary condition for being
+-- listed and is answered from sourcing_run_results_review_queue_idx without
+-- reading the rows. Suppression is evaluated only for a row that already
+-- passed every cheaper test, and a null candidacy or a suppression match still
+-- makes the row unavailable. Signature, return shape, row_json keys and
+-- grants are unchanged, so only the schema head moves.
+-- ---------------------------------------------------------------------------
+
+create or replace function private.load_unfinished_candidate_review_runs(
+  p_actor_member_id uuid, p_actor_auth_user_id uuid, p_role_id uuid,
+  p_before_run_number bigint default null, p_limit integer default 10
+)
+returns table (outcome text, row_json jsonb, has_more boolean)
+language plpgsql stable security definer set search_path = ''
+as $function$
+declare rows_json jsonb[]; fetched integer;
+begin
+  if p_limit is null or p_limit not between 1 and 25 or p_before_run_number is not null and p_before_run_number < 1
+  then return query select 'invalid_request',null::jsonb,null::boolean; return; end if;
+  if not exists(select 1 from app.members m where m.id=p_actor_member_id
+    and m.auth_user_id=p_actor_auth_user_id and m.status='active'::app.member_status)
+  then return query select 'actor_forbidden',null::jsonb,null::boolean; return; end if;
+  if not exists(select 1 from app.roles r join app.companies c on c.id=r.company_id
+    where r.id=p_role_id and c.status='active'::app.company_status)
+  then return query select 'role_not_found',null::jsonb,null::boolean; return; end if;
+
+  with page as (
+    select pg_catalog.jsonb_build_object(
+      'runId',sr.id,'runNumber',sr.run_number,'completedAt',sr.completed_at,
+      'strategyId',sr.strategy_id,'threadTitle',st.title,'threadNumber',st.thread_number,
+      'storedCount',counts.stored_count,'pendingCount',counts.pending_count,
+      'skippedCount',counts.skipped_count,'approvedCount',counts.approved_count,
+      'rejectedCount',counts.rejected_count,'unavailableCount',counts.unavailable_count,
+      'entryPass',case when counts.pending_count>0 then 'pending' else 'skipped' end,
+      'entryResultId',case when counts.pending_count>0 then counts.entry_pending else counts.entry_skipped end
+    ) value,sr.run_number
+    from app.sourcing_runs sr
+    join app.roles r on r.id=sr.role_id
+    join app.strategies st on st.id=sr.strategy_id and st.role_id=sr.role_id
+    cross join lateral (
+      select count(*) stored_count,
+        count(*) filter(where classified.actionable and classified.review_disposition='pending') pending_count,
+        count(*) filter(where classified.actionable and classified.review_disposition='skipped') skipped_count,
+        count(*) filter(where classified.review_disposition='approved') approved_count,
+        count(*) filter(where classified.review_disposition='rejected') rejected_count,
+        count(*) filter(where classified.review_disposition not in ('approved','rejected')
+          and not classified.actionable) unavailable_count,
+        (pg_catalog.array_agg(classified.result_id order by classified.match_rank,classified.result_id)
+          filter(where classified.actionable and classified.review_disposition='pending'))[1] entry_pending,
+        (pg_catalog.array_agg(classified.result_id order by classified.match_rank,classified.result_id)
+          filter(where classified.actionable and classified.review_disposition='skipped'))[1] entry_skipped
+      from (
+        select rr.id result_id,rr.match_rank,rr.review_disposition,
+          -- The CASE fixes the order of evaluation: the suppression lookup runs
+          -- only for a row that is eligible, undecided and surfaced. Any other
+          -- row, including one whose candidacy is missing, is not actionable.
+          case when rr.eligibility='eligible' and rr.review_disposition in ('pending','skipped')
+            and ca.current_pipeline_state='surfaced'::app.candidate_pipeline_state
+            then private.find_person_suppression(r.company_id,rr.person_id) is null
+            else false end actionable
+        from app.sourcing_run_results rr
+        left join app.candidacies ca on ca.id=rr.candidacy_id and ca.role_id=rr.role_id and ca.person_id=rr.person_id
+        where rr.sourcing_run_id=sr.id and rr.role_id=sr.role_id
+      ) classified
+    ) counts
+    where sr.role_id=p_role_id and sr.source='crust_search'::app.run_source
+      and sr.status='completed'::app.run_status
+      and (p_before_run_number is null or sr.run_number < p_before_run_number)
+      -- S5a (PRO-303): a lineage tip only -- a run with a completed
+      -- continuation or rescore child is superseded and never listed.
+      and not exists (
+        select 1 from app.sourcing_runs child
+        where child.parent_run_id=sr.id and child.status='completed'::app.run_status
+      )
+      -- Necessary for pending_count or skipped_count to be positive; lets the
+      -- scan skip a fully decided run without reading its rows.
+      and exists (
+        select 1 from app.sourcing_run_results gate
+        where gate.sourcing_run_id=sr.id and gate.eligibility='eligible'
+          and gate.review_disposition in ('pending','skipped')
+      )
+      and (counts.pending_count>0 or counts.skipped_count>0)
+    order by sr.run_number desc limit p_limit+1
+  ) select pg_catalog.array_agg(value order by run_number desc),count(*) into rows_json,fetched from page;
+  fetched:=coalesce(fetched,0);
+  if rows_json is null then return query select 'loaded',null::jsonb,false; return; end if;
+  return query select 'loaded',v,fetched>p_limit from pg_catalog.unnest(rows_json[1:p_limit]) v;
+end
+$function$;
+
+revoke all privileges on function private.load_unfinished_candidate_review_runs(uuid,uuid,uuid,bigint,integer)
+from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_backup;
+grant execute on function private.load_unfinished_candidate_review_runs(uuid,uuid,uuid,bigint,integer) to provena_web;
+
+comment on function private.load_unfinished_candidate_review_runs(uuid, uuid, uuid, bigint, integer) is
+  'Role-wide list of unfinished completed lineage tips, newest first, each row carrying the owning thread''s strategyId, threadTitle and threadNumber. Walks the Role''s runs by run_number and counts one run''s results only after the review queue index shows an eligible pending or skipped row, so a fully decided run is skipped without reading its results. Suppression is read live and only for a row that is otherwise actionable; it fails closed.';
+
+do $check$
+begin
+  if pg_catalog.to_regprocedure(
+       'private.load_unfinished_candidate_review_runs(uuid,uuid,uuid,bigint,integer)') is null
+    or pg_catalog.to_regprocedure('private.find_person_suppression(uuid,uuid)') is null
+  then
+    raise exception 'PRO-434: a function the unfinished review runs read relies on is missing';
+  end if;
+  if pg_catalog.to_regclass('app.sourcing_run_results_review_queue_idx') is null
+    or pg_catalog.to_regclass('app.sourcing_runs_role_run_number_idx') is null
+    or pg_catalog.to_regclass('app.sourcing_runs_one_child_per_parent_idx') is null
+    or pg_catalog.to_regclass('app.person_identifiers_person_kind_idx') is null
+  then
+    raise exception 'PRO-434: an index the unfinished review runs read relies on is missing';
+  end if;
+end
+$check$;
+
+insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
+values ('20261014052855', '20261013221715', null);
+
+reset search_path;
+reset role;
+
+commit;
