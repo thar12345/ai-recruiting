@@ -135,7 +135,7 @@ select id b1,person_id bperson1 from app.sourcing_run_results where sourcing_run
 select id b2,person_id bperson2 from app.sourcing_run_results where sourcing_run_id=:'b_run_id'::uuid and match_rank=2 \gset
 select id b3 from app.sourcing_run_results where sourcing_run_id=:'b_run_id'::uuid and match_rank=3 \gset
 select id b4,candidacy_id bc4 from app.sourcing_run_results where sourcing_run_id=:'b_run_id'::uuid and match_rank=4 \gset
-select normalized_value b2_linkedin from app.person_identifiers where person_id=:'bperson2'::uuid and kind='linkedin_url' \gset
+select private.normalize_linkedin_url(raw_value) b2_linkedin from app.person_identifiers where person_id=:'bperson2'::uuid and kind='linkedin_url' \gset
 select is((select pg_catalog.count(*)::integer from app.sourcing_run_results rr join app.candidacies ca on ca.id=rr.candidacy_id
     where rr.sourcing_run_id=:'b_run_id'::uuid and rr.eligibility='eligible' and rr.review_disposition='pending'
       and ca.current_pipeline_state='surfaced'::app.candidate_pipeline_state),
