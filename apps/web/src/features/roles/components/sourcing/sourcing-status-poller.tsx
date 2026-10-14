@@ -37,16 +37,56 @@ export type SourcingStatusRunRegistration = Readonly<{
   waitingForRepair: boolean;
 }>;
 
+/**
+ * `derived` marks an address the page computes for itself (the resolved band,
+ * the pinned step) rather than one the Member chose. It adds or changes the
+ * parameters it names and never removes one, so a derived write built from a
+ * stale search cannot undo a choice made since.
+ */
+export type SourcingAddressWriteOptions = Readonly<{ derived?: boolean }>;
+
 type PollerContext = Readonly<{
   acquireHold: () => () => void;
   registerRun: (run: SourcingStatusRunRegistration | null) => void;
-  writeAddress: (url: string) => void;
+  writeAddress: (url: string, options?: SourcingAddressWriteOptions) => void;
+}>;
+
+/** An address waiting for the pending action or refresh to end. It keeps the
+ * parameters wanted, not the href it was asked for, and the live address it was
+ * parked against, so it is dropped when the Member has moved since. */
+type ParkedAddress = Readonly<{
+  base: string;
+  pathname: string;
+  search: URLSearchParams;
 }>;
 
 const SourcingStatusPollerContext = createContext<PollerContext | null>(null);
 
 function replaceAddress(url: string) {
   history.replaceState(null, "", url);
+}
+
+function liveAddress(): string {
+  return `${location.pathname}${location.search}`;
+}
+
+function addressOf(pathname: string, search: URLSearchParams): string {
+  const query = search.toString();
+  return query === "" ? pathname : `${pathname}?${query}`;
+}
+
+/** The target's parameters in the target's order, then any live parameter the
+ * target does not name. */
+function withDerived(
+  live: URLSearchParams,
+  target: URLSearchParams,
+): URLSearchParams {
+  const merged = new URLSearchParams();
+  for (const [key, value] of target) merged.append(key, value);
+  for (const [key, value] of live) {
+    if (!target.has(key)) merged.append(key, value);
+  }
+  return merged;
 }
 
 function sameRegistration(
@@ -180,7 +220,8 @@ export function SourcingStatusPoller({
 
   const holds = useRef(0);
   const refreshPendingRef = useRef(false);
-  const pendingAddress = useRef<string | null>(null);
+  const parkedAddress = useRef<ParkedAddress | null>(null);
+  const lastFetchAt = useRef(Number.NEGATIVE_INFINITY);
 
   const active =
     runActive ||
@@ -188,6 +229,22 @@ export function SourcingStatusPoller({
     otherChatBusy ||
     run?.status === "evaluating" ||
     run?.waitingForRepair === true;
+
+  // What the loop below watches for. A new fact (a turn sent while a search is
+  // scanning, a run that moved on) starts a fresh period, so the cap on polls
+  // never leaves new work unwatched. Progress figures and labels are not part
+  // of it: they come back through the answers.
+  const watchedFacts = JSON.stringify([
+    activeRun?.id ?? null,
+    activeRun?.status ?? null,
+    turn?.id ?? null,
+    turn?.status ?? null,
+    otherChatBusy,
+    run?.runId ?? null,
+    run?.status ?? null,
+    run?.waitingForRepair ?? false,
+    threadId,
+  ]);
 
   // The loop below outlives the renders a refresh causes, so it reads the
   // render it last saw through this ref rather than restarting on each one.
@@ -219,16 +276,13 @@ export function SourcingStatusPoller({
 
   const flushAddress = useCallback(() => {
     if (holds.current > 0 || refreshPendingRef.current) return;
-    const url = pendingAddress.current;
-    pendingAddress.current = null;
-    // A move to another page since the write was asked for leaves its address
-    // meaningless.
-    if (
-      url !== null &&
-      new URL(url, location.href).pathname === location.pathname
-    ) {
-      replaceAddress(url);
-    }
+    const parked = parkedAddress.current;
+    parkedAddress.current = null;
+    // A move since the address was parked, even within the same page, leaves
+    // its parameters meaningless.
+    if (parked === null || liveAddress() !== parked.base) return;
+    const next = addressOf(parked.pathname, parked.search);
+    if (next !== parked.base) replaceAddress(next);
   }, []);
 
   const context = useMemo<PollerContext>(
@@ -247,13 +301,45 @@ export function SourcingStatusPoller({
         setRun((previous) =>
           sameRegistration(previous, next) ? previous : next,
         ),
-      writeAddress: (url) => {
-        if (holds.current === 0 && !refreshPendingRef.current) {
-          pendingAddress.current = null;
-          replaceAddress(url);
+      writeAddress: (url, options) => {
+        const derived = options?.derived === true;
+        const target = new URL(url, location.href);
+        const idle = holds.current === 0 && !refreshPendingRef.current;
+        const current = parkedAddress.current;
+        const parked =
+          current !== null && current.base === liveAddress() ? current : null;
+        if (idle && parked === null) {
+          parkedAddress.current = null;
+          if (!derived) {
+            replaceAddress(url);
+            return;
+          }
+          const next = addressOf(
+            location.pathname,
+            withDerived(
+              new URLSearchParams(location.search),
+              target.searchParams,
+            ),
+          );
+          if (next !== liveAddress()) replaceAddress(next);
           return;
         }
-        pendingAddress.current = url;
+        if (target.pathname !== location.pathname) return;
+        // Only the latest chosen address is kept, and a derived one is laid
+        // over it, so an address the page computed while another was waiting
+        // cannot drop what the Member chose.
+        const base = parked ?? {
+          base: liveAddress(),
+          pathname: location.pathname,
+          search: new URLSearchParams(location.search),
+        };
+        parkedAddress.current = {
+          ...base,
+          search: derived
+            ? withDerived(base.search, target.searchParams)
+            : new URLSearchParams(target.searchParams),
+        };
+        if (idle) flushAddress();
       },
     }),
     [flushAddress],
@@ -269,7 +355,6 @@ export function SourcingStatusPoller({
     let polls = 0;
     let inFlight = false;
     let stopped = false;
-    let lastFetchAt = Number.NEGATIVE_INFINITY;
     let baseline: Readonly<{ key: string; signature: string }> | null = null;
     let staleRefreshes = 0;
     let controller: AbortController | null = null;
@@ -319,7 +404,7 @@ export function SourcingStatusPoller({
       }
       polls += 1;
       inFlight = true;
-      lastFetchAt = Date.now();
+      lastFetchAt.current = Date.now();
 
       const {
         roleId: askedRoleId,
@@ -371,7 +456,7 @@ export function SourcingStatusPoller({
     const onVisibilityChange = () => {
       if (
         document.visibilityState === "visible" &&
-        Date.now() - lastFetchAt >= pollIntervalMilliseconds
+        Date.now() - lastFetchAt.current >= pollIntervalMilliseconds
       ) {
         void tick();
       }
@@ -386,13 +471,13 @@ export function SourcingStatusPoller({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [active, startRefresh]);
+  }, [active, startRefresh, watchedFacts]);
 
   // Nothing waits for an address once the screen is gone. A layout effect, so
   // it runs before the holds below it release and try to flush one.
   useLayoutEffect(
     () => () => {
-      pendingAddress.current = null;
+      parkedAddress.current = null;
     },
     [],
   );
@@ -462,10 +547,15 @@ export function useSourcingStatusRun(
  * The function that writes the address bar without a request. It writes at
  * once when nothing is pending; otherwise it keeps only the latest address and
  * writes it when the pending action or refresh is done, because
- * `history.replaceState` makes Next discard work in flight. Outside the poller
+ * `history.replaceState` makes Next discard work in flight; the waiting address
+ * is dropped if the Member has moved in the meantime. A `derived` address adds
+ * or changes the parameters it names and never removes one. Outside the poller
  * it writes at once.
  */
-export function useSourcingAddressWriter(): (url: string) => void {
+export function useSourcingAddressWriter(): (
+  url: string,
+  options?: SourcingAddressWriteOptions,
+) => void {
   const context = useContext(SourcingStatusPollerContext);
   return context === null ? replaceAddress : context.writeAddress;
 }

@@ -152,8 +152,8 @@ and refreshes the route when something it shows has changed.
    repair that was asked for.
 2. Every two seconds, while the tab is visible, it requests
    `/api/roles/{roleId}/sourcing/status` with the viewed chat and the run the
-   results show. It sends at most one request at a time, at most 240 per active
-   period, and none while a hold is registered or a refresh it started is running.
+   results show. It sends at most one request at a time, at most 240 until the
+   work it watches changes, and none while a hold is registered or a refresh it started is running.
 3. `apps/web/src/app/api/roles/[roleId]/sourcing/status/route.ts` calls
    `requireActiveMember`, parses the params and the query strictly, and reads
    `private.load_sourcing_status` through `loadSourcingStatus` in
@@ -183,7 +183,9 @@ save is pending, so a poll refresh never queues ahead of the Member's action. Th
 address bar is written without a request through `useSourcingAddressWriter`.
 `history.replaceState` makes Next discard work in flight, so a write that arrives
 while a hold or a refresh is pending waits, only the latest address is kept, and
-it is written once nothing is pending.
+it is written once nothing is pending, unless the Member has moved since. An
+address the page computes for itself only adds or changes parameters, so it
+cannot undo a choice that is still waiting.
 
 ## Invariants
 

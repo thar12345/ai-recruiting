@@ -136,7 +136,7 @@ describe("web authorization inventory", () => {
     );
     expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
     const guard = source.indexOf("await requireActiveMember()");
-    expect(guard).toBeLessThan(source.indexOf("triageInboxEnabled()", guard));
+    expect(guard).toBeLessThan(source.indexOf("triageInboxEnabled()"));
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 

@@ -154,14 +154,19 @@ function Run({ run }: { run: SourcingStatusRunRegistration | null }) {
   return null;
 }
 
-function Writer({ url }: { url: string }) {
+function Writer({ derived = false, url }: { derived?: boolean; url: string }) {
   const write = useSourcingAddressWriter();
   return (
-    <button type="button" onClick={() => write(url)}>
-      write
+    <button
+      type="button"
+      onClick={() => write(url, derived ? { derived: true } : undefined)}
+    >
+      {derived ? "write derived" : "write"}
     </button>
   );
 }
+
+const realReplaceState = History.prototype.replaceState;
 
 async function advance(milliseconds: number) {
   await act(async () => {
@@ -735,6 +740,35 @@ describe("SourcingStatusPoller", () => {
     });
   });
 
+  describe("the cap on requests", () => {
+    it("watches new work that begins after the cap was reached", async () => {
+      fetchMock.mockResolvedValue(answer(running));
+      const view = render(<Poller runActive />);
+      await advance(20 * 60 * 1_000);
+      expect(fetchMock).toHaveBeenCalledTimes(240);
+
+      fetchMock.mockResolvedValue(
+        answer({ ...running, viewedTurn: turnRunning.viewedTurn }),
+      );
+      view.rerender(<Poller runActive turnActive />);
+      await advance(2_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(241);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+    });
+
+    it("does not start a new period for a re-render that changes nothing watched", async () => {
+      fetchMock.mockResolvedValue(answer(running));
+      const view = render(<Poller runActive />);
+      await advance(20 * 60 * 1_000);
+
+      view.rerender(<Poller runActive />);
+      await advance(20_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(240);
+    });
+  });
+
   describe("failures", () => {
     it.each([400, 401, 403, 404, 410])(
       "stops for good on a %s answer",
@@ -876,6 +910,106 @@ describe("SourcingStatusPoller", () => {
       );
 
       expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, "", urlTwo);
+    });
+
+    describe("against the live address", () => {
+      afterEach(() => history.pushState(null, "", "/"));
+
+      it("drops a waiting address once the Member has moved within the same page", () => {
+        history.pushState(null, "", "/?band=near_miss");
+        const view = render(
+          <Poller runActive>
+            <Hold pending />
+            <Writer url="/?band=near_miss&candidate=one" />
+          </Poller>,
+        );
+        act(() => view.getByText("write").click());
+        history.pushState(null, "", "/?band=match");
+
+        view.rerender(
+          <Poller runActive>
+            <Hold pending={false} />
+            <Writer url="/?band=near_miss&candidate=one" />
+          </Poller>,
+        );
+
+        expect(replaceState).not.toHaveBeenCalled();
+      });
+
+      it("lays an address the page computed over the one waiting, and drops neither", () => {
+        history.pushState(null, "", "/?resultsPage=1");
+        const view = render(
+          <Poller runActive>
+            <Hold pending />
+            <Writer url="/?resultsPage=1&candidate=one" />
+            <Writer derived url="/?band=match&resultsPage=1" />
+          </Poller>,
+        );
+        act(() => view.getByText("write").click());
+        act(() => view.getByText("write derived").click());
+        expect(replaceState).not.toHaveBeenCalled();
+
+        view.rerender(
+          <Poller runActive>
+            <Hold pending={false} />
+            <Writer url="/?resultsPage=1&candidate=one" />
+            <Writer derived url="/?band=match&resultsPage=1" />
+          </Poller>,
+        );
+
+        expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+          null,
+          "",
+          "/?band=match&resultsPage=1&candidate=one",
+        );
+      });
+
+      it("keeps a candidate just written when a stale derived address follows in the same commit", () => {
+        replaceState.mockImplementation(
+          (state: unknown, title: string, url?: string | URL | null) =>
+            realReplaceState.call(history, state, title, url),
+        );
+        history.pushState(null, "", "/?resultsPage=1");
+        const view = render(
+          <Poller runActive>
+            <Hold pending />
+            <Writer url="/?resultsPage=1&candidate=one" />
+            <Writer derived url="/?band=match&resultsPage=1" />
+          </Poller>,
+        );
+        act(() => view.getByText("write").click());
+
+        // The hold ends and the page's own effect writes an address built
+        // from the search it rendered, which has no candidate.
+        view.rerender(
+          <Poller runActive>
+            <Hold pending={false} />
+            <Writer url="/?resultsPage=1&candidate=one" />
+            <Writer derived url="/?band=match&resultsPage=1" />
+          </Poller>,
+        );
+        expect(location.search).toBe("?resultsPage=1&candidate=one");
+        act(() => view.getByText("write derived").click());
+
+        expect(location.search).toBe("?band=match&resultsPage=1&candidate=one");
+      });
+
+      it("adds to the live address when a derived write is made with nothing waiting", () => {
+        replaceState.mockImplementation(
+          (state: unknown, title: string, url?: string | URL | null) =>
+            realReplaceState.call(history, state, title, url),
+        );
+        history.pushState(null, "", "/?candidate=one");
+        const view = render(
+          <Poller runActive>
+            <Writer derived url="/?band=match" />
+          </Poller>,
+        );
+
+        act(() => view.getByText("write derived").click());
+
+        expect(location.search).toBe("?band=match&candidate=one");
+      });
     });
 
     it("drops a waiting address once the Member has moved to another page", () => {
