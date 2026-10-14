@@ -205,6 +205,37 @@ describe("AppShell Triage badge", () => {
     ).toBeVisible();
   });
 
+  it("lets a newer triage count from the layout win over a read still in flight", async () => {
+    let settle: (value: Response) => void = () => undefined;
+    fetchBadges.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const shell = (triageUnread: number) => (
+      <AppShell member={member} triageEnabled triageUnread={triageUnread}>
+        <p>content</p>
+      </AppShell>
+    );
+    const view = renderWithIntl(shell(7));
+
+    navigationState.pathname = "/companies";
+    await act(async () => view.rerender(shell(7)));
+    expect(fetchBadges).toHaveBeenCalledOnce();
+
+    // A refresh renders the layout again with a newer count while the read is out.
+    await act(async () => view.rerender(shell(2)));
+    await act(async () => {
+      settle(badgesResponse({ tasksOpen: null, triageUnread: 5 }) as Response);
+    });
+
+    expect(
+      navigation().getByRole("link", { name: "Triage, 2 unread" }),
+    ).toBeVisible();
+    expect(fetchBadges).toHaveBeenCalledOnce();
+  });
+
   it("follows a newer count from the layout", () => {
     const view = renderWithIntl(
       <AppShell member={member} triageEnabled={false} triageUnread={7}>

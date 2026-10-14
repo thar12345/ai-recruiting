@@ -259,6 +259,22 @@ async function expectAtMostOnePollPerInterval(
   );
 }
 
+/**
+ * Freezes the page clock, then waits for any status request already out to
+ * finish. A settlement is several writes; with the clock running, a tick
+ * between them would read a half-settled state and refresh the route twice.
+ * `runFor` still advances a frozen clock, so one interval can be run after the
+ * settlement.
+ */
+async function freezeClock(
+  page: Page,
+  requests: StatusRequests,
+): Promise<void> {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(new Date(now + 1));
+  await expect.poll(() => requests.started() - requests.finished()).toBe(0);
+}
+
 test.describe("the Sourcing tab's status poll", () => {
   test("one status request per two seconds and no refresh until the status changes, for a queued search", async ({
     page,
@@ -322,6 +338,7 @@ test.describe("the Sourcing tab's status poll", () => {
     await expectAtMostOnePollPerInterval(page, statusRequests);
     expect(refreshes()).toBe(0);
 
+    await freezeClock(page, statusRequests);
     await settleSourcingRunEvaluation(fixture.roleId);
     await page.clock.runFor(statusPollIntervalMilliseconds + 100);
     await expect(candidateDetail(page)).not.toContainText("Scoring…");
@@ -385,6 +402,7 @@ test.describe("the Sourcing tab's status poll", () => {
     await expectAtMostOnePollPerInterval(page, statusRequests);
     expect(refreshes()).toBe(0);
 
+    await freezeClock(page, statusRequests);
     await settleSourcingRescore(fixture.roleId);
     await page.clock.runFor(statusPollIntervalMilliseconds + 100);
     await expect(
@@ -507,6 +525,7 @@ test.describe("the Sourcing tab's status poll", () => {
     await page.reload();
     await openReviewStep(page);
     await expect(candidateDetail(page)).toContainText("Scoring…");
+    const statusRequests = watchStatusRequests(page, fixture.roleId);
 
     // Hold the refresh the poll starts once the judgement pass settles.
     const heldRefreshes: Route[] = [];
@@ -526,6 +545,7 @@ test.describe("the Sourcing tab's status poll", () => {
       }
       await route.continue();
     });
+    await freezeClock(page, statusRequests);
     await settleSourcingRunEvaluation(fixture.roleId);
     await page.clock.runFor(statusPollIntervalMilliseconds + 100);
     await expect.poll(() => heldRefreshes.length).toBe(1);

@@ -66,7 +66,9 @@ export function SourcingWorkspaceShell({
     // finds the URL already canonical and does not navigate.
     const pinned = new URLSearchParams({ step });
     for (const [key, value] of current) pinned.append(key, value);
-    writeAddress(`/roles/${roleId}/sourcing?${pinned.toString()}`);
+    writeAddress(`/roles/${roleId}/sourcing?${pinned.toString()}`, {
+      derived: true,
+    });
   }, [pinStep, roleId, search, step, writeAddress]);
 
   const steps = [

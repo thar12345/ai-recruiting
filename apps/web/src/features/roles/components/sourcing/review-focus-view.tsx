@@ -56,13 +56,12 @@ type PendingFocus = "detail" | "panel" | "item";
  * view. When nothing is left, the pane says so and offers the next page and
  * Outreach.
  *
- * A decision's action refreshes the page, and Next then fetches the page for
- * the address as it stands. Rewriting the address while that fetch is in
- * flight either drops its result, which leaves the run's counts stale until a
- * reload, or turns it into a full page load. The address goes through the
- * status poller's writer, which keeps only the latest address while a save or
- * refresh is pending and writes it when they are done, so the advance, a
- * choice and Back are shown at once.
+ * A decision's action returns the refreshed page in its own response.
+ * Rewriting the address while that response is in flight either drops it,
+ * which leaves the run's counts stale until a reload, or turns it into a full
+ * page load. The address goes through the status poller's writer, which keeps
+ * only the latest address while a save or refresh is pending and writes it
+ * when they are done, so the advance, a choice and Back are shown at once.
  *
  * The verdicts the Member disagrees with are held here, once for the page, so
  * a disagreement survives choosing another candidate and goes with the

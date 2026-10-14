@@ -318,7 +318,14 @@ function useNavigationBadges(
     return () => {
       controller.abort();
     };
-  }, [pathname, tasksEnabled, tasksReadAt, triageEnabled]);
+  }, [
+    pathname,
+    tasksEnabled,
+    tasksOpen,
+    tasksReadAt,
+    triageEnabled,
+    triageUnread,
+  ]);
 
   return { tasksOpen: state.tasks.count, triageUnread: state.triage.count };
 }
