@@ -55,11 +55,27 @@ check runs on the server.
   authorizes the active Member. Any failure signs out locally and redirects to
   `/not-authorized`.
 - Guards in `apps/web/src/lib/auth/require-member.ts`: `requireActiveMember`
-  (memoised per request, verified server round trip, Member check) and
-  `requireMember` (shell identity only). Pages use `requireMember`. Actions,
+  (session check, claims check, Member check) and `requireMember` (shell identity
+  only, projected from `requireActiveMember`). Pages use `requireMember`. Actions,
   loaders and the export route use `requireActiveMember`.
-- Revocation fails closed on the next request because every request rechecks the
-  Member.
+- The session check calls `getClaims()`. With asymmetric signing keys it verifies
+  the signature against the cached JWKS and the expiry locally, with no Auth
+  network call. With symmetric keys, as on the local stack, the client falls back
+  to a server round trip and the success diagnostic carries the code
+  `AUTH_SYMMETRIC_FALLBACK`.
+- `parseVerifiedGoogleClaims` (`apps/web/src/lib/auth/google-identity.ts`) then
+  requires the audience, role, issuer, a non-anonymous user, a Google-only
+  provider, a verified matching email and a session id. A failure redirects to
+  `/not-authorized`, and the Member lookup `private.find_active_member` stays the
+  authorization source of truth.
+- The verified Member is memoised per HTTP request in a `WeakMap` keyed by the
+  request's `headers()` object. A Server Action and the re-render after it share
+  one request, so they verify once. Without a request store the check runs on every
+  call.
+- Revoking a Member or deleting its Auth user fails closed on the next request,
+  because every request rechecks the Member. Revoking an Auth session or banning a
+  user without touching the Member stays valid until the access token expires,
+  because local verification does not ask Auth.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
   page except the two auth pages calls `requireMember`, the `route.ts` inventory is
   exact, the Slack handler checks gate, bounded body, signature, parse and store in

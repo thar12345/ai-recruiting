@@ -15,11 +15,11 @@ import {
   isAuthError,
   isAuthSessionMissingError,
 } from "@supabase/supabase-js";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { cache } from "react";
 
-import { parseVerifiedGoogleUser } from "@/lib/auth/google-identity";
+import { parseVerifiedGoogleClaims } from "@/lib/auth/google-identity";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type CurrentMember = Readonly<{
@@ -106,58 +106,64 @@ export function projectMemberIdentity(
   });
 }
 
+const membersByRequest = new WeakMap<object, Promise<ActiveMember>>();
+
+function isServerRejection(error: unknown): boolean {
+  return isAuthApiError(error) && [400, 401, 403].includes(error.status);
+}
+
 async function loadActiveMember(): Promise<ActiveMember> {
-  await connection();
-  let authResult: Awaited<
+  let claimsResult: Awaited<
     ReturnType<
-      Awaited<ReturnType<typeof createSupabaseServerClient>>["auth"]["getUser"]
+      Awaited<
+        ReturnType<typeof createSupabaseServerClient>
+      >["auth"]["getClaims"]
     >
   >;
   const diagnostics = await sourcingReadReporter();
   const startedAt = performance.now();
   try {
     const supabase = await createSupabaseServerClient();
-    authResult = await supabase.auth.getUser();
+    claimsResult = await supabase.auth.getClaims();
   } catch (error) {
     diagnoseReadFailure(error, diagnostics, "verified_user", "auth", startedAt);
     throw new Error(unavailableMessage);
   }
+  const { data, error } = claimsResult;
   const authDenied =
-    authResult.error !== null &&
-    (isLocallyInvalidSession(authResult.error) ||
-      (isAuthApiError(authResult.error) &&
-        [400, 401, 403].includes(authResult.error.status)));
+    error !== null &&
+    (isLocallyInvalidSession(error) || isServerRejection(error));
   reportReadDiagnostic(diagnostics, {
     operation: "verified_user",
     stage: "auth",
     elapsedMs: performance.now() - startedAt,
     outcome: authDenied
       ? "forbidden"
-      : authResult.error !== null
+      : error !== null
         ? "failure"
-        : authResult.data.user === null
+        : data === null
           ? "forbidden"
           : "success",
-    ...(authResult.error === null
-      ? {}
+    ...(error === null
+      ? data !== null && data.header.alg?.startsWith("HS")
+        ? { code: "AUTH_SYMMETRIC_FALLBACK" }
+        : {}
       : {
           category: authDenied ? "permission" : "unexpected",
           code: authDenied ? "AUTH_DENIED" : "AUTH_UNAVAILABLE",
         }),
   });
-  if (authResult.error !== null) {
-    if (isLocallyInvalidSession(authResult.error)) redirect("/login");
-    if (
-      isAuthApiError(authResult.error) &&
-      [400, 401, 403].includes(authResult.error.status)
-    ) {
-      redirect("/not-authorized");
-    }
+  if (error !== null) {
+    if (isLocallyInvalidSession(error)) redirect("/login");
+    if (isServerRejection(error)) redirect("/not-authorized");
     throw new Error(unavailableMessage);
   }
-  if (authResult.data.user === null) redirect("/login");
+  if (data === null) redirect("/login");
 
-  const identity = parseVerifiedGoogleUser(authResult.data.user);
+  const identity = parseVerifiedGoogleClaims(
+    data.claims,
+    new URL("/auth/v1", loadWebServerConfig().supabaseUrl).href,
+  );
   if (identity === null) redirect("/not-authorized");
 
   const database = createDatabase(loadWebServerConfig().databaseUrl, {
@@ -175,13 +181,30 @@ async function loadActiveMember(): Promise<ActiveMember> {
   return result.member;
 }
 
-/** Verify the current Auth session and active Member once per server request. */
-export const requireActiveMember = cache(loadActiveMember);
-
-async function loadCurrentMember(): Promise<CurrentMember> {
-  const member = await requireActiveMember();
-  return projectMemberIdentity(member);
+/**
+ * Verify the Auth session locally and the active Member once per HTTP request.
+ *
+ * Next.js reuses one request store, and so one headers object, for a Server
+ * Action and the re-render that follows it, so keying on that object spans both
+ * without module-level state. Without a request store the check runs
+ * unmemoised; it is never skipped.
+ */
+export async function requireActiveMember(): Promise<ActiveMember> {
+  await connection();
+  let request: object;
+  try {
+    request = await headers();
+  } catch {
+    return loadActiveMember();
+  }
+  const pending = membersByRequest.get(request);
+  if (pending !== undefined) return pending;
+  const member = loadActiveMember();
+  membersByRequest.set(request, member);
+  return member;
 }
 
 /** Project only the identity fields used by the shared application shell. */
-export const requireMember = cache(loadCurrentMember);
+export async function requireMember(): Promise<CurrentMember> {
+  return projectMemberIdentity(await requireActiveMember());
+}
