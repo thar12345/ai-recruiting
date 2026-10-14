@@ -99,7 +99,6 @@ describe("verified Google identity parsing", () => {
   });
 });
 
-const issuer = "http://127.0.0.1:54321/auth/v1";
 const sessionId = "00000000-0000-4000-8000-000000000301";
 
 function googleClaims() {
@@ -109,7 +108,7 @@ function googleClaims() {
     email: "Member@Example.com",
     exp: 1_800_000_000,
     is_anonymous: false,
-    iss: issuer,
+    iss: "http://127.0.0.1:54321/auth/v1",
     role: "authenticated",
     session_id: sessionId,
     sub: authUserId,
@@ -123,7 +122,7 @@ function googleClaims() {
 
 describe("verified Google claims parsing", () => {
   it("projects canonical singleton-Google claims into the Member reference", () => {
-    expect(parseVerifiedGoogleClaims(googleClaims(), issuer)).toEqual({
+    expect(parseVerifiedGoogleClaims(googleClaims())).toEqual({
       authUserId,
       email: "member@example.com",
     });
@@ -139,9 +138,6 @@ describe("verified Google claims parsing", () => {
     ["a missing anonymity claim", { is_anonymous: undefined }],
     ["a non-canonical email", { email: "not an email" }],
     ["a missing email", { email: undefined }],
-    ["a different issuer", { iss: "https://other.supabase.co/auth/v1" }],
-    ["an issuer with a trailing slash", { iss: `${issuer}/` }],
-    ["a missing issuer", { iss: undefined }],
     ["a non-UUID session id", { session_id: "session" }],
     ["a missing session id", { session_id: undefined }],
     ["a non-numeric expiry", { exp: "1800000000" }],
@@ -173,15 +169,16 @@ describe("verified Google claims parsing", () => {
   ])("rejects %s", (_label, override) => {
     const claims =
       override === null ? null : { ...googleClaims(), ...override };
-    expect(parseVerifiedGoogleClaims(claims, issuer)).toBeNull();
+    expect(parseVerifiedGoogleClaims(claims)).toBeNull();
   });
 
-  it("rejects claims issued for another expected issuer", () => {
-    expect(
-      parseVerifiedGoogleClaims(
-        googleClaims(),
-        "https://project.supabase.co/auth/v1",
-      ),
-    ).toBeNull();
+  it.each([
+    "http://localhost:54321/auth/v1",
+    "https://auth.example.test/auth/v1",
+  ])("does not depend on the issuer URL spelling (%s)", (iss) => {
+    expect(parseVerifiedGoogleClaims({ ...googleClaims(), iss })).toEqual({
+      authUserId,
+      email: "member@example.com",
+    });
   });
 });

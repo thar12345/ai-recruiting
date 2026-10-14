@@ -133,38 +133,48 @@ async function loadActiveMember(): Promise<ActiveMember> {
   const authDenied =
     error !== null &&
     (isLocallyInvalidSession(error) || isServerRejection(error));
-  reportReadDiagnostic(diagnostics, {
-    operation: "verified_user",
-    stage: "auth",
-    elapsedMs: performance.now() - startedAt,
-    outcome: authDenied
-      ? "forbidden"
-      : error !== null
-        ? "failure"
-        : data === null
-          ? "forbidden"
-          : "success",
-    ...(error === null
-      ? data !== null && data.header.alg?.startsWith("HS")
-        ? { code: "AUTH_SYMMETRIC_FALLBACK" }
-        : {}
-      : {
-          category: authDenied ? "permission" : "unexpected",
-          code: authDenied ? "AUTH_DENIED" : "AUTH_UNAVAILABLE",
-        }),
-  });
-  if (error !== null) {
+  if (error !== null || data === null) {
+    reportReadDiagnostic(diagnostics, {
+      operation: "verified_user",
+      stage: "auth",
+      elapsedMs: performance.now() - startedAt,
+      outcome: authDenied || error === null ? "forbidden" : "failure",
+      ...(error === null
+        ? {}
+        : {
+            category: authDenied ? "permission" : "unexpected",
+            code: authDenied ? "AUTH_DENIED" : "AUTH_UNAVAILABLE",
+          }),
+    });
+    if (error === null) redirect("/login");
     if (isLocallyInvalidSession(error)) redirect("/login");
     if (isServerRejection(error)) redirect("/not-authorized");
     throw new Error(unavailableMessage);
   }
-  if (data === null) redirect("/login");
 
-  const identity = parseVerifiedGoogleClaims(
-    data.claims,
-    new URL("/auth/v1", loadWebServerConfig().supabaseUrl).href,
-  );
-  if (identity === null) redirect("/not-authorized");
+  const identity = parseVerifiedGoogleClaims(data.claims);
+  if (identity === null) {
+    reportReadDiagnostic(diagnostics, {
+      operation: "verified_user",
+      stage: "auth",
+      elapsedMs: performance.now() - startedAt,
+      outcome: "forbidden",
+      category: "schema_validation",
+      code: "AUTH_CLAIMS_INVALID",
+    });
+    redirect("/not-authorized");
+  }
+  // Symmetric or kid-less tokens make getClaims ask the Auth server, so the
+  // diagnostic names the cases where this check costs a network round trip.
+  const verifiedLocally =
+    data.header.alg?.startsWith("HS") !== true && Boolean(data.header.kid);
+  reportReadDiagnostic(diagnostics, {
+    operation: "verified_user",
+    stage: "auth",
+    elapsedMs: performance.now() - startedAt,
+    outcome: "success",
+    ...(verifiedLocally ? {} : { code: "AUTH_SYMMETRIC_FALLBACK" }),
+  });
 
   const database = createDatabase(loadWebServerConfig().databaseUrl, {
     runtime: "web",

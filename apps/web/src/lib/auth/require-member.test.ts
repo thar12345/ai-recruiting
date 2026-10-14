@@ -91,10 +91,10 @@ function claims(overrides: Record<string, unknown> = {}) {
 
 function verified(
   overrides: Record<string, unknown> = {},
-  alg: string = "ES256",
+  header: Record<string, unknown> = { alg: "ES256", kid: "signing-key" },
 ) {
   return {
-    data: { claims: claims(overrides), header: { alg }, signature: [] },
+    data: { claims: claims(overrides), header, signature: [] },
     error: null,
   };
 }
@@ -172,8 +172,29 @@ describe("requireMember", () => {
     );
   });
 
+  it("accepts a token whose issuer spelling differs from the configured URL", async () => {
+    mocks.getClaims.mockResolvedValue(
+      verified({ iss: "http://localhost:54321/auth/v1" }),
+    );
+
+    await expect(requireActiveMember()).resolves.toMatchObject({ authUserId });
+  });
+
+  it("flags a token without a key id, which also costs an Auth round trip", async () => {
+    mocks.getClaims.mockResolvedValue(verified({}, { alg: "ES256" }));
+
+    await requireActiveMember();
+
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "success",
+        code: "AUTH_SYMMETRIC_FALLBACK",
+      }),
+    );
+  });
+
   it("flags the symmetric-key fallback that costs an Auth round trip", async () => {
-    mocks.getClaims.mockResolvedValue(verified({}, "HS256"));
+    mocks.getClaims.mockResolvedValue(verified({}, { alg: "HS256" }));
 
     await requireActiveMember();
 
@@ -312,7 +333,6 @@ describe("requireMember", () => {
   it.each([
     ["the wrong audience", { aud: "anon" }],
     ["an anonymous user", { is_anonymous: true }],
-    ["another issuer", { iss: "https://other.supabase.co/auth/v1" }],
     [
       "a non-Google provider",
       { app_metadata: { provider: "email", providers: ["email"] } },
@@ -327,6 +347,21 @@ describe("requireMember", () => {
       mocks.getClaims.mockResolvedValue(verified(override));
 
       await expect(requireMember()).rejects.toThrow("redirect:/not-authorized");
+      expect(mocks.report).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: "verified_user",
+          stage: "auth",
+          outcome: "forbidden",
+          category: "schema_validation",
+          code: "AUTH_CLAIMS_INVALID",
+        }),
+      );
+      expect(mocks.report).not.toHaveBeenCalledWith(
+        expect.objectContaining({ stage: "auth", outcome: "success" }),
+      );
+      expect(JSON.stringify(mocks.report.mock.calls)).not.toContain(
+        "member@example.com",
+      );
       expect(mocks.createDatabase).not.toHaveBeenCalled();
       expect(mocks.authorizeActiveMember).not.toHaveBeenCalled();
     },

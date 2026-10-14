@@ -60,14 +60,17 @@ check runs on the server.
   loaders and the export route use `requireActiveMember`.
 - The session check calls `getClaims()`. With asymmetric signing keys it verifies
   the signature against the cached JWKS and the expiry locally, with no Auth
-  network call. With symmetric keys, as on the local stack, the client falls back
-  to a server round trip and the success diagnostic carries the code
+  network call while the token's signing key is in the cache. With symmetric keys,
+  as on the local stack, or a token without a key id, the client falls back to a
+  server round trip and the success diagnostic carries the code
   `AUTH_SYMMETRIC_FALLBACK`.
 - `parseVerifiedGoogleClaims` (`apps/web/src/lib/auth/google-identity.ts`) then
-  requires the audience, role, issuer, a non-anonymous user, a Google-only
-  provider, a verified matching email and a session id. A failure redirects to
-  `/not-authorized`, and the Member lookup `private.find_active_member` stays the
-  authorization source of truth.
+  requires the audience, role, a non-anonymous user, a Google-only provider, a
+  verified matching email and a session id. The signing keys come from the
+  configured Auth URL, so the token is bound to this project without an issuer
+  comparison. A failure reports the content-free code `AUTH_CLAIMS_INVALID` and
+  redirects to `/not-authorized`. The Member lookup `private.find_active_member`
+  stays the authorization source of truth.
 - The verified Member is memoised per HTTP request in a `WeakMap` keyed by the
   request's `headers()` object. A Server Action and the re-render after it share
   one request, so they verify once. Without a request store the check runs on every
