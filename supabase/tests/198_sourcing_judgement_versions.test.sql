@@ -70,7 +70,7 @@ select ok(
   'the 11-argument signature is a thin SQL wrapper that records projection version 1');
 select ok(
   pg_catalog.pg_get_functiondef(
-    'private.sourcing_run_result_evaluation_complete(uuid)'::pg_catalog.regprocedure
+    'private.sourcing_run_evaluation_completeness(uuid,uuid)'::pg_catalog.regprocedure
   ) like '%in (''3'',''4'',''5'',''6'')%',
   'the completeness check accepts evidence v3 to v6');
 select ok(
