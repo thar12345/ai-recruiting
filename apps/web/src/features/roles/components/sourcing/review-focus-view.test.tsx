@@ -282,6 +282,9 @@ describe("the Focus view's keyboard shortcuts", () => {
           />
         </SourcingStatusPoller>
       );
+      // The poller parks an address against the page the Member is on.
+      history.replaceState(null, "", `/roles/${roleId}/sourcing`);
+      replaceState.mockClear();
       const { rerender } = renderWithIntl(ui(three));
       await pressInAct(item(/Jane/u), "a");
       await confirmApproval(await screen.findByRole("dialog"));
