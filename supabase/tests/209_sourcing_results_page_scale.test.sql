@@ -475,7 +475,9 @@ set local role provena_migrator;
 insert into app.candidate_evaluations select * from saved_evaluation;
 create temporary table duplicate_evaluation as
 select * from app.candidate_evaluations where sourcing_run_result_id = :'r5'::uuid;
-update duplicate_evaluation set id = pg_catalog.gen_random_uuid();
+update duplicate_evaluation
+set id = pg_catalog.gen_random_uuid(),
+  strategy_version_id = '00000000-0000-4000-8000-000000020972';
 insert into app.candidate_evaluations select * from duplicate_evaluation;
 reset role;
 set local session_replication_role = origin;
