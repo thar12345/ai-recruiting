@@ -219,7 +219,17 @@
         },
         "suppressionCsv": {
           "label": "Do-not-contact CSV",
-          "description": "CSV upload is unavailable until Company suppression intake is connected. You can create the Draft without a CSV."
+          "description": "Optional. Use name,email,linkedin or Name,Email Address,LinkedIn URL columns. Each person needs a name and an email or LinkedIn URL. Up to 1,000 people and 500 KB. Added to the Company suppression list across all its roles when you create the Draft.",
+          "errors": {
+            "format": "{row, plural, =0 {Upload a valid UTF-8 CSV with three columns.} other {CSV row # is malformed. Use three columns and close any quoted fields.}}",
+            "headers": "Use name,email,linkedin or Name,Email Address,LinkedIn URL as the three column headers, with no extra columns.",
+            "empty": "The CSV needs at least one person.",
+            "tooLarge": "Upload a CSV with at most 1,000 people and 500 KB.",
+            "invalidName": "CSV row {row, number}: enter a name of up to 200 characters.",
+            "invalidEmail": "CSV row {row, number}: enter a valid email or leave it blank if a LinkedIn URL is provided.",
+            "invalidLinkedin": "CSV row {row, number}: enter a valid LinkedIn profile URL or leave it blank if an email is provided.",
+            "identifierRequired": "CSV row {row, number}: provide an email or LinkedIn URL."
+          }
         },
         "discard": {
           "title": "Discard this role draft?",

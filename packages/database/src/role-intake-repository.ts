@@ -6,6 +6,7 @@ import type {
   RoleIntakePort,
 } from "@provena/application";
 import {
+  evaluateManualSuppressionIntent,
   normalizeRoleCompanySelection,
   normalizeRoleIntake,
   type NormalizedRoleCompanySelection,
@@ -98,6 +99,57 @@ function jobDescriptionMatches(
   }
 }
 
+function isCanonicalSuppressionEntries(input: unknown): boolean {
+  if (input === undefined) return true;
+  if (!Array.isArray(input) || input.length > 1_000) return false;
+  return input.every((entry: unknown) => {
+    if (
+      !isRecord(entry) ||
+      !hasExactKeys(entry, ["displayName", "identifiers"]) ||
+      !Array.isArray(entry.identifiers) ||
+      entry.identifiers.length < 1 ||
+      entry.identifiers.length > 2
+    )
+      return false;
+    const identifiers: readonly unknown[] = entry.identifiers;
+    let email: unknown = null;
+    let linkedInUrl: unknown = null;
+    for (const identifier of entry.identifiers) {
+      if (
+        !isRecord(identifier) ||
+        !hasExactKeys(identifier, ["kind", "rawValue", "normalizedValue"]) ||
+        typeof identifier.rawValue !== "string"
+      )
+        return false;
+      if (identifier.kind === "email" && email === null)
+        email = identifier.rawValue;
+      else if (identifier.kind === "linkedin_url" && linkedInUrl === null)
+        linkedInUrl = identifier.rawValue;
+      else return false;
+    }
+    const normalized = evaluateManualSuppressionIntent({
+      displayName: entry.displayName,
+      email,
+      linkedInUrl,
+      reasonNote: null,
+    });
+    return (
+      normalized.ok &&
+      normalized.value.displayName === entry.displayName &&
+      normalized.value.identifiers.length === entry.identifiers.length &&
+      normalized.value.identifiers.every((identifier, index) => {
+        const supplied = identifiers[index];
+        return (
+          isRecord(supplied) &&
+          supplied.kind === identifier.kind &&
+          supplied.rawValue === identifier.rawValue &&
+          supplied.normalizedValue === identifier.normalizedValue
+        );
+      })
+    );
+  });
+}
+
 function isCanonicalIntentCommand(command: RoleIntakeIntentCommand): boolean {
   const actorAuthUserId = normalizeUuid(command.actorAuthUserId);
   const actorMemberId = normalizeUuid(command.actorMemberId);
@@ -122,6 +174,7 @@ function isCanonicalIntentCommand(command: RoleIntakeIntentCommand): boolean {
     weeklyApprovalTarget: command.weeklyApprovalTarget,
   });
   return (
+    isCanonicalSuppressionEntries(command.suppressions) &&
     actorAuthUserId !== null &&
     actorAuthUserId === command.actorAuthUserId &&
     actorMemberId !== null &&
@@ -370,7 +423,7 @@ export function createRoleIntakeRepository(
             created.role_brain_id as "roleBrainId",
             created.job_description_version_id as "jobDescriptionVersionId",
             created.was_replayed as "wasReplayed"
-          from private.create_role_draft_with_company_policy_and_job_description(
+          from private.create_role_draft_with_company_and_suppressions(
             ${command.actorMemberId}::pg_catalog.uuid,
             ${command.actorAuthUserId}::pg_catalog.uuid,
             ${companyKind}::pg_catalog.text,
@@ -388,7 +441,8 @@ export function createRoleIntakeRepository(
             ${command.schedulingUrl}::pg_catalog.text,
             ${command.weeklyApprovalTarget}::pg_catalog.int2,
             ${command.idempotencyKey}::pg_catalog.uuid,
-            ${command.correlationId}::pg_catalog.uuid
+            ${command.correlationId}::pg_catalog.uuid,
+            ${JSON.stringify(command.suppressions ?? [])}::pg_catalog.jsonb
           ) as created
         `;
         return mapCreateResult(rows, command);
@@ -402,8 +456,13 @@ export function createRoleIntakeRepository(
           throw new Error("Invalid Role intake preflight command.");
         }
         const [kind, value] = intentValues(command);
-        const [companyKind, companyId, companyName, companyPrimaryDomain] =
-          companyValues(command.company);
+        const [
+          companyKind,
+          companyId,
+          companyName,
+          companyPrimaryDomain,
+          companyTrainingUse,
+        ] = companyValues(command.company);
         const rows = await execute`
           select
             preflight.outcome,
@@ -412,13 +471,14 @@ export function createRoleIntakeRepository(
             preflight.role_brain_id as "roleBrainId",
             preflight.job_description_version_id as "jobDescriptionVersionId",
             preflight.was_replayed as "wasReplayed"
-          from private.preflight_create_role_draft_with_company(
+          from private.preflight_create_role_draft_with_company_suppressions(
             ${command.actorMemberId}::pg_catalog.uuid,
             ${command.actorAuthUserId}::pg_catalog.uuid,
             ${companyKind}::pg_catalog.text,
             ${companyId}::pg_catalog.uuid,
             ${companyName}::pg_catalog.text,
             ${companyPrimaryDomain}::pg_catalog.text,
+            ${companyTrainingUse}::pg_catalog.text,
             ${command.title}::pg_catalog.text,
             ${command.hiringManagerName}::pg_catalog.text,
             ${command.hiringManagerEmail}::pg_catalog.text,
@@ -427,7 +487,8 @@ export function createRoleIntakeRepository(
             ${command.schedulingUrl}::pg_catalog.text,
             ${command.weeklyApprovalTarget}::pg_catalog.int2,
             ${command.idempotencyKey}::pg_catalog.uuid,
-            ${command.correlationId}::pg_catalog.uuid
+            ${command.correlationId}::pg_catalog.uuid,
+            ${JSON.stringify(command.suppressions ?? [])}::pg_catalog.jsonb
           ) as preflight
         `;
         return mapPreflightResult(rows, command);

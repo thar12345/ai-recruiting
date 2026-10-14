@@ -322,8 +322,11 @@ describe("schema compatibility", () => {
     // named place a pool filter rather than a judgement. Every sourcing chat
     // prompt activation sets the runtime floor to its own revision, so the head
     // and every floor move here together.
-    expect(MAX_SCHEMA_REVISION).toBe("20261013221715");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261013221715");
+    // CSV intake adds web-only creation and preflight doors. Existing doors
+    // remain callable, so the ledger floor and worker minimum stay. The web
+    // minimum advances because this adapter depends on the new doors.
+    expect(MAX_SCHEMA_REVISION).toBe("20261014175208");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261014175208");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261013221715");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261013221715");
   });
