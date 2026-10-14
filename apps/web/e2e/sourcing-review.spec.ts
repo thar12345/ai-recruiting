@@ -3,6 +3,7 @@ import {
   type Locator,
   type Page,
   type Request,
+  type Route,
   type TestInfo,
 } from "@playwright/test";
 
@@ -1038,6 +1039,208 @@ test.describe("the Review step's Focus view", () => {
         name: "LinkedIn profile for Candidate 1",
       }),
     ).toHaveAttribute("href", "https://www.linkedin.com/in/candidate-1");
+  });
+});
+
+/** A person whose saved profile holds a marker found nowhere else on the
+ * page: the employer and the school carry it, so the marker is in the RSC
+ * payload only if the profile is. The marker is zero-padded so one is never a
+ * prefix of another. */
+function marker(rank: number): string {
+  return `Marker${String(rank).padStart(3, "0")}X`;
+}
+
+function profiled(rank: number): SourcingRunResultFixtureRow {
+  return {
+    currentCompanyName: "Acme",
+    currentTitle: "Founding AE",
+    employment: {
+      current: [
+        {
+          employerName: `Employer ${marker(rank)}`,
+          endDate: null,
+          startDate: month("2025-01"),
+          title: "Founding AE",
+        },
+      ],
+    },
+    fullName: `Candidate ${rank}`,
+    linkedinUrl: `https://www.linkedin.com/in/candidate-${rank}`,
+    profileSchemaVersion: 4,
+    providerRank: rank,
+    schools: [
+      {
+        degree: "BA",
+        endDate: { precision: "year", value: "2020" },
+        name: `School ${marker(rank)}`,
+        startDate: { precision: "year", value: "2016" },
+      },
+    ],
+  };
+}
+
+const profileRoute = (roleId: string) => (url: URL) =>
+  url.pathname === `/api/roles/${roleId}/sourcing/profile`;
+
+/** Answers profile reads as they arrive, or holds them until released. */
+async function controlProfileReads(page: Page, roleId: string) {
+  const requested: string[] = [];
+  const held: Route[] = [];
+  let holding = false;
+  await page.route(profileRoute(roleId), async (route) => {
+    requested.push(new URL(route.request().url()).searchParams.get("result")!);
+    if (holding) held.push(route);
+    else await route.continue();
+  });
+  return Object.freeze({
+    hold: () => {
+      holding = true;
+    },
+    release: async () => {
+      holding = false;
+      for (const route of held.splice(0)) await route.continue();
+    },
+    requested: () => [...requested],
+  });
+}
+
+test.describe("the Review step's Focus view reads profiles as they are needed (PRO-435)", () => {
+  test("sends only the selected candidate's profile with a page of 25 and reads another's when it is chosen", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    const rows = Array.from({ length: 25 }, (_, index) => profiled(index + 1));
+    const roleId = await seedRun(page, rows, syntheticSession.ids.memberId);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const reads = await controlProfileReads(page, roleId);
+    const sourcingPath = `/roles/${roleId}/sourcing`;
+
+    // Open Setup, then move to Review: the move is the page's own RSC read.
+    await page.goto(`${sourcingPath}?step=setup`);
+    const reviewRead = page.waitForResponse((response) => {
+      const request = response.request();
+      const described = describeOutreachRscRequest(
+        {
+          headers: request.headers(),
+          method: request.method(),
+          url: request.url(),
+        },
+        sourcingPath,
+      );
+      return described?.kind === "refresh" && described.method === "GET";
+    });
+    await openReviewStep(page);
+    const payload = Buffer.from(await (await reviewRead).body());
+    await testInfo.attach("review-rsc-payload-bytes", {
+      body: `${payload.byteLength} bytes for a Focus page of 25 candidates`,
+      contentType: "text/plain",
+    });
+    const text = payload.toString("utf8");
+    // The pane opens on the first candidate, whose profile rides with the page.
+    expect(text).toContain(marker(1));
+    for (let rank = 2; rank <= 25; rank += 1) {
+      expect(text, `profile of Candidate ${rank}`).not.toContain(marker(rank));
+    }
+    await expect(
+      candidateDetail(page).getByText(`School ${marker(1)}`),
+    ).toBeVisible();
+
+    // The next undecided candidate is read ahead, once the first is shown.
+    await expect.poll(() => reads.requested().length).toBe(1);
+    const readAhead = reads.requested()[0]!;
+
+    // Another candidate is read on choosing it, once, behind a skeleton.
+    reads.hold();
+    await candidateItem(page, "Candidate 5").click();
+    const detail = candidateDetail(page);
+    await expect(
+      detail.getByRole("heading", { level: 3, name: "Candidate 5" }),
+    ).toBeVisible();
+    await expect(
+      detail.getByText(sourcing.candidateCard.profileLoading),
+    ).toBeVisible();
+    await expect(approveAndNextButton(page)).toBeEnabled();
+    await expect.poll(() => reads.requested().length).toBe(2);
+    const chosen = reads.requested()[1]!;
+    expect(chosen).not.toBe(readAhead);
+    await reads.release();
+    await expect(detail.getByText(`School ${marker(5)}`)).toBeVisible();
+    await expect(
+      detail.getByText(sourcing.candidateCard.profileLoading),
+    ).toHaveCount(0);
+    expect(reads.requested().filter((id) => id === chosen)).toHaveLength(1);
+
+    // Going back to a candidate already read asks for nothing.
+    const before = reads.requested().length;
+    await candidateItem(page, "Candidate 1").click();
+    await expect(detail.getByText(`School ${marker(1)}`)).toBeVisible();
+    await candidateItem(page, "Candidate 5").click();
+    await expect(detail.getByText(`School ${marker(5)}`)).toBeVisible();
+    expect(
+      reads
+        .requested()
+        .slice(before)
+        .filter((id) => id === chosen),
+    ).toEqual([]);
+  });
+
+  test("shows the next candidate's profile after Approve and next without reading it again", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.setTimeout(180_000);
+    const roleId = await seedRun(
+      page,
+      [profiled(1), profiled(2), profiled(3)],
+      syntheticSession.ids.memberId,
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const reads = await controlProfileReads(page, roleId);
+    await page.goto(`/roles/${roleId}/sourcing`);
+    await openReviewStep(page);
+    await expect.poll(() => reads.requested().length).toBe(1);
+    const readAhead = reads.requested()[0]!;
+
+    await approveCandidate(page, approveAndNextButton(page));
+
+    const detail = candidateDetail(page);
+    await expect(
+      detail.getByRole("heading", { level: 3, name: "Candidate 2" }),
+    ).toBeVisible();
+    await expect(detail.getByText(`School ${marker(2)}`)).toBeVisible();
+    await expect(
+      detail.getByText(sourcing.candidateCard.profileLoading),
+    ).toHaveCount(0);
+    // Candidate 2 was read once, ahead; Candidate 3 is read ahead now.
+    await expect.poll(() => reads.requested().length).toBe(2);
+    expect(reads.requested().filter((id) => id === readAhead)).toHaveLength(1);
+  });
+
+  test("says a profile is unavailable when its read is refused, and keeps deciding", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.setTimeout(180_000);
+    const roleId = await seedRun(
+      page,
+      [profiled(1), profiled(2), profiled(3)],
+      syntheticSession.ids.memberId,
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.route(profileRoute(roleId), (route) =>
+      route.fulfill({ headers: { "Cache-Control": "no-store" }, status: 403 }),
+    );
+    await page.goto(`/roles/${roleId}/sourcing`);
+    await openReviewStep(page);
+
+    await candidateItem(page, "Candidate 3").click();
+
+    const detail = candidateDetail(page);
+    await expect(
+      detail.getByText(sourcing.candidateCard.profileUnavailable),
+    ).toBeVisible();
+    await expect(approveAndNextButton(page)).toBeEnabled();
   });
 });
 

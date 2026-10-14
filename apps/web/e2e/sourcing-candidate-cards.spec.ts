@@ -280,6 +280,13 @@ test.describe("the Sourcing tab's card view", () => {
       ...Array.from({ length: 24 }, (_, index) => plain(index + 4)),
     ]);
     await routeFixturePhotos(page);
+    // Cards draw every profile from the page itself, so no profile is read
+    // one candidate at a time.
+    const profileRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.endsWith("/sourcing/profile"))
+        profileRequests.push(request.url());
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(cardsUrl(fixture.roleId));
     await openReviewStep(page);
@@ -324,6 +331,7 @@ test.describe("the Sourcing tab's card view", () => {
       "Rippling",
       "Ping Identity",
     ]);
+    expect(profileRequests).toEqual([]);
     for (const range of [
       "Jul 2024 → Oct 2025 (1 yr 4 mos)",
       "Apr 2022 → Nov 2023 (1 yr 8 mos)",
