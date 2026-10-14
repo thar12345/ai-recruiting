@@ -322,7 +322,10 @@ describe("schema compatibility", () => {
     // named place a pool filter rather than a judgement. Every sourcing chat
     // prompt activation sets the runtime floor to its own revision, so the head
     // and every floor move here together.
-    expect(MAX_SCHEMA_REVISION).toBe("20261013221715");
+    //
+    // 20261014041423 adds supporting indexes only; nothing a runtime reads or
+    // writes changes shape, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261014041423");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261013221715");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261013221715");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261013221715");

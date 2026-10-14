@@ -453,7 +453,7 @@ select is(
 
 select is(
   :'web_current_revision'::text,
-  '20261013221715',
+  '20261014041423',
   'the web role reads the current database head through the schema state function'
 );
 
@@ -487,7 +487,7 @@ select is(
 
 select is(
   :'worker_current_revision'::text,
-  '20261013221715',
+  '20261014041423',
   'the worker role reads the current database head through the schema state function'
 );
 
@@ -514,7 +514,7 @@ select is(
 
 select is(
   :'backup_minimum_runtime_revision'::text,
-  '20261013221715',
+  '20261014041423',
   'the backup role reads the runtime floor without private-schema or table access'
 );
 
