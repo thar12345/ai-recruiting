@@ -20,6 +20,8 @@ provider credentials except the Slack pair.
 | `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                   |
 | `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.               |
 | `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                    |
+| `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).          |
+| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                             |
 | `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md). |
 
 Layouts:
@@ -28,7 +30,13 @@ Layouts:
   and metadata from the `App` catalog.
 - `(workspace)/layout.tsx` calls `requireMember()` and `requireActiveMember()` and
   renders `AppShell` (`apps/web/src/components/product/app-shell.tsx`). It reads
-  Triage and Tasks badge counts only when their gates are open.
+  Triage and Tasks badge counts only when their gates are open. A layout is not
+  redrawn by navigation, so `AppShell` reads both counts again from
+  `/api/shell/badges` with one plain `fetch` on each change of pathname. A count
+  from a newer layout render replaces an earlier read, and a failed read draws no
+  badge. The route verifies the Member once, opens one database handle and makes
+  no read for a closed gate. No Server Action serves badges, so a navigation read
+  never waits in the router's action queue behind a refresh or a mutation.
 - `(role-tabs)/layout.tsx` loads the Role workspace, calls `notFound()` on
   `not_found` and renders the header.
 - State files: `loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`.
@@ -62,9 +70,10 @@ check runs on the server.
   Member.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
   page except the two auth pages calls `requireMember`, the `route.ts` inventory is
-  exact, the Slack handler checks gate, bounded body, signature, parse and store in
-  that order, and the `"use server"` module inventory is exact with a
-  `requireActiveMember` call in each listed exported action.
+  exact, `requireActiveMember` runs before params, query and database in the
+  status and badges routes, the Slack handler checks gate, bounded body, signature,
+  parse and store in that order, and the `"use server"` module inventory is exact
+  with a `requireActiveMember` call in each listed exported action.
 - Test users are synthetic. No Google account is involved.
 - `apps/web/e2e/synthetic-member-session.ts` inserts a Google identity, an
   active Member and a password, then turns a password grant into session

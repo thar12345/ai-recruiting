@@ -139,6 +139,47 @@ Under `apps/web/src/features/roles/`:
 Repositories are `packages/database/src/sourcing-*-repository.ts` and
 `role-sourcing-activation-repository.ts`.
 
+### Change detection and refresh
+
+The tab does not render its route on a timer. One poller watches work in flight
+and refreshes the route when something it shows has changed.
+
+1. `SourcingStatusPoller`
+   (`apps/web/src/features/roles/components/sourcing/sourcing-status-poller.tsx`)
+   wraps the chat selector and the step switch once in `sourcing-screen.tsx`. It
+   is active while the render shows an active search, a running turn in the
+   viewed chat, a turn in another open chat, an evaluating run or a scoring
+   repair that was asked for.
+2. Every two seconds, while the tab is visible, it requests
+   `/api/roles/{roleId}/sourcing/status` with the viewed chat and the run the
+   results show. It sends at most one request at a time, at most 240 per active
+   period, and none while a hold is registered or a refresh it started is running.
+3. `apps/web/src/app/api/roles/[roleId]/sourcing/status/route.ts` calls
+   `requireActiveMember`, parses the params and the query strictly, and reads
+   `private.load_sourcing_status` through `loadSourcingStatus` in
+   `packages/application/src/sourcing-status.ts`. It answers 403 for a Member the
+   door refuses, 404 for a Role, chat or run outside the Member's scope, 503 when
+   the read fails, and never caches.
+4. The door applies the scope of `private.load_sourcing_workspace`: an active
+   Member pair, then a Role of an active Company. A chat or run that is not the
+   Role's is refused. The row holds identifiers, statuses and counts, plus the turn
+   progress label and detail already shown in the chat. It holds no personal data.
+5. The poller compares the answer with the previous one through
+   `sourcingStatusSignature`
+   (`apps/web/src/features/roles/sourcing-status-contract.ts`). A different
+   signature starts one `router.refresh()` in a transition. The first answer is
+   the baseline, and it also refreshes once if the page already disagrees with it.
+   A refresh that leaves the page disagreeing is repeated at most three times.
+6. 401, 403, 404, an unexpected status or a body outside the contract stop the
+   poller. A 5xx or a network failure retries on the next tick.
+
+Components register a hold with `useSourcingPollHold` while an action, decision or
+save is pending, so a poll refresh never queues ahead of the Member's action. The
+address bar is written without a request through `useSourcingAddressWriter`.
+`history.replaceState` makes Next discard work in flight, so a write that arrives
+while a hold or a refresh is pending waits, only the latest address is kept, and
+it is written once nothing is pending.
+
 ## Invariants
 
 - Events carry identifiers only. All sourcing envelopes extend
@@ -169,3 +210,6 @@ Repositories are `packages/database/src/sourcing-*-repository.ts` and
 
 - `createCrustPersonEnrich` in `packages/integrations/src/crust/person-enrich.ts`
   is exported and has no production consumer.
+- The status poll compares the fields of `sourcingStatusSignature` only. A figure
+  outside it, such as a running search's scanned count, does not advance on screen
+  until one of those fields changes or the Member reloads.
