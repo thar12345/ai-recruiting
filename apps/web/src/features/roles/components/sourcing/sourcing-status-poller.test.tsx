@@ -30,6 +30,7 @@ const idle: SourcingStatusResponse = {
   activeRun: null,
   otherThreadTurnActive: false,
   run: null,
+  threadRun: null,
   viewedThreadCurrentVersionId: null,
   viewedTurn: null,
 };
@@ -59,12 +60,24 @@ const evaluating: SourcingStatusResponse = {
     id: runId,
     pendingJudgementCount: 2,
     persistedRescoreBatches: 0,
+    scoring: {
+      eligibleCount: 2,
+      hiddenCount: 0,
+      matchCount: 2,
+      nearMissCount: 0,
+      scoredCount: 0,
+    },
     status: "evaluating",
   },
 };
 const evaluated: SourcingStatusResponse = {
   ...idle,
-  run: { ...evaluating.run!, pendingJudgementCount: 0, status: "completed" },
+  run: {
+    ...evaluating.run!,
+    pendingJudgementCount: 0,
+    scoring: null,
+    status: "completed",
+  },
 };
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -254,6 +267,70 @@ describe("SourcingStatusPoller", () => {
       );
       await advance(10_000);
       expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("refreshes once when the search's progress moves, and never while it stands still", async () => {
+      const scanned = (count: number): SourcingStatusResponse => ({
+        ...running,
+        threadRun: {
+          id: activeRunId,
+          matchCount: count / 10,
+          nearMissCount: 0,
+          notRecheckedCount: null,
+          pendingJudgementCount: 0,
+          persistedPages: count / 100,
+          poolTotalCount: 900,
+          recheckedCount: null,
+          scannedCount: count,
+          status: "running",
+        },
+      });
+      fetchMock
+        .mockResolvedValueOnce(answer(scanned(100)))
+        .mockResolvedValueOnce(answer(scanned(100)))
+        .mockResolvedValueOnce(answer(scanned(100)))
+        .mockResolvedValue(answer(scanned(200)));
+      render(<Poller runActive />);
+
+      await advance(6_000);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not refresh for moving progress while a hold is registered", async () => {
+      fetchMock.mockResolvedValueOnce(answer(running)).mockResolvedValue(
+        answer({
+          ...running,
+          threadRun: {
+            id: activeRunId,
+            matchCount: 1,
+            nearMissCount: 0,
+            notRecheckedCount: null,
+            pendingJudgementCount: 0,
+            persistedPages: 1,
+            poolTotalCount: null,
+            recheckedCount: null,
+            scannedCount: 100,
+            status: "running",
+          },
+        }),
+      );
+      const view = render(
+        <Poller runActive>
+          <Hold pending={false} />
+        </Poller>,
+      );
+      await advance(2_000);
+      view.rerender(
+        <Poller runActive>
+          <Hold pending />
+        </Poller>,
+      );
+
+      await advance(10_000);
+
+      expect(mocks.refresh).not.toHaveBeenCalled();
     });
 
     it("keeps its baseline across the re-renders a refresh causes", async () => {
@@ -453,6 +530,28 @@ describe("SourcingStatusPoller", () => {
       fetchMock
         .mockResolvedValueOnce(answer(evaluating))
         .mockResolvedValue(answer(evaluated));
+      render(
+        <Poller>
+          <Run run={registration()} />
+        </Poller>,
+      );
+
+      await advance(2_000);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("refreshes once when the scoring figures of an evaluating run move", async () => {
+      fetchMock.mockResolvedValueOnce(answer(evaluating)).mockResolvedValue(
+        answer({
+          ...evaluating,
+          run: {
+            ...evaluating.run!,
+            scoring: { ...evaluating.run!.scoring!, scoredCount: 1 },
+          },
+        }),
+      );
       render(
         <Poller>
           <Run run={registration()} />

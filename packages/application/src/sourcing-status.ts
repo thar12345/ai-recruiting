@@ -50,12 +50,40 @@ export interface SourcingStatusViewedTurn {
   readonly updatedAt: Date;
 }
 
+/** The progress the footer shows for the viewed chat's newest search. A count
+ * is null where the search kind never reports it (a scan's pool, a rescore's
+ * rechecked people). */
+export interface SourcingStatusThreadRun {
+  readonly id: string;
+  readonly matchCount: number | null;
+  readonly nearMissCount: number | null;
+  readonly notRecheckedCount: number | null;
+  readonly pendingJudgementCount: number;
+  readonly persistedPages: number;
+  readonly poolTotalCount: number | null;
+  readonly recheckedCount: number | null;
+  readonly scannedCount: number | null;
+  readonly status: string;
+}
+
+/** The band and scoring counts the results summary shows for a run being
+ * judged. */
+export interface SourcingStatusRunScoring {
+  readonly eligibleCount: number;
+  readonly hiddenCount: number;
+  readonly matchCount: number;
+  readonly nearMissCount: number;
+  readonly scoredCount: number;
+}
+
 export interface SourcingStatusRun {
   readonly completedAt: Date | null;
   readonly evaluationJobId: string | null;
   readonly id: string;
   readonly pendingJudgementCount: number;
   readonly persistedRescoreBatches: number;
+  /** Null unless the run is evaluating. */
+  readonly scoring: SourcingStatusRunScoring | null;
   readonly status: string;
 }
 
@@ -67,6 +95,8 @@ export interface SourcingStatus {
   readonly viewedThreadCurrentVersionId: string | null;
   /** Null when no run was named. */
   readonly run: SourcingStatusRun | null;
+  /** Null when no thread is in view or it has no search. */
+  readonly threadRun: SourcingStatusThreadRun | null;
 }
 
 export type SourcingStatusOutcome =

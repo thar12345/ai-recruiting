@@ -1926,6 +1926,8 @@ export {
   type SourcingStatusQuery,
   type SourcingStatusRefusal,
   type SourcingStatusRun,
+  type SourcingStatusRunScoring,
+  type SourcingStatusThreadRun,
   type SourcingStatusTurnStatus,
   type SourcingStatusViewedTurn,
 } from "./sourcing-status.ts";

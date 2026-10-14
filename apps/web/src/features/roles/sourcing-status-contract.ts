@@ -21,6 +21,29 @@ export const sourcingStatusResponseSchema = z.strictObject({
       id: uuid,
       pendingJudgementCount: count,
       persistedRescoreBatches: count,
+      scoring: z
+        .strictObject({
+          eligibleCount: count,
+          hiddenCount: count,
+          matchCount: count,
+          nearMissCount: count,
+          scoredCount: count,
+        })
+        .nullable(),
+      status: z.string().min(1),
+    })
+    .nullable(),
+  threadRun: z
+    .strictObject({
+      id: uuid,
+      matchCount: count.nullable(),
+      nearMissCount: count.nullable(),
+      notRecheckedCount: count.nullable(),
+      pendingJudgementCount: count,
+      persistedPages: count,
+      poolTotalCount: count.nullable(),
+      recheckedCount: count.nullable(),
+      scannedCount: count.nullable(),
       status: z.string().min(1),
     })
     .nullable(),
@@ -70,6 +93,29 @@ export function sourcingStatusSignature(status: SourcingStatusResponse) {
           status.run.evaluationJobId,
           status.run.pendingJudgementCount,
           status.run.persistedRescoreBatches,
+          status.run.scoring === null
+            ? null
+            : [
+                status.run.scoring.eligibleCount,
+                status.run.scoring.scoredCount,
+                status.run.scoring.matchCount,
+                status.run.scoring.nearMissCount,
+                status.run.scoring.hiddenCount,
+              ],
+        ],
+    status.threadRun === null
+      ? null
+      : [
+          status.threadRun.id,
+          status.threadRun.status,
+          status.threadRun.scannedCount,
+          status.threadRun.matchCount,
+          status.threadRun.nearMissCount,
+          status.threadRun.poolTotalCount,
+          status.threadRun.persistedPages,
+          status.threadRun.recheckedCount,
+          status.threadRun.notRecheckedCount,
+          status.threadRun.pendingJudgementCount,
         ],
   ]);
 }

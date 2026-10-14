@@ -78,6 +78,7 @@ export async function GET(
               ...status.run,
               completedAt: status.run.completedAt?.toISOString() ?? null,
             },
+      threadRun: status.threadRun,
       viewedThreadCurrentVersionId: status.viewedThreadCurrentVersionId,
       viewedTurn:
         status.viewedTurn === null

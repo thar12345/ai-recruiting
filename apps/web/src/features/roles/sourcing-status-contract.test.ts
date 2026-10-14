@@ -18,6 +18,7 @@ const idle: SourcingStatusResponse = {
   activeRun: null,
   otherThreadTurnActive: false,
   run: null,
+  threadRun: null,
   viewedThreadCurrentVersionId: null,
   viewedTurn: null,
 };
@@ -30,7 +31,26 @@ const busy: SourcingStatusResponse = {
     id: ids.run,
     pendingJudgementCount: 3,
     persistedRescoreBatches: 1,
+    scoring: {
+      eligibleCount: 10,
+      hiddenCount: 2,
+      matchCount: 5,
+      nearMissCount: 3,
+      scoredCount: 7,
+    },
     status: "evaluating",
+  },
+  threadRun: {
+    id: ids.active,
+    matchCount: 7,
+    nearMissCount: 3,
+    notRecheckedCount: null,
+    pendingJudgementCount: 0,
+    persistedPages: 2,
+    poolTotalCount: 900,
+    recheckedCount: null,
+    scannedCount: 40,
+    status: "running",
   },
   viewedThreadCurrentVersionId: ids.version,
   viewedTurn: {
@@ -69,6 +89,21 @@ describe("sourcing status response schema", () => {
     [
       "a timestamp that is not a date",
       { ...busy, viewedTurn: { ...busy.viewedTurn, updatedAt: "soon" } },
+    ],
+    [
+      "an extra key inside a search",
+      { ...busy, threadRun: { ...busy.threadRun, candidateNames: [] } },
+    ],
+    [
+      "a negative search count",
+      { ...busy, threadRun: { ...busy.threadRun, scannedCount: -1 } },
+    ],
+    [
+      "an extra key inside scoring",
+      {
+        ...busy,
+        run: { ...busy.run, scoring: { ...busy.run!.scoring, names: [] } },
+      },
     ],
     [
       "an extra key inside a run",
@@ -111,6 +146,34 @@ describe("sourcingStatusSignature", () => {
       { ...busy, run: { ...busy.run!, evaluationJobId: null } },
       { ...busy, run: { ...busy.run!, pendingJudgementCount: 2 } },
       { ...busy, run: { ...busy.run!, persistedRescoreBatches: 2 } },
+      { ...busy, run: { ...busy.run!, scoring: null } },
+      {
+        ...busy,
+        run: {
+          ...busy.run!,
+          scoring: { ...busy.run!.scoring!, scoredCount: 8 },
+        },
+      },
+      {
+        ...busy,
+        run: {
+          ...busy.run!,
+          scoring: { ...busy.run!.scoring!, hiddenCount: 3 },
+        },
+      },
+      { ...busy, threadRun: null },
+      { ...busy, threadRun: { ...busy.threadRun!, status: "evaluating" } },
+      { ...busy, threadRun: { ...busy.threadRun!, scannedCount: 41 } },
+      { ...busy, threadRun: { ...busy.threadRun!, matchCount: 8 } },
+      { ...busy, threadRun: { ...busy.threadRun!, nearMissCount: 4 } },
+      { ...busy, threadRun: { ...busy.threadRun!, poolTotalCount: 901 } },
+      { ...busy, threadRun: { ...busy.threadRun!, persistedPages: 3 } },
+      { ...busy, threadRun: { ...busy.threadRun!, recheckedCount: 1 } },
+      { ...busy, threadRun: { ...busy.threadRun!, notRecheckedCount: 1 } },
+      {
+        ...busy,
+        threadRun: { ...busy.threadRun!, pendingJudgementCount: 1 },
+      },
     ];
     const signatures = new Set([
       sourcingStatusSignature(busy),
@@ -125,6 +188,7 @@ describe("sourcingStatusSignature", () => {
       "activeRun",
       "otherThreadTurnActive",
       "run",
+      "threadRun",
       "viewedThreadCurrentVersionId",
       "viewedTurn",
     ]);

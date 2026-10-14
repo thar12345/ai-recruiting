@@ -48,11 +48,26 @@ const emptyRow = {
   otherThreadTurnActive: null,
   outcome: "actor_forbidden",
   runCompletedAt: null,
+  runEligibleCount: null,
   runEvaluationJobId: null,
+  runHiddenCount: null,
   runId: null,
+  runMatchCount: null,
+  runNearMissCount: null,
   runPendingJudgementCount: null,
   runPersistedRescoreBatches: null,
+  runScoredCount: null,
   runStatus: null,
+  threadRunId: null,
+  threadRunMatchCount: null,
+  threadRunNearMissCount: null,
+  threadRunNotRecheckedCount: null,
+  threadRunPendingJudgementCount: null,
+  threadRunPersistedPages: null,
+  threadRunPoolTotalCount: null,
+  threadRunRecheckedCount: null,
+  threadRunScannedCount: null,
+  threadRunStatus: null,
   viewedThreadCurrentVersionId: null,
   viewedTurnId: null,
   viewedTurnProgressDetail: null,
@@ -67,11 +82,26 @@ const loadedRow = {
   otherThreadTurnActive: true,
   outcome: "loaded",
   runCompletedAt: completedAt,
+  runEligibleCount: 10,
   runEvaluationJobId: ids.jobId,
+  runHiddenCount: 2,
   runId: ids.runId,
+  runMatchCount: 5,
+  runNearMissCount: 3,
   runPendingJudgementCount: 3,
   runPersistedRescoreBatches: 1,
+  runScoredCount: 7,
   runStatus: "evaluating",
+  threadRunId: ids.activeRunId,
+  threadRunMatchCount: 7,
+  threadRunNearMissCount: 3,
+  threadRunNotRecheckedCount: null,
+  threadRunPendingJudgementCount: 0,
+  threadRunPersistedPages: 2,
+  threadRunPoolTotalCount: 900,
+  threadRunRecheckedCount: null,
+  threadRunScannedCount: 40,
+  threadRunStatus: "running",
   viewedThreadCurrentVersionId: ids.versionId,
   viewedTurnId: ids.turnId,
   viewedTurnProgressDetail: "ramp",
@@ -100,7 +130,26 @@ describe("sourcing status repository", () => {
           id: ids.runId,
           pendingJudgementCount: 3,
           persistedRescoreBatches: 1,
+          scoring: {
+            eligibleCount: 10,
+            hiddenCount: 2,
+            matchCount: 5,
+            nearMissCount: 3,
+            scoredCount: 7,
+          },
           status: "evaluating",
+        },
+        threadRun: {
+          id: ids.activeRunId,
+          matchCount: 7,
+          nearMissCount: 3,
+          notRecheckedCount: null,
+          pendingJudgementCount: 0,
+          persistedPages: 2,
+          poolTotalCount: 900,
+          recheckedCount: null,
+          scannedCount: 40,
+          status: "running",
         },
         viewedThreadCurrentVersionId: ids.versionId,
         viewedTurn: {
@@ -131,6 +180,7 @@ describe("sourcing status repository", () => {
         activeRun: null,
         otherThreadTurnActive: false,
         run: null,
+        threadRun: null,
         viewedThreadCurrentVersionId: null,
         viewedTurn: null,
       },
@@ -166,6 +216,41 @@ describe("sourcing status repository", () => {
       outcome: "loaded",
       status: {
         run: { completedAt: null, evaluationJobId: null, status: "running" },
+      },
+    });
+  });
+
+  it("keeps a rescore's rechecked people and a scan's null pool", async () => {
+    const { port } = repository([
+      {
+        ...bareLoadedRow,
+        threadRunId: ids.activeRunId,
+        threadRunMatchCount: 1,
+        threadRunNearMissCount: 1,
+        threadRunNotRecheckedCount: 4,
+        threadRunPendingJudgementCount: 0,
+        threadRunPersistedPages: 0,
+        threadRunPoolTotalCount: null,
+        threadRunRecheckedCount: 6,
+        threadRunScannedCount: null,
+        threadRunStatus: "running",
+        viewedThreadCurrentVersionId: ids.versionId,
+      },
+    ]);
+
+    const result = await port.loadSourcingStatus(actor, {
+      ...bareQuery,
+      strategyId: ids.strategyId,
+    });
+
+    expect(result).toMatchObject({
+      status: {
+        threadRun: {
+          notRecheckedCount: 4,
+          poolTotalCount: null,
+          recheckedCount: 6,
+          scannedCount: null,
+        },
       },
     });
   });
@@ -231,6 +316,27 @@ describe("sourcing status repository", () => {
     ["a negative count", [{ ...loadedRow, runPendingJudgementCount: -1 }]],
     ["a fractional count", [{ ...loadedRow, runPersistedRescoreBatches: 1.5 }]],
     ["a run field without a run", [{ ...loadedRow, runId: null }]],
+    ["a search field without a search", [{ ...loadedRow, threadRunId: null }]],
+    ["a search without its status", [{ ...loadedRow, threadRunStatus: null }]],
+    ["a negative search count", [{ ...loadedRow, threadRunScannedCount: -1 }]],
+    [
+      "scoring figures on a run that is not evaluating",
+      [{ ...loadedRow, runStatus: "completed" }],
+    ],
+    [
+      "an evaluating run without its scoring figures",
+      [
+        {
+          ...loadedRow,
+          runEligibleCount: null,
+          runHiddenCount: null,
+          runMatchCount: null,
+          runNearMissCount: null,
+          runScoredCount: null,
+        },
+      ],
+    ],
+    ["partial scoring figures", [{ ...loadedRow, runHiddenCount: null }]],
     [
       "a run other than the one asked for",
       [{ ...loadedRow, runId: ids.activeRunId }],
@@ -249,6 +355,22 @@ describe("sourcing status repository", () => {
     await expect(
       port.loadSourcingStatus(actor, { ...query, runId: null }),
     ).rejects.toThrow(safeError);
+  });
+
+  it("fails closed when a search came back for no thread", async () => {
+    const { port } = repository([
+      {
+        ...bareLoadedRow,
+        threadRunId: ids.activeRunId,
+        threadRunPendingJudgementCount: 0,
+        threadRunPersistedPages: 0,
+        threadRunStatus: "running",
+      },
+    ]);
+
+    await expect(port.loadSourcingStatus(actor, bareQuery)).rejects.toThrow(
+      safeError,
+    );
   });
 
   it("fails closed when a thread came back that was not asked for", async () => {

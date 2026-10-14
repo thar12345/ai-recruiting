@@ -6,7 +6,7 @@
 -- pinned run with its evaluation job, pending judgements and rescore batches.
 begin;
 
-select plan(21);
+select plan(26);
 
 -- ---------------------------------------------------------------------------
 -- Revision and grants
@@ -274,7 +274,8 @@ values (
 insert into app.sourcing_runs (
   id, role_id, strategy_id, run_number, source, strategy_version_id,
   role_brain_version_id, requested_batch_size, status, requested_by_member_id,
-  job_run_id, correlation_id
+  job_run_id, correlation_id, scanned_count, match_count, near_miss_count,
+  pool_total_count
 )
 values
   (
@@ -285,7 +286,8 @@ values
     '00000000-0000-4000-8000-000000020751', 100, 'running'::app.run_status,
     '00000000-0000-4000-8000-000000020711',
     '00000000-0000-4000-8000-0000000207c4',
-    '00000000-0000-4000-8000-0000000207f4'
+    '00000000-0000-4000-8000-0000000207f4',
+    40, 7, 3, 900
   ),
   (
     '00000000-0000-4000-8000-0000000207d3',
@@ -295,7 +297,8 @@ values
     '00000000-0000-4000-8000-000000020752', 100, 'queued'::app.run_status,
     '00000000-0000-4000-8000-000000020711',
     '00000000-0000-4000-8000-0000000207c5',
-    '00000000-0000-4000-8000-0000000207f5'
+    '00000000-0000-4000-8000-0000000207f5',
+    null, null, null, null
   );
 
 -- One person awaiting judgement on run 1, and one persisted rescore batch.
@@ -335,6 +338,15 @@ insert into app.sourcing_rescore_batches (
 )
 values (
   '00000000-0000-4000-8000-0000000207d1', 0, 'persisted', 3, 0,
+  pg_catalog.transaction_timestamp()
+);
+
+-- One persisted scan page on the running search.
+insert into app.sourcing_run_pages (
+  sourcing_run_id, page_ordinal, status, returned_count, settled_at
+)
+values (
+  '00000000-0000-4000-8000-0000000207d2', 1, 'persisted', 40,
   pg_catalog.transaction_timestamp()
 );
 
@@ -572,6 +584,76 @@ select is(
 
 select is(
   (
+    select (loaded.thread_run_id is null)::text
+      || ':' || (loaded.run_eligible_count is null)::text
+    from private.load_sourcing_status(
+      '00000000-0000-4000-8000-000000020711',
+      '00000000-0000-4000-8000-000000020701',
+      '00000000-0000-4000-8000-000000020731', null, null
+    ) as loaded
+  ),
+  'true:true',
+  'with no thread named, no search progress is reported'
+);
+
+select is(
+  (
+    select loaded.thread_run_id::text
+      || ':' || loaded.thread_run_status
+      || ':' || loaded.thread_run_scanned_count::text
+      || ':' || loaded.thread_run_match_count::text
+      || ':' || loaded.thread_run_near_miss_count::text
+      || ':' || loaded.thread_run_pool_total_count::text
+      || ':' || loaded.thread_run_persisted_pages::text
+      || ':' || (loaded.thread_run_rechecked_count is null)::text
+      || ':' || (loaded.thread_run_not_rechecked_count is null)::text
+      || ':' || loaded.thread_run_pending_judgement_count::text
+    from private.load_sourcing_status(
+      '00000000-0000-4000-8000-000000020711',
+      '00000000-0000-4000-8000-000000020701',
+      '00000000-0000-4000-8000-000000020731',
+      '00000000-0000-4000-8000-000000020761', null
+    ) as loaded
+  ),
+  '00000000-0000-4000-8000-0000000207d2:running:40:7:3:900:1:true:true:0',
+  'the viewed thread''s newest search reports the progress the footer shows'
+);
+
+select is(
+  (
+    select (loaded.thread_run_id is null)::text
+    from private.load_sourcing_status(
+      '00000000-0000-4000-8000-000000020711',
+      '00000000-0000-4000-8000-000000020701',
+      '00000000-0000-4000-8000-000000020731',
+      '00000000-0000-4000-8000-000000020762', null
+    ) as loaded
+  ),
+  'true',
+  'a thread with no search reports no progress'
+);
+
+select is(
+  (
+    select (loaded.run_eligible_count is null)::text
+      || ':' || (loaded.run_scored_count is null)::text
+      || ':' || (loaded.run_match_count is null)::text
+      || ':' || (loaded.run_near_miss_count is null)::text
+      || ':' || (loaded.run_hidden_count is null)::text
+    from private.load_sourcing_status(
+      '00000000-0000-4000-8000-000000020711',
+      '00000000-0000-4000-8000-000000020701',
+      '00000000-0000-4000-8000-000000020731',
+      '00000000-0000-4000-8000-000000020761',
+      '00000000-0000-4000-8000-0000000207d1'
+    ) as loaded
+  ),
+  'true:true:true:true:true',
+  'a run that is not evaluating reports no scoring figures'
+);
+
+select is(
+  (
     select loaded.run_id::text
       || ':' || loaded.run_status
       || ':' || (loaded.run_completed_at is not null)::text
@@ -670,6 +752,53 @@ select is(
   'an archived thread''s open turn is not reported as another chat being busy'
 );
 
+-- The running search moves on to scoring: it holds one person awaiting the
+-- judge, and its scoring figures are now reported.
+set local role provena_migrator;
+insert into app.sourcing_run_results (
+  id, sourcing_run_id, role_id, strategy_version_id, person_id, candidacy_id,
+  profile_snapshot_id, provider_rank, is_net_new, eligibility,
+  review_disposition, band, match_rank, match_score, signal_scores_json,
+  code_checklist_evidence_json
+)
+values (
+  '00000000-0000-4000-8000-0000000207a4',
+  '00000000-0000-4000-8000-0000000207d2',
+  '00000000-0000-4000-8000-000000020731',
+  '00000000-0000-4000-8000-000000020771',
+  '00000000-0000-4000-8000-0000000207a1', null,
+  '00000000-0000-4000-8000-0000000207a2',
+  1, true, 'awaiting_judgement', 'not_reviewable', 'match', 1, 60,
+  '{}'::jsonb, '{"schemaVersion":3}'::jsonb
+);
+update app.sourcing_runs
+set status = 'evaluating'::app.run_status
+where id = '00000000-0000-4000-8000-0000000207d2';
+reset role;
+
+select is(
+  (
+    select loaded.run_status
+      || ':' || loaded.run_eligible_count::text
+      || ':' || loaded.run_scored_count::text
+      || ':' || loaded.run_match_count::text
+      || ':' || loaded.run_near_miss_count::text
+      || ':' || loaded.run_hidden_count::text
+      || ':' || loaded.run_pending_judgement_count::text
+      || ':' || loaded.thread_run_status
+      || ':' || loaded.thread_run_pending_judgement_count::text
+    from private.load_sourcing_status(
+      '00000000-0000-4000-8000-000000020711',
+      '00000000-0000-4000-8000-000000020701',
+      '00000000-0000-4000-8000-000000020731',
+      '00000000-0000-4000-8000-000000020761',
+      '00000000-0000-4000-8000-0000000207d2'
+    ) as loaded
+  ),
+  'evaluating:1:0:1:0:0:1:evaluating:1',
+  'an evaluating run reports its scoring coverage and band counts'
+);
+
 -- The web runtime can call the door and gets the same row.
 set local role provena_web;
 
@@ -682,7 +811,7 @@ select is(
       '00000000-0000-4000-8000-000000020731', null, null
     ) as loaded
   ),
-  'loaded:running',
+  'loaded:evaluating',
   'the web runtime reads the status'
 );
 

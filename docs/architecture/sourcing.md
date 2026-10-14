@@ -164,6 +164,11 @@ and refreshes the route when something it shows has changed.
    Member pair, then a Role of an active Company. A chat or run that is not the
    Role's is refused. The row holds identifiers, statuses and counts, plus the turn
    progress label and detail already shown in the chat. It holds no personal data.
+   The counts are the progress the page shows: for the viewed chat's newest search,
+   scanned, match and near-miss counts, the pool size, persisted pages, rechecked
+   people and pending judgements, and for the run the results show, its evaluation
+   job, pending judgements, rescore batches and, while it is evaluating, its
+   scoring coverage and band counts.
 5. The poller compares the answer with the previous one through
    `sourcingStatusSignature`
    (`apps/web/src/features/roles/sourcing-status-contract.ts`). A different
@@ -210,6 +215,3 @@ it is written once nothing is pending.
 
 - `createCrustPersonEnrich` in `packages/integrations/src/crust/person-enrich.ts`
   is exported and has no production consumer.
-- The status poll compares the fields of `sourcingStatusSignature` only. A figure
-  outside it, such as a running search's scanned count, does not advance on screen
-  until one of those fields changes or the Member reloads.
