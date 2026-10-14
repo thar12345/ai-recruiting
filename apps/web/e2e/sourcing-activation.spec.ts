@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
-import { approveCandidate } from "./candidate-decision";
+import { approveCandidate, rejectCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { workspaceMain } from "./landmarks";
@@ -192,11 +192,11 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   );
   // Approving moves on to the next candidate.
   const secondDetail = await openCandidate(page, "Worker Candidate 002");
-  await secondDetail.getByRole("button", { name: rejection.trigger }).click();
-  const dialog = page.getByRole("dialog", { name: rejection.title });
-  await dialog
-    .getByRole("button", { name: rejection.standards.too_senior })
-    .click();
+  await rejectCandidate(
+    page,
+    secondDetail.getByRole("button", { name: rejection.trigger }),
+    rejection.standards.too_senior,
+  );
   await expect(candidateItem(page, "Worker Candidate 002")).toContainText(
     rejectedStatus(rejection.standards.too_senior),
   );

@@ -5,6 +5,7 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import {
   approvalTags,
   approveCandidate,
+  nextDecisionResponse,
   openApprovalDialog,
   submitApproval,
 } from "./candidate-decision";
@@ -32,6 +33,7 @@ import {
   reviewCandidateList,
   reviewCandidatesLink,
   sourcingWorkspace,
+  undecidedEligibleStatus,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -839,14 +841,17 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(
       firstDetail.getByRole("button", { name: rejection.trigger }),
     ).toHaveCount(0);
-    const footprintAfter = await readCandidateApprovalFootprint(fixture.roleId);
-    expect(footprintAfter).toEqual({
+    // The screen shows the decision first; the server records it after.
+    const footprintAfter = {
       reviewActions: footprintBefore.reviewActions + 1,
       approvalFeedback: footprintBefore.approvalFeedback + 1,
       ready: footprintBefore.ready + 1,
       memberships: footprintBefore.memberships,
       enrichmentOutbox: footprintBefore.enrichmentOutbox,
-    });
+    };
+    await expect
+      .poll(() => readCandidateApprovalFootprint(fixture.roleId))
+      .toEqual(footprintAfter);
     // The page refreshes after the confirmed save, and a reload reads the same
     // stored decision from the database.
     await expectReviewProgress(page, { undecided: 1, ready: 1 });
@@ -1005,16 +1010,23 @@ test.describe("the Sourcing tab's Run", () => {
       approveAndNextButton(page),
     );
     await submitApproval(lostResponse);
+    await expect(lostResponse).toBeHidden();
+    // The decision showed at once; the lost answer takes it back, and the
+    // candidate asks for the same request again.
+    const lostDetail = await openCandidate(page, "Worker Candidate 001");
     await expect(
-      lostResponse.getByText(decision.errors.unavailable),
+      lostDetail.getByText(decision.errors.unavailable),
     ).toBeVisible();
+    await expect(candidateItem(page, "Worker Candidate 001")).toContainText(
+      undecidedEligibleStatus,
+    );
     expect(approvalDrop.dropped()).toBe(1);
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
       ready: 1,
       reviewActions: 1,
     });
-    await lostResponse.getByRole("button", { name: decision.retry }).click();
-    await expect(lostResponse).toBeHidden();
+    await lostDetail.getByRole("button", { name: decision.retry }).click();
+    await expect(lostDetail.getByRole("alert")).toHaveCount(0);
     await expect(candidateItem(page, "Worker Candidate 001")).toContainText(
       approvedStatus(),
     );
@@ -1056,9 +1068,14 @@ test.describe("the Sourcing tab's Run", () => {
     await rejectionDialog
       .getByRole("button", { name: rejection.standards.too_senior })
       .click();
+    await expect(rejectionDialog).toHaveCount(0);
+    const lostRejection = await openCandidate(page, "Worker Candidate 003");
     await expect(
-      rejectionDialog.getByText(rejection.errors.unavailable),
+      lostRejection.getByText(rejection.errors.unavailable),
     ).toBeVisible();
+    await expect(candidateItem(page, "Worker Candidate 003")).toContainText(
+      undecidedEligibleStatus,
+    );
     expect(rejectionDrop.dropped()).toBe(1);
     expect(await readCandidateRejectionFootprint(fixture.roleId)).toMatchObject(
       {
@@ -1066,10 +1083,8 @@ test.describe("the Sourcing tab's Run", () => {
         rejectionFeedback: 1,
       },
     );
-    await rejectionDialog
-      .getByRole("button", { name: rejection.retry })
-      .click();
-    await expect(rejectionDialog).toHaveCount(0);
+    await lostRejection.getByRole("button", { name: rejection.retry }).click();
+    await expect(lostRejection.getByRole("alert")).toHaveCount(0);
     await expect(candidateItem(page, "Worker Candidate 003")).toContainText(
       rejectedStatus(rejection.standards.too_senior),
     );
@@ -1433,19 +1448,24 @@ test.describe("the Sourcing tab's inline review across Members", () => {
     const before = await readCandidateApprovalFootprint(fixture.roleId);
 
     const stale = await openApprovalDialog(page, approveAndNextButton(page));
+    const refused = nextDecisionResponse(page);
     await submitApproval(stale);
+    await expect(stale).toBeHidden();
+    await refused;
+
+    // The refused approval is not shown as this Member's. The candidate is
+    // the other Member's now, and says so beside the existing copy.
+    const staleDetail = await openCandidate(page, "Candidate 1");
+    await expect(staleDetail.getByRole("alert")).toContainText(
+      decision.errors.existingApproved,
+    );
+    await expect(staleDetail.getByText(/^by Second Reviewer ·/u)).toBeVisible();
     await expect(
-      stale.getByText(decision.errors.existingApproved),
-    ).toBeVisible();
-    // The approval is settled, so the dialog will not send it again.
-    await expect(
-      stale.getByRole("button", { name: approveDialog.save, exact: true }),
-    ).toBeDisabled();
+      staleDetail.getByText(/^by Synthetic Operator ·/u),
+    ).toHaveCount(0);
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual(
       before,
     );
-    await page.keyboard.press("Escape");
-    await expect(stale).toBeHidden();
 
     await page.reload();
     await expect(candidateItem(page, "Candidate 1")).toContainText(

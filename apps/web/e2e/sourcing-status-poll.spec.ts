@@ -462,6 +462,12 @@ test.describe("the Sourcing tab's status poll", () => {
     await submitApproval(dialog, { tags: [approvalTags.strong_trajectory] });
     await expect(dialog).toBeHidden();
 
+    // The dialog closes at once; the action follows it a moment later.
+    await expect
+      .poll(() =>
+        requests.some((request) => request.action && request.at >= clickedAt),
+      )
+      .toBe(true);
     const post = requests.find(
       (request) => request.action && request.at >= clickedAt,
     );
