@@ -46,6 +46,10 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { ProvenaMark } from "@/components/product/provena-mark";
+import {
+  shellBadgesPath,
+  shellBadgesResponseSchema,
+} from "@/components/product/shell-badges-contract";
 import { ThemeMenuGroup } from "@/components/product/theme-menu-group";
 import { useSequenceDraftStore } from "@/features/outreach/sequence-drafts";
 import { signOut } from "@/lib/auth/actions";
@@ -95,21 +99,20 @@ type AppShellMember = Readonly<{
 export function AppShell({
   children,
   member,
-  readTriageUnread,
+  triageEnabled,
   triageUnread,
   tasksEnabled = false,
   tasksOpen = null,
   tasksReadAt = 0,
-  readTasksOpen = null,
 }: {
   children: React.ReactNode;
   member: AppShellMember;
   /**
-   * Reads the badge again after the Member moves to another page, because
-   * navigation does not redraw the layout that supplied `triageUnread`. Null
-   * while the inbox gate is closed.
+   * Whether the inbox gate is open. Navigation does not redraw the layout that
+   * supplied `triageUnread`, so while either gate is open the badges are read
+   * again from the badges route when the Member moves to another page.
    */
-  readTriageUnread: (() => Promise<number | null>) | null;
+  triageEnabled: boolean;
   /**
    * Unread open Triage threads plus unmatched ones under the Member's scope.
    * Null when the inbox gate is closed, the read failed or the count is zero,
@@ -120,7 +123,6 @@ export function AppShell({
   tasksOpen?: number | null;
   /** Identifies a new server read even when its count matches an older read. */
   tasksReadAt?: number;
-  readTasksOpen?: (() => Promise<number | null>) | null;
 }) {
   const t = useTranslations("Product.Shell");
   const draftStore = useSequenceDraftStore();
@@ -153,12 +155,11 @@ export function AppShell({
             <SidebarGroupContent>
               <nav aria-label={t("navigationLabel")}>
                 <PrimaryNavigation
-                  readTriageUnread={readTriageUnread}
+                  triageEnabled={triageEnabled}
                   triageUnread={triageUnread}
                   tasksEnabled={tasksEnabled}
                   tasksOpen={tasksOpen}
                   tasksReadAt={tasksReadAt}
-                  readTasksOpen={readTasksOpen}
                 />
               </nav>
             </SidebarGroupContent>
@@ -225,69 +226,125 @@ export function AppShell({
   );
 }
 
+type NavigationBadges = Readonly<{
+  tasks: Readonly<{
+    count: number | null;
+    fromLayout: number | null;
+    layoutReadAt: number;
+  }>;
+  triage: Readonly<{ count: number | null; fromLayout: number | null }>;
+}>;
+
 /**
- * The badge count the layout drew, replaced by a fresh read on every change of
- * page. A newer count from the layout (a refresh) wins, and a read that fails
- * draws no badge rather than zero.
+ * The badge counts the layout drew, replaced by one fresh read of the badges
+ * route on every change of page. A newer count from the layout (a refresh)
+ * wins and drops a read still in flight, and a read that fails draws no badge
+ * rather than zero. Nothing is read while both gates are closed. The read is a
+ * plain request rather than a Server Action, so it never waits behind a
+ * refresh or a mutation in the router's action queue.
  */
-function useNavigationCount(
+function useNavigationBadges(
   pathname: string,
-  fromLayout: number | null,
-  read: (() => Promise<number | null>) | null,
-  layoutReadAt = 0,
-): number | null {
-  const [state, setState] = useState({
-    count: fromLayout,
-    fromLayout,
-    layoutReadAt,
+  gates: Readonly<{ tasksEnabled: boolean; triageEnabled: boolean }>,
+  fromLayout: Readonly<{
+    tasksOpen: number | null;
+    tasksReadAt: number;
+    triageUnread: number | null;
+  }>,
+): Readonly<{ tasksOpen: number | null; triageUnread: number | null }> {
+  const { tasksEnabled, triageEnabled } = gates;
+  const { tasksOpen, tasksReadAt, triageUnread } = fromLayout;
+  const [state, setState] = useState<NavigationBadges>({
+    tasks: {
+      count: tasksOpen,
+      fromLayout: tasksOpen,
+      layoutReadAt: tasksReadAt,
+    },
+    triage: { count: triageUnread, fromLayout: triageUnread },
   });
-  if (state.fromLayout !== fromLayout || state.layoutReadAt !== layoutReadAt) {
-    setState({ count: fromLayout, fromLayout, layoutReadAt });
+  const triageStale = state.triage.fromLayout !== triageUnread;
+  const tasksStale =
+    state.tasks.fromLayout !== tasksOpen ||
+    state.tasks.layoutReadAt !== tasksReadAt;
+  if (triageStale || tasksStale) {
+    setState({
+      tasks: tasksStale
+        ? {
+            count: tasksOpen,
+            fromLayout: tasksOpen,
+            layoutReadAt: tasksReadAt,
+          }
+        : state.tasks,
+      triage: triageStale
+        ? { count: triageUnread, fromLayout: triageUnread }
+        : state.triage,
+    });
   }
   const drawnPathname = useRef(pathname);
 
   useEffect(() => {
-    if (read === null || drawnPathname.current === pathname) return;
+    if (drawnPathname.current === pathname) return;
     drawnPathname.current = pathname;
-    let current = true;
-    const settle = (count: number | null) => {
-      if (current) setState((previous) => ({ ...previous, count }));
+    if (!triageEnabled && !tasksEnabled) return;
+    const controller = new AbortController();
+    const settle = (counts: {
+      tasksOpen: number | null;
+      triageUnread: number | null;
+    }) => {
+      if (controller.signal.aborted) return;
+      setState((previous) => ({
+        tasks: tasksEnabled
+          ? { ...previous.tasks, count: counts.tasksOpen }
+          : previous.tasks,
+        triage: triageEnabled
+          ? { ...previous.triage, count: counts.triageUnread }
+          : previous.triage,
+      }));
     };
-    read().then(settle, () => settle(null));
+    const failed = { tasksOpen: null, triageUnread: null };
+    fetch(shellBadgesPath, {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return failed;
+        const parsed = shellBadgesResponseSchema.safeParse(
+          await response.json(),
+        );
+        return parsed.success ? parsed.data : failed;
+      })
+      .then(settle, () => settle(failed));
     return () => {
-      current = false;
+      controller.abort();
     };
-  }, [pathname, read, layoutReadAt]);
+  }, [pathname, tasksEnabled, tasksReadAt, triageEnabled]);
 
-  return state.count;
+  return { tasksOpen: state.tasks.count, triageUnread: state.triage.count };
 }
 
 function PrimaryNavigation({
-  readTriageUnread,
+  triageEnabled,
   triageUnread: triageUnreadFromLayout,
   tasksEnabled,
   tasksOpen: tasksOpenFromLayout,
   tasksReadAt,
-  readTasksOpen,
 }: {
-  readTriageUnread: (() => Promise<number | null>) | null;
+  triageEnabled: boolean;
   triageUnread: number | null;
   tasksEnabled: boolean;
   tasksOpen: number | null;
   tasksReadAt: number;
-  readTasksOpen: (() => Promise<number | null>) | null;
 }) {
   const pathname = usePathname();
-  const triageUnread = useNavigationCount(
+  const { tasksOpen, triageUnread } = useNavigationBadges(
     pathname,
-    triageUnreadFromLayout,
-    readTriageUnread,
-  );
-  const tasksOpen = useNavigationCount(
-    pathname,
-    tasksOpenFromLayout,
-    readTasksOpen,
-    tasksReadAt,
+    { tasksEnabled, triageEnabled },
+    {
+      tasksOpen: tasksOpenFromLayout,
+      tasksReadAt,
+      triageUnread: triageUnreadFromLayout,
+    },
   );
   const t = useTranslations("Product.Shell");
   const format = useFormatter();

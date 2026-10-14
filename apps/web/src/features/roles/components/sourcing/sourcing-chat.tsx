@@ -52,10 +52,8 @@ import type {
 import { cn } from "@/lib/utils";
 
 import { currentRoleText } from "./sourcing-current-role-text";
-import { useSourcingRoutePoller } from "./sourcing-route-poller";
+import { useSourcingPollHold } from "./sourcing-status-poller";
 
-// Three bounded 120-second attempts plus retry scheduling fit in eight minutes.
-const maximumPollTicks = 240;
 // A bare JSX string literal is refused by `react/jsx-no-literals`
 // (`noStrings: true`); referencing this constant keeps the separator an
 // identifier expression rather than a literal child.
@@ -442,6 +440,7 @@ function QuestionBundle({
     },
     idleSourcingChatAnswerActionState,
   );
+  useSourcingPollHold(isPending);
   const interactive = canAnswer && !isPending;
   const feedback =
     state.status === "error"
@@ -667,8 +666,9 @@ export function SourcingChat({
     pendingMessage === null;
 
   // The request action refreshes the route when it queues the work, but the
-  // workflow answers it later; keep polling while a turn is in flight.
-  useSourcingRoutePoller(view.hasActiveTurn, maximumPollTicks);
+  // workflow answers it later: the tab's status poller watches the turn, and
+  // waits while this send is pending.
+  useSourcingPollHold(isPending || pendingMessage !== null);
 
   const resend = (previousMessage: string) => {
     const formData = new FormData();

@@ -1,12 +1,13 @@
 import { screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { renderWithIntl } from "@/test/render-with-intl";
-import { soleThreadView } from "@/test/sourcing-thread-view";
+import { soleThreadView, soleThreadViewId } from "@/test/sourcing-thread-view";
 
-const { cardStub, stub } = vi.hoisted(() => ({
+const { cardStub, pollerProps, stub } = vi.hoisted(() => ({
+  pollerProps: [] as Record<string, unknown>[],
   stub: (name: string) =>
     function Stub() {
       return <p>{name}</p>;
@@ -46,6 +47,17 @@ vi.mock("./sourcing-action-footer", () => ({
 }));
 vi.mock("./sourcing-unavailable-card", () => ({
   SourcingUnavailableCard: stub("unavailable"),
+}));
+vi.mock("./sourcing-status-poller", () => ({
+  SourcingStatusPoller: function Poller({
+    children,
+    ...props
+  }: {
+    children: ReactNode;
+  } & Record<string, unknown>) {
+    pollerProps.push(props);
+    return <div data-testid="poller">{children}</div>;
+  },
 }));
 vi.mock("./sourcing-workspace-shell", () => ({
   SourcingWorkspaceShell: function Shell({
@@ -117,6 +129,131 @@ function renderScreen(
 }
 
 describe("SourcingScreen", () => {
+  beforeEach(() => {
+    pollerProps.length = 0;
+  });
+
+  it("mounts one status poller around the chat selector and the step switch", () => {
+    renderScreen("setup");
+
+    const poller = screen.getByTestId("poller");
+    expect(pollerProps).toHaveLength(1);
+    expect(poller).toContainElement(screen.getByText("chat selector"));
+    expect(poller).toContainElement(screen.getByText("shell:setup"));
+    expect(pollerProps[0]).toEqual({
+      activeRun: null,
+      currentVersionId: null,
+      otherChatBusy: false,
+      roleId,
+      runActive: false,
+      threadId: soleThreadViewId,
+      turn: null,
+    });
+  });
+
+  it("tells the poller what the render shows in flight", () => {
+    const base = ready(true);
+    if (base.status !== "ready") throw new Error("fixture");
+    const otherId = "88888888-8888-4888-8888-888888888888";
+    const thread = (overrides: Record<string, unknown>) => ({
+      ...soleThreadView.threads[0],
+      ...overrides,
+    });
+    renderWithIntl(
+      <SourcingScreen
+        activation={{ status: "unavailable" }}
+        archived={false}
+        calibrationSection={null}
+        data={{
+          status: "ready",
+          view: {
+            ...base.view,
+            activeRun: {
+              ownedByViewedThread: true,
+              runId: "99999999-0000-4000-8000-000000000001",
+              runNumber: 3,
+              status: "running",
+              strategyId: soleThreadViewId,
+              threadNumber: 1,
+              threadTitle: null,
+            },
+            currentVersionId: "99999999-0000-4000-8000-000000000002",
+            hasActiveTurn: true,
+            runActive: true,
+            threads: [
+              thread({ hasActiveTurn: true }),
+              thread({ hasActiveTurn: true, id: otherId, threadNumber: 2 }),
+            ],
+            turns: [
+              {
+                id: "99999999-0000-4000-8000-000000000003",
+                isActive: true,
+                progressDetail: "ramp",
+                progressLabel: "looking_up",
+                status: "processing",
+              },
+              { id: "older", isActive: false, status: "succeeded" },
+            ],
+          } as unknown as typeof base.view,
+        }}
+        pinStep={false}
+        reviewCount={0}
+        resultsSection={null}
+        step="setup"
+      />,
+    );
+
+    expect(pollerProps[0]).toMatchObject({
+      activeRun: {
+        id: "99999999-0000-4000-8000-000000000001",
+        status: "running",
+      },
+      currentVersionId: "99999999-0000-4000-8000-000000000002",
+      otherChatBusy: true,
+      runActive: true,
+      turn: {
+        id: "99999999-0000-4000-8000-000000000003",
+        progressDetail: "ramp",
+        progressLabel: "looking_up",
+        status: "processing",
+      },
+    });
+  });
+
+  it("does not count an archived chat's turn as another chat being busy", () => {
+    const base = ready(true);
+    if (base.status !== "ready") throw new Error("fixture");
+    renderWithIntl(
+      <SourcingScreen
+        activation={{ status: "unavailable" }}
+        archived={false}
+        calibrationSection={null}
+        data={{
+          status: "ready",
+          view: {
+            ...base.view,
+            threads: [
+              soleThreadView.threads[0],
+              {
+                ...soleThreadView.threads[0],
+                archivedAt: "2026-09-18T00:00:00.000Z",
+                hasActiveTurn: true,
+                id: "88888888-8888-4888-8888-888888888888",
+                threadNumber: 2,
+              },
+            ],
+          } as typeof base.view,
+        }}
+        pinStep={false}
+        reviewCount={0}
+        resultsSection={null}
+        step="setup"
+      />,
+    );
+
+    expect(pollerProps[0]).toMatchObject({ otherChatBusy: false });
+  });
+
   it("shows the chat selector and the setup cards, and no results, on Set up", () => {
     renderScreen("setup");
 

@@ -18,6 +18,7 @@ import { soleThreadView } from "@/test/sourcing-thread-view";
 const mocks = vi.hoisted(() => ({
   archive: vi.fn(),
   create: vi.fn(),
+  pollHold: vi.fn<(pending: boolean) => void>(),
   refresh: vi.fn(),
   rename: vi.fn(),
   restore: vi.fn(),
@@ -46,6 +47,10 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
   useSearchParams: () => new URLSearchParams(mocks.search),
+}));
+
+vi.mock("./sourcing-status-poller", () => ({
+  useSourcingPollHold: (pending: boolean) => mocks.pollHold(pending),
 }));
 
 import { SourcingChatSelector } from "./sourcing-chat-selector";
@@ -133,6 +138,7 @@ describe("SourcingChatSelector", () => {
     mocks.search = "";
     mocks.archive.mockReset().mockResolvedValue({ status: "idle" });
     mocks.create.mockReset().mockResolvedValue({ status: "idle" });
+    mocks.pollHold.mockReset();
     mocks.refresh.mockReset();
     mocks.rename.mockReset().mockResolvedValue({ status: "idle" });
     mocks.restore.mockReset().mockResolvedValue({ status: "idle" });
@@ -627,8 +633,28 @@ describe("SourcingChatSelector", () => {
     expect(screen.getByRole("button", { name: "New chat" })).toBeEnabled();
   });
 
-  describe("refreshing a chat that is not in view", () => {
-    it("polls while another chat is answering and the viewed one is idle", async () => {
+  describe("the status poller", () => {
+    it("is held while a new chat is being opened, and only then", async () => {
+      let settle: (state: SourcingThreadActionState) => void = () => {};
+      mocks.create.mockImplementationOnce(
+        () =>
+          new Promise<SourcingThreadActionState>((resolve) => {
+            settle = resolve;
+          }),
+      );
+      renderSelector(view(twoChats));
+      expect(mocks.pollHold).not.toHaveBeenCalledWith(true);
+
+      fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+      await waitFor(() => expect(mocks.pollHold).toHaveBeenCalledWith(true));
+
+      mocks.pollHold.mockClear();
+      await act(async () => settle({ status: "idle" }));
+      await waitFor(() => expect(mocks.pollHold).toHaveBeenCalled());
+      expect(mocks.pollHold).not.toHaveBeenCalledWith(true);
+    });
+
+    it("is not polled for by the selector itself", async () => {
       vi.useFakeTimers();
       renderSelector(
         view([
@@ -638,40 +664,11 @@ describe("SourcingChatSelector", () => {
       );
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(2_100);
-      });
-
-      expect(mocks.refresh).toHaveBeenCalled();
-    });
-
-    it("leaves refreshing to the viewed chat when it is busy itself", async () => {
-      vi.useFakeTimers();
-      renderSelector(
-        view(
-          [
-            thread(chatA, 1, { hasActiveTurn: true, title: "Fintech SDRs" }),
-            thread(chatB, 2, { hasActiveTurn: true }),
-          ],
-          { hasActiveTurn: true },
-        ),
-      );
-
-      await act(async () => {
         await vi.advanceTimersByTimeAsync(4_100);
       });
 
       expect(mocks.refresh).not.toHaveBeenCalled();
-    });
-
-    it("does not poll when nothing else is answering", async () => {
-      vi.useFakeTimers();
-      renderSelector(view(twoChats));
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(4_100);
-      });
-
-      expect(mocks.refresh).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

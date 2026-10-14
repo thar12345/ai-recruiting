@@ -73,6 +73,7 @@ import {
   type SourcingSearchCriterionWeight,
 } from "@provena/contracts";
 import { cn } from "@/lib/utils";
+import { useSourcingPollHold } from "./sourcing-status-poller";
 
 const maximumAllowanceMonths = 120;
 /** The years stepper stops at ten: a tolerance wider than a decade stops
@@ -602,6 +603,7 @@ function useTuningEditor() {
     },
     idleSourcingChecklistTuningActionState,
   );
+  useSourcingPollHold(isPending);
 
   // Close once per saved result, as `DefinitionRow` does: a success stays in
   // the action state until the next save, so closing on every render that
@@ -1317,6 +1319,7 @@ function DefinitionRow({
     },
     idleSourcingChecklistTuningActionState,
   );
+  useSourcingPollHold(isPending);
   const feedback = tuningActionFeedback(t, state);
 
   // Close once per saved result. Closing on every render where the state is a
@@ -1669,6 +1672,7 @@ export function SourcingChecklist({
     },
     idleSourcingActionState,
   );
+  useSourcingPollHold(isPending);
   const canRemove = !archived && view.brainApproved;
   const definitionNames = new Map(
     view.checklistDefinitions.map((definition) => [

@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   inboxEnabled: vi.fn(),
-  loadTriageBadgeData: vi.fn(),
   loadTriageInboxData: vi.fn(),
   loadTriageThreadData: vi.fn(),
   logError: vi.fn(),
@@ -47,9 +46,6 @@ vi.mock("./triage-runtime-availability.server", () => ({
 vi.mock("./inbox-data", () => ({
   loadTriageInboxData: mocks.loadTriageInboxData,
 }));
-vi.mock("./badge-data", () => ({
-  loadTriageBadgeData: mocks.loadTriageBadgeData,
-}));
 vi.mock("./thread-data", () => ({
   loadTriageThreadData: mocks.loadTriageThreadData,
 }));
@@ -61,7 +57,6 @@ const {
   annotateReplyLabelEventAction,
   classifyAgainAction,
   loadMoreTriageInboxAction,
-  loadTriageBadgeCountAction,
   openTriageThreadAction,
   refreshTriageThreadAction,
   relabelTriageThreadAction,
@@ -73,7 +68,6 @@ const exported: TriageServerActions = {
   annotateReplyLabelEventAction,
   classifyAgainAction,
   loadMoreTriageInboxAction,
-  loadTriageBadgeCountAction,
   openTriageThreadAction,
   refreshTriageThreadAction,
   relabelTriageThreadAction,
@@ -150,7 +144,7 @@ beforeEach(() => {
 
 describe("the Triage gate", () => {
   it("keeps every action's signature", () => {
-    expect(Object.keys(exported)).toHaveLength(8);
+    expect(Object.keys(exported)).toHaveLength(7);
   });
 
   it("refuses every action before any database call while the tab is off", async () => {
@@ -578,28 +572,5 @@ describe("ids", () => {
     mocks.loadTriageThreadData.mockResolvedValue(thread);
     expect(await refreshTriageThreadAction(legacy)).toBe(thread);
     expect(mocks.loadTriageThreadData).toHaveBeenCalledWith(legacy);
-  });
-});
-
-describe("loadTriageBadgeCountAction", () => {
-  it("reads nothing while the tab is off", async () => {
-    mocks.inboxEnabled.mockReturnValue(false);
-    expect(await loadTriageBadgeCountAction()).toBeNull();
-    expect(mocks.requireActiveMember).not.toHaveBeenCalled();
-    expect(mocks.loadTriageBadgeData).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["a count", { status: "ready", view: { count: 3 } }, 3],
-    ["zero", { status: "ready", view: { count: 0 } }, null],
-    [
-      "a failed read",
-      { correlationId: outboxEventId, status: "unavailable" },
-      null,
-    ],
-  ])("answers %s for the badge", async (_name, data, expected) => {
-    mocks.loadTriageBadgeData.mockResolvedValue(data);
-    expect(await loadTriageBadgeCountAction()).toBe(expected);
-    expect(mocks.requireActiveMember).toHaveBeenCalledOnce();
   });
 });

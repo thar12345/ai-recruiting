@@ -67,6 +67,8 @@ describe("web authorization inventory", () => {
       "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
       "api/health/route.ts",
       "api/ready/route.ts",
+      "api/roles/[roleId]/sourcing/status/route.ts",
+      "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
       "auth/callback/route.ts",
     ]);
@@ -107,6 +109,35 @@ describe("web authorization inventory", () => {
     expect(source.indexOf("await requireActiveMember()")).toBeLessThan(
       source.indexOf("database = createDatabase("),
     );
+  });
+
+  it("guards the sourcing status poll before parsing params, the query or opening the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/roles/[roleId]/sourcing/status/route.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await context.params"));
+    expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
+  });
+
+  it("guards the shell badges read once, before any gate or the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/shell/badges/route.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeLessThan(source.indexOf("triageInboxEnabled()", guard));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
   it("requires every Server Action module to enter the reviewed action matrix", () => {

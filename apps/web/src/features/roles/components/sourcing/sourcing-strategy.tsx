@@ -22,6 +22,7 @@ import type {
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
 import { cn } from "@/lib/utils";
+import { useSourcingPollHold } from "./sourcing-status-poller";
 
 const WEIGHT_BADGE_VARIANT = {
   high: "info",
@@ -235,6 +236,7 @@ export function SourcingStrategy({
     },
     idleSourcingActionState,
   );
+  useSourcingPollHold(isPending);
   const canRemove = !archived && view.brainApproved;
   const feedback = actionFeedback(t, state);
   const totalChipCount = view.filterGroups.reduce(

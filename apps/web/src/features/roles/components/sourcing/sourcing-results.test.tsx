@@ -17,6 +17,15 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
   search: "",
   requestSourcingRunRescoreAction: vi.fn(),
+  pollHold: vi.fn<(pending: boolean) => void>(),
+  statusRun: vi.fn<(registration: unknown) => void>(),
+}));
+vi.mock("./sourcing-status-poller", () => ({
+  useSourcingAddressWriter: () => (url: string) =>
+    history.replaceState(null, "", url),
+  useSourcingPollHold: (pending: boolean) => mocks.pollHold(pending),
+  useSourcingStatusRun: (registration: unknown) =>
+    mocks.statusRun(registration),
 }));
 vi.mock("@/features/roles/sourcing-actions", () => ({
   requestSourcingRunRescoreAction: mocks.requestSourcingRunRescoreAction,
@@ -127,6 +136,8 @@ describe("SourcingResults", () => {
     mocks.push.mockClear();
     mocks.replace.mockClear();
     mocks.refresh.mockClear();
+    mocks.pollHold.mockClear();
+    mocks.statusRun.mockClear();
     mocks.requestSourcingRunRescoreAction.mockReset();
   });
   afterEach(() => {
@@ -464,15 +475,20 @@ describe("SourcingResults", () => {
     expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
   });
 
-  it("polls only a live evaluation and stops after terminal failure", () => {
+  it("registers the run it shows with the status poller, and makes no request of its own", () => {
     vi.useFakeTimers();
     try {
       const { rerender } = render(
         data({ run: { ...run, status: "evaluating" } }),
       );
-      act(() => vi.advanceTimersByTime(2_000));
-      expect(mocks.refresh).toHaveBeenCalled();
-      mocks.refresh.mockClear();
+      expect(mocks.statusRun).toHaveBeenLastCalledWith({
+        completed: true,
+        pendingJudgementCount: 0,
+        evaluationJobId: run.evaluationJobId,
+        runId: run.id,
+        status: "evaluating",
+        waitingForRepair: false,
+      });
       rerender(
         <SourcingResults
           candidateId={null}
@@ -483,11 +499,72 @@ describe("SourcingResults", () => {
           querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
         />,
       );
-      act(() => vi.advanceTimersByTime(4_000));
+      expect(mocks.statusRun).toHaveBeenLastCalledWith({
+        completed: true,
+        pendingJudgementCount: 0,
+        evaluationJobId: run.evaluationJobId,
+        runId: run.id,
+        status: "failed",
+        waitingForRepair: false,
+      });
+      act(() => vi.advanceTimersByTime(60_000));
       expect(mocks.refresh).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("registers no run when the page shows none", () => {
+    renderWithIntl(
+      <SourcingResults
+        candidateId={null}
+        data={{
+          status: "ready",
+          view: { outcome: "no_completed_run" },
+          review: { status: "unavailable" },
+          requirementLabels: {},
+          threadId,
+          asOfUtc: "2026-01-15",
+        }}
+        reviewRuns={noOtherRuns}
+        roleId={roleId}
+        query={query}
+        querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
+      />,
+    );
+
+    expect(mocks.statusRun).toHaveBeenLastCalledWith(null);
+  });
+
+  it("holds the status poller while a scoring repair is being requested, and only then", async () => {
+    const failed = {
+      ...run,
+      eligibleCount: 2,
+      scoredCount: 1,
+      missingCount: 1,
+      evaluationJobId: "88888888-8888-4888-8888-888888888888",
+      status: "failed",
+      failureCode: "sourcing_scoring_incomplete",
+    };
+    let settle: (state: unknown) => void = () => {};
+    mocks.requestSourcingRunRescoreAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    render(data({ run: failed }));
+    expect(mocks.pollHold).not.toHaveBeenCalledWith(true);
+
+    const retry = screen.getByRole("button", { name: "Retry scoring" });
+    await act(async () => fireEvent.submit(retry.closest("form")!));
+    expect(mocks.pollHold).toHaveBeenCalledWith(true);
+
+    mocks.pollHold.mockClear();
+    await act(async () => settle({ status: "idle" }));
+    expect(mocks.pollHold).toHaveBeenCalledWith(false);
+    expect(mocks.pollHold).not.toHaveBeenCalledWith(true);
   });
 
   it("does not carry a queued repair fence onto another run", async () => {
@@ -524,7 +601,7 @@ describe("SourcingResults", () => {
     expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
   });
 
-  it("permits retry after the successor evaluation fails, and stops polling", async () => {
+  it("permits retry after the successor evaluation fails, and stops waiting for the repair", async () => {
     const oldJob = "88888888-8888-4888-8888-888888888888";
     const newJob = "99999999-9999-4999-8999-999999999999";
     const failed = {
@@ -546,6 +623,14 @@ describe("SourcingResults", () => {
     const retry = screen.getByRole("button", { name: "Retry scoring" });
     await act(async () => fireEvent.submit(retry.closest("form")!));
     expect(retry).toBeDisabled();
+    expect(mocks.statusRun).toHaveBeenLastCalledWith({
+      completed: true,
+      pendingJudgementCount: 0,
+      evaluationJobId: oldJob,
+      runId,
+      status: "failed",
+      waitingForRepair: true,
+    });
     rerender(
       <SourcingResults
         candidateId={null}
@@ -557,13 +642,14 @@ describe("SourcingResults", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
-    vi.useFakeTimers();
-    try {
-      act(() => vi.advanceTimersByTime(4_000));
-      expect(mocks.refresh).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(mocks.statusRun).toHaveBeenLastCalledWith({
+      completed: true,
+      pendingJudgementCount: 0,
+      evaluationJobId: newJob,
+      runId,
+      status: "failed",
+      waitingForRepair: false,
+    });
   });
 
   it("writes a clamped page into the URL without a navigation, but ignores stale URL state", () => {

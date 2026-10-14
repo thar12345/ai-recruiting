@@ -38,7 +38,6 @@ function renderShell(
       pinStep={false}
       reviewCount={0}
       roleId={roleId}
-      runActive={false}
       step="setup"
       {...overrides}
     >
@@ -124,36 +123,13 @@ describe("SourcingWorkspaceShell", () => {
     expect(setupLink()).toHaveAccessibleName(/^1\s*Set up search$/u);
   });
 
-  describe("polling the Role's search", () => {
-    it("refreshes while a search is active, whichever step is open", () => {
-      vi.useFakeTimers();
-      const { unmount } = renderShell({ runActive: true, step: "setup" });
-      act(() => vi.advanceTimersByTime(2_100));
-      expect(mocks.refresh).toHaveBeenCalledTimes(1);
-      unmount();
+  it("holds no timer and makes no request of its own", () => {
+    vi.useFakeTimers();
+    renderShell();
 
-      mocks.refresh.mockClear();
-      renderShell({ runActive: true, step: "review" });
-      act(() => vi.advanceTimersByTime(2_100));
-      expect(mocks.refresh).toHaveBeenCalledTimes(1);
-    });
-
-    it("stays off the network while no search is active", () => {
-      vi.useFakeTimers();
-      renderShell({ runActive: false });
-
-      act(() => vi.advanceTimersByTime(60_000));
-      expect(mocks.refresh).not.toHaveBeenCalled();
-      expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it("gives up after ninety visible ticks", () => {
-      vi.useFakeTimers();
-      renderShell({ runActive: true });
-
-      act(() => vi.advanceTimersByTime(10 * 60 * 1_000));
-      expect(mocks.refresh).toHaveBeenCalledTimes(90);
-    });
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   describe("a move to the other step", () => {
@@ -194,7 +170,6 @@ describe("SourcingWorkspaceShell", () => {
           pinStep={false}
           reviewCount={0}
           roleId={roleId}
-          runActive={false}
           step="setup"
         >
           <PendingProbe />

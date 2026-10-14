@@ -62,9 +62,7 @@ import type {
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
 
-import { useSourcingRoutePoller } from "./sourcing-route-poller";
-
-const maximumPollTicks = 90;
+import { useSourcingPollHold } from "./sourcing-status-poller";
 
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
 
@@ -306,6 +304,7 @@ function RenameForm({
     },
     idleSourcingThreadActionState,
   );
+  useSourcingPollHold(pending);
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -390,6 +389,7 @@ function ChatOptions({
     archiveSourcingChatThreadAction,
     idleSourcingThreadActionState,
   );
+  useSourcingPollHold(archivePending);
 
   return (
     <>
@@ -487,6 +487,7 @@ function ArchivedBanner({
     restoreSourcingChatThreadAction,
     idleSourcingThreadActionState,
   );
+  useSourcingPollHold(pending);
   return (
     <div className="flex flex-col gap-2">
       <Alert role="status" variant="info">
@@ -546,6 +547,7 @@ export function SourcingChatSelector({
     },
     idleSourcingThreadActionState,
   );
+  useSourcingPollHold(newChatPending);
 
   const openThreads = view.threads.filter(
     (thread) => thread.archivedAt === null,
@@ -582,15 +584,6 @@ export function SourcingChatSelector({
   // does: the next chat, else the one before it, else the bare tab.
   const landOnAfterClosing =
     (openThreads[viewedIndex + 1] ?? openThreads[viewedIndex - 1])?.id ?? "";
-
-  // The viewed chat's own poller (its turn, the Role's search) refreshes the
-  // whole route, selector included. Only a turn running in a chat that is not
-  // in view needs the selector to look for itself.
-  const otherChatBusy = openThreads.some(
-    (thread) => thread.hasActiveTurn && thread.id !== view.threadId,
-  );
-  const viewedChatBusy = view.hasActiveTurn || view.runActive;
-  useSourcingRoutePoller(otherChatBusy && !viewedChatBusy, maximumPollTicks);
 
   const noticeVisible =
     view.threadNotFound && dismissedNoticeFor !== view.threadId;

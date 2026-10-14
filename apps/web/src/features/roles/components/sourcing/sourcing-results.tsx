@@ -43,7 +43,11 @@ import {
   ReviewRunPicker,
   ReviewRunsUnavailableAlert,
 } from "./review-run-picker";
-import { useSourcingRoutePoller } from "./sourcing-route-poller";
+import {
+  useSourcingAddressWriter,
+  useSourcingPollHold,
+  useSourcingStatusRun,
+} from "./sourcing-status-poller";
 import { useStepNavigationPending } from "./sourcing-step-navigation";
 
 /**
@@ -209,6 +213,7 @@ export function SourcingResults({
   const router = useRouter();
   const stepNavigationPending = useStepNavigationPending();
   const [navigationPending, startNavigation] = useTransition();
+  const writeAddress = useSourcingAddressWriter();
   const liveSearchParams = useSearchParams();
   const currentSearch = liveSearchParams?.toString() ?? "";
   const liveSignature = sourcingResultsQuerySignature(
@@ -221,6 +226,7 @@ export function SourcingResults({
     },
     idleSourcingRescoreActionState,
   );
+  useSourcingPollHold(rescorePending || navigationPending);
   const loadedRun =
     data.status === "ready" && data.view.outcome === "loaded"
       ? data.view.run
@@ -336,7 +342,7 @@ export function SourcingResults({
     // without a navigation. A router replace would fetch the page again and
     // could land after a click and put the old URL back. The write changes
     // the live signature, which ends this effect until the next real read.
-    if (canonical !== current) history.replaceState(null, "", canonical);
+    if (canonical !== current) writeAddress(canonical);
   }, [
     currentSearch,
     effectiveQuery,
@@ -345,11 +351,21 @@ export function SourcingResults({
     querySignature,
     roleId,
     stepNavigationPending,
+    writeAddress,
   ]);
 
-  useSourcingRoutePoller(
-    loadedRun?.status === "evaluating" || queuedRepairAwaitingRead,
-    90,
+  // The tab's status poller refreshes the route when this run's scoring moves.
+  useSourcingStatusRun(
+    loadedRun === null
+      ? null
+      : {
+          completed: loadedRun.completedAt !== null,
+          evaluationJobId: loadedRun.evaluationJobId,
+          pendingJudgementCount: loadedRun.pendingJudgementCount,
+          runId: loadedRun.id,
+          status: loadedRun.status,
+          waitingForRepair: queuedRepairAwaitingRead,
+        },
   );
 
   const threadId = data.status === "ready" ? data.threadId : null;

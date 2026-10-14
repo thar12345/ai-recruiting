@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  sourcingStatusResponseSchema,
+  sourcingStatusSignature,
+  type SourcingStatusResponse,
+} from "./sourcing-status-contract";
+
+const ids = {
+  active: "11111111-1111-4111-8111-111111111111",
+  job: "22222222-2222-4222-8222-222222222222",
+  run: "33333333-3333-4333-8333-333333333333",
+  turn: "44444444-4444-4444-8444-444444444444",
+  version: "55555555-5555-4555-8555-555555555555",
+};
+
+const idle: SourcingStatusResponse = {
+  activeRun: null,
+  otherThreadTurnActive: false,
+  run: null,
+  viewedThreadCurrentVersionId: null,
+  viewedTurn: null,
+};
+const busy: SourcingStatusResponse = {
+  activeRun: { id: ids.active, status: "running" },
+  otherThreadTurnActive: true,
+  run: {
+    completedAt: "2026-10-14T11:00:00.000Z",
+    evaluationJobId: ids.job,
+    id: ids.run,
+    pendingJudgementCount: 3,
+    persistedRescoreBatches: 1,
+    status: "evaluating",
+  },
+  viewedThreadCurrentVersionId: ids.version,
+  viewedTurn: {
+    id: ids.turn,
+    progressDetail: "ramp",
+    progressLabel: "looking_up",
+    status: "processing",
+    updatedAt: "2026-10-14T12:00:00.000Z",
+  },
+};
+
+describe("sourcing status response schema", () => {
+  it("accepts an idle and a busy status", () => {
+    expect(sourcingStatusResponseSchema.parse(idle)).toEqual(idle);
+    expect(sourcingStatusResponseSchema.parse(busy)).toEqual(busy);
+  });
+
+  it.each([
+    ["an extra key", { ...idle, personName: "Pat" }],
+    ["a missing key", { ...idle, run: undefined }],
+    [
+      "a bad identifier",
+      { ...idle, activeRun: { id: "x", status: "running" } },
+    ],
+    [
+      "a status that is not a Role's turn status",
+      {
+        ...busy,
+        viewedTurn: { ...busy.viewedTurn, status: "succeeded" },
+      },
+    ],
+    [
+      "a negative count",
+      { ...busy, run: { ...busy.run, pendingJudgementCount: -1 } },
+    ],
+    [
+      "a timestamp that is not a date",
+      { ...busy, viewedTurn: { ...busy.viewedTurn, updatedAt: "soon" } },
+    ],
+    [
+      "an extra key inside a run",
+      { ...busy, run: { ...busy.run, candidateNames: [] } },
+    ],
+  ])("refuses %s", (_name, value) => {
+    expect(sourcingStatusResponseSchema.safeParse(value).success).toBe(false);
+  });
+});
+
+describe("sourcingStatusSignature", () => {
+  it("is equal for equal statuses and differs for each field that changes", () => {
+    expect(sourcingStatusSignature(busy)).toBe(
+      sourcingStatusSignature(structuredClone(busy)),
+    );
+    const variants: SourcingStatusResponse[] = [
+      { ...busy, activeRun: null },
+      { ...busy, activeRun: { id: ids.active, status: "evaluating" } },
+      { ...busy, otherThreadTurnActive: false },
+      { ...busy, viewedThreadCurrentVersionId: null },
+      { ...busy, viewedTurn: null },
+      {
+        ...busy,
+        viewedTurn: { ...busy.viewedTurn!, progressLabel: "queued" },
+      },
+      {
+        ...busy,
+        viewedTurn: { ...busy.viewedTurn!, progressDetail: "brex" },
+      },
+      {
+        ...busy,
+        viewedTurn: {
+          ...busy.viewedTurn!,
+          updatedAt: "2026-10-14T12:00:02.000Z",
+        },
+      },
+      { ...busy, run: null },
+      { ...busy, run: { ...busy.run!, status: "completed" } },
+      { ...busy, run: { ...busy.run!, completedAt: null } },
+      { ...busy, run: { ...busy.run!, evaluationJobId: null } },
+      { ...busy, run: { ...busy.run!, pendingJudgementCount: 2 } },
+      { ...busy, run: { ...busy.run!, persistedRescoreBatches: 2 } },
+    ];
+    const signatures = new Set([
+      sourcingStatusSignature(busy),
+      ...variants.map(sourcingStatusSignature),
+    ]);
+    expect(signatures.size).toBe(variants.length + 1);
+  });
+
+  it("names every field of the schema", () => {
+    const keys = Object.keys(sourcingStatusResponseSchema.shape).sort();
+    expect(keys).toEqual([
+      "activeRun",
+      "otherThreadTurnActive",
+      "run",
+      "viewedThreadCurrentVersionId",
+      "viewedTurn",
+    ]);
+  });
+});

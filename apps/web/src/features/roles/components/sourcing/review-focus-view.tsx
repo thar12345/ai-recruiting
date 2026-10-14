@@ -28,6 +28,10 @@ import {
 import { ReviewCandidateList } from "./review-candidate-list";
 import { reviewShortcut } from "./review-shortcuts";
 import { useCriterionCorrections } from "./use-criterion-corrections";
+import {
+  useSourcingAddressWriter,
+  useSourcingPollHold,
+} from "./sourcing-status-poller";
 
 /** Tailwind's `lg`: where the list and the detail pane sit side by side. */
 const sideBySideQuery = "(min-width: 64rem)";
@@ -117,6 +121,8 @@ export function ReviewFocusView({
   const pendingFocus = useRef<PendingFocus | null>(null);
   const adoptedFallbackFor = useRef<string | null>(null);
   const [decisionPending, setDecisionPending] = useState(false);
+  useSourcingPollHold(decisionPending);
+  const writeAddressWhenIdle = useSourcingAddressWriter();
   const approveTriggerRef = useRef<HTMLButtonElement>(null);
   const rejectTriggerRef = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
@@ -134,9 +140,7 @@ export function ReviewFocusView({
   const selected = rows.find((row) => row.resultId === effectiveId) ?? null;
 
   const writeCandidate = (resultId: string | null) => {
-    history.replaceState(
-      null,
-      "",
+    writeAddressWhenIdle(
       sourcingCandidateHref(roleId, currentSearch, query, resultId),
     );
   };

@@ -9,7 +9,6 @@ import { createDatabase, type Database } from "@provena/database";
 
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
-import { loadTasksBadgeData } from "./tasks-data";
 import type { TaskActionState } from "./tasks-state";
 
 const inputSchema = z
@@ -71,10 +70,4 @@ export async function restoreTaskAction(
     return { status: "error", code: "not_enabled" };
   const member = await requireActiveMember();
   return mutateTask("restoreOperatorTask", raw, member);
-}
-
-export async function loadTasksBadgeCountAction(): Promise<number | null> {
-  if (!slackClientApprovalEnabled()) return null;
-  await requireActiveMember();
-  return loadTasksBadgeData();
 }

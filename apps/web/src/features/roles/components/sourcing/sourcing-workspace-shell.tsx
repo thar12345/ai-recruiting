@@ -13,10 +13,9 @@ import {
 } from "@/features/roles/sourcing-step-view-model";
 import { cn } from "@/lib/utils";
 
-import { useSourcingRoutePoller } from "./sourcing-route-poller";
+import { useSourcingAddressWriter } from "./sourcing-status-poller";
 import { StepNavigationPendingContext } from "./sourcing-step-navigation";
 
-const maximumRunPollTicks = 90;
 const currentPageAriaValue = "page" as const;
 
 /**
@@ -25,9 +24,6 @@ const currentPageAriaValue = "page" as const;
  * default rule) and renders only that step's panel as `children`, so the
  * results are never read while the Member is setting up a search. Each step is
  * a link, so reload, Back and Forward restore it.
- *
- * The Role's search poller lives here rather than in the Set up cards so the
- * run's counts and the "to review" figure stay fresh on either step.
  *
  * `pinStep` is true when the URL named neither a step nor a run: the step the
  * server chose is then written into the address bar with `replaceState` (no
@@ -39,20 +35,18 @@ export function SourcingWorkspaceShell({
   pinStep,
   reviewCount,
   roleId,
-  runActive,
   step,
 }: Readonly<{
   children: ReactNode;
   pinStep: boolean;
   reviewCount: number;
   roleId: string;
-  runActive: boolean;
   step: SourcingStep;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const search = useSearchParams()?.toString() ?? "";
 
-  useSourcingRoutePoller(runActive, maximumRunPollTicks);
+  const writeAddress = useSourcingAddressWriter();
 
   // Set by a plain click on the other step's link, cleared once the URL or the
   // step changes. See `StepNavigationPendingContext`.
@@ -72,12 +66,8 @@ export function SourcingWorkspaceShell({
     // finds the URL already canonical and does not navigate.
     const pinned = new URLSearchParams({ step });
     for (const [key, value] of current) pinned.append(key, value);
-    history.replaceState(
-      null,
-      "",
-      `/roles/${roleId}/sourcing?${pinned.toString()}`,
-    );
-  }, [pinStep, roleId, search, step]);
+    writeAddress(`/roles/${roleId}/sourcing?${pinned.toString()}`);
+  }, [pinStep, roleId, search, step, writeAddress]);
 
   const steps = [
     {

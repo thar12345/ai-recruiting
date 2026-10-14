@@ -27,11 +27,7 @@ vi.mock("@/features/companies/company-slack-channel-data", () => ({
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.member,
 }));
-import {
-  dismissTaskAction,
-  restoreTaskAction,
-  loadTasksBadgeCountAction,
-} from "./tasks-actions";
+import { dismissTaskAction, restoreTaskAction } from "./tasks-actions";
 import { loadTasksPageData, loadTasksBadgeData } from "./tasks-data";
 const id = "00000000-0000-4000-8000-000000000001";
 const authId = "00000000-0000-4000-8000-000000000002";
@@ -61,7 +57,7 @@ describe("Tasks protected boundary", () => {
       code: "not_enabled",
     });
     expect(await loadTasksPageData()).toEqual({ status: "unavailable" });
-    expect(await loadTasksBadgeCountAction()).toBeNull();
+    expect(await loadTasksBadgeData()).toBeNull();
     expect(mocks.create).not.toHaveBeenCalled();
   });
   it("does not swallow an authorization redirect or trust browser actor fields", async () => {
@@ -146,7 +142,7 @@ describe("Tasks protected boundary", () => {
       .mockResolvedValueOnce({ outcome: "loaded", count: 0 })
       .mockResolvedValueOnce({ outcome: "actor_forbidden" })
       .mockRejectedValueOnce(new Error("synthetic"));
-    expect(await loadTasksBadgeCountAction()).toBe(3);
+    expect(await loadTasksBadgeData()).toBe(3);
     expect(mocks.count).toHaveBeenCalledWith({
       actorMemberId: id,
       actorAuthUserId: authId,

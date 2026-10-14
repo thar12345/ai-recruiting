@@ -60,6 +60,7 @@ import type {
   SourcingResultsDecisionView,
   SourcingResultsReviewRunView,
 } from "@/features/roles/sourcing-results-view-model";
+import { useSourcingPollHold } from "./sourcing/sourcing-status-poller";
 
 async function safelyDecide(
   decide: typeof approveCandidateFromResultsAction,
@@ -184,6 +185,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
   }, idleCandidateDecisionActionState);
   const [transitionPending, startTransition] = useTransition();
   const pending = actionPending || transitionPending;
+  useSourcingPollHold(pending);
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     crypto.randomUUID(),
   );
