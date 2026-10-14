@@ -54,8 +54,8 @@ type PendingFocus = "detail" | "panel" | "item";
  * decision yet, so `decisions` holds the receipts. When nothing is left, the
  * pane says so and offers the next page and Outreach.
  *
- * A decision's action revalidates the Role's layout, and Next then fetches the
- * page for the address as it stands. Rewriting the address while that fetch is
+ * A decision's action refreshes the page, and Next then fetches the page for
+ * the address as it stands. Rewriting the address while that fetch is
  * in flight either drops its result, which leaves the run's counts stale until
  * a reload, or turns it into a full page load. So until the page carries every
  * decision made here, the advance, a choice and Back are shown at once and the

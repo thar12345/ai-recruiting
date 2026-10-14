@@ -2,6 +2,7 @@ import {
   expect,
   type Locator,
   type Page,
+  type Request,
   type TestInfo,
 } from "@playwright/test";
 
@@ -267,6 +268,27 @@ test.describe("the Review step's Focus view", () => {
     // Approve and next: the stored footprint is the one a card writes, the
     // list says what was decided and the next candidate takes focus.
     const approvalBefore = await readCandidateApprovalFootprint(roleId);
+    const sourcingPath = `/roles/${roleId}/sourcing`;
+    let actionPosts = 0;
+    let refreshReads = 0;
+    const countRequest = (request: Request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname.endsWith("/sourcing")
+      )
+        actionPosts += 1;
+      const described = describeOutreachRscRequest(
+        {
+          headers: request.headers(),
+          method: request.method(),
+          url: request.url(),
+        },
+        sourcingPath,
+      );
+      if (described?.kind === "refresh" && described.method === "GET")
+        refreshReads += 1;
+    };
+    page.on("request", countRequest);
     await approveCandidate(page, approveAndNextButton(page));
     await expect(candidateItem(page, "Candidate 1")).toContainText(
       approvedStatus(),
@@ -294,6 +316,11 @@ test.describe("the Review step's Focus view", () => {
       ready: 1,
       undecided: 2,
     });
+    page.off("request", countRequest);
+    // One action POST carries the re-rendered page back, so nothing asks for
+    // the page again.
+    expect(actionPosts).toBe(1);
+    expect(refreshReads).toBe(0);
 
     // Reject through the existing dialog, with the same footprint a card
     // writes; the next candidate follows.
