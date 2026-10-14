@@ -202,7 +202,8 @@ type StatusRequests = Readonly<{
   started: () => number;
 }>;
 
-/** The status route's own requests, counted as they start and as they end. */
+/** The status route's own requests, counted as they start and as they end,
+ * whether they finish or are aborted. */
 function watchStatusRequests(page: Page, roleId: string): StatusRequests {
   let started = 0;
   let finished = 0;
@@ -212,6 +213,10 @@ function watchStatusRequests(page: Page, roleId: string): StatusRequests {
     if (isStatus(request.url())) started += 1;
   });
   page.on("requestfinished", (request) => {
+    if (isStatus(request.url())) finished += 1;
+  });
+  // A request the poller aborts ends too.
+  page.on("requestfailed", (request) => {
     if (isStatus(request.url())) finished += 1;
   });
   return { finished: () => finished, started: () => started };

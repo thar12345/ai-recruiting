@@ -6,6 +6,8 @@
 -- pinned run with its evaluation job, pending judgements and rescore batches.
 begin;
 
+grant provena_web to postgres with inherit false, set true;
+
 select plan(26);
 
 -- ---------------------------------------------------------------------------
@@ -404,7 +406,8 @@ begin
 end
 $seed_turns$;
 
-reset role;
+-- The doors are owned by the migrator; the rest of the file reads as it does.
+set local role provena_migrator;
 
 -- ---------------------------------------------------------------------------
 -- Refusals
@@ -711,7 +714,7 @@ update app.sourcing_chat_turns
 set status = 'failed', error_code = 'provider_timeout',
   completed_at = pg_catalog.transaction_timestamp()
 where id = '00000000-0000-4000-8000-0000000207b1';
-reset role;
+set local role provena_migrator;
 
 select is(
   (
@@ -736,7 +739,7 @@ update app.strategies
 set archived_at = pg_catalog.transaction_timestamp(),
   archived_by_member_id = '00000000-0000-4000-8000-000000020711'
 where id = '00000000-0000-4000-8000-000000020762';
-reset role;
+set local role provena_migrator;
 
 select is(
   (
@@ -774,7 +777,7 @@ values (
 update app.sourcing_runs
 set status = 'evaluating'::app.run_status
 where id = '00000000-0000-4000-8000-0000000207d2';
-reset role;
+set local role provena_migrator;
 
 select is(
   (
@@ -800,6 +803,7 @@ select is(
 );
 
 -- The web runtime can call the door and gets the same row.
+reset role;
 set local role provena_web;
 
 select is(
@@ -823,7 +827,7 @@ update app.companies
 set status = 'archived'::app.company_status,
   archived_at = pg_catalog.transaction_timestamp()
 where id = '00000000-0000-4000-8000-000000020721';
-reset role;
+set local role provena_migrator;
 
 select is(
   (
