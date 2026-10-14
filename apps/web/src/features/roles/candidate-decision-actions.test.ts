@@ -521,9 +521,6 @@ describe("approveCandidateFromResultsAction", () => {
   it.each([
     ["actor_forbidden", "forbidden"],
     ["run_superseded", "superseded"],
-    ["idempotency_conflict", "conflict"],
-    ["state_conflict", "conflict"],
-    ["evidence_conflict", "conflict"],
     ["role_inactive", "unavailable"],
     ["role_brain_not_approved", "unavailable"],
     ["run_not_finished", "unavailable"],
@@ -539,6 +536,19 @@ describe("approveCandidateFromResultsAction", () => {
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
+
+  it.each(["idempotency_conflict", "state_conflict", "evidence_conflict"])(
+    "maps an approval's %s to conflict and refreshes the page it is stale on",
+    async (outcome) => {
+      mocks.approveReviewedCandidate.mockResolvedValueOnce({ outcome });
+      await expect(
+        approveCandidateFromResultsAction(idle, approvalForm()),
+      ).resolves.toMatchObject({ status: "error", code: "conflict" });
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+      expect(mocks.close).toHaveBeenCalledOnce();
+    },
+  );
 
   it("names the stored decision on a conflict", async () => {
     mocks.approveReviewedCandidate.mockResolvedValueOnce({
@@ -899,14 +909,11 @@ describe("rejectCandidateFromResultsAction", () => {
     ["reason_required", "reason"],
     ["reason_invalid", "reason"],
     ["reason_too_long", "reason"],
-    ["idempotency_conflict", "conflict"],
-    ["state_conflict", "conflict"],
-    ["evidence_conflict", "conflict"],
     ["role_inactive", "refused"],
     ["role_brain_not_approved", "refused"],
     ["suppressed", "refused"],
     ["not_found", "refused"],
-  ])("maps %s to %s", async (outcome, code) => {
+  ])("maps %s to %s without refreshing", async (outcome, code) => {
     mocks.rejectReviewedCandidate.mockResolvedValueOnce({ outcome });
     await expect(
       rejectCandidateFromResultsAction(
@@ -914,8 +921,25 @@ describe("rejectCandidateFromResultsAction", () => {
         rejectionForm({ kind: "custom", text: "Reason" }),
       ),
     ).resolves.toMatchObject({ status: "error", code });
+    expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
+
+  it.each(["idempotency_conflict", "state_conflict", "evidence_conflict"])(
+    "maps a rejection's %s to conflict and refreshes the page it is stale on",
+    async (outcome) => {
+      mocks.rejectReviewedCandidate.mockResolvedValueOnce({ outcome });
+      await expect(
+        rejectCandidateFromResultsAction(
+          idle,
+          rejectionForm({ kind: "custom", text: "Reason" }),
+        ),
+      ).resolves.toMatchObject({ status: "error", code: "conflict" });
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+      expect(mocks.close).toHaveBeenCalledOnce();
+    },
+  );
 
   it("refreshes and reports a stale Brain reason", async () => {
     mocks.rejectReviewedCandidate.mockResolvedValueOnce({

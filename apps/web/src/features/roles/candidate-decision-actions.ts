@@ -237,6 +237,9 @@ export async function approveCandidateFromResultsAction(
       const decision = conflict
         ? await existingDecision(database, actor, parsed.data)
         : undefined;
+      // The stored decision is another Member's or an earlier run's; the page
+      // the Member is looking at is stale until it is read again.
+      if (conflict) refreshSourcingPage();
       return {
         status: "error",
         code: conflict ? "conflict" : "unavailable",
@@ -382,6 +385,7 @@ export async function rejectCandidateFromResultsAction(
         ].includes(result.outcome)
       ) {
         const decision = await existingDecision(database, actor, common.data);
+        refreshSourcingPage();
         return {
           status: "error",
           code: "conflict",
