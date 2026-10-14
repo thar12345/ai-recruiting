@@ -63,135 +63,131 @@ stable
 security definer
 set search_path = ''
 as $function$
-  with result_rows as (
+  with result_rows as materialized (
     select rr.id, rr.eligibility, rr.role_id, rr.person_id, rr.sourcing_run_id,
       rr.profile_snapshot_id, rr.strategy_version_id, rr.match_score, rr.band
     from app.sourcing_run_results rr
     where rr.sourcing_run_id = p_run_id
       and rr.eligibility in ('eligible', 'awaiting_judgement')
       and (p_result_id is null or rr.id = p_result_id)
-  ), run_lineage as (
+  ), run_lineage as materialized (
     select coalesce(sr.lineage_root_run_id, sr.id) root_run_id
     from app.sourcing_runs sr
     where sr.id = p_run_id
-  ), version_ids as (
-    select distinct r.strategy_version_id version_id
-    from result_rows r
-  ), needed_criteria as (
-    select distinct sc.strategy_version_id version_id, sc.id criterion_id
-    from version_ids v
-    cross join lateral private.sourcing_version_judgement_criteria(v.version_id) needed
-    join app.strategy_criteria sc on sc.strategy_version_id = v.version_id
-      and sc.criterion_key = needed.criterion_key
-  ), judgement_key_criteria as (
-    select sc.strategy_version_id version_id, sc.id criterion_id
-    from version_ids v
-    join app.strategy_criteria sc on sc.strategy_version_id = v.version_id
-      and sc.criterion_key like 'judgement|%'
-  ), versions as (
+  ), versions as materialized (
     select sv.id version_id,
       (select pg_catalog.count(*)
         from pg_catalog.jsonb_array_elements(
           coalesce(sv.filters_json -> 'ranking', '[]'::pg_catalog.jsonb)) ranking(value)
         where ranking.value ->> 'kind' = 'judgement') judgement_count,
-      (select pg_catalog.count(*)
-        from private.sourcing_version_judgement_criteria(sv.id)) helper_count,
-      (select pg_catalog.count(*)
-        from needed_criteria n where n.version_id = sv.id) needed_count,
-      (select pg_catalog.count(*)
-        from judgement_key_criteria k where k.version_id = sv.id) judgement_key_count
+      needed.helper_count, needed.needed_ids,
+      array(select sc.id from app.strategy_criteria sc
+        where sc.strategy_version_id = sv.id
+          and sc.criterion_key like 'judgement|%') judgement_key_ids
     from app.strategy_versions sv
-    join version_ids v on v.version_id = sv.id
-  ), joined as (
+    cross join lateral (
+      select pg_catalog.count(*) helper_count,
+        coalesce(pg_catalog.array_agg(distinct sc.id) filter (where sc.id is not null),
+          '{}'::pg_catalog.uuid[]) needed_ids
+      from private.sourcing_version_judgement_criteria(sv.id) needed
+      left join app.strategy_criteria sc on sc.strategy_version_id = sv.id
+        and sc.criterion_key = needed.criterion_key
+    ) needed
+    where sv.id in (select r.strategy_version_id from result_rows r)
+  ), evaluated as materialized (
     select rr.id result_id, rr.eligibility, rr.role_id, rr.person_id, rr.sourcing_run_id,
       rr.profile_snapshot_id, rr.strategy_version_id, rr.match_score, rr.band,
-      ce.id evaluation_id, ce.role_id evaluation_role_id,
-      ce.person_id evaluation_person_id,
-      ce.profile_snapshot_id evaluation_snapshot_id,
-      ce.strategy_version_id evaluation_version_id,
-      ce.evaluation_kind, ce.score, ce.tier, ce.ai_run_id, ce.checklist_evidence_json,
-      pg_catalog.count(ce.id) over (partition by rr.id) evaluation_total,
-      pg_catalog.row_number() over (partition by rr.id order by ce.id) ordinal
+      ev.id evaluation_id, ev.role_id evaluation_role_id,
+      ev.person_id evaluation_person_id,
+      ev.profile_snapshot_id evaluation_snapshot_id,
+      ev.strategy_version_id evaluation_version_id,
+      ev.evaluation_kind, ev.score, ev.tier, ev.ai_run_id,
+      ev.evidence_version, ev.judgement_state,
+      coalesce(ev.evaluation_total, 0) evaluation_total
     from result_rows rr
-    left join app.candidate_evaluations ce on ce.sourcing_run_result_id = rr.id
-  ), criterion_counts as (
-    select j.evaluation_id,
-      pg_catalog.count(*) total_count,
-      pg_catalog.count(*) filter (where nc.criterion_id is not null) needed_matched_count,
-      pg_catalog.count(*) filter (where jk.criterion_id is not null) judgement_matched_count
-    from joined j
-    join app.criterion_evaluations criterion
-      on criterion.candidate_evaluation_id = j.evaluation_id
-    left join needed_criteria nc on nc.version_id = j.strategy_version_id
-      and nc.criterion_id = criterion.strategy_criterion_id
-    left join judgement_key_criteria jk on jk.version_id = j.strategy_version_id
-      and jk.criterion_id = criterion.strategy_criterion_id
-    where j.evaluation_total = 1
-    group by j.evaluation_id
+    left join lateral (
+      select ce.id, ce.role_id, ce.person_id, ce.profile_snapshot_id,
+        ce.strategy_version_id, ce.evaluation_kind, ce.score, ce.tier, ce.ai_run_id,
+        -- Only the not-fully-scored form (no AI run) reads the evidence, so a
+        -- judged row never detoasts it.
+        case when ce.ai_run_id is null
+          then ce.checklist_evidence_json ->> 'schemaVersion' end evidence_version,
+        case when ce.ai_run_id is null
+          then ce.checklist_evidence_json -> 'judgement' ->> 'state' end judgement_state,
+        pg_catalog.count(*) over () evaluation_total
+      from app.candidate_evaluations ce
+      where ce.sourcing_run_result_id = rr.id
+      order by ce.id
+      limit 1
+    ) ev on true
+  ), judge_jobs as materialized (
+    select ai.id ai_run_id, job.subject_id job_subject_id,
+      coalesce(job_run.lineage_root_run_id, job_run.id) job_root_run_id
+    from (select distinct e.ai_run_id from evaluated e
+      where e.ai_run_id is not null and e.evaluation_total = 1) used
+    join app.ai_runs ai on ai.id = used.ai_run_id
+      and ai.capability = 'sourcing_profile_judgement'
+    join app.job_runs job
+      on job.id = case when ai.input_manifest_json ->> 'jobId'
+        ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then (ai.input_manifest_json ->> 'jobId')::pg_catalog.uuid end
+      and job.job_type = 'evaluate-sourcing-run-v1'
+      and job.subject_type = 'sourcing_run'
+    join app.sourcing_runs job_run on job_run.id = job.subject_id
   )
-  select j.result_id, j.eligibility,
+  select e.result_id, e.eligibility,
     coalesce(
-      j.eligibility = 'eligible'
-      and j.evaluation_total = 1
-      and j.evaluation_role_id = j.role_id
-      and j.evaluation_person_id = j.person_id
-      and j.evaluation_snapshot_id = j.profile_snapshot_id
-      and j.evaluation_version_id = j.strategy_version_id
+      e.eligibility = 'eligible'
+      and e.evaluation_total = 1
+      and e.evaluation_role_id = e.role_id
+      and e.evaluation_person_id = e.person_id
+      and e.evaluation_snapshot_id = e.profile_snapshot_id
+      and e.evaluation_version_id = e.strategy_version_id
       and (
-        (v.judgement_count = 0 and j.band is null and (
-          (j.match_score is not null and j.evaluation_kind = 'deterministic'
-            and j.score = j.match_score and j.tier = case
-              when j.score >= 80 then 1 when j.score >= 50 then 2 else 3 end)
-          or (j.match_score is null and j.evaluation_kind = 'not_ranked'
-            and j.score is null and j.tier is null)))
-        or (j.band in ('match', 'near_miss') and j.evaluation_kind = 'checklist'
-          and j.score is not distinct from j.match_score
-          and j.tier = case j.band when 'match' then 1 else 2 end
+        (v.judgement_count = 0 and e.band is null and (
+          (e.match_score is not null and e.evaluation_kind = 'deterministic'
+            and e.score = e.match_score and e.tier = case
+              when e.score >= 80 then 1 when e.score >= 50 then 2 else 3 end)
+          or (e.match_score is null and e.evaluation_kind = 'not_ranked'
+            and e.score is null and e.tier is null)))
+        or (e.band in ('match', 'near_miss') and e.evaluation_kind = 'checklist'
+          and e.score is not distinct from e.match_score
+          and e.tier = case e.band when 'match' then 1 else 2 end
           and (v.helper_count = 0
-            or (j.ai_run_id is null
-              and j.checklist_evidence_json ->> 'schemaVersion' in ('3','4','5','6')
-              and j.checklist_evidence_json -> 'judgement' ->> 'state' = 'unavailable')
-            or (j.ai_run_id is not null
-              and exists (select 1 from app.ai_runs ai
-                join app.job_runs job
-                  on job.id = case when ai.input_manifest_json ->> 'jobId'
-                    ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                    then (ai.input_manifest_json ->> 'jobId')::pg_catalog.uuid end
-                  and job.job_type = 'evaluate-sourcing-run-v1'
-                  and job.subject_type = 'sourcing_run'
-                join app.sourcing_runs job_run on job_run.id = job.subject_id
-                where ai.id = j.ai_run_id and ai.capability = 'sourcing_profile_judgement'
-                  and coalesce(job_run.lineage_root_run_id, job_run.id) = lineage.root_run_id)
-              and coalesce(cc.total_count, 0) = v.helper_count
-              and coalesce(cc.needed_matched_count, 0) = v.needed_count)))
-        or (v.judgement_count > 0 and j.evaluation_kind = 'judgement'
-          and exists (select 1 from app.ai_runs ai
-            join app.job_runs job
-              on job.id = case when ai.input_manifest_json ->> 'jobId'
-                ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                then (ai.input_manifest_json ->> 'jobId')::pg_catalog.uuid end
-              and job.job_type = 'evaluate-sourcing-run-v1'
-              and job.subject_type = 'sourcing_run'
-              and job.subject_id = j.sourcing_run_id
-            where ai.id = j.ai_run_id and ai.capability = 'sourcing_profile_judgement')
+            or (e.ai_run_id is null
+              and e.evidence_version in ('3','4','5','6')
+              and e.judgement_state = 'unavailable')
+            or (e.ai_run_id is not null
+              and jj.job_root_run_id = lineage.root_run_id
+              and cc.total_count = v.helper_count
+              and cc.needed_matched_count = pg_catalog.cardinality(v.needed_ids))))
+        or (v.judgement_count > 0 and e.evaluation_kind = 'judgement'
+          and jj.job_subject_id = e.sourcing_run_id
           and exists (select 1 from app.ai_run_sources src
             join app.person_profile_snapshots ps
-              on ps.id = j.profile_snapshot_id and ps.person_id = j.person_id
-            where src.ai_run_id = j.ai_run_id
+              on ps.id = e.profile_snapshot_id and ps.person_id = e.person_id
+            where src.ai_run_id = e.ai_run_id
               and src.source_type = 'person_profile_snapshot'
-              and src.source_id = j.profile_snapshot_id
-              and src.source_label = j.result_id::text
+              and src.source_id = e.profile_snapshot_id
+              and src.source_label = e.result_id::text
               and src.content_checksum = ps.content_checksum)
-          and v.judgement_key_count = v.judgement_count
-          and coalesce(cc.total_count, 0) = v.judgement_count
-          and coalesce(cc.judgement_matched_count, 0) = v.judgement_key_count)),
+          and pg_catalog.cardinality(v.judgement_key_ids) = v.judgement_count
+          and cc.total_count = v.judgement_count
+          and cc.judgement_matched_count = pg_catalog.cardinality(v.judgement_key_ids))),
       false) complete,
-    j.evaluation_total::integer evaluation_count
-  from joined j
-  left join versions v on v.version_id = j.strategy_version_id
-  left join criterion_counts cc on cc.evaluation_id = j.evaluation_id
+    e.evaluation_total::integer evaluation_count
+  from evaluated e
+  left join versions v on v.version_id = e.strategy_version_id
   left join run_lineage lineage on true
-  where j.ordinal = 1;
+  left join judge_jobs jj on jj.ai_run_id = e.ai_run_id
+  left join lateral (
+    select pg_catalog.count(*) total_count,
+      pg_catalog.count(*) filter (where c.strategy_criterion_id = any (v.needed_ids)) needed_matched_count,
+      pg_catalog.count(*) filter (where c.strategy_criterion_id = any (v.judgement_key_ids)) judgement_matched_count
+    from app.criterion_evaluations c
+    where c.candidate_evaluation_id = e.evaluation_id
+      and e.evaluation_total = 1 and e.ai_run_id is not null
+  ) cc on true;
 $function$;
 
 revoke all privileges on function private.sourcing_run_evaluation_completeness(uuid, uuid)
