@@ -17,6 +17,11 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
+import {
+  LinkPendingHint,
+  NavigationPendingStatus,
+  useOptimisticNavigationTarget,
+} from "@/components/product/navigation-pending";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -103,7 +108,9 @@ export function RoleWorkspaceHeader({
 }: RoleWorkspaceHeaderProps) {
   const pathname = usePathname();
   const t = useTranslations("Product.Role");
-  const selectedTab = activeTab ?? inferActiveTab(pathname);
+  const currentTab = activeTab ?? inferActiveTab(pathname);
+  // The tab just clicked, drawn as current until the server's page arrives.
+  const [selectedTab, chooseTab] = useOptimisticNavigationTarget(currentTab);
   const lifecycleBadge = {
     active: {
       label: t("header.status.active"),
@@ -122,6 +129,10 @@ export function RoleWorkspaceHeader({
       variant: "warning" as const,
     },
   }[lifecycleStatus];
+  const pendingTab =
+    selectedTab === currentTab
+      ? undefined
+      : workspaceTabs.find((tab) => tab.id === selectedTab);
   const roleRoot = `/roles/${roleId}`;
   const lockedTabsDescription =
     tabGate.state === "locked"
@@ -184,6 +195,7 @@ export function RoleWorkspaceHeader({
                   key={tab.id}
                   href={`${roleRoot}${tab.suffix}` as Route}
                   aria-current={isSelected ? currentPageAriaValue : undefined}
+                  onNavigate={() => chooseTab(tab.id)}
                   className={cn(
                     buttonVariants({ variant: "ghost" }),
                     "rounded-none border-x-0 border-t-0 border-b-2 border-transparent",
@@ -191,10 +203,14 @@ export function RoleWorkspaceHeader({
                   )}
                 >
                   {t(tab.labelKey)}
+                  <LinkPendingHint />
                 </Link>
               );
             })}
           </div>
+          <NavigationPendingStatus
+            target={pendingTab === undefined ? null : t(pendingTab.labelKey)}
+          />
           {lockedTabsDescription ? (
             <p
               id={lockedTabsDescriptionId}

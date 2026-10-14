@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 
+import { LinkPendingHint } from "@/components/product/navigation-pending";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Select,
@@ -23,14 +24,12 @@ export function ResultsPagination({
   href,
   navigate,
   t,
-  busy,
 }: Readonly<{
   query: SourcingResultsPageQuery;
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
   href: (page: number) => string;
   navigate: (next: SourcingResultsPageQuery) => void;
   t: Translate;
-  busy: boolean;
 }>) {
   const { pagination } = view;
   const pageNumbers = Array.from(
@@ -59,7 +58,6 @@ export function ResultsPagination({
             {t("results.filters.pageSize")}
           </label>
           <Select
-            disabled={busy}
             items={pageSizeItems}
             value={String(query.pageSize)}
             onValueChange={(value) =>
@@ -83,7 +81,7 @@ export function ResultsPagination({
           </Select>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {pagination.hasPrevious && !busy ? (
+          {pagination.hasPrevious ? (
             <Link
               className={buttonVariants({ variant: "outline", size: "sm" })}
               href={href(pagination.page - 1) as Route}
@@ -91,6 +89,7 @@ export function ResultsPagination({
               scroll={false}
             >
               {t("results.pagination.previous")}
+              <LinkPendingHint />
             </Link>
           ) : (
             <Button disabled size="sm" type="button" variant="outline">
@@ -105,8 +104,8 @@ export function ResultsPagination({
               value: String(page),
               label: String(page),
             }))}
-            value={String(pagination.page)}
-            disabled={pagination.totalPages === 0 || busy}
+            value={String(query.page)}
+            disabled={pagination.totalPages === 0}
             onValueChange={(value) =>
               navigate({ ...query, page: Number(value) })
             }
@@ -125,7 +124,7 @@ export function ResultsPagination({
           <span className="type-caption text-muted-foreground">
             {t("results.pagination.ofPages", { pages: pagination.totalPages })}
           </span>
-          {pagination.hasNext && !busy ? (
+          {pagination.hasNext ? (
             <Link
               className={buttonVariants({ variant: "outline", size: "sm" })}
               href={href(pagination.page + 1) as Route}
@@ -133,6 +132,7 @@ export function ResultsPagination({
               scroll={false}
             >
               {t("results.pagination.next")}
+              <LinkPendingHint />
             </Link>
           ) : (
             <Button disabled size="sm" type="button" variant="outline">

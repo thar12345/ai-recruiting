@@ -3,9 +3,18 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { useFormatter, useTranslations } from "next-intl";
-import { CheckIcon, ChevronDownIcon, CircleAlertIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CircleAlertIcon,
+  LoaderCircleIcon,
+} from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  NavigationPendingStatus,
+  useOptimisticNavigationTarget,
+} from "@/components/product/navigation-pending";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -38,7 +47,11 @@ export type ReviewRunPickerCurrentRun = Readonly<{
 
 /** PRO-365. The Review step's run picker: the run on screen first, then the
  * Role's other unfinished runs, whichever chat ran them. Choosing one moves to
- * its chat and run, in the Focus or Cards view the Member is on (PRO-370). */
+ * its chat and run, in the Focus or Cards view the Member is on (PRO-370).
+ *
+ * The menu closes on a click, which unmounts its links, so the pending state
+ * lives on the trigger: it names the run just chosen, with a spinner, until
+ * the server's run is that one or the URL moves on. */
 export function ReviewRunPicker({
   currentRun,
   currentSearch,
@@ -62,6 +75,9 @@ export function ReviewRunPicker({
       : null;
   // A run is only reachable through its chat.
   const current = currentThreadId === null ? null : currentRun;
+  const [shownRunId, chooseRun] = useOptimisticNavigationTarget<string | null>(
+    current?.runId ?? null,
+  );
   const others: readonly ReviewRunPickerItemView[] =
     loaded === null
       ? []
@@ -73,6 +89,19 @@ export function ReviewRunPicker({
   if (current === null && others.length === 0) return null;
 
   const dayMonth = (iso: string) => format.dateTime(new Date(iso), "dayMonth");
+  const otherLabel = (run: ReviewRunPickerItemView) => {
+    const values = {
+      run: run.runNumber,
+      date: dayMonth(run.completedAt),
+      count: run.undecidedCount,
+    };
+    return run.strategyId === currentThreadId
+      ? t("reviewRuns.item", values)
+      : t("reviewRuns.itemOtherChat", {
+          ...values,
+          title: run.threadTitle ?? t("threads.untitled"),
+        });
+  };
   const currentLabel =
     current === null
       ? t("reviewRuns.pickerLabel")
@@ -84,53 +113,63 @@ export function ReviewRunPicker({
             count: current.undecidedCount,
           });
 
+  const opening =
+    shownRunId === (current?.runId ?? null)
+      ? undefined
+      : others.find((run) => run.runId === shownRunId);
+  const openingLabel = opening === undefined ? null : otherLabel(opening);
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button size="sm" type="button" variant="outline" />}
-      >
-        {currentLabel}
-        <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="w-auto max-w-[calc(100vw-2rem)] min-w-56"
-      >
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{t("reviewRuns.pickerLabel")}</DropdownMenuLabel>
-          {current !== null && currentThreadId !== null ? (
-            <DropdownMenuItem
-              className="whitespace-normal"
-              render={
-                <Link
-                  aria-current="true"
-                  href={
-                    reviewRunHref(
-                      roleId,
-                      currentThreadId,
-                      current.runId,
-                      view,
-                    ) as Route
-                  }
-                />
-              }
-            >
-              {currentLabel}
-              <CheckIcon aria-hidden="true" className="ml-auto" />
-            </DropdownMenuItem>
-          ) : null}
-          {others.map((run) => {
-            const values = {
-              run: run.runNumber,
-              date: dayMonth(run.completedAt),
-              count: run.undecidedCount,
-            };
-            return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button size="sm" type="button" variant="outline" />}
+        >
+          {openingLabel === null ? null : (
+            <LoaderCircleIcon
+              aria-hidden="true"
+              className="animate-spin motion-reduce:animate-none"
+              data-icon="inline-start"
+            />
+          )}
+          {openingLabel ?? currentLabel}
+          <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="w-auto max-w-[calc(100vw-2rem)] min-w-56"
+        >
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{t("reviewRuns.pickerLabel")}</DropdownMenuLabel>
+            {current !== null && currentThreadId !== null ? (
+              <DropdownMenuItem
+                className="whitespace-normal"
+                render={
+                  <Link
+                    aria-current="true"
+                    onNavigate={() => chooseRun(current.runId)}
+                    href={
+                      reviewRunHref(
+                        roleId,
+                        currentThreadId,
+                        current.runId,
+                        view,
+                      ) as Route
+                    }
+                  />
+                }
+              >
+                {currentLabel}
+                <CheckIcon aria-hidden="true" className="ml-auto" />
+              </DropdownMenuItem>
+            ) : null}
+            {others.map((run) => (
               <DropdownMenuItem
                 className="whitespace-normal"
                 key={run.runId}
                 render={
                   <Link
+                    onNavigate={() => chooseRun(run.runId)}
                     href={
                       reviewRunHref(
                         roleId,
@@ -142,38 +181,34 @@ export function ReviewRunPicker({
                   />
                 }
               >
-                {run.strategyId === currentThreadId
-                  ? t("reviewRuns.item", values)
-                  : t("reviewRuns.itemOtherChat", {
-                      ...values,
-                      title: run.threadTitle ?? t("threads.untitled"),
-                    })}
+                {otherLabel(run)}
               </DropdownMenuItem>
-            );
-          })}
-        </DropdownMenuGroup>
-        {olderRunNumber === null ? null : (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              render={
-                <Link
-                  href={
-                    reviewRunsOlderHref(
-                      roleId,
-                      currentSearch,
-                      olderRunNumber,
-                    ) as Route
-                  }
-                />
-              }
-            >
-              {t("reviewRuns.more")}
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            ))}
+          </DropdownMenuGroup>
+          {olderRunNumber === null ? null : (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                render={
+                  <Link
+                    href={
+                      reviewRunsOlderHref(
+                        roleId,
+                        currentSearch,
+                        olderRunNumber,
+                      ) as Route
+                    }
+                  />
+                }
+              >
+                {t("reviewRuns.more")}
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <NavigationPendingStatus target={openingLabel} />
+    </>
   );
 }
 

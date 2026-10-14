@@ -7,6 +7,7 @@ import type { Route } from "next";
 import { ArrowLeftIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import { LinkPendingHint } from "@/components/product/navigation-pending";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -337,6 +338,7 @@ export function ReviewFocusView({
                       scroll={false}
                     >
                       {t("review.nextPage")}
+                      <LinkPendingHint />
                     </Link>
                   )}
                   {outreachReadyCount === null ? null : (

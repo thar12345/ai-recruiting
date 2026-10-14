@@ -25,6 +25,10 @@ import {
 } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  NavigationPendingStatus,
+  useOptimisticNavigationTarget,
+} from "@/components/product/navigation-pending";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -143,6 +147,10 @@ function ThreadError({
  * chats as links and, below them, its archived chats, newest closure first. The
  * viewed chat's item is marked with aria-current and a check, so the current
  * chat does not depend on colour.
+ *
+ * The menu closes on a click, which unmounts its links, so the pending state
+ * lives on the trigger: it names the chat just chosen, with a spinner, until
+ * the server's chat is that one or the URL moves on.
  */
 function ChatMenu({
   openThreads,
@@ -162,122 +170,144 @@ function ChatMenu({
   const searching = (thread: SourcingThreadView) =>
     view.activeRun?.strategyId === thread.id;
 
+  const [shownThreadId, chooseThread] = useOptimisticNavigationTarget<
+    string | null
+  >(view.threadId);
+  const opening =
+    shownThreadId === view.threadId
+      ? undefined
+      : [...openThreads, ...archivedThreads].find(
+          (thread) => thread.id === shownThreadId,
+        );
+  const shown = opening ?? viewed;
+  const openingName =
+    opening === undefined
+      ? undefined
+      : t("threads.tabOpening", { title: threadLabel(t, opening) });
   const viewedBusyName =
-    viewed === null ? undefined : busyName(t, viewed, searching(viewed));
+    openingName ??
+    (viewed === null ? undefined : busyName(t, viewed, searching(viewed)));
   const viewedLabel =
-    viewed === null ? t("threads.untitled") : threadLabel(t, viewed);
+    shown === null ? t("threads.untitled") : threadLabel(t, shown);
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            aria-label={t("threads.selectorLabel", {
-              chat: viewedBusyName ?? viewedLabel,
-            })}
-            className="max-w-full min-w-0 shrink justify-start sm:max-w-80"
-            size="sm"
-            type="button"
-            variant="ghost"
-          />
-        }
-      >
-        {viewedBusyName === undefined ? null : (
-          <LoaderCircleIcon
-            aria-hidden="true"
-            className="animate-spin motion-reduce:animate-none"
-            data-icon="inline-start"
-          />
-        )}
-        <span className="truncate">{viewedLabel}</span>
-        {viewed !== null && viewed.archivedAt !== null ? (
-          <Badge variant="secondary">{t("threads.archivedBadge")}</Badge>
-        ) : null}
-        <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="w-auto max-w-[min(24rem,calc(100vw-2rem))] min-w-56"
-        landmarkLabel={t("threads.navLabel")}
-      >
-        {openThreads.map((thread) => {
-          const selected = thread.id === view.threadId;
-          const ariaCurrent = selected ? ("page" as const) : undefined;
-          const name = busyName(t, thread, searching(thread));
-          return (
-            <DropdownMenuItem
-              className="whitespace-normal aria-[current=page]:font-semibold"
-              key={thread.id}
-              render={
-                <Link
-                  aria-current={ariaCurrent}
-                  aria-label={name}
-                  href={threadHref(view.roleId, thread.id, search)}
-                />
-              }
-            >
-              {name === undefined ? null : (
-                <LoaderCircleIcon
-                  aria-hidden="true"
-                  className="animate-spin motion-reduce:animate-none"
-                />
-              )}
-              <span className="min-w-0 break-words">
-                {threadLabel(t, thread)}
-              </span>
-              {selected ? (
-                <CheckIcon aria-hidden="true" className="ml-auto" />
-              ) : null}
-            </DropdownMenuItem>
-          );
-        })}
-        {archivedThreads.length === 0 ? null : (
-          <>
-            {openThreads.length === 0 ? null : <DropdownMenuSeparator />}
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>
-                {t("threads.archivedMenuHeading")}
-              </DropdownMenuLabel>
-              {archivedThreads.map((thread) => {
-                const selected = thread.id === view.threadId;
-                const ariaCurrent = selected ? ("page" as const) : undefined;
-                return (
-                  <DropdownMenuItem
-                    className="whitespace-normal aria-[current=page]:font-semibold"
-                    key={thread.id}
-                    render={
-                      <Link
-                        aria-current={ariaCurrent}
-                        href={threadHref(view.roleId, thread.id, search)}
-                      />
-                    }
-                  >
-                    <span className="flex min-w-0 flex-col">
-                      <span className="break-words">
-                        {threadLabel(t, thread)}
-                      </span>
-                      {thread.archivedAt === null ? null : (
-                        <span className="type-caption text-muted-foreground">
-                          {t("threads.archivedOn", {
-                            date: format.dateTime(
-                              new Date(thread.archivedAt),
-                              "shortDate",
-                            ),
-                          })}
-                        </span>
-                      )}
-                    </span>
-                    {selected ? (
-                      <CheckIcon aria-hidden="true" className="ml-auto" />
-                    ) : null}
-                  </DropdownMenuItem>
-                );
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              aria-label={t("threads.selectorLabel", {
+                chat: viewedBusyName ?? viewedLabel,
               })}
-            </DropdownMenuGroup>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+              className="max-w-full min-w-0 shrink justify-start sm:max-w-80"
+              size="sm"
+              type="button"
+              variant="ghost"
+            />
+          }
+        >
+          {viewedBusyName === undefined ? null : (
+            <LoaderCircleIcon
+              aria-hidden="true"
+              className="animate-spin motion-reduce:animate-none"
+              data-icon="inline-start"
+            />
+          )}
+          <span className="truncate">{viewedLabel}</span>
+          {shown !== null && shown.archivedAt !== null ? (
+            <Badge variant="secondary">{t("threads.archivedBadge")}</Badge>
+          ) : null}
+          <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="w-auto max-w-[min(24rem,calc(100vw-2rem))] min-w-56"
+          landmarkLabel={t("threads.navLabel")}
+        >
+          {openThreads.map((thread) => {
+            const selected = thread.id === view.threadId;
+            const ariaCurrent = selected ? ("page" as const) : undefined;
+            const name = busyName(t, thread, searching(thread));
+            return (
+              <DropdownMenuItem
+                className="whitespace-normal aria-[current=page]:font-semibold"
+                key={thread.id}
+                render={
+                  <Link
+                    aria-current={ariaCurrent}
+                    aria-label={name}
+                    href={threadHref(view.roleId, thread.id, search)}
+                    onNavigate={() => chooseThread(thread.id)}
+                  />
+                }
+              >
+                {name === undefined ? null : (
+                  <LoaderCircleIcon
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none"
+                  />
+                )}
+                <span className="min-w-0 break-words">
+                  {threadLabel(t, thread)}
+                </span>
+                {selected ? (
+                  <CheckIcon aria-hidden="true" className="ml-auto" />
+                ) : null}
+              </DropdownMenuItem>
+            );
+          })}
+          {archivedThreads.length === 0 ? null : (
+            <>
+              {openThreads.length === 0 ? null : <DropdownMenuSeparator />}
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>
+                  {t("threads.archivedMenuHeading")}
+                </DropdownMenuLabel>
+                {archivedThreads.map((thread) => {
+                  const selected = thread.id === view.threadId;
+                  const ariaCurrent = selected ? ("page" as const) : undefined;
+                  return (
+                    <DropdownMenuItem
+                      className="whitespace-normal aria-[current=page]:font-semibold"
+                      key={thread.id}
+                      render={
+                        <Link
+                          aria-current={ariaCurrent}
+                          href={threadHref(view.roleId, thread.id, search)}
+                          onNavigate={() => chooseThread(thread.id)}
+                        />
+                      }
+                    >
+                      <span className="flex min-w-0 flex-col">
+                        <span className="break-words">
+                          {threadLabel(t, thread)}
+                        </span>
+                        {thread.archivedAt === null ? null : (
+                          <span className="type-caption text-muted-foreground">
+                            {t("threads.archivedOn", {
+                              date: format.dateTime(
+                                new Date(thread.archivedAt),
+                                "shortDate",
+                              ),
+                            })}
+                          </span>
+                        )}
+                      </span>
+                      {selected ? (
+                        <CheckIcon aria-hidden="true" className="ml-auto" />
+                      ) : null}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuGroup>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <NavigationPendingStatus
+        target={openingName === undefined ? null : viewedLabel}
+      />
+    </>
   );
 }
 

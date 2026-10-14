@@ -8,6 +8,11 @@ import { useTranslations } from "next-intl";
 
 import { buttonVariants } from "@/components/ui/button";
 import {
+  LinkPendingHint,
+  NavigationPendingStatus,
+  useOptimisticNavigationTarget,
+} from "@/components/product/navigation-pending";
+import {
   sourcingStepHref,
   type SourcingStep,
 } from "@/features/roles/sourcing-step-view-model";
@@ -47,6 +52,9 @@ export function SourcingWorkspaceShell({
   const search = useSearchParams()?.toString() ?? "";
 
   const writeAddress = useSourcingAddressWriter();
+  // The step the Member just chose, drawn as current until the server's step
+  // and URL catch up, so the click is answered before the request is.
+  const [shownStep, chooseStep] = useOptimisticNavigationTarget(step);
 
   // Set by a plain click on the other step's link, cleared once the URL or the
   // step changes. See `StepNavigationPendingContext`.
@@ -75,9 +83,11 @@ export function SourcingWorkspaceShell({
     {
       id: "setup" as const,
       label: t("steps.setup"),
+      name: t("steps.setup"),
     },
     {
       id: "review" as const,
+      name: t("steps.review"),
       label:
         reviewCount > 0
           ? t("steps.reviewWithCount", { count: reviewCount })
@@ -85,26 +95,24 @@ export function SourcingWorkspaceShell({
     },
   ];
 
+  const pendingTarget =
+    shownStep === step ? null : steps.find((item) => item.id === shownStep);
+
   return (
     <StepNavigationPendingContext value={stepNavigationPending}>
       <div className="flex min-w-0 flex-col gap-4">
         <nav aria-label={t("steps.navLabel")}>
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             {steps.map((item, index) => {
-              const isSelected = step === item.id;
+              const isSelected = shownStep === item.id;
               return (
                 <Link
                   key={item.id}
                   href={sourcingStepHref(roleId, search, item.id) as Route}
                   aria-current={isSelected ? currentPageAriaValue : undefined}
-                  onClick={(event) => {
-                    const plain =
-                      event.button === 0 &&
-                      !(event.metaKey || event.ctrlKey || event.shiftKey) &&
-                      !event.altKey;
-                    if (plain && !isSelected) {
-                      stepNavigationPending.current = true;
-                    }
+                  onNavigate={() => {
+                    if (item.id !== step) stepNavigationPending.current = true;
+                    chooseStep(item.id);
                   }}
                   className={cn(
                     buttonVariants({ variant: "ghost" }),
@@ -124,10 +132,12 @@ export function SourcingWorkspaceShell({
                     {t("steps.number", { number: index + 1 })}
                   </span>
                   {item.label}
+                  <LinkPendingHint />
                 </Link>
               );
             })}
           </div>
+          <NavigationPendingStatus target={pendingTarget?.name ?? null} />
         </nav>
         {children}
       </div>

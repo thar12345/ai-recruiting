@@ -2,7 +2,13 @@
 
 import { useTranslations } from "next-intl";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SourcingStep } from "@/features/roles/sourcing-step-view-model";
 
@@ -71,6 +77,33 @@ export function SourcingResultsSkeleton() {
               key={row}
             />
           ))}
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
+/** The Calibration card's Suspense fallback. Its heading and description are
+ * fixed copy, so they are drawn as they will be and only the body waits; the
+ * body holds the height of the card's shortest state, so the card arriving
+ * below the results does not push anything it sits under. */
+export function CalibrationCardSkeleton() {
+  const t = useTranslations("Product.Role.sourcing.calibration");
+
+  return (
+    <section aria-busy="true" aria-label={t("title")} className="min-w-0">
+      <Card className="min-w-0">
+        <CardHeader>
+          <CardTitle className="type-section-title">
+            <h2>{t("title")}</h2>
+          </CardTitle>
+          <CardDescription>{t("description")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Skeleton
+            aria-hidden="true"
+            className="min-h-36 w-full motion-reduce:animate-none"
+          />
         </CardContent>
       </Card>
     </section>

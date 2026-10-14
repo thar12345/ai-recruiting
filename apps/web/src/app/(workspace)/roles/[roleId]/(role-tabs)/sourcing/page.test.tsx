@@ -13,6 +13,10 @@ import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-
 import type { RoleWorkspaceDataState } from "@/features/roles/role-workspace-data";
 import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
+import {
+  CalibrationCardSkeleton,
+  SourcingResultsSkeleton,
+} from "@/features/roles/components/sourcing/sourcing-skeleton";
 
 const roleId = "10000000-0000-4000-8000-000000000001";
 
@@ -140,6 +144,7 @@ vi.mock("@/features/roles/components/sourcing/sourcing-screen", () => ({
   }),
 }));
 vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
+  CalibrationCardSkeleton: () => null,
   SourcingResultsSkeleton: () => null,
   SourcingSkeleton: () => null,
 }));
@@ -299,6 +304,23 @@ describe("Role Sourcing route", () => {
     );
     mocks.loadRoleWorkspaceData.mockReset();
     mocks.loadSourcingWorkspaceData.mockReset();
+  });
+
+  it("holds the Calibration card's place with its skeleton while it loads", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    const screen = (await renderSection({ step: "review" })) as ReactElement<{
+      calibrationSection: ReactElement<{ fallback: ReactElement }>;
+      resultsSection: ReactElement<{ fallback: ReactElement }>;
+    }>;
+    expect(screen.props.calibrationSection.props.fallback.type).toBe(
+      CalibrationCardSkeleton,
+    );
+    expect(screen.props.resultsSection.props.fallback.type).toBe(
+      SourcingResultsSkeleton,
+    );
+    // The results boundary is deliberately not keyed on the URL.
+    expect(screen.props.resultsSection.key).toBeNull();
   });
 
   it("starts the Review actor read once with the results read", async () => {

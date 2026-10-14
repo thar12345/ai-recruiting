@@ -32,6 +32,7 @@
       "cancel": "Cancel",
       "close": "Close",
       "edit": "Edit",
+      "opening": "Opening {target}",
       "remove": "Remove"
     },
     "Shell": {
@@ -1135,6 +1136,7 @@
         },
         "results": {
           "title": "Candidates",
+          "loading": "Loading candidates",
           "emptyTitle": "No candidates yet",
           "emptyDescription": "Run a search to see candidates here.",
           "emptyAfterRunTitle": "No candidates found",
@@ -1565,7 +1567,8 @@
             "unavailable": "That didn't go through. Try again."
           },
           "tabWorking": "{title}, answering a message",
-          "tabSearching": "{title}, search running"
+          "tabSearching": "{title}, search running",
+          "tabOpening": "{title} (opening)"
         }
       },
       "candidates": {

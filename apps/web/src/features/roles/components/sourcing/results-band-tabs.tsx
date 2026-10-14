@@ -13,14 +13,12 @@ import type { Translate } from "./results-evidence";
  * visible page. */
 export function ResultsBandTabs({
   band,
-  busy,
   navigate,
   query,
   t,
   view,
 }: Readonly<{
   band: "match" | "near_miss";
-  busy: boolean;
   navigate: (next: SourcingResultsPageQuery) => void;
   query: SourcingResultsPageQuery;
   t: Translate;
@@ -39,10 +37,10 @@ export function ResultsBandTabs({
       }
     >
       <TabsList aria-label={t("results.band.tabsLabel")}>
-        <TabsTrigger value="match" disabled={busy} className="px-3">
+        <TabsTrigger value="match" className="px-3">
           {t("results.band.matchWithCount", { count: view.run.matchCount })}
         </TabsTrigger>
-        <TabsTrigger value="near_miss" disabled={busy} className="px-3">
+        <TabsTrigger value="near_miss" className="px-3">
           {t("results.band.nearMissWithCount", {
             count: view.run.nearMissCount,
           })}

@@ -1,6 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useTransition } from "react";
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useOptimistic,
+  useTransition,
+} from "react";
 
 import Link from "next/link";
 import type { Route } from "next";
@@ -9,6 +15,7 @@ import { useTranslations } from "next-intl";
 import { CircleAlertIcon, LayoutGridIcon, PanelLeftIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { LinkPendingHint } from "@/components/product/navigation-pending";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress, ProgressLabel } from "@/components/ui/progress";
@@ -181,6 +188,7 @@ function ReviewViewToggle({
           >
             <Icon aria-hidden="true" data-icon="inline-start" />
             {item.label}
+            <LinkPendingHint />
           </Link>
         );
       })}
@@ -324,11 +332,23 @@ function SourcingResultsContent({
     loadedView?.run.status === "completed" && reviewRun !== null
       ? reviewRun.readyCount
       : 0;
+  // What the controls show: the page on screen, and from the moment the
+  // Member changes a control until its page has rendered, the query they
+  // chose. The controls stay enabled, so a second change builds on the first.
+  const settledQuery: SourcingResultsPageQuery = useMemo(
+    () => ({
+      ...effectiveQuery,
+      page: loadedView?.pagination.page ?? effectiveQuery.page,
+    }),
+    [effectiveQuery, loadedView],
+  );
+  const [shownQuery, showQuery] = useOptimistic(settledQuery);
   const band: "match" | "near_miss" =
-    effectiveQuery.band === "near_miss" ? "near_miss" : "match";
+    shownQuery.band === "near_miss" ? "near_miss" : "match";
   const navigate = (next: SourcingResultsPageQuery) => {
     if (loadedView === null) return;
-    startNavigation(() =>
+    startNavigation(() => {
+      showQuery(next);
       router.push(
         sourcingResultsHref(
           roleId,
@@ -338,8 +358,8 @@ function SourcingResultsContent({
           data.status === "ready" ? (data.threadId ?? undefined) : undefined,
         ) as Route,
         { scroll: false },
-      ),
-    );
+      );
+    });
   };
 
   useEffect(() => {
@@ -500,6 +520,9 @@ function SourcingResultsContent({
         ) : (
           <>
             <div aria-busy={navigationPending} className="min-w-0 space-y-3">
+              <p className="sr-only" role="status">
+                {navigationPending ? t("results.loading") : ""}
+              </p>
               <p className="type-caption text-muted-foreground">
                 {data.view.run.kind === "checklist"
                   ? t("results.summaryChecklist", {
@@ -543,17 +566,15 @@ function SourcingResultsContent({
               {data.view.run.kind === "checklist" ? (
                 <ResultsBandTabs
                   band={band}
-                  busy={navigationPending}
                   navigate={navigate}
-                  query={effectiveQuery}
+                  query={shownQuery}
                   t={t}
                   view={data.view}
                 />
               ) : null}
               <ResultsFilters
-                busy={navigationPending}
                 hideTier={data.view.run.kind === "checklist"}
-                query={effectiveQuery}
+                query={shownQuery}
                 view={data.view}
                 navigate={navigate}
                 t={t}
@@ -571,55 +592,59 @@ function SourcingResultsContent({
                   </ProgressLabel>
                 </Progress>
               ) : null}
-              {data.view.rows.length === 0 ? (
-                <ResultsPageEmpty
-                  query={effectiveQuery}
-                  t={t}
-                  view={data.view}
-                />
-              ) : effectiveQuery.view === "cards" ? (
-                <CandidateCardGrid
-                  asOfUtc={data.asOfUtc}
-                  focusHref={focusHref}
-                  query={effectiveQuery}
-                  requirementLabels={data.requirementLabels}
-                  review={reviewRun}
-                  roleId={roleId}
-                  t={t}
-                  threadId={data.threadId}
-                  view={data.view}
-                />
-              ) : (
-                <ReviewFocusView
-                  asOfUtc={data.asOfUtc}
-                  candidateId={candidateId}
-                  currentSearch={currentSearch}
-                  key={focusListKey}
-                  nextPageHref={
-                    data.view.pagination.hasNext
-                      ? pinnedHref({
-                          ...effectiveQuery,
-                          page: data.view.pagination.page + 1,
-                        })
-                      : null
-                  }
-                  outreachReadyCount={readyCount > 0 ? readyCount : null}
-                  query={{
-                    ...effectiveQuery,
-                    page: data.view.pagination.page,
-                  }}
-                  requirementLabels={data.requirementLabels}
-                  review={reviewRun}
-                  roleId={roleId}
-                  threadId={data.threadId}
-                  view={data.view}
-                />
-              )}
+              <div
+                className="min-w-0 transition-opacity data-[pending=true]:opacity-60 motion-reduce:transition-none"
+                data-pending={navigationPending}
+              >
+                {data.view.rows.length === 0 ? (
+                  <ResultsPageEmpty
+                    query={effectiveQuery}
+                    t={t}
+                    view={data.view}
+                  />
+                ) : effectiveQuery.view === "cards" ? (
+                  <CandidateCardGrid
+                    asOfUtc={data.asOfUtc}
+                    focusHref={focusHref}
+                    query={effectiveQuery}
+                    requirementLabels={data.requirementLabels}
+                    review={reviewRun}
+                    roleId={roleId}
+                    t={t}
+                    threadId={data.threadId}
+                    view={data.view}
+                  />
+                ) : (
+                  <ReviewFocusView
+                    asOfUtc={data.asOfUtc}
+                    candidateId={candidateId}
+                    currentSearch={currentSearch}
+                    key={focusListKey}
+                    nextPageHref={
+                      data.view.pagination.hasNext
+                        ? pinnedHref({
+                            ...effectiveQuery,
+                            page: data.view.pagination.page + 1,
+                          })
+                        : null
+                    }
+                    outreachReadyCount={readyCount > 0 ? readyCount : null}
+                    query={{
+                      ...effectiveQuery,
+                      page: data.view.pagination.page,
+                    }}
+                    requirementLabels={data.requirementLabels}
+                    review={reviewRun}
+                    roleId={roleId}
+                    threadId={data.threadId}
+                    view={data.view}
+                  />
+                )}
+              </div>
               <ResultsPagination
-                busy={navigationPending}
                 href={(page) => pinnedHref({ ...effectiveQuery, page })}
                 navigate={navigate}
-                query={effectiveQuery}
+                query={shownQuery}
                 view={data.view}
                 t={t}
               />

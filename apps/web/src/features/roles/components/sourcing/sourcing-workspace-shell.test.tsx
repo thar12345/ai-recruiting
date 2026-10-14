@@ -3,6 +3,7 @@ import { useEffect, type RefObject } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import englishMessages from "../../../../../messages/en.json";
+import { linkStatus } from "@/test/next-link-stub";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn(), search: "" }));
@@ -11,6 +12,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
+vi.mock("next/link", () => import("@/test/next-link-stub"));
 
 import { useStepNavigationPending } from "./sourcing-step-navigation";
 import { SourcingWorkspaceShell } from "./sourcing-workspace-shell";
@@ -177,6 +179,91 @@ describe("SourcingWorkspaceShell", () => {
       );
 
       expect(stepNavigationPending?.current).toBe(false);
+    });
+  });
+
+  describe("the click's immediate answer", () => {
+    const keepPage = (event: Event) => event.preventDefault();
+    beforeEach(() => {
+      linkStatus.pending = false;
+      document.addEventListener("click", keepPage);
+    });
+    afterEach(() => document.removeEventListener("click", keepPage));
+
+    const status = () => within(nav()).getByRole("status");
+
+    it("moves the current step to the one clicked before the URL changes, and only one is current", () => {
+      renderShell({ step: "setup" });
+      expect(status()).toBeEmptyDOMElement();
+
+      fireEvent.click(reviewLink());
+
+      expect(reviewLink()).toHaveAttribute("aria-current", "page");
+      expect(setupLink()).not.toHaveAttribute("aria-current");
+      expect(
+        within(nav())
+          .getAllByRole("link")
+          .filter((link) => link.hasAttribute("aria-current")),
+      ).toHaveLength(1);
+      expect(status()).toHaveTextContent(
+        englishMessages.Product.Common.opening.replace(
+          "{target}",
+          steps.review,
+        ),
+      );
+    });
+
+    it("moves nothing for a modified click", () => {
+      renderShell({ step: "setup" });
+
+      fireEvent.click(reviewLink(), { ctrlKey: true });
+      fireEvent.click(reviewLink(), { metaKey: true });
+      fireEvent.click(reviewLink(), { shiftKey: true });
+
+      expect(setupLink()).toHaveAttribute("aria-current", "page");
+      expect(reviewLink()).not.toHaveAttribute("aria-current");
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it("leaves the current step current when it is clicked", () => {
+      renderShell({ step: "setup" });
+
+      fireEvent.click(setupLink());
+
+      expect(setupLink()).toHaveAttribute("aria-current", "page");
+      expect(status()).toBeEmptyDOMElement();
+      expect(stepNavigationPending?.current).toBe(false);
+    });
+
+    it("returns to the server's step once the URL and step arrive", () => {
+      const { rerender } = renderShell({ step: "setup" });
+      fireEvent.click(reviewLink());
+
+      mocks.search = "step=review";
+      rerender(
+        <SourcingWorkspaceShell
+          pinStep={false}
+          reviewCount={0}
+          roleId={roleId}
+          step="review"
+        >
+          <p>Active panel</p>
+        </SourcingWorkspaceShell>,
+      );
+
+      expect(reviewLink()).toHaveAttribute("aria-current", "page");
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it("carries a pending hint in each step link", () => {
+      linkStatus.pending = true;
+      renderShell({ step: "setup" });
+
+      for (const link of within(nav()).getAllByRole("link")) {
+        expect(
+          link.querySelector('[data-slot="link-pending-hint"]'),
+        ).toHaveAttribute("data-pending", "true");
+      }
     });
   });
 

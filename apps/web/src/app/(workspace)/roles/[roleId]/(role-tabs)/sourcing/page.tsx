@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { SourcingResults } from "@/features/roles/components/sourcing/sourcing-results";
 import { SourcingScreen } from "@/features/roles/components/sourcing/sourcing-screen";
 import {
+  CalibrationCardSkeleton,
   SourcingResultsSkeleton,
   SourcingSkeleton,
 } from "@/features/roles/components/sourcing/sourcing-skeleton";
@@ -203,7 +204,7 @@ async function SourcingSection({
       }
       calibrationSection={
         reads !== null ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<CalibrationCardSkeleton />}>
             <CalibrationSection data={reads.calibration} roleId={roleId} />
           </Suspense>
         ) : null
@@ -225,11 +226,15 @@ async function SourcingSection({
  * run with candidates still to decide. The unfinished-runs read joins the
  * section's reads, because the default step and the "to review" count come
  * from it; the same read feeds the Review step's run picker. The results are a
- * second, independent read behind their own Suspense boundary, keyed on the URL-backed filtered page, and only the
+ * second, independent read behind their own Suspense boundary, and only the
  * Review step renders it: Set up never reads results, and a slow or failed
- * results page never blocks the chat selector and step switch. PRO-351: the
- * Calibration card is a third independent read, rendered under the results on
- * Review only.
+ * results page never blocks the chat selector and step switch. That boundary
+ * is not keyed: a filter, band or page change keeps it mounted, and the
+ * transition that carries the change keeps the rows on screen until the new
+ * page streams in, so the controls that start the change carry their own
+ * pending state rather than relying on a fallback. PRO-351: the Calibration
+ * card is a third independent read, rendered under the results on Review
+ * only; its fallback is a skeleton that holds the card's place.
  *
  * PRO-427: every read starts here, once, before any section awaits one. When
  * the URL fixes the step, the results and Calibration reads start with the

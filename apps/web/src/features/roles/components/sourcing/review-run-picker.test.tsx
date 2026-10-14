@@ -1,13 +1,22 @@
 import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CandidateReviewRunSummary } from "@provena/application";
 import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
+import { linkStatus } from "@/test/next-link-stub";
+import englishMessages from "../../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
   ReviewRunPicker,
   ReviewRunsUnavailableAlert,
   type ReviewRunPickerCurrentRun,
 } from "./review-run-picker";
+
+const mocks = vi.hoisted(() => ({ search: "" }));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(mocks.search),
+}));
+vi.mock("next/link", () => import("@/test/next-link-stub"));
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const chatId = "66666666-6666-4666-8666-666666666666";
@@ -281,5 +290,102 @@ describe("review runs unavailable alert", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The candidates below are still available.",
     );
+  });
+});
+
+describe("review run picker pending state", () => {
+  beforeEach(() => {
+    mocks.search = "";
+    linkStatus.pending = false;
+  });
+
+  const opening = (label: string) =>
+    englishMessages.Product.Common.opening.replace("{target}", label);
+
+  it("names the chosen run on the trigger at once, with a status, until the server's run matches", async () => {
+    const { rerender } = renderPicker({ currentRun });
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    await openMenu(/^Run 14/u);
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Run 12 · Sep 21 · 60 undecided" }),
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: "Run 12 · Sep 21 · 60 undecided",
+    });
+    expect(trigger.querySelector(".animate-spin")).not.toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      opening("Run 12 · Sep 21 · 60 undecided"),
+    );
+
+    rerender(
+      <ReviewRunPicker
+        currentRun={{
+          ...currentRun,
+          runId: pendingRun.runId,
+          runNumber: 12,
+          completedAt: "2026-09-21T12:00:00.000Z",
+          undecidedCount: 60,
+        }}
+        currentSearch=""
+        currentThreadId={chatId}
+        reviewRuns={loaded([pendingRun, skippedRun])}
+        roleId={roleId}
+        view="focus"
+      />,
+    );
+
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(
+      screen
+        .getByRole("button", { name: "Run 12 · Sep 21 · 60 undecided" })
+        .querySelector(".animate-spin"),
+    ).toBeNull();
+  });
+
+  it("stops showing the chosen run when the URL's query moves on under the same run", async () => {
+    const { rerender } = renderPicker({ currentRun });
+    await openMenu(/^Run 14/u);
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Run 3 · Sep 21 · 2 undecided" }),
+    );
+    expect(screen.getByRole("status")).not.toBeEmptyDOMElement();
+
+    mocks.search = "run=elsewhere";
+    rerender(
+      <ReviewRunPicker
+        currentRun={currentRun}
+        currentSearch="run=elsewhere"
+        currentThreadId={chatId}
+        reviewRuns={loaded([pendingRun, skippedRun])}
+        roleId={roleId}
+        view="focus"
+      />,
+    );
+
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(
+      screen.getByRole("button", { name: "Run 14 · Sep 25 · 4 undecided" }),
+    ).toBeVisible();
+  });
+
+  it("goes back to the run on screen when it is chosen again", async () => {
+    renderPicker({ currentRun });
+    await openMenu(/^Run 14/u);
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Run 3 · Sep 21 · 2 undecided" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Run 3/u }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Run 14 · Sep 25 · 4 undecided",
+      }),
+    );
+
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(
+      screen.getByRole("button", { name: "Run 14 · Sep 25 · 4 undecided" }),
+    ).toBeVisible();
   });
 });
