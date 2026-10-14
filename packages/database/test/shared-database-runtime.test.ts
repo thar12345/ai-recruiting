@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const probe = vi.hoisted(() => ({
+  adapterOptions: [] as {
+    disposeExternalPool?: boolean;
+    onPoolError?: (error: Error) => void;
+  }[],
   attach: vi.fn<(pool: unknown) => void>(),
   clients: 0,
   disconnect: vi.fn<() => Promise<void>>(),
@@ -13,8 +17,9 @@ vi.mock("@vercel/functions", () => ({ attachDatabasePool: probe.attach }));
 
 vi.mock("@prisma/adapter-pg", () => ({
   PrismaPg: class {
-    constructor(pool: unknown) {
+    constructor(pool: unknown, options: (typeof probe.adapterOptions)[number]) {
       probe.pools.push(pool);
+      probe.adapterOptions.push(options);
     }
   },
 }));
@@ -55,6 +60,7 @@ describe("shared web database runtime", () => {
     probe.disconnect.mockReset().mockResolvedValue(undefined);
     probe.failNextConstruction = false;
     probe.pools.length = 0;
+    probe.adapterOptions.length = 0;
     probe.queryRaw.mockReset();
   });
 
@@ -169,6 +175,33 @@ describe("shared web database runtime", () => {
       reloadedRuntime.sharedDatabaseRuntimeStatistics().constructions,
     ).toBe(1);
     await Promise.all([first.close(), second.close()]);
+  });
+
+  it("keeps the shared pool alive when the adapter would dispose it", async () => {
+    const web = createDatabase(connectionString, { runtime: "web" });
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+
+    expect(probe.adapterOptions.map((o) => o.disposeExternalPool)).toEqual([
+      false,
+      true,
+    ]);
+    await Promise.all([web.close(), worker.close()]);
+  });
+
+  it("counts idle pool errors on the shared pool without keeping their text", async () => {
+    const onError = vi.fn();
+    const database = createDatabase(connectionString, {
+      runtime: "web",
+      onError,
+    });
+
+    probe.adapterOptions[0]?.onPoolError?.(
+      new Error("password authentication failed for user provena_web_login"),
+    );
+
+    expect(sharedDatabaseRuntimeStatistics().poolErrors).toBe(1);
+    expect(onError).not.toHaveBeenCalled();
+    await database.close();
   });
 
   it("registers the pool with the Vercel runtime once", async () => {

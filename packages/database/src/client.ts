@@ -10,6 +10,7 @@ import {
 import { ReadDiagnosticPool } from "./read-diagnostic-pool.ts";
 import {
   acquireSharedDatabaseRuntime,
+  recordSharedPoolError,
   sharedRuntimeKey,
   type SharedDatabaseRuntime,
 } from "./shared-database-runtime.ts";
@@ -556,10 +557,13 @@ function constructDatabaseConnection(
   settings: ReturnType<typeof runtimeSettings>,
   diagnosticPool: boolean,
   onError: (() => void) | undefined,
+  disposePool: boolean,
 ): SharedDatabaseRuntime {
   const pool = diagnosticPool ? new ReadDiagnosticPool(poolConfig) : undefined;
+  // A shared pool must outlive the adapter: if the adapter disposed it after a
+  // failed start, PrismaPg would fall back to an unobserved, unattached pool.
   const adapter = new PrismaPg(pool ?? poolConfig, {
-    disposeExternalPool: true,
+    disposeExternalPool: disposePool,
     onPoolError: () => reportPoolError(onError),
     schema: "app",
   });
@@ -612,13 +616,20 @@ export function createDatabase(
             connectionString,
           ),
           () =>
-            constructDatabaseConnection(poolConfig, settings, true, undefined),
+            constructDatabaseConnection(
+              poolConfig,
+              settings,
+              true,
+              recordSharedPoolError,
+              false,
+            ),
         )
       : constructDatabaseConnection(
           poolConfig,
           settings,
           options.readDiagnostics !== undefined,
           options.onError,
+          true,
         );
   } catch (error) {
     if (options.readDiagnostics === undefined) throw new RuntimeDatabaseError();

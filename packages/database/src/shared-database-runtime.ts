@@ -12,6 +12,7 @@ export interface SharedDatabaseRuntime {
 interface SharedDatabaseRuntimeRegistry {
   readonly runtimes: Map<string, SharedDatabaseRuntime>;
   constructions: number;
+  poolErrors: number;
 }
 
 declare global {
@@ -26,6 +27,7 @@ function registry(): SharedDatabaseRuntimeRegistry {
   globalThis.__provenaSharedDatabaseRuntimes ??= {
     runtimes: new Map(),
     constructions: 0,
+    poolErrors: 0,
   };
   return globalThis.__provenaSharedDatabaseRuntimes;
 }
@@ -63,9 +65,19 @@ export function acquireSharedDatabaseRuntime(
   return runtime;
 }
 
+/**
+ * Count an idle-connection error on a shared pool. The error itself carries
+ * connection details, so only the count is kept and this never throws.
+ */
+export function recordSharedPoolError(): void {
+  const state = registry();
+  state.poolErrors += 1;
+}
+
 /** Content-free counters for tests and diagnostics; no key or credential. */
 export function sharedDatabaseRuntimeStatistics(): {
   readonly constructions: number;
+  readonly poolErrors: number;
   readonly runtimes: number;
   readonly totalConnections: number;
   readonly idleConnections: number;
@@ -79,17 +91,24 @@ export function sharedDatabaseRuntimeStatistics(): {
   }
   return {
     constructions: state.constructions,
+    poolErrors: state.poolErrors,
     runtimes: state.runtimes.size,
     totalConnections,
     idleConnections,
   };
 }
 
-/** Test-only: disconnect and forget every retained runtime and counter. */
+/** Test-only: disconnect, end the pool of and forget every retained runtime. */
 export async function resetSharedDatabaseRuntimes(): Promise<void> {
   const state = registry();
   const runtimes = [...state.runtimes.values()];
   state.runtimes.clear();
   state.constructions = 0;
-  await Promise.allSettled(runtimes.map(({ client }) => client.$disconnect()));
+  state.poolErrors = 0;
+  await Promise.allSettled(
+    runtimes.flatMap(({ client, pool }) => [
+      client.$disconnect(),
+      pool?.end() ?? Promise.resolve(),
+    ]),
+  );
 }
