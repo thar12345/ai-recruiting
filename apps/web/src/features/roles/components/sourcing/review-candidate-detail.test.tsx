@@ -300,7 +300,7 @@ describe("ReviewCandidateDetail", () => {
       row: { ...riverRow, review: reviewRow(row.resultId, { profile: null }) },
     });
 
-    expect(pane().queryByRole("status")).toBeNull();
+    expect(pane().getByRole("status")).toBeEmptyDOMElement();
     expect(pane().getByText("Baruch College")).toBeInTheDocument();
   });
 

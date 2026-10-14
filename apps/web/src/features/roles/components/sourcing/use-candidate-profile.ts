@@ -17,6 +17,10 @@ export type CandidateProfileState =
 
 type Entry = Exclude<CandidateProfileState, Readonly<{ status: "loading" }>>;
 
+/** What was read. A `retryable` answer is one a second request could change: a
+ * server error, a lost connection, a session that has ended. */
+type Answer = Readonly<{ entry: Entry; retryable: boolean }>;
+
 /** The profile a page was rendered with, and whose it is. */
 export type CandidateProfileSeed = Readonly<{
   profile: SourcingReviewFacetsProfile;
@@ -24,34 +28,47 @@ export type CandidateProfileSeed = Readonly<{
 }>;
 
 const unavailable: Entry = Object.freeze({ status: "unavailable" });
+const refused: Answer = Object.freeze({ entry: unavailable, retryable: false });
+const failed: Answer = Object.freeze({ entry: unavailable, retryable: true });
 
-function entryOf(response: SourcingReviewFacetsProfile): Entry {
+function answerOf(response: SourcingReviewFacetsProfile): Answer {
   return response.status === "loaded"
-    ? Object.freeze({ profile: response.profile, status: "loaded" as const })
-    : unavailable;
+    ? Object.freeze({
+        entry: Object.freeze({
+          profile: response.profile,
+          status: "loaded" as const,
+        }),
+        retryable: false,
+      })
+    : refused;
 }
 
 /** The profile as the route answers, or null when the request was cancelled.
- * Any other failure is an unavailable profile: a refusal, a missing candidate
- * and an answer that breaks the contract are all things a second request
- * would meet again. */
+ * A refusal, a missing candidate and an answer that breaks the contract are
+ * things a second request would meet again. A server error, a lost connection
+ * or a body that is not JSON (a login page, say) may not be. */
 async function fetchProfile(
   url: string,
   signal: AbortSignal,
-): Promise<Entry | null> {
+): Promise<Answer | null> {
   try {
     const response = await fetch(url, {
       cache: "no-store",
       credentials: "same-origin",
       signal,
     });
-    if (!response.ok) return unavailable;
-    const parsed = sourcingProfileResponseSchema.safeParse(
-      await response.json(),
-    );
-    return parsed.success ? entryOf(parsed.data) : unavailable;
+    if (!response.ok) {
+      return response.status === 400 ||
+        response.status === 403 ||
+        response.status === 404
+        ? refused
+        : failed;
+    }
+    const body: unknown = await response.json();
+    const parsed = sourcingProfileResponseSchema.safeParse(body);
+    return parsed.success ? answerOf(parsed.data) : refused;
   } catch {
-    return signal.aborted ? null : unavailable;
+    return signal.aborted ? null : failed;
   }
 }
 
@@ -66,8 +83,10 @@ type Flight = { controller: AbortController; selected: boolean };
  * there.
  *
  * A request for a candidate the Member has moved off is cancelled; one made
- * ahead of time is kept, because the Member is likely to arrive. A failure is
- * remembered as unavailable and not repeated by this view.
+ * ahead of time is kept, because the Member is likely to arrive. A refusal is
+ * remembered as unavailable. A failure that might pass (a server error, a lost
+ * connection) shows as unavailable too, and is asked again only when the
+ * Member chooses that candidate again, never on a timer or a redraw.
  */
 export function useCandidateProfile({
   nextResultId,
@@ -84,10 +103,10 @@ export function useCandidateProfile({
   runId: string;
   seed: CandidateProfileSeed | null;
 }>): CandidateProfileState {
-  const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(() =>
+  const [entries, setEntries] = useState<ReadonlyMap<string, Answer>>(() =>
     seed === null
       ? new Map()
-      : new Map([[seed.resultId, entryOf(seed.profile)]]),
+      : new Map([[seed.resultId, answerOf(seed.profile)]]),
   );
   const flights = useRef(new Map<string, Flight>());
 
@@ -95,7 +114,7 @@ export function useCandidateProfile({
   // seen; it is kept without a request.
   if (seed !== null && !entries.has(seed.resultId)) {
     setEntries((previous) =>
-      new Map(previous).set(seed.resultId, entryOf(seed.profile)),
+      new Map(previous).set(seed.resultId, answerOf(seed.profile)),
     );
   }
 
@@ -106,13 +125,13 @@ export function useCandidateProfile({
       void fetchProfile(
         `/api/roles/${roleId}/sourcing/profile?run=${runId}&result=${id}`,
         flight.controller.signal,
-      ).then((entry) => {
+      ).then((answer) => {
         if (flights.current.get(id) === flight) flights.current.delete(id);
-        if (entry === null) return;
+        if (answer === null) return;
         // A read-ahead that failed leaves nothing: choosing that candidate
         // asks again, and records the failure then.
-        if (entry === unavailable && !flight.selected) return;
-        setEntries((previous) => new Map(previous).set(id, entry));
+        if (answer.entry.status === "unavailable" && !flight.selected) return;
+        setEntries((previous) => new Map(previous).set(id, answer));
       });
     },
     [roleId, runId],
@@ -120,11 +139,18 @@ export function useCandidateProfile({
 
   const selected = resultId === null ? undefined : entries.get(resultId);
   const selectedKnown = selected !== undefined;
-  const selectedLoaded = selected?.status === "loaded";
+  const selectedRetryable = selected?.retryable === true;
+  const selectedLoaded = selected?.entry.status === "loaded";
   const nextKnown = nextResultId !== null && entries.has(nextResultId);
+  const lastChosen = useRef<string | null>(null);
 
   useEffect(() => {
-    if (resultId === null || selectedKnown) return;
+    const chosenAgain = lastChosen.current !== resultId;
+    lastChosen.current = resultId;
+    if (resultId === null) return;
+    // An answer is final, but for a failure that might pass: that is asked
+    // again when the Member comes back to the candidate, and not before.
+    if (selectedKnown && !(selectedRetryable && chosenAgain)) return;
     const open = flights.current;
     const ahead = open.get(resultId);
     if (ahead === undefined) read(resultId, true);
@@ -135,7 +161,7 @@ export function useCandidateProfile({
       flight.controller.abort();
       open.delete(resultId);
     };
-  }, [read, resultId, selectedKnown]);
+  }, [read, resultId, selectedKnown, selectedRetryable]);
 
   useEffect(() => {
     if (nextResultId === null || nextKnown || !selectedLoaded) return;
@@ -152,5 +178,5 @@ export function useCandidateProfile({
   }, []);
 
   if (resultId === null) return unavailable;
-  return selected ?? Object.freeze({ status: "loading" as const });
+  return selected?.entry ?? Object.freeze({ status: "loading" as const });
 }

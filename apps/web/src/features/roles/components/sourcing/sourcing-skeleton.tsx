@@ -112,13 +112,12 @@ export function CalibrationCardSkeleton() {
 
 /** The detail pane's place for a profile that is still being read. It holds
  * a fixed height, so the decision controls below it do not move when the
- * profile arrives. */
+ * profile arrives. It is only the picture: the pane's own live region says
+ * the profile is loading, because a region that appears already holding its
+ * text is not reliably announced. */
 export function CandidateProfileSkeleton() {
-  const t = useTranslations("Product.Role.sourcing.candidateCard");
-
   return (
-    <div aria-busy="true" role="status">
-      <span className="sr-only">{t("profileLoading")}</span>
+    <div aria-busy="true">
       <Skeleton
         aria-hidden="true"
         className="h-48 w-full motion-reduce:animate-none"

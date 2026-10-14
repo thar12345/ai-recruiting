@@ -1158,8 +1158,10 @@ test.describe("the Review step's Focus view reads profiles as they are needed (P
       detail.getByRole("heading", { level: 3, name: "Candidate 5" }),
     ).toBeVisible();
     await expect(
-      detail.getByText(sourcing.candidateCard.profileLoading),
-    ).toBeVisible();
+      detail.getByRole("status").filter({
+        hasText: sourcing.candidateCard.profileLoading,
+      }),
+    ).toHaveCount(1);
     await expect(approveAndNextButton(page)).toBeEnabled();
     await expect.poll(() => reads.requested().length).toBe(2);
     const chosen = reads.requested()[1]!;

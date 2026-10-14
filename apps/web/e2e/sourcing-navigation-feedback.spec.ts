@@ -186,28 +186,41 @@ async function chatWithCompletedRun(
   return { runId: run.runId, threadId: thread.id };
 }
 
+/** The element a click is meant to change, and what it must read once it has:
+ * a CSS selector, and a pattern the element's text must match. */
+type Change = Readonly<{ pattern?: string; selector: string }>;
+
 /**
- * Times a click to the first frame that shows any change to the page. The
- * listener runs in the capture phase on `window`, so it marks the click
- * before the page's own handlers; a `MutationObserver` marks the first change
- * the click causes, and the next animation frame marks the paint. The browser
- * reports the span as a `performance.measure`.
+ * Times a click to the first frame that shows the change the click is meant
+ * to make. The listener runs in the capture phase, so it marks the click
+ * before the page's own handlers. A `MutationObserver` then watches until an
+ * element matching the armed `Change` exists, marks that moment, and the next
+ * animation frame marks the paint. The browser reports the span as a
+ * `performance.measure`. A change that never appears never produces one.
  */
 async function installFeedbackProbe(page: Page): Promise<void> {
   await page.addInitScript(() => {
     // The probe's state lives on `document`, so the script never needs the
     // global object.
-    const probe = { armed: false };
+    const probe: { change: Change | null } = { change: null };
     Object.defineProperty(document, "feedbackProbe", { value: probe });
+    const appeared = (change: Change) => {
+      const pattern = new RegExp(change.pattern ?? "", "u");
+      return Array.from(document.querySelectorAll(change.selector)).some(
+        (element) => pattern.test(element.textContent ?? ""),
+      );
+    };
     addEventListener(
       "click",
       () => {
-        if (!probe.armed) return;
-        probe.armed = false;
+        const change = probe.change;
+        if (change === null) return;
+        probe.change = null;
         performance.mark("feedback-click");
         const observer = new MutationObserver(() => {
+          if (!appeared(change)) return;
           observer.disconnect();
-          performance.mark("feedback-mutation");
+          performance.mark("feedback-change");
           requestAnimationFrame(() => {
             performance.mark("feedback-paint");
             performance.measure(
@@ -229,14 +242,14 @@ async function installFeedbackProbe(page: Page): Promise<void> {
   });
 }
 
-async function armFeedbackProbe(page: Page): Promise<void> {
-  await page.evaluate(() => {
+async function armFeedbackProbe(page: Page, change: Change): Promise<void> {
+  await page.evaluate((armed) => {
     performance.clearMarks();
     performance.clearMeasures();
     (
-      document as unknown as { feedbackProbe: { armed: boolean } }
-    ).feedbackProbe.armed = true;
-  });
+      document as unknown as { feedbackProbe: { change: Change | null } }
+    ).feedbackProbe.change = armed;
+  }, change);
 }
 
 async function readFeedbackMs(page: Page): Promise<number> {
@@ -313,6 +326,8 @@ async function clickWhileHeld(
   testInfo: TestInfo,
   label: string,
   moves: Readonly<{
+    /** The change the click is timed to. */
+    change: Change;
     click: () => Promise<void>;
     landed: () => Promise<void>;
     shown: () => Promise<void>;
@@ -320,7 +335,7 @@ async function clickWhileHeld(
   }>,
 ): Promise<void> {
   navigation.hold();
-  await armFeedbackProbe(page);
+  await armFeedbackProbe(page, moves.change);
   await moves.click();
   await moves.shown();
   await expect.poll(() => navigation.held()).toBeGreaterThan(0);
@@ -336,6 +351,12 @@ async function clickWhileHeld(
   await navigation.release();
   await moves.landed();
 }
+
+/** The pill that is the current page reads `label`. */
+const stepChange = (label: string): Change => ({
+  pattern: label,
+  selector: `nav[aria-label="${steps.navLabel}"] a[aria-current="page"]`,
+});
 
 function stepLink(page: Page, label: string): Locator {
   return page
@@ -379,48 +400,6 @@ async function seedTwoChats(page: Page, memberId: string) {
   return { fintech, roleId: fixture.roleId, sellers };
 }
 
-test("answers a step pill click within 100 ms and announces the move", async ({
-  page,
-  syntheticSession,
-}, testInfo) => {
-  test.setTimeout(180_000);
-  const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-  const chat = await chatWithCompletedRun(
-    page,
-    fixture,
-    "Fintech ICs",
-    3,
-    "pro-435-step",
-  );
-  await installFeedbackProbe(page);
-  await page.setViewportSize({ height: 800, width: 1280 });
-  const navigation = await controlNavigation(page, fixture.roleId);
-  await page.goto(
-    `/roles/${fixture.roleId}/sourcing?thread=${chat.threadId}&run=${chat.runId}`,
-  );
-  await openReviewStep(page);
-
-  await clickWhileHeld(page, navigation, testInfo, "step pill", {
-    click: () => stepLink(page, steps.setup).click(),
-    landed: async () => {
-      await expect(page).toHaveURL(/[?&]step=setup/u);
-      await expect(announced(page, opening(steps.setup))).toHaveCount(0);
-    },
-    shown: async () => {
-      await expect(stepLink(page, steps.setup)).toHaveAttribute(
-        "aria-current",
-        "page",
-      );
-      await expect(stepLink(page, steps.review)).not.toHaveAttribute(
-        "aria-current",
-      );
-      await expect(announced(page, opening(steps.setup))).toHaveText(
-        opening(steps.setup),
-      );
-    },
-  });
-});
-
 for (const viewport of viewports) {
   test(`answers every Sourcing navigation click within 100 ms at ${viewport.name} width`, async ({
     page,
@@ -444,6 +423,7 @@ for (const viewport of viewports) {
 
     // The step pill: current at once, with the move announced.
     await clickWhileHeld(page, navigation, testInfo, "step pill", {
+      change: stepChange(steps.setup),
       click: () => stepLink(page, steps.setup).click(),
       landed: async () => {
         await expect(page).toHaveURL(/[?&]step=setup/u);
@@ -472,6 +452,10 @@ for (const viewport of viewports) {
 
     // The role header's tab: current at once.
     await clickWhileHeld(page, navigation, testInfo, "role tab", {
+      change: {
+        pattern: `^${roleCopy.header.tabs.candidates}$`,
+        selector: `nav[aria-label="${roleCopy.header.tabsLabel}"] a[aria-current="page"]`,
+      },
       click: () => roleTab(page, roleCopy.header.tabs.candidates).click(),
       landed: async () => {
         await expect(page).toHaveURL(new RegExp(`/roles/${roleId}/candidates`));
@@ -502,6 +486,10 @@ for (const viewport of viewports) {
     });
     await expect(otherRun).toBeVisible();
     await clickWhileHeld(page, navigation, testInfo, "run picker item", {
+      change: {
+        pattern: "^Run 1 · .+ · 30 undecided · Chat: Fintech ICs$",
+        selector: 'button[aria-haspopup="menu"]',
+      },
       click: () => otherRun.click(),
       landed: async () => {
         await expect(page).toHaveURL(new RegExp(`run=${fintech.runId}`));
@@ -521,19 +509,22 @@ for (const viewport of viewports) {
       },
     });
 
-    // Page 2: the Next link pulses and the load is announced.
+    // Page 2: the page select shows 2 at once and the load is announced.
     const next = page.getByRole("link", {
       exact: true,
       name: results.pagination.next,
     });
     await clickWhileHeld(page, navigation, testInfo, "page 2", {
+      change: { pattern: "^2$", selector: "#sourcing-results-page" },
       click: () => next.click(),
       landed: async () => {
         await expect(page).toHaveURL(/resultsPage=2/u);
         await expect(announced(page, "26–30 of 30 candidates")).toBeVisible();
       },
       shown: async () => {
-        await expect(hintOf(next)).toHaveAttribute("data-pending", "true");
+        await expect(
+          page.getByRole("combobox", { exact: true, name: "Page" }),
+        ).toHaveText("2");
         await expect(announced(page, results.loading)).toHaveText(
           results.loading,
         );
@@ -549,6 +540,10 @@ for (const viewport of viewports) {
       name: results.filters.decisionUndecided,
     });
     await clickWhileHeld(page, navigation, testInfo, "decision filter", {
+      change: {
+        pattern: `^${results.filters.decisionUndecided}$`,
+        selector: "#sourcing-results-review",
+      },
       click: () => undecided.click(),
       landed: async () => {
         await expect(page).toHaveURL(/resultsReview=undecided/u);
@@ -571,6 +566,11 @@ for (const viewport of viewports) {
     await openChatMenu(page);
     const sellersItem = chatMenuItem(page, "NYC sellers");
     await clickWhileHeld(page, navigation, testInfo, "chat item", {
+      change: {
+        selector: `button[aria-label="${chatSelectorLabel(
+          sourcing.threads.tabOpening.replace("{title}", "NYC sellers"),
+        )}"]`,
+      },
       click: () => sellersItem.click(),
       landed: () => expectViewedChat(page, "NYC sellers"),
       shown: async () => {
@@ -632,6 +632,10 @@ test("answers a band tab click within 100 ms and keeps both tabs usable", async 
   const matches = page.getByRole("tab", { name: "Matches (2)" });
   await expect(matches).toHaveAttribute("aria-selected", "true");
   await clickWhileHeld(page, navigation, testInfo, "band tab", {
+    change: {
+      pattern: "^Near misses",
+      selector: '[role="tab"][aria-selected="true"]',
+    },
     click: () => nearMisses.click(),
     landed: async () => {
       await expect(page).toHaveURL(/resultsBand=near_miss/u);
@@ -668,18 +672,17 @@ test.describe("with reduced motion", () => {
     );
     await openReviewStep(page);
 
-    // Page 2's link pulses for a Member who allows motion; here it only shows.
-    const next = page.getByRole("link", {
-      exact: true,
-      name: results.pagination.next,
-    });
-    await clickWhileHeld(page, navigation, testInfo, "page 2 reduced", {
-      click: () => next.click(),
+    // The step link's mark pulses for a Member who allows motion; here it
+    // only shows.
+    const setup = stepLink(page, steps.setup);
+    await clickWhileHeld(page, navigation, testInfo, "step reduced", {
+      change: stepChange(steps.setup),
+      click: () => setup.click(),
       landed: async () => {
-        await expect(page).toHaveURL(/resultsPage=2/u);
+        await expect(page).toHaveURL(/[?&]step=setup/u);
       },
       shown: async () => {
-        const hint = hintOf(next);
+        const hint = hintOf(setup);
         await expect(hint).toHaveAttribute("data-pending", "true");
         await expect(hint).toBeVisible();
         const animation = await hint.evaluate(
@@ -689,32 +692,32 @@ test.describe("with reduced motion", () => {
       },
       whileHeld: () =>
         expectNoAccessibilityViolations({
-          attachmentName: "pending-page-reduced-motion",
+          attachmentName: "pending-step-reduced-motion",
           page,
           testInfo,
         }),
     });
 
     // Focus ring: reached by keyboard, a step link matches :focus-visible.
-    const setup = stepLink(page, steps.setup);
-    await setup.focus();
+    const review = stepLink(page, steps.review);
+    await review.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
-    await expect(setup).toBeFocused();
+    await expect(review).toBeFocused();
     expect(
-      await setup.evaluate((element) => element.matches(":focus-visible")),
+      await review.evaluate((element) => element.matches(":focus-visible")),
     ).toBe(true);
 
     // Enter on the focused step answers at once, too.
     navigation.hold();
     await page.keyboard.press("Enter");
-    await expect(setup).toHaveAttribute("aria-current", "page");
-    await expect(announced(page, opening(steps.setup))).toHaveText(
-      opening(steps.setup),
+    await expect(review).toHaveAttribute("aria-current", "page");
+    await expect(announced(page, opening(steps.review))).toHaveText(
+      opening(steps.review),
     );
     await expect.poll(() => navigation.held()).toBeGreaterThan(0);
     await navigation.release();
-    await expect(page).toHaveURL(/[?&]step=setup/u);
+    await expect(page).toHaveURL(/[?&]step=review/u);
     await expectNoAccessibilityViolations({
       attachmentName: "settled-reduced-motion",
       page,

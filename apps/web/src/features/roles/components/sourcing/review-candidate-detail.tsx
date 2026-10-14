@@ -272,6 +272,9 @@ export function ReviewCandidateDetail({
           </dl>
         </section>
       )}
+      <p className="sr-only" role="status">
+        {profileState.status === "loading" ? tc("profileLoading") : ""}
+      </p>
       {profileState.status === "loading" ? (
         <CandidateProfileSkeleton />
       ) : profile === null ? (

@@ -3,7 +3,6 @@ import {
   fireEvent,
   render as renderPlain,
   screen,
-  within,
 } from "@testing-library/react";
 import {
   Suspense,
@@ -47,7 +46,6 @@ vi.mock("next/link", () => import("@/test/next-link-stub"));
 import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import { sourcingResultsQuerySignature } from "@/features/roles/sourcing-results-view-model";
-import { linkStatus } from "@/test/next-link-stub";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { decisionActor } from "./results-test-harness";
 import { SourcingResults } from "./sourcing-results";
@@ -132,12 +130,14 @@ async function choose(name: string, option: string) {
 }
 
 const results = () => document.querySelector("[aria-busy]") as HTMLElement;
-const loadingStatus = () =>
-  within(results()).getByText(
-    (_text, element) =>
-      element?.getAttribute("role") === "status" &&
-      element.classList.contains("sr-only"),
-  );
+/** The results' own live region, the first thing in the busy region. */
+const loadingStatus = () => {
+  const region = results().firstElementChild;
+  if (region === null || region.getAttribute("role") !== "status") {
+    throw new Error("The results' live region is missing.");
+  }
+  return region as HTMLElement;
+};
 
 describe("SourcingResults navigation feedback", () => {
   let replaceState: ReturnType<typeof vi.spyOn>;
@@ -147,7 +147,6 @@ describe("SourcingResults navigation feedback", () => {
       .mockImplementation(() => {});
     mocks.search = "";
     mocks.push.mockReset().mockImplementation(() => holdNavigation());
-    linkStatus.pending = false;
   });
   afterEach(() => {
     replaceState.mockRestore();
@@ -251,9 +250,8 @@ describe("SourcingResults navigation feedback", () => {
     );
   });
 
-  it("keeps Previous and Next as links, with a pending hint, while the page loads", async () => {
-    linkStatus.pending = true;
-    const pages = data({
+  describe("links that move the page", () => {
+    const secondOfFour = data({
       rows: [row],
       pagination: {
         page: 2,
@@ -266,27 +264,83 @@ describe("SourcingResults navigation feedback", () => {
         hasNext: true,
       },
     });
-    renderHeld(pages, { ...query, page: 2 });
-    await choose("Decision", "Approved");
 
-    for (const name of ["Previous", "Next"]) {
-      const link = screen.getByRole("link", { name });
-      expect(
-        link.querySelector('[data-slot="link-pending-hint"]'),
-      ).toHaveAttribute("data-pending", "true");
-    }
-  });
+    it("announces and marks the page busy when Next is clicked, and still names the next page in its href", () => {
+      renderHeld(secondOfFour, { ...query, page: 2 });
+      const next = screen.getByRole("link", { name: "Next" });
+      expect(next).toHaveAttribute(
+        "href",
+        expect.stringContaining("resultsPage=3"),
+      );
 
-  it("carries a pending hint in the Focus and Cards links", () => {
-    linkStatus.pending = true;
-    renderHeld(data());
+      fireEvent.click(next);
 
-    for (const name of ["Focus", "Cards"]) {
-      expect(
-        screen
-          .getByRole("link", { name })
-          .querySelector('[data-slot="link-pending-hint"]'),
-      ).not.toBeNull();
-    }
+      expect(mocks.push).toHaveBeenCalledOnce();
+      expect(String(mocks.push.mock.calls[0]?.[0])).toContain("resultsPage=3");
+      expect(results()).toHaveAttribute("aria-busy", "true");
+      expect(loadingStatus()).toHaveTextContent(copy.results.loading);
+      expect(screen.getByRole("combobox", { name: "Page" })).toHaveTextContent(
+        "3",
+      );
+    });
+
+    it("announces and marks the page busy when Previous is clicked", () => {
+      renderHeld(secondOfFour, { ...query, page: 2 });
+
+      fireEvent.click(screen.getByRole("link", { name: "Previous" }));
+
+      expect(String(mocks.push.mock.calls[0]?.[0])).not.toContain(
+        "resultsPage=",
+      );
+      expect(results()).toHaveAttribute("aria-busy", "true");
+      expect(loadingStatus()).toHaveTextContent(copy.results.loading);
+    });
+
+    it("leaves a modified click to the browser", () => {
+      renderHeld(secondOfFour, { ...query, page: 2 });
+
+      fireEvent.click(screen.getByRole("link", { name: "Next" }), {
+        ctrlKey: true,
+      });
+
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(results()).toHaveAttribute("aria-busy", "false");
+    });
+
+    it("builds Previous, Next and the view links on a filter that is still loading", async () => {
+      renderHeld(secondOfFour, { ...query, page: 2 });
+
+      await choose("Decision", "Undecided");
+
+      // The choice also restarts at page one: Next leads to page two of the
+      // new filter, not to page three of the old one.
+      const next = screen.getByRole("link", { name: "Next" });
+      expect(next.getAttribute("href")).toContain("resultsReview=undecided");
+      expect(next.getAttribute("href")).toContain("resultsPage=2");
+      expect(screen.queryByRole("link", { name: "Previous" })).toBeNull();
+      for (const name of ["Focus", "Cards"]) {
+        expect(
+          screen.getByRole("link", { name }).getAttribute("href"),
+        ).toContain("resultsReview=undecided");
+      }
+    });
+
+    it("moves the view at once and announces it", () => {
+      renderHeld(data());
+
+      fireEvent.click(screen.getByRole("link", { name: "Cards" }));
+
+      expect(String(mocks.push.mock.calls[0]?.[0])).toContain(
+        "resultsView=cards",
+      );
+      expect(screen.getByRole("link", { name: "Cards" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(screen.getByRole("link", { name: "Focus" })).not.toHaveAttribute(
+        "aria-current",
+      );
+      expect(loadingStatus()).toHaveTextContent(copy.results.loading);
+    });
   });
 });

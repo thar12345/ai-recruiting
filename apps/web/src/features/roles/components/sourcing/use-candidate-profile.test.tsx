@@ -134,15 +134,13 @@ describe("useCandidateProfile", () => {
   });
 
   it.each([
-    ["a 401", () => new Response(null, { status: 401 })],
+    ["a 400", () => new Response(null, { status: 400 })],
     ["a 403", () => new Response(null, { status: 403 })],
     ["a 404", () => new Response(null, { status: 404 })],
-    ["a 503", () => new Response(null, { status: 503 })],
     ["an unsupported profile", () => ok({ status: "unsupported_profile" })],
     ["an answer that breaks the contract", () => ok({ status: "loaded" })],
-    ["an answer that is not JSON", () => new Response("<html>")],
   ])(
-    "shows %s as unavailable and does not ask again",
+    "shows %s as unavailable and never asks again, even when chosen again",
     async (_name, answer) => {
       const { result, rerender } = renderHook(
         (value: Props) => useCandidateProfile(value),
@@ -156,21 +154,89 @@ describe("useCandidateProfile", () => {
       );
 
       rerender(props({ resultId: second, seed: null }));
+      rerender(props({ resultId: first }));
+      rerender(props({ resultId: second, seed: null }));
+      expect(result.current).toEqual({ status: "unavailable" });
       expect(mocks.fetch).toHaveBeenCalledOnce();
     },
   );
 
-  it("shows a network failure as unavailable", async () => {
-    mocks.fetch.mockRejectedValue(new TypeError("Failed to fetch"));
+  describe("a failure that might pass", () => {
+    const transient: readonly (readonly [string, () => Response])[] = [
+      ["a 401", () => new Response(null, { status: 401 })],
+      ["a 500", () => new Response(null, { status: 500 })],
+      ["a 503", () => new Response(null, { status: 503 })],
+      ["an answer that is not JSON", () => new Response("<html>login</html>")],
+    ];
 
-    const { result } = renderHook(() =>
-      useCandidateProfile(props({ resultId: second, seed: null })),
+    it.each(transient)(
+      "shows %s as unavailable without asking again on its own",
+      async (_name, answer) => {
+        const { result, rerender } = renderHook(
+          (value: Props) => useCandidateProfile(value),
+          { initialProps: props({ resultId: second, seed: null }) },
+        );
+        await waitFor(() => expect(held).toHaveLength(1));
+
+        await act(async () => pendingFor(second).resolve(answer()));
+        await waitFor(() =>
+          expect(result.current).toEqual({ status: "unavailable" }),
+        );
+
+        rerender(props({ resultId: second, seed: null }));
+        rerender(props({ nextResultId: third, resultId: second, seed: null }));
+        expect(mocks.fetch).toHaveBeenCalledOnce();
+      },
     );
 
-    await waitFor(() =>
-      expect(result.current).toEqual({ status: "unavailable" }),
+    it.each(transient)(
+      "asks once more when the Member chooses the candidate again after %s, and shows the profile if it arrives",
+      async (_name, answer) => {
+        const { result, rerender } = renderHook(
+          (value: Props) => useCandidateProfile(value),
+          { initialProps: props({ resultId: second, seed: null }) },
+        );
+        await waitFor(() => expect(held).toHaveLength(1));
+        await act(async () => pendingFor(second).resolve(answer()));
+        await waitFor(() => expect(result.current.status).toBe("unavailable"));
+
+        rerender(props({ resultId: first }));
+        rerender(props({ resultId: second, seed: null }));
+        await waitFor(() => expect(held).toHaveLength(2));
+        expect(held[1]!.url).toBe(url(second));
+        await act(async () => held[1]!.resolve(ok()));
+
+        await waitFor(() => expect(result.current.status).toBe("loaded"));
+        expect(mocks.fetch).toHaveBeenCalledTimes(2);
+
+        rerender(props({ resultId: first }));
+        rerender(props({ resultId: second, seed: null }));
+        expect(mocks.fetch).toHaveBeenCalledTimes(2);
+      },
     );
-    expect(mocks.fetch).toHaveBeenCalledOnce();
+
+    it("does not loop when the second try fails too", async () => {
+      const { result, rerender } = renderHook(
+        (value: Props) => useCandidateProfile(value),
+        { initialProps: props({ resultId: second, seed: null }) },
+      );
+      await waitFor(() => expect(held).toHaveLength(1));
+      await act(async () =>
+        pendingFor(second).resolve(new Response(null, { status: 503 })),
+      );
+      await waitFor(() => expect(result.current.status).toBe("unavailable"));
+
+      rerender(props({ resultId: first }));
+      rerender(props({ resultId: second, seed: null }));
+      await waitFor(() => expect(held).toHaveLength(2));
+      await act(async () =>
+        held[1]!.resolve(new Response(null, { status: 503 })),
+      );
+      await waitFor(() => expect(result.current.status).toBe("unavailable"));
+      rerender(props({ resultId: second, seed: null }));
+
+      expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("shows an unsupported seed as unavailable without a request", () => {

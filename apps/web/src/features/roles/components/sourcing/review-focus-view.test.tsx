@@ -840,7 +840,7 @@ describe("the selected candidate's profile (PRO-435)", () => {
     renderOpenOnFirst();
 
     expect(detail().getByText("Jane University")).toBeInTheDocument();
-    expect(detail().queryByRole("status")).toBeNull();
+    expect(detail().getByRole("status")).toBeEmptyDOMElement();
     await waitFor(() => expect(requests).toEqual([urlFor(secondId)]));
   });
 
@@ -862,7 +862,7 @@ describe("the selected candidate's profile (PRO-435)", () => {
     await answer(thirdId, Response.json(body("Theo University")));
 
     expect(await detail().findByText("Theo University")).toBeInTheDocument();
-    expect(detail().queryByRole("status")).toBeNull();
+    expect(detail().getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("says the profile is unavailable when the read is refused, and keeps the controls", async () => {
@@ -915,7 +915,7 @@ describe("the selected candidate's profile (PRO-435)", () => {
 
     expect(selectedNames()[0]).toContain("Dana Second");
     expect(detail().getByText("Dana University")).toBeInTheDocument();
-    expect(detail().queryByRole("status")).toBeNull();
+    expect(detail().getByRole("status")).toBeEmptyDOMElement();
     expect(requests.filter((url) => url === urlFor(secondId))).toHaveLength(1);
     // The Member is now on Dana, so Theo is the one read ahead.
     await waitFor(() => expect(requests).toContain(urlFor(thirdId)));

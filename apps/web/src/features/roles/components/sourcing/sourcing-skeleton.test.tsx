@@ -60,14 +60,11 @@ describe("the Sourcing tab's other skeletons", () => {
 });
 
 describe("CandidateProfileSkeleton", () => {
-  it("announces the load and holds a fixed height that stills for reduced motion", () => {
+  it("holds a fixed height that stills for reduced motion, and leaves the announcing to the pane", () => {
     const { container } = renderWithIntl(<CandidateProfileSkeleton />);
 
-    const status = screen.getByRole("status");
-    expect(status).toHaveAttribute("aria-busy", "true");
-    expect(status).toHaveTextContent(
-      englishMessages.Product.Role.sourcing.candidateCard.profileLoading,
-    );
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
     const block = container.querySelector('[data-slot="skeleton"]');
     expect(block).toHaveAttribute("aria-hidden", "true");
     expect(block).toHaveClass("h-48", "motion-reduce:animate-none");

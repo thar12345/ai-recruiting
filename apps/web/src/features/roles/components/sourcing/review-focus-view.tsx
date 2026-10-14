@@ -14,7 +14,6 @@ import type { Route } from "next";
 import { ArrowLeftIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { LinkPendingHint } from "@/components/product/navigation-pending";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -91,6 +90,7 @@ export function ReviewFocusView({
   candidateId,
   currentSearch,
   nextPageHref,
+  onNextPage,
   outreachReadyCount,
   query,
   requirementLabels,
@@ -105,6 +105,9 @@ export function ReviewFocusView({
   currentSearch: string;
   /** The next page of the same results, null on the last one. */
   nextPageHref: string | null;
+  /** Follows `nextPageHref` in the results' own transition, so the load is
+   * announced like any other move. */
+  onNextPage: () => void;
   /** Candidates ready for Outreach, null when none or not known. */
   outreachReadyCount: number | null;
   /** The effective query of the page on screen, `page` included. */
@@ -368,11 +371,14 @@ export function ReviewFocusView({
                     <Link
                       className={buttonVariants({ size: "sm" })}
                       href={nextPageHref as Route}
+                      onNavigate={(event) => {
+                        event.preventDefault();
+                        onNextPage();
+                      }}
                       prefetch={false}
                       scroll={false}
                     >
                       {t("review.nextPage")}
-                      <LinkPendingHint />
                     </Link>
                   )}
                   {outreachReadyCount === null ? null : (

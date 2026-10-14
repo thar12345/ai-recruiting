@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { Route } from "next";
 
-import { LinkPendingHint } from "@/components/product/navigation-pending";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Select,
@@ -32,6 +31,13 @@ export function ResultsPagination({
   t: Translate;
 }>) {
   const { pagination } = view;
+  // Previous and Next follow the page the Member has chosen, which is not yet
+  // the page on screen while a move is pending.
+  const settled = query.page === pagination.page;
+  const hasPrevious = settled ? pagination.hasPrevious : query.page > 1;
+  const hasNext = settled
+    ? pagination.hasNext
+    : query.page < pagination.totalPages;
   const pageNumbers = Array.from(
     { length: pagination.totalPages },
     (_, index) => index + 1,
@@ -81,15 +87,18 @@ export function ResultsPagination({
           </Select>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {pagination.hasPrevious ? (
+          {hasPrevious ? (
             <Link
               className={buttonVariants({ variant: "outline", size: "sm" })}
-              href={href(pagination.page - 1) as Route}
+              href={href(query.page - 1) as Route}
+              onNavigate={(event) => {
+                event.preventDefault();
+                navigate({ ...query, page: query.page - 1 });
+              }}
               prefetch={false}
               scroll={false}
             >
               {t("results.pagination.previous")}
-              <LinkPendingHint />
             </Link>
           ) : (
             <Button disabled size="sm" type="button" variant="outline">
@@ -124,15 +133,18 @@ export function ResultsPagination({
           <span className="type-caption text-muted-foreground">
             {t("results.pagination.ofPages", { pages: pagination.totalPages })}
           </span>
-          {pagination.hasNext ? (
+          {hasNext ? (
             <Link
               className={buttonVariants({ variant: "outline", size: "sm" })}
-              href={href(pagination.page + 1) as Route}
+              href={href(query.page + 1) as Route}
+              onNavigate={(event) => {
+                event.preventDefault();
+                navigate({ ...query, page: query.page + 1 });
+              }}
               prefetch={false}
               scroll={false}
             >
               {t("results.pagination.next")}
-              <LinkPendingHint />
             </Link>
           ) : (
             <Button disabled size="sm" type="button" variant="outline">

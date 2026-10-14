@@ -15,7 +15,6 @@ import { useTranslations } from "next-intl";
 import { CircleAlertIcon, LayoutGridIcon, PanelLeftIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { LinkPendingHint } from "@/components/product/navigation-pending";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress, ProgressLabel } from "@/components/ui/progress";
@@ -152,10 +151,13 @@ const viewIcons = {
  * alone. `href` keeps the run, chat, filters, band and page.
  */
 function ReviewViewToggle({
+  choose,
   href,
   view,
   t,
 }: Readonly<{
+  /** Follows the link in a transition, so the load is announced. */
+  choose: (view: SourcingResultsViewMode) => void;
   href: (view: SourcingResultsViewMode) => string;
   view: SourcingResultsViewMode;
   t: Translate;
@@ -183,12 +185,15 @@ function ReviewViewToggle({
             )}
             href={href(item.id) as Route}
             key={item.id}
+            onNavigate={(event) => {
+              event.preventDefault();
+              choose(item.id);
+            }}
             prefetch={false}
             scroll={false}
           >
             <Icon aria-hidden="true" data-icon="inline-start" />
             {item.label}
-            <LinkPendingHint />
           </Link>
         );
       })}
@@ -345,21 +350,29 @@ function SourcingResultsContent({
   const [shownQuery, showQuery] = useOptimistic(settledQuery);
   const band: "match" | "near_miss" =
     shownQuery.band === "near_miss" ? "near_miss" : "match";
-  const navigate = (next: SourcingResultsPageQuery) => {
+  // The one way a control on this screen starts a move: in a transition, with
+  // the chosen query shown meanwhile, so that every control shares one pending
+  // state. Links keep their real `href` for a new tab and hand a plain click
+  // here.
+  const follow = (next: SourcingResultsPageQuery, href: string) => {
     if (loadedView === null) return;
     startNavigation(() => {
       showQuery(next);
-      router.push(
-        sourcingResultsHref(
-          roleId,
-          currentSearch,
-          next,
-          loadedView.run.id,
-          data.status === "ready" ? (data.threadId ?? undefined) : undefined,
-        ) as Route,
-        { scroll: false },
-      );
+      router.push(href as Route, { scroll: false });
     });
+  };
+  const navigate = (next: SourcingResultsPageQuery) => {
+    if (loadedView === null) return;
+    follow(
+      next,
+      sourcingResultsHref(
+        roleId,
+        currentSearch,
+        next,
+        loadedView.run.id,
+        data.status === "ready" ? (data.threadId ?? undefined) : undefined,
+      ),
+    );
   };
 
   useEffect(() => {
@@ -477,15 +490,15 @@ function SourcingResultsContent({
         />
         {loadedView === null ? null : (
           <ReviewViewToggle
-            href={(view) =>
-              toggleHref({
-                ...effectiveQuery,
-                page: loadedView.pagination.page,
-                view,
-              })
+            choose={(view) =>
+              follow(
+                { ...shownQuery, view },
+                toggleHref({ ...shownQuery, view }),
+              )
             }
+            href={(view) => toggleHref({ ...shownQuery, view })}
             t={t}
-            view={effectiveQuery.view}
+            view={shownQuery.view}
           />
         )}
         {readyCount > 0 ? (
@@ -623,10 +636,19 @@ function SourcingResultsContent({
                     nextPageHref={
                       data.view.pagination.hasNext
                         ? pinnedHref({
-                            ...effectiveQuery,
-                            page: data.view.pagination.page + 1,
+                            ...shownQuery,
+                            page: shownQuery.page + 1,
                           })
                         : null
+                    }
+                    onNextPage={() =>
+                      follow(
+                        { ...shownQuery, page: shownQuery.page + 1 },
+                        pinnedHref({
+                          ...shownQuery,
+                          page: shownQuery.page + 1,
+                        }),
+                      )
                     }
                     outreachReadyCount={readyCount > 0 ? readyCount : null}
                     query={{
@@ -643,7 +665,7 @@ function SourcingResultsContent({
                 )}
               </div>
               <ResultsPagination
-                href={(page) => pinnedHref({ ...effectiveQuery, page })}
+                href={(page) => pinnedHref({ ...shownQuery, page })}
                 navigate={navigate}
                 query={shownQuery}
                 view={data.view}
