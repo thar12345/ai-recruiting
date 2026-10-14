@@ -34,6 +34,7 @@ import type {
   CampaignCopyDraftPort,
   CandidateReviewPort,
   SourcingReviewFacetsPort,
+  SourcingStatusPort,
   CandidateStagePort,
   SourcingLabelCalibrationPort,
   CampaignCopyDraftStatePort,
@@ -174,6 +175,7 @@ import {
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
+import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
 import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
 import { createSourcingLabelCalibrationRepository } from "./sourcing-label-calibration-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
@@ -352,6 +354,7 @@ export interface Database
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingReviewFacetsPort,
+    SourcingStatusPort,
     CandidateStagePort,
     SourcingLabelCalibrationPort,
     SourcingRunEvaluationPort,
@@ -721,6 +724,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingReviewFacets = createSourcingReviewFacetsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingStatus = createSourcingStatusRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3383,6 +3390,12 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
+    },
+    loadSourcingStatus: async (
+      ...arguments_: Parameters<SourcingStatusPort["loadSourcingStatus"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingStatus.loadSourcingStatus(...arguments_);
     },
     recordCandidateStage: async (
       ...arguments_: Parameters<CandidateStagePort["recordCandidateStage"]>

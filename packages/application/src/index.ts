@@ -1916,6 +1916,20 @@ export {
   type SourcingReviewUnavailableReason,
 } from "./sourcing-review-facets.ts";
 export {
+  loadSourcingStatus,
+  sourcingStatusRefusals,
+  sourcingStatusTurnStatuses,
+  type SourcingStatus,
+  type SourcingStatusActor,
+  type SourcingStatusOutcome,
+  type SourcingStatusPort,
+  type SourcingStatusQuery,
+  type SourcingStatusRefusal,
+  type SourcingStatusRun,
+  type SourcingStatusTurnStatus,
+  type SourcingStatusViewedTurn,
+} from "./sourcing-status.ts";
+export {
   isSourcingSampleLabelWellFormed,
   labelSourcingSample,
   labelSourcingSampleRefusals,

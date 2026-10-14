@@ -322,8 +322,16 @@ describe("schema compatibility", () => {
     // named place a pool filter rather than a judgement. Every sourcing chat
     // prompt activation sets the runtime floor to its own revision, so the head
     // and every floor move here together.
-    expect(MAX_SCHEMA_REVISION).toBe("20261013221715");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261013221715");
+    //
+    // 20261014042202 adds private.load_sourcing_status (PRO-431), a read-only
+    // door granted to the web runtime that the Sourcing tab's status route
+    // calls. No deployed build calls it and nothing a runtime reads or writes
+    // changes shape, so the stored ledger floor and the worker minimum stay at
+    // 20261013221715. A web build with the route would fail on the first poll
+    // against a database without the door, so the web minimum follows the head
+    // and readiness fails first.
+    expect(MAX_SCHEMA_REVISION).toBe("20261014042202");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261014042202");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261013221715");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261013221715");
   });

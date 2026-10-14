@@ -14,6 +14,10 @@ export {
   createSourcingReviewFacetsRepository,
   type SourcingReviewFacetsQueryExecutor,
 } from "./sourcing-review-facets-repository.ts";
+export {
+  createSourcingStatusRepository,
+  type SourcingStatusQueryExecutor,
+} from "./sourcing-status-repository.ts";
 
 export {
   createSourcingLabelCalibrationRepository,
