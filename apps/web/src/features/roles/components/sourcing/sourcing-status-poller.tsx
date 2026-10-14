@@ -39,11 +39,17 @@ export type SourcingStatusRunRegistration = Readonly<{
 
 /**
  * `derived` marks an address the page computes for itself (the resolved band,
- * the pinned step) rather than one the Member chose. It adds or changes the
- * parameters it names and never removes one, so a derived write built from a
- * stale search cannot undo a choice made since.
+ * the pinned step) rather than one the Member chose. `basedOn` is the search it
+ * was computed from. With it, the write changes only what the page changed
+ * relative to that search: a parameter the page left alone keeps its live value,
+ * so a choice made since is not undone, and a parameter the page dropped from
+ * it is removed. Without it, the write only adds or changes the parameters it
+ * names.
  */
-export type SourcingAddressWriteOptions = Readonly<{ derived?: boolean }>;
+export type SourcingAddressWriteOptions = Readonly<{
+  basedOn?: string;
+  derived?: boolean;
+}>;
 
 type PollerContext = Readonly<{
   acquireHold: () => () => void;
@@ -70,21 +76,43 @@ function liveAddress(): string {
   return `${location.pathname}${location.search}`;
 }
 
+function baseOf(
+  options: SourcingAddressWriteOptions | undefined,
+): URLSearchParams | null {
+  return options?.basedOn === undefined
+    ? null
+    : new URLSearchParams(options.basedOn);
+}
+
 function addressOf(pathname: string, search: URLSearchParams): string {
   const query = search.toString();
   return query === "" ? pathname : `${pathname}?${query}`;
 }
 
-/** The target's parameters in the target's order, then any live parameter the
- * target does not name. */
+function sameValues(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/**
+ * Lays an address the page computed (`target`, from the search `base`) over the
+ * live search. The target's parameters come first in the target's order.
+ */
 function withDerived(
   live: URLSearchParams,
   target: URLSearchParams,
+  base: URLSearchParams | null,
 ): URLSearchParams {
   const merged = new URLSearchParams();
-  for (const [key, value] of target) merged.append(key, value);
-  for (const [key, value] of live) {
-    if (!target.has(key)) merged.append(key, value);
+  for (const key of new Set(target.keys())) {
+    const wanted = target.getAll(key);
+    const changed = base === null || !sameValues(wanted, base.getAll(key));
+    for (const value of changed ? wanted : live.getAll(key)) {
+      merged.append(key, value);
+    }
+  }
+  for (const key of new Set(live.keys())) {
+    if (target.has(key) || base?.has(key) === true) continue;
+    for (const value of live.getAll(key)) merged.append(key, value);
   }
   return merged;
 }
@@ -319,6 +347,7 @@ export function SourcingStatusPoller({
             withDerived(
               new URLSearchParams(location.search),
               target.searchParams,
+              baseOf(options),
             ),
           );
           if (next !== liveAddress()) replaceAddress(next);
@@ -336,7 +365,7 @@ export function SourcingStatusPoller({
         parkedAddress.current = {
           ...base,
           search: derived
-            ? withDerived(base.search, target.searchParams)
+            ? withDerived(base.search, target.searchParams, baseOf(options))
             : new URLSearchParams(target.searchParams),
         };
         if (idle) flushAddress();

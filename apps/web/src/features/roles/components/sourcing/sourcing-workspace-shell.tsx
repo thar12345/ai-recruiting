@@ -67,6 +67,7 @@ export function SourcingWorkspaceShell({
     const pinned = new URLSearchParams({ step });
     for (const [key, value] of current) pinned.append(key, value);
     writeAddress(`/roles/${roleId}/sourcing?${pinned.toString()}`, {
+      basedOn: location.search,
       derived: true,
     });
   }, [pinStep, roleId, search, step, writeAddress]);

@@ -342,7 +342,9 @@ export function SourcingResults({
     // without a navigation. A router replace would fetch the page again and
     // could land after a click and put the old URL back. The write changes
     // the live signature, which ends this effect until the next real read.
-    if (canonical !== current) writeAddress(canonical, { derived: true });
+    if (canonical !== current) {
+      writeAddress(canonical, { basedOn: currentSearch, derived: true });
+    }
   }, [
     currentSearch,
     effectiveQuery,
