@@ -154,12 +154,27 @@ function Run({ run }: { run: SourcingStatusRunRegistration | null }) {
   return null;
 }
 
-function Writer({ derived = false, url }: { derived?: boolean; url: string }) {
+function Writer({
+  basedOn,
+  derived = false,
+  url,
+}: {
+  basedOn?: string;
+  derived?: boolean;
+  url: string;
+}) {
   const write = useSourcingAddressWriter();
   return (
     <button
       type="button"
-      onClick={() => write(url, derived ? { derived: true } : undefined)}
+      onClick={() =>
+        write(
+          url,
+          derived
+            ? { ...(basedOn === undefined ? {} : { basedOn }), derived: true }
+            : undefined,
+        )
+      }
     >
       {derived ? "write derived" : "write"}
     </button>
@@ -992,6 +1007,32 @@ describe("SourcingStatusPoller", () => {
         act(() => view.getByText("write derived").click());
 
         expect(location.search).toBe("?band=match&resultsPage=1&candidate=one");
+      });
+
+      it("removes what the page dropped from the search it was built from, and keeps what changed since", () => {
+        replaceState.mockImplementation(
+          (state: unknown, title: string, url?: string | URL | null) =>
+            realReplaceState.call(history, state, title, url),
+        );
+        history.pushState(
+          null,
+          "",
+          "/?step=review&resultsView=table&candidate=two",
+        );
+        const view = render(
+          <Poller runActive>
+            <Writer
+              basedOn="step=review&resultsView=table&candidate=one"
+              derived
+              url="/?step=review&candidate=one"
+            />
+          </Poller>,
+        );
+
+        act(() => view.getByText("write derived").click());
+
+        // The old view is dropped; the candidate chosen since is not undone.
+        expect(location.search).toBe("?step=review&candidate=two");
       });
 
       it("adds to the live address when a derived write is made with nothing waiting", () => {
