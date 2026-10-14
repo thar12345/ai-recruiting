@@ -1,4 +1,5 @@
 import { slackApproveActionId, slackPassActionId } from "@provena/contracts";
+import type { SlackSubmissionDelivery } from "@provena/application";
 import type { SlackDecisionKind } from "@provena/domain";
 
 import {
@@ -24,6 +25,7 @@ export type SubmissionCardInput = Readonly<{
   candidateName: string;
   /** Omitted from the card when null; a missing headline is not a blank line. */
   headline: string | null;
+  presentation?: SlackSubmissionDelivery["presentation"];
   note: string;
   linkedinUrl: string | null;
 }>;
@@ -88,6 +90,20 @@ function linkAddress(url: string): string {
   return url.replaceAll(">", "%3E").replaceAll("|", "%7C");
 }
 
+function formatSubmissionNote(note: string): string {
+  return note
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trim();
+      if (/^#{1,3}\s+/u.test(trimmed))
+        return bold(trimmed.replace(/^#{1,3}\s+/u, ""));
+      if (/^[-•]\s+/u.test(trimmed))
+        return `• ${escapeMarkdown(trimmed.replace(/^[-•]\s+/u, ""))}`;
+      return escapeMarkdown(line);
+    })
+    .join("\n");
+}
+
 function factBlocks(input: SubmissionCardInput): readonly SlackBlock[] {
   const heading =
     input.headline === null
@@ -104,9 +120,42 @@ function factBlocks(input: SubmissionCardInput): readonly SlackBlock[] {
         escapeMarkdown(input.cplFirstName),
       ),
     ),
-    section(heading),
-    ...sections(escapeMarkdown(input.note)),
-    context(linkedin),
+    {
+      ...section(heading),
+      ...(input.presentation?.photoUrl
+        ? {
+            accessory: {
+              type: "image" as const,
+              image_url: input.presentation.photoUrl,
+              alt_text: input.candidateName,
+            },
+          }
+        : {}),
+    },
+    ...(input.presentation?.employerName
+      ? [
+          {
+            type: "context" as const,
+            elements: [
+              ...(input.presentation.employerLogoUrl
+                ? [
+                    {
+                      type: "image" as const,
+                      image_url: input.presentation.employerLogoUrl,
+                      alt_text: input.presentation.employerName,
+                    },
+                  ]
+                : []),
+              {
+                type: "mrkdwn" as const,
+                text: escapeMarkdown(input.presentation.employerName),
+              },
+            ],
+          },
+        ]
+      : []),
+    ...sections(formatSubmissionNote(input.note)),
+    input.linkedinUrl === null ? context(linkedin) : section(`*${linkedin}*`),
   ];
 }
 

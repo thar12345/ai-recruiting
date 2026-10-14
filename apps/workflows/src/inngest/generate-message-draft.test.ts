@@ -222,6 +222,29 @@ describe("message draft workflow", () => {
     );
   });
 
+  it("requests another durable attempt when a note has an unsupported sentence", async () => {
+    const drafter: MessageDrafterPort = {
+      draft: vi.fn().mockResolvedValue({
+        costMinor: 0,
+        inputTokenCount: 10,
+        outcome: "succeeded",
+        output: { text: "Holds a pilot licence and speaks five languages." },
+        outputTokenCount: 10,
+      }),
+    };
+    const result = await workflow(db, drafter).execute({ events: [event()] });
+
+    expect(result.error).toMatchObject({ message: "message_draft_retryable" });
+    expect(db.failMessageDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "draft_grounding_refused",
+        retryable: true,
+      }),
+    );
+    expect(db.completeMessageDraft).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("pilot licence");
+  });
+
   it("retries a busy claim after the lease without reaching the model", async () => {
     vi.mocked(db.claimMessageDraft).mockResolvedValue({
       outcome: "busy",

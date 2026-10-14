@@ -34,14 +34,12 @@ export {
 } from "./thread-lines.ts";
 export {
   composeTranscriptMessages,
+  composeFormattedTranscriptMessages,
   type TranscriptMessagesInput,
 } from "./transcript.ts";
 export {
   composeApproveView,
   composePassReasonOptions,
   composePassView,
-  maximumBrainAntiPatternOptions,
-  maximumSlackCheckboxOptions,
   slackWindowCopy,
-  type BrainAntiPatternOption,
 } from "./windows.ts";

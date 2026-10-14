@@ -45,6 +45,32 @@ const document = {
 };
 
 describe("Slack submission repository", () => {
+  it("reads frozen visuals and rejects invalid image addresses", async () => {
+    const presentation = {
+      version: 2,
+      photoUrl: "https://media.example.invalid/photo.jpg",
+      employerName: "Example Labs",
+      employerLogoUrl: "https://media.example.invalid/logo.jpg",
+    };
+    const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
+      { loaded: { ...document, presentation } },
+    ]);
+    const store = createSlackSubmissionRepository(execute, fail);
+    await expect(store.loadSubmissionDelivery(id)).resolves.toMatchObject({
+      presentation,
+    });
+    execute.mockResolvedValueOnce([
+      {
+        loaded: {
+          ...document,
+          presentation: { ...presentation, photoUrl: "javascript:alert(1)" },
+        },
+      },
+    ]);
+    await expect(store.loadSubmissionDelivery(id)).rejects.toThrow(
+      "safe database error",
+    );
+  });
   it("loads exact frozen sensitive content, original destination and partial progress", async () => {
     const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
       { loaded: document },

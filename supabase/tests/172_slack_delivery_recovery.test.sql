@@ -1,6 +1,6 @@
 -- SLK-07 recovery uses synthetic persisted Triage fixtures from suite 171.
 begin;
-select plan(32);
+select plan(34);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -273,11 +273,13 @@ select pg_temp.slot(slot) from pg_catalog.generate_series(1, 5) as slot;
 set constraints all immediate;
 set constraints all deferred;
 insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
-  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at)
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
 values (pg_temp.tid(1030), pg_temp.s(1, 'person_id'), 1, 'Delivery person 1',
   'Staff engineer building developer tooling', 'Example Tooling', 'Staff Engineer',
-  '{"summary": {"value": "Built a build system at Example Tooling.", "source": "fixture"}}',
-  pg_catalog.repeat('a', 64), now() - interval '1 day');
+  '{"summary": {"value": "Built a build system at Example Tooling.", "source": "fixture"}, "currentEmployment":[{"companyId":205001,"employerName":"Example Tooling"}]}',
+  pg_catalog.repeat('a', 64), now() - interval '1 day', 'https://media.example.invalid/person.jpg');
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1030) where id=pg_temp.s(1,'candidacy_id');
+insert into app.company_facts(provider_company_id,name,logo_url) values(205001,'Example Tooling','https://media.example.invalid/company.jpg');
 insert into app.person_identifiers(person_id, kind, raw_value, normalized_value, is_primary,
   first_seen_at, last_seen_at)
 values (pg_temp.s(1, 'person_id'), 'linkedin_url', 'https://www.linkedin.com/in/delivery-one',
@@ -337,6 +339,17 @@ select ok(pg_temp.dv('cl-1','outcome')='claimed' and pg_temp.dv('load-1','channe
   and pg_temp.d('load-1')->>'channelReady'='true'
   and (select delivery_snapshot_json is not null from app.submissions where id=pg_temp.k('sub-1')),
   'first claim pins channel and freezes content before a possible post');
+select is(pg_temp.d('load-1')->'presentation', '{"version":2,"photoUrl":"https://media.example.invalid/person.jpg","employerName":"Example Tooling","employerLogoUrl":"https://media.example.invalid/company.jpg"}'::jsonb,
+  'first claim freezes the profile photo and exact current employer logo');
+insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
+select pg_temp.tid(1031), person_id, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, pg_catalog.repeat('b',64), now(), 'https://media.example.invalid/changed.jpg'
+from app.person_profile_snapshots where id=pg_temp.tid(1030);
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1031) where id=pg_temp.s(1,'candidacy_id');
+update app.company_facts set logo_url='https://media.example.invalid/changed-company.jpg' where provider_company_id=205001;
+select is(private.load_submission_delivery(pg_temp.k('sub-1'))->'presentation',pg_temp.d('load-1')->'presentation',
+  'later profile or employer changes cannot rewrite a delivery snapshot');
 select throws_ok(format('update app.submissions set delivery_channel_id=null where id=%L',pg_temp.k('sub-1')),
   '23514','Submission delivery identity is immutable.','a pinned channel cannot be removed');
 select throws_ok(format('update app.submissions set delivery_snapshot_json=''{}'' where id=%L',pg_temp.k('sub-1')),

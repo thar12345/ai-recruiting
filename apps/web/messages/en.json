@@ -4122,8 +4122,9 @@
       },
       "submit": {
         "title": "Submit {candidate} to {company}",
-        "description": "Two or three sentences the hiring manager will read. The full email thread and {first}'s LinkedIn go with it. {first}'s email address is held back until the client approves the intro.",
+        "description": "A short candidate summary for the hiring manager, organized with headings and bullet points. The full email thread and {first}'s LinkedIn go with it. {first}'s email address is held back until the client approves the intro.",
         "noteLabel": "Submit note",
+        "notePreview": "Client note preview",
         "notePlaceholder": "Drafting from {first}'s profile and reply…",
         "noteTooLong": "Keep the note to {max, number} characters or fewer.",
         "writeItMyself": "Write it myself",
@@ -4292,6 +4293,8 @@
         },
         "thread": {
           "title": "Slack thread",
+          "open": "View Slack thread",
+          "description": "Client conversation about {candidate} with {company}.",
           "by": "{actor} · {date}",
           "bot": "Provena bot",
           "edited": "Edited",

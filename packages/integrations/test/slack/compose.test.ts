@@ -11,10 +11,10 @@ import {
   composeProvenaMemberRefusedReply,
   composeSubmissionCard,
   composeTranscriptMessages,
+  composeFormattedTranscriptMessages,
   composeWithdrawnCard,
   composeWithdrawnReply,
   composeWithdrawnThreadLine,
-  maximumBrainAntiPatternOptions,
 } from "../../src/slack/compose/index.ts";
 
 const card = {
@@ -61,13 +61,11 @@ describe("submission card", () => {
         },
       },
       {
-        type: "context",
-        elements: [
-          {
-            type: "mrkdwn",
-            text: "<https://www.linkedin.com/in/ada-sample|LinkedIn>",
-          },
-        ],
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: "*<https://www.linkedin.com/in/ada-sample|LinkedIn>*",
+        },
       },
       {
         type: "actions",
@@ -140,14 +138,16 @@ describe("submission card", () => {
       block.type === "section"
         ? [block.text.text]
         : block.type === "context"
-          ? block.elements.map((element) => element.text)
+          ? block.elements.flatMap((element) =>
+              element.type === "mrkdwn" ? [element.text] : [],
+            )
           : [],
     );
     expect(texts).toEqual([
       "R&amp;D · submitted by S&lt;am at Provena",
       "*&lt;@U0WARP1&gt; &amp; co*\na &gt; b",
       "&lt;https://evil.example|click&gt;",
-      "<https://www.linkedin.com/in/ada-sample|LinkedIn>",
+      "*<https://www.linkedin.com/in/ada-sample|LinkedIn>*",
     ]);
   });
 
@@ -247,20 +247,9 @@ describe("windows", () => {
     });
   });
 
-  it("orders Pass reasons as Brain anti-patterns, the fixed five, then already known", () => {
-    const options = composePassReasonOptions([
-      {
-        itemId: "11111111-1111-4111-8111-111111111111",
-        label: "Agency-only background",
-      },
-      {
-        itemId: "22222222-2222-4222-8222-222222222222",
-        label: "No B2B experience",
-      },
-    ]);
+  it("offers only the standard Pass reasons and already known", () => {
+    const options = composePassReasonOptions();
     expect(options.map((option) => [option.value, option.text.text])).toEqual([
-      ["brain:11111111-1111-4111-8111-111111111111", "Agency-only background"],
-      ["brain:22222222-2222-4222-8222-222222222222", "No B2B experience"],
       ["too_senior", "Too senior"],
       ["too_junior", "Too junior"],
       ["not_right_background", "Not the right background"],
@@ -270,39 +259,9 @@ describe("windows", () => {
     ]);
   });
 
-  it("keeps the checkbox group inside Slack's ten-option ceiling", () => {
-    const antiPatterns = Array.from({ length: 8 }, (_, index) => ({
-      itemId: `${String(index).repeat(8)}-0000-4000-8000-000000000000`,
-      label: `Anti-pattern ${String(index)}`,
-    }));
-    const options = composePassReasonOptions(antiPatterns);
-    expect(maximumBrainAntiPatternOptions).toBe(4);
-    expect(options).toHaveLength(10);
-    expect(options.slice(0, 4).map((option) => option.text.text)).toEqual([
-      "Anti-pattern 0",
-      "Anti-pattern 1",
-      "Anti-pattern 2",
-      "Anti-pattern 3",
-    ]);
-    expect(options[9]?.value).toBe("already_known");
-  });
-
-  it("shortens a Brain label past Slack's option limit and keeps its value whole", () => {
-    const label =
-      "Has only ever worked at agencies and never owned a product roadmap end to end";
-    const [option] = composePassReasonOptions([
-      { itemId: "11111111-0000-4000-8000-000000000000", label },
-    ]);
-    expect([...label].length).toBeGreaterThan(75);
-    expect(option?.text.text).toHaveLength(75);
-    expect(option?.text.text.endsWith("\u2026")).toBe(true);
-    expect(option?.value).toBe("brain:11111111-0000-4000-8000-000000000000");
-  });
-
   it("composes the Pass window with the reasons and note inputs", () => {
     const view = composePassView("ref.synthetic", {
       candidateName: "Ada Sample",
-      brainAntiPatterns: [],
     });
     expect(view.callback_id).toBe("submission.pass_modal.v1");
     expect(view.private_metadata).toBe("ref.synthetic");
@@ -413,5 +372,170 @@ describe("private reply names", () => {
     expect(composeWithdrawnReply("<@UHOSTILE>")).toBe(
       "Provena withdrew &lt;@UHOSTILE&gt;. No decision is needed.",
     );
+  });
+});
+
+describe("scannable Slack submissions", () => {
+  it("uses the frozen headshot and employer logo on every card state", () => {
+    const presentation = {
+      version: 2 as const,
+      photoUrl: "https://media.example.invalid/person.jpg",
+      employerName: "Example Labs",
+      employerLogoUrl: "https://media.example.invalid/company.jpg",
+    };
+    const input = {
+      ...card,
+      presentation,
+      note: "## Relevant experience\n- Leads platform work at Example Labs.\n\n## Candidate interest\n- Happy to talk next week.",
+    };
+    const messages = [
+      composeSubmissionCard(input, reference),
+      ...(["approve", "pass"] as const).map((kind) =>
+        composeDecidedCard(input, {
+          kind,
+          byUserId: "UCLIENT",
+          decidedOn: "14 Oct",
+          reasonLabels: [],
+        }),
+      ),
+      composeWithdrawnCard(input, "14 Oct"),
+    ];
+    for (const message of messages) {
+      expect(message.blocks[1]).toEqual({
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: `*${card.candidateName}*\n${card.headline}`,
+        },
+        accessory: {
+          type: "image",
+          image_url: presentation.photoUrl,
+          alt_text: card.candidateName,
+        },
+      });
+      expect(message.blocks).not.toContainEqual(
+        expect.objectContaining({ type: "image" }),
+      );
+      expect(message.blocks).toContainEqual({
+        type: "context",
+        elements: [
+          {
+            type: "image",
+            image_url: presentation.employerLogoUrl,
+            alt_text: presentation.employerName,
+          },
+          { type: "mrkdwn", text: presentation.employerName },
+        ],
+      });
+      expect(JSON.stringify(message.blocks)).toContain(
+        "*Relevant experience*\\n• Leads platform work",
+      );
+    }
+  });
+
+  it("separates email exchanges and never lets their contents write Slack markup", () => {
+    const messages = composeFormattedTranscriptMessages({
+      candidate: "Synthetic Candidate",
+      date: "Oct 13",
+      lines: [
+        {
+          author: "Sender <@U123>",
+          at: "Oct 12, 09:00",
+          body: "Hello <!channel> *literal email text*.",
+        },
+        {
+          author: "Candidate",
+          at: "Oct 12, 10:00",
+          body: "Interested in learning more.",
+        },
+      ],
+    });
+    expect(messages).toHaveLength(1);
+    expect(
+      messages[0]!.blocks.filter((block) => block.type === "divider"),
+    ).toHaveLength(2);
+    expect(messages[0]!.blocks).toContainEqual({
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text: "*Sender &lt;@U123&gt;* · *Oct 12, 09:00*",
+      },
+    });
+    expect(messages[0]!.blocks).toContainEqual({
+      type: "section",
+      text: {
+        type: "plain_text",
+        text: "Hello <!channel> *literal email text*.",
+        emoji: false,
+      },
+    });
+  });
+
+  it("bounds long Unicode emails, fallback text and Slack blocks without losing the body", () => {
+    const body = "🧑🏽‍💻 Unicode text ".repeat(500);
+    const messages = composeFormattedTranscriptMessages({
+      candidate: "Synthetic Candidate",
+      date: "Oct 13",
+      lines: [{ author: "Candidate", at: "Oct 12", body }],
+    });
+    const parts = messages.flatMap((message) =>
+      message.blocks.flatMap((block) =>
+        block.type === "section" && block.text.type === "plain_text"
+          ? [block.text.text]
+          : [],
+      ),
+    );
+    expect(parts.join("")).toBe(body);
+    for (const message of messages) {
+      expect(message.text.length).toBeLessThanOrEqual(4000);
+      expect(message.blocks.length).toBeLessThanOrEqual(50);
+      for (const block of message.blocks)
+        if (block.type === "section")
+          expect(block.text.text.length).toBeLessThanOrEqual(3000);
+    }
+  });
+
+  it("keeps email paragraphs in separate plain-text blocks without losing their line breaks", () => {
+    const body =
+      "Hi,\n\nThanks for the details.\n\nCould we talk next week?\n\nThanks,\nCandidate";
+    const messages = composeFormattedTranscriptMessages({
+      candidate: "Synthetic Candidate",
+      date: "Oct 14",
+      lines: [{ author: "Candidate", at: "Oct 14", body }],
+    });
+    const paragraphs = messages.flatMap((message) =>
+      message.blocks.flatMap((block) =>
+        block.type === "section" && block.text.type === "plain_text"
+          ? [block.text.text]
+          : [],
+      ),
+    );
+    expect(paragraphs).toHaveLength(4);
+    expect(paragraphs.join("")).toBe(body);
+  });
+
+  it("bounds emails containing many short paragraphs by the Slack block limit", () => {
+    const body = "A short paragraph.\n\n".repeat(100);
+    const messages = composeFormattedTranscriptMessages({
+      candidate: "Synthetic Candidate",
+      date: "Oct 14",
+      lines: [{ author: "Candidate", at: "Oct 14", body }],
+    });
+    expect(messages.length).toBeGreaterThan(1);
+    expect(
+      messages
+        .flatMap((message) =>
+          message.blocks.flatMap((block) =>
+            block.type === "section" && block.text.type === "plain_text"
+              ? [block.text.text]
+              : [],
+          ),
+        )
+        .join(""),
+    ).toBe(body);
+    for (const message of messages) {
+      expect(message.blocks.length).toBeLessThanOrEqual(50);
+      expect(message.text.length).toBeLessThanOrEqual(4000);
+    }
   });
 });
