@@ -2061,6 +2061,7 @@ model person_identifiers {
   @@unique([kind, normalized_value], map: "person_identifiers_null_provider_key", where: raw("(provider_connection_id IS NULL)"))
   @@unique([person_id, kind], map: "person_identifiers_one_primary_idx", where: raw("is_primary"))
   @@unique([kind, provider_connection_id, normalized_value], map: "person_identifiers_provider_value_key", where: raw("(provider_connection_id IS NOT NULL)"))
+  @@index([person_id, kind], map: "person_identifiers_person_kind_idx")
   @@schema("app")
 }
 
@@ -2352,6 +2353,7 @@ model review_actions {
   sourcing_run_results          sourcing_run_results            @relation(fields: [sourcing_run_result_id, candidacy_id], references: [id, candidacy_id], onUpdate: NoAction, map: "review_actions_sourcing_run_result_id_fkey")
 
   @@unique([id, actor_member_id], map: "review_actions_id_actor_key")
+  @@index([candidacy_id], map: "review_actions_candidacy_idx")
   @@schema("app")
 }
 
