@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CandidateReviewRunSummary } from "@provena/application";
 import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import type { RoleWorkspaceDataState } from "@/features/roles/role-workspace-data";
+import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 
 const roleId = "10000000-0000-4000-8000-000000000001";
@@ -88,6 +89,13 @@ const mocks = vi.hoisted(() => ({
     ) => Promise<CandidateReviewRunsData>
   >(async () => noRuns),
   loadRoleWorkspaceData: vi.fn<() => Promise<RoleWorkspaceDataState>>(),
+  loadSourcingCalibrationData: vi.fn<
+    (roleId: string, runId: string | null) => Promise<SourcingCalibrationData>
+  >(async () => ({ status: "hidden" })),
+  loadSourcingReviewActor: vi.fn(async () => ({
+    displayName: "Synthetic Operator",
+    memberId: "member-id",
+  })),
   loadSourcingResultsData: vi.fn(async () => ({
     status: "ready" as const,
     view: { outcome: "no_completed_run" as const },
@@ -119,6 +127,7 @@ vi.mock("@/features/roles/sourcing-activation-data", () => ({
 }));
 vi.mock("@/features/roles/sourcing-results-data", () => ({
   loadSourcingResultsData: mocks.loadSourcingResultsData,
+  loadSourcingReviewActor: mocks.loadSourcingReviewActor,
 }));
 vi.mock("@/features/roles/components/sourcing/sourcing-results", () => ({
   SourcingResults: () => null,
@@ -135,7 +144,7 @@ vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
   SourcingSkeleton: () => null,
 }));
 vi.mock("@/features/roles/sourcing-calibration-data", () => ({
-  loadSourcingCalibrationData: vi.fn(),
+  loadSourcingCalibrationData: mocks.loadSourcingCalibrationData,
 }));
 vi.mock("@/features/roles/components/sourcing/calibration-card", () => ({
   CalibrationCard: () => null,
@@ -167,6 +176,19 @@ async function renderSection(
   const section = (suspense as ReactElement<{ children: ReactElement }>).props
     .children;
   return (section.type as (props: unknown) => Promise<unknown>)(section.props);
+}
+
+/** Lets every promise chain that can already settle settle. */
+async function flush() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function pending<Value>() {
+  let resolve: (value: Value) => void = () => undefined;
+  const promise = new Promise<Value>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
 }
 
 describe("Role Sourcing route", () => {
@@ -246,6 +268,7 @@ describe("Role Sourcing route", () => {
     const runId = "40000000-0000-4000-8000-000000000001";
     mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
     mocks.loadSourcingWorkspaceData.mockResolvedValue(readySourcing);
+    mocks.loadSourcingCalibrationData.mockClear();
     const pinned = (await renderSection({
       run: runId.toUpperCase(),
       step: "review",
@@ -254,20 +277,42 @@ describe("Role Sourcing route", () => {
     }>;
     expect(isValidElement(pinned.props.calibrationSection)).toBe(true);
     expect(pinned.props.calibrationSection.props.children.props).toEqual({
+      data: expect.any(Promise),
+      roleId,
+    });
+    expect(mocks.loadSourcingCalibrationData).toHaveBeenLastCalledWith(
       roleId,
       runId,
-    });
+    );
     const unpinned = (await renderSection({
       step: "review",
     })) as ReactElement<{
       calibrationSection: ReactElement<{ children: ReactElement }>;
     }>;
     expect(unpinned.props.calibrationSection.props.children.props).toEqual({
+      data: expect.any(Promise),
       roleId,
-      runId: null,
     });
+    expect(mocks.loadSourcingCalibrationData).toHaveBeenLastCalledWith(
+      roleId,
+      null,
+    );
     mocks.loadRoleWorkspaceData.mockReset();
     mocks.loadSourcingWorkspaceData.mockReset();
+  });
+
+  it("starts the Review actor read once with the results read", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    mocks.loadSourcingReviewActor.mockClear();
+    const screen = (await renderSection({ step: "review" })) as ReactElement<{
+      resultsSection: ReactElement<{ children: ReactElement }>;
+    }>;
+    expect(mocks.loadSourcingReviewActor).toHaveBeenCalledTimes(1);
+    expect(screen.props.resultsSection.props.children.props).toMatchObject({
+      actor: expect.any(Promise),
+      data: expect.any(Promise),
+    });
   });
 
   it("passes no Calibration section on the Set up step", async () => {
@@ -598,11 +643,25 @@ describe("Role Sourcing route", () => {
       });
     });
 
-    it("never reads results on Set up", async () => {
+    it("never reads results, the actor or Calibration on Set up", async () => {
       mocks.loadSourcingResultsData.mockClear();
+      mocks.loadSourcingReviewActor.mockClear();
+      mocks.loadSourcingCalibrationData.mockClear();
       const screen = await screenFor({ step: "setup" });
       expect(screen.props.resultsSection).toBeNull();
       expect(mocks.loadSourcingResultsData).not.toHaveBeenCalled();
+      expect(mocks.loadSourcingReviewActor).not.toHaveBeenCalled();
+      expect(mocks.loadSourcingCalibrationData).not.toHaveBeenCalled();
+    });
+
+    it("never reads results or Calibration when the default lands on Set up", async () => {
+      mocks.loadSourcingResultsData.mockClear();
+      mocks.loadSourcingCalibrationData.mockClear();
+      const screen = await screenFor({});
+      expect(screen.props.step).toBe("setup");
+      await flush();
+      expect(mocks.loadSourcingResultsData).not.toHaveBeenCalled();
+      expect(mocks.loadSourcingCalibrationData).not.toHaveBeenCalled();
     });
   });
 
@@ -626,7 +685,7 @@ describe("Role Sourcing route", () => {
     it("reads the Role's default chat when the URL names none", async () => {
       mocks.loadSourcingWorkspaceData.mockClear();
       mocks.loadSourcingActivationData.mockClear();
-      const screen = await sectionFor({});
+      await sectionFor({});
       expect(mocks.loadSourcingWorkspaceData).toHaveBeenCalledWith(
         roleId,
         null,
@@ -635,15 +694,17 @@ describe("Role Sourcing route", () => {
         roleId,
         null,
       );
-      expect(screen.props.resultsSection.props.children.props).toMatchObject({
-        threadId: null,
-      });
+      expect(mocks.loadSourcingResultsData).toHaveBeenLastCalledWith(
+        roleId,
+        null,
+        expect.anything(),
+      );
     });
 
     it("scopes the strategy, activation and results reads to the named chat", async () => {
       mocks.loadSourcingWorkspaceData.mockClear();
       mocks.loadSourcingActivationData.mockClear();
-      const screen = await sectionFor({ thread: chatId.toUpperCase() });
+      await sectionFor({ thread: chatId.toUpperCase() });
       expect(mocks.loadSourcingWorkspaceData).toHaveBeenCalledWith(
         roleId,
         chatId,
@@ -652,21 +713,205 @@ describe("Role Sourcing route", () => {
         roleId,
         chatId,
       );
-      expect(screen.props.resultsSection.props.children.props).toMatchObject({
-        threadId: chatId,
-      });
+      expect(mocks.loadSourcingResultsData).toHaveBeenLastCalledWith(
+        roleId,
+        chatId,
+        expect.anything(),
+      );
     });
 
     it("reads a malformed chat id as a chat that does not exist", async () => {
       mocks.loadSourcingWorkspaceData.mockClear();
-      const screen = await sectionFor({ thread: "not-a-chat" });
+      await sectionFor({ thread: "not-a-chat" });
       expect(mocks.loadSourcingWorkspaceData).toHaveBeenCalledWith(
         roleId,
         unknownThreadId,
       );
-      expect(screen.props.resultsSection.props.children.props).toMatchObject({
-        threadId: unknownThreadId,
+      expect(mocks.loadSourcingResultsData).toHaveBeenLastCalledWith(
+        roleId,
+        unknownThreadId,
+        expect.anything(),
+      );
+    });
+  });
+
+  describe("one start for every read (PRO-427)", () => {
+    const chatA = "30000000-0000-4000-8000-00000000000a";
+    const runA = "40000000-0000-4000-8000-00000000000a";
+    const undecidedRuns = {
+      status: "ready",
+      result: {
+        outcome: "loaded",
+        runs: [
+          {
+            runId: runA,
+            runNumber: 4,
+            completedAt: new Date("2026-10-11T12:00:00Z"),
+            storedCount: 10,
+            pendingCount: 3,
+            skippedCount: 0,
+            approvedCount: 7,
+            rejectedCount: 0,
+            unavailableCount: 0,
+            entryPass: "pending",
+            entryResultId: "50000000-0000-4000-8000-000000000001",
+            strategyId: chatA,
+            threadTitle: null,
+            threadNumber: 1,
+          },
+        ],
+        hasMore: false,
+      },
+    } satisfies CandidateReviewRunsData;
+    const viewingChatA = {
+      ...readySourcing,
+      view: { ...readySourcing.view, threadId: chatA },
+    } satisfies SourcingWorkspaceData;
+
+    function clearLoaders() {
+      mocks.loadRoleWorkspaceData.mockReset();
+      mocks.loadSourcingWorkspaceData.mockReset();
+      mocks.loadSourcingActivationData.mockClear();
+      mocks.loadCandidateReviewRunsData.mockClear();
+      mocks.loadSourcingResultsData.mockClear();
+      mocks.loadSourcingCalibrationData.mockClear();
+    }
+
+    it("starts results and Calibration with the section's reads when the URL asks for Review", async () => {
+      clearLoaders();
+      const sourcing = pending<SourcingWorkspaceData>();
+      mocks.loadRoleWorkspaceData.mockReturnValueOnce(new Promise(() => {}));
+      mocks.loadSourcingWorkspaceData.mockReturnValueOnce(sourcing.promise);
+
+      await renderPage({ step: "review" });
+
+      expect(mocks.loadSourcingResultsData).toHaveBeenCalledOnce();
+      expect(mocks.loadSourcingResultsData).toHaveBeenCalledWith(
+        roleId,
+        null,
+        expect.objectContaining({ page: 1, step: "review" }),
+      );
+      expect(mocks.loadSourcingCalibrationData).toHaveBeenCalledOnce();
+      expect(mocks.loadSourcingCalibrationData).toHaveBeenCalledWith(
+        roleId,
+        null,
+      );
+    });
+
+    it("starts them for a pinned run too, scoped to it", async () => {
+      clearLoaders();
+      mocks.loadRoleWorkspaceData.mockReturnValueOnce(new Promise(() => {}));
+      mocks.loadSourcingWorkspaceData.mockReturnValueOnce(
+        new Promise(() => {}),
+      );
+
+      await renderPage({ run: runA });
+
+      expect(mocks.loadSourcingResultsData).toHaveBeenCalledWith(
+        roleId,
+        null,
+        expect.objectContaining({ runId: runA }),
+      );
+      expect(mocks.loadSourcingCalibrationData).toHaveBeenCalledWith(
+        roleId,
+        runA,
+      );
+    });
+
+    it("waits for the strategy and unfinished-runs reads when the default picks the step, not for activation", async () => {
+      clearLoaders();
+      const sourcing = pending<SourcingWorkspaceData>();
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockReturnValueOnce(sourcing.promise);
+      mocks.loadCandidateReviewRunsData.mockResolvedValueOnce(undecidedRuns);
+      mocks.loadSourcingActivationData.mockReturnValueOnce(
+        new Promise(() => {}),
+      );
+
+      await renderPage({});
+      await flush();
+      expect(mocks.loadSourcingResultsData).not.toHaveBeenCalled();
+      expect(mocks.loadSourcingCalibrationData).not.toHaveBeenCalled();
+
+      sourcing.resolve(viewingChatA);
+      await vi.waitFor(() => {
+        expect(mocks.loadSourcingResultsData).toHaveBeenCalledOnce();
       });
+      expect(mocks.loadSourcingCalibrationData).toHaveBeenCalledOnce();
+    });
+
+    it("starts each read once per render and hands the section the very reads it started", async () => {
+      clearLoaders();
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(viewingChatA);
+      mocks.loadCandidateReviewRunsData.mockResolvedValueOnce(undecidedRuns);
+
+      const screen = (await renderSection({})) as ReactElement<{
+        step: string;
+        resultsSection: ReactElement<{ children: ReactElement }>;
+        calibrationSection: ReactElement<{ children: ReactElement }>;
+      }>;
+
+      expect(screen.props.step).toBe("review");
+      for (const loader of [
+        mocks.loadRoleWorkspaceData,
+        mocks.loadSourcingWorkspaceData,
+        mocks.loadSourcingActivationData,
+        mocks.loadCandidateReviewRunsData,
+        mocks.loadSourcingResultsData,
+        mocks.loadSourcingCalibrationData,
+      ]) {
+        expect(loader).toHaveBeenCalledOnce();
+      }
+      const results = screen.props.resultsSection.props.children.props as {
+        data: Promise<unknown>;
+      };
+      await expect(results.data).resolves.toEqual({
+        status: "ready",
+        view: { outcome: "no_completed_run" },
+      });
+      const calibration = screen.props.calibrationSection.props.children
+        .props as { data: Promise<unknown> };
+      await expect(calibration.data).resolves.toEqual({ status: "hidden" });
+    });
+
+    it("handles the rejection of a read no section awaits, so it cannot go unhandled", async () => {
+      clearLoaders();
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce({
+        status: "not_found",
+      });
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      const results = Promise.reject(new Error("NEXT_REDIRECT"));
+      const calibration = Promise.reject(new Error("NEXT_REDIRECT"));
+      const resultsCatch = vi.spyOn(results, "catch");
+      const calibrationCatch = vi.spyOn(calibration, "catch");
+      mocks.loadSourcingResultsData.mockReturnValueOnce(results);
+      mocks.loadSourcingCalibrationData.mockReturnValueOnce(calibration);
+
+      await expect(renderSection({ step: "review" })).rejects.toThrow(
+        "NEXT_NOT_FOUND",
+      );
+
+      expect(resultsCatch).toHaveBeenCalledOnce();
+      expect(calibrationCatch).toHaveBeenCalledOnce();
+    });
+
+    it("still lets the section that awaits a read see its rejection", async () => {
+      clearLoaders();
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadSourcingResultsData.mockRejectedValueOnce(
+        new Error("NEXT_REDIRECT"),
+      );
+
+      const screen = (await renderSection({ step: "review" })) as ReactElement<{
+        resultsSection: ReactElement<{ children: ReactElement }>;
+      }>;
+      const results = screen.props.resultsSection.props.children;
+
+      await expect(
+        (results.type as (props: unknown) => Promise<unknown>)(results.props),
+      ).rejects.toThrow("NEXT_REDIRECT");
     });
   });
 });

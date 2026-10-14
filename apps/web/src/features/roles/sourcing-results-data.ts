@@ -4,9 +4,13 @@ import {
   loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets,
 } from "@provena/application";
-import type { SourcingReviewFacetsRow } from "@provena/application";
+import type {
+  SourcingReviewFacetsRow,
+  SourcingRunSummarySnapshot,
+} from "@provena/application";
 import {
   isSourcingChecklistSpec,
+  type SourcingResultsBandFilter,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -19,7 +23,7 @@ import {
   type SourcingResultsReviewRunView,
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
-import { readSourcingWorkspaceForThread } from "@/features/roles/sourcing-data";
+import { readSourcingWorkspace } from "@/features/roles/sourcing-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
@@ -51,12 +55,15 @@ export type SourcingResultsData =
     }>
   | Readonly<{ status: "unavailable" }>;
 
+export type SourcingReviewActor = Readonly<{
+  displayName: string | null;
+  memberId: string;
+}>;
+
 /** PRO-430. The signed-in Member, whom the Review step shows as the one who
  * made a decision the moment it is confirmed, before the server's receipt. The
  * session is verified once per request, so this adds no read. */
-export async function loadSourcingReviewActor(): Promise<
-  Readonly<{ displayName: string | null; memberId: string }>
-> {
+export async function loadSourcingReviewActor(): Promise<SourcingReviewActor> {
   const member = await requireActiveMember();
   return Object.freeze({
     displayName: member.displayName,
@@ -80,6 +87,35 @@ function checklistRequirementLabels(
       ]),
     ),
   );
+}
+
+/**
+ * The band to ask the first results read for, decided from the workspace
+ * already in hand so a checklist run opens on "match" without a second read.
+ * An explicit band is the Member's. For an unset band the newest run is the
+ * one the results door would default to when it is a state the door shows
+ * (completed, evaluating, or failed on incomplete scoring), the URL pins no
+ * other run, and it carries banded rows: only a checklist run does. Anything
+ * else stays "all", and the fallbacks after the read correct a wrong guess.
+ */
+function hintedBand(
+  latestRun: SourcingRunSummarySnapshot | null,
+  page: Readonly<{ band: SourcingResultsBandFilter; runId: string | null }>,
+): SourcingResultsBandFilter {
+  if (page.band !== "all") return page.band;
+  if (latestRun === null) return "all";
+  if (page.runId !== null && page.runId !== latestRun.id) return "all";
+  const shownByTheDoor =
+    latestRun.status === "completed" ||
+    latestRun.status === "evaluating" ||
+    (latestRun.status === "failed" &&
+      latestRun.failureCode === "sourcing_scoring_incomplete");
+  if (!shownByTheDoor) return "all";
+  const bandedRows =
+    latestRun.resultMatchCount +
+    latestRun.resultNearMissCount +
+    (latestRun.hiddenCount ?? 0);
+  return bandedRows > 0 ? "match" : "all";
 }
 
 /** The page's review facets, never throwing: a failure only withholds the
@@ -148,56 +184,57 @@ export async function loadSourcingResultsData(
   if (page.runInvalid) return Object.freeze({ status: "unavailable" });
   const asOfUtc = new Date().toISOString().slice(0, 10);
   const actor = await requireActiveMember();
+  // PRO-327: the chat the URL names, resolved exactly as
+  // loadSourcingWorkspaceData resolves it, from the one read this request
+  // makes. A Role with no chat has no results to show.
+  const read = await readSourcingWorkspace(roleId, threadId);
+  if (read.status === "failed") return Object.freeze({ status: "unavailable" });
+  const workspace = read.result;
+  if (
+    !workspace.ok &&
+    workspace.error.code !== "sourcing_workspace_thread_not_found"
+  ) {
+    return Object.freeze({ status: "unavailable" });
+  }
+  const strategyId = workspace.ok ? workspace.snapshot.strategyId : null;
+  if (strategyId === null) {
+    return Object.freeze({
+      review: Object.freeze({ status: "unavailable" as const }),
+      requirementLabels: {},
+      status: "ready",
+      threadId: null,
+      asOfUtc,
+      view: Object.freeze({ outcome: "no_completed_run" as const }),
+    });
+  }
+  const latestRun = workspace.ok ? workspace.snapshot.latestRun : null;
   let database: Database | undefined;
 
   try {
-    database = createDatabase(loadWebServerConfig().databaseUrl, {
+    const handle = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
       readDiagnostics: await sourcingReadReporter(),
     });
-    // PRO-327: the chat the URL names, resolved exactly as
-    // loadSourcingWorkspaceData resolves it. A Role with no chat has no
-    // results to show.
-    const { result: workspace } = await readSourcingWorkspaceForThread(
-      database,
-      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
-      roleId,
-      threadId,
-    );
-    if (
-      !workspace.ok &&
-      workspace.error.code !== "sourcing_workspace_thread_not_found"
-    ) {
-      await database.close();
-      return Object.freeze({ status: "unavailable" });
-    }
-    const strategyId = workspace.ok ? workspace.snapshot.strategyId : null;
-    if (strategyId === null) {
-      await database.close();
-      return Object.freeze({
-        review: Object.freeze({ status: "unavailable" as const }),
-        requirementLabels: {},
-        status: "ready",
-        threadId: null,
-        asOfUtc,
-        view: Object.freeze({ outcome: "no_completed_run" as const }),
+    database = handle;
+    // A band and a tier are two different runs' own vocabulary: the port
+    // refuses a request that narrows both, so a band fixes the tier to "all".
+    const readPage = (band: SourcingResultsBandFilter, runId: string | null) =>
+      loadSourcingRunResultsPage(handle, {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        page: page.page,
+        pageSize: page.pageSize,
+        company: page.company,
+        tier: band === "all" ? page.tier : "all",
+        score: page.score,
+        band,
+        review: page.review,
+        roleId,
+        runId,
+        strategyId,
       });
-    }
-    const command = {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      page: page.page,
-      pageSize: page.pageSize,
-      company: page.company,
-      tier: page.tier,
-      score: page.score,
-      band: page.band,
-      review: page.review,
-      roleId,
-      runId: page.runId,
-      strategyId,
-    } as const;
-    let result = await loadSourcingRunResultsPage(database, command);
+    let band = hintedBand(latestRun, page);
+    let result = await readPage(band, page.runId);
     // A reset can remove a run while a browser tab still has its pinned URL.
     // Keep exact pins for existing runs, but recover a deleted one to the
     // newest completed run so the persisted candidates stay visible.
@@ -206,10 +243,8 @@ export async function loadSourcingResultsData(
       result.error.code === "sourcing_run_results_run_not_found" &&
       page.runId !== null
     ) {
-      result = await loadSourcingRunResultsPage(database, {
-        ...command,
-        runId: null,
-      });
+      band = hintedBand(latestRun, { band: page.band, runId: null });
+      result = await readPage(band, null);
     }
     if (!result.ok) {
       await database.close();
@@ -226,18 +261,29 @@ export async function loadSourcingResultsData(
       return Object.freeze({ status: "unavailable" });
     }
 
-    // S1 (PRO-300): "Matches" is a checklist run's default tab. The caller
-    // cannot know a run's kind before this first read, so an unresolved
-    // ("all") band on a run that turns out to be a checklist run re-reads
-    // once, scoped to "match", so the initial render already carries the
-    // right page and pagination rather than flashing every band merged.
-    if (result.run.kind === "checklist" && page.band === "all") {
-      const reband = await loadSourcingRunResultsPage(database, {
-        ...command,
-        band: "match",
-        runId: result.run.id,
-      });
-      if (reband.ok) result = reband;
+    // S1 (PRO-300): "Matches" is a checklist run's default tab. The hint
+    // above usually knows the run's kind from the workspace; when it guessed
+    // wrong (the workspace was stale, or counted rows the run does not own),
+    // the unset band is re-read once on the right side, so the initial render
+    // already carries the right page and pagination rather than flashing
+    // every band merged.
+    if (page.band === "all") {
+      if (result.run.kind === "checklist" && band === "all") {
+        // The first page was read without a band, so it is a readable page
+        // of the whole run if this correction is refused.
+        const rebanded = await readPage("match", result.run.id);
+        if (rebanded.ok) result = rebanded;
+      } else if (result.run.kind === "legacy" && band === "match") {
+        // The first page was filtered to a band this run does not have: an
+        // empty page that would read as "no candidates". Without the whole
+        // run it is not a page to show.
+        const whole = await readPage("all", result.run.id);
+        if (!whole.ok) {
+          await database.close();
+          return Object.freeze({ status: "unavailable" });
+        }
+        result = whole;
+      }
     }
 
     const [{ review, facets }, requirementLabels] = await Promise.all([
