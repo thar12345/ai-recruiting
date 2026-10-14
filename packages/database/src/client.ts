@@ -9,6 +9,11 @@ import {
 } from "./company-facts-repository.ts";
 import { ReadDiagnosticPool } from "./read-diagnostic-pool.ts";
 import {
+  acquireSharedDatabaseRuntime,
+  sharedRuntimeKey,
+  type SharedDatabaseRuntime,
+} from "./shared-database-runtime.ts";
+import {
   diagnoseReadFailure,
   observeRead,
   reportReadDiagnostic,
@@ -123,11 +128,7 @@ import type {
 } from "@provena/application";
 import type { PoolConfig } from "pg";
 
-import {
-  Prisma,
-  PrismaClient,
-  type PrismaClient as GeneratedPrismaClient,
-} from "./generated/prisma/client.ts";
+import { Prisma, PrismaClient } from "./generated/prisma/client.ts";
 import {
   evaluateSchemaCompatibility,
   type SchemaCompatibility,
@@ -488,7 +489,7 @@ function runtimeSettings(
         applicationName: "provena_web",
         connectionTimeout: 10_000,
         idleTransactionTimeout: 10_000,
-        maximumConnections: 3,
+        maximumConnections: 10,
         statementTimeout: 10_000,
         transactionMaxWait: 2_000,
         transactionTimeout: 10_000,
@@ -550,9 +551,44 @@ function reportPoolError(callback: (() => void) | undefined): void {
   }
 }
 
+function constructDatabaseConnection(
+  poolConfig: Readonly<PoolConfig>,
+  settings: ReturnType<typeof runtimeSettings>,
+  diagnosticPool: boolean,
+  onError: (() => void) | undefined,
+): SharedDatabaseRuntime {
+  const pool = diagnosticPool ? new ReadDiagnosticPool(poolConfig) : undefined;
+  const adapter = new PrismaPg(pool ?? poolConfig, {
+    disposeExternalPool: true,
+    onPoolError: () => reportPoolError(onError),
+    schema: "app",
+  });
+  const client = new PrismaClient({
+    adapter,
+    errorFormat: "minimal",
+    transactionOptions: {
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      maxWait: settings.transactionMaxWait,
+      timeout: settings.transactionTimeout,
+    },
+  });
+  return { client, pool };
+}
+
 /**
- * Construct one server-runtime Prisma client backed by a deliberately small
- * node-postgres pool. Callers own the returned handle and must close it.
+ * Construct a server-runtime database facade over a deliberately small
+ * node-postgres pool.
+ *
+ * The interactive web runtime without an execution profile shares one Prisma
+ * client and pool per server instance, keyed by connection string, so repeated
+ * calls reuse warm connections instead of paying client construction and a new
+ * TLS/SCRAM handshake each time. Callers still own the returned facade and
+ * must close it: closing refuses further calls on that facade but leaves the
+ * shared pool open for the next one. A regenerated Prisma client during local
+ * development needs a dev-server restart to replace the retained client.
+ *
+ * Every other runtime and profile builds a private client and pool per call;
+ * `close()` disconnects them, and only those runtimes honour `onError`.
  */
 export function createDatabase(
   connectionString: string,
@@ -564,26 +600,26 @@ export function createDatabase(
     options.executionProfile,
   );
   const settings = runtimeSettings(options.runtime, options.executionProfile);
-  let client: GeneratedPrismaClient;
-  const observedPool =
-    options.readDiagnostics === undefined
-      ? undefined
-      : new ReadDiagnosticPool(poolConfig, options.readDiagnostics);
+  const shared =
+    options.runtime === "web" && options.executionProfile === undefined;
+  let connection: SharedDatabaseRuntime;
   try {
-    const adapter = new PrismaPg(observedPool ?? poolConfig, {
-      disposeExternalPool: true,
-      onPoolError: () => reportPoolError(options.onError),
-      schema: "app",
-    });
-    client = new PrismaClient({
-      adapter,
-      errorFormat: "minimal",
-      transactionOptions: {
-        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-        maxWait: settings.transactionMaxWait,
-        timeout: settings.transactionTimeout,
-      },
-    });
+    connection = shared
+      ? acquireSharedDatabaseRuntime(
+          sharedRuntimeKey(
+            options.runtime,
+            options.executionProfile,
+            connectionString,
+          ),
+          () =>
+            constructDatabaseConnection(poolConfig, settings, true, undefined),
+        )
+      : constructDatabaseConnection(
+          poolConfig,
+          settings,
+          options.readDiagnostics !== undefined,
+          options.onError,
+        );
   } catch (error) {
     if (options.readDiagnostics === undefined) throw new RuntimeDatabaseError();
     throw diagnoseReadFailure(
@@ -594,6 +630,17 @@ export function createDatabase(
       performance.now(),
     );
   }
+  const { client } = connection;
+  const observedPool =
+    options.readDiagnostics === undefined ? undefined : connection.pool;
+  const withReportedConnection = <T>(read: () => Promise<T>): Promise<T> =>
+    observedPool === undefined
+      ? read()
+      : observedPool.withOperation(
+          "database_connection",
+          options.readDiagnostics,
+          read,
+        );
 
   reportReadDiagnostic(options.readDiagnostics, {
     operation: "database_handle",
@@ -607,19 +654,22 @@ export function createDatabase(
     query,
     ...values
   ) => {
-    if (options.readDiagnostics === undefined)
+    if (options.readDiagnostics === undefined || observedPool === undefined)
       return client.$queryRaw(query, ...values);
     // SQL identifiers are compiled source; values and raw query text never cross.
     const name = query[0]?.match(
       /^\s*select\s+private\.([a-z][a-z0-9_]*)\s*\(/u,
     )?.[1];
-    return observedPool!.withOperation(name ?? "database_query", () =>
-      observeRead(
-        options.readDiagnostics,
-        name ?? "database_query",
-        "sql",
-        () => client.$queryRaw(query, ...values),
-      ),
+    return observedPool.withOperation(
+      name ?? "database_query",
+      options.readDiagnostics,
+      () =>
+        observeRead(
+          options.readDiagnostics,
+          name ?? "database_query",
+          "sql",
+          () => client.$queryRaw(query, ...values),
+        ),
     );
   };
   const publication = createCampaignPublicationRepository(
@@ -632,14 +682,16 @@ export function createDatabase(
   );
   const campaignMembers = createCampaignMembersRepository(
     (read) =>
-      client.$transaction(
-        async (transaction) => {
-          await transaction.$executeRaw`set transaction read only`;
-          return read((query, ...values) =>
-            transaction.$queryRaw(query, ...values),
-          );
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      withReportedConnection(() =>
+        client.$transaction(
+          async (transaction) => {
+            await transaction.$executeRaw`set transaction read only`;
+            return read((query, ...values) =>
+              transaction.$queryRaw(query, ...values),
+            );
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+        ),
       ),
     {
       exports: (execute) =>
@@ -2296,12 +2348,15 @@ export function createDatabase(
     checkSchemaCompatibility: async (): Promise<SchemaCompatibility> => {
       if (closed) throw new RuntimeDatabaseError();
       try {
-        const rows = await client.$queryRaw<
-          readonly {
-            readonly currentRevision: string | null;
-            readonly minimumRuntimeRevision: string | null;
-          }[]
-        >`select current_revision as "currentRevision", minimum_runtime_revision as "minimumRuntimeRevision" from private.current_schema_state()`;
+        const rows = await withReportedConnection(
+          () =>
+            client.$queryRaw<
+              readonly {
+                readonly currentRevision: string | null;
+                readonly minimumRuntimeRevision: string | null;
+              }[]
+            >`select current_revision as "currentRevision", minimum_runtime_revision as "minimumRuntimeRevision" from private.current_schema_state()`,
+        );
         if (
           !Array.isArray(rows) ||
           rows.length !== 1 ||
@@ -2321,6 +2376,11 @@ export function createDatabase(
       }
     },
     close: async (): Promise<void> => {
+      if (shared) {
+        // The pool outlives every facade; only this facade stops serving.
+        closed = true;
+        return;
+      }
       if (closing !== undefined) return closing;
       closed = true;
       closing = client.$disconnect().catch(() => {

@@ -94,10 +94,10 @@ Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
 3. `exactInput(formData, allowedKeys)` rejects extra, missing or repeated keys,
    then a `.strict()` Zod schema validates the values.
 4. `correlationId = randomUUID()` is minted per command, not taken from headers.
-5. `createDatabase(loadWebServerConfig().databaseUrl, { runtime: "web" })` opens a
-   short-lived handle.
+5. `createDatabase(loadWebServerConfig().databaseUrl, { runtime: "web" })` returns
+   a per-call facade over the web server's shared pool.
 6. The application use case runs. `catch` maps to `unavailable` and `finally`
-   closes the database.
+   closes the facade. Closing leaves the pool open.
 7. The outcome maps to a result: `forbidden` redirects to `/not-authorized`,
    `not_found` and `conflict` become error states.
 8. On success it calls `scheduleCommittedOutboxWake`, then `revalidatePath`, and
@@ -122,8 +122,10 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 ## Data access rules
 
 - All product data goes through `createDatabase(url, {runtime})`. Runtimes are
-  `web`, `web-readiness` and the `slack-interaction` profile. Every helper is
-  short-lived: open, call the use case, close. See [database-access.md](database-access.md).
+  `web`, `web-readiness` and the `slack-interaction` profile. Every helper
+  opens a facade, calls the use case and closes it. The `web` runtime reuses one
+  pool per server instance. Readiness and the `slack-interaction` profile build
+  a private pool per call. See [database-access.md](database-access.md).
 - `apps/web/eslint.config.mjs` allows only `@provena/config/web-public`,
   `web-server` and `web-readiness`, and only ingress, Slack interactive, Slack
   compose, campaign copy ingress and `jd-extraction` integration subpaths.

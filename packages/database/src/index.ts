@@ -223,6 +223,10 @@ export {
   type DatabaseRuntime,
 } from "./client.ts";
 export {
+  resetSharedDatabaseRuntimes,
+  sharedDatabaseRuntimeStatistics,
+} from "./shared-database-runtime.ts";
+export {
   evaluateSchemaCompatibility,
   MAX_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,

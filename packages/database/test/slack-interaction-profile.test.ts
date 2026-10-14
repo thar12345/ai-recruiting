@@ -32,7 +32,7 @@ describe("Slack synchronous database profile", () => {
   it("preserves ordinary web and worker execution bounds", () => {
     expect(createDatabasePoolConfig(url, "web")).toMatchObject({
       statement_timeout: 10_000,
-      max: 3,
+      max: 10,
     });
     expect(createDatabasePoolConfig(url, "worker")).toMatchObject({
       statement_timeout: 60_000,
