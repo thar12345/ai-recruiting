@@ -252,13 +252,22 @@ export async function loadSourcingResultsData(
     // already carries the right page and pagination rather than flashing
     // every band merged.
     if (page.band === "all") {
-      const rebanded =
-        result.run.kind === "checklist" && band === "all"
-          ? await readPage("match", result.run.id)
-          : result.run.kind === "legacy" && band === "match"
-            ? await readPage("all", result.run.id)
-            : null;
-      if (rebanded?.ok) result = rebanded;
+      if (result.run.kind === "checklist" && band === "all") {
+        // The first page was read without a band, so it is a readable page
+        // of the whole run if this correction is refused.
+        const rebanded = await readPage("match", result.run.id);
+        if (rebanded.ok) result = rebanded;
+      } else if (result.run.kind === "legacy" && band === "match") {
+        // The first page was filtered to a band this run does not have: an
+        // empty page that would read as "no candidates". Without the whole
+        // run it is not a page to show.
+        const whole = await readPage("all", result.run.id);
+        if (!whole.ok) {
+          await database.close();
+          return Object.freeze({ status: "unavailable" });
+        }
+        result = whole;
+      }
     }
 
     const [{ review, facets }, requirementLabels] = await Promise.all([

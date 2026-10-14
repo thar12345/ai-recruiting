@@ -894,22 +894,50 @@ describe("sourcing results data", () => {
       expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
     });
 
-    it("keeps the first page when the correcting read is refused", async () => {
-      workspaceWithLatestRun(latestRunBase);
+    it("keeps the whole-run first page when the checklist correction is refused", async () => {
       mocks.loadSourcingRunResultsPage
-        .mockResolvedValueOnce({
-          ...read,
-          run: { ...legacyRun, id: "latest-run" },
-        })
+        .mockResolvedValueOnce({ ...read, run: checklistRun })
         .mockResolvedValueOnce({
           error: { code: "sourcing_run_results_run_not_found", kind: "x" },
           ok: false,
         });
 
-      const result = await loadSourcingResultsData("role-id", null, unpinned);
+      const result = await loadSourcingResultsData("role-id", null, page);
 
-      expect(result).toMatchObject({ status: "ready" });
+      expect(bandsAsked()).toHaveLength(2);
+      expect(result).toMatchObject({
+        status: "ready",
+        view: { outcome: "loaded" },
+      });
     });
+
+    it.each([
+      ["a missing run", "sourcing_run_results_run_not_found", "not_found"],
+      ["a forbidden actor", "sourcing_run_results_forbidden", "forbidden"],
+    ])(
+      "is unavailable, not an empty page, when the whole-run re-read of a legacy run hinted as banded is refused for %s",
+      async (_name, code, kind) => {
+        workspaceWithLatestRun(latestRunBase);
+        mocks.loadSourcingRunResultsPage
+          .mockResolvedValueOnce({
+            ...read,
+            run: { ...legacyRun, id: "latest-run" },
+            pagination: { ...read.pagination, totalCount: 0 },
+          })
+          .mockResolvedValueOnce({ error: { code, kind }, ok: false });
+
+        const result = await loadSourcingResultsData("role-id", null, unpinned);
+
+        expect(result).toEqual({ status: "unavailable" });
+        expect(bandsAsked()).toEqual([
+          { band: "match", runId: null, tier: "all" },
+          { band: "all", runId: "latest-run", tier: "2" },
+        ]);
+        expect(mocks.loadSourcingRunReviewFacets).not.toHaveBeenCalled();
+        // One handle for the shared workspace read, one for the results.
+        expect(mocks.close).toHaveBeenCalledTimes(2);
+      },
+    );
 
     it("never overrides a band the caller chose, and never sends it with a tier", async () => {
       workspaceWithLatestRun(latestRunBase);
