@@ -185,6 +185,19 @@ address bar is written without a request through `useSourcingAddressWriter`.
 while a hold or a refresh is pending waits, only the latest address is kept, and
 it is written once nothing is pending.
 
+A Review decision renders before the server has recorded it.
+`CandidateDecisionSavesProvider`
+(`apps/web/src/features/roles/components/sourcing/candidate-decision-saves.tsx`)
+is mounted once by `SourcingResults`. On confirm it shows the decision through
+`useOptimistic`, counts it in the run's decided and undecided figures, and queues
+the request on one client promise chain, so the server receives one decision at a
+time in confirm order. Each confirm carries a new idempotency key, and a retry of
+an uncertain save repeats the same request and key. The page the action itself
+refreshes reconciles the rows and the run's counts, and the number ready for
+Outreach is read from that page only. A refusal puts the decision back to the
+stored one, or to none, and the candidate shows the refusal. The poller's hold
+spans the whole queue.
+
 ## Invariants
 
 - Events carry identifiers only. All sourcing envelopes extend

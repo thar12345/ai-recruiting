@@ -8,7 +8,10 @@ import {
   SourcingSkeleton,
 } from "@/features/roles/components/sourcing/sourcing-skeleton";
 import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
-import { loadSourcingResultsData } from "@/features/roles/sourcing-results-data";
+import {
+  loadSourcingResultsData,
+  loadSourcingReviewActor,
+} from "@/features/roles/sourcing-results-data";
 import {
   parseSourcingResultsPage,
   sourcingResultsQuerySignature,
@@ -69,9 +72,13 @@ async function SourcingResultsSection({
   roleId: string;
   threadId: string | null;
 }) {
-  const data = await loadSourcingResultsData(roleId, threadId, page);
+  const [data, actor] = await Promise.all([
+    loadSourcingResultsData(roleId, threadId, page),
+    loadSourcingReviewActor(),
+  ]);
   return (
     <SourcingResults
+      actor={actor}
       candidateId={page.candidateId}
       data={data}
       reviewRuns={reviewRuns}

@@ -1,6 +1,5 @@
 import {
   toSourcingResultsDecisionPresentation,
-  type SourcingResultsDecisionView,
   type SourcingResultsPageQuery,
   type SourcingResultsReviewRunView,
   type SourcingResultsView,
@@ -25,7 +24,6 @@ export function CandidateCardGrid({
   requirementLabels,
   review,
   asOfUtc,
-  onDecided,
 }: Readonly<{
   /** The Focus view with one candidate selected. */
   focusHref: (resultId: string) => string;
@@ -37,7 +35,6 @@ export function CandidateCardGrid({
   requirementLabels: Readonly<Record<string, string>>;
   review: SourcingResultsReviewRunView | null;
   asOfUtc: string;
-  onDecided?: ((decision: SourcingResultsDecisionView) => void) | undefined;
 }>) {
   if (view.rows.length === 0) {
     return <ResultsPageEmpty query={query} t={t} view={view} />;
@@ -54,7 +51,6 @@ export function CandidateCardGrid({
           <CandidateCard
             asOfUtc={asOfUtc}
             focusHref={focusHref(row.resultId)}
-            onDecided={onDecided}
             presentation={toSourcingResultsDecisionPresentation(
               query,
               view.pagination,

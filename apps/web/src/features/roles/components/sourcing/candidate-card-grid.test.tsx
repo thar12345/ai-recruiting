@@ -11,6 +11,7 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
 import { renderWithIntl } from "@/test/render-with-intl";
 import { approveThroughDialog } from "./approve-through-dialog";
 import { CandidateCardGrid } from "./candidate-card-grid";
+import { WithDecisionSaves } from "./results-test-harness";
 import {
   data,
   query as baseQuery,
@@ -45,25 +46,27 @@ function Harness() {
   if (fixture.status !== "ready" || fixture.view.outcome !== "loaded")
     throw new Error("Fixture must be a loaded view.");
   return (
-    <CandidateCardGrid
-      asOfUtc="2026-01-15"
-      focusHref={(resultId) =>
-        `/roles/${roleId}/sourcing?candidate=${resultId}`
-      }
-      query={{
-        ...baseQuery,
-        band: "near_miss",
-        pageSize: 25,
-        review: "undecided",
-        view: "cards",
-      }}
-      requirementLabels={{}}
-      review={reviewRun}
-      roleId={roleId}
-      t={t}
-      threadId={null}
-      view={fixture.view}
-    />
+    <WithDecisionSaves rows={fixture.view.rows}>
+      <CandidateCardGrid
+        asOfUtc="2026-01-15"
+        focusHref={(resultId) =>
+          `/roles/${roleId}/sourcing?candidate=${resultId}`
+        }
+        query={{
+          ...baseQuery,
+          band: "near_miss",
+          pageSize: 25,
+          review: "undecided",
+          view: "cards",
+        }}
+        requirementLabels={{}}
+        review={reviewRun}
+        roleId={roleId}
+        t={t}
+        threadId={null}
+        view={fixture.view}
+      />
+    </WithDecisionSaves>
   );
 }
 

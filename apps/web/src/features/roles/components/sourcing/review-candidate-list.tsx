@@ -4,11 +4,12 @@ import { useTranslations } from "next-intl";
 
 import {
   candidateStatus,
-  type SourcingResultsDecisionView,
   type SourcingResultsRowView,
   type SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 
+import { CandidateDecisionRefusalCaption } from "./candidate-decision-refusal";
+import { useCandidateDecisionSaves } from "./candidate-decision-saves";
 import {
   CandidateStatus,
   CandidateStatusIcon,
@@ -22,8 +23,8 @@ const currentItemAriaValue = "true" as const;
  * PRO-370. The Focus view's candidates, one button per row: name, status in
  * words beside its icon, and score. The selected row is `aria-current`, which
  * a screen reader announces and the border and fill show; the status never
- * rests on colour. `decisions` holds receipts of decisions made here, which
- * win over the stored one until the refreshed page carries it.
+ * rests on colour. A decision the Member just confirmed shows at once, and one
+ * the server refused says so under the candidate's status (PRO-430).
  *
  * An Also-in status keeps its words but not its link: the row is the button,
  * and the detail pane carries the link.
@@ -34,7 +35,6 @@ const currentItemAriaValue = "true" as const;
  * description the selected row is announced with.
  */
 export function ReviewCandidateList({
-  decisions,
   describedBy,
   onSelect,
   roleId,
@@ -43,7 +43,6 @@ export function ReviewCandidateList({
   selectedId,
   threadId,
 }: Readonly<{
-  decisions: ReadonlyMap<string, SourcingResultsDecisionView>;
   describedBy?: string | undefined;
   onSelect: (resultId: string) => void;
   roleId: string;
@@ -53,6 +52,7 @@ export function ReviewCandidateList({
   threadId: string | null;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
+  const saves = useCandidateDecisionSaves();
   const isChecklist = run.kind === "checklist";
   const tabStopId = rows.some((row) => row.resultId === selectedId)
     ? selectedId
@@ -61,10 +61,8 @@ export function ReviewCandidateList({
     <section aria-label={t("review.listLabel")}>
       <ul className="flex flex-col gap-1">
         {rows.map((row) => {
-          const status = candidateStatus(
-            row,
-            decisions.get(row.resultId) ?? row.review?.decision ?? null,
-          );
+          const status = candidateStatus(row, saves.decisionFor(row.resultId));
+          const refusal = saves.refusalFor(row.resultId);
           const isSelected = row.resultId === selectedId;
           return (
             <li key={row.resultId}>
@@ -97,6 +95,9 @@ export function ReviewCandidateList({
                       />
                     </span>
                   </span>
+                  {refusal === null ? null : (
+                    <CandidateDecisionRefusalCaption refusal={refusal} />
+                  )}
                 </span>
                 <span className="shrink-0 type-caption text-muted-foreground">
                   {isChecklist ? checklistScoreText(t, row) : matchText(t, row)}

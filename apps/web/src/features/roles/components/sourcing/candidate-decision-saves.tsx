@@ -1,0 +1,308 @@
+"use client";
+
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
+
+import { unstable_rethrow } from "next/navigation";
+import { useTranslations } from "next-intl";
+
+import {
+  approveCandidateFromResultsAction,
+  rejectCandidateFromResultsAction,
+} from "@/features/roles/candidate-decision-actions";
+import {
+  idleCandidateDecisionActionState,
+  type CandidateDecisionActionErrorCode,
+  type CandidateDecisionActionState,
+} from "@/features/roles/candidate-decision-action-state";
+import {
+  isUndecidedReviewable,
+  type SourcingResultsDecisionView,
+  type SourcingResultsRowView,
+} from "@/features/roles/sourcing-results-view-model";
+
+import { useSourcingPollHold } from "./sourcing-status-poller";
+
+export type CandidateDecisionVariant = "approve" | "reject";
+
+/** The signed-in Member, who an optimistic decision is shown as made by. */
+export type CandidateDecisionActor = Readonly<{
+  displayName: string | null;
+  memberId: string;
+}>;
+
+type SaveRow = Pick<SourcingResultsRowView, "fullName" | "resultId" | "review">;
+
+/** A save the Member confirmed. `request` is exactly what the action receives,
+ * idempotency key included, so a retry of an uncertain save repeats it. */
+export type CandidateDecisionSave = Readonly<{
+  optimistic: SourcingResultsDecisionView;
+  request: FormData;
+  resultId: string;
+  variant: CandidateDecisionVariant;
+}>;
+
+/** Why the server did not record a confirmed decision. */
+export type CandidateDecisionRefusal = Readonly<{
+  code: CandidateDecisionActionErrorCode;
+  existingDecision?:
+    | Readonly<{ action: "approve" | "reject"; reason: string | null }>
+    | undefined;
+  variant: CandidateDecisionVariant;
+}>;
+
+type SaveEntry = Readonly<
+  CandidateDecisionSave & { name: string } & (
+      | { status: "queued" | "saving" }
+      | { status: "saved"; decision: SourcingResultsDecisionView }
+      | ({ status: "refused" } & Omit<CandidateDecisionRefusal, "variant">)
+    )
+>;
+
+type Announcement = Readonly<{
+  kind: "saving" | "saved" | "failed";
+  name: string;
+  variant: CandidateDecisionVariant;
+}>;
+
+export type CandidateDecisionSaves = Readonly<{
+  actor: CandidateDecisionActor;
+  /** Whether any confirmed decision has not been answered yet. */
+  anyPending: boolean;
+  /** How many rows the page still stores as undecided that the Member has
+   * decided and shows as decided. */
+  decidedDelta: number;
+  /** The candidates the Member has decided here and not been refused. */
+  decidedIds: ReadonlySet<string>;
+  /** What to show as the candidate's decision: the stored one, the one just
+   * confirmed or the one just saved. A refused decision is never shown. */
+  decisionFor: (resultId: string) => SourcingResultsDecisionView | null;
+  refusalFor: (resultId: string) => CandidateDecisionRefusal | null;
+  /** Repeats a save whose outcome is unknown, under the same key. */
+  retry: (resultId: string) => void;
+  submit: (save: CandidateDecisionSave) => void;
+}>;
+
+const CandidateDecisionSavesContext =
+  createContext<CandidateDecisionSaves | null>(null);
+
+async function safelyDecide(
+  decide: typeof approveCandidateFromResultsAction,
+  state: CandidateDecisionActionState,
+  formData: FormData,
+): Promise<CandidateDecisionActionState> {
+  try {
+    return await decide(state, formData);
+  } catch (error) {
+    unstable_rethrow(error);
+    return { status: "error", code: "unavailable" };
+  }
+}
+
+function applyOptimistic(
+  current: ReadonlyMap<string, SourcingResultsDecisionView>,
+  change: Readonly<{ decision: SourcingResultsDecisionView; resultId: string }>,
+): ReadonlyMap<string, SourcingResultsDecisionView> {
+  return new Map(current).set(change.resultId, change.decision);
+}
+
+/**
+ * PRO-430. The Review step's decisions, shown the moment a Member confirms
+ * them and saved one at a time in the order they were confirmed.
+ *
+ * `useOptimistic` carries the confirmed decision over the stored ones for as
+ * long as the saves run, but React settles concurrent actions together, so the
+ * overlay alone cannot tell one refused candidate from another still saving.
+ * Each candidate's own outcome is therefore kept in `entries`, which decides
+ * what is shown: a refused decision is replaced by the stored one (none, or
+ * another Member's), a saved one by its receipt, and anything else by the
+ * overlay.
+ *
+ * One promise chain holds the saves in order, so the server never sees two at
+ * once. The status poller waits while any is unanswered.
+ */
+export function CandidateDecisionSavesProvider({
+  actor,
+  children,
+  rows,
+}: Readonly<{
+  actor: CandidateDecisionActor;
+  children: ReactNode;
+  rows: readonly SaveRow[];
+}>) {
+  const tAnnounce = useTranslations("Product.Role.sourcing.review.announce");
+  const tDecision = useTranslations("Product.Role.sourcing.results.decision");
+  const tReject = useTranslations("Product.rejection");
+  const [entries, setEntries] = useState<ReadonlyMap<string, SaveEntry>>(
+    () => new Map(),
+  );
+  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+  const [transitionPending, startTransition] = useTransition();
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  const stored = useMemo(() => {
+    const decisions = new Map<string, SourcingResultsDecisionView>();
+    for (const row of rows) {
+      if (row.review?.decision != null)
+        decisions.set(row.resultId, row.review.decision);
+    }
+    return decisions;
+  }, [rows]);
+  const [overlay, addOptimistic] = useOptimistic(stored, applyOptimistic);
+
+  const anyPending =
+    transitionPending ||
+    [...entries.values()].some(
+      (entry) => entry.status === "queued" || entry.status === "saving",
+    );
+  useSourcingPollHold(anyPending);
+
+  const decisionFor = (resultId: string) => {
+    const entry = entries.get(resultId);
+    if (entry?.status === "refused") return stored.get(resultId) ?? null;
+    if (entry?.status === "saved") return entry.decision;
+    return overlay.get(resultId) ?? null;
+  };
+
+  const save = async (
+    item: CandidateDecisionSave & { name: string },
+  ): Promise<CandidateDecisionActionState> => {
+    setEntries((previous) =>
+      new Map(previous).set(item.resultId, { ...item, status: "saving" }),
+    );
+    const result = await safelyDecide(
+      item.variant === "approve"
+        ? approveCandidateFromResultsAction
+        : rejectCandidateFromResultsAction,
+      idleCandidateDecisionActionState,
+      item.request,
+    );
+    const { name, optimistic, request, resultId, variant } = item;
+    if (result.status === "success") {
+      setEntries((previous) =>
+        new Map(previous).set(resultId, {
+          decision: {
+            ...result.decision,
+            reasonText: result.decision.reasonText ?? optimistic.reasonText,
+          },
+          name,
+          optimistic,
+          request,
+          resultId,
+          status: "saved",
+          variant,
+        }),
+      );
+      setAnnouncement({ kind: "saved", name, variant });
+    } else {
+      setEntries((previous) =>
+        new Map(previous).set(resultId, {
+          code: result.status === "error" ? result.code : "unavailable",
+          existingDecision:
+            result.status === "error" ? result.existingDecision : undefined,
+          name,
+          optimistic,
+          request,
+          resultId,
+          status: "refused",
+          variant,
+        }),
+      );
+      setAnnouncement({ kind: "failed", name, variant });
+    }
+    return result;
+  };
+
+  const enqueue = (item: CandidateDecisionSave & { name: string }) => {
+    setEntries((previous) =>
+      new Map(previous).set(item.resultId, { ...item, status: "queued" }),
+    );
+    setAnnouncement({ kind: "saving", name: item.name, variant: item.variant });
+    startTransition(async () => {
+      // The overlay must be set before the first await.
+      addOptimistic({ decision: item.optimistic, resultId: item.resultId });
+      const chained = queue.current.then(
+        () => save(item),
+        () => save(item),
+      );
+      queue.current = chained;
+      await chained;
+    });
+  };
+
+  const nameOf = (resultId: string) =>
+    rows.find((row) => row.resultId === resultId)?.fullName ?? "";
+
+  const value: CandidateDecisionSaves = {
+    actor,
+    anyPending,
+    decidedDelta: rows.filter(
+      (row) => isUndecidedReviewable(row) && decisionFor(row.resultId) !== null,
+    ).length,
+    decidedIds: new Set(
+      [...entries.values()]
+        .filter((entry) => entry.status !== "refused")
+        .map((entry) => entry.resultId),
+    ),
+    decisionFor,
+    refusalFor: (resultId) => {
+      const entry = entries.get(resultId);
+      return entry?.status === "refused"
+        ? {
+            code: entry.code,
+            existingDecision: entry.existingDecision,
+            variant: entry.variant,
+          }
+        : null;
+    },
+    retry: (resultId) => {
+      const entry = entries.get(resultId);
+      if (entry?.status !== "refused" || entry.code !== "unavailable") return;
+      enqueue({
+        name: entry.name,
+        optimistic: entry.optimistic,
+        request: entry.request,
+        resultId: entry.resultId,
+        variant: entry.variant,
+      });
+    },
+    submit: (input) => enqueue({ ...input, name: nameOf(input.resultId) }),
+  };
+
+  const message =
+    announcement === null
+      ? ""
+      : announcement.kind === "saving"
+        ? announcement.variant === "approve"
+          ? tDecision("approveDialog.saving")
+          : tReject("saving")
+        : tAnnounce(announcement.kind, { name: announcement.name });
+
+  return (
+    <CandidateDecisionSavesContext value={value}>
+      {children}
+      <p className="sr-only" role="status">
+        {message}
+      </p>
+    </CandidateDecisionSavesContext>
+  );
+}
+
+/** The Review step's decisions. Only the results screen provides them. */
+export function useCandidateDecisionSaves(): CandidateDecisionSaves {
+  const context = useContext(CandidateDecisionSavesContext);
+  if (context === null) {
+    throw new Error(
+      "useCandidateDecisionSaves needs a CandidateDecisionSavesProvider.",
+    );
+  }
+  return context;
+}

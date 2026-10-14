@@ -15,12 +15,12 @@ import {
   nextUndecidedResultId,
   sourcingCandidateHref,
   toSourcingResultsDecisionPresentation,
-  type SourcingResultsDecisionView,
   type SourcingResultsPageQuery,
   type SourcingResultsReviewRunView,
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
+import { useCandidateDecisionSaves } from "./candidate-decision-saves";
 import {
   ReviewCandidateDetail,
   type ReviewDetailStepper,
@@ -28,10 +28,7 @@ import {
 import { ReviewCandidateList } from "./review-candidate-list";
 import { reviewShortcut } from "./review-shortcuts";
 import { useCriterionCorrections } from "./use-criterion-corrections";
-import {
-  useSourcingAddressWriter,
-  useSourcingPollHold,
-} from "./sourcing-status-poller";
+import { useSourcingAddressWriter } from "./sourcing-status-poller";
 
 /** Tailwind's `lg`: where the list and the detail pane sit side by side. */
 const sideBySideQuery = "(min-width: 64rem)";
@@ -53,17 +50,19 @@ type PendingFocus = "detail" | "panel" | "item";
  * until a candidate is chosen, and Back returns to it. That is CSS on
  * `data-explicit`, so the server's markup is the phone's too.
  *
- * Approving or rejecting records the decision here and moves to the next
- * undecided candidate on the page. The refreshed page may not carry the
- * decision yet, so `decisions` holds the receipts. When nothing is left, the
- * pane says so and offers the next page and Outreach.
+ * Approving or rejecting shows the decision at once and moves to the next
+ * undecided candidate on the page without waiting for the server (PRO-430):
+ * the decisions are held and saved, one at a time, by the provider above this
+ * view. When nothing is left, the pane says so and offers the next page and
+ * Outreach.
  *
  * A decision's action refreshes the page, and Next then fetches the page for
- * the address as it stands. Rewriting the address while that fetch is
- * in flight either drops its result, which leaves the run's counts stale until
- * a reload, or turns it into a full page load. So until the page carries every
- * decision made here, the advance, a choice and Back are shown at once and the
- * address is written once, with the latest of them, when that page arrives.
+ * the address as it stands. Rewriting the address while that fetch is in
+ * flight either drops its result, which leaves the run's counts stale until a
+ * reload, or turns it into a full page load. The address goes through the
+ * status poller's writer, which keeps only the latest address while a save or
+ * refresh is pending and writes it when they are done, so the advance, a
+ * choice and Back are shown at once.
  *
  * The verdicts the Member disagrees with are held here, once for the page, so
  * a disagreement survives choosing another candidate and goes with the
@@ -74,7 +73,7 @@ type PendingFocus = "detail" | "panel" | "item";
  * page. J and K move the selection; A and R press the Approve and Reject
  * buttons through refs into the decision controls, which open their reason
  * dialogs. The Cards view mounts none of this. `reviewShortcut` decides which
- * keys count, and no key counts while a decision is being saved.
+ * keys count. They keep working while earlier decisions save.
  */
 export function ReviewFocusView({
   asOfUtc,
@@ -106,22 +105,18 @@ export function ReviewFocusView({
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const { pagination, rows, run } = view;
-  const { draftsOf, forRow, markDecided } = useCriterionCorrections();
+  const saves = useCandidateDecisionSaves();
+  const { draftsOf, forRow } = useCriterionCorrections();
   const initial = focusSelection(rows, candidateId);
   const [selectedId, setSelectedId] = useState(initial.selectedId);
   const [explicit, setExplicit] = useState(initial.explicit);
   const [notOnPage, setNotOnPage] = useState(initial.notOnPage);
-  const [decisions, setDecisions] = useState<
-    ReadonlyMap<string, SourcingResultsDecisionView>
-  >(() => new Map());
   const [allDecided, setAllDecided] = useState(false);
-  // The address to write once the page carries the decisions made here: a
+  // The address a decision moved to, written once that move has been drawn: a
   // candidate, null for none, undefined when nothing waits.
-  const waitingAddress = useRef<string | null | undefined>(undefined);
+  const advancedAddress = useRef<string | null | undefined>(undefined);
   const pendingFocus = useRef<PendingFocus | null>(null);
   const adoptedFallbackFor = useRef<string | null>(null);
-  const [decisionPending, setDecisionPending] = useState(false);
-  useSourcingPollHold(decisionPending);
   const writeAddressWhenIdle = useSourcingAddressWriter();
   const approveTriggerRef = useRef<HTMLButtonElement>(null);
   const rejectTriggerRef = useRef<HTMLButtonElement>(null);
@@ -138,23 +133,15 @@ export function ReviewFocusView({
     ? focusSelection(rows, null).selectedId
     : selectedId;
   const selected = rows.find((row) => row.resultId === effectiveId) ?? null;
+  // A refused decision puts its candidate back among those left to decide, and
+  // the panel that said none were left is then wrong.
+  const showAllDecided =
+    allDecided && nextUndecidedResultId(rows, null, saves.decidedIds) === null;
 
   const writeCandidate = (resultId: string | null) => {
     writeAddressWhenIdle(
       sourcingCandidateHref(roleId, currentSearch, query, resultId),
     );
-  };
-
-  // A decision is on the page once its row carries it, or the row left the
-  // page because of a Decision filter.
-  const pageCarriesDecisions = [...decisions.keys()].every((resultId) => {
-    const decidedRow = rows.find((row) => row.resultId === resultId);
-    return decidedRow === undefined || decidedRow.review?.decision != null;
-  });
-
-  const writeAddress = (resultId: string | null) => {
-    if (pageCarriesDecisions) writeCandidate(resultId);
-    else waitingAddress.current = resultId;
   };
 
   const stacked = () =>
@@ -166,7 +153,7 @@ export function ReviewFocusView({
     setExplicit(true);
     setNotOnPage(false);
     setAllDecided(false);
-    writeAddress(resultId);
+    writeCandidate(resultId);
   };
 
   // Only a phone hides the list when a candidate is chosen, so only there
@@ -187,7 +174,6 @@ export function ReviewFocusView({
     const shortcut = reviewShortcut(event.nativeEvent, event.currentTarget);
     if (shortcut === null) return;
     event.preventDefault();
-    if (decisionPending) return;
     switch (shortcut) {
       case "approve":
         approveTriggerRef.current?.click();
@@ -211,17 +197,16 @@ export function ReviewFocusView({
     setExplicit(false);
     setNotOnPage(false);
     setAllDecided(false);
-    writeAddress(null);
+    writeCandidate(null);
   };
 
-  const decided = (resultId: string, decision: SourcingResultsDecisionView) => {
-    markDecided(resultId);
-    const receipts = new Map(decisions).set(resultId, decision);
-    setDecisions(receipts);
+  // The Member confirmed a decision: the list and the pane already show it, so
+  // the view moves on without waiting for the server.
+  const confirmed = (resultId: string) => {
     const next = nextUndecidedResultId(
       rows,
       resultId,
-      new Set(receipts.keys()),
+      new Set([...saves.decidedIds, resultId]),
     );
     if (next === null) {
       pendingFocus.current = "panel";
@@ -232,17 +217,15 @@ export function ReviewFocusView({
     setSelectedId(next);
     setExplicit(true);
     setNotOnPage(false);
-    waitingAddress.current = next;
+    advancedAddress.current = next;
   };
 
   useEffect(() => {
-    if (!pageCarriesDecisions || waitingAddress.current === undefined) return;
-    const address = waitingAddress.current;
-    waitingAddress.current = undefined;
-    writeCandidate(address);
-  });
-
-  useEffect(() => {
+    if (advancedAddress.current !== undefined) {
+      const address = advancedAddress.current;
+      advancedAddress.current = undefined;
+      writeCandidate(address);
+    }
     if (vanished && adoptedFallbackFor.current !== selectedId) {
       adoptedFallbackFor.current = selectedId;
       if (explicit && effectiveId !== null) writeCandidate(effectiveId);
@@ -284,7 +267,6 @@ export function ReviewFocusView({
     </Kbd>
   );
   const stepper: ReviewDetailStepper = {
-    disabled: decisionPending,
     hasNext: adjacentResultId(rows, effectiveId, 1) !== null,
     hasPrevious: adjacentResultId(rows, effectiveId, -1) !== null,
     nextHint: hint(t("review.shortcuts.next")),
@@ -312,7 +294,6 @@ export function ReviewFocusView({
             {t("review.selectPrompt")}
           </p>
           <ReviewCandidateList
-            decisions={decisions}
             describedBy={descriptionId}
             onSelect={choose}
             roleId={roleId}
@@ -323,7 +304,7 @@ export function ReviewFocusView({
           />
         </div>
         <div className="min-w-0 group-data-[explicit=false]/focus:max-lg:hidden">
-          {allDecided ? (
+          {showAllDecided ? (
             <section
               aria-label={t("review.detailLabel")}
               className="flex min-w-0 flex-col gap-4"
@@ -371,12 +352,10 @@ export function ReviewFocusView({
               asOfUtc={asOfUtc}
               correctionDrafts={draftsOf(selected)}
               corrections={forRow(selected)}
-              decision={decisions.get(selected.resultId) ?? null}
               headingRef={detailHeading}
               notOnPage={notOnPage}
               onBack={back}
-              onDecided={(decision) => decided(selected.resultId, decision)}
-              onPendingChange={setDecisionPending}
+              onConfirm={confirmed}
               presentation={toSourcingResultsDecisionPresentation(
                 { ...query, view: "focus" },
                 pagination,

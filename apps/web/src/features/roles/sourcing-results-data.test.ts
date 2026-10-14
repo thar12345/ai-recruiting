@@ -27,7 +27,10 @@ vi.mock("@/lib/sourcing-read-diagnostics", () => ({
   sourcingReadReporter: async () => undefined,
 }));
 
-import { loadSourcingResultsData } from "./sourcing-results-data";
+import {
+  loadSourcingResultsData,
+  loadSourcingReviewActor,
+} from "./sourcing-results-data";
 
 const database = { close: mocks.close };
 const actor = { id: "member-id", authUserId: "auth-id" };
@@ -775,5 +778,43 @@ describe("sourcing results data", () => {
         view: { outcome: "no_completed_run" },
       });
     });
+  });
+});
+
+describe("loadSourcingReviewActor", () => {
+  beforeEach(() => {
+    mocks.requireActiveMember.mockReset();
+  });
+
+  it("names the signed-in Member by id and display name only", async () => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: "auth-id",
+      avatarUrl: null,
+      displayName: "Synthetic Operator",
+      email: "operator@example.test",
+      id: "member-id",
+    });
+    const result = await loadSourcingReviewActor();
+    expect(result).toEqual({
+      displayName: "Synthetic Operator",
+      memberId: "member-id",
+    });
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it("keeps a Member with no display name as none, never a placeholder", async () => {
+    mocks.requireActiveMember.mockResolvedValue({
+      displayName: null,
+      id: "member-id",
+    });
+    await expect(loadSourcingReviewActor()).resolves.toEqual({
+      displayName: null,
+      memberId: "member-id",
+    });
+  });
+
+  it("does not catch a refused session, so its redirect still happens", async () => {
+    mocks.requireActiveMember.mockRejectedValue(new Error("redirect"));
+    await expect(loadSourcingReviewActor()).rejects.toThrow("redirect");
   });
 });

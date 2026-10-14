@@ -22,6 +22,7 @@ import type {
 import { renderWithIntl } from "@/test/render-with-intl";
 import { approveThroughDialog } from "./approve-through-dialog";
 import { ReviewActionBar } from "./review-action-bar";
+import { WithDecisionSaves } from "./results-test-harness";
 import {
   reviewRow,
   reviewRun,
@@ -66,34 +67,37 @@ function renderBar(
     approveHint?: ReactNode;
     approveTriggerRef?: React.RefObject<HTMLButtonElement | null>;
     corrections?: readonly CriterionCorrectionDraft[];
-    decision?: SourcingResultsDecisionView | null;
-    onDecided?: (decision: SourcingResultsDecisionView) => void;
-    onPendingChange?: (pending: boolean) => void;
+    onConfirm?: (resultId: string) => void;
     rejectHint?: ReactNode;
     rejectTriggerRef?: React.RefObject<HTMLButtonElement | null>;
     review?: SourcingResultsReviewRunView | null;
     row?: SourcingResultsRowView;
   }> = {},
 ) {
+  const shown = props.row ?? withReview();
   return renderWithIntl(
-    <ReviewActionBar
-      approveHint={props.approveHint}
-      approveTriggerRef={props.approveTriggerRef}
-      corrections={props.corrections ?? []}
-      decision={props.decision ?? null}
-      onDecided={props.onDecided ?? vi.fn()}
-      onPendingChange={props.onPendingChange}
-      presentation={presentation}
-      rejectHint={props.rejectHint}
-      rejectTriggerRef={props.rejectTriggerRef}
-      review={props.review === undefined ? reviewRun : props.review}
-      roleId={roleId}
-      row={props.row ?? withReview()}
-      runId={runId}
-      threadId={threadId}
-    />,
+    <WithDecisionSaves rows={[shown]}>
+      <ReviewActionBar
+        approveHint={props.approveHint}
+        approveTriggerRef={props.approveTriggerRef}
+        corrections={props.corrections ?? []}
+        onConfirm={props.onConfirm ?? vi.fn()}
+        presentation={presentation}
+        rejectHint={props.rejectHint}
+        rejectTriggerRef={props.rejectTriggerRef}
+        review={props.review === undefined ? reviewRun : props.review}
+        roleId={roleId}
+        row={shown}
+        runId={runId}
+        threadId={threadId}
+      />
+    </WithDecisionSaves>,
   );
 }
+
+/** What is rendered besides the queue's own announcement region. */
+const rendered = (container: HTMLElement) =>
+  container.querySelectorAll(":scope > :not([role=status])");
 
 beforeEach(() => {
   mocks.approve.mockReset();
@@ -123,22 +127,23 @@ describe("ReviewActionBar", () => {
     );
   });
 
-  it("reports a decision being saved to the view", async () => {
+  it("shows the decision and moves the view on without waiting for the server", async () => {
     let settle: (value: unknown) => void = () => undefined;
-    mocks.approve.mockImplementation(
-      () => new Promise((resolve) => (settle = resolve)),
-    );
-    const onPendingChange = vi.fn();
-    renderBar({ onPendingChange });
-    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    mocks.approve.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+    const onConfirm = vi.fn();
+    const decided = withReview();
+    renderBar({ onConfirm, row: decided });
     await approveThroughDialog(
       screen.getByRole("button", { name: "Approve and next" }),
     );
-    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(decided.resultId);
+    expect(
+      screen.getByText("Approved · Strong trajectory · in the Ready pool"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
     await act(async () => {
       settle({ decision, status: "success" });
     });
-    expect(onPendingChange).toHaveBeenLastCalledWith(false);
   });
 
   it("posts the same fence fields the card does", async () => {
@@ -162,16 +167,6 @@ describe("ReviewActionBar", () => {
       runId,
       strategyVersionId: decided.review?.strategyVersionId,
     });
-  });
-
-  it("reports a confirmed Approve to the view, which moves on", async () => {
-    mocks.approve.mockResolvedValue({ decision, status: "success" });
-    const onDecided = vi.fn();
-    renderBar({ onDecided });
-    await approveThroughDialog(
-      screen.getByRole("button", { name: "Approve and next" }),
-    );
-    expect(onDecided).toHaveBeenCalledExactlyOnceWith(decision);
   });
 
   it("stores where the candidate sat in the Focus view (PRO-344)", async () => {
@@ -228,8 +223,8 @@ describe("ReviewActionBar", () => {
       decision: { ...decision, action: "reject", reasonText: "Too senior" },
       status: "success",
     });
-    const onDecided = vi.fn();
-    renderBar({ onDecided });
+    const onConfirm = vi.fn();
+    renderBar({ onConfirm });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     });
@@ -239,7 +234,7 @@ describe("ReviewActionBar", () => {
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
     });
-    expect(onDecided).toHaveBeenCalledOnce();
+    expect(onConfirm).toHaveBeenCalledOnce();
     expect(screen.getByText("Rejected · Too senior")).toBeVisible();
   });
 
@@ -257,14 +252,6 @@ describe("ReviewActionBar", () => {
       }),
     });
     expect(screen.getByText("Rejected · Too senior")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
-  it("shows a decision made here before the refreshed page carries it", () => {
-    renderBar({ decision });
-    expect(
-      screen.getByText("Approved · in the Ready pool"),
-    ).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -298,17 +285,17 @@ describe("ReviewActionBar", () => {
     const { container } = renderBar({
       row: withReview(reviewOverrides, rowOverrides),
     });
-    expect(container).toBeEmptyDOMElement();
+    expect(rendered(container)).toHaveLength(0);
   });
 
   it("renders nothing when the run's review read failed", () => {
     const { container } = renderBar({ review: null });
-    expect(container).toBeEmptyDOMElement();
+    expect(rendered(container)).toHaveLength(0);
   });
 
   it("renders nothing for a row the facet read did not name", () => {
     const { container } = renderBar({ row });
-    expect(container).toBeEmptyDOMElement();
+    expect(rendered(container)).toHaveLength(0);
   });
 
   it("starts each candidate with its own idempotency key", async () => {
@@ -325,20 +312,21 @@ describe("ReviewActionBar", () => {
       screen.getByRole("button", { name: "Approve and next" }),
     );
     expect(
-      screen.getByRole("button", { name: "Retry same request" }),
+      await screen.findByRole("button", { name: "Retry same request" }),
     ).toBeInTheDocument();
     rerender(
-      <ReviewActionBar
-        corrections={[]}
-        decision={null}
-        onDecided={vi.fn()}
-        presentation={presentation}
-        review={reviewRun}
-        roleId={roleId}
-        row={second}
-        runId={runId}
-        threadId={threadId}
-      />,
+      <WithDecisionSaves rows={[withReview(), second]}>
+        <ReviewActionBar
+          corrections={[]}
+          onConfirm={vi.fn()}
+          presentation={presentation}
+          review={reviewRun}
+          roleId={roleId}
+          row={second}
+          runId={runId}
+          threadId={threadId}
+        />
+      </WithDecisionSaves>,
     );
     expect(
       screen.getByRole("button", { name: "Approve and next" }),

@@ -51,6 +51,19 @@ export type SourcingResultsData =
     }>
   | Readonly<{ status: "unavailable" }>;
 
+/** PRO-430. The signed-in Member, whom the Review step shows as the one who
+ * made a decision the moment it is confirmed, before the server's receipt. The
+ * session is verified once per request, so this adds no read. */
+export async function loadSourcingReviewActor(): Promise<
+  Readonly<{ displayName: string | null; memberId: string }>
+> {
+  const member = await requireActiveMember();
+  return Object.freeze({
+    displayName: member.displayName,
+    memberId: member.id,
+  });
+}
+
 /** The current strategy version's requirement id -> label map, read from the
  * workspace the thread was resolved from. Best-effort: a requirement can be
  * renamed or removed since a given run was searched, so a missing label is an

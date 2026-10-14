@@ -1,12 +1,23 @@
-import { fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  approve: vi.fn(),
+  reject: vi.fn(),
+}));
+vi.mock("@/features/roles/candidate-decision-actions", () => ({
+  approveCandidateFromResultsAction: mocks.approve,
+  rejectCandidateFromResultsAction: mocks.reject,
+}));
 
 import type {
   SourcingResultsDecisionView,
   SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { useCandidateDecisionSaves } from "./candidate-decision-saves";
 import { ReviewCandidateList } from "./review-candidate-list";
+import { WithDecisionSaves } from "./results-test-harness";
 import { reviewRow, roleId, row, run, threadId } from "./results-test-fixtures";
 
 const decision: SourcingResultsDecisionView = {
@@ -42,9 +53,28 @@ const third = person("cccccccc-cccc-4ccc-8ccc-cccccccccccc", "Theo Third", {
   }),
 });
 
+/** Confirms a decision on the first candidate, as its controls would. */
+function Confirm() {
+  const saves = useCandidateDecisionSaves();
+  return (
+    <button
+      onClick={() =>
+        saves.submit({
+          optimistic: decision,
+          request: new FormData(),
+          resultId: first.resultId,
+          variant: "approve",
+        })
+      }
+      type="button"
+    >
+      confirm first
+    </button>
+  );
+}
+
 function renderList(
   props: Readonly<{
-    decisions?: ReadonlyMap<string, SourcingResultsDecisionView>;
     describedBy?: string;
     onSelect?: (resultId: string) => void;
     rows?: readonly SourcingResultsRowView[];
@@ -52,23 +82,42 @@ function renderList(
     selectedId?: string | null;
   }> = {},
 ) {
+  const rows = props.rows ?? [first, second, third];
   return renderWithIntl(
-    <ReviewCandidateList
-      decisions={props.decisions ?? new Map()}
-      describedBy={props.describedBy}
-      onSelect={props.onSelect ?? vi.fn()}
-      roleId={roleId}
-      rows={props.rows ?? [first, second, third]}
-      run={{ ...run, kind: props.runKind ?? "legacy" }}
-      selectedId={props.selectedId ?? null}
-      threadId={threadId}
-    />,
+    <WithDecisionSaves rows={rows}>
+      <Confirm />
+      <ReviewCandidateList
+        describedBy={props.describedBy}
+        onSelect={props.onSelect ?? vi.fn()}
+        roleId={roleId}
+        rows={rows}
+        run={{ ...run, kind: props.runKind ?? "legacy" }}
+        selectedId={props.selectedId ?? null}
+        threadId={threadId}
+      />
+    </WithDecisionSaves>,
   );
 }
+
+const confirmFirst = async () => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "confirm first" }));
+  });
+};
 
 function item(name: string) {
   return screen.getByRole("button", { name: new RegExp(name, "u") });
 }
+
+const candidateButtons = () =>
+  within(
+    screen.getByRole("region", { name: "Candidates on this page" }),
+  ).getAllByRole("button");
+
+beforeEach(() => {
+  mocks.approve.mockReset();
+  mocks.reject.mockReset();
+});
 
 describe("ReviewCandidateList", () => {
   it("is a named region holding one button per candidate", () => {
@@ -118,7 +167,7 @@ describe("ReviewCandidateList", () => {
 
   it("marks each candidate as a list item for the shortcut handler", () => {
     renderList();
-    for (const button of screen.getAllByRole("button")) {
+    for (const button of candidateButtons()) {
       expect(button).toHaveAttribute("data-slot", "review-candidate-item");
     }
   });
@@ -134,17 +183,35 @@ describe("ReviewCandidateList", () => {
 
   it("marks nothing as current when nothing is selected", () => {
     renderList();
-    for (const button of screen.getAllByRole("button")) {
+    for (const button of candidateButtons()) {
       expect(button).not.toHaveAttribute("aria-current");
     }
   });
 
-  it("reads a decision made here ahead of the stored one", () => {
-    renderList({
-      decisions: new Map([[first.resultId, decision]]),
-    });
+  it("reads a decision just confirmed ahead of the stored one, before the server answers", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+    renderList();
+    await confirmFirst();
     expect(item("Jane Doe")).toHaveTextContent("Approved · in the Ready pool");
     expect(item("Jane Doe")).not.toHaveTextContent("Undecided");
+    expect(item("Dana Second")).toHaveTextContent("Undecided");
+    await act(async () => {
+      settle({ decision, status: "success" });
+    });
+  });
+
+  it("reads a refused decision as undecided again and says it was not recorded", async () => {
+    mocks.approve.mockResolvedValue({ status: "error", code: "forbidden" });
+    renderList();
+    await confirmFirst();
+    expect(item("Jane Doe")).toHaveTextContent("Undecided · eligible");
+    expect(item("Jane Doe")).not.toHaveTextContent("Approved");
+    expect(item("Jane Doe")).toHaveTextContent("Could not record the decision");
+    const icons = item("Jane Doe").querySelectorAll("svg");
+    for (const icon of icons)
+      expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(item("Dana Second")).not.toHaveTextContent("Could not record");
   });
 
   it("scores a checklist run by its displayed score and a legacy run by its match", () => {

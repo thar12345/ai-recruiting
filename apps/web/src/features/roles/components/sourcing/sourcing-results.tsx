@@ -33,6 +33,11 @@ import {
 } from "@/features/roles/sourcing-action-state";
 
 import { CandidateCardGrid } from "./candidate-card-grid";
+import {
+  CandidateDecisionSavesProvider,
+  useCandidateDecisionSaves,
+  type CandidateDecisionActor,
+} from "./candidate-decision-saves";
 import { ResultsBandTabs } from "./results-band-tabs";
 import type { Translate } from "./results-evidence";
 import { ResultsFilters } from "./results-filters";
@@ -194,13 +199,28 @@ function ReviewViewToggle({
  * one has no results.
  */
 export function SourcingResults({
-  candidateId,
-  data,
-  reviewRuns,
-  roleId,
-  query,
-  querySignature,
-}: Readonly<{
+  actor,
+  ...props
+}: SourcingResultsProps &
+  Readonly<{
+    /** The signed-in Member, shown as the one who made a decision at once. */
+    actor: CandidateDecisionActor;
+  }>) {
+  return (
+    <CandidateDecisionSavesProvider
+      actor={actor}
+      rows={
+        props.data.status === "ready" && props.data.view.outcome === "loaded"
+          ? props.data.view.rows
+          : []
+      }
+    >
+      <SourcingResultsContent {...props} />
+    </CandidateDecisionSavesProvider>
+  );
+}
+
+type SourcingResultsProps = Readonly<{
   /** The `?candidate=` the server read: the Focus view's first selection. */
   candidateId: string | null;
   data: SourcingResultsData;
@@ -208,8 +228,18 @@ export function SourcingResults({
   roleId: string;
   query: SourcingResultsPageQuery;
   querySignature: string;
-}>) {
+}>;
+
+function SourcingResultsContent({
+  candidateId,
+  data,
+  reviewRuns,
+  roleId,
+  query,
+  querySignature,
+}: SourcingResultsProps) {
   const t = useTranslations("Product.Role.sourcing");
+  const { decidedDelta } = useCandidateDecisionSaves();
   const router = useRouter();
   const stepNavigationPending = useStepNavigationPending();
   const [navigationPending, startNavigation] = useTransition();
@@ -287,7 +317,7 @@ export function SourcingResults({
           completedAt: loadedView.run.completedAt,
           undecidedCount:
             loadedView.run.status === "completed" && reviewRun !== null
-              ? reviewRun.undecidedCount
+              ? Math.max(0, reviewRun.undecidedCount - decidedDelta)
               : null,
         };
   const readyCount =
@@ -397,10 +427,13 @@ export function SourcingResults({
       resultId,
       { runId: loadedView!.run.id, threadId: threadId ?? undefined },
     );
-  const decidedCount =
+  // A decision the Member just confirmed counts at once; the run's own counts
+  // follow with the page the save refreshes (PRO-430).
+  const storedDecidedCount =
     reviewRun === null ? 0 : reviewRun.approvedCount + reviewRun.rejectedCount;
   const totalCount =
-    reviewRun === null ? 0 : decidedCount + reviewRun.undecidedCount;
+    reviewRun === null ? 0 : storedDecidedCount + reviewRun.undecidedCount;
+  const decidedCount = Math.min(totalCount, storedDecidedCount + decidedDelta);
   const progressText = t("review.progress", {
     decided: decidedCount,
     total: totalCount,

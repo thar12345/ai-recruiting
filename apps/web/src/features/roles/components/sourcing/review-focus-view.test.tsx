@@ -1,4 +1,10 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -31,7 +37,9 @@ import {
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { decisionActor } from "./results-test-harness";
 import { SourcingResults } from "./sourcing-results";
+import { SourcingStatusPoller } from "./sourcing-status-poller";
 import { data, query, reviewRow, roleId, row } from "./results-test-fixtures";
 
 const secondId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
@@ -74,6 +82,7 @@ function render(
 ) {
   return renderWithIntl(
     <SourcingResults
+      actor={decisionActor}
       candidateId={null}
       data={dataValue}
       reviewRuns={{
@@ -102,6 +111,18 @@ const selectedNames = () =>
 const approveButton = () =>
   detail().getByRole("button", { name: "Approve and next" });
 const rejectButton = () => detail().getByRole("button", { name: "Reject" });
+
+/** Picks a tag and presses the open Approve dialog's own Approve. */
+async function confirmApproval(dialog: HTMLElement) {
+  await act(async () => {
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Strong trajectory" }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+  });
+}
 
 async function pressInAct(
   target: Element,
@@ -230,40 +251,49 @@ describe("the Focus view's keyboard shortcuts", () => {
       expect(replaceState).not.toHaveBeenCalled();
     });
 
-    it("write the address only once the page carries a decision made here", async () => {
-      mocks.approve.mockResolvedValue({ decision, status: "success" });
+    it("write through the status poller's writer once the saves are done", async () => {
+      let settle: (value: unknown) => void = () => undefined;
+      mocks.approve.mockReturnValue(
+        new Promise((resolve) => (settle = resolve)),
+      );
       const ui = (rows: readonly SourcingResultsRowView[]) => (
-        <SourcingResults
-          candidateId={null}
-          data={data({ rows: [...rows] })}
-          reviewRuns={{
-            status: "ready",
-            result: { outcome: "loaded", runs: [], hasMore: false },
-          }}
+        <SourcingStatusPoller
+          activeRun={null}
+          currentVersionId={null}
+          otherChatBusy={false}
           roleId={roleId}
-          query={query}
-          querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
-        />
+          runActive={false}
+          threadId={null}
+          turn={null}
+        >
+          <SourcingResults
+            actor={decisionActor}
+            candidateId={null}
+            data={data({ rows: [...rows] })}
+            reviewRuns={{
+              status: "ready",
+              result: { outcome: "loaded", runs: [], hasMore: false },
+            }}
+            roleId={roleId}
+            query={query}
+            querySignature={sourcingResultsQuerySignature(
+              new URLSearchParams(),
+            )}
+          />
+        </SourcingStatusPoller>
       );
       const { rerender } = renderWithIntl(ui(three));
       await pressInAct(item(/Jane/u), "a");
-      const dialog = await screen.findByRole("dialog");
-      await act(async () => {
-        fireEvent.click(
-          within(dialog).getByRole("button", { name: "Strong trajectory" }),
-        );
-      });
-      await act(async () => {
-        fireEvent.click(
-          within(dialog).getByRole("button", { name: "Approve" }),
-        );
-      });
+      await confirmApproval(await screen.findByRole("dialog"));
       expect(selectedNames()[0]).toContain("Dana Second");
       key(item(/Dana/u), "j");
       expect(selectedNames()[0]).toContain("Theo Third");
-      // The refreshed page is still on its way: writing the address now would
-      // drop the fetch for it.
+      // The save is on its way: writing the address now would drop the page
+      // its action refreshes.
       expect(replaceState).not.toHaveBeenCalled();
+      await act(async () => {
+        settle({ decision, status: "success" });
+      });
       rerender(
         ui([decidedPerson(row.resultId, "Jane Doe"), three[1]!, three[2]!]),
       );
@@ -327,20 +357,6 @@ describe("the Focus view's keyboard shortcuts", () => {
   });
 
   describe("A", () => {
-    /** Picks a tag and presses the open Approve dialog's own Approve. */
-    async function confirmApproval(dialog: HTMLElement) {
-      await act(async () => {
-        fireEvent.click(
-          within(dialog).getByRole("button", { name: "Strong trajectory" }),
-        );
-      });
-      await act(async () => {
-        fireEvent.click(
-          within(dialog).getByRole("button", { name: "Approve" }),
-        );
-      });
-    }
-
     it("opens the Approve dialog and approves nothing until it is confirmed", async () => {
       render(data({ rows: three }));
       item(/Jane/u).focus();
@@ -520,81 +536,188 @@ describe("the Focus view's keyboard shortcuts", () => {
     });
   });
 
-  describe("while a decision is pending", () => {
-    it("blocks every shortcut and the step buttons until the save settles", async () => {
+  describe("while earlier decisions save", () => {
+    /** Opens a dialog from the selected candidate and picks its first answer. */
+    async function approveSelected(target: Element) {
+      await pressInAct(target, "a");
+      await confirmApproval(await screen.findByRole("dialog"));
+    }
+
+    it("keeps every shortcut and the step buttons working", async () => {
       let settle: (value: unknown) => void = () => undefined;
-      mocks.approve.mockImplementation(
-        () => new Promise((resolve) => (settle = resolve)),
+      mocks.approve.mockReturnValue(
+        new Promise((resolve) => (settle = resolve)),
       );
       render(data({ rows: three }));
-      // The open dialog hides the page from queries, so keep what is needed.
-      const jane = item(/Jane/u);
+      await approveSelected(item(/Jane/u));
+      expect(mocks.approve).toHaveBeenCalledOnce();
+      expect(item(/Jane/u)).toHaveTextContent("Approved");
+      expect(selectedNames()[0]).toContain("Dana Second");
       const next = detail().getByRole("button", { name: "Next candidate" });
       const previous = detail().getByRole("button", {
         name: "Previous candidate",
       });
-      await pressInAct(jane, "a");
-      const dialog = await screen.findByRole("dialog");
-      await act(async () => {
-        fireEvent.click(
-          within(dialog).getByRole("button", { name: "Strong trajectory" }),
-        );
-      });
-      await act(async () => {
-        fireEvent.click(
-          within(dialog).getByRole("button", { name: "Approve" }),
-        );
-      });
-      expect(mocks.approve).toHaveBeenCalledOnce();
-      expect(next).toBeDisabled();
-      expect(previous).toBeDisabled();
+      expect(next).toBeEnabled();
+      expect(previous).toBeEnabled();
 
-      replaceState.mockClear();
-      for (const name of ["a", "r", "j", "k"]) {
-        await pressInAct(jane, name);
-      }
-      await pressInAct(jane, "ArrowDown");
-      expect(mocks.approve).toHaveBeenCalledOnce();
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
-      expect(replaceState).not.toHaveBeenCalled();
-      expect(jane).toHaveAttribute("aria-current", "true");
+      // J and K move the selection while the first save is out.
+      await pressInAct(item(/Dana/u), "j");
+      expect(selectedNames()[0]).toContain("Theo Third");
+      await pressInAct(item(/Theo/u), "k");
+      expect(selectedNames()[0]).toContain("Dana Second");
+      await act(async () => {
+        fireEvent.click(next);
+      });
+      expect(selectedNames()[0]).toContain("Theo Third");
+      await act(async () => {
+        fireEvent.click(
+          detail().getByRole("button", { name: "Previous candidate" }),
+        );
+      });
+      expect(selectedNames()[0]).toContain("Dana Second");
+
+      // A opens the Approve dialog for the candidate now selected, R the
+      // rejection dialog.
+      await pressInAct(item(/Dana/u), "a");
+      expect(
+        await screen.findByRole("dialog", {
+          name: "Why are you approving this candidate?",
+        }),
+      ).toBeVisible();
+      await pressInAct(screen.getByRole("dialog"), "Escape");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
       await act(async () => {
         settle({ decision, status: "success" });
       });
-      expect(selectedNames()[0]).toContain("Dana Second");
-      await pressInAct(item(/Dana/u), "j");
-      expect(selectedNames()[0]).toContain("Theo Third");
     });
 
-    it("blocks them while a rejection is being saved", async () => {
-      let settle: (value: unknown) => void = () => undefined;
-      mocks.reject.mockImplementation(
-        () => new Promise((resolve) => (settle = resolve)),
+    it("queues a second decision behind the first and saves them in the order they were confirmed", async () => {
+      let settleFirst: (value: unknown) => void = () => undefined;
+      let settleSecond: (value: unknown) => void = () => undefined;
+      mocks.approve.mockReturnValue(
+        new Promise((resolve) => (settleFirst = resolve)),
+      );
+      mocks.reject.mockReturnValue(
+        new Promise((resolve) => (settleSecond = resolve)),
       );
       render(data({ rows: three }));
-      const jane = item(/Jane/u);
-      await pressInAct(jane, "r");
+      await approveSelected(item(/Jane/u));
+      expect(selectedNames()[0]).toContain("Dana Second");
+
+      await pressInAct(item(/Dana/u), "r");
       const dialog = await screen.findByRole("dialog");
       await act(async () => {
         fireEvent.click(
           within(dialog).getByRole("button", { name: "Too senior" }),
         );
       });
-      expect(mocks.reject).toHaveBeenCalledOnce();
-      replaceState.mockClear();
-      for (const name of ["a", "r", "j", "k"]) {
-        await pressInAct(jane, name);
-      }
-      expect(mocks.approve).not.toHaveBeenCalled();
-      expect(replaceState).not.toHaveBeenCalled();
+      // Both are on screen, the Member is on the third candidate, and the
+      // server has been asked for the first only.
+      expect(item(/Jane/u)).toHaveTextContent("Approved");
+      expect(item(/Dana/u)).toHaveTextContent("Rejected · Too senior");
+      expect(selectedNames()[0]).toContain("Theo Third");
+      expect(
+        detail().getByRole("heading", { level: 3, name: "Theo Third" }),
+      ).toHaveFocus();
+      expect(mocks.approve).toHaveBeenCalledOnce();
+      expect(mocks.reject).not.toHaveBeenCalled();
+
       await act(async () => {
-        settle({
+        settleFirst({ decision, status: "success" });
+      });
+      expect(mocks.reject).toHaveBeenCalledOnce();
+      await act(async () => {
+        settleSecond({
           decision: { ...decision, action: "reject", reasonText: "Too senior" },
           status: "success",
         });
       });
+      expect(item(/Jane/u)).toHaveTextContent("Approved");
+      expect(item(/Dana/u)).toHaveTextContent("Rejected · Too senior");
+      const [approval] = mocks.approve.mock.calls as [[unknown, FormData]];
+      const [rejection] = mocks.reject.mock.calls as [[unknown, FormData]];
+      expect(approval[1].get("resultId")).toBe(row.resultId);
+      expect(rejection[1].get("resultId")).toBe(secondId);
+      expect(approval[1].get("idempotencyKey")).not.toBe(
+        rejection[1].get("idempotencyKey"),
+      );
+    });
+
+    it("takes back only the decision the server refuses, shows why on that candidate and leaves the Member where they are", async () => {
+      let settle: (value: unknown) => void = () => undefined;
+      mocks.approve.mockReturnValue(
+        new Promise((resolve) => (settle = resolve)),
+      );
+      render(data({ rows: three }));
+      await approveSelected(item(/Jane/u));
+      expect(item(/Jane/u)).toHaveTextContent("Approved");
+
+      await act(async () => {
+        settle({ status: "error", code: "forbidden" });
+      });
+      // Rolled back and named on the row, never drawn as a decision.
+      expect(item(/Jane/u)).toHaveTextContent("Undecided · eligible");
+      expect(item(/Jane/u)).not.toHaveTextContent("Approved");
+      expect(item(/Jane/u)).toHaveTextContent("Could not record the decision");
+      expect(item(/Dana/u)).not.toHaveTextContent("Could not record");
+      expect(
+        screen.getByText(
+          "Decision for Jane Doe was not saved. Open the candidate to see why.",
+        ),
+      ).toHaveAttribute("role", "status");
+      // The Member was not pulled back: focus stays on the candidate they
+      // moved to.
       expect(selectedNames()[0]).toContain("Dana Second");
+      expect(
+        detail().getByRole("heading", { level: 3, name: "Dana Second" }),
+      ).toHaveFocus();
+
+      // Opening the candidate shows the existing copy and the controls again.
+      await act(async () => {
+        fireEvent.click(item(/Jane/u));
+      });
+      expect(detail().getByRole("alert")).toHaveTextContent(
+        "Your Member access changed. Reload before continuing.",
+      );
+      expect(
+        detail().getByRole("button", { name: "Approve and next" }),
+      ).toBeEnabled();
+      expect(detail().getByRole("button", { name: "Reject" })).toBeEnabled();
+    });
+
+    it("moves a refused candidate's place back into the candidates left to decide", async () => {
+      mocks.approve.mockResolvedValueOnce({
+        status: "error",
+        code: "forbidden",
+      });
+      render(data({ rows: [three[0]!] }));
+      await approveSelected(item(/Jane/u));
+      expect(
+        screen.queryByRole("heading", {
+          name: "Every candidate on this page is decided",
+        }),
+      ).toBeNull();
+      expect(
+        detail().getByRole("heading", { level: 3, name: "Jane Doe" }),
+      ).toBeInTheDocument();
+    });
+
+    it("says every candidate is decided while the last one still saves", async () => {
+      let settle: (value: unknown) => void = () => undefined;
+      mocks.approve.mockReturnValue(
+        new Promise((resolve) => (settle = resolve)),
+      );
+      render(data({ rows: [three[0]!] }));
+      await approveSelected(item(/Jane/u));
+      expect(
+        screen.getByRole("heading", {
+          name: "Every candidate on this page is decided",
+        }),
+      ).toHaveFocus();
+      await act(async () => {
+        settle({ decision, status: "success" });
+      });
     });
   });
 

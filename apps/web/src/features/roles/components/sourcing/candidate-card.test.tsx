@@ -25,6 +25,7 @@ import type {
 import { renderWithIntl } from "@/test/render-with-intl";
 import { approveThroughDialog } from "./approve-through-dialog";
 import { CandidateCard } from "./candidate-card";
+import { WithDecisionSaves } from "./results-test-harness";
 import {
   loaded,
   reviewRow,
@@ -64,29 +65,32 @@ function Harness(
   }>,
 ) {
   const t = useTranslations("Product.Role.sourcing");
+  const shown = props.row ?? riverRow;
   return (
-    <CandidateCard
-      asOfUtc="2026-01-15"
-      focusHref={focusHref}
-      presentation={{
-        band: "near_miss",
-        review: "undecided",
-        tier: "all",
-        score: "all",
-        company: "name:Ramp",
-        view: "cards",
-        page: 3,
-        pageSize: 50,
-        ordinalOnPage: 7,
-      }}
-      requirementLabels={props.requirementLabels ?? {}}
-      review={props.review === undefined ? reviewRun : props.review}
-      roleId={roleId}
-      row={props.row ?? riverRow}
-      run={props.run ?? run}
-      t={t}
-      threadId={threadId}
-    />
+    <WithDecisionSaves rows={[shown]}>
+      <CandidateCard
+        asOfUtc="2026-01-15"
+        focusHref={focusHref}
+        presentation={{
+          band: "near_miss",
+          review: "undecided",
+          tier: "all",
+          score: "all",
+          company: "name:Ramp",
+          view: "cards",
+          page: 3,
+          pageSize: 50,
+          ordinalOnPage: 7,
+        }}
+        requirementLabels={props.requirementLabels ?? {}}
+        review={props.review === undefined ? reviewRun : props.review}
+        roleId={roleId}
+        row={shown}
+        run={props.run ?? run}
+        t={t}
+        threadId={threadId}
+      />
+    </WithDecisionSaves>
   );
 }
 
@@ -491,14 +495,18 @@ describe("CandidateCard", () => {
   });
 
   it("approves from the card", async () => {
-    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockReturnValue(new Promise((resolve) => (settle = resolve)));
     renderWithIntl(<Harness />);
     await approveThroughDialog(
       within(article()).getByRole("button", { name: "Approve" }),
     );
     const card = within(article());
-    expect(card.getByText("Approved · in the Ready pool")).toBeInTheDocument();
-    expect(card.getByRole("status")).toBeInTheDocument();
+    expect(
+      card.getByText("Approved · Strong trajectory · in the Ready pool"),
+    ).toBeInTheDocument();
+    // Focus follows the controls to the decision that replaced them.
+    expect(card.getByRole("status")).toHaveFocus();
     expect(mocks.approve).toHaveBeenCalledOnce();
     const posted = Object.fromEntries(
       (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
@@ -521,6 +529,10 @@ describe("CandidateCard", () => {
       contextScore: "all",
       contextTier: "all",
       contextView: "cards",
+    });
+    // The action is answered after the card already shows the decision.
+    await act(async () => {
+      settle({ decision, status: "success" });
     });
   });
 

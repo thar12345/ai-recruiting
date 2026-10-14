@@ -19,6 +19,7 @@ import {
   ReviewCandidateDetail,
   type ReviewDetailStepper,
 } from "./review-candidate-detail";
+import { WithDecisionSaves } from "./results-test-harness";
 import type { RowCriterionCorrections } from "./use-criterion-corrections";
 import {
   loaded,
@@ -137,49 +138,49 @@ function renderDetail(
   props: Readonly<{
     corrections?: RowCriterionCorrections;
     correctionDrafts?: readonly CriterionCorrectionDraft[];
-    decision?: SourcingResultsDecisionView | null;
     notOnPage?: boolean;
     onBack?: () => void;
-    onDecided?: (decision: SourcingResultsDecisionView) => void;
+    onConfirm?: (resultId: string) => void;
     row?: SourcingResultsRowView;
     run?: SourcingResultsRunView;
     stepper?: Partial<ReviewDetailStepper>;
   }> = {},
 ) {
   const headingRef = createRef<HTMLHeadingElement>();
+  const shown = props.row ?? riverRow;
   const result = renderWithIntl(
-    <ReviewCandidateDetail
-      asOfUtc="2026-01-15"
-      correctionDrafts={props.correctionDrafts ?? []}
-      corrections={
-        props.corrections ?? {
-          drafts: new Map(),
-          editable: false,
-          onChange: vi.fn(),
+    <WithDecisionSaves rows={[shown]}>
+      <ReviewCandidateDetail
+        asOfUtc="2026-01-15"
+        correctionDrafts={props.correctionDrafts ?? []}
+        corrections={
+          props.corrections ?? {
+            drafts: new Map(),
+            editable: false,
+            onChange: vi.fn(),
+          }
         }
-      }
-      decision={props.decision ?? null}
-      headingRef={headingRef}
-      notOnPage={props.notOnPage ?? false}
-      onBack={props.onBack ?? vi.fn()}
-      onDecided={props.onDecided ?? vi.fn()}
-      presentation={presentation}
-      requirementLabels={labels}
-      review={reviewRun}
-      roleId={roleId}
-      row={props.row ?? riverRow}
-      run={props.run ?? run}
-      stepper={{
-        disabled: false,
-        hasNext: true,
-        hasPrevious: true,
-        nextHint: null,
-        onStep: vi.fn(),
-        previousHint: null,
-        ...props.stepper,
-      }}
-      threadId={threadId}
-    />,
+        headingRef={headingRef}
+        notOnPage={props.notOnPage ?? false}
+        onBack={props.onBack ?? vi.fn()}
+        onConfirm={props.onConfirm ?? vi.fn()}
+        presentation={presentation}
+        requirementLabels={labels}
+        review={reviewRun}
+        roleId={roleId}
+        row={shown}
+        run={props.run ?? run}
+        stepper={{
+          hasNext: true,
+          hasPrevious: true,
+          nextHint: null,
+          onStep: vi.fn(),
+          previousHint: null,
+          ...props.stepper,
+        }}
+        threadId={threadId}
+      />
+    </WithDecisionSaves>,
   );
   return { ...result, headingRef };
 }
@@ -325,7 +326,18 @@ describe("ReviewCandidateDetail", () => {
   });
 
   it("swaps the status line for the stored decision once decided", () => {
-    renderDetail({ decision });
+    renderDetail({
+      row: {
+        ...riverRow,
+        review: reviewRow(row.resultId, {
+          decision,
+          profile: loaded(),
+          reviewable: false,
+          reviewDisposition: "approved",
+          unavailableReason: "already_decided",
+        }),
+      },
+    });
     expect(pane().queryByText("Undecided · eligible")).toBeNull();
     expect(
       pane().getByText("Approved · in the Ready pool"),
@@ -376,16 +388,6 @@ describe("ReviewCandidateDetail", () => {
       expect(pane().getByRole("button", { name })).toBeDisabled();
     },
   );
-
-  it("disables both steps while a decision is being saved", () => {
-    renderDetail({ stepper: { disabled: true } });
-    expect(
-      pane().getByRole("button", { name: "Previous candidate" }),
-    ).toBeDisabled();
-    expect(
-      pane().getByRole("button", { name: "Next candidate" }),
-    ).toBeDisabled();
-  });
 
   it("notes a candidate named by the address that is not on this page", () => {
     renderDetail({ notOnPage: true });

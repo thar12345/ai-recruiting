@@ -1428,7 +1428,11 @@
             "next": "J",
             "previous": "K"
           },
-          "notOnPage": "That candidate isn't on this page, so the first undecided candidate is shown."
+          "notOnPage": "That candidate isn't on this page, so the first undecided candidate is shown.",
+          "announce": {
+            "saved": "Decision saved for {name}.",
+            "failed": "Decision for {name} was not saved. Open the candidate to see why."
+          }
         },
         "calibration": {
           "title": "Calibration",

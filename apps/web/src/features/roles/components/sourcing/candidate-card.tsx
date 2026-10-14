@@ -7,13 +7,13 @@ import {
   candidateStatus,
   decisionControlsShown,
   type SourcingResultsDecisionPresentation,
-  type SourcingResultsDecisionView,
   type SourcingResultsReviewRunView,
   type SourcingResultsRowView,
   type SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 
 import { CandidateDecisionControls } from "./candidate-decision-controls";
+import { useCandidateDecisionSaves } from "./candidate-decision-saves";
 import { CandidateProfileCard } from "./candidate-profile-card";
 import {
   useCriterionCorrections,
@@ -47,7 +47,6 @@ export type CandidateCardProps = Readonly<{
   /** The Focus view with this candidate selected (PRO-370). */
   focusHref: string;
   t: Translate;
-  onDecided?: ((decision: SourcingResultsDecisionView) => void) | undefined;
 }>;
 
 type CandidateCardTranslate = ReturnType<
@@ -132,7 +131,6 @@ function MatchEvidence({
 export function CandidateCard({
   asOfUtc,
   focusHref,
-  onDecided,
   presentation,
   requirementLabels,
   review,
@@ -144,6 +142,7 @@ export function CandidateCard({
 }: CandidateCardProps) {
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
   const criterionCorrections = useCriterionCorrections();
+  const saves = useCandidateDecisionSaves();
   const profile: CandidateReviewProfile | null =
     row.review?.profile?.status === "loaded"
       ? row.review.profile.profile
@@ -152,17 +151,13 @@ export function CandidateCard({
   // A row with a stored decision always shows it; otherwise the controls
   // appear only where the commands would accept them. A row with no control
   // still says where it stands, so the footer is never empty.
-  const status = candidateStatus(row);
+  const status = candidateStatus(row, saves.decisionFor(row.resultId));
   const footer =
     review !== null &&
     row.review !== null &&
     decisionControlsShown(review, row) ? (
       <CandidateDecisionControls
         corrections={criterionCorrections.draftsOf(row)}
-        onDecided={(decision) => {
-          criterionCorrections.markDecided(row.resultId);
-          onDecided?.(decision);
-        }}
         presentation={presentation}
         reasons={review.rejectionReasons}
         roleId={roleId}
