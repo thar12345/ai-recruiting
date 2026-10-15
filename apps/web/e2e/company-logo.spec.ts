@@ -245,6 +245,9 @@ test.describe("company logo", () => {
         .locator("img"),
     ).toHaveAttribute("src", `/api/companies/${fixture.companyId}/logo?v=0`);
     await expectNoHorizontalOverflow(page);
+    // A click hovers first, which a phone tap does not; let the hint close.
+    await page.mouse.move(0, 700);
+    await expect(page.getByText(logo.hint, { exact: true })).toHaveCount(0);
     await testInfo.attach("company-logo-uploaded-phone", {
       body: await main.screenshot(),
       contentType: "image/png",
