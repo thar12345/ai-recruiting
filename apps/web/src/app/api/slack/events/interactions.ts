@@ -213,7 +213,6 @@ export async function handleSlackButton(
           })
         : composePassView(metadata, {
             candidateName: authorization.candidateName,
-            brainAntiPatterns: authorization.antiPatterns,
           });
     const opened = await deps
       .createInteractive(config.slackBotToken, Math.min(1000, remaining))

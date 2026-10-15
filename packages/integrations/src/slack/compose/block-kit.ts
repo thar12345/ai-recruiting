@@ -6,6 +6,12 @@
  * placed in one.
  */
 
+export type SlackImageElement = Readonly<{
+  type: "image";
+  image_url: string;
+  alt_text: string;
+}>;
+
 export type SlackPlainText = Readonly<{
   type: "plain_text";
   text: string;
@@ -16,12 +22,13 @@ export type SlackMarkdownText = Readonly<{ type: "mrkdwn"; text: string }>;
 
 export type SlackSectionBlock = Readonly<{
   type: "section";
-  text: SlackMarkdownText;
+  text: SlackMarkdownText | SlackPlainText;
+  accessory?: SlackImageElement;
 }>;
 
 export type SlackContextBlock = Readonly<{
   type: "context";
-  elements: readonly SlackMarkdownText[];
+  elements: readonly (SlackMarkdownText | SlackImageElement)[];
 }>;
 
 export type SlackButtonElement = Readonly<{
@@ -62,7 +69,11 @@ export type SlackInputBlock = Readonly<{
 }>;
 
 export type SlackBlock =
-  SlackActionsBlock | SlackContextBlock | SlackInputBlock | SlackSectionBlock;
+  | SlackActionsBlock
+  | SlackContextBlock
+  | SlackInputBlock
+  | SlackSectionBlock
+  | Readonly<{ type: "divider" }>;
 
 export type SlackModalView = Readonly<{
   type: "modal";
@@ -74,28 +85,11 @@ export type SlackModalView = Readonly<{
   blocks: readonly SlackBlock[];
 }>;
 
-/** Slack refuses a checkbox option whose label runs past 75 characters. */
-export const maximumOptionLabelCharacters = 75;
-
 /** Slack refuses a section whose text runs past 3,000 characters. */
 export const maximumSectionCharacters = 3000;
 
 export function plainText(text: string): SlackPlainText {
   return Object.freeze({ type: "plain_text", text, emoji: false });
-}
-
-/**
- * A label a Role Brain item supplies is shortened rather than refused, since
- * an over-long anti-pattern would otherwise stop the whole Pass window from
- * opening. The stored reason is the option's value, which is never cut.
- */
-export function optionLabel(text: string): SlackPlainText {
-  const characters = [...text];
-  return plainText(
-    characters.length <= maximumOptionLabelCharacters
-      ? text
-      : `${characters.slice(0, maximumOptionLabelCharacters - 1).join("")}…`,
-  );
 }
 
 export function markdown(text: string): SlackMarkdownText {

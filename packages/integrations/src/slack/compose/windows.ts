@@ -11,7 +11,6 @@ import {
 import {
   slackAlreadyKnownPassReason,
   slackAlreadyKnownPassReasonLabel,
-  slackBrainPassReasonPrefix,
   slackFixedPassReasonLabels,
   slackFixedPassReasons,
 } from "@provena/domain";
@@ -21,7 +20,6 @@ import {
   checkboxInput,
   escapeMarkdown,
   noteInput,
-  optionLabel,
   plainText,
   section,
   type SlackCheckboxOption,
@@ -55,21 +53,6 @@ export const slackWindowCopy = Object.freeze({
   emptyPassError: "Pick a reason or tell us why below.",
   invalidInputError: "Please check this field and try again.",
 });
-
-/**
- * Slack allows ten options on a checkbox element. The fixed five and the
- * standing pick always fit; the Role Brain's anti-patterns take the rest,
- * in the order the Brain lists them.
- */
-export const maximumSlackCheckboxOptions = 10;
-const reservedPassOptions = slackFixedPassReasons.length + 1;
-export const maximumBrainAntiPatternOptions =
-  maximumSlackCheckboxOptions - reservedPassOptions;
-
-export type BrainAntiPatternOption = Readonly<{
-  itemId: string;
-  label: string;
-}>;
 
 export function composeApproveView(
   reference: string,
@@ -105,17 +88,9 @@ export function composeApproveView(
   });
 }
 
-/** Brain anti-patterns first, the fixed five, and the standing pick last. */
-export function composePassReasonOptions(
-  brainAntiPatterns: readonly BrainAntiPatternOption[],
-): readonly SlackCheckboxOption[] {
+/** Standard Pass reasons, followed by the already-known option. */
+export function composePassReasonOptions(): readonly SlackCheckboxOption[] {
   return [
-    ...brainAntiPatterns
-      .slice(0, maximumBrainAntiPatternOptions)
-      .map((antiPattern) => ({
-        text: optionLabel(antiPattern.label),
-        value: `${slackBrainPassReasonPrefix}${antiPattern.itemId}`,
-      })),
     ...slackFixedPassReasons.map((code) => ({
       text: plainText(slackFixedPassReasonLabels[code]),
       value: code,
@@ -131,7 +106,6 @@ export function composePassView(
   reference: string,
   input: Readonly<{
     candidateName: string;
-    brainAntiPatterns: readonly BrainAntiPatternOption[];
   }>,
 ): SlackModalView {
   return Object.freeze({
@@ -147,7 +121,7 @@ export function composePassView(
         slackPassReasonsBlockId,
         slackPassReasonsActionId,
         slackWindowCopy.passReasonsLabel,
-        composePassReasonOptions(input.brainAntiPatterns),
+        composePassReasonOptions(),
       ),
       noteInput(
         slackPassNoteBlockId,

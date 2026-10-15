@@ -1310,6 +1310,7 @@ export function planCompanyHistoryNeeds(
 // ---------------------------------------------------------------------------
 
 export type CompanySnapshotWrite = Readonly<{
+  logoUrl?: string | null;
   acquisitionStatus: string | null;
   growthPctTwelveMonthToday: number | null;
   headcountTotal: number | null;

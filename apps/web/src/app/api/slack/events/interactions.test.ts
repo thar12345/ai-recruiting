@@ -351,6 +351,10 @@ describe("signed Slack decisions", () => {
       });
       expect(JSON.stringify(input)).toContain("Alex Sample");
       expect(JSON.stringify(input)).not.toContain("Client Sample");
+      if (kind === "pass") {
+        expect(JSON.stringify(input)).not.toContain("Only agencies");
+        expect(JSON.stringify(input)).not.toContain("brain:");
+      }
       expect(r.recordSubmissionDecision).not.toHaveBeenCalled();
       expect(r.close).not.toHaveBeenCalled();
       await r.drain();
