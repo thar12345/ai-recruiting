@@ -3732,7 +3732,7 @@ test("production Sourcing preview reads project and compatibility without changi
   ]);
 });
 
-test("production submission bridge admits exact Focus and forward recovery only", async () => {
+test("retired production submission bridge stays closed once the head moves past its pinned target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261008010000";
   let floor = revision;
@@ -3791,15 +3791,19 @@ test("production submission bridge admits exact Focus and forward recovery only"
       revision = floor = target;
       await assert.rejects(verify());
     }
+    // The bridge was pinned to the October 14 submission release it was
+    // reviewed for. Once the checked head moves past that release, every
+    // boundary it once admitted, including the current head, is refused.
     for (const [head, minimum] of [
       ["20261012231252", "20261012204221"],
       ["20261013194934", "20261013194934"],
       ["20261013221715", "20261013221715"],
+      ["20261014222656", "20261014222656"],
       [MAX_SCHEMA_REVISION, MAX_SCHEMA_REVISION],
     ]) {
       revision = head!;
       floor = minimum!;
-      await verify();
+      await assert.rejects(verify());
     }
     for (const target of ["20261008010000", "20261009000000"]) {
       revision = floor = target;
