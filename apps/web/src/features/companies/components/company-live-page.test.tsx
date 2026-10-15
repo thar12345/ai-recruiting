@@ -1,7 +1,11 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
+
+vi.mock("@/features/companies/company-logo-actions", () => ({
+  uploadCompanyLogoAction: vi.fn(),
+}));
 
 import { CompanyLivePage } from "./company-live-page";
 
@@ -11,6 +15,7 @@ describe("CompanyLivePage", () => {
       <CompanyLivePage
         identity={{
           companyId: "00000000-0000-4000-8000-000000000301",
+          logoVersion: null,
           name: "Acme Systems",
           primaryDomain: "acme.example",
           slug: "acme-systems",
@@ -24,7 +29,10 @@ describe("CompanyLivePage", () => {
     );
 
     expect(
-      screen.getByRole("heading", { name: /Acme SystemsActive/u }),
+      screen.getByRole("heading", { name: "Acme SystemsActive" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Upload a logo for Acme Systems" }),
     ).toBeVisible();
     expect(screen.getByText("AS")).toBeVisible();
     expect(screen.getByLabelText("brain-slot")).toBeInTheDocument();
