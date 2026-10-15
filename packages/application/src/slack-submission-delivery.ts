@@ -30,7 +30,9 @@ export interface SlackSubmissionComposer {
     state: SlackSubmissionDelivery,
     actionReference: string,
   ): SlackSubmissionMessage;
-  transcript(state: SlackSubmissionDelivery): readonly string[];
+  transcript(
+    state: SlackSubmissionDelivery,
+  ): readonly (string | SlackSubmissionMessage)[];
   withdrawnCard(state: SlackSubmissionDelivery): SlackSubmissionMessage;
   withdrawnNotice(): string;
 }
@@ -446,7 +448,9 @@ export async function postSubmissionCard(
     return permalinkResult ?? result("settled");
   const texts = ports.composer.transcript(state);
   const chunks: { ts: string; text: string }[] = [];
-  for (const [ordinal, text] of texts.entries()) {
+  for (const [ordinal, chunk] of texts.entries()) {
+    const message = typeof chunk === "string" ? { text: chunk } : chunk;
+    const text = message.text;
     const stored = state.postedTranscriptChunks.find(
       (chunk) => chunk.ordinal === ordinal,
     );
@@ -463,7 +467,7 @@ export async function postSubmissionCard(
         "transcript",
         String(ordinal),
       ]),
-      message: { text },
+      message,
       threadTs: state.cardMessageTs,
       plainText: true,
       metadata: {

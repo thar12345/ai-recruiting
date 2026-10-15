@@ -622,6 +622,10 @@ test.describe("the Review step's Focus view", () => {
       reviewActions: approvalBefore.reviewActions + 1,
     });
 
+    // The address follows the decision only once the refreshed page carries
+    // it, so wait for that page before reading the address the dialog must keep.
+    await expectReviewProgress(page, { undecided: 2 });
+
     // R opens the rejection dialog, where the page's shortcuts are off: the
     // letters are typed into the field and do nothing on its buttons.
     const rejectionBefore = await readCandidateRejectionFootprint(roleId);

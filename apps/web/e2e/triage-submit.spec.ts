@@ -221,7 +221,7 @@ test.describe("Triage submit", () => {
 
       // S2: TS40, the draft arrives on the next poll with its grounded line.
       const firstDraftText =
-        "Jordan ran outbound at Plaid and asked for times next week.";
+        "## Relevant experience\n- Jordan ran outbound at Plaid.\n\n## Candidate interest\n- Asked for times next week.";
       const firstDraftId = await completeMessageDraftAsWorker(
         firstJob.jobId,
         firstDraftText,
@@ -229,6 +229,17 @@ test.describe("Triage submit", () => {
       await expect(note).toHaveValue(firstDraftText, {
         timeout: draftPollTimeout,
       });
+      const preview = dialog.getByRole("region", {
+        exact: true,
+        name: submitCopy.notePreview,
+      });
+      await expect(
+        preview.getByRole("heading", { name: "Relevant experience" }),
+      ).toBeVisible();
+      await expect(
+        preview.getByRole("heading", { name: "Candidate interest" }),
+      ).toBeVisible();
+      await expect(preview.getByRole("listitem")).toHaveCount(2);
       await expect(
         dialog.getByText(submitCopy.groundedIn, { exact: true }),
       ).toBeVisible();

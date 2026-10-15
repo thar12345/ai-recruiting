@@ -30,6 +30,18 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261012204221",
     workerMinimum: "20261012204221",
   },
+  focus: {
+    head: "20261012231252",
+    floor: "20261012204221",
+    webMinimum: "20261012231252",
+    workerMinimum: "20261012204221",
+  },
+  submissions: {
+    head: "20261014222656",
+    floor: "20261014222656",
+    webMinimum: "20261014222656",
+    workerMinimum: "20261014222656",
+  },
   slack: {
     head: "20261004050000",
     floor: "20261004050000",
@@ -50,7 +62,9 @@ export function stagingMaintenanceSourceProfile(
     value === "sourcing" ||
     value === "review" ||
     value === "lineage" ||
-    value === "judgement"
+    value === "judgement" ||
+    value === "focus" ||
+    value === "submissions"
   )
     return value;
   throw new Error("staging_maintenance_source_profile_invalid");
@@ -67,6 +81,8 @@ export function stagingMaintenanceSourceFromLedger(
     "review",
     "lineage",
     "judgement",
+    "focus",
+    "submissions",
   ] as const) {
     const source = stagingMaintenanceSources[profile];
     if (head === source.head && floor === source.floor) return profile;
@@ -87,14 +103,46 @@ export function maintenanceEnvironmentMatches(
       ((profile !== "sourcing" &&
         profile !== "review" &&
         profile !== "lineage" &&
-        profile !== "judgement") ||
+        profile !== "judgement" &&
+        profile !== "focus" &&
+        profile !== "submissions") ||
         projectRef === "awlmdhtbmdygijyshhyp")) ||
     (environment === "production" &&
       ref === "refs/heads/production-release" &&
       (profile === "sourcing" ||
         profile === "review" ||
         profile === "lineage" ||
-        profile === "judgement") &&
+        profile === "judgement" ||
+        profile === "focus" ||
+        profile === "submissions") &&
       projectRef === "rnhlaavrhzcjalzhsomi")
+  );
+}
+
+/** Pin the distinct serving windows at the same database ledger. */
+export function maintenanceRuntimeWindowMatches(
+  profile: StagingMaintenanceSourceProfile,
+  environment: string | undefined,
+  worker: boolean,
+  minimum: unknown,
+  maximum: unknown,
+): boolean {
+  if (profile === "focus") {
+    const expectedMaximum =
+      environment === "production" ? "20261012220000" : "20261012231252";
+    const expectedMinimum =
+      worker || environment === "production"
+        ? "20261012204221"
+        : "20261012231252";
+    return (
+      (environment === "staging" || environment === "production") &&
+      minimum === expectedMinimum &&
+      maximum === expectedMaximum
+    );
+  }
+  const source = stagingMaintenanceSources[profile];
+  return (
+    minimum === (worker ? source.workerMinimum : source.webMinimum) &&
+    maximum === source.head
   );
 }

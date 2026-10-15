@@ -56,7 +56,7 @@ async function deliveredSubmission(page: Page, fixture: TriageFixture) {
 test("phase 2 records approval, refuses wrong presses, updates the card and shows thread edits", async ({
   page,
   syntheticSession,
-}) => {
+}, testInfo) => {
   test.setTimeout(180_000);
   const fixture = await createTriageFixture(syntheticSession.ids.memberId);
   const submissionId = await deliveredSubmission(page, fixture);
@@ -98,7 +98,15 @@ test("phase 2 records approval, refuses wrong presses, updates the card and show
     driveSlackPhase2Journey(submissionId, "thread_delete", reply.messageTs),
   ).toMatchObject({ outcome: "applied", revisionCount: 2 });
   await page.reload();
-  const slackThread = page.getByRole("region", {
+  await expect(
+    page.getByText("Synthetic client edited the question."),
+  ).not.toBeVisible();
+  const threadTrigger = page.getByRole("button", {
+    name: triageCopy.client.thread.open,
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await threadTrigger.click();
+  const slackThread = page.getByRole("dialog", {
     name: triageCopy.client.thread.title,
   });
   await expect(
@@ -110,6 +118,32 @@ test("phase 2 records approval, refuses wrong presses, updates the card and show
   await expect(
     slackThread.getByText(triageCopy.client.thread.deleted),
   ).toBeVisible();
+
+  await expect(slackThread).not.toHaveAttribute("data-starting-style", "");
+  await expect(slackThread).toHaveCSS("opacity", "1");
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(slackThread).toBeVisible();
+    const bounds = await slackThread.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.width).toBeLessThanOrEqual(width);
+    expect(
+      await slackThread.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true);
+    await testInfo.attach(`slack-thread-${width}`, {
+      body: await page.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  }
+
+  await slackThread
+    .getByRole("button", { name: english.Product.Common.close })
+    .click();
+  await expect(slackThread).not.toBeVisible();
+  await expect(threadTrigger).toBeFocused();
 
   await page.goto("/tasks");
   await expect(page.getByRole("list", { name: "Open tasks" })).toContainText(
