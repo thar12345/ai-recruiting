@@ -15,7 +15,7 @@ import {
 } from "@provena/domain";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import type { CandidateDecisionActionState } from "@/features/roles/candidate-decision-action-state";
@@ -141,12 +141,12 @@ async function existingDecision(
   }
 }
 
-function revalidateRole(roleId: string): void {
+function refreshSourcingPage(): void {
   try {
-    // Approval changes this run's Ready count and Outreach's Role-wide Ready
-    // pool; the shared Role layout covers both. A failure here must not hide
-    // a decision that is already stored.
-    revalidatePath(`/roles/${roleId}`, "layout");
+    // The re-rendered page ships in this action's response, and Next renders
+    // from the root whichever path is named, so one refresh() is the whole
+    // cost. A failure here must not hide a decision that is already stored.
+    refresh();
   } catch {
     // The row shows the stored decision regardless.
   }
@@ -253,7 +253,7 @@ export async function approveCandidateFromResultsAction(
         .map((code) => candidateReviewApprovalReasonLabels[code])
         .join(", "),
     });
-    revalidateRole(parsed.data.roleId);
+    refreshSourcingPage();
     return { status: "success", decision: saved };
   } catch {
     return saved === null
@@ -365,7 +365,7 @@ export async function rejectCandidateFromResultsAction(
       if (result.outcome === "run_superseded")
         return { status: "error", code: "superseded" };
       if (result.outcome === "reason_stale") {
-        revalidateRole(common.data.roleId);
+        refreshSourcingPage();
         return { status: "error", code: "stale_reason" };
       }
       if (
@@ -406,7 +406,7 @@ export async function rejectCandidateFromResultsAction(
             ? candidateReviewStandardReasonLabels[reason.value.code]
             : null,
     });
-    revalidateRole(common.data.roleId);
+    refreshSourcingPage();
     return { status: "success", decision: saved };
   } catch {
     return saved === null

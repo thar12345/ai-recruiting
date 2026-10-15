@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => ({
   toSourcingWorkspaceView: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  cache: (await import("@/test/memoising-react-cache")).memoisingReactCache
+    .cache,
+}));
 vi.mock("@provena/application", () => ({
   loadRoleSourcingActivation: mocks.loadRoleSourcingActivation,
   loadSourcingWorkspace: mocks.loadSourcingWorkspace,
@@ -29,9 +34,12 @@ vi.mock("@/features/roles/sourcing-view-model", () => ({
   toSourcingWorkspaceView: mocks.toSourcingWorkspaceView,
 }));
 
+import { memoisingReactCache } from "@/test/memoising-react-cache";
+
 import { loadSourcingActivationData } from "./sourcing-activation-data";
 import {
   loadSourcingWorkspaceData,
+  readSourcingWorkspace,
   readSourcingWorkspaceForThread,
 } from "./sourcing-data";
 
@@ -47,6 +55,7 @@ const notFound = Object.freeze({
 
 describe("reading a Role's workspace for one chat (PRO-327)", () => {
   beforeEach(() => {
+    memoisingReactCache.reset();
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
     mocks.loadRoleSourcingActivation.mockReset();
@@ -144,6 +153,100 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
     });
   });
 
+  describe("readSourcingWorkspace (PRO-427)", () => {
+    it("reads the workspace once for every loader that asks for the same chat", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+      mocks.loadRoleSourcingActivation.mockResolvedValue({
+        outcome: "not_found",
+      });
+
+      await Promise.all([
+        loadSourcingWorkspaceData("role-id", chatId),
+        loadSourcingActivationData("role-id", chatId),
+        readSourcingWorkspace("role-id", chatId),
+      ]);
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledOnce();
+      expect(mocks.createDatabase).toHaveBeenCalledTimes(2);
+    });
+
+    it("shares the default chat between a call without a chat and one with null", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+
+      await loadSourcingWorkspaceData("role-id");
+      await readSourcingWorkspace("role-id", null);
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledOnce();
+    });
+
+    it("reads each chat and each Role on its own", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+
+      await readSourcingWorkspace("role-id", chatId);
+      await readSourcingWorkspace("role-id", null);
+      await readSourcingWorkspace("other-role-id", chatId);
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledTimes(3);
+    });
+
+    it("re-reads the default chat once, for every loader, when the named chat is not the Role's", async () => {
+      mocks.loadSourcingWorkspace
+        .mockResolvedValueOnce(notFound)
+        .mockResolvedValueOnce({ ok: true, snapshot });
+      mocks.loadRoleSourcingActivation.mockResolvedValue({
+        outcome: "not_found",
+      });
+
+      const [data] = await Promise.all([
+        loadSourcingWorkspaceData("role-id", chatId),
+        loadSourcingActivationData("role-id", chatId),
+      ]);
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledTimes(2);
+      expect(data).toMatchObject({
+        view: { options: { threadNotFound: true } },
+      });
+    });
+
+    it("reports a database that cannot answer as failed, without throwing, and closes it", async () => {
+      mocks.loadSourcingWorkspace.mockRejectedValue(new Error("down"));
+
+      await expect(readSourcingWorkspace("role-id", chatId)).resolves.toEqual({
+        status: "failed",
+      });
+      expect(mocks.close).toHaveBeenCalledOnce();
+    });
+
+    it("reads a database that cannot be opened as failed", async () => {
+      mocks.createDatabase.mockImplementation(() => {
+        throw new Error("no pool");
+      });
+
+      await expect(readSourcingWorkspace("role-id", null)).resolves.toEqual({
+        status: "failed",
+      });
+    });
+
+    it("lets the Member guard's redirect through, before any read", async () => {
+      mocks.requireActiveMember.mockRejectedValue(new Error("NEXT_REDIRECT"));
+
+      await expect(readSourcingWorkspace("role-id", null)).rejects.toThrow(
+        "NEXT_REDIRECT",
+      );
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+      expect(mocks.loadSourcingWorkspace).not.toHaveBeenCalled();
+    });
+
+    it("hands back one frozen answer", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+
+      const read = await readSourcingWorkspace("role-id", null);
+
+      expect(Object.isFrozen(read)).toBe(true);
+      expect(read).toMatchObject({ status: "read", threadNotFound: false });
+    });
+  });
+
   describe("loadSourcingWorkspaceData", () => {
     it("builds the view for the named chat and carries the stale-link notice", async () => {
       mocks.loadSourcingWorkspace
@@ -172,6 +275,26 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
       );
     });
 
+    it("reads a failed shared read as unavailable", async () => {
+      mocks.loadSourcingWorkspace.mockRejectedValue(new Error("down"));
+
+      expect(await loadSourcingWorkspaceData("role-id", chatId)).toEqual({
+        status: "unavailable",
+      });
+      expect(mocks.toSourcingWorkspaceView).not.toHaveBeenCalled();
+    });
+
+    it("reads a view that cannot be built as unavailable", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+      mocks.toSourcingWorkspaceView.mockImplementation(() => {
+        throw new Error("unparseable spec");
+      });
+
+      expect(await loadSourcingWorkspaceData("role-id", chatId)).toEqual({
+        status: "unavailable",
+      });
+    });
+
     it("reads a Role that cannot be named as not found and a failing database as unavailable", async () => {
       mocks.loadSourcingWorkspace.mockResolvedValue({
         error: { code: "sourcing_workspace_role_not_found" },
@@ -181,6 +304,7 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
         status: "not_found",
       });
 
+      memoisingReactCache.reset();
       mocks.loadSourcingWorkspace.mockRejectedValue(new Error("down"));
       expect(await loadSourcingWorkspaceData("role-id", chatId)).toEqual({
         status: "unavailable",
@@ -247,6 +371,25 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
         "role-id",
         "default-chat",
       );
+    });
+
+    it("is unavailable when the shared workspace read failed, and never reads readiness", async () => {
+      mocks.loadSourcingWorkspace.mockRejectedValue(new Error("down"));
+
+      expect(await loadSourcingActivationData("role-id", chatId)).toEqual({
+        status: "unavailable",
+      });
+      expect(mocks.loadRoleSourcingActivation).not.toHaveBeenCalled();
+    });
+
+    it("is unavailable when the readiness read fails", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+      mocks.loadRoleSourcingActivation.mockRejectedValue(new Error("down"));
+
+      expect(await loadSourcingActivationData("role-id", chatId)).toEqual({
+        status: "unavailable",
+      });
+      expect(mocks.close).toHaveBeenCalledTimes(2);
     });
 
     it("reads a Role with no chat as having no strategy", async () => {

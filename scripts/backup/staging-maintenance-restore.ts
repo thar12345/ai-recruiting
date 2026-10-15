@@ -18,7 +18,10 @@ import {
   stagingFileRecord,
   type StagingMaintenanceManifest,
 } from "./staging-maintenance-inventory.js";
-import { stagingMaintenanceSourceFromLedger } from "./staging-maintenance-source-profile.js";
+import {
+  stagingMaintenanceSourceFromLedger,
+  maintenanceEnvironmentMatches,
+} from "./staging-maintenance-source-profile.js";
 
 export const stagingRestoreImage =
   "public.ecr.aws/supabase/postgres@sha256:86a2e078779e5bdccda1f6f6c5063aa9779a322d1fface5fb408d051909b230f";
@@ -139,14 +142,15 @@ export async function verifyStagingRestoreBundle(
     manifest.environment === "staging" ||
       (manifest.environment === "production" &&
         manifest.projectRef === "rnhlaavrhzcjalzhsomi" &&
-        [
-          "20261007000000",
-          "20261008010000",
-          "20261010000000",
-          "20261012204221",
-        ].includes(manifest.database.currentRevision) &&
-        manifest.database.minimumRuntimeRevision ===
-          manifest.database.currentRevision),
+        maintenanceEnvironmentMatches(
+          "production",
+          "refs/heads/production-release",
+          stagingMaintenanceSourceFromLedger(
+            manifest.database.currentRevision,
+            manifest.database.minimumRuntimeRevision,
+          ),
+          manifest.projectRef,
+        )),
   );
   assert.equal(manifest.projectRef, expectedProjectRef);
   assert.match(manifest.gitSha, /^[0-9a-f]{40}$/);
