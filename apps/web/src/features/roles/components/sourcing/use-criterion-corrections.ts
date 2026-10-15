@@ -5,6 +5,8 @@ import { useCallback, useState } from "react";
 import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import type { SourcingResultsRowView } from "@/features/roles/sourcing-results-view-model";
 
+import { useCandidateDecisionSaves } from "./candidate-decision-saves";
+
 /** What a row's verdict chips need to offer a correction and show one. */
 export type RowCriterionCorrections = Readonly<{
   /** The chips offer "Disagree" only while the row can still be decided. */
@@ -20,13 +22,14 @@ export type RowCriterionCorrections = Readonly<{
  * PRO-347. The verdicts a Member has disagreed with, by criterion, until
  * Approve or Reject sends them. A criterion id belongs to one row, so one map
  * serves every candidate the view shows. A row decided from this screen stops
- * being editable at once, before the refreshed page shows what was stored.
+ * being editable at once, before the server has answered, and becomes editable
+ * again if the server refuses the decision.
  */
 export function useCriterionCorrections() {
+  const saves = useCandidateDecisionSaves();
   const [drafts, setDrafts] = useState<
     ReadonlyMap<string, CriterionCorrectionDraft>
   >(() => new Map());
-  const [decided, setDecided] = useState<ReadonlySet<string>>(() => new Set());
 
   const change = useCallback(
     (criterionEvaluationId: string, draft: CriterionCorrectionDraft | null) =>
@@ -38,11 +41,6 @@ export function useCriterionCorrections() {
       }),
     [],
   );
-  const markDecided = useCallback(
-    (resultId: string) =>
-      setDecided((previous) => new Set(previous).add(resultId)),
-    [],
-  );
 
   /** The row's chips, or null when it has none to correct. */
   const forRow = (row: SourcingResultsRowView): RowCriterionCorrections => ({
@@ -51,7 +49,7 @@ export function useCriterionCorrections() {
       row.review !== null &&
       row.review.reviewable &&
       row.review.decision === null &&
-      !decided.has(row.resultId),
+      saves.decisionFor(row.resultId) === null,
     onChange: change,
   });
 
@@ -62,5 +60,5 @@ export function useCriterionCorrections() {
       return draft === undefined ? [] : [draft];
     });
 
-  return { draftsOf, forRow, markDecided };
+  return { draftsOf, forRow };
 }

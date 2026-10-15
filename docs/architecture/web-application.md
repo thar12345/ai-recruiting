@@ -20,6 +20,9 @@ provider credentials except the Slack pair.
 | `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                   |
 | `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.               |
 | `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                    |
+| `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).          |
+| `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only candidate profile read. See [sourcing.md](sourcing.md).        |
+| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                             |
 | `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md). |
 
 Layouts:
@@ -28,10 +31,19 @@ Layouts:
   and metadata from the `App` catalog.
 - `(workspace)/layout.tsx` calls `requireMember()` and `requireActiveMember()` and
   renders `AppShell` (`apps/web/src/components/product/app-shell.tsx`). It reads
-  Triage and Tasks badge counts only when their gates are open.
+  Triage and Tasks badge counts only when their gates are open. A layout is not
+  redrawn by navigation, so `AppShell` reads both counts again from
+  `/api/shell/badges` with one plain `fetch` on each change of pathname. A count
+  from a newer layout render replaces an earlier read, and a failed read draws no
+  badge. The route verifies the Member once, opens one database handle and makes
+  no read for a closed gate. No Server Action serves badges, so a navigation read
+  never waits in the router's action queue behind a refresh or a mutation.
 - `(role-tabs)/layout.tsx` loads the Role workspace, calls `notFound()` on
   `not_found` and renders the header.
 - State files: `loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`.
+  `(role-tabs)/loading.tsx` draws the tab body under the Role header while a
+  tab loads. The Sourcing tab has none: its own Suspense boundaries show the
+  step, results and Calibration skeletons.
 
 `apps/web/src/proxy.ts` replaces middleware. Its matcher excludes static assets,
 `/api/health`, `/api/ready` and `/api/slack/events`. It refreshes the session with
@@ -55,16 +67,36 @@ check runs on the server.
   authorizes the active Member. Any failure signs out locally and redirects to
   `/not-authorized`.
 - Guards in `apps/web/src/lib/auth/require-member.ts`: `requireActiveMember`
-  (memoised per request, verified server round trip, Member check) and
-  `requireMember` (shell identity only). Pages use `requireMember`. Actions,
+  (session check, claims check, Member check) and `requireMember` (shell identity
+  only, projected from `requireActiveMember`). Pages use `requireMember`. Actions,
   loaders and the export route use `requireActiveMember`.
-- Revocation fails closed on the next request because every request rechecks the
-  Member.
+- The session check calls `getClaims()`. With asymmetric signing keys it verifies
+  the signature against the cached JWKS and the expiry locally, with no Auth
+  network call while the token's signing key is in the cache. With symmetric keys,
+  as on the local stack, or a token without a key id, the client falls back to a
+  server round trip and the success diagnostic carries the code
+  `AUTH_SYMMETRIC_FALLBACK`.
+- `parseVerifiedGoogleClaims` (`apps/web/src/lib/auth/google-identity.ts`) then
+  requires the audience, role, a non-anonymous user, a Google-only provider, a
+  verified matching email and a session id. The signing keys come from the
+  configured Auth URL, so the token is bound to this project without an issuer
+  comparison. A failure reports the content-free code `AUTH_CLAIMS_INVALID` and
+  redirects to `/not-authorized`. The Member lookup `private.find_active_member`
+  stays the authorization source of truth.
+- The verified Member is memoised per HTTP request in a `WeakMap` keyed by the
+  request's `headers()` object. A Server Action and the re-render after it share
+  one request, so they verify once. Without a request store the check runs on every
+  call.
+- Revoking a Member or deleting its Auth user fails closed on the next request,
+  because every request rechecks the Member. Revoking an Auth session or banning a
+  user without touching the Member stays valid until the access token expires,
+  because local verification does not ask Auth.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
   page except the two auth pages calls `requireMember`, the `route.ts` inventory is
-  exact, the Slack handler checks gate, bounded body, signature, parse and store in
-  that order, and the `"use server"` module inventory is exact with a
-  `requireActiveMember` call in each listed exported action.
+  exact, `requireActiveMember` runs before params, query and database in the
+  status and badges routes, the Slack handler checks gate, bounded body, signature,
+  parse and store in that order, and the `"use server"` module inventory is exact
+  with a `requireActiveMember` call in each listed exported action.
 - Test users are synthetic. No Google account is involved.
 - `apps/web/e2e/synthetic-member-session.ts` inserts a Google identity, an
   active Member and a password, then turns a password grant into session
@@ -94,10 +126,10 @@ Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
 3. `exactInput(formData, allowedKeys)` rejects extra, missing or repeated keys,
    then a `.strict()` Zod schema validates the values.
 4. `correlationId = randomUUID()` is minted per command, not taken from headers.
-5. `createDatabase(loadWebServerConfig().databaseUrl, { runtime: "web" })` opens a
-   short-lived handle.
+5. `createDatabase(loadWebServerConfig().databaseUrl, { runtime: "web" })` returns
+   a per-call facade over the web server's shared pool.
 6. The application use case runs. `catch` maps to `unavailable` and `finally`
-   closes the database.
+   closes the facade. Closing leaves the pool open.
 7. The outcome maps to a result: `forbidden` redirects to `/not-authorized`,
    `not_found` and `conflict` become error states.
 8. On success it calls `scheduleCommittedOutboxWake`, then `revalidatePath`, and
@@ -122,8 +154,10 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 ## Data access rules
 
 - All product data goes through `createDatabase(url, {runtime})`. Runtimes are
-  `web`, `web-readiness` and the `slack-interaction` profile. Every helper is
-  short-lived: open, call the use case, close. See [database-access.md](database-access.md).
+  `web`, `web-readiness` and the `slack-interaction` profile. Every helper
+  opens a facade, calls the use case and closes it. The `web` runtime reuses one
+  pool per server instance. Readiness and the `slack-interaction` profile build
+  a private pool per call. See [database-access.md](database-access.md).
 - `apps/web/eslint.config.mjs` allows only `@provena/config/web-public`,
   `web-server` and `web-readiness`, and only ingress, Slack interactive, Slack
   compose, campaign copy ingress and `jd-extraction` integration subpaths.

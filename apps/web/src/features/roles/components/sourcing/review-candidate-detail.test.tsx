@@ -19,6 +19,8 @@ import {
   ReviewCandidateDetail,
   type ReviewDetailStepper,
 } from "./review-candidate-detail";
+import type { CandidateProfileState } from "./use-candidate-profile";
+import { WithDecisionSaves } from "./results-test-harness";
 import type { RowCriterionCorrections } from "./use-criterion-corrections";
 import {
   loaded,
@@ -46,6 +48,11 @@ const riverRow: SourcingResultsRowView = {
   headline: "Senior SDR",
   linkedinUrl: "https://www.linkedin.com/in/river-bista",
   review: reviewRow(row.resultId, { profile: loaded() }),
+};
+
+const riverProfileState: CandidateProfileState = {
+  profile: riverProfile,
+  status: "loaded",
 };
 
 const emptyDetail = {
@@ -137,49 +144,51 @@ function renderDetail(
   props: Readonly<{
     corrections?: RowCriterionCorrections;
     correctionDrafts?: readonly CriterionCorrectionDraft[];
-    decision?: SourcingResultsDecisionView | null;
     notOnPage?: boolean;
     onBack?: () => void;
-    onDecided?: (decision: SourcingResultsDecisionView) => void;
+    onConfirm?: (resultId: string) => void;
+    profileState?: CandidateProfileState;
     row?: SourcingResultsRowView;
     run?: SourcingResultsRunView;
     stepper?: Partial<ReviewDetailStepper>;
   }> = {},
 ) {
   const headingRef = createRef<HTMLHeadingElement>();
+  const shown = props.row ?? riverRow;
   const result = renderWithIntl(
-    <ReviewCandidateDetail
-      asOfUtc="2026-01-15"
-      correctionDrafts={props.correctionDrafts ?? []}
-      corrections={
-        props.corrections ?? {
-          drafts: new Map(),
-          editable: false,
-          onChange: vi.fn(),
+    <WithDecisionSaves rows={[shown]}>
+      <ReviewCandidateDetail
+        asOfUtc="2026-01-15"
+        correctionDrafts={props.correctionDrafts ?? []}
+        corrections={
+          props.corrections ?? {
+            drafts: new Map(),
+            editable: false,
+            onChange: vi.fn(),
+          }
         }
-      }
-      decision={props.decision ?? null}
-      headingRef={headingRef}
-      notOnPage={props.notOnPage ?? false}
-      onBack={props.onBack ?? vi.fn()}
-      onDecided={props.onDecided ?? vi.fn()}
-      presentation={presentation}
-      requirementLabels={labels}
-      review={reviewRun}
-      roleId={roleId}
-      row={props.row ?? riverRow}
-      run={props.run ?? run}
-      stepper={{
-        disabled: false,
-        hasNext: true,
-        hasPrevious: true,
-        nextHint: null,
-        onStep: vi.fn(),
-        previousHint: null,
-        ...props.stepper,
-      }}
-      threadId={threadId}
-    />,
+        headingRef={headingRef}
+        notOnPage={props.notOnPage ?? false}
+        onBack={props.onBack ?? vi.fn()}
+        onConfirm={props.onConfirm ?? vi.fn()}
+        presentation={presentation}
+        profileState={props.profileState ?? riverProfileState}
+        requirementLabels={labels}
+        review={reviewRun}
+        roleId={roleId}
+        row={shown}
+        run={props.run ?? run}
+        stepper={{
+          hasNext: true,
+          hasPrevious: true,
+          nextHint: null,
+          onStep: vi.fn(),
+          previousHint: null,
+          ...props.stepper,
+        }}
+        threadId={threadId}
+      />
+    </WithDecisionSaves>,
   );
   return { ...result, headingRef };
 }
@@ -269,16 +278,34 @@ describe("ReviewCandidateDetail", () => {
     expect(pane().getByText("Baruch College")).toBeInTheDocument();
   });
 
-  it.each([
-    [
-      "an unsupported profile",
-      { profile: { status: "unsupported_profile" as const } },
-    ],
-    ["no profile", { profile: null }],
-  ])("keeps the header and controls when it has %s", (_label, overrides) => {
+  it("holds the profile's place with a skeleton and a status while it is read, keeping the header and controls", () => {
+    renderDetail({ profileState: { status: "loading" } });
+
+    expect(
+      pane().getByRole("heading", { name: "River Bista" }),
+    ).toBeInTheDocument();
+    expect(pane().getByRole("status")).toHaveTextContent("Loading profile");
+    expect(
+      pane().queryByText("Profile details aren't available right now"),
+    ).toBeNull();
+    expect(pane().queryByRole("heading", { name: "Education" })).toBeNull();
+    expect(pane().queryByText("New York, New York, United States")).toBeNull();
+    expect(
+      pane().getByRole("button", { name: "Approve and next" }),
+    ).toBeInTheDocument();
+  });
+
+  it("draws the profile from the state it is given, not from the row", () => {
     renderDetail({
-      row: { ...riverRow, review: reviewRow(row.resultId, overrides) },
+      row: { ...riverRow, review: reviewRow(row.resultId, { profile: null }) },
     });
+
+    expect(pane().getByRole("status")).toBeEmptyDOMElement();
+    expect(pane().getByText("Baruch College")).toBeInTheDocument();
+  });
+
+  it("keeps the header and controls when the profile is unavailable", () => {
+    renderDetail({ profileState: { status: "unavailable" } });
     expect(
       pane().getByRole("heading", { name: "River Bista" }),
     ).toBeInTheDocument();
@@ -325,7 +352,18 @@ describe("ReviewCandidateDetail", () => {
   });
 
   it("swaps the status line for the stored decision once decided", () => {
-    renderDetail({ decision });
+    renderDetail({
+      row: {
+        ...riverRow,
+        review: reviewRow(row.resultId, {
+          decision,
+          profile: loaded(),
+          reviewable: false,
+          reviewDisposition: "approved",
+          unavailableReason: "already_decided",
+        }),
+      },
+    });
     expect(pane().queryByText("Undecided · eligible")).toBeNull();
     expect(
       pane().getByText("Approved · in the Ready pool"),
@@ -377,16 +415,6 @@ describe("ReviewCandidateDetail", () => {
     },
   );
 
-  it("disables both steps while a decision is being saved", () => {
-    renderDetail({ stepper: { disabled: true } });
-    expect(
-      pane().getByRole("button", { name: "Previous candidate" }),
-    ).toBeDisabled();
-    expect(
-      pane().getByRole("button", { name: "Next candidate" }),
-    ).toBeDisabled();
-  });
-
   it("notes a candidate named by the address that is not on this page", () => {
     renderDetail({ notOnPage: true });
     expect(
@@ -403,11 +431,9 @@ describe("ReviewCandidateDetail", () => {
 
   it("uses the profile photo's initials as the fallback avatar", () => {
     renderDetail({
-      row: {
-        ...riverRow,
-        review: reviewRow(row.resultId, {
-          profile: loaded({ ...riverProfile, photoUrl: null }),
-        }),
+      profileState: {
+        profile: { ...riverProfile, photoUrl: null },
+        status: "loaded",
       },
     });
     expect(pane().getByText("RB")).toBeInTheDocument();

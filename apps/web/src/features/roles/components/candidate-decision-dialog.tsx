@@ -1,20 +1,14 @@
 "use client";
 
 import {
-  useActionState,
-  useEffect,
   useId,
   useRef,
   useState,
-  useTransition,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
 } from "react";
 import { useTranslations } from "next-intl";
-import Link from "next/link";
-import type { Route } from "next";
-import { unstable_rethrow } from "next/navigation";
 import {
   candidateReviewApprovalMaximumCodes,
   candidateReviewApprovalReasonCodes,
@@ -47,41 +41,12 @@ import {
 } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  approveCandidateFromResultsAction,
-  rejectCandidateFromResultsAction,
-} from "@/features/roles/candidate-decision-actions";
-import {
-  idleCandidateDecisionActionState,
-  type CandidateDecisionActionState,
-} from "@/features/roles/candidate-decision-action-state";
 import type { CandidateDecisionPresentationFields } from "@/features/roles/candidate-decision-context";
 import type {
   SourcingResultsDecisionView,
   SourcingResultsReviewRunView,
 } from "@/features/roles/sourcing-results-view-model";
-
-async function safelyDecide(
-  decide: typeof approveCandidateFromResultsAction,
-  state: CandidateDecisionActionState,
-  formData: FormData,
-): Promise<CandidateDecisionActionState> {
-  try {
-    return await decide(state, formData);
-  } catch (error) {
-    unstable_rethrow(error);
-    return { status: "error", code: "unavailable" };
-  }
-}
-
-const safelyApproveCandidate = (
-  state: CandidateDecisionActionState,
-  formData: FormData,
-) => safelyDecide(approveCandidateFromResultsAction, state, formData);
-const safelyRejectCandidate = (
-  state: CandidateDecisionActionState,
-  formData: FormData,
-) => safelyDecide(rejectCandidateFromResultsAction, state, formData);
+import type { CandidateDecisionActor } from "./sourcing/candidate-decision-saves";
 
 type Common = Readonly<{
   roleId: string;
@@ -99,12 +64,17 @@ type Common = Readonly<{
   CandidateDecisionPresentationFields;
 
 type DecisionDialogProps = Readonly<{
+  /** Who an optimistic decision is shown as made by. */
+  actor: CandidateDecisionActor;
   common: Common;
-  disabled: boolean;
-  onPending: (pending: boolean) => void;
+  /** Called once when the Member confirms, with the request exactly as the
+   * action will receive it and the decision to show until it answers. */
+  onConfirm: (
+    request: FormData,
+    optimistic: SourcingResultsDecisionView,
+  ) => void;
   /** The `contextShownAt` form value, read when the reason is submitted. */
   readShownAt: () => string;
-  onRecorded: (decision: SourcingResultsDecisionView) => void;
   triggerSize?: "sm" | "default";
   /** Replaces the trigger's name where the approval also moves on to the next
    * candidate. The dialog's own buttons keep theirs. */
@@ -113,15 +83,14 @@ type DecisionDialogProps = Readonly<{
   triggerHint?: ReactNode;
   /** The trigger button, for a keyboard shortcut that presses it. */
   triggerRef?: Ref<HTMLButtonElement> | undefined;
+  /** The request the server refused, whose words the dialog offers again: the
+   * note, and for an approval the tags that are still in the catalogue. */
+  seed?: FormData | undefined;
 }>;
 
 export type CandidateDecisionDialogProps = DecisionDialogProps &
   (
-    | Readonly<{
-        variant: "approve";
-        /** Where a superseded run's newer results are. */
-        newestRunHref: Route;
-      }>
+    | Readonly<{ variant: "approve" }>
     | Readonly<{
         variant: "reject";
         reasons: SourcingResultsReviewRunView["rejectionReasons"];
@@ -132,10 +101,12 @@ export type CandidateDecisionDialogProps = DecisionDialogProps &
  * The reason dialog for one results row.
  *
  * Reject offers a review standard, a current Role Brain anti-pattern or custom
- * text, and a pick saves at once. Approve asks for one to three tags and a
- * note, which "Other" makes mandatory; it never preselects a tag and saves with
- * the Approve button or Enter. Either way a confirmed save closes the dialog
- * and reports the stored decision; it never navigates.
+ * text, and a pick confirms at once. Approve asks for one to three tags and a
+ * note, which "Other" makes mandatory; it never preselects a tag and confirms
+ * with the Approve button or Enter. Either way a confirmation closes the dialog
+ * and hands the request to the caller, which shows the decision at once and
+ * saves it (PRO-430); the dialog never waits for the server and never
+ * navigates. Each confirmation carries a new idempotency key.
  *
  * The dialog also measures what the Member did, for later label-quality
  * checks: how long it was open, and which reason they picked first even if they
@@ -143,14 +114,14 @@ export type CandidateDecisionDialogProps = DecisionDialogProps &
  */
 export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
   const {
+    actor,
     common,
-    disabled,
-    onPending,
+    onConfirm,
     readShownAt,
-    onRecorded,
     triggerHint,
     triggerLabel,
     triggerRef,
+    seed,
   } = props;
   const triggerSize = props.triggerSize ?? "default";
   const approving = props.variant === "approve";
@@ -159,35 +130,30 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [picked, setPicked] = useState<readonly string[]>([]);
-  // The words of the reason the Member chose. The command snapshots a Role
-  // Brain reason from the item itself, so the receipt cannot supply them.
-  const chosenReason = useRef<string | null>(null);
-  const decide = approving ? safelyApproveCandidate : safelyRejectCandidate;
-  const [state, action, actionPending] = useActionState<
-    CandidateDecisionActionState,
-    FormData
-  >(async (previous, formData) => {
-    const result = await decide(previous, formData);
-    // Reported from here and not from an effect: the page the action refreshes
-    // can replace this row's controls, and this dialog with them, before an
-    // effect would run, and the row would never learn where focus belongs.
-    if (result.status === "success") {
-      onRecorded({
-        ...result.decision,
-        reasonText: result.decision.reasonText ?? chosenReason.current,
-      });
-      setNote("");
-      setPicked([]);
-      setOpen(false);
-    }
-    return result;
-  }, idleCandidateDecisionActionState);
-  const [transitionPending, startTransition] = useTransition();
-  const pending = actionPending || transitionPending;
-  const [idempotencyKey, setIdempotencyKey] = useState(() =>
-    crypto.randomUUID(),
-  );
-  const frozenRequest = useRef<FormData | null>(null);
+  // A refused decision closed its dialog before the server answered, so its
+  // words come back here once, when the refusal arrives. Later edits are the
+  // Member's own.
+  const [seededFrom, setSeededFrom] = useState<FormData | null>(null);
+  if (seed !== undefined && seed !== seededFrom) {
+    const words = seed.get("reasonText");
+    const tags = seed.get("reasonCodes");
+    setSeededFrom(seed);
+    setNote(typeof words === "string" ? words : "");
+    setPicked(
+      approving && typeof tags === "string"
+        ? tags
+            .split(",")
+            .filter((code) =>
+              (
+                candidateReviewApprovalReasonCodes as readonly string[]
+              ).includes(code),
+            )
+            .slice(0, candidateReviewApprovalMaximumCodes)
+        : [],
+    );
+  }
+  // The words are too long, or empty, for the command to accept.
+  const [reasonError, setReasonError] = useState(false);
   // The browser's clock when the dialog opened; read when a decision is
   // submitted, never during render.
   const openedAt = useRef<number | null>(null);
@@ -195,8 +161,6 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
   const firstPicked = useRef<string>("");
   const firstTag = useRef<HTMLButtonElement | null>(null);
   const tagsHintId = useId();
-  const uncertain = state.status === "error" && state.code === "unavailable";
-  const locked = pending || uncertain || state.status === "success";
   const customReasonValid = validateCandidateReviewRejectionReason({
     kind: "custom",
     text: note,
@@ -212,25 +176,11 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
     ),
   );
   const maximumPicked = picked.length >= candidateReviewApprovalMaximumCodes;
-  const reasonError = state.status === "error" && state.code === "reason";
-  // Another reviewer or a newer run already settled this candidate, so the
-  // same approval cannot succeed on a retry; the message says what was stored.
-  const settledElsewhere =
-    approving &&
-    state.status === "error" &&
-    (state.code === "conflict" || state.code === "superseded");
-
-  useEffect(() => onPending(pending), [onPending, pending]);
 
   const commonForm = () => {
     const data = new FormData();
     for (const [key, value] of Object.entries(common)) data.set(key, value);
-    const requestKey =
-      state.status === "error" && state.code !== "unavailable"
-        ? crypto.randomUUID()
-        : idempotencyKey;
-    if (requestKey !== idempotencyKey) setIdempotencyKey(requestKey);
-    data.set("idempotencyKey", requestKey);
+    data.set("idempotencyKey", crypto.randomUUID());
     data.set("contextShownAt", readShownAt());
     data.set(
       "contextDialogOpenedAt",
@@ -240,15 +190,37 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
     data.set("reasonText", note);
     return data;
   };
-  const submit = (data: FormData) => {
-    if (pending || uncertain) return;
-    frozenRequest.current = data;
-    startTransition(() => action(data));
+  const confirm = (
+    data: FormData,
+    reasonText: string | null,
+    reasonNote: string | null,
+  ) => {
+    setReasonError(false);
+    setNote("");
+    setPicked([]);
+    setOpen(false);
+    onConfirm(data, {
+      action: approving ? "approve" : "reject",
+      actorDisplayName: actor.displayName,
+      actorMemberId: actor.memberId,
+      note: reasonNote,
+      occurredAt: new Date().toISOString(),
+      reasonText,
+    });
   };
   const submitStandard = (code: CandidateReviewStandardReasonCode) => {
     if (props.variant !== "reject") return;
+    const reason = validateCandidateReviewRejectionReason({
+      kind: "standard",
+      code,
+      catalogVersion: props.reasons.standardCatalogVersion,
+      note,
+    });
+    if (!reason.ok || reason.value.kind !== "standard") {
+      setReasonError(true);
+      return;
+    }
     const data = commonForm();
-    chosenReason.current = tReject(`standards.${code}`);
     data.set("reasonKind", "standard");
     data.set("reasonCode", code);
     data.set("contextFirstReasonCode", code);
@@ -256,40 +228,69 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
       "reasonCatalogVersion",
       String(props.reasons.standardCatalogVersion),
     );
-    submit(data);
+    confirm(data, tReject(`standards.${code}`), reason.value.note);
   };
   const submitBrain = (itemId: string) => {
     if (props.variant !== "reject" || props.reasons.brainVersionId === null)
       return;
+    const reason = validateCandidateReviewRejectionReason({
+      kind: "brain",
+      itemId,
+      versionId: props.reasons.brainVersionId,
+      note,
+    });
+    if (!reason.ok || reason.value.kind !== "brain") {
+      setReasonError(true);
+      return;
+    }
     const data = commonForm();
-    chosenReason.current =
-      props.reasons.brain.find((reason) => reason.itemId === itemId)?.text ??
-      null;
     data.set("reasonKind", "brain");
     data.set("reasonItemId", itemId);
     data.set("reasonVersionId", props.reasons.brainVersionId);
-    submit(data);
+    confirm(
+      data,
+      props.reasons.brain.find((reason) => reason.itemId === itemId)?.text ??
+        null,
+      reason.value.note,
+    );
   };
   const submitCustom = () => {
+    const reason = validateCandidateReviewRejectionReason({
+      kind: "custom",
+      text: note,
+    });
+    if (!reason.ok || reason.value.kind !== "custom") {
+      setReasonError(true);
+      return;
+    }
     const data = commonForm();
-    chosenReason.current = null;
     data.set("reasonKind", "custom");
-    submit(data);
+    confirm(data, reason.value.text, null);
   };
   const submitApproval = () => {
-    if (!approvalValid) return;
+    const reason = validateCandidateReviewApprovalReason({
+      codes: picked,
+      catalogVersion: candidateReviewReasonCatalogVersion,
+      note,
+    });
+    if (!reason.ok) return;
     const data = commonForm();
     data.set("reasonCodes", picked.join(","));
     data.set(
       "reasonCatalogVersion",
       String(candidateReviewReasonCatalogVersion),
     );
-    data.set("contextFirstReasonCode", firstPicked.current);
-    submit(data);
-  };
-  const retry = () => {
-    if (frozenRequest.current === null || pending) return;
-    startTransition(() => action(frozenRequest.current!));
+    data.set(
+      "contextFirstReasonCode",
+      firstPicked.current || (picked[0] ?? ""),
+    );
+    confirm(
+      data,
+      reason.value.codes
+        .map((code) => tDecision(`approveDialog.tags.${code}`))
+        .join(", "),
+      reason.value.note,
+    );
   };
   const pickTags = (next: readonly string[]) => {
     if (firstPicked.current === "") {
@@ -304,35 +305,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
   const confirmWithEnter = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    if (!locked) submitApproval();
-  };
-  const errorDescription = () => {
-    if (state.status !== "error") return "";
-    if (state.existingDecision)
-      return state.existingDecision.action === "approve"
-        ? tDecision("errors.existingApproved")
-        : tDecision("errors.existingRejected", {
-            reason:
-              state.existingDecision.reason ??
-              tReject("savedReasonUnavailable"),
-          });
-    if (approving) {
-      switch (state.code) {
-        case "reason":
-          return tDecision("approveDialog.errors.reason");
-        case "forbidden":
-          return tDecision("errors.forbidden");
-        case "conflict":
-          return tDecision("errors.conflict");
-        case "superseded":
-          return tDecision("errors.superseded");
-        case "unavailable":
-          return tDecision("errors.unavailable");
-        default:
-          return tDecision("errors.invalid");
-      }
-    }
-    return tReject(`errors.${state.code}`);
+    submitApproval();
   };
 
   const copy = approving
@@ -340,19 +313,16 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
         title: tDecision("approveDialog.title"),
         description: tDecision("approveDialog.description"),
         cancel: tDecision("approveDialog.cancel"),
-        saving: tDecision("approveDialog.saving"),
       }
     : {
         title: tReject("title"),
         description: tReject("description"),
         cancel: tReject("cancel"),
-        saving: tReject("saving"),
       };
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (pending || uncertain) return;
         if (next) {
           openedAt.current = Date.now();
           firstPicked.current = "";
@@ -361,6 +331,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
           setPicked([]);
           setNote("");
         }
+        setReasonError(false);
         setOpen(next);
       }}
     >
@@ -369,7 +340,6 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
           <Button
             variant={approving ? "default" : "outline"}
             size={triggerSize}
-            disabled={disabled || pending}
             ref={triggerRef}
           />
         }
@@ -379,7 +349,6 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
         {triggerHint}
       </DialogTrigger>
       <DialogContent
-        closeDisabled={pending || uncertain}
         closeLabel={copy.cancel}
         initialFocus={approving ? firstTag : undefined}
       >
@@ -389,7 +358,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
         </DialogHeader>
         {props.variant === "approve" ? (
           <FieldGroup>
-            <FieldSet aria-describedby={tagsHintId} disabled={locked}>
+            <FieldSet aria-describedby={tagsHintId}>
               <FieldLegend variant="label">
                 {tDecision("approveDialog.tagsTitle")}
               </FieldLegend>
@@ -435,7 +404,6 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
               </FieldLabel>
               <Textarea
                 aria-invalid={reasonError}
-                disabled={locked}
                 id="candidate-approval-note"
                 onChange={(event) => setNote(event.target.value)}
                 placeholder={tDecision("approveDialog.notePlaceholder")}
@@ -457,7 +425,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
           </FieldGroup>
         ) : (
           <FieldGroup>
-            <FieldSet disabled={locked}>
+            <FieldSet>
               <FieldLegend variant="label">
                 {tReject("standardsTitle")}
               </FieldLegend>
@@ -476,7 +444,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
               </div>
             </FieldSet>
             {props.reasons.brain.length > 0 ? (
-              <FieldSet disabled={locked}>
+              <FieldSet>
                 <FieldLegend variant="label">
                   {tReject("brainTitle")}
                 </FieldLegend>
@@ -505,7 +473,6 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
               <Textarea
                 id="candidate-rejection-note"
                 value={note}
-                disabled={locked}
                 aria-invalid={reasonError}
                 onChange={(event) => setNote(event.target.value)}
                 placeholder={tReject("customPlaceholder")}
@@ -522,24 +489,15 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
             </Field>
           </FieldGroup>
         )}
-        {pending ? <p role="status">{copy.saving}</p> : null}
-        {state.status === "error" ? (
+        {reasonError ? (
           <Alert variant="destructive">
             <AlertTitle>
               {approving ? tDecision("errors.title") : tReject("errors.title")}
             </AlertTitle>
             <AlertDescription>
-              {errorDescription()}
-              {props.variant === "approve" && state.code === "superseded" ? (
-                <span className="block">
-                  <Link
-                    className="underline underline-offset-2"
-                    href={props.newestRunHref}
-                  >
-                    {tDecision("errors.supersededLink")}
-                  </Link>
-                </span>
-              ) : null}
+              {approving
+                ? tDecision("approveDialog.errors.reason")
+                : tReject("errors.reason")}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -547,9 +505,9 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
           <Button
             type="button"
             variant="outline"
-            disabled={locked}
             onClick={() => {
               setOpen(false);
+              setReasonError(false);
               if (approving) {
                 setPicked([]);
                 setNote("");
@@ -558,19 +516,10 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
           >
             {copy.cancel}
           </Button>
-          {uncertain ? (
-            <Button type="button" disabled={pending} onClick={retry}>
-              {approving ? tDecision("retry") : tReject("retry")}
-            </Button>
-          ) : approving ? (
+          {approving ? (
             <Button
               type="button"
-              disabled={
-                pending ||
-                state.status === "success" ||
-                settledElsewhere ||
-                !approvalValid
-              }
+              disabled={!approvalValid}
               onClick={submitApproval}
             >
               {tDecision("approveDialog.save")}
@@ -578,9 +527,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
           ) : (
             <Button
               type="button"
-              disabled={
-                pending || state.status === "success" || !customReasonValid
-              }
+              disabled={!customReasonValid}
               onClick={submitCustom}
             >
               {tReject("save")}

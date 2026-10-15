@@ -6,6 +6,7 @@ vi.mock("@/lib/sourcing-read-diagnostics", () => ({
 import { normalizeMemberEmail, type ActiveMember } from "@provena/domain";
 import {
   AuthApiError,
+  AuthInvalidJwtError,
   AuthRetryableFetchError,
   AuthSessionMissingError,
 } from "@supabase/supabase-js";
@@ -20,17 +21,14 @@ const mocks = vi.hoisted(() => ({
   createSupabaseServerClient: vi.fn(),
   getClaims: vi.fn(),
   getUser: vi.fn(),
-  parseVerifiedGoogleUser: vi.fn(),
+  headers: vi.fn(),
   redirect: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 
-vi.mock("react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react")>()),
-  cache: <Arguments extends readonly unknown[], Result>(
-    callback: (...arguments_: Arguments) => Result,
-  ) => callback,
+vi.mock("next/headers", () => ({
+  headers: mocks.headers,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -60,15 +58,11 @@ vi.mock("@provena/database", () => ({
   createDatabase: mocks.createDatabase,
 }));
 
-vi.mock("@/lib/auth/google-identity", () => ({
-  parseVerifiedGoogleUser: mocks.parseVerifiedGoogleUser,
-}));
-
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: mocks.createSupabaseServerClient,
 }));
 
-import { requireMember } from "./require-member";
+import { requireActiveMember, requireMember } from "./require-member";
 
 const authUserId = "00000000-0000-4000-8000-000000000101";
 function testMemberEmail() {
@@ -78,6 +72,32 @@ function testMemberEmail() {
 }
 const memberEmail = testMemberEmail();
 const identity = Object.freeze({ authUserId, email: memberEmail });
+
+function claims(overrides: Record<string, unknown> = {}) {
+  return {
+    app_metadata: { provider: "google", providers: ["google"] },
+    aud: "authenticated",
+    email: "member@example.com",
+    exp: 1_800_000_000,
+    is_anonymous: false,
+    iss: "https://project.supabase.co/auth/v1",
+    role: "authenticated",
+    session_id: "00000000-0000-4000-8000-000000000301",
+    sub: authUserId,
+    user_metadata: { email: "member@example.com", email_verified: true },
+    ...overrides,
+  };
+}
+
+function verified(
+  overrides: Record<string, unknown> = {},
+  header: Record<string, unknown> = { alg: "ES256", kid: "signing-key" },
+) {
+  return {
+    data: { claims: claims(overrides), header, signature: [] },
+    error: null,
+  };
+}
 
 function activeMember(
   overrides: Partial<Pick<ActiveMember, "avatarUrl" | "displayName">> = {},
@@ -96,17 +116,15 @@ function activeMember(
 
 describe("requireMember", () => {
   beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.headers.mockResolvedValue({});
     mocks.redirect.mockImplementation((destination: string) => {
       throw new Error(`redirect:${destination}`);
     });
-    mocks.getUser.mockResolvedValue({
-      data: { user: { id: authUserId } },
-      error: null,
-    });
+    mocks.getClaims.mockResolvedValue(verified());
     mocks.createSupabaseServerClient.mockResolvedValue({
       auth: { getClaims: mocks.getClaims, getUser: mocks.getUser },
     });
-    mocks.parseVerifiedGoogleUser.mockReturnValue(identity);
     mocks.close.mockResolvedValue(undefined);
     mocks.createDatabase.mockReturnValue({ close: mocks.close });
     mocks.authorizeActiveMember.mockResolvedValue({
@@ -115,7 +133,7 @@ describe("requireMember", () => {
     });
   });
 
-  it("uses a current Auth user and rechecks the active Member", async () => {
+  it("verifies the session locally and rechecks the active Member", async () => {
     await expect(requireMember()).resolves.toEqual({
       avatarUrl: "https://images.example.test/avatar.png",
       displayName: "Ada Lovelace",
@@ -124,13 +142,10 @@ describe("requireMember", () => {
 
     expect(mocks.connection).toHaveBeenCalledOnce();
     expect(mocks.connection.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.getUser.mock.invocationCallOrder[0] ?? 0,
+      mocks.getClaims.mock.invocationCallOrder[0] ?? 0,
     );
-    expect(mocks.getUser).toHaveBeenCalledOnce();
-    expect(mocks.getClaims).not.toHaveBeenCalled();
-    expect(mocks.parseVerifiedGoogleUser).toHaveBeenCalledWith({
-      id: authUserId,
-    });
+    expect(mocks.getClaims).toHaveBeenCalledOnce();
+    expect(mocks.getUser).not.toHaveBeenCalled();
     expect(mocks.createDatabase).toHaveBeenCalledWith(
       "postgresql://test-only",
       { runtime: "web", readDiagnostics: mocks.report },
@@ -140,6 +155,57 @@ describe("requireMember", () => {
       identity,
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports a content-free success diagnostic for asymmetric keys", async () => {
+    await requireActiveMember();
+
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "verified_user",
+        stage: "auth",
+        outcome: "success",
+      }),
+    );
+    expect(mocks.report).not.toHaveBeenCalledWith(
+      expect.objectContaining({ code: "AUTH_SYMMETRIC_FALLBACK" }),
+    );
+  });
+
+  it("accepts a token whose issuer spelling differs from the configured URL", async () => {
+    mocks.getClaims.mockResolvedValue(
+      verified({ iss: "http://localhost:54321/auth/v1" }),
+    );
+
+    await expect(requireActiveMember()).resolves.toMatchObject({ authUserId });
+  });
+
+  it("flags a token without a key id, which also costs an Auth round trip", async () => {
+    mocks.getClaims.mockResolvedValue(verified({}, { alg: "ES256" }));
+
+    await requireActiveMember();
+
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "success",
+        code: "AUTH_SYMMETRIC_FALLBACK",
+      }),
+    );
+  });
+
+  it("flags the symmetric-key fallback that costs an Auth round trip", async () => {
+    mocks.getClaims.mockResolvedValue(verified({}, { alg: "HS256" }));
+
+    await requireActiveMember();
+
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "verified_user",
+        stage: "auth",
+        outcome: "success",
+        code: "AUTH_SYMMETRIC_FALLBACK",
+      }),
+    );
   });
 
   it("does not derive display data from the Member email", async () => {
@@ -165,8 +231,8 @@ describe("requireMember", () => {
   });
 
   it("sends an absent local Auth session to login before database access", async () => {
-    mocks.getUser.mockResolvedValue({
-      data: { user: null },
+    mocks.getClaims.mockResolvedValue({
+      data: null,
       error: new AuthSessionMissingError(),
     });
 
@@ -174,19 +240,50 @@ describe("requireMember", () => {
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
-  it("sends a server-rejected Auth token to denial instead of a login loop", async () => {
-    mocks.getUser.mockResolvedValue({
-      data: { user: null },
-      error: new AuthApiError("invalid session", 401, "bad_jwt"),
+  it("sends a missing session without an error to login before database access", async () => {
+    mocks.getClaims.mockResolvedValue({ data: null, error: null });
+
+    await expect(requireMember()).rejects.toThrow("redirect:/login");
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: "auth", outcome: "forbidden" }),
+    );
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an expired token", "JWT has expired"],
+    ["a forged signature", "Invalid JWT signature"],
+  ])("sends %s to login before database access", async (_label, message) => {
+    mocks.getClaims.mockResolvedValue({
+      data: null,
+      error: new AuthInvalidJwtError(message),
     });
 
+    await expect(requireMember()).rejects.toThrow("redirect:/login");
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a revoked session", new AuthApiError("gone", 403, "session_not_found")],
+    ["a banned user", new AuthApiError("banned", 403, "user_banned")],
+    ["a server-rejected token", new AuthApiError("bad", 401, "bad_jwt")],
+  ])("sends %s to denial instead of a login loop", async (_label, error) => {
+    mocks.getClaims.mockResolvedValue({ data: null, error });
+
     await expect(requireMember()).rejects.toThrow("redirect:/not-authorized");
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stage: "auth",
+        outcome: "forbidden",
+        code: "AUTH_DENIED",
+      }),
+    );
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
   it("fails unavailable Auth closed without creating a login redirect loop", async () => {
-    mocks.getUser.mockResolvedValue({
-      data: { user: null },
+    mocks.getClaims.mockResolvedValue({
+      data: null,
       error: new AuthRetryableFetchError("provider detail", 503),
     });
 
@@ -211,7 +308,7 @@ describe("requireMember", () => {
   });
 
   it("fails a thrown Auth transport error closed without redirecting", async () => {
-    mocks.getUser.mockRejectedValue(new Error("provider detail"));
+    mocks.getClaims.mockRejectedValue(new Error("provider detail"));
 
     await expect(requireMember()).rejects.toThrow(
       "Authentication is unavailable.",
@@ -233,20 +330,67 @@ describe("requireMember", () => {
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
-  it("sends a non-Google user to the fixed denial state", async () => {
-    mocks.parseVerifiedGoogleUser.mockReturnValue(null);
+  it.each([
+    ["the wrong audience", { aud: "anon" }],
+    ["an anonymous user", { is_anonymous: true }],
+    [
+      "a non-Google provider",
+      { app_metadata: { provider: "email", providers: ["email"] } },
+    ],
+    [
+      "an unverified provider email",
+      { user_metadata: { email: "member@example.com", email_verified: false } },
+    ],
+  ])(
+    "sends validly signed claims with %s to the fixed denial state",
+    async (_label, override) => {
+      mocks.getClaims.mockResolvedValue(verified(override));
 
-    await expect(requireMember()).rejects.toThrow("redirect:/not-authorized");
-    expect(mocks.createDatabase).not.toHaveBeenCalled();
-  });
+      await expect(requireMember()).rejects.toThrow("redirect:/not-authorized");
+      expect(mocks.report).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: "verified_user",
+          stage: "auth",
+          outcome: "forbidden",
+          category: "schema_validation",
+          code: "AUTH_CLAIMS_INVALID",
+        }),
+      );
+      expect(mocks.report).not.toHaveBeenCalledWith(
+        expect.objectContaining({ stage: "auth", outcome: "success" }),
+      );
+      expect(JSON.stringify(mocks.report.mock.calls)).not.toContain(
+        "member@example.com",
+      );
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+      expect(mocks.authorizeActiveMember).not.toHaveBeenCalled();
+    },
+  );
 
-  it("closes the database before denying a revoked Member", async () => {
+  it("closes the database before denying a revoked or deleted Member", async () => {
     mocks.authorizeActiveMember.mockResolvedValue({
       error: { code: "member_access_denied", kind: "forbidden" },
       ok: false,
     });
 
     await expect(requireMember()).rejects.toThrow("redirect:/not-authorized");
+    expect(mocks.getClaims).toHaveBeenCalledOnce();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("denies a deleted Auth user whose token still verifies, through the Member check", async () => {
+    mocks.authorizeActiveMember.mockResolvedValue({
+      error: { code: "member_access_denied", kind: "forbidden" },
+      ok: false,
+    });
+
+    await expect(requireActiveMember()).rejects.toThrow(
+      "redirect:/not-authorized",
+    );
+    expect(mocks.authorizeActiveMember).toHaveBeenCalledWith(
+      expect.any(Object),
+      identity,
+    );
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
@@ -255,5 +399,89 @@ describe("requireMember", () => {
 
     await expect(requireMember()).rejects.toThrow("database down");
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  describe("request memo", () => {
+    it("verifies once for an action and the re-render of one request", async () => {
+      const request = {};
+      mocks.headers.mockResolvedValue(request);
+
+      const first = await requireActiveMember();
+      const second = await requireActiveMember();
+
+      expect(second).toBe(first);
+      expect(mocks.getClaims).toHaveBeenCalledOnce();
+      expect(mocks.authorizeActiveMember).toHaveBeenCalledOnce();
+      expect(mocks.close).toHaveBeenCalledOnce();
+    });
+
+    it("verifies again for a different request", async () => {
+      mocks.headers.mockResolvedValueOnce({}).mockResolvedValueOnce({});
+
+      await requireActiveMember();
+      await requireActiveMember();
+
+      expect(mocks.getClaims).toHaveBeenCalledTimes(2);
+      expect(mocks.authorizeActiveMember).toHaveBeenCalledTimes(2);
+    });
+
+    it("shares one pending verification between concurrent callers", async () => {
+      const request = {};
+      mocks.headers.mockResolvedValue(request);
+
+      const members = await Promise.all([
+        requireActiveMember(),
+        requireActiveMember(),
+        requireMember(),
+      ]);
+
+      expect(members).toHaveLength(3);
+      expect(mocks.getClaims).toHaveBeenCalledOnce();
+      expect(mocks.authorizeActiveMember).toHaveBeenCalledOnce();
+    });
+
+    it("projects the shell identity from the memoised Member without verifying again", async () => {
+      const request = {};
+      mocks.headers.mockResolvedValue(request);
+
+      await requireActiveMember();
+      await expect(requireMember()).resolves.toMatchObject({ initials: "AL" });
+
+      expect(mocks.getClaims).toHaveBeenCalledOnce();
+      expect(mocks.authorizeActiveMember).toHaveBeenCalledOnce();
+    });
+
+    it("keeps a refusal for the rest of the request", async () => {
+      const request = {};
+      mocks.headers.mockResolvedValue(request);
+      mocks.getClaims.mockResolvedValue({
+        data: null,
+        error: new AuthSessionMissingError(),
+      });
+
+      await expect(requireActiveMember()).rejects.toThrow("redirect:/login");
+      await expect(requireActiveMember()).rejects.toThrow("redirect:/login");
+
+      expect(mocks.getClaims).toHaveBeenCalledOnce();
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    });
+
+    it("still verifies every call when no request store exists", async () => {
+      mocks.headers.mockRejectedValue(new Error("outside a request scope"));
+
+      await requireActiveMember();
+      await requireActiveMember();
+
+      expect(mocks.getClaims).toHaveBeenCalledTimes(2);
+      expect(mocks.authorizeActiveMember).toHaveBeenCalledTimes(2);
+    });
+
+    it("resolves the request scope after the connection boundary", async () => {
+      await requireActiveMember();
+
+      expect(mocks.connection.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.headers.mock.invocationCallOrder[0] ?? 0,
+      );
+    });
   });
 });

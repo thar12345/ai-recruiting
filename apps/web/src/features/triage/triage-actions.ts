@@ -9,7 +9,6 @@ import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
-import { loadTriageBadgeData } from "./badge-data";
 import { loadTriageInboxData } from "./inbox-data";
 import { loadTriageThreadData } from "./thread-data";
 import type {
@@ -36,7 +35,6 @@ import {
   triageClassifierEnabled,
   triageInboxEnabled,
 } from "./triage-runtime-availability.server";
-import { toTriageBadgeCount } from "./view-model";
 
 /**
  * The Triage tab's commands and its two client-driven reads. The protected
@@ -391,15 +389,4 @@ export async function refreshTriageThreadAction(
   const parsed = conversationIdSchema.safeParse(conversationId);
   if (!parsed.success) return Object.freeze({ status: "not_found" });
   return loadTriageThreadData(parsed.data);
-}
-
-/**
- * The shell's badge, read again when the Member moves to another page, since
- * a layout is not redrawn by navigation. Null draws no badge: the gate is off,
- * the count is zero, or the read failed, which is never shown as zero.
- */
-export async function loadTriageBadgeCountAction(): Promise<number | null> {
-  if (!triageInboxEnabled()) return null;
-  await requireActiveMember();
-  return toTriageBadgeCount(await loadTriageBadgeData());
 }

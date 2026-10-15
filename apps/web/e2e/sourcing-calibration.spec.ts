@@ -208,6 +208,73 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 }
 
 test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
+  test("holds its place below the results, so the results card does not move when it arrives", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.slow();
+    const fixture = await judgedRun(page, syntheticSession.ids.memberId);
+    expect(await drawSourcingLabelSamples()).toBeGreaterThan(0);
+    const sampled = await readSourcingSampleNames(fixture.roleId);
+    await page.addInitScript(() => {
+      type Shift = { nodes: Node[]; value: number };
+      const shifts: Shift[] = [];
+      // Kept on `document`, so the script never needs the global object.
+      Object.defineProperty(document, "layoutShifts", { value: shifts });
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const shift = entry as PerformanceEntry & {
+            hadRecentInput: boolean;
+            sources: readonly { node: Node | null }[];
+            value: number;
+          };
+          if (shift.hadRecentInput) continue;
+          shifts.push({
+            nodes: shift.sources.flatMap((source) =>
+              source.node === null ? [] : [source.node],
+            ),
+            value: shift.value,
+          });
+        }
+      }).observe({ buffered: true, type: "layout-shift" });
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await openReviewStep(page);
+
+    const resultsCard = await waitForLandmark(
+      page.locator('[data-slot="card"]').filter({
+        has: page.getByRole("heading", {
+          exact: true,
+          level: 2,
+          name: sourcing.results.title,
+        }),
+      }),
+    );
+    await expect(
+      page.getByRole("region", { name: sourcing.review.listLabel }),
+    ).toBeVisible();
+    const before = await resultsCard.boundingBox();
+
+    const region = await waitForLandmark(calibrationRegion(page));
+    await expect(region.getByRole("article")).toHaveCount(sampled.length);
+    const after = await resultsCard.boundingBox();
+
+    expect(before).not.toBeNull();
+    expect(after).toEqual(before);
+    const shiftsInResults = await resultsCard.evaluate(
+      (card) =>
+        (
+          document as unknown as {
+            layoutShifts: readonly { nodes: readonly Node[] }[];
+          }
+        ).layoutShifts.filter((shift) =>
+          shift.nodes.some((node) => card.contains(node)),
+        ).length,
+    );
+    expect(shiftsInResults).toBe(0);
+  });
+
   test("labels a sampled profile from the Calibration card and stores independent labels", async ({
     page,
     syntheticSession,

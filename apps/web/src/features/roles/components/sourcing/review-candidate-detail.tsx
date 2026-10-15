@@ -2,7 +2,6 @@
 
 import type { ReactNode, Ref } from "react";
 
-import type { CandidateReviewProfile } from "@provena/application";
 import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -13,7 +12,6 @@ import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdic
 import {
   candidateStatus,
   type SourcingResultsDecisionPresentation,
-  type SourcingResultsDecisionView,
   type SourcingResultsReviewRunView,
   type SourcingResultsRowView,
   type SourcingResultsRunView,
@@ -36,13 +34,15 @@ import {
   tierText,
   trajectoryText,
 } from "./results-evidence";
+import { useCandidateDecisionSaves } from "./candidate-decision-saves";
 import { ReviewActionBar } from "./review-action-bar";
+import { CandidateProfileSkeleton } from "./sourcing-skeleton";
+import type { CandidateProfileState } from "./use-candidate-profile";
 import type { RowCriterionCorrections } from "./use-criterion-corrections";
 
 /** PRO-371. Previous and Next beside Back: the same move J and K make. They
- * stop at the ends of the page, and wait while a decision is being saved. */
+ * stop at the ends of the page. */
 export type ReviewDetailStepper = Readonly<{
-  disabled: boolean;
   hasNext: boolean;
   hasPrevious: boolean;
   nextHint: ReactNode;
@@ -61,8 +61,8 @@ const valueClassName = "min-w-0 break-words";
  * the next candidate. The Back button only shows where the list and this pane
  * stack, on a phone.
  *
- * PRO-371. Previous and Next step through the page. The hints and the pending
- * report reach the decision controls, which print the Focus view's keys.
+ * PRO-371. Previous and Next step through the page. The hints reach the
+ * decision controls, which print the Focus view's keys.
  */
 export function ReviewCandidateDetail({
   approveHint,
@@ -70,13 +70,12 @@ export function ReviewCandidateDetail({
   asOfUtc,
   corrections,
   correctionDrafts,
-  decision,
   headingRef,
   notOnPage,
   onBack,
-  onDecided,
-  onPendingChange,
+  onConfirm,
   presentation,
+  profileState,
   rejectHint,
   rejectTriggerRef,
   requirementLabels,
@@ -95,14 +94,15 @@ export function ReviewCandidateDetail({
   corrections: RowCriterionCorrections;
   /** The same disagreements, as Approve or Reject sends them. */
   correctionDrafts: readonly CriterionCorrectionDraft[];
-  decision: SourcingResultsDecisionView | null;
   headingRef: Ref<HTMLHeadingElement>;
   notOnPage: boolean;
   onBack: () => void;
-  onDecided: (decision: SourcingResultsDecisionView) => void;
-  /** Reports whether a decision is being saved. */
-  onPendingChange?: ((pending: boolean) => void) | undefined;
+  /** Called as the Member confirms a decision on this candidate. */
+  onConfirm: (resultId: string) => void;
   presentation: SourcingResultsDecisionPresentation;
+  /** The candidate's saved profile, which a Focus page does not carry in its
+   * rows: it is the one the page opened with or one read as it was chosen. */
+  profileState: CandidateProfileState;
   /** A keyboard hint shown in the Reject button. */
   rejectHint?: ReactNode;
   rejectTriggerRef?: Ref<HTMLButtonElement> | undefined;
@@ -117,11 +117,9 @@ export function ReviewCandidateDetail({
   const t = useTranslations("Product.Role.sourcing");
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
   const isChecklist = run.kind === "checklist";
-  const profile: CandidateReviewProfile | null =
-    row.review?.profile?.status === "loaded"
-      ? row.review.profile.profile
-      : null;
-  const stored = decision ?? row.review?.decision ?? null;
+  const profile =
+    profileState.status === "loaded" ? profileState.profile : null;
+  const stored = useCandidateDecisionSaves().decisionFor(row.resultId);
   const status = candidateStatus(row, stored);
 
   return (
@@ -142,7 +140,7 @@ export function ReviewCandidateDetail({
         </Button>
         <div className="ml-auto flex items-center gap-2">
           <Button
-            disabled={stepper.disabled || !stepper.hasPrevious}
+            disabled={!stepper.hasPrevious}
             onClick={() => stepper.onStep(-1)}
             size="sm"
             type="button"
@@ -152,7 +150,7 @@ export function ReviewCandidateDetail({
             {stepper.previousHint}
           </Button>
           <Button
-            disabled={stepper.disabled || !stepper.hasNext}
+            disabled={!stepper.hasNext}
             onClick={() => stepper.onStep(1)}
             size="sm"
             type="button"
@@ -274,7 +272,12 @@ export function ReviewCandidateDetail({
           </dl>
         </section>
       )}
-      {profile === null ? (
+      <p className="sr-only" role="status">
+        {profileState.status === "loading" ? tc("profileLoading") : ""}
+      </p>
+      {profileState.status === "loading" ? (
+        <CandidateProfileSkeleton />
+      ) : profile === null ? (
         <p className="text-sm text-muted-foreground">
           {tc("profileUnavailable")}
         </p>
@@ -288,9 +291,7 @@ export function ReviewCandidateDetail({
         approveHint={approveHint}
         approveTriggerRef={approveTriggerRef}
         corrections={correctionDrafts}
-        decision={decision}
-        onDecided={onDecided}
-        onPendingChange={onPendingChange}
+        onConfirm={onConfirm}
         presentation={presentation}
         rejectHint={rejectHint}
         rejectTriggerRef={rejectTriggerRef}

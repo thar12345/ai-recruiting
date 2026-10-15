@@ -10,7 +10,7 @@ import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import englishMessages from "../messages/en.json";
-import { approveCandidate } from "./candidate-decision";
+import { approveCandidate, rejectCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -312,11 +312,11 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
   );
   // Approving moves on to the next candidate.
   const secondDetail = await openCandidate(page, "Worker Candidate 002");
-  await secondDetail.getByRole("button", { name: rejection.trigger }).click();
-  await page
-    .getByRole("dialog", { name: rejection.title })
-    .getByRole("button", { name: rejection.standards.too_senior })
-    .click();
+  await rejectCandidate(
+    page,
+    secondDetail.getByRole("button", { name: rejection.trigger }),
+    rejection.standards.too_senior,
+  );
   await expect(candidateItem(page, "Worker Candidate 002")).toContainText(
     rejectedStatus(rejection.standards.too_senior),
   );

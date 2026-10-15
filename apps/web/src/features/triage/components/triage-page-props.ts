@@ -135,7 +135,6 @@ export type TriageServerActions = Readonly<{
   loadMoreTriageInboxAction: (
     input: LoadMoreTriageInboxInput,
   ) => Promise<LoadMoreTriageInboxActionState>;
-  loadTriageBadgeCountAction: () => Promise<number | null>;
   openTriageThreadAction: (
     conversationId: string,
   ) => Promise<OpenTriageThreadActionState>;

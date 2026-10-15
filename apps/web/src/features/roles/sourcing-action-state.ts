@@ -57,8 +57,8 @@ export const idleSourcingChecklistTuningActionState = Object.freeze({
  * What approving or withdrawing approval tells the Member who acted.
  *
  * `success` carries which direction landed rather than replaying the request:
- * a stale conflict already revalidates and refreshes the page before this is
- * read, following `removeSourcingStrategyFilterAction`.
+ * a stale conflict already refreshes the page before this is read, following
+ * `removeSourcingStrategyFilterAction`.
  */
 export type SourcingApprovalActionErrorCode =
   | "conflict"

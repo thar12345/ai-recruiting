@@ -23,16 +23,21 @@ export function ResultsPagination({
   href,
   navigate,
   t,
-  busy,
 }: Readonly<{
   query: SourcingResultsPageQuery;
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
   href: (page: number) => string;
   navigate: (next: SourcingResultsPageQuery) => void;
   t: Translate;
-  busy: boolean;
 }>) {
   const { pagination } = view;
+  // Previous and Next follow the page the Member has chosen, which is not yet
+  // the page on screen while a move is pending.
+  const settled = query.page === pagination.page;
+  const hasPrevious = settled ? pagination.hasPrevious : query.page > 1;
+  const hasNext = settled
+    ? pagination.hasNext
+    : query.page < pagination.totalPages;
   const pageNumbers = Array.from(
     { length: pagination.totalPages },
     (_, index) => index + 1,
@@ -59,7 +64,6 @@ export function ResultsPagination({
             {t("results.filters.pageSize")}
           </label>
           <Select
-            disabled={busy}
             items={pageSizeItems}
             value={String(query.pageSize)}
             onValueChange={(value) =>
@@ -83,10 +87,14 @@ export function ResultsPagination({
           </Select>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {pagination.hasPrevious && !busy ? (
+          {hasPrevious ? (
             <Link
               className={buttonVariants({ variant: "outline", size: "sm" })}
-              href={href(pagination.page - 1) as Route}
+              href={href(query.page - 1) as Route}
+              onNavigate={(event) => {
+                event.preventDefault();
+                navigate({ ...query, page: query.page - 1 });
+              }}
               prefetch={false}
               scroll={false}
             >
@@ -105,8 +113,8 @@ export function ResultsPagination({
               value: String(page),
               label: String(page),
             }))}
-            value={String(pagination.page)}
-            disabled={pagination.totalPages === 0 || busy}
+            value={String(query.page)}
+            disabled={pagination.totalPages === 0}
             onValueChange={(value) =>
               navigate({ ...query, page: Number(value) })
             }
@@ -125,10 +133,14 @@ export function ResultsPagination({
           <span className="type-caption text-muted-foreground">
             {t("results.pagination.ofPages", { pages: pagination.totalPages })}
           </span>
-          {pagination.hasNext && !busy ? (
+          {hasNext ? (
             <Link
               className={buttonVariants({ variant: "outline", size: "sm" })}
-              href={href(pagination.page + 1) as Route}
+              href={href(query.page + 1) as Route}
+              onNavigate={(event) => {
+                event.preventDefault();
+                navigate({ ...query, page: query.page + 1 });
+              }}
               prefetch={false}
               scroll={false}
             >

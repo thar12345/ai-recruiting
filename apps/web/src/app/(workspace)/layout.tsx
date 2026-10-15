@@ -3,12 +3,10 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/product/app-shell";
 import { SequenceDraftProvider } from "@/features/outreach/sequence-drafts";
 import { loadTriageBadgeData } from "@/features/triage/badge-data";
-import { loadTriageBadgeCountAction } from "@/features/triage/triage-actions";
 import { triageInboxEnabled } from "@/features/triage/triage-runtime-availability.server";
 import { toTriageBadgeCount } from "@/features/triage/view-model";
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
 import { loadTasksBadgeSnapshot } from "@/features/tasks/tasks-data";
-import { loadTasksBadgeCountAction } from "@/features/tasks/tasks-actions";
 import { requireActiveMember, requireMember } from "@/lib/auth/require-member";
 
 export default async function WorkspaceLayout({
@@ -30,12 +28,11 @@ export default async function WorkspaceLayout({
     <SequenceDraftProvider memberId={activeMember.id}>
       <AppShell
         member={member}
-        readTriageUnread={triageOn ? loadTriageBadgeCountAction : null}
+        triageEnabled={triageOn}
         triageUnread={triageUnread}
         tasksEnabled={tasksOn}
         tasksOpen={tasksBadge?.count ?? null}
         tasksReadAt={tasksBadge?.readAt ?? 0}
-        readTasksOpen={tasksOn ? loadTasksBadgeCountAction : null}
       >
         {children}
       </AppShell>

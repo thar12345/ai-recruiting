@@ -1,11 +1,20 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoleWorkspaceTabGate } from "@provena/domain";
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/roles/00000000-0000-4000-8000-000000000301/candidates",
+import englishMessages from "../../../../messages/en.json";
+
+const mocks = vi.hoisted(() => ({
+  pathname: "/roles/00000000-0000-4000-8000-000000000301/candidates",
 }));
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => mocks.pathname,
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("next/link", () => import("@/test/next-link-stub"));
+
+import { linkStatus } from "@/test/next-link-stub";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { RoleWorkspaceHeader } from "./role-workspace-header";
@@ -95,5 +104,86 @@ describe("RoleWorkspaceHeader", () => {
       "href",
       `/roles/${roleId}/outreach`,
     );
+  });
+
+  describe("the click's immediate answer", () => {
+    beforeEach(() => {
+      linkStatus.pending = false;
+      mocks.pathname = `/roles/${roleId}/candidates`;
+    });
+
+    const status = () => screen.getByRole("status");
+    const tabsNav = () =>
+      screen.getByRole("navigation", { name: "Role sections" });
+
+    it("moves the current tab to the one clicked before the page arrives, and only one is current", () => {
+      renderHeader({ state: "unlocked" });
+      expect(status()).toBeEmptyDOMElement();
+
+      fireEvent.click(screen.getByRole("link", { name: "Sourcing" }));
+
+      expect(screen.getByRole("link", { name: "Sourcing" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(
+        within(tabsNav())
+          .getAllByRole("link")
+          .filter((link) => link.getAttribute("aria-current") === "page"),
+      ).toHaveLength(1);
+      expect(status()).toHaveTextContent(
+        englishMessages.Product.Common.opening.replace("{target}", "Sourcing"),
+      );
+    });
+
+    it("moves nothing for a modified click", () => {
+      renderHeader({ state: "unlocked" });
+
+      fireEvent.click(screen.getByRole("link", { name: "Sourcing" }), {
+        ctrlKey: true,
+      });
+
+      expect(screen.getByRole("link", { name: "Candidates" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it("follows the page once it arrives", () => {
+      const { rerender } = renderHeader({ state: "unlocked" });
+      fireEvent.click(screen.getByRole("link", { name: "Sourcing" }));
+
+      mocks.pathname = `/roles/${roleId}/sourcing`;
+      rerender(
+        <RoleWorkspaceHeader
+          roleId={roleId}
+          roleTitle="Account Executive"
+          companyName="Acme"
+          companySlug="acme"
+          lifecycleStatus="paused"
+          tabGate={{ state: "unlocked" }}
+        />,
+      );
+
+      expect(screen.getByRole("link", { name: "Sourcing" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it("hints at a pending tab in each tab link", () => {
+      linkStatus.pending = true;
+      renderHeader({ state: "unlocked" });
+
+      const tabs = within(tabsNav()).getAllByRole("link");
+      expect(tabs).toHaveLength(4);
+      for (const link of tabs) {
+        expect(
+          link.querySelector('[data-slot="link-pending-hint"]'),
+        ).toHaveAttribute("data-pending", "true");
+      }
+    });
   });
 });

@@ -5,13 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadRoleSourcingActivation: vi.fn(),
   loadSourcingRunReviewFacets: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   loadSourcingWorkspace: vi.fn(),
   requireActiveMember: vi.fn(),
+  toSourcingWorkspaceView: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  cache: (await import("@/test/memoising-react-cache")).memoisingReactCache
+    .cache,
+}));
+vi.mock("@/features/roles/sourcing-view-model", () => ({
+  toSourcingWorkspaceView: mocks.toSourcingWorkspaceView,
+}));
 vi.mock("@provena/application", () => ({
+  loadRoleSourcingActivation: mocks.loadRoleSourcingActivation,
   loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingWorkspace: mocks.loadSourcingWorkspace,
@@ -27,7 +38,14 @@ vi.mock("@/lib/sourcing-read-diagnostics", () => ({
   sourcingReadReporter: async () => undefined,
 }));
 
-import { loadSourcingResultsData } from "./sourcing-results-data";
+import { memoisingReactCache } from "@/test/memoising-react-cache";
+
+import { loadSourcingActivationData } from "./sourcing-activation-data";
+import { loadSourcingWorkspaceData } from "./sourcing-data";
+import {
+  loadSourcingResultsData,
+  loadSourcingReviewActor,
+} from "./sourcing-results-data";
 
 const database = { close: mocks.close };
 const actor = { id: "member-id", authUserId: "auth-id" };
@@ -188,6 +206,7 @@ describe("sourcing results data", () => {
   });
 
   beforeEach(() => {
+    memoisingReactCache.reset();
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
     mocks.loadSourcingRunResultsPage.mockReset().mockResolvedValue(read);
@@ -196,8 +215,16 @@ describe("sourcing results data", () => {
       .mockResolvedValue(facetsOutcome([]));
     mocks.loadSourcingWorkspace.mockReset().mockResolvedValue({
       ok: true,
-      snapshot: { currentVersion: null, strategyId: "strategy-id" },
+      snapshot: {
+        currentVersion: null,
+        latestRun: null,
+        strategyId: "strategy-id",
+      },
     });
+    mocks.loadRoleSourcingActivation.mockReset().mockResolvedValue({
+      outcome: "not_found",
+    });
+    mocks.toSourcingWorkspaceView.mockReset().mockReturnValue({});
     mocks.requireActiveMember.mockReset().mockResolvedValue(actor);
   });
 
@@ -261,7 +288,7 @@ describe("sourcing results data", () => {
   });
 
   describe("review facets (PRO-329)", () => {
-    it("reads the page's result ids with profiles, for the loaded run", async () => {
+    it("reads the page's result ids without profiles for a Focus page, for the loaded run", async () => {
       mocks.loadSourcingRunResultsPage.mockResolvedValue({
         ...read,
         rows: [row, { ...row, resultId: "result-two", matchRank: 2 }],
@@ -272,33 +299,44 @@ describe("sourcing results data", () => {
 
       await loadSourcingResultsData("role-id", null, page);
 
-      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
-      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(database, {
-        actorAuthUserId: actor.authUserId,
-        actorMemberId: actor.id,
-        includeProfiles: true,
-        includeCriteria: false,
-        resultIds: ["result-one", "result-two"],
-        roleId: "role-id",
-        runId: "selected-run",
-      });
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenNthCalledWith(
+        1,
+        database,
+        {
+          actorAuthUserId: actor.authUserId,
+          actorMemberId: actor.id,
+          includeProfiles: false,
+          includeCriteria: false,
+          resultIds: ["result-one", "result-two"],
+          roleId: "role-id",
+          runId: "selected-run",
+        },
+      );
     });
 
-    it("reads profiles for every view (PRO-370)", async () => {
-      await loadSourcingResultsData("role-id", null, page);
-      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
-        database,
-        expect.objectContaining({ includeProfiles: true }),
+    it("reads every row's profile for the Cards view in the one facet read, and no other (PRO-435)", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        rows: [row],
+      });
+      mocks.loadSourcingRunReviewFacets.mockResolvedValue(
+        facetsOutcome(["result-one"]),
       );
 
-      await loadSourcingResultsData("role-id", null, {
+      const result = await loadSourcingResultsData("role-id", null, {
         ...page,
         view: "cards",
       });
-      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(
         database,
-        expect.objectContaining({ includeProfiles: true }),
+        expect.objectContaining({
+          includeProfiles: true,
+          resultIds: ["result-one"],
+        }),
       );
+      expect(result).toMatchObject({ selectedProfile: null, status: "ready" });
     });
 
     it("reads judged criteria only for a checklist run (PRO-347)", async () => {
@@ -320,6 +358,231 @@ describe("sourcing results data", () => {
         database,
         expect.objectContaining({ includeCriteria: true }),
       );
+    });
+
+    describe("the Focus view's selected profile (PRO-435)", () => {
+      const two = { ...row, resultId: "result-two", matchRank: 2 };
+      const three = { ...row, resultId: "result-three", matchRank: 3 };
+      const loadedProfile = {
+        profile: minimalProfile,
+        schemaVersion: 4,
+        status: "loaded" as const,
+      };
+      function facetsWith(
+        decided: readonly string[],
+        resultIds: readonly string[] = [
+          "result-one",
+          "result-two",
+          "result-three",
+        ],
+      ) {
+        return {
+          outcome: "loaded" as const,
+          rows: resultIds.map((id) =>
+            decided.includes(id)
+              ? {
+                  ...facetRow(id),
+                  reviewable: false,
+                  reviewDisposition: "approved" as const,
+                }
+              : facetRow(id),
+          ),
+          run: reviewRun,
+        };
+      }
+      function selectedRead(resultId: string) {
+        return {
+          outcome: "loaded" as const,
+          rows: [{ ...facetRow(resultId), profile: loadedProfile }],
+          run: reviewRun,
+        };
+      }
+      /** The page's database is closed once its last read has answered, not
+       * between the page's facets and the selected profile. */
+      function closedAfterEveryRead() {
+        const lastRead = Math.max(
+          ...mocks.loadSourcingRunReviewFacets.mock.invocationCallOrder,
+        );
+        return Math.max(...mocks.close.mock.invocationCallOrder) > lastRead;
+      }
+      beforeEach(() => {
+        mocks.loadSourcingRunResultsPage.mockResolvedValue({
+          ...read,
+          rows: [row, two, three],
+        });
+      });
+
+      it("reads the first undecided candidate's profile alone, after the page's facets", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(facetsWith(["result-one"]))
+          .mockResolvedValueOnce(selectedRead("result-two"));
+
+        const result = await loadSourcingResultsData("role-id", null, page);
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledTimes(2);
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenNthCalledWith(
+          2,
+          database,
+          {
+            actorAuthUserId: actor.authUserId,
+            actorMemberId: actor.id,
+            includeProfiles: true,
+            includeCriteria: false,
+            resultIds: ["result-two"],
+            roleId: "role-id",
+            runId: "selected-run",
+          },
+        );
+        expect(result).toMatchObject({
+          selectedProfile: { profile: loadedProfile, resultId: "result-two" },
+          status: "ready",
+        });
+        expect(closedAfterEveryRead()).toBe(true);
+      });
+
+      it("opens on the first row when every candidate is decided", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(
+            facetsWith(["result-one", "result-two", "result-three"]),
+          )
+          .mockResolvedValueOnce(selectedRead("result-one"));
+
+        await loadSourcingResultsData("role-id", null, page);
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+          database,
+          expect.objectContaining({ resultIds: ["result-one"] }),
+        );
+      });
+
+      it("opens on the candidate the URL names when the page holds it", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(facetsWith([]))
+          .mockResolvedValueOnce(selectedRead("result-three"));
+
+        const result = await loadSourcingResultsData("role-id", null, {
+          ...page,
+          candidateId: "result-three",
+        });
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+          database,
+          expect.objectContaining({ resultIds: ["result-three"] }),
+        );
+        expect(result).toMatchObject({
+          selectedProfile: { resultId: "result-three" },
+        });
+      });
+
+      it("falls back to the first undecided candidate for one the page does not hold", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(facetsWith(["result-one"]))
+          .mockResolvedValueOnce(selectedRead("result-two"));
+
+        await loadSourcingResultsData("role-id", null, {
+          ...page,
+          candidateId: "result-elsewhere",
+        });
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+          database,
+          expect.objectContaining({ resultIds: ["result-two"] }),
+        );
+      });
+
+      it("carries an unsupported profile as the selected one", async () => {
+        mocks.loadSourcingRunReviewFacets
+          .mockResolvedValueOnce(facetsWith([]))
+          .mockResolvedValueOnce({
+            outcome: "loaded" as const,
+            rows: [
+              {
+                ...facetRow("result-one"),
+                profile: { status: "unsupported_profile" as const },
+              },
+            ],
+            run: reviewRun,
+          });
+
+        const result = await loadSourcingResultsData("role-id", null, page);
+
+        expect(result).toMatchObject({
+          selectedProfile: {
+            profile: { status: "unsupported_profile" },
+            resultId: "result-one",
+          },
+        });
+      });
+
+      it.each([
+        [
+          "throws",
+          () =>
+            mocks.loadSourcingRunReviewFacets.mockRejectedValueOnce(
+              new Error("connection reset"),
+            ),
+        ],
+        [
+          "is refused",
+          () =>
+            mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+              outcome: "actor_forbidden",
+            }),
+        ],
+        [
+          "returns no row for the candidate",
+          () =>
+            mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+              outcome: "loaded",
+              rows: [],
+              run: reviewRun,
+            }),
+        ],
+      ])(
+        "leaves the page ready with no selected profile when the extra read %s",
+        async (_name, failSecondRead) => {
+          mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce(
+            facetsWith([]),
+          );
+          failSecondRead();
+
+          const result = await loadSourcingResultsData("role-id", null, page);
+
+          expect(result).toMatchObject({
+            review: { status: "ready" },
+            selectedProfile: null,
+            status: "ready",
+            view: { outcome: "loaded" },
+          });
+          expect(closedAfterEveryRead()).toBe(true);
+        },
+      );
+
+      it("makes no second read when the page's own facets failed", async () => {
+        mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+          outcome: "actor_forbidden",
+        });
+
+        const result = await loadSourcingResultsData("role-id", null, page);
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+        expect(result).toMatchObject({
+          review: { status: "unavailable" },
+          selectedProfile: null,
+        });
+      });
+
+      it("makes no second read for an empty page", async () => {
+        mocks.loadSourcingRunResultsPage.mockResolvedValue({
+          ...read,
+          rows: [],
+        });
+
+        const result = await loadSourcingResultsData("role-id", null, page);
+
+        expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+        expect(result).toMatchObject({ selectedProfile: null });
+      });
     });
 
     it("attaches a loaded profile to its row", async () => {
@@ -494,8 +757,9 @@ describe("sourcing results data", () => {
     expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
     expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(
       database,
-      expect.objectContaining({ includeProfiles: true, resultIds: [] }),
+      expect.objectContaining({ includeProfiles: false, resultIds: [] }),
     );
+    expect(result).toMatchObject({ selectedProfile: null });
   });
 
   it("loads the latest run when a pinned run was removed", async () => {
@@ -549,7 +813,7 @@ describe("sourcing results data", () => {
       hiddenCount: 2,
     };
 
-    it("re-reads once scoped to 'match' when the caller made no band choice", async () => {
+    it("re-reads once scoped to 'match' when the workspace gave no usable hint", async () => {
       mocks.loadSourcingRunResultsPage
         .mockResolvedValueOnce({ ...read, run: checklistRun })
         .mockResolvedValueOnce({
@@ -569,7 +833,11 @@ describe("sourcing results data", () => {
       expect(mocks.loadSourcingRunResultsPage).toHaveBeenNthCalledWith(
         2,
         database,
-        expect.objectContaining({ band: "match", runId: "selected-run" }),
+        expect.objectContaining({
+          band: "match",
+          runId: "selected-run",
+          tier: "all",
+        }),
       );
       expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
       expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(
@@ -605,6 +873,7 @@ describe("sourcing results data", () => {
         ok: true,
         snapshot: {
           strategyId: "strategy-id",
+          latestRun: null,
           currentVersion: {
             spec: {
               kind: "checklist",
@@ -668,6 +937,388 @@ describe("sourcing results data", () => {
     });
   });
 
+  describe("the checklist band, resolved from the workspace (PRO-427)", () => {
+    const checklistRun = { ...read.run, kind: "checklist" as const };
+    const legacyRun = { ...read.run, kind: "legacy" as const };
+    const latestRunBase = {
+      failureCode: null,
+      hiddenCount: 0,
+      id: "latest-run",
+      resultMatchCount: 3,
+      resultNearMissCount: 1,
+      status: "completed",
+    };
+    const unpinned = { ...page, runId: null };
+
+    function workspaceWithLatestRun(latestRun: object | null) {
+      mocks.loadSourcingWorkspace.mockResolvedValue({
+        ok: true,
+        snapshot: {
+          currentVersion: null,
+          latestRun,
+          strategyId: "strategy-id",
+        },
+      });
+    }
+
+    function bandsAsked() {
+      return mocks.loadSourcingRunResultsPage.mock.calls.map(([, command]) => ({
+        band: command.band,
+        runId: command.runId,
+        tier: command.tier,
+      }));
+    }
+
+    it("reads a checklist run's Matches in one page read, with no stale tier", async () => {
+      workspaceWithLatestRun(latestRunBase);
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: { ...checklistRun, id: "latest-run" },
+      });
+
+      const result = await loadSourcingResultsData("role-id", null, unpinned);
+
+      expect(bandsAsked()).toEqual([
+        { band: "match", runId: null, tier: "all" },
+      ]);
+      expect(result).toMatchObject({ status: "ready" });
+    });
+
+    it("applies the hint to a run the URL pins when it is the newest", async () => {
+      workspaceWithLatestRun(latestRunBase);
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: { ...checklistRun, id: "latest-run" },
+      });
+
+      await loadSourcingResultsData("role-id", null, {
+        ...page,
+        runId: "latest-run",
+      });
+
+      expect(bandsAsked()).toEqual([
+        { band: "match", runId: "latest-run", tier: "all" },
+      ]);
+    });
+
+    it.each([
+      ["completed", null],
+      ["evaluating", null],
+      ["failed", "sourcing_scoring_incomplete"],
+    ])(
+      "hints Matches for a %s run (%s) the results door shows",
+      async (status, failureCode) => {
+        workspaceWithLatestRun({ ...latestRunBase, failureCode, status });
+        mocks.loadSourcingRunResultsPage.mockResolvedValue({
+          ...read,
+          run: { ...checklistRun, id: "latest-run" },
+        });
+
+        await loadSourcingResultsData("role-id", null, unpinned);
+
+        expect(bandsAsked()).toEqual([
+          { band: "match", runId: null, tier: "all" },
+        ]);
+      },
+    );
+
+    it.each([
+      ["queued", null],
+      ["running", null],
+      ["partially_completed", null],
+      ["failed", "sourcing_provider_failed"],
+      ["failed", null],
+    ])(
+      "keeps 'all' for a %s run (%s) the results door does not show, then corrects a checklist run",
+      async (status, failureCode) => {
+        workspaceWithLatestRun({ ...latestRunBase, failureCode, status });
+        mocks.loadSourcingRunResultsPage.mockResolvedValue({
+          ...read,
+          run: checklistRun,
+        });
+
+        await loadSourcingResultsData("role-id", null, unpinned);
+
+        expect(bandsAsked()).toEqual([
+          { band: "all", runId: null, tier: "2" },
+          { band: "match", runId: "selected-run", tier: "all" },
+        ]);
+      },
+    );
+
+    it("counts hidden rows as a banded run, and a run with no rows as legacy", async () => {
+      workspaceWithLatestRun({
+        ...latestRunBase,
+        hiddenCount: 4,
+        resultMatchCount: 0,
+        resultNearMissCount: 0,
+      });
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: { ...checklistRun, id: "latest-run" },
+      });
+      await loadSourcingResultsData("role-id", null, unpinned);
+      expect(bandsAsked()).toEqual([
+        { band: "match", runId: null, tier: "all" },
+      ]);
+
+      mocks.loadSourcingRunResultsPage.mockClear();
+      workspaceWithLatestRun({
+        ...latestRunBase,
+        hiddenCount: null,
+        resultMatchCount: 0,
+        resultNearMissCount: 0,
+      });
+      memoisingReactCache.reset();
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: { ...legacyRun, id: "latest-run" },
+      });
+      await loadSourcingResultsData("role-id", null, unpinned);
+      expect(bandsAsked()).toEqual([{ band: "all", runId: null, tier: "2" }]);
+    });
+
+    it("reads 'all' first for a run the URL pins that is not the newest, then corrects a checklist run", async () => {
+      workspaceWithLatestRun(latestRunBase);
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: checklistRun,
+      });
+
+      await loadSourcingResultsData("role-id", null, page);
+
+      expect(bandsAsked()).toEqual([
+        { band: "all", runId: "selected-run", tier: "2" },
+        { band: "match", runId: "selected-run", tier: "all" },
+      ]);
+    });
+
+    it("reads a legacy run once when nothing in the workspace suggests a band", async () => {
+      workspaceWithLatestRun({
+        ...latestRunBase,
+        resultMatchCount: 0,
+        resultNearMissCount: 0,
+      });
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: { ...legacyRun, id: "latest-run" },
+      });
+
+      await loadSourcingResultsData("role-id", null, unpinned);
+
+      expect(bandsAsked()).toEqual([{ band: "all", runId: null, tier: "2" }]);
+    });
+
+    it("falls back to the whole run, with the page's tier, when a legacy run was hinted as banded", async () => {
+      workspaceWithLatestRun(latestRunBase);
+      mocks.loadSourcingRunResultsPage
+        .mockResolvedValueOnce({
+          ...read,
+          run: { ...legacyRun, id: "latest-run" },
+          pagination: { ...read.pagination, totalCount: 0 },
+        })
+        .mockResolvedValueOnce({
+          ...read,
+          run: { ...legacyRun, id: "latest-run" },
+        });
+
+      const result = await loadSourcingResultsData("role-id", null, unpinned);
+
+      expect(bandsAsked()).toEqual([
+        { band: "match", runId: null, tier: "all" },
+        { band: "all", runId: "latest-run", tier: "2" },
+      ]);
+      expect(result).toMatchObject({
+        view: { pagination: { totalCount: 124 } },
+      });
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the whole-run first page when the checklist correction is refused", async () => {
+      mocks.loadSourcingRunResultsPage
+        .mockResolvedValueOnce({ ...read, run: checklistRun })
+        .mockResolvedValueOnce({
+          error: { code: "sourcing_run_results_run_not_found", kind: "x" },
+          ok: false,
+        });
+
+      const result = await loadSourcingResultsData("role-id", null, page);
+
+      expect(bandsAsked()).toHaveLength(2);
+      expect(result).toMatchObject({
+        status: "ready",
+        view: { outcome: "loaded" },
+      });
+    });
+
+    it.each([
+      ["a missing run", "sourcing_run_results_run_not_found", "not_found"],
+      ["a forbidden actor", "sourcing_run_results_forbidden", "forbidden"],
+    ])(
+      "is unavailable, not an empty page, when the whole-run re-read of a legacy run hinted as banded is refused for %s",
+      async (_name, code, kind) => {
+        workspaceWithLatestRun(latestRunBase);
+        mocks.loadSourcingRunResultsPage
+          .mockResolvedValueOnce({
+            ...read,
+            run: { ...legacyRun, id: "latest-run" },
+            pagination: { ...read.pagination, totalCount: 0 },
+          })
+          .mockResolvedValueOnce({ error: { code, kind }, ok: false });
+
+        const result = await loadSourcingResultsData("role-id", null, unpinned);
+
+        expect(result).toEqual({ status: "unavailable" });
+        expect(bandsAsked()).toEqual([
+          { band: "match", runId: null, tier: "all" },
+          { band: "all", runId: "latest-run", tier: "2" },
+        ]);
+        expect(mocks.loadSourcingRunReviewFacets).not.toHaveBeenCalled();
+        // One handle for the shared workspace read, one for the results.
+        expect(mocks.close).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it("never overrides a band the caller chose, and never sends it with a tier", async () => {
+      workspaceWithLatestRun(latestRunBase);
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: { ...legacyRun, id: "latest-run" },
+      });
+
+      await loadSourcingResultsData("role-id", null, {
+        ...unpinned,
+        band: "match",
+        tier: "all",
+      });
+
+      expect(bandsAsked()).toEqual([
+        { band: "match", runId: null, tier: "all" },
+      ]);
+    });
+
+    it("no longer fails a checklist run on a stale tier in the URL", async () => {
+      mocks.loadSourcingRunResultsPage.mockImplementation(
+        async (_database, command) => {
+          if (command.band !== "all" && command.tier !== "all") {
+            throw new Error("the port refuses a band with a tier");
+          }
+          return { ...read, run: checklistRun };
+        },
+      );
+
+      const result = await loadSourcingResultsData("role-id", null, {
+        ...page,
+        tier: "3",
+      });
+
+      expect(result).toMatchObject({ status: "ready" });
+      expect(bandsAsked()).toEqual([
+        { band: "all", runId: "selected-run", tier: "3" },
+        { band: "match", runId: "selected-run", tier: "all" },
+      ]);
+    });
+
+    it("hints from the newest run again when the pinned run was removed", async () => {
+      workspaceWithLatestRun(latestRunBase);
+      mocks.loadSourcingRunResultsPage
+        .mockResolvedValueOnce({
+          error: {
+            code: "sourcing_run_results_run_not_found",
+            kind: "not_found",
+          },
+          ok: false,
+        })
+        .mockResolvedValueOnce({
+          ...read,
+          run: { ...checklistRun, id: "latest-run" },
+        });
+
+      const result = await loadSourcingResultsData("role-id", null, page);
+
+      expect(bandsAsked()).toEqual([
+        { band: "all", runId: "selected-run", tier: "2" },
+        { band: "match", runId: null, tier: "all" },
+      ]);
+      expect(result).toMatchObject({
+        view: { outcome: "loaded", run: { id: "latest-run" } },
+      });
+    });
+  });
+
+  describe("one workspace read per request (PRO-427)", () => {
+    const chatId = "30000000-0000-4000-8000-000000000001";
+
+    it("makes one workspace read for the strategy, activation and results of one chat", async () => {
+      mocks.loadRoleSourcingActivation.mockResolvedValue({
+        outcome: "not_found",
+      });
+
+      await Promise.all([
+        loadSourcingWorkspaceData("role-id", chatId),
+        loadSourcingActivationData("role-id", chatId),
+        loadSourcingResultsData("role-id", chatId, page),
+      ]);
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledOnce();
+      expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledOnce();
+    });
+
+    it("re-reads the default chat once for all three when the named chat is stale", async () => {
+      mocks.loadSourcingWorkspace.mockReset();
+      mocks.loadSourcingWorkspace
+        .mockResolvedValueOnce({
+          error: { code: "sourcing_workspace_thread_not_found" },
+          ok: false,
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          snapshot: {
+            currentVersion: null,
+            latestRun: null,
+            strategyId: "default-chat",
+          },
+        });
+
+      const [, , results] = await Promise.all([
+        loadSourcingWorkspaceData("role-id", chatId),
+        loadSourcingActivationData("role-id", chatId),
+        loadSourcingResultsData("role-id", chatId, page),
+      ]);
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledTimes(2);
+      expect(results).toMatchObject({ threadId: "default-chat" });
+    });
+
+    it("reads a failed shared read as unavailable in every loader", async () => {
+      mocks.loadSourcingWorkspace.mockRejectedValue(new Error("down"));
+
+      await expect(
+        Promise.all([
+          loadSourcingWorkspaceData("role-id", chatId),
+          loadSourcingActivationData("role-id", chatId),
+          loadSourcingResultsData("role-id", chatId, page),
+        ]),
+      ).resolves.toEqual([
+        { status: "unavailable" },
+        { status: "unavailable" },
+        { status: "unavailable" },
+      ]);
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledOnce();
+      expect(mocks.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+      expect(mocks.loadRoleSourcingActivation).not.toHaveBeenCalled();
+    });
+
+    it("refuses to read anything for a Member the guard redirects", async () => {
+      mocks.requireActiveMember.mockRejectedValue(new Error("NEXT_REDIRECT"));
+
+      await expect(
+        loadSourcingResultsData("role-id", chatId, page),
+      ).rejects.toThrow("NEXT_REDIRECT");
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the Role's thread (PRO-326)", () => {
     it("reads results for the Role's default thread", async () => {
       await loadSourcingResultsData("role-id", null, page);
@@ -715,7 +1366,7 @@ describe("sourcing results data", () => {
     it("reads the named chat and reads its run through that chat", async () => {
       mocks.loadSourcingWorkspace.mockResolvedValue({
         ok: true,
-        snapshot: { currentVersion: null, strategyId: chatId },
+        snapshot: { currentVersion: null, latestRun: null, strategyId: chatId },
       });
 
       const result = await loadSourcingResultsData("role-id", chatId, page);
@@ -741,7 +1392,11 @@ describe("sourcing results data", () => {
         })
         .mockResolvedValueOnce({
           ok: true,
-          snapshot: { currentVersion: null, strategyId: "default-chat" },
+          snapshot: {
+            currentVersion: null,
+            latestRun: null,
+            strategyId: "default-chat",
+          },
         });
 
       const result = await loadSourcingResultsData("role-id", chatId, page);
@@ -775,5 +1430,43 @@ describe("sourcing results data", () => {
         view: { outcome: "no_completed_run" },
       });
     });
+  });
+});
+
+describe("loadSourcingReviewActor", () => {
+  beforeEach(() => {
+    mocks.requireActiveMember.mockReset();
+  });
+
+  it("names the signed-in Member by id and display name only", async () => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: "auth-id",
+      avatarUrl: null,
+      displayName: "Synthetic Operator",
+      email: "operator@example.test",
+      id: "member-id",
+    });
+    const result = await loadSourcingReviewActor();
+    expect(result).toEqual({
+      displayName: "Synthetic Operator",
+      memberId: "member-id",
+    });
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it("keeps a Member with no display name as none, never a placeholder", async () => {
+    mocks.requireActiveMember.mockResolvedValue({
+      displayName: null,
+      id: "member-id",
+    });
+    await expect(loadSourcingReviewActor()).resolves.toEqual({
+      displayName: null,
+      memberId: "member-id",
+    });
+  });
+
+  it("does not catch a refused session, so its redirect still happens", async () => {
+    mocks.requireActiveMember.mockRejectedValue(new Error("redirect"));
+    await expect(loadSourcingReviewActor()).rejects.toThrow("redirect");
   });
 });

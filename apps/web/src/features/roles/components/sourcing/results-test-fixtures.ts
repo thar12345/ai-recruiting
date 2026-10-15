@@ -2,10 +2,12 @@ import type { CandidateReviewProfile } from "@provena/application";
 
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type { SourcingResultsReviewData } from "@/features/roles/sourcing-results-data";
-import type {
-  SourcingResultsPageQuery,
-  SourcingResultsReviewRowView,
-  SourcingResultsReviewRunView,
+import {
+  focusSelection,
+  type SourcingResultsPageQuery,
+  type SourcingResultsReviewRowView,
+  type SourcingResultsRowView,
+  type SourcingResultsReviewRunView,
 } from "@/features/roles/sourcing-results-view-model";
 
 /** Shared fixtures for the Review step's list, detail, cards, filters, evidence and shell tests. */
@@ -87,12 +89,25 @@ export function data(
   requirementLabels: Readonly<Record<string, string>> = {},
   review: SourcingResultsReviewData = reviewReady(),
 ): SourcingResultsData {
+  const rows = (overrides as { rows?: readonly SourcingResultsRowView[] })
+    .rows ?? [row];
+  // What the loader hands a Focus page: the profile of the candidate it opens
+  // on, from the rows' own facets here.
+  const opensOn = focusSelection(rows, null).selectedId;
+  const opensOnProfile = rows.find((item) => item.resultId === opensOn)?.review
+    ?.profile;
   return {
     status: "ready",
     requirementLabels,
     review,
     threadId,
     asOfUtc: "2026-01-15",
+    selectedProfile:
+      opensOn === null ||
+      opensOnProfile === null ||
+      opensOnProfile === undefined
+        ? null
+        : { profile: opensOnProfile, resultId: opensOn },
     view: {
       outcome: "loaded",
       rows: [row],

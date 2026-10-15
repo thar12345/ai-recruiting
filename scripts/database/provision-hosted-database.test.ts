@@ -2177,6 +2177,30 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 314"]),
     version: "20261014222656",
   }),
+  Object.freeze({
+    filename: "20261015033448_sourcing_read_path_indexes.sql",
+    name: "sourcing_read_path_indexes",
+    statements: Object.freeze(["select 315"]),
+    version: "20261015033448",
+  }),
+  Object.freeze({
+    filename: "20261015034200_bound_unfinished_review_runs_read.sql",
+    name: "bound_unfinished_review_runs_read",
+    statements: Object.freeze(["select 316"]),
+    version: "20261015034200",
+  }),
+  Object.freeze({
+    filename: "20261015034938_sourcing_results_page_scale.sql",
+    name: "sourcing_results_page_scale",
+    statements: Object.freeze(["select 317"]),
+    version: "20261015034938",
+  }),
+  Object.freeze({
+    filename: "20261015035609_sourcing_status_read.sql",
+    name: "sourcing_status_read",
+    statements: Object.freeze(["select 318"]),
+    version: "20261015035609",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2854,6 +2878,10 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261013221715", "20261013221715"],
       ["20261014175208", "20261013221715"],
       ["20261014222656", "20261014222656"],
+      ["20261015033448", "20261014222656"],
+      ["20261015034200", "20261014222656"],
+      ["20261015034938", "20261014222656"],
+      ["20261015035609", "20261014222656"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3725,7 +3753,7 @@ test("production Sourcing preview reads project and compatibility without changi
   ]);
 });
 
-test("production submission bridge admits exact Focus and forward recovery only", async () => {
+test("retired production submission bridge stays closed once the head moves past its pinned target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261008010000";
   let floor = revision;
@@ -3784,15 +3812,19 @@ test("production submission bridge admits exact Focus and forward recovery only"
       revision = floor = target;
       await assert.rejects(verify());
     }
+    // The bridge was pinned to the October 14 submission release it was
+    // reviewed for. Once the checked head moves past that release, every
+    // boundary it once admitted, including the current head, is refused.
     for (const [head, minimum] of [
       ["20261012231252", "20261012204221"],
       ["20261013194934", "20261013194934"],
       ["20261013221715", "20261013221715"],
+      ["20261014222656", "20261014222656"],
       [MAX_SCHEMA_REVISION, MAX_SCHEMA_REVISION],
     ]) {
       revision = head!;
       floor = minimum!;
-      await verify();
+      await assert.rejects(verify());
     }
     for (const target of ["20261008010000", "20261009000000"]) {
       revision = floor = target;

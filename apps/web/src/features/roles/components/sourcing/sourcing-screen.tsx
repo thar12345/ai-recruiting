@@ -7,6 +7,7 @@ import { SourcingActionFooter } from "@/features/roles/components/sourcing/sourc
 import { SourcingChat } from "@/features/roles/components/sourcing/sourcing-chat";
 import { SourcingChatSelector } from "@/features/roles/components/sourcing/sourcing-chat-selector";
 import { SourcingChecklist } from "@/features/roles/components/sourcing/sourcing-checklist";
+import { SourcingStatusPoller } from "@/features/roles/components/sourcing/sourcing-status-poller";
 import { SourcingStrategy } from "@/features/roles/components/sourcing/sourcing-strategy";
 import { SourcingUnavailableCard } from "@/features/roles/components/sourcing/sourcing-unavailable-card";
 import { SourcingWorkspaceShell } from "@/features/roles/components/sourcing/sourcing-workspace-shell";
@@ -22,6 +23,9 @@ import type { SourcingStep } from "@/features/roles/sourcing-step-view-model";
  * the strategy or checklist with its pinned action footer) or Review (the
  * results, headed by the run picker), so the results are not on screen while a
  * search is being set up.
+ *
+ * One status poller wraps the selector and the step switch, so a Sourcing tab
+ * polls once however many of its regions show work in flight.
  *
  * This is server composition: the field catalog, the compiler and every
  * chip's data crossed the server/client boundary already in
@@ -94,30 +98,63 @@ export function SourcingScreen({
     </div>
   );
 
+  const activeTurn = data.view.turns.find((turn) => turn.isActive);
+  const otherChatBusy = data.view.threads.some(
+    (thread) =>
+      thread.archivedAt === null &&
+      thread.hasActiveTurn &&
+      thread.id !== data.view.threadId,
+  );
+
   return (
     <section
       aria-label={t("chat.title")}
       data-slot="sourcing-workspace"
       className="flex min-w-0 flex-col gap-4"
     >
-      <SourcingChatSelector roleArchived={archived} view={data.view} />
-
-      <SourcingWorkspaceShell
-        pinStep={pinStep}
-        reviewCount={reviewCount}
+      <SourcingStatusPoller
+        activeRun={
+          data.view.activeRun === null
+            ? null
+            : {
+                id: data.view.activeRun.runId,
+                status: data.view.activeRun.status,
+              }
+        }
+        currentVersionId={data.view.currentVersionId}
+        otherChatBusy={otherChatBusy}
         roleId={data.view.roleId}
         runActive={data.view.runActive}
-        step={step}
+        threadId={data.view.threadId}
+        turn={
+          activeTurn === undefined
+            ? null
+            : {
+                id: activeTurn.id,
+                progressDetail: activeTurn.progressDetail,
+                progressLabel: activeTurn.progressLabel,
+                status: activeTurn.status,
+              }
+        }
       >
-        {step === "setup" ? (
-          setupPanel
-        ) : (
-          <div className="flex min-w-0 flex-col gap-4">
-            {resultsSection}
-            {calibrationSection}
-          </div>
-        )}
-      </SourcingWorkspaceShell>
+        <SourcingChatSelector roleArchived={archived} view={data.view} />
+
+        <SourcingWorkspaceShell
+          pinStep={pinStep}
+          reviewCount={reviewCount}
+          roleId={data.view.roleId}
+          step={step}
+        >
+          {step === "setup" ? (
+            setupPanel
+          ) : (
+            <div className="flex min-w-0 flex-col gap-4">
+              {resultsSection}
+              {calibrationSection}
+            </div>
+          )}
+        </SourcingWorkspaceShell>
+      </SourcingStatusPoller>
     </section>
   );
 }

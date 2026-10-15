@@ -139,6 +139,91 @@ Under `apps/web/src/features/roles/`:
 Repositories are `packages/database/src/sourcing-*-repository.ts` and
 `role-sourcing-activation-repository.ts`.
 
+### Change detection and refresh
+
+The tab does not render its route on a timer. One poller watches work in flight
+and refreshes the route when something it shows has changed.
+
+1. `SourcingStatusPoller`
+   (`apps/web/src/features/roles/components/sourcing/sourcing-status-poller.tsx`)
+   wraps the chat selector and the step switch once in `sourcing-screen.tsx`. It
+   is active while the render shows an active search, a running turn in the
+   viewed chat, a turn in another open chat, an evaluating run or a scoring
+   repair that was asked for.
+2. Every two seconds, while the tab is visible, it requests
+   `/api/roles/{roleId}/sourcing/status` with the viewed chat and the run the
+   results show. It sends at most one request at a time, at most 240 until the
+   work it watches changes, and none while a hold is registered or a refresh it started is running.
+3. `apps/web/src/app/api/roles/[roleId]/sourcing/status/route.ts` calls
+   `requireActiveMember`, parses the params and the query strictly, and reads
+   `private.load_sourcing_status` through `loadSourcingStatus` in
+   `packages/application/src/sourcing-status.ts`. It answers 403 for a Member the
+   door refuses, 404 for a Role, chat or run outside the Member's scope, 503 when
+   the read fails, and never caches.
+4. The door applies the scope of `private.load_sourcing_workspace`: an active
+   Member pair, then a Role of an active Company. A chat or run that is not the
+   Role's is refused. The row holds identifiers, statuses and counts, plus the turn
+   progress label and detail already shown in the chat. It holds no personal data.
+   The counts are the progress the page shows: for the viewed chat's newest search,
+   scanned, match and near-miss counts, the pool size, persisted pages, rechecked
+   people and pending judgements, and for the run the results show, its evaluation
+   job, pending judgements, rescore batches and, while it is evaluating, its
+   scoring coverage and band counts.
+5. The poller compares the answer with the previous one through
+   `sourcingStatusSignature`
+   (`apps/web/src/features/roles/sourcing-status-contract.ts`). A different
+   signature starts one `router.refresh()` in a transition. The first answer is
+   the baseline, and it also refreshes once if the page already disagrees with it.
+   A refresh that leaves the page disagreeing is repeated at most three times.
+6. 401, 403, 404, an unexpected status or a body outside the contract stop the
+   poller. A 5xx or a network failure retries on the next tick.
+
+Components register a hold with `useSourcingPollHold` while an action, decision or
+save is pending, so a poll refresh never queues ahead of the Member's action. The
+address bar is written without a request through `useSourcingAddressWriter`.
+`history.replaceState` makes Next discard work in flight, so a write that arrives
+while a hold or a refresh is pending waits, only the latest address is kept, and
+it is written once nothing is pending, unless the Member has moved since. An
+address the page computes for itself only adds or changes parameters, so it
+cannot undo a choice that is still waiting.
+
+A Review decision renders before the server has recorded it.
+`CandidateDecisionSavesProvider`
+(`apps/web/src/features/roles/components/sourcing/candidate-decision-saves.tsx`)
+is mounted once by `SourcingResults`. On confirm it shows the decision through
+`useOptimistic`, counts it in the run's decided and undecided figures, and queues
+the request on one client promise chain, so the server receives one decision at a
+time in confirm order. Each confirm carries a new idempotency key, and a retry of
+an uncertain save repeats the same request and key. The page the action itself
+refreshes reconciles the rows and the run's counts, and the number ready for
+Outreach is read from that page only. A refusal puts the decision back to the
+stored one, or to none, and the candidate shows the refusal. The poller's hold
+spans the whole queue.
+
+### Profiles on the Review step
+
+A Focus page carries no profile in its rows. The Cards view does.
+
+1. `loadSourcingResultsData` reads the page's review facets through
+   `loadSourcingRunReviewFacets`. Only the Cards view asks for every row's saved
+   profile in that read. A Focus page makes one more read, for the candidate it
+   opens on (the `?candidate=` it names, else the first undecided, else the first),
+   and passes it as `selectedProfile`. A failed read never fails the page.
+2. `useCandidateProfile`
+   (`apps/web/src/features/roles/components/sourcing/use-candidate-profile.ts`)
+   starts from `selectedProfile`, reads any other candidate from
+   `/api/roles/{roleId}/sourcing/profile` as the Member chooses it, keeps what it
+   read, and reads the next undecided candidate ahead. A failure shows the profile as
+   unavailable and is not repeated.
+3. `apps/web/src/app/api/roles/[roleId]/sourcing/profile/route.ts` calls
+   `requireActiveMember`, parses the params and the `run` and `result` query keys
+   strictly, and reads the same facets door for that one result. It answers 403 for
+   a Member the door refuses, 404 for a Role, run or candidate outside the Member's
+   scope, 400 for a malformed request, 503 when the read fails, and never caches.
+   `sourcingProfileResponseSchema`
+   (`apps/web/src/features/roles/sourcing-profile-contract.ts`) shapes the body,
+   and the browser parses it again.
+
 ## Invariants
 
 - Events carry identifiers only. All sourcing envelopes extend

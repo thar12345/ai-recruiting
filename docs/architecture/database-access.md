@@ -176,9 +176,23 @@ connections in `scripts/local/verify-*-concurrency.ts`. See
 ## TypeScript client and repositories
 
 - `createDatabase(url, { runtime, ... })` in `packages/database/src/client.ts`
-  builds one small `pg` pool, a `PrismaPg` adapter and a `PrismaClient`. It
-  composes the `create*Repository` factories into one `Database` object. The
-  caller must `close()` it.
+  composes the `create*Repository` factories into one `Database` facade over a
+  `pg` pool, a `PrismaPg` adapter and a `PrismaClient`. The caller must
+  `close()` the facade.
+- The `web` runtime without an execution profile shares one pool and one
+  `PrismaClient` per server instance. `packages/database/src/shared-database-runtime.ts`
+  keeps them in a registry on `globalThis`, keyed by runtime, profile and
+  connection string, so hot reloads reuse them. The first call builds the pool
+  and registers it with `attachDatabasePool` from `@vercel/functions`. A failed
+  construction is not retained. The shared pool takes its size from the web
+  pool settings in `packages/database/src/client.ts`, keeps none open at rest
+  and sets `statement_timeout`, `lock_timeout` and `application_name` on each
+  connection. It holds no session state, so it fits Supavisor transaction mode.
+  An idle connection error is counted, never logged or surfaced.
+- Closing a shared facade makes that facade refuse further calls and leaves the
+  pool open. Other facades keep working. The `worker`, readiness and
+  `slack-interaction` runtimes build a private pool and client per facade, and
+  `close()` disconnects them. Only those runtimes honour `onError`.
 - Each method checks the handle's runtime and throws a content-free
   `RuntimeDatabaseError` otherwise. A web handle cannot call worker doors, and
   the reverse. This mirrors the SQL grants.
@@ -195,6 +209,9 @@ private.<door>(${x}::pg_catalog.uuid, ...)` with every parameter cast. No
   parsers live in `*-values.ts` files.
 - `ReadDiagnosticPool` in `packages/database/src/read-diagnostic-pool.ts` times
   pool checkout apart from query time and labels each query by door name only.
+  The reporter travels with the query through `AsyncLocalStorage`, so concurrent
+  requests on the shared pool each report to their own sink. A checkout outside
+  a reported query reports nothing.
 - The only `$transaction` is a read-only repeatable-read snapshot used by the
   campaign members reader.
 

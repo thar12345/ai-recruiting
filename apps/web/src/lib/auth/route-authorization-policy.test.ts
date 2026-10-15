@@ -67,6 +67,9 @@ describe("web authorization inventory", () => {
       "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
       "api/health/route.ts",
       "api/ready/route.ts",
+      "api/roles/[roleId]/sourcing/profile/route.ts",
+      "api/roles/[roleId]/sourcing/status/route.ts",
+      "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
       "auth/callback/route.ts",
     ]);
@@ -107,6 +110,51 @@ describe("web authorization inventory", () => {
     expect(source.indexOf("await requireActiveMember()")).toBeLessThan(
       source.indexOf("database = createDatabase("),
     );
+  });
+
+  it("guards the sourcing status poll before parsing params, the query or opening the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/roles/[roleId]/sourcing/status/route.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await context.params"));
+    expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
+  });
+
+  it("guards the sourcing profile read before parsing params, the query or opening the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/roles/[roleId]/sourcing/profile/route.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await context.params"));
+    expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
+  });
+
+  it("guards the shell badges read once, before any gate or the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/shell/badges/route.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeLessThan(source.indexOf("triageInboxEnabled()"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
   it("requires every Server Action module to enter the reviewed action matrix", () => {
@@ -206,5 +254,40 @@ describe("web authorization inventory", () => {
         ).toContain("await requireActiveMember()");
       }
     }
+  });
+
+  // getUser costs an Auth round trip on every request. Local verification must
+  // still reach the Member check, so the order is part of the contract.
+  it("verifies the session locally, then the claims shape, then the active Member", () => {
+    const source = readFileSync(
+      path.join(sourceDirectory, "lib/auth/require-member.ts"),
+      "utf8",
+    );
+    const verify = source.indexOf("auth.getClaims(");
+    const parse = source.indexOf("parseVerifiedGoogleClaims(");
+    const authorize = source.indexOf("authorizeActiveMember(");
+
+    expect(source).not.toContain("auth.getUser(");
+    expect(verify).toBeGreaterThan(-1);
+    expect(verify).toBeLessThan(parse);
+    expect(parse).toBeLessThan(authorize);
+  });
+
+  it("keeps the proxy session check local and the callback on the full user", () => {
+    const proxySession = readFileSync(
+      path.join(sourceDirectory, "lib/supabase/proxy-session.ts"),
+      "utf8",
+    );
+    const proxy = readFileSync(path.join(sourceDirectory, "proxy.ts"), "utf8");
+    const callback = readFileSync(
+      path.join(appDirectory, "auth/callback/route.ts"),
+      "utf8",
+    );
+
+    expect(proxySession).toContain("getClaims(");
+    expect(proxySession).not.toContain("getUser(");
+    expect(proxy).not.toContain("getUser(");
+    expect(callback).toContain("parseVerifiedGoogleUser(");
+    expect(callback).not.toContain("parseVerifiedGoogleClaims(");
   });
 });

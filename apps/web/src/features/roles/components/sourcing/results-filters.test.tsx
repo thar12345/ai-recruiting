@@ -26,7 +26,6 @@ function Harness({
   const t = useTranslations("Product.Role.sourcing");
   return (
     <ResultsFilters
-      busy={false}
       hideTier={hideTier}
       navigate={navigate}
       query={query}

@@ -17,6 +17,15 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
   search: "",
   requestSourcingRunRescoreAction: vi.fn(),
+  pollHold: vi.fn<(pending: boolean) => void>(),
+  statusRun: vi.fn<(registration: unknown) => void>(),
+}));
+vi.mock("./sourcing-status-poller", () => ({
+  useSourcingAddressWriter: () => (url: string) =>
+    history.replaceState(null, "", url),
+  useSourcingPollHold: (pending: boolean) => mocks.pollHold(pending),
+  useSourcingStatusRun: (registration: unknown) =>
+    mocks.statusRun(registration),
 }));
 vi.mock("@/features/roles/sourcing-actions", () => ({
   requestSourcingRunRescoreAction: mocks.requestSourcingRunRescoreAction,
@@ -43,6 +52,7 @@ import {
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { decisionActor } from "./results-test-harness";
 import { approveThroughDialog } from "./approve-through-dialog";
 import { SourcingResults } from "./sourcing-results";
 import { StepNavigationPendingContext } from "./sourcing-step-navigation";
@@ -94,6 +104,7 @@ function render(
 ) {
   return renderWithIntl(
     <SourcingResults
+      actor={decisionActor}
       candidateId={candidateId}
       data={dataValue}
       reviewRuns={reviewRuns}
@@ -127,6 +138,8 @@ describe("SourcingResults", () => {
     mocks.push.mockClear();
     mocks.replace.mockClear();
     mocks.refresh.mockClear();
+    mocks.pollHold.mockClear();
+    mocks.statusRun.mockClear();
     mocks.requestSourcingRunRescoreAction.mockReset();
   });
   afterEach(() => {
@@ -356,6 +369,7 @@ describe("SourcingResults", () => {
     mocks.search = "resultsCompany=name%3AUnlisted";
     rerender(
       <SourcingResults
+        actor={decisionActor}
         candidateId={null}
         data={data()}
         reviewRuns={noOtherRuns}
@@ -421,6 +435,7 @@ describe("SourcingResults", () => {
         status: "ready",
         view: filtered.view,
         asOfUtc: "2026-01-15",
+        selectedProfile: null,
         review: reviewReady({
           undecidedCount: 60,
           approvedCount: 0,
@@ -464,17 +479,23 @@ describe("SourcingResults", () => {
     expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
   });
 
-  it("polls only a live evaluation and stops after terminal failure", () => {
+  it("registers the run it shows with the status poller, and makes no request of its own", () => {
     vi.useFakeTimers();
     try {
       const { rerender } = render(
         data({ run: { ...run, status: "evaluating" } }),
       );
-      act(() => vi.advanceTimersByTime(2_000));
-      expect(mocks.refresh).toHaveBeenCalled();
-      mocks.refresh.mockClear();
+      expect(mocks.statusRun).toHaveBeenLastCalledWith({
+        completed: true,
+        pendingJudgementCount: 0,
+        evaluationJobId: run.evaluationJobId,
+        runId: run.id,
+        status: "evaluating",
+        waitingForRepair: false,
+      });
       rerender(
         <SourcingResults
+          actor={decisionActor}
           candidateId={null}
           data={data({ run: { ...run, status: "failed" } })}
           reviewRuns={noOtherRuns}
@@ -483,11 +504,74 @@ describe("SourcingResults", () => {
           querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
         />,
       );
-      act(() => vi.advanceTimersByTime(4_000));
+      expect(mocks.statusRun).toHaveBeenLastCalledWith({
+        completed: true,
+        pendingJudgementCount: 0,
+        evaluationJobId: run.evaluationJobId,
+        runId: run.id,
+        status: "failed",
+        waitingForRepair: false,
+      });
+      act(() => vi.advanceTimersByTime(60_000));
       expect(mocks.refresh).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("registers no run when the page shows none", () => {
+    renderWithIntl(
+      <SourcingResults
+        actor={decisionActor}
+        candidateId={null}
+        data={{
+          status: "ready",
+          view: { outcome: "no_completed_run" },
+          review: { status: "unavailable" },
+          requirementLabels: {},
+          threadId,
+          asOfUtc: "2026-01-15",
+          selectedProfile: null,
+        }}
+        reviewRuns={noOtherRuns}
+        roleId={roleId}
+        query={query}
+        querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
+      />,
+    );
+
+    expect(mocks.statusRun).toHaveBeenLastCalledWith(null);
+  });
+
+  it("holds the status poller while a scoring repair is being requested, and only then", async () => {
+    const failed = {
+      ...run,
+      eligibleCount: 2,
+      scoredCount: 1,
+      missingCount: 1,
+      evaluationJobId: "88888888-8888-4888-8888-888888888888",
+      status: "failed",
+      failureCode: "sourcing_scoring_incomplete",
+    };
+    let settle: (state: unknown) => void = () => {};
+    mocks.requestSourcingRunRescoreAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    render(data({ run: failed }));
+    expect(mocks.pollHold).not.toHaveBeenCalledWith(true);
+
+    const retry = screen.getByRole("button", { name: "Retry scoring" });
+    await act(async () => fireEvent.submit(retry.closest("form")!));
+    expect(mocks.pollHold).toHaveBeenCalledWith(true);
+
+    mocks.pollHold.mockClear();
+    await act(async () => settle({ status: "idle" }));
+    expect(mocks.pollHold).toHaveBeenCalledWith(false);
+    expect(mocks.pollHold).not.toHaveBeenCalledWith(true);
   });
 
   it("does not carry a queued repair fence onto another run", async () => {
@@ -513,6 +597,7 @@ describe("SourcingResults", () => {
     expect(retry).toBeDisabled();
     rerender(
       <SourcingResults
+        actor={decisionActor}
         candidateId={null}
         data={data({ run: { ...failed, id: idsOtherRun } })}
         reviewRuns={noOtherRuns}
@@ -524,7 +609,7 @@ describe("SourcingResults", () => {
     expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
   });
 
-  it("permits retry after the successor evaluation fails, and stops polling", async () => {
+  it("permits retry after the successor evaluation fails, and stops waiting for the repair", async () => {
     const oldJob = "88888888-8888-4888-8888-888888888888";
     const newJob = "99999999-9999-4999-8999-999999999999";
     const failed = {
@@ -546,8 +631,17 @@ describe("SourcingResults", () => {
     const retry = screen.getByRole("button", { name: "Retry scoring" });
     await act(async () => fireEvent.submit(retry.closest("form")!));
     expect(retry).toBeDisabled();
+    expect(mocks.statusRun).toHaveBeenLastCalledWith({
+      completed: true,
+      pendingJudgementCount: 0,
+      evaluationJobId: oldJob,
+      runId,
+      status: "failed",
+      waitingForRepair: true,
+    });
     rerender(
       <SourcingResults
+        actor={decisionActor}
         candidateId={null}
         data={data({ run: { ...failed, evaluationJobId: newJob } })}
         reviewRuns={noOtherRuns}
@@ -557,13 +651,14 @@ describe("SourcingResults", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
-    vi.useFakeTimers();
-    try {
-      act(() => vi.advanceTimersByTime(4_000));
-      expect(mocks.refresh).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(mocks.statusRun).toHaveBeenLastCalledWith({
+      completed: true,
+      pendingJudgementCount: 0,
+      evaluationJobId: newJob,
+      runId,
+      status: "failed",
+      waitingForRepair: false,
+    });
   });
 
   it("writes a clamped page into the URL without a navigation, but ignores stale URL state", () => {
@@ -595,6 +690,7 @@ describe("SourcingResults", () => {
     mocks.search = `run=${runId}&resultsPage=4&reviewRunsBefore=3`;
     rerender(
       <SourcingResults
+        actor={decisionActor}
         candidateId={null}
         data={data()}
         reviewRuns={noOtherRuns}
@@ -617,6 +713,7 @@ describe("SourcingResults", () => {
     mocks.search = `run=${runId}`;
     rerender(
       <SourcingResults
+        actor={decisionActor}
         candidateId={null}
         data={data()}
         reviewRuns={noOtherRuns}
@@ -635,6 +732,7 @@ describe("SourcingResults", () => {
     renderWithIntl(
       <StepNavigationPendingContext value={{ current: true }}>
         <SourcingResults
+          actor={decisionActor}
           candidateId={null}
           data={data()}
           reviewRuns={noOtherRuns}
@@ -709,6 +807,7 @@ describe("SourcingResults", () => {
     ).toBeInTheDocument();
     rerender(
       <SourcingResults
+        actor={decisionActor}
         candidateId={null}
         data={{
           status: "ready",
@@ -717,6 +816,7 @@ describe("SourcingResults", () => {
           requirementLabels: {},
           threadId,
           asOfUtc: "2026-01-15",
+          selectedProfile: null,
         }}
         reviewRuns={otherRunsLoaded}
         roleId={roleId}
@@ -905,10 +1005,11 @@ describe("SourcingResults inline review (PRO-329)", () => {
     }
 
     async function approveSelected() {
-      mocks.approve.mockResolvedValue({
-        status: "success",
-        decision: decidedDecision,
-      });
+      if (mocks.approve.getMockImplementation() === undefined)
+        mocks.approve.mockResolvedValue({
+          status: "success",
+          decision: decidedDecision,
+        });
       await approveThroughDialog(
         candidateDetail().getByRole("button", { name: "Approve and next" }),
       );
@@ -922,6 +1023,7 @@ describe("SourcingResults inline review (PRO-329)", () => {
     ) {
       rerender(
         <SourcingResults
+          actor={decisionActor}
           candidateId={null}
           data={data({
             rows: three.map((candidate) =>
@@ -954,6 +1056,7 @@ describe("SourcingResults inline review (PRO-329)", () => {
       await approveSelected();
       rerender(
         <SourcingResults
+          actor={decisionActor}
           candidateId={janeId}
           data={data({
             rows: three.map((candidate) =>
@@ -988,53 +1091,71 @@ describe("SourcingResults inline review (PRO-329)", () => {
       );
     });
 
-    it("advances to the next undecided candidate at once and writes it to the address when the page carries the decision", async () => {
+    it("advances to the next undecided candidate before the server answers, and holds the poller meanwhile", async () => {
+      let settle: (value: unknown) => void = () => undefined;
+      mocks.approve.mockReturnValue(
+        new Promise((resolve) => (settle = resolve)),
+      );
       const { rerender } = render(data({ rows: three }));
-      await approveSelected();
+      await approveThroughDialog(
+        candidateDetail().getByRole("button", { name: "Approve and next" }),
+      );
+      expect(mocks.approve).toHaveBeenCalledOnce();
       expect(
         candidateList().getByRole("button", { name: /Jane Doe/u }),
-      ).toHaveTextContent("Approved · in the Ready pool");
+      ).toHaveTextContent("Approved · Strong trajectory · in the Ready pool");
       expect(
         candidateList().getByRole("button", { name: /Dana Second/u }),
       ).toHaveAttribute("aria-current", "true");
-      const heading = candidateDetail().getByRole("heading", {
-        level: 3,
-        name: "Dana Second",
-      });
-      expect(heading).toHaveFocus();
-      // Next fetches the page for the address as it stands once the action
-      // revalidates, and a rewrite in the meantime drops that fetch or turns it
-      // into a full page load.
-      expect(replaceState).not.toHaveBeenCalled();
-      deliverRefreshedPage(rerender, [janeId]);
+      expect(
+        candidateDetail().getByRole("heading", {
+          level: 3,
+          name: "Dana Second",
+        }),
+      ).toHaveFocus();
+      expect(mocks.pollHold).toHaveBeenCalledWith(true);
+      // The address follows the selection through the status poller's writer,
+      // which keeps it back while the save and its refresh are pending.
       expect(replaceState).toHaveBeenCalledExactlyOnceWith(
         null,
         "",
         `/roles/${roleId}/sourcing?candidate=${secondId}`,
       );
+
+      await act(async () => {
+        settle({ status: "success", decision: decidedDecision });
+      });
+      deliverRefreshedPage(rerender, [janeId]);
+      expect(replaceState).toHaveBeenCalledOnce();
       expect(mocks.refresh).not.toHaveBeenCalled();
       expect(mocks.push).not.toHaveBeenCalled();
       expect(mocks.replace).not.toHaveBeenCalled();
     });
 
-    it("writes only the latest choice, and only once the page carries the decision", async () => {
-      const { rerender } = render(data({ rows: three }));
+    it("keeps a choice made while the decision saves", async () => {
+      let settle: (value: unknown) => void = () => undefined;
+      mocks.approve.mockReturnValue(
+        new Promise((resolve) => (settle = resolve)),
+      );
+      render(data({ rows: three }));
       await approveSelected();
       fireEvent.click(candidateList().getByRole("button", { name: /Theo/u }));
       expect(
         candidateList().getByRole("button", { name: /Theo/u }),
       ).toHaveAttribute("aria-current", "true");
       fireEvent.click(candidateList().getByRole("button", { name: /Dana/u }));
-      // A page that does not carry the decision yet is not the one waited for.
-      deliverRefreshedPage(rerender, []);
-      expect(replaceState).not.toHaveBeenCalled();
-      deliverRefreshedPage(rerender, [janeId]);
-      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+      expect(
+        candidateList().getByRole("button", { name: /Dana/u }),
+      ).toHaveAttribute("aria-current", "true");
+      expect(replaceState).toHaveBeenLastCalledWith(
         null,
         "",
         `/roles/${roleId}/sourcing?candidate=${secondId}`,
       );
       expect(mocks.refresh).not.toHaveBeenCalled();
+      await act(async () => {
+        settle({ status: "success", decision: decidedDecision });
+      });
     });
 
     it("writes a choice at once when no decision is waiting on the page", async () => {
@@ -1442,6 +1563,7 @@ describe("SourcingResults Focus view (PRO-370)", () => {
   it("falls back to the first undecided candidate when the selected one leaves the page", () => {
     const view = (shown: typeof rows) => (
       <SourcingResults
+        actor={decisionActor}
         candidateId={null}
         data={data({ rows: shown })}
         reviewRuns={noOtherRuns}
@@ -1488,6 +1610,119 @@ describe("SourcingResults Focus view (PRO-370)", () => {
     expect(
       screen.getByText("2 of 3 decided").closest('[role="status"]'),
     ).not.toBeNull();
+  });
+
+  it("counts a decision at once in the progress line and the run picker, and leaves the Outreach count to the page", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+    render(
+      data(
+        { rows },
+        {},
+        reviewReady({
+          approvedCount: 1,
+          rejectedCount: 0,
+          readyCount: 1,
+          undecidedCount: 2,
+        }),
+      ),
+    );
+    expect(screen.getByText("1 of 3 decided")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /· 2 undecided$/u }),
+    ).toBeInTheDocument();
+
+    await approveThroughDialog(
+      candidateDetail().getByRole("button", { name: "Approve and next" }),
+    );
+    expect(screen.getByText("2 of 3 decided")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "2",
+    );
+    expect(
+      screen.getByRole("button", { name: /· 1 undecided$/u }),
+    ).toBeInTheDocument();
+    // Who is ready for Outreach is the server's to say, once it has saved.
+    expect(
+      screen.getByRole("link", { name: "Send 1 to Outreach" }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      settle({ status: "success", decision });
+    });
+  });
+
+  it("takes an unsaved decision back out of the counts when the server refuses it", async () => {
+    mocks.approve.mockResolvedValue({ status: "error", code: "forbidden" });
+    render(
+      data(
+        { rows },
+        {},
+        reviewReady({
+          approvedCount: 1,
+          rejectedCount: 0,
+          undecidedCount: 2,
+        }),
+      ),
+    );
+    await approveThroughDialog(
+      candidateDetail().getByRole("button", { name: "Approve and next" }),
+    );
+    expect(screen.getByText("1 of 3 decided")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /· 2 undecided$/u }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not count a decision the page already stores twice", async () => {
+    mocks.approve.mockResolvedValue({
+      status: "success",
+      decision: { ...decision, reasonText: "Strong trajectory" },
+    });
+    const { rerender } = render(
+      data(
+        { rows },
+        {},
+        reviewReady({
+          approvedCount: 1,
+          rejectedCount: 0,
+          undecidedCount: 2,
+        }),
+      ),
+    );
+    await approveThroughDialog(
+      candidateDetail().getByRole("button", { name: "Approve and next" }),
+    );
+    expect(screen.getByText("2 of 3 decided")).toBeInTheDocument();
+    // The save's own refresh arrives with the run's counts and the row.
+    rerender(
+      <SourcingResults
+        actor={decisionActor}
+        candidateId={null}
+        data={data(
+          {
+            rows: [rows[0]!, approved(secondId, "Dana Second"), rows[2]!],
+          },
+          {},
+          reviewReady({
+            approvedCount: 2,
+            rejectedCount: 0,
+            undecidedCount: 1,
+          }),
+        )}
+        reviewRuns={noOtherRuns}
+        roleId={roleId}
+        query={query}
+        querySignature={sourcingResultsQuerySignature(
+          new URLSearchParams(mocks.search),
+        )}
+      />,
+    );
+    expect(screen.getByText("2 of 3 decided")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /· 1 undecided$/u }),
+    ).toBeInTheDocument();
   });
 
   it("shows no progress while a run is evaluating, when nothing is to decide or the review read failed", () => {
@@ -1894,7 +2129,7 @@ describe("SourcingResults card view (PRO-331)", () => {
     render(data({ rows: [cardRow] }), cardQuery);
     await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
     expect(
-      screen.getByText("Approved · in the Ready pool"),
+      screen.getByText("Approved · Strong trajectory · in the Ready pool"),
     ).toBeInTheDocument();
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
@@ -2494,6 +2729,27 @@ describe("SourcingResults verdict corrections (PRO-347)", () => {
     expect(
       screen.queryByRole("button", { name: /^Change your verdict/u }),
     ).toBeNull();
+    expect(screen.getByText("You: Partly met")).toBeInTheDocument();
+  });
+
+  it("offers the change again, with the pick kept, when the server refuses the decision", async () => {
+    mocks.approve.mockResolvedValue({ status: "error", code: "forbidden" });
+    render(data({ rows: [judgedRow()], run: judgedRun }, labels));
+    await openPopover();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Partly met" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    });
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
+    // The refused decision leaves the candidate undecided, so the Member can
+    // still change a verdict before trying again.
+    expect(
+      screen.getByRole("button", { name: /^Change your verdict/u }),
+    ).toBeInTheDocument();
     expect(screen.getByText("You: Partly met")).toBeInTheDocument();
   });
 

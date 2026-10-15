@@ -80,6 +80,7 @@ import {
   useSuggestedTimeZone,
 } from "@/features/roles/components/sourcing/role-time-zone-field";
 import { cn } from "@/lib/utils";
+import { useSourcingPollHold } from "./sourcing-status-poller";
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -865,6 +866,12 @@ export function SourcingActionFooter({
       return findMoreSourcingMatchesAction(previousState, formData);
     },
     idleSourcingRunActionState,
+  );
+  useSourcingPollHold(
+    isApprovalPending ||
+      isActivationPending ||
+      isRunPending ||
+      isFindMorePending,
   );
   const [findMoreCreditCapDialogOpen, setFindMoreCreditCapDialogOpen] =
     useState(false);

@@ -12,12 +12,14 @@ import type {
   SourcingThreadView,
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
+import englishMessages from "../../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { soleThreadView } from "@/test/sourcing-thread-view";
 
 const mocks = vi.hoisted(() => ({
   archive: vi.fn(),
   create: vi.fn(),
+  pollHold: vi.fn<(pending: boolean) => void>(),
   refresh: vi.fn(),
   rename: vi.fn(),
   restore: vi.fn(),
@@ -46,6 +48,12 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
   useSearchParams: () => new URLSearchParams(mocks.search),
+}));
+
+vi.mock("next/link", () => import("@/test/next-link-stub"));
+
+vi.mock("./sourcing-status-poller", () => ({
+  useSourcingPollHold: (pending: boolean) => mocks.pollHold(pending),
 }));
 
 import { SourcingChatSelector } from "./sourcing-chat-selector";
@@ -133,6 +141,7 @@ describe("SourcingChatSelector", () => {
     mocks.search = "";
     mocks.archive.mockReset().mockResolvedValue({ status: "idle" });
     mocks.create.mockReset().mockResolvedValue({ status: "idle" });
+    mocks.pollHold.mockReset();
     mocks.refresh.mockReset();
     mocks.rename.mockReset().mockResolvedValue({ status: "idle" });
     mocks.restore.mockReset().mockResolvedValue({ status: "idle" });
@@ -194,6 +203,75 @@ describe("SourcingChatSelector", () => {
       }),
     ).toBeVisible();
     expect(screen.getByRole("menuitem", { name: "NYC sellers" })).toBeVisible();
+  });
+
+  describe("opening another chat", () => {
+    const opening = (title: string) =>
+      englishMessages.Product.Common.opening.replace("{target}", title);
+
+    it("names the chosen chat on the trigger at once, with a spinner and a status, until the server's chat matches", async () => {
+      const { rerender } = renderSelector(view(twoChats));
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+      await openChatMenu("Chat: Fintech SDRs");
+      fireEvent.click(screen.getByRole("menuitem", { name: "New chat" }));
+
+      const trigger = screen.getByRole("button", {
+        name: "Chat: New chat (opening)",
+      });
+      expect(trigger).toHaveTextContent("New chat");
+      expect(trigger.querySelector(".animate-spin")).not.toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent(opening("New chat"));
+
+      rerender(
+        <SourcingChatSelector
+          roleArchived={false}
+          view={view(twoChats, { threadId: chatB })}
+        />,
+      );
+
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+      const settled = screen.getByRole("button", { name: "Chat: New chat" });
+      expect(settled.querySelector(".animate-spin")).toBeNull();
+    });
+
+    it("names an archived chat that was chosen, with its badge", async () => {
+      renderSelector(
+        view([
+          thread(chatA, 1, { title: "Fintech SDRs" }),
+          thread(chatB, 2, {
+            archivedAt: "2026-10-03T00:00:00.000Z",
+            title: "Old chat",
+          }),
+        ]),
+      );
+
+      await openChatMenu("Chat: Fintech SDRs");
+      fireEvent.click(screen.getByRole("menuitem", { name: /Old chat/u }));
+
+      expect(
+        screen.getByRole("button", { name: "Chat: Old chat (opening)" }),
+      ).toHaveTextContent(
+        englishMessages.Product.Role.sourcing.threads.archivedBadge,
+      );
+    });
+
+    it("drops the chosen chat when the URL moves on under the same chat", async () => {
+      const { rerender } = renderSelector(view(twoChats));
+      await openChatMenu("Chat: Fintech SDRs");
+      fireEvent.click(screen.getByRole("menuitem", { name: "New chat" }));
+      expect(screen.getByRole("status")).not.toBeEmptyDOMElement();
+
+      mocks.search = "thread=elsewhere";
+      rerender(
+        <SourcingChatSelector roleArchived={false} view={view(twoChats)} />,
+      );
+
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+      expect(
+        screen.getByRole("button", { name: "Chat: Fintech SDRs" }),
+      ).toBeVisible();
+    });
   });
 
   it("marks the chat that owns the Role's search", async () => {
@@ -627,8 +705,28 @@ describe("SourcingChatSelector", () => {
     expect(screen.getByRole("button", { name: "New chat" })).toBeEnabled();
   });
 
-  describe("refreshing a chat that is not in view", () => {
-    it("polls while another chat is answering and the viewed one is idle", async () => {
+  describe("the status poller", () => {
+    it("is held while a new chat is being opened, and only then", async () => {
+      let settle: (state: SourcingThreadActionState) => void = () => {};
+      mocks.create.mockImplementationOnce(
+        () =>
+          new Promise<SourcingThreadActionState>((resolve) => {
+            settle = resolve;
+          }),
+      );
+      renderSelector(view(twoChats));
+      expect(mocks.pollHold).not.toHaveBeenCalledWith(true);
+
+      fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+      await waitFor(() => expect(mocks.pollHold).toHaveBeenCalledWith(true));
+
+      mocks.pollHold.mockClear();
+      await act(async () => settle({ status: "idle" }));
+      await waitFor(() => expect(mocks.pollHold).toHaveBeenCalled());
+      expect(mocks.pollHold).not.toHaveBeenCalledWith(true);
+    });
+
+    it("is not polled for by the selector itself", async () => {
       vi.useFakeTimers();
       renderSelector(
         view([
@@ -638,40 +736,11 @@ describe("SourcingChatSelector", () => {
       );
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(2_100);
-      });
-
-      expect(mocks.refresh).toHaveBeenCalled();
-    });
-
-    it("leaves refreshing to the viewed chat when it is busy itself", async () => {
-      vi.useFakeTimers();
-      renderSelector(
-        view(
-          [
-            thread(chatA, 1, { hasActiveTurn: true, title: "Fintech SDRs" }),
-            thread(chatB, 2, { hasActiveTurn: true }),
-          ],
-          { hasActiveTurn: true },
-        ),
-      );
-
-      await act(async () => {
         await vi.advanceTimersByTimeAsync(4_100);
       });
 
       expect(mocks.refresh).not.toHaveBeenCalled();
-    });
-
-    it("does not poll when nothing else is answering", async () => {
-      vi.useFakeTimers();
-      renderSelector(view(twoChats));
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(4_100);
-      });
-
-      expect(mocks.refresh).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

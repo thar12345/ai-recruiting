@@ -32,6 +32,7 @@
       "cancel": "Cancel",
       "close": "Close",
       "edit": "Edit",
+      "opening": "Opening {target}",
       "remove": "Remove"
     },
     "Shell": {
@@ -1145,6 +1146,7 @@
         },
         "results": {
           "title": "Candidates",
+          "loading": "Loading candidates",
           "emptyTitle": "No candidates yet",
           "emptyDescription": "Run a search to see candidates here.",
           "emptyAfterRunTitle": "No candidates found",
@@ -1373,7 +1375,7 @@
               "title": "Could not record the decision",
               "invalid": "The submitted decision was invalid. Reload and try again.",
               "forbidden": "Your Member access changed. Reload before continuing.",
-              "conflict": "Another reviewer or workflow changed this candidate. Reload to see the stored decision.",
+              "conflict": "Another reviewer or workflow changed this candidate. The page now shows where it stands; review it before deciding again.",
               "existingApproved": "This candidate was already approved.",
               "existingRejected": "This candidate was already rejected: {reason}",
               "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept.",
@@ -1417,7 +1419,8 @@
           "invalidHistory": "{count, plural, one {# returned entry was incomplete or unreadable and could not be saved.} other {# returned entries were incomplete or unreadable and could not be saved.}}",
           "detailsNotSaved": "Degree, location, and school description details were not saved in this older profile.",
           "shortenedText": "Saved source text was shortened by Provena.",
-          "profileUnavailable": "Profile details aren't available right now"
+          "profileUnavailable": "Profile details aren't available right now",
+          "profileLoading": "Loading profile"
         },
         "review": {
           "listLabel": "Candidates on this page",
@@ -1438,7 +1441,12 @@
             "next": "J",
             "previous": "K"
           },
-          "notOnPage": "That candidate isn't on this page, so the first undecided candidate is shown."
+          "notOnPage": "That candidate isn't on this page, so the first undecided candidate is shown.",
+          "announce": {
+            "saved": "Decision saved for {name}.",
+            "failed": "Decision for {name} was not saved. Check that candidate to see why.",
+            "unconfirmed": "Could not confirm whether the decision for {name} was saved. Check that candidate and retry."
+          }
         },
         "calibration": {
           "title": "Calibration",
@@ -1570,7 +1578,8 @@
             "unavailable": "That didn't go through. Try again."
           },
           "tabWorking": "{title}, answering a message",
-          "tabSearching": "{title}, search running"
+          "tabSearching": "{title}, search running",
+          "tabOpening": "{title} (opening)"
         }
       },
       "candidates": {
@@ -1761,8 +1770,8 @@
         "invalid": "The submitted rejection was invalid. Reopen the picker and try again.",
         "reason": "Enter a reason no longer than 2,000 characters, or choose one of the available reasons.",
         "stale_reason": "The Role Brain reasons changed. Your note is still here; choose a current reason and try again.",
-        "conflict": "Another reviewer or workflow changed this candidate. Refresh to continue.",
-        "refused": "This candidate is no longer eligible for rejection. Close the picker and reload the review.",
+        "conflict": "Another reviewer or workflow changed this candidate. The page now shows where it stands; review it before deciding again.",
+        "refused": "This candidate can no longer be rejected. Reload the review to see where it stands.",
         "forbidden": "Your Member access changed. Reload before continuing.",
         "unavailable": "We could not confirm whether the rejection was recorded. Retry this same request to check without creating a duplicate.",
         "existingApproved": "This candidate was already approved.",

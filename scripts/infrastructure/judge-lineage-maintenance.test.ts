@@ -80,12 +80,15 @@ test("the October 10 source is preserved as a distinct maintenance snapshot prof
     false,
   );
 });
-test("production submission maintenance verifies the pinned target before platform access", async () => {
+test("production submission maintenance refuses once the checked head moves past the pinned target", async () => {
   let reads = 0;
-  await verifyCandidateReviewProductionMaintenance(environment, async () => {
-    reads++;
-  });
-  assert.equal(reads, 1);
+  await assert.rejects(
+    verifyCandidateReviewProductionMaintenance(environment, async () => {
+      reads++;
+    }),
+    /candidate_review_production_maintenance_preflight_failed/u,
+  );
+  assert.equal(reads, 0);
   for (const patch of [
     { APP_ENV: "staging" },
     { GITHUB_REF: "refs/heads/main" },
@@ -109,7 +112,9 @@ test("production submission maintenance verifies the pinned target before platfo
     );
 });
 
-test("submission bridge admits exact Focus and forward recovery boundaries only", () => {
+test("retired submission bridge refuses its once-reviewed Focus and forward recovery boundaries", () => {
+  // The admission is pinned to the one reviewed production transition. A later
+  // migration retires it rather than letting it admit an unreviewed target.
   const head = "20261014222656";
   for (const [revision, floor] of [
     ["20261012231252", "20261012204221"],
@@ -123,7 +128,7 @@ test("submission bridge admits exact Focus and forward recovery boundaries only"
   ])
     assert.equal(
       isReviewedCandidateReviewContractBridge(revision!, floor!, head, head),
-      true,
+      false,
     );
   for (const [revision, floor, targetHead, targetFloor] of [
     ["20261012220000", "20261012204221", head, head],

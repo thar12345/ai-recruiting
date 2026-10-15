@@ -23,7 +23,7 @@ const answerSourcingChatQuestionsAction = vi.fn<
   ) => Promise<SourcingChatAnswerActionState>
 >(async () => ({ status: "sent" }));
 
-const refresh = vi.fn();
+const pollHold = vi.fn<(pending: boolean) => void>();
 
 vi.mock("@/features/roles/sourcing-actions", () => ({
   answerSourcingChatQuestionsAction: (
@@ -36,8 +36,8 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
   ) => sendSourcingMessageAction(previous, formData),
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh }),
+vi.mock("./sourcing-status-poller", () => ({
+  useSourcingPollHold: (pending: boolean) => pollHold(pending),
 }));
 
 import { SourcingChat } from "./sourcing-chat";
@@ -102,32 +102,29 @@ describe("SourcingChat", () => {
     sendSourcingMessageAction.mockClear();
     answerSourcingChatQuestionsAction.mockClear();
     answerSourcingChatQuestionsAction.mockResolvedValue({ status: "sent" });
-    refresh.mockClear();
+    pollHold.mockClear();
   });
 
-  it("does not spend its polling budget while the tab is hidden", () => {
-    vi.useFakeTimers();
-    const visibility = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    try {
-      renderWithIntl(
-        <SourcingChat
-          archived={false}
-          view={baseView({ hasActiveTurn: true })}
-        />,
-      );
+  it("holds the status poller while a message is being sent, and only then", async () => {
+    let resolveAction: (state: SourcingChatActionState) => void = () => {};
+    sendSourcingMessageAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAction = resolve;
+        }),
+    );
 
-      act(() => vi.advanceTimersByTime(10 * 60 * 1_000));
-      expect(refresh).not.toHaveBeenCalled();
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
+    expect(pollHold).toHaveBeenLastCalledWith(false);
 
-      visibility.mockReturnValue("visible");
-      fireEvent(document, new Event("visibilitychange"));
-      expect(refresh).toHaveBeenCalledTimes(1);
-    } finally {
-      visibility.mockRestore();
-      vi.useRealTimers();
-    }
+    fireEvent.change(screen.getByLabelText("Message the sourcing agent"), {
+      target: { value: "Find founding AEs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(pollHold).toHaveBeenLastCalledWith(true));
+
+    await act(async () => resolveAction({ status: "sent" }));
+    await waitFor(() => expect(pollHold).toHaveBeenLastCalledWith(false));
   });
 
   it("shows the empty state and an enabled composer for an approved Brain", () => {

@@ -8,7 +8,10 @@ import {
 import englishMessages from "../messages/en.json";
 import {
   approvalTags,
+  holdDecisionPosts,
+  nextDecisionResponse,
   openApprovalDialog,
+  rejectCandidate,
   submitApproval,
 } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -277,6 +280,13 @@ test.describe("the Sourcing tab's card view", () => {
       ...Array.from({ length: 24 }, (_, index) => plain(index + 4)),
     ]);
     await routeFixturePhotos(page);
+    // Cards draw every profile from the page itself, so no profile is read
+    // one candidate at a time.
+    const profileRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.endsWith("/sourcing/profile"))
+        profileRequests.push(request.url());
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(cardsUrl(fixture.roleId));
     await openReviewStep(page);
@@ -321,6 +331,7 @@ test.describe("the Sourcing tab's card view", () => {
       "Rippling",
       "Ping Identity",
     ]);
+    expect(profileRequests).toEqual([]);
     for (const range of [
       "Jul 2024 → Oct 2025 (1 yr 4 mos)",
       "Apr 2022 → Nov 2023 (1 yr 8 mos)",
@@ -485,6 +496,8 @@ test.describe("the Sourcing tab's card view", () => {
       }),
     ).toHaveAttribute("aria-pressed", "true");
     await expect(approveSave).toBeEnabled();
+    // The decision shows, and focus follows it, before the server answers.
+    const posts = await holdDecisionPosts(page);
     await page.keyboard.press("Enter");
     await expect(approvalDialog).toBeHidden();
     await expect(
@@ -499,13 +512,21 @@ test.describe("the Sourcing tab's card view", () => {
       first.getByRole("button", { name: rejection.trigger }),
     ).toHaveCount(0);
     await expect(first.getByRole("status")).toBeFocused();
-    expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual({
-      approvalFeedback: approvalBefore.approvalFeedback + 1,
-      enrichmentOutbox: approvalBefore.enrichmentOutbox,
-      memberships: approvalBefore.memberships,
-      ready: approvalBefore.ready + 1,
-      reviewActions: approvalBefore.reviewActions + 1,
-    });
+    await expect.poll(() => posts.held()).toBe(1);
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual(
+      approvalBefore,
+    );
+    await posts.release();
+    await expect
+      .poll(() => readCandidateApprovalFootprint(fixture.roleId))
+      .toEqual({
+        approvalFeedback: approvalBefore.approvalFeedback + 1,
+        enrichmentOutbox: approvalBefore.enrichmentOutbox,
+        memberships: approvalBefore.memberships,
+        ready: approvalBefore.ready + 1,
+        reviewActions: approvalBefore.reviewActions + 1,
+      });
+    await posts.stop();
     // The reason is stored with the approval, and the label-quality guard
     // records which tag came first and how long the dialog was open.
     expect(await readNewestApprovalFeedback(fixture.roleId)).toMatchObject({
@@ -565,11 +586,11 @@ test.describe("the Sourcing tab's card view", () => {
       rejectionBefore,
     );
 
-    await second.getByRole("button", { name: rejection.trigger }).click();
-    await page
-      .getByRole("dialog", { name: rejection.title })
-      .getByRole("button", { name: rejection.standards.too_senior })
-      .click();
+    await rejectCandidate(
+      page,
+      second.getByRole("button", { name: rejection.trigger }),
+      rejection.standards.too_senior,
+    );
     await expect(
       second.getByText(rejectedStatus(rejection.standards.too_senior), {
         exact: true,
@@ -588,10 +609,12 @@ test.describe("the Sourcing tab's card view", () => {
     await customDialog
       .getByLabel(rejection.customLabel)
       .fill("Missing the required customer discovery experience");
+    const customSaved = nextDecisionResponse(page);
     await customDialog.getByRole("button", { name: rejection.save }).click();
     await expect(
       third.getByText("Missing the required customer discovery experience"),
     ).toBeVisible();
+    await customSaved;
     await expectReviewProgress(page, { undecided: 0, ready: 1 });
 
     await page.reload();

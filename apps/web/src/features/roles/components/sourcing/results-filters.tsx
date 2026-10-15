@@ -34,14 +34,12 @@ export function ResultsFilters({
   view,
   navigate,
   t,
-  busy,
   hideTier,
 }: Readonly<{
   query: SourcingResultsPageQuery;
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
   navigate: (next: SourcingResultsPageQuery) => void;
   t: Translate;
-  busy: boolean;
   /** S1 (PRO-300): a checklist run's own Match/Near-miss tabs replace the
    * legacy Tier filter, which the database also refuses alongside a band. */
   hideTier: boolean;
@@ -103,7 +101,6 @@ export function ResultsFilters({
           {t("results.filters.company")}
         </label>
         <Select
-          disabled={busy}
           items={companyItems}
           value={query.company ?? "all"}
           onValueChange={(value) =>
@@ -135,7 +132,6 @@ export function ResultsFilters({
             {t("results.filters.tier")}
           </label>
           <Select
-            disabled={busy}
             items={tierItems}
             value={query.tier}
             onValueChange={(value) =>
@@ -167,7 +163,6 @@ export function ResultsFilters({
           {t("results.filters.score")}
         </label>
         <Select
-          disabled={busy}
           items={scoreItems}
           value={query.score}
           onValueChange={(value) =>
@@ -198,7 +193,6 @@ export function ResultsFilters({
           {t("results.filters.decision")}
         </label>
         <Select
-          disabled={busy}
           items={reviewItems}
           value={query.review}
           onValueChange={(value) =>
@@ -223,7 +217,6 @@ export function ResultsFilters({
       </div>
       {hasFilters ? (
         <Button
-          disabled={busy}
           onClick={() =>
             change({ company: null, tier: "all", score: "all", review: "all" })
           }

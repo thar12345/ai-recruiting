@@ -8,17 +8,7 @@ import {
 import { candidateReviewApprovalReasonLabels } from "@provena/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  approve: vi.fn(),
-  reject: vi.fn(),
-}));
-vi.mock("@/features/roles/candidate-decision-actions", () => ({
-  approveCandidateFromResultsAction: mocks.approve,
-  rejectCandidateFromResultsAction: mocks.reject,
-}));
-
 import englishMessages from "../../../../messages/en.json";
-import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { CandidateDecisionDialog } from "./candidate-decision-dialog";
 
@@ -48,14 +38,6 @@ const common = Object.freeze({
   contextPageSize: "25",
   contextOrdinalOnPage: "4",
 });
-const approved: SourcingResultsDecisionView = Object.freeze({
-  action: "approve",
-  actorDisplayName: "Synthetic Operator",
-  actorMemberId: "77777777-7777-4777-8777-777777777777",
-  note: null,
-  occurredAt: "2026-09-21T12:00:00.000Z",
-  reasonText: "Strong trajectory",
-});
 const reasons = Object.freeze({
   brain: Object.freeze([]),
   brainVersionId: null,
@@ -65,16 +47,33 @@ const reasons = Object.freeze({
 const labels = englishMessages.Product.Role.sourcing.results.decision;
 const tagLabels = labels.approveDialog.tags;
 
-function renderApprove(onRecorded = vi.fn()) {
+const decisionActor = Object.freeze({
+  displayName: "Synthetic Operator",
+  memberId: "77777777-7777-4777-8777-777777777777",
+});
+const onConfirm = vi.fn();
+
+function renderApprove() {
   return renderWithIntl(
     <CandidateDecisionDialog
+      actor={decisionActor}
       common={common}
-      disabled={false}
-      newestRunHref={"/roles/r/sourcing" as never}
-      onPending={vi.fn()}
-      onRecorded={onRecorded}
+      onConfirm={onConfirm}
       readShownAt={() => "1790000000000"}
       variant="approve"
+    />,
+  );
+}
+
+function renderReject(readShownAt: () => string = () => "") {
+  return renderWithIntl(
+    <CandidateDecisionDialog
+      actor={decisionActor}
+      common={common}
+      onConfirm={onConfirm}
+      readShownAt={readShownAt}
+      reasons={reasons}
+      variant="reject"
     />,
   );
 }
@@ -92,14 +91,14 @@ async function press(dialog: HTMLElement, name: string) {
   });
 }
 
+/** The request the dialog handed over for the nth confirmation. */
 const posted = (index = 0) =>
-  Object.fromEntries(
-    (mocks.approve.mock.calls[index]?.[1] as FormData).entries(),
-  );
+  Object.fromEntries((onConfirm.mock.calls[index]?.[0] as FormData).entries());
+/** The decision it showed in the meantime. */
+const shown = (index = 0) => onConfirm.mock.calls[index]?.[1];
 
 beforeEach(() => {
-  mocks.approve.mockReset();
-  mocks.reject.mockReset();
+  onConfirm.mockReset();
 });
 
 describe("approval tags in the catalogue", () => {
@@ -144,7 +143,7 @@ describe("CandidateDecisionDialog approve variant", () => {
     ).toHaveAttribute("aria-pressed", "true");
     await press(dialog, "Exact skill match");
     expect(approve).toBeDisabled();
-    expect(mocks.approve).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 
   it("allows three tags and disables the others until one is unpicked", async () => {
@@ -185,9 +184,7 @@ describe("CandidateDecisionDialog approve variant", () => {
   });
 
   it("posts the tags in pick order with the note and the first pick", async () => {
-    mocks.approve.mockResolvedValue({ status: "success", decision: approved });
-    const onRecorded = vi.fn();
-    renderApprove(onRecorded);
+    renderApprove();
     const dialog = await openApprove();
     await press(dialog, "Exact skill match");
     await press(dialog, "Strong trajectory");
@@ -195,7 +192,7 @@ describe("CandidateDecisionDialog approve variant", () => {
       target: { value: "Led the migration" },
     });
     await press(dialog, "Approve");
-    expect(mocks.approve).toHaveBeenCalledOnce();
+    expect(onConfirm).toHaveBeenCalledOnce();
     expect(posted()).toMatchObject({
       ...common,
       reasonCodes: "exact_skill_match,strong_trajectory",
@@ -206,12 +203,19 @@ describe("CandidateDecisionDialog approve variant", () => {
     });
     expect(posted().idempotencyKey).toMatch(/^[0-9a-f-]{36}$/u);
     expect(Number(posted().contextDialogOpenedAt)).toBeGreaterThan(1.7e12);
+    // The dialog closes on its own and shows the decision it was asked for.
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(onRecorded).toHaveBeenCalledExactlyOnceWith(approved);
+    expect(shown()).toEqual({
+      action: "approve",
+      actorDisplayName: "Synthetic Operator",
+      actorMemberId: decisionActor.memberId,
+      note: "Led the migration",
+      occurredAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/u),
+      reasonText: "Exact skill match, Strong trajectory",
+    });
   });
 
   it("remembers the first pick even after it is unpicked", async () => {
-    mocks.approve.mockResolvedValue({ status: "success", decision: approved });
     renderApprove();
     const dialog = await openApprove();
     await press(dialog, "Strong trajectory");
@@ -228,7 +232,6 @@ describe("CandidateDecisionDialog approve variant", () => {
   });
 
   it("confirms with Enter on a tag once the reason is valid, and never toggles", async () => {
-    mocks.approve.mockResolvedValue({ status: "success", decision: approved });
     renderApprove();
     const dialog = await openApprove();
     const first = within(dialog).getByRole("button", {
@@ -240,13 +243,13 @@ describe("CandidateDecisionDialog approve variant", () => {
     });
     expect(notCancelled).toBe(false);
     expect(first).toHaveAttribute("aria-pressed", "false");
-    expect(mocks.approve).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
 
     await press(dialog, "Strong trajectory");
     await act(async () => {
       fireEvent.keyDown(first, { key: "Enter" });
     });
-    expect(mocks.approve).toHaveBeenCalledOnce();
+    expect(onConfirm).toHaveBeenCalledOnce();
     expect(posted().reasonCodes).toBe("strong_trajectory");
   });
 
@@ -259,7 +262,7 @@ describe("CandidateDecisionDialog approve variant", () => {
         key: "Enter",
       });
     });
-    expect(mocks.approve).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 
   it("cancels with Escape and starts the next opening with nothing selected", async () => {
@@ -273,7 +276,7 @@ describe("CandidateDecisionDialog approve variant", () => {
       fireEvent.keyDown(dialog, { key: "Escape" });
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(mocks.approve).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
 
     const reopened = await openApprove();
     expect(
@@ -298,29 +301,103 @@ describe("CandidateDecisionDialog approve variant", () => {
       fireEvent.click(footerCancel!);
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(mocks.approve).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 
-  it("shows a reason refusal and lets the Member fix it under a new key", async () => {
-    mocks.approve
-      .mockResolvedValueOnce({ status: "error", code: "reason" })
-      .mockResolvedValueOnce({ status: "success", decision: approved });
+  it("gives every confirmation its own idempotency key and starts each opening empty", async () => {
+    renderApprove();
+    for (let confirmation = 0; confirmation < 2; confirmation += 1) {
+      const dialog = await openApprove();
+      expect(
+        within(dialog).getByRole("button", { name: "Strong trajectory" }),
+      ).toHaveAttribute("aria-pressed", "false");
+      await press(dialog, "Strong trajectory");
+      await press(dialog, "Approve");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+    expect(posted(1).idempotencyKey).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(posted(1).idempotencyKey).not.toBe(posted(0).idempotencyKey);
+    expect(posted(1)).toMatchObject({
+      ...common,
+      reasonCodes: "strong_trajectory",
+    });
+  });
+
+  it("does not wait for the server: it closes at once and shows no saving state of its own", async () => {
     renderApprove();
     const dialog = await openApprove();
     await press(dialog, "Strong trajectory");
     await press(dialog, "Approve");
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      "Pick between one and three tags",
-    );
-    await press(dialog, "Approve");
-    expect(posted(1).idempotencyKey).not.toBe(posted(0).idempotencyKey);
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("a refused decision's words", () => {
+  it("come back into an approval once, as the refusal arrives, and later edits are the Member's own", async () => {
+    const refused = new FormData();
+    refused.set("reasonCodes", "exact_skill_match,not_a_tag,strong_trajectory");
+    refused.set("reasonText", "Led the migration");
+    const ui = (seed: FormData | undefined) => (
+      <CandidateDecisionDialog
+        actor={decisionActor}
+        common={common}
+        onConfirm={onConfirm}
+        readShownAt={() => "1790000000000"}
+        seed={seed}
+        variant="approve"
+      />
+    );
+    const { rerender } = renderWithIntl(ui(undefined));
+    rerender(ui(refused));
+    const dialog = await openApprove();
+    expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue(
+      "Led the migration",
+    );
+    for (const [name, pressed] of [
+      ["Exact skill match", "true"],
+      ["Strong trajectory", "true"],
+      ["Near miss worth a look", "false"],
+    ] as const)
+      expect(within(dialog).getByRole("button", { name })).toHaveAttribute(
+        "aria-pressed",
+        pressed,
+      );
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Note" }), {
+      target: { value: "Edited" },
+    });
+    rerender(ui(refused));
+    expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue(
+      "Edited",
+    );
+  });
+
+  it("come back into a rejection as its note", async () => {
+    const refused = new FormData();
+    refused.set("reasonText", "Leadership scope");
+    renderWithIntl(
+      <CandidateDecisionDialog
+        actor={decisionActor}
+        common={common}
+        onConfirm={onConfirm}
+        readShownAt={() => ""}
+        reasons={reasons}
+        seed={refused}
+        variant="reject"
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    });
+    expect(
+      within(await screen.findByRole("dialog")).getByRole("textbox"),
+    ).toHaveValue("Leadership scope");
   });
 });
 
 describe("verdict corrections", () => {
   it("travel with an approval exactly as the row sent them", async () => {
-    mocks.approve.mockResolvedValue({ status: "success", decision: approved });
     renderApprove();
     const dialog = await openApprove();
     await press(dialog, "Strong trajectory");
@@ -329,58 +406,25 @@ describe("verdict corrections", () => {
   });
 
   it("travel with a rejection exactly as the row sent them", async () => {
-    mocks.reject.mockResolvedValue({
-      status: "success",
-      decision: { ...approved, action: "reject", reasonText: "Too senior" },
-    });
-    renderWithIntl(
-      <CandidateDecisionDialog
-        common={common}
-        disabled={false}
-        onPending={vi.fn()}
-        onRecorded={vi.fn()}
-        readShownAt={() => ""}
-        reasons={reasons}
-        variant="reject"
-      />,
-    );
+    renderReject();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     });
     const dialog = await screen.findByRole("dialog");
     await press(dialog, "Too senior");
-    const rejection = Object.fromEntries(
-      (mocks.reject.mock.calls[0]?.[1] as FormData).entries(),
-    );
-    expect(rejection.criterionCorrections).toBe(common.criterionCorrections);
+    expect(posted().criterionCorrections).toBe(common.criterionCorrections);
   });
 });
 
 describe("CandidateDecisionDialog reject variant", () => {
   it("posts the standard as the first reason with the dialog's open time", async () => {
-    mocks.reject.mockResolvedValue({
-      status: "success",
-      decision: { ...approved, action: "reject", reasonText: "Too senior" },
-    });
-    renderWithIntl(
-      <CandidateDecisionDialog
-        common={common}
-        disabled={false}
-        onPending={vi.fn()}
-        onRecorded={vi.fn()}
-        readShownAt={() => "1790000000000"}
-        reasons={reasons}
-        variant="reject"
-      />,
-    );
+    renderReject(() => "1790000000000");
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     });
     const dialog = await screen.findByRole("dialog");
     await press(dialog, "Too senior");
-    const rejection = Object.fromEntries(
-      (mocks.reject.mock.calls[0]?.[1] as FormData).entries(),
-    );
+    const rejection = posted();
     expect(rejection).toMatchObject({
       reasonKind: "standard",
       reasonCode: "too_senior",
@@ -391,18 +435,7 @@ describe("CandidateDecisionDialog reject variant", () => {
   });
 
   it("posts no first reason for a custom reason", async () => {
-    mocks.reject.mockResolvedValue({ status: "error", code: "reason" });
-    renderWithIntl(
-      <CandidateDecisionDialog
-        common={common}
-        disabled={false}
-        onPending={vi.fn()}
-        onRecorded={vi.fn()}
-        readShownAt={() => ""}
-        reasons={reasons}
-        variant="reject"
-      />,
-    );
+    renderReject();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     });
@@ -411,14 +444,81 @@ describe("CandidateDecisionDialog reject variant", () => {
       target: { value: "Not a fit" },
     });
     await press(dialog, "Save");
-    const rejection = Object.fromEntries(
-      (mocks.reject.mock.calls[0]?.[1] as FormData).entries(),
-    );
-    expect(rejection).toMatchObject({
+    expect(posted()).toMatchObject({
       reasonKind: "custom",
       reasonText: "Not a fit",
       contextFirstReasonCode: "",
       contextShownAt: "",
     });
+    expect(shown()).toMatchObject({
+      action: "reject",
+      note: null,
+      reasonText: "Not a fit",
+    });
+  });
+
+  it("shows a standard with its note, and a Role Brain reason in its own words", async () => {
+    renderWithIntl(
+      <CandidateDecisionDialog
+        actor={decisionActor}
+        common={common}
+        onConfirm={onConfirm}
+        readShownAt={() => ""}
+        reasons={{
+          ...reasons,
+          brain: [
+            {
+              itemId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              stableKey: "moves_too_often",
+              text: "Moves too often",
+            },
+          ],
+          brainVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        }}
+        variant="reject"
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    });
+    let dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "  Leadership scope  " },
+    });
+    await press(dialog, "Too senior");
+    expect(shown(0)).toMatchObject({
+      note: "Leadership scope",
+      reasonText: "Too senior",
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    });
+    dialog = await screen.findByRole("dialog");
+    await press(dialog, "Moves too often");
+    expect(posted(1)).toMatchObject({
+      reasonItemId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      reasonKind: "brain",
+    });
+    expect(shown(1)).toMatchObject({
+      note: null,
+      reasonText: "Moves too often",
+    });
+  });
+
+  it("keeps the dialog open and says why when the words are too long for the command", async () => {
+    renderReject();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "x".repeat(2_001) },
+    });
+    await press(dialog, "Too senior");
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Enter a reason no longer than 2,000 characters",
+    );
   });
 });
