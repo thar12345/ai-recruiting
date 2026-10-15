@@ -246,6 +246,52 @@
   --sidebar-ring: #e8b98a;
 }
 
+/*
+ * The root layout names the deployment's accent so people can tell which
+ * environment they are in: staging keeps the base gold above, production is
+ * purple and local development is blue. Each accent overrides the same tokens
+ * in both modes; `:root.dark` outranks the light override in dark mode.
+ */
+:root[data-environment-accent="production"] {
+  --primary: #7a50a8;
+  --primary-hover: #683f95;
+  --accent: #ebe3f3;
+  --accent-foreground: #5f3b87;
+  --ring: #7a50a8;
+  --sidebar-primary: #7a50a8;
+  --sidebar-ring: #c8aee6;
+}
+
+:root.dark[data-environment-accent="production"] {
+  --primary: #b28cdc;
+  --primary-hover: #cfb4ee;
+  --accent: #3d3049;
+  --accent-foreground: #f5f1eb;
+  --ring: #b28cdc;
+  --sidebar-primary: #b28cdc;
+  --sidebar-ring: #cfb4ee;
+}
+
+:root[data-environment-accent="local"] {
+  --primary: #3c66a3;
+  --primary-hover: #2f5690;
+  --accent: #e1e9f4;
+  --accent-foreground: #2f5287;
+  --ring: #3c66a3;
+  --sidebar-primary: #3c66a3;
+  --sidebar-ring: #9fc0ea;
+}
+
+:root.dark[data-environment-accent="local"] {
+  --primary: #7ea8df;
+  --primary-hover: #a8c6ee;
+  --accent: #2b3a4c;
+  --accent-foreground: #f5f1eb;
+  --ring: #7ea8df;
+  --sidebar-primary: #7ea8df;
+  --sidebar-ring: #a8c6ee;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

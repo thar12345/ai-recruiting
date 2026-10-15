@@ -179,13 +179,18 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 - Primitives are shadcn components on Base UI in `apps/web/src/components/ui/`.
   Product components are in `apps/web/src/components/product/`.
 - `apps/web/src/app/globals.css` (Tailwind) maps semantic colour tokens as
-  `--color-*`, with light values in `:root` and dark in `.dark`. Type roles are
-  `type-*` utilities such as `type-page-title`, `type-body` and `type-label`.
-  Explicit `text-sm` and `text-xs` compatibility sizes exist.
+  `--color-*`, with light values in `:root` and dark in `.dark`. The root layout
+  sets `data-environment-accent` from `NEXT_PUBLIC_APP_ENV` through
+  `apps/web/src/design-system/environment-accent.ts`. Production overrides the
+  accent tokens with purple, local and test with blue, and staging keeps the base
+  gold. Type roles are `type-*` utilities such as `type-page-title`,
+  `type-body` and `type-label`. Explicit `text-sm` and `text-xs` compatibility
+  sizes exist.
 - `apps/web/src/design-system/colour-registry.ts` groups specimens, with label keys
   typed against `apps/web/messages/en.json`. `/dev/design-system` renders it.
 - Policy tests: `apps/web/src/test/policies/colour-policy.test.ts` audits CSS, TSX
-  and SVG for raw colours, palette utilities and registry drift.
+  and SVG for raw colours, palette utilities, registry drift and environment
+  accents that do not override the same mapped tokens in both modes.
   `localized-copy-policy.test.ts` runs the real ESLint config to prove raw JSX text
   and text-like props are rejected.
 - i18n uses next-intl with the single locale `en`, in `apps/web/src/i18n/`. The

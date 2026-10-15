@@ -4,8 +4,11 @@ import type { Metadata } from "next";
 import "@fontsource-variable/instrument-sans";
 import "./globals.css";
 
+import { webPublicConfig } from "@provena/config/web-public";
+
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { environmentAccent } from "@/design-system/environment-accent";
 import { localeDirections } from "@/i18n/config";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -37,7 +40,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const locale = await getLocale();
 
   return (
-    <html lang={locale} dir={localeDirections[locale]} suppressHydrationWarning>
+    <html
+      lang={locale}
+      dir={localeDirections[locale]}
+      data-environment-accent={environmentAccent(webPublicConfig.appEnv)}
+      suppressHydrationWarning
+    >
       <body>
         <NextIntlClientProvider>
           <ThemeProvider

@@ -76,6 +76,11 @@ test("colour book supports accessible light and dark themes", async ({
 
   await expect(themeButton).toBeEnabled();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
+  // Browser suites run the test environment, which shares the local accent.
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-environment-accent",
+    "local",
+  );
   await expect(page.locator('[data-typography="display-title"]')).toHaveCSS(
     "font-size",
     "30px",
@@ -181,6 +186,7 @@ test("colour book supports accessible light and dark themes", async ({
     "Primary hover",
   );
 
+  expect(primaryBackground).toBe("rgb(60, 102, 163)");
   expect(primaryHoverBackground).not.toBe(primaryBackground);
   await primaryButton.hover();
   await expect
@@ -208,6 +214,7 @@ test("colour book supports accessible light and dark themes", async ({
     "Primary hover",
   );
 
+  expect(darkPrimaryBackground).toBe("rgb(126, 168, 223)");
   expect(darkPrimaryHoverBackground).not.toBe(darkPrimaryBackground);
   await primaryButton.hover();
   await expect
