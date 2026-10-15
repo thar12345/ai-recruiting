@@ -80,7 +80,7 @@ test("the October 10 source is preserved as a distinct maintenance snapshot prof
     false,
   );
 });
-test("production lineage maintenance refuses once the checked head moves past the pinned target", async () => {
+test("production submission maintenance refuses once the checked head moves past the pinned target", async () => {
   let reads = 0;
   await assert.rejects(
     verifyCandidateReviewProductionMaintenance(environment, async () => {
@@ -109,5 +109,41 @@ test("production lineage maintenance refuses once the checked head moves past th
           assert.fail("refused operation reached provider");
         },
       ),
+    );
+});
+
+test("retired submission bridge refuses its once-reviewed Focus and forward recovery boundaries", () => {
+  // The admission is pinned to the one reviewed production transition. A later
+  // migration retires it rather than letting it admit an unreviewed target.
+  const head = "20261014222656";
+  for (const [revision, floor] of [
+    ["20261012231252", "20261012204221"],
+    ["20261013070000", "20261012204221"],
+    ["20261013071000", "20261012204221"],
+    ["20261013194934", "20261013194934"],
+    ["20261013221711", "20261013194934"],
+    ["20261013221715", "20261013221715"],
+    ["20261014175208", "20261013221715"],
+    [head, head],
+  ])
+    assert.equal(
+      isReviewedCandidateReviewContractBridge(revision!, floor!, head, head),
+      false,
+    );
+  for (const [revision, floor, targetHead, targetFloor] of [
+    ["20261012220000", "20261012204221", head, head],
+    ["20261012231252", "20261012231252", head, head],
+    ["20261013194935", "20261013194934", head, head],
+    ["20261012231252", "20261012204221", "20261015000000", "20261015000000"],
+    [head, head, head, "20261013221715"],
+  ])
+    assert.equal(
+      isReviewedCandidateReviewContractBridge(
+        revision!,
+        floor!,
+        targetHead!,
+        targetFloor!,
+      ),
+      false,
     );
 });

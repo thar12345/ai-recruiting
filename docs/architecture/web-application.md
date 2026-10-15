@@ -67,11 +67,30 @@ check runs on the server.
   authorizes the active Member. Any failure signs out locally and redirects to
   `/not-authorized`.
 - Guards in `apps/web/src/lib/auth/require-member.ts`: `requireActiveMember`
-  (memoised per request, verified server round trip, Member check) and
-  `requireMember` (shell identity only). Pages use `requireMember`. Actions,
+  (session check, claims check, Member check) and `requireMember` (shell identity
+  only, projected from `requireActiveMember`). Pages use `requireMember`. Actions,
   loaders and the export route use `requireActiveMember`.
-- Revocation fails closed on the next request because every request rechecks the
-  Member.
+- The session check calls `getClaims()`. With asymmetric signing keys it verifies
+  the signature against the cached JWKS and the expiry locally, with no Auth
+  network call while the token's signing key is in the cache. With symmetric keys,
+  as on the local stack, or a token without a key id, the client falls back to a
+  server round trip and the success diagnostic carries the code
+  `AUTH_SYMMETRIC_FALLBACK`.
+- `parseVerifiedGoogleClaims` (`apps/web/src/lib/auth/google-identity.ts`) then
+  requires the audience, role, a non-anonymous user, a Google-only provider, a
+  verified matching email and a session id. The signing keys come from the
+  configured Auth URL, so the token is bound to this project without an issuer
+  comparison. A failure reports the content-free code `AUTH_CLAIMS_INVALID` and
+  redirects to `/not-authorized`. The Member lookup `private.find_active_member`
+  stays the authorization source of truth.
+- The verified Member is memoised per HTTP request in a `WeakMap` keyed by the
+  request's `headers()` object. A Server Action and the re-render after it share
+  one request, so they verify once. Without a request store the check runs on every
+  call.
+- Revoking a Member or deleting its Auth user fails closed on the next request,
+  because every request rechecks the Member. Revoking an Auth session or banning a
+  user without touching the Member stays valid until the access token expires,
+  because local verification does not ask Auth.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
   page except the two auth pages calls `requireMember`, the `route.ts` inventory is
   exact, `requireActiveMember` runs before params, query and database in the
@@ -107,10 +126,10 @@ Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
 3. `exactInput(formData, allowedKeys)` rejects extra, missing or repeated keys,
    then a `.strict()` Zod schema validates the values.
 4. `correlationId = randomUUID()` is minted per command, not taken from headers.
-5. `createDatabase(loadWebServerConfig().databaseUrl, { runtime: "web" })` opens a
-   short-lived handle.
+5. `createDatabase(loadWebServerConfig().databaseUrl, { runtime: "web" })` returns
+   a per-call facade over the web server's shared pool.
 6. The application use case runs. `catch` maps to `unavailable` and `finally`
-   closes the database.
+   closes the facade. Closing leaves the pool open.
 7. The outcome maps to a result: `forbidden` redirects to `/not-authorized`,
    `not_found` and `conflict` become error states.
 8. On success it calls `scheduleCommittedOutboxWake`, then `revalidatePath`, and
@@ -135,8 +154,10 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 ## Data access rules
 
 - All product data goes through `createDatabase(url, {runtime})`. Runtimes are
-  `web`, `web-readiness` and the `slack-interaction` profile. Every helper is
-  short-lived: open, call the use case, close. See [database-access.md](database-access.md).
+  `web`, `web-readiness` and the `slack-interaction` profile. Every helper
+  opens a facade, calls the use case and closes it. The `web` runtime reuses one
+  pool per server instance. Readiness and the `slack-interaction` profile build
+  a private pool per call. See [database-access.md](database-access.md).
 - `apps/web/eslint.config.mjs` allows only `@provena/config/web-public`,
   `web-server` and `web-readiness`, and only ingress, Slack interactive, Slack
   compose, campaign copy ingress and `jd-extraction` integration subpaths.

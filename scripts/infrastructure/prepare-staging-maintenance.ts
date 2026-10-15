@@ -17,6 +17,7 @@ import { loadStagingBackupEnvironment } from "../../packages/config/src/staging-
 import { verifyStagingMaintenance } from "../backup/staging-maintenance-snapshot.js";
 import {
   maintenanceEnvironmentMatches,
+  maintenanceRuntimeWindowMatches,
   stagingMaintenanceSourceProfile,
   stagingMaintenanceSources,
   type StagingMaintenanceSourceProfile,
@@ -332,7 +333,6 @@ export async function prepareStagingMaintenance(
       projectId: env.VERCEL_WORKFLOWS_PROJECT_ID!,
       bootstrap: env.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID!,
       expected: request.expectedWorkflowDeploymentId,
-      minimum: source.workerMinimum,
       worker: true,
     },
     {
@@ -340,7 +340,6 @@ export async function prepareStagingMaintenance(
       projectId: env.VERCEL_WEB_PROJECT_ID!,
       bootstrap: env.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID!,
       expected: request.expectedWebDeploymentId,
-      minimum: source.webMinimum,
       worker: false,
     },
   ];
@@ -465,13 +464,21 @@ export async function prepareStagingMaintenance(
         if (readiness.minimumRuntimeSchemaRevision !== sourceFloor)
           throw failure();
         stage = "source_readiness_runtime_minimum";
-        if (readiness.runtimeMinimumSchemaRevision !== runtime.minimum)
-          throw failure();
-        stage = "source_readiness_runtime_maximum";
-        if (readiness.runtimeMaximumSchemaRevision !== sourceHead)
+        if (
+          !maintenanceRuntimeWindowMatches(
+            profile,
+            env.APP_ENV,
+            runtime.worker,
+            readiness.runtimeMinimumSchemaRevision,
+            readiness.runtimeMaximumSchemaRevision,
+          )
+        )
           throw failure();
         stage = "source_readiness_sending_release";
-        if (readiness.sendingReleaseEnabled !== (profile !== "sending"))
+        if (
+          readiness.sendingReleaseEnabled !==
+          (profile !== "sending" && profile !== "submissions")
+        )
           throw failure();
       }
     } catch {

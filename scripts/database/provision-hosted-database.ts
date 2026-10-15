@@ -428,6 +428,9 @@ function isReviewedSlackContractBridge(
     ["20261013221715", "20261013221715"],
     ["20261014175208", "20261013221715"],
     ["20261014222656", "20261014222656"],
+    ["20261015033448", "20261014222656"],
+    ["20261015034200", "20261014222656"],
+    ["20261015034938", "20261014222656"],
     ["20261015035609", "20261014222656"],
   ] as const;
   return boundaries.some(
@@ -444,7 +447,7 @@ export function isReviewedCandidateReviewContractBridge(
 ): boolean {
   return (
     currentRevision !== null &&
-    currentRevision >= "20261010000000" &&
+    currentRevision >= "20261012231252" &&
     isReviewedSlackContractBridge(
       currentRevision,
       minimumRuntimeRevision,
@@ -511,8 +514,8 @@ export async function verifyHostedReleaseCompatibility(
     reviewContractBridge &&
     (config.environment !== "production" ||
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261012204221" ||
-      checkedFloor !== "20261012204221")
+      checkedHead !== "20261014222656" ||
+      checkedFloor !== "20261014222656")
   )
     fail();
   const versions = inventory.map(({ version }) => version);

@@ -255,4 +255,39 @@ describe("web authorization inventory", () => {
       }
     }
   });
+
+  // getUser costs an Auth round trip on every request. Local verification must
+  // still reach the Member check, so the order is part of the contract.
+  it("verifies the session locally, then the claims shape, then the active Member", () => {
+    const source = readFileSync(
+      path.join(sourceDirectory, "lib/auth/require-member.ts"),
+      "utf8",
+    );
+    const verify = source.indexOf("auth.getClaims(");
+    const parse = source.indexOf("parseVerifiedGoogleClaims(");
+    const authorize = source.indexOf("authorizeActiveMember(");
+
+    expect(source).not.toContain("auth.getUser(");
+    expect(verify).toBeGreaterThan(-1);
+    expect(verify).toBeLessThan(parse);
+    expect(parse).toBeLessThan(authorize);
+  });
+
+  it("keeps the proxy session check local and the callback on the full user", () => {
+    const proxySession = readFileSync(
+      path.join(sourceDirectory, "lib/supabase/proxy-session.ts"),
+      "utf8",
+    );
+    const proxy = readFileSync(path.join(sourceDirectory, "proxy.ts"), "utf8");
+    const callback = readFileSync(
+      path.join(appDirectory, "auth/callback/route.ts"),
+      "utf8",
+    );
+
+    expect(proxySession).toContain("getClaims(");
+    expect(proxySession).not.toContain("getUser(");
+    expect(proxy).not.toContain("getUser(");
+    expect(callback).toContain("parseVerifiedGoogleUser(");
+    expect(callback).not.toContain("parseVerifiedGoogleClaims(");
+  });
 });
