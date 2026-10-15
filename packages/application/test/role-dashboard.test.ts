@@ -88,7 +88,13 @@ describe("Role dashboard application", () => {
     searchActiveRoleCompaniesPort = vi
       .fn<RoleDashboardPort["searchActiveRoleCompanies"]>()
       .mockResolvedValue({
-        companies: [{ ...storedRow.company, primaryDomain: "acme.example" }],
+        companies: [
+          {
+            ...storedRow.company,
+            logoVersion: null,
+            primaryDomain: "acme.example",
+          },
+        ],
         outcome: "loaded",
       });
     port = {
