@@ -324,7 +324,10 @@ describe("schema compatibility", () => {
     // and every floor move here together.
     // The Slack presentation reader and writer require the new migration;
     // it follows CSV intake so the ledger floor cannot move backwards.
-    expect(MAX_SCHEMA_REVISION).toBe("20261014222656");
+    //
+    // 20261015033448 adds supporting indexes only; nothing a runtime reads or
+    // writes changes shape, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261015033448");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
