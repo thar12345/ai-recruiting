@@ -4,6 +4,7 @@ import {
   normalizeMemberEmail,
   type NormalizedMemberEmail,
   type VerifiedGoogleMemberIdentity,
+  type VerifiedGoogleMemberReference,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -50,6 +51,26 @@ const googleUserSchema = z.object({
   is_anonymous: z.literal(false),
   role: z.literal("authenticated"),
   user_metadata: googleUserMetadataSchema,
+});
+
+// A signed access token carries no identities[] or email_confirmed_at, so the
+// claims form checks the provider and verified-email evidence the token does
+// hold. Signature and expiry are verified before this runs, and the signing keys
+// come from this project's configured Auth URL, which binds the token to the
+// project; aud, role, anonymity and the Google-only shape are checked here.
+const googleClaimsSchema = z.object({
+  app_metadata: googleProviderMetadataSchema,
+  aud: z.literal("authenticated"),
+  email: canonicalMemberEmailSchema,
+  exp: z.number().finite(),
+  is_anonymous: z.literal(false),
+  role: z.literal("authenticated"),
+  session_id: z.uuid(),
+  sub: z.uuid(),
+  user_metadata: z.object({
+    email: canonicalMemberEmailSchema,
+    email_verified: z.literal(true),
+  }),
 });
 
 const safeProfileCharacterPattern = /\p{C}/u;
@@ -129,6 +150,24 @@ export function parseVerifiedGoogleUser(
       result.data.user_metadata.full_name,
       result.data.user_metadata.name,
     ),
+    email: result.data.email,
+  });
+}
+
+/** Project verified access-token claims into the reference the Member check needs. */
+export function parseVerifiedGoogleClaims(
+  value: unknown,
+): VerifiedGoogleMemberReference | null {
+  const result = googleClaimsSchema.safeParse(value);
+  if (
+    !result.success ||
+    !matchingEmail(result.data.email, result.data.user_metadata.email)
+  ) {
+    return null;
+  }
+
+  return Object.freeze({
+    authUserId: result.data.sub,
     email: result.data.email,
   });
 }

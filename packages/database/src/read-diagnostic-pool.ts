@@ -4,7 +4,7 @@ import {
   diagnoseReadFailure,
   type ReadDiagnosticReporter,
 } from "@provena/application";
-import { Pool, type PoolClient, type PoolConfig } from "pg";
+import { Pool, type PoolClient } from "pg";
 
 type ConnectCallback = (
   error: Error | undefined,
@@ -12,19 +12,30 @@ type ConnectCallback = (
   release: (error?: Error | boolean) => void,
 ) => void;
 
-/** Measure checkout separately from inclusive query latency; never retain clients. */
+interface OperationScope {
+  readonly operation: string;
+  readonly report: ReadDiagnosticReporter | undefined;
+}
+
+/**
+ * Measure checkout separately from inclusive query latency; never retain clients.
+ *
+ * The reporter travels with the query through `withOperation`, so one pool can
+ * serve many requests that each report to their own sink. A checkout made
+ * outside `withOperation`, or inside it without a reporter, reports nothing.
+ */
 export class ReadDiagnosticPool extends Pool {
-  private readonly operation = new AsyncLocalStorage<string>();
-  withOperation<T>(operation: string, read: () => Promise<T>): Promise<T> {
-    return this.operation.run(operation, read);
-  }
-  constructor(
-    config: PoolConfig,
-    private readonly report: ReadDiagnosticReporter,
-  ) {
-    super(config);
+  private readonly scope = new AsyncLocalStorage<OperationScope>();
+  withOperation<T>(
+    operation: string,
+    report: ReadDiagnosticReporter | undefined,
+    read: () => Promise<T>,
+  ): Promise<T> {
+    return this.scope.run({ operation, report }, read);
   }
   private async acquire(): Promise<PoolClient> {
+    const scope = this.scope.getStore();
+    if (scope?.report === undefined) return super.connect();
     const startedAt = performance.now();
     let client: PoolClient;
     try {
@@ -32,13 +43,13 @@ export class ReadDiagnosticPool extends Pool {
     } catch (error) {
       throw diagnoseReadFailure(
         error,
-        this.report,
-        this.operation.getStore() ?? "database_connection",
+        scope.report,
+        scope.operation,
         "acquisition",
         startedAt,
       );
     }
-    reportReadDiagnostic(this.report, {
+    reportReadDiagnostic(scope.report, {
       operation: "database_connection",
       stage: "acquisition",
       outcome: "success",
@@ -50,14 +61,19 @@ export class ReadDiagnosticPool extends Pool {
   override connect(callback: ConnectCallback): void;
   override connect(callback?: ConnectCallback): Promise<PoolClient> | void {
     if (callback === undefined) return this.acquire();
+    const scope = this.scope.getStore();
+    if (scope?.report === undefined) {
+      super.connect(callback);
+      return;
+    }
     const startedAt = performance.now();
     super.connect((error, client, release) => {
       if (error != null) {
         callback(
           diagnoseReadFailure(
             error,
-            this.report,
-            this.operation.getStore() ?? "database_connection",
+            scope.report,
+            scope.operation,
             "acquisition",
             startedAt,
           ),
@@ -65,7 +81,7 @@ export class ReadDiagnosticPool extends Pool {
           release,
         );
       } else {
-        reportReadDiagnostic(this.report, {
+        reportReadDiagnostic(scope.report, {
           operation: "database_connection",
           stage: "acquisition",
           outcome: "success",

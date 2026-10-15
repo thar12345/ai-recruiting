@@ -7,7 +7,7 @@ import {
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
-import { readSourcingWorkspaceForThread } from "@/features/roles/sourcing-data";
+import { readSourcingWorkspace } from "@/features/roles/sourcing-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 export type SourcingActivationData =
@@ -34,6 +34,11 @@ export async function loadSourcingActivationData(
   threadId: string | null = null,
 ): Promise<SourcingActivationData> {
   const actor = await requireActiveMember();
+  // PRO-327: readiness is the viewed chat's, the one the Set up step
+  // shows. A Role with no chat has no strategy.
+  const read = await readSourcingWorkspace(roleId, threadId ?? null);
+  if (read.status === "failed") return Object.freeze({ status: "unavailable" });
+  const workspace = read.result;
   let database: Database | undefined;
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
@@ -43,14 +48,6 @@ export async function loadSourcingActivationData(
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
     };
-    // PRO-327: readiness is the viewed chat's, the one the Set up step
-    // shows. A Role with no chat has no strategy.
-    const { result: workspace } = await readSourcingWorkspaceForThread(
-      database,
-      session,
-      roleId,
-      threadId,
-    );
     const result = await loadRoleSourcingActivation(
       database,
       session,

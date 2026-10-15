@@ -33,7 +33,7 @@ select ok(
     'private.settle_sourcing_judgement_batch(uuid,integer,uuid,uuid,jsonb,jsonb,text,boolean,integer,integer,bigint,integer)'::regprocedure
   ) like '%schemaVersion%not in (3, 4, 5, 6)%'
   and pg_catalog.pg_get_functiondef(
-    'private.sourcing_run_result_evaluation_complete(uuid)'::regprocedure
+    'private.sourcing_run_evaluation_completeness(uuid,uuid)'::regprocedure
   ) like '%in (''3'',''4'',''5'',''6'')%',
   'the settle door and the completeness check both accept evidence v3 to v6'
 );

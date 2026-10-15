@@ -325,15 +325,19 @@ describe("schema compatibility", () => {
     // The Slack presentation reader and writer require the new migration;
     // it follows CSV intake so the ledger floor cannot move backwards.
     //
-    // 20261015035609 adds private.load_sourcing_status (PRO-431), a read-only
-    // door granted to the web runtime that the Sourcing tab's status route
-    // calls. No deployed build calls it and nothing a runtime reads or writes
-    // changes shape, so the stored ledger floor and the worker minimum stay at
-    // 20261014222656. A web build with the route would fail on the first poll
-    // against a database without the door, so the web minimum follows the head
-    // and readiness fails first.
-    expect(MAX_SCHEMA_REVISION).toBe("20261015035609");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261015035609");
+    // 20261015033448 adds supporting indexes only; nothing a runtime reads or
+    // writes changes shape, so only the head moves.
+    //
+    // 20261015034200 replaces one Sourcing read with a bounded query of the
+    // same signature, shape and grants, so again only the head moves.
+    //
+    // 20261015034938 replaces the Sourcing results page, review facets and
+    // approval guard readers, and the two completeness readers beneath them,
+    // with set-based queries of the same signatures, shapes, outcomes and
+    // grants, and adds one internal helper that no runtime role can execute,
+    // so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261015034938");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
   });
