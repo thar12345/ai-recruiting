@@ -327,7 +327,10 @@ describe("schema compatibility", () => {
     //
     // 20261015033448 adds supporting indexes only; nothing a runtime reads or
     // writes changes shape, so only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261015033448");
+    //
+    // 20261015034200 replaces one Sourcing read with a bounded query of the
+    // same signature, shape and grants, so again only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261015034200");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");

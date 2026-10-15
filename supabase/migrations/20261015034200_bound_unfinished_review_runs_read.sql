@@ -141,7 +141,7 @@ end
 $check$;
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261014052855', '20261013221715', null);
+values ('20261015034200', '20261014222656', null);
 
 reset search_path;
 reset role;
