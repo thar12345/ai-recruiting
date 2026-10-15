@@ -77,6 +77,8 @@ export async function settleMessageDraftFailure(
  * Concurrency is one per Role, so a CPL regenerating on one Role cannot hold
  * every slot; the one-live-job index per candidacy and kind already makes a
  * second delivery for the same job find nothing to claim.
+ * Five retries bound provider failures and unsupported submission-note
+ * sentences; each attempt reclaims the durable job and reruns grounding.
  */
 export function createGenerateMessageDraft(
   inngest: Inngest,
@@ -117,8 +119,7 @@ export function createGenerateMessageDraft(
         );
         // A retryable failure is already recorded; throwing only asks for the
         // next attempt. A terminal one returns, so no retry is spent on a
-        // refusal, invalid output, a grounding refusal or missing
-        // configuration.
+        // refusal, invalid output, prohibited content or missing configuration.
         if (attempt.outcome === "retryable_failure") {
           if (attempt.retryAt !== null) {
             throw new RetryAfterError(

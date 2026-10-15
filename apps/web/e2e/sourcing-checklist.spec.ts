@@ -1555,7 +1555,7 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     }
   });
 
-  test("admits survivors on their code band as not fully scored when the judge fails", async ({
+  test("keeps unjudged survivors unadmitted when the judge fails", async ({
     page,
     syntheticSession,
   }) => {
@@ -1563,27 +1563,34 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await settleSourcingRunEvaluation(fixture.roleId, { judgement: "failed" });
     await page.reload();
+    await expect((await actionFooter(page)).getByRole("status")).toContainText(
+      sourcing.run.failed.sourcingScoringIncomplete,
+    );
     await openReviewStep(page);
 
-    // Every survivor is admitted on its provisional code band -- including
-    // the person the judge would have hidden -- flagged as not fully scored,
-    // and no Retry scoring control is offered for a checklist run.
     await expect(page.getByRole("tab", { name: "Matches (4)" })).toBeVisible();
     await expect(candidateItem(page, "Riley Rejected")).toBeVisible();
     await expect(
-      page.getByText(`${paymentsLabel} · Not judged`, { exact: true }).first(),
+      page.getByText(sourcing.results.why.pending, { exact: true }).first(),
     ).toBeVisible();
-    await expect(
-      page
-        .getByText(sourcing.results.tier.notFullyScored, { exact: true })
-        .first(),
-    ).toBeVisible();
+    for (const person of [
+      "Riley Rejected",
+      "Morgan Judged",
+      "Pat Partly",
+      "Nora Noevidence",
+    ]) {
+      expect(
+        await readSourcingResultEligibilityByFullName(fixture.roleId, person),
+      ).toBe("awaiting_judgement");
+      expect(await readCandidacyExistsByFullName(fixture.roleId, person)).toBe(
+        false,
+      );
+    }
+    await openCandidate(page, "Riley Rejected");
+    await expect(approveAndNextButton(page)).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: sourcing.results.incomplete.retry }),
     ).toHaveCount(0);
-    expect(
-      await readCandidacyExistsByFullName(fixture.roleId, "Riley Rejected"),
-    ).toBe(true);
   });
 });
 

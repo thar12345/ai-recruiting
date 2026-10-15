@@ -18,8 +18,8 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20261014042202'
-      and revision.minimum_runtime_revision = '20261013221715'
+    where revision.revision = '20261015035609'
+      and revision.minimum_runtime_revision = '20261014222656'
       and revision.release_sha is null
   ),
   'the sourcing status revision keeps the previous runtime floor'

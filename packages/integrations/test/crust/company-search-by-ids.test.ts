@@ -88,6 +88,22 @@ describe("createCrustCompanySearchByIds", () => {
     return result.results[0];
   }
 
+  it.each([
+    "https://media.example.invalid/company.jpg",
+    null,
+    "javascript:alert(1)",
+    "https://user:password@example.invalid/logo.jpg",
+  ])("retains only valid HTTPS logo addresses: %s", async (logo) => {
+    const row = await observeFunding(
+      {},
+      {},
+      { name: "Synthetic Company", logo_permalink: logo },
+    );
+    expect(row?.logoUrl).toBe(
+      logo === "https://media.example.invalid/company.jpg" ? logo : null,
+    );
+  });
+
   it("normalises a display-form round type to its token", async () => {
     const row = await observeFunding(
       { last_round_type: "Series C" },
