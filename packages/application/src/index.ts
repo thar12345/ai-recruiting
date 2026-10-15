@@ -739,10 +739,14 @@ export {
   type RoleIntakePort,
 } from "./role-intake.ts";
 export {
-  assessRoleIntakeSuppressionReadiness,
-  type RoleIntakeSuppressionReadinessResult,
-  type RoleIntakeSuppressionRequestInvalid,
-  type RoleIntakeSuppressionUnavailable,
+  parseRoleSuppressionCsv,
+  prepareRoleIntakeSuppressions,
+  maximumSuppressionCsvBytes,
+  maximumSuppressionCsvRows,
+  type RoleSuppressionEntry,
+  type PreparedRoleSuppression,
+  type SuppressionCsvErrorCode,
+  type SuppressionCsvResult,
 } from "./role-intake-suppression.ts";
 export {
   JOB_DESCRIPTION_RESOLUTION_ERROR_CODES,

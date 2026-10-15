@@ -81,7 +81,7 @@ describe("CreateRoleDialog", () => {
     expect(
       within(dialog).queryByLabelText("Slack channel"),
     ).not.toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Do-not-contact CSV")).toBeDisabled();
+    expect(within(dialog).getByLabelText("Do-not-contact CSV")).toBeEnabled();
     expect(
       within(dialog).getByPlaceholderText("Paste the job description"),
     ).toBeInTheDocument();
@@ -93,23 +93,60 @@ describe("CreateRoleDialog", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows a disabled DNC CSV fallback that cannot enter FormData", () => {
+  it("shows the optional DNC CSV picker and required column guidance", () => {
     const dialog = renderDialog();
     const input = within(dialog).getByLabelText("Do-not-contact CSV");
 
     expect(input).toBeVisible();
-    expect(input).toBeDisabled();
+    expect(input).toBeEnabled();
     expect(input).not.toHaveAttribute("name");
     expect(input).toHaveAttribute("accept", ".csv,text/csv");
     expect(
       within(dialog).getByText(
-        "CSV upload is unavailable until Company suppression intake is connected. You can create the Draft without a CSV.",
+        "Optional. Use name,email,linkedin or Name,Email Address,LinkedIn URL columns. Each person needs a name and an email or LinkedIn URL. Up to 1,000 people and 500 KB. Added to the Company suppression list across all its roles when you create the Draft.",
       ),
     ).toBeVisible();
 
     const formElement = input.closest("form");
     if (formElement === null) throw new Error("Create Role form is missing");
     expect(new FormData(formElement).has("doNotContactCsv")).toBe(false);
+  });
+
+  it("posts only a selected CSV, including a selected empty file", () => {
+    const dialog = renderDialog();
+    const input = within(dialog).getByLabelText("Do-not-contact CSV");
+    fireEvent.change(input, {
+      target: { files: [new File([], "empty.csv", { type: "text/csv" })] },
+    });
+    expect(input).toHaveAttribute("name", "doNotContactCsv");
+    fireEvent.change(input, { target: { files: [] } });
+    expect(input).not.toHaveAttribute("name");
+  });
+
+  it("blocks oversized files locally before the server body limit can reject them", () => {
+    const dialog = renderDialog();
+    const input = within(dialog).getByLabelText("Do-not-contact CSV");
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File(["x".repeat(2_100_000)], "too-large.csv", {
+            type: "text/csv",
+          }),
+        ],
+      },
+    });
+    expect(
+      within(dialog).getByText(
+        "Upload a CSV with at most 1,000 people and 500 KB.",
+      ),
+    ).toBeVisible();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create as Draft" }),
+    );
+    expect(mocks.createRoleDraftAction).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { files: [] } });
+    expect(input).toHaveAttribute("aria-invalid", "false");
   });
 
   it("creates an inline Company intent from an empty searchable picker", async () => {

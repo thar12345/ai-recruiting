@@ -41,7 +41,7 @@ cross join pg_catalog.unnest(array['private.triage_submission_profile_text(uuid)
 select ok(exists(select 1 from app.schema_revisions where revision='20261012204221'
   and minimum_runtime_revision='20261012204221'),'strict v2 claim keys raise the runtime floor');
 select is((select version_number from app.ai_prompt_versions where capability='triage_submission_note'
-  and activated_at is not null and retired_at is null),2,'new requests use prompt v2');
+  and activated_at is not null and retired_at is null),3,'new requests use prompt v3');
 select is((select output_schema_json from app.ai_prompt_versions where capability='triage_submission_note' and version_number=2),
   (select output_schema_json from app.ai_prompt_versions where capability='triage_submission_note' and version_number=1),
   'v2 keeps the structured output schema unchanged');

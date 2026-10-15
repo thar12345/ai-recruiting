@@ -1,4 +1,8 @@
 import {
+  prepareRoleIntakeSuppressions,
+  type PreparedRoleSuppression,
+} from "./role-intake-suppression.ts";
+import {
   normalizeRoleCompanySelection,
   normalizeRoleIntake,
   type NormalizedRoleCompanySelection,
@@ -32,6 +36,7 @@ export type CreateDraftRoleCommand = RoleIntakeInput &
     actorAuthUserId: unknown;
     actorMemberId: unknown;
     company: unknown;
+    suppressions?: unknown;
     correlationId: unknown;
     idempotencyKey: unknown;
   }>;
@@ -40,6 +45,7 @@ type RoleIntakePortCommandBase = Omit<NormalizedRoleIntake, "jobDescription"> &
   RoleIntakeActor &
   Readonly<{
     company: NormalizedRoleCompanySelection;
+    suppressions?: readonly PreparedRoleSuppression[];
     correlationId: string;
     idempotencyKey: string;
   }>;
@@ -263,7 +269,12 @@ export async function createDraftRole(
     return Object.freeze({ error: company.error, ok: false });
   }
 
+  const suppressions = prepareRoleIntakeSuppressions(command.suppressions);
+  if (suppressions === null)
+    return Object.freeze({ error: roleIntakeInvalidRequest, ok: false });
+
   const preflightCommand = Object.freeze({
+    suppressions,
     actorAuthUserId: command.actorAuthUserId.toLowerCase(),
     actorMemberId: command.actorMemberId.toLowerCase(),
     company: company.value,
