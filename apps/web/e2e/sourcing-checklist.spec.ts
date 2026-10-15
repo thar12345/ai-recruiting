@@ -780,6 +780,10 @@ test.describe("the decision presentation context (PRO-344)", () => {
       "aria-current",
       "true",
     );
+    // Focus writes the advance into the address only once the refreshed page
+    // carries the decision; switching views before then lets that late
+    // replaceState undo the switch.
+    await expect(page).toHaveURL(/[?&]candidate=/u);
 
     // The remaining row, now in the cards, sits second on the same page.
     await switchReviewView(page, "cards");
