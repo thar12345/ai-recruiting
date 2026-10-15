@@ -18,6 +18,7 @@ export const slackDecisionCardComposer: SlackDecisionCardComposer = {
     composeDecidedCard(
       {
         candidateName: state.candidateName,
+        presentation: state.presentation ?? null,
         cplFirstName: state.cplFirstName,
         headline: state.headline,
         linkedinUrl: state.linkedinUrl,

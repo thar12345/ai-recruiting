@@ -155,16 +155,28 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
 
 - The card is composed in `packages/integrations/src/slack/compose/card.ts` with
   three states sharing one fact body: pending with buttons, decided, withdrawn.
+  The body renders note headings and bullets, an optional candidate photo, and
+  an optional employer logo beside the employer name.
   Message metadata carries only the nonce. Thread lines come from
   `compose/thread-lines.ts` and modals from `compose/windows.ts`.
 - Client and bot replies in the card thread become `app.messages` in a
   `channel = 'slack'` conversation linked through `submissions.slack_conversation_id`.
   `slack_thread_events` receipts dedupe by event id. Edits and deletes land in
   `message_revisions`.
-- Personal data sent to Slack: candidate full name, headline, the Member's note,
+- Presentation is frozen with the delivery snapshot by
+  `private.slack_submission_presentation`. It reads the Candidacy's saved profile
+  and omits visuals when the profile is redacted. Employer logos come from
+  `app.company_facts` by the current job's exact provider company id; names alone
+  cannot select a logo. Missing images stay absent. Existing snapshots without
+  presentation keep the legacy transcript composition so retries preserve their
+  receipt text.
+- Transcript composition in `packages/integrations/src/slack/compose/transcript.ts`
+  separates exchanges with dividers and bold author and date labels. Email bodies
+  remain Slack `plain_text`, so candidate content cannot write Slack markup.
+- Personal data sent to Slack: candidate full name, headline, optional profile
+  photo URL and employer name, the Member's note,
   LinkedIn URL snapshot, role title, the Member's first name, and the full email
-  transcript (author names, timestamps, bodies) chunked by
-  `packages/domain/src/slack/transcript.ts`. The content is frozen at claim time in
+  transcript (author names, timestamps, bodies). The content is frozen at claim time in
   `delivery_snapshot_json` by `private.submission_delivery_snapshot`. Outbox
   payloads carry ids only, and sensitive content is read or written only inside
   worker steps.

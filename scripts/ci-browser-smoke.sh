@@ -26,6 +26,7 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/sourcing-candidate-cards.spec.ts 'approves and rejects from a card with the row' 'Decision dialog cards'
     run_selected playwright.config.ts e2e/sourcing-unfinished-reviews.spec.ts 'picks an unfinished run from the run picker and opens it on Review' 'Candidate review'
     run_selected playwright.config.ts e2e/sourcing-calibration.spec.ts 'labels a sampled profile from the Calibration card and stores independent labels' 'Calibration labels'
+    run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'imports client DNC CSV into the Company list at 320px' 'CSV suppression intake'
     run_selected playwright.config.ts e2e/company-suppression.spec.ts 'adds a person from the modal and keeps the list searchable' 'Suppression'
     run_selected playwright.config.ts e2e/sourcing-approval.spec.ts 'approves the current version and survives reload, and Run becomes available' 'Sourcing approval'
     run_selected playwright.config.ts e2e/sourcing-threads.spec.ts 'opens a second chat, keeps the two apart, then closes and restores it' 'Sourcing chats'

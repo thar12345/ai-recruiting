@@ -19,6 +19,7 @@ const actions = vi.hoisted(() => ({
 vi.mock("@/features/triage/triage-submit-actions", () => actions);
 
 import { renderWithIntl } from "@/test/render-with-intl";
+import englishMessages from "../../../../messages/en.json";
 
 import type {
   LoadSubmitNoteDraftStateActionState,
@@ -246,6 +247,33 @@ afterEach(() => {
 });
 
 describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
+  it("previews the generated Markdown and updates the preview as the Member edits", async () => {
+    const markdownDraft = {
+      ...draftA,
+      text: "## Relevant experience\n- Built **outbound** at Example Labs.",
+    };
+    actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
+      loaded({ draft: markdownDraft, kind: "idle" }),
+    );
+    const { dialog } = await openDialog();
+    const preview = await within(dialog).findByRole("region", {
+      name: englishMessages.Product.Triage.submit.notePreview,
+    });
+    expect(
+      within(preview).getByRole("heading", { name: "Relevant experience" }),
+    ).toBeVisible();
+    expect(within(preview).getAllByRole("listitem")).toHaveLength(1);
+    fireEvent.change(note(dialog), {
+      target: { value: "## Candidate interest\n- Available next week." },
+    });
+    expect(
+      within(preview).getByRole("heading", { name: "Candidate interest" }),
+    ).toBeVisible();
+    expect(
+      within(preview).queryByRole("heading", { name: "Relevant experience" }),
+    ).toBeNull();
+  });
+
   it("asks for a first draft, waits with Submit off, then fills the grounded note", async () => {
     actions.loadSubmitNoteDraftStateAction.mockResolvedValueOnce(
       loaded({ draft: null, kind: "idle" }),
@@ -255,7 +283,7 @@ describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
     });
     const { dialog } = await openDialog();
     expect(dialog).toHaveAccessibleDescription(
-      "Two or three sentences the hiring manager will read. The full email thread and Dana's LinkedIn go with it. Dana's email address is held back until the client approves the intro.",
+      "A short candidate summary for the hiring manager, organized with headings and bullet points. The full email thread and Dana's LinkedIn go with it. Dana's email address is held back until the client approves the intro.",
     );
 
     await waitFor(() =>
@@ -486,6 +514,16 @@ describe("regenerate and write it myself (TS41, flows S4–S5)", () => {
         within(dialog).queryByRole("group", { name: "What was wrong" }),
       ).toBeNull(),
     );
+    expect(note(dialog)).toHaveValue("");
+    expect(note(dialog)).toHaveAttribute("aria-busy", "true");
+    expect(note(dialog)).toHaveAttribute(
+      "placeholder",
+      "Drafting from Dana's profile and reply…",
+    );
+    expect(note(dialog)).toHaveAttribute("readonly");
+    expect(
+      within(dialog).queryByRole("region", { name: "Client note preview" }),
+    ).toBeNull();
     expect(submitButton(dialog)).toBeDisabled();
 
     actions.loadSubmitNoteDraftStateAction.mockResolvedValue(

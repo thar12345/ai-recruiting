@@ -322,13 +322,12 @@ describe("schema compatibility", () => {
     // named place a pool filter rather than a judgement. Every sourcing chat
     // prompt activation sets the runtime floor to its own revision, so the head
     // and every floor move here together.
-    //
-    // 20261014041423 adds supporting indexes only; nothing a runtime reads or
-    // writes changes shape, so only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261014041423");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261013221715");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261013221715");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261013221715");
+    // The Slack presentation reader and writer require the new migration;
+    // it follows CSV intake so the ledger floor cannot move backwards.
+    expect(MAX_SCHEMA_REVISION).toBe("20261014222656");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261014222656");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
