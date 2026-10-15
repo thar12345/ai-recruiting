@@ -3,7 +3,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  assessRoleIntakeSuppressionReadiness: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   createDraftRole: vi.fn(),
@@ -15,9 +14,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@provena/application", () => ({
-  assessRoleIntakeSuppressionReadiness:
-    mocks.assessRoleIntakeSuppressionReadiness,
+vi.mock("@provena/application", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@provena/application")>()),
   createDraftRole: mocks.createDraftRole,
   searchActiveRoleCompanies: mocks.searchActiveRoleCompanies,
 }));
@@ -80,19 +78,6 @@ function form(overrides: Readonly<Record<string, string>> = {}): FormData {
 
 describe("createRoleDraftAction", () => {
   beforeEach(() => {
-    mocks.assessRoleIntakeSuppressionReadiness
-      .mockReset()
-      .mockImplementation((hasUpload: boolean) =>
-        hasUpload
-          ? {
-              error: {
-                code: "role_intake_suppression_unavailable",
-                kind: "unavailable",
-              },
-              ok: false,
-            }
-          : { ok: true, outcome: "not_requested" },
-      );
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
     mocks.createDraftRole.mockReset();
@@ -143,14 +128,21 @@ describe("createRoleDraftAction", () => {
         idempotencyKey,
         jobDescriptionMode: "pasted_text",
         jobDescriptionValue: "Build the first sales team.",
+        suppressions: [],
         schedulingUrl: "https://cal.com/ari/interview",
         title: "Founding Account Executive",
         weeklyApprovalTarget: 3,
       },
     );
     expect(mocks.close).toHaveBeenCalledOnce();
-    expect(mocks.revalidatePath).toHaveBeenNthCalledWith(1, "/roles");
-    expect(mocks.revalidatePath).toHaveBeenNthCalledWith(2, `/roles/${roleId}`);
+    expect(mocks.revalidatePath).toHaveBeenNthCalledWith(1, "/companies");
+    expect(mocks.revalidatePath).toHaveBeenNthCalledWith(
+      2,
+      "/companies/[companyId]",
+      "page",
+    );
+    expect(mocks.revalidatePath).toHaveBeenNthCalledWith(3, "/roles");
+    expect(mocks.revalidatePath).toHaveBeenNthCalledWith(4, `/roles/${roleId}`);
   });
 
   it("searches active Companies through an authorized bounded read", async () => {
@@ -345,30 +337,87 @@ describe("createRoleDraftAction", () => {
     expect(mocks.createDraftRole).not.toHaveBeenCalled();
   });
 
-  it("refuses a manually supplied DNC CSV before the Role creation command", async () => {
+  it("refuses invalid CSV before opening a database and reports no contact values", async () => {
     const data = form();
     data.set(
       "doNotContactCsv",
-      new File(["email\nsynthetic@example.test"], "suppression.csv", {
+      new File(["name,email,linkedin\nPerson,bad,"], "suppression.csv", {
         type: "text/csv",
       }),
     );
-
     const result = await createRoleDraftAction(idleRoleIntakeActionState, data);
-
     expect(result).toEqual({
-      code: "unavailable",
-      field: null,
+      code: "csv-invalid-email",
+      field: "doNotContactCsv",
+      row: 2,
       status: "error",
     });
-    expect(JSON.stringify(result)).not.toMatch(/synthetic|email|csv|@/iu);
-    expect(mocks.assessRoleIntakeSuppressionReadiness).toHaveBeenCalledWith(
-      true,
-    );
     expect(mocks.createDatabase).not.toHaveBeenCalled();
     expect(mocks.createDraftRole).not.toHaveBeenCalled();
-    expect(mocks.close).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("Person");
   });
+
+  it("passes a validated candidate-report CSV to the atomic role command", async () => {
+    mocks.createDraftRole.mockResolvedValue({
+      ok: true,
+      outcome: "created",
+      role: { roleId, companyId },
+    });
+    const data = form();
+    data.set(
+      "doNotContactCsv",
+      new File(
+        [
+          "Name,Email Address,LinkedIn URL\nSynthetic Person,person@example.test,",
+        ],
+        "dnc.csv",
+        { type: "text/csv" },
+      ),
+    );
+    await expect(
+      createRoleDraftAction(idleRoleIntakeActionState, data),
+    ).rejects.toThrow(`redirect:/roles/${roleId}`);
+    expect(mocks.createDraftRole).toHaveBeenCalledWith(
+      database,
+      mocks.publicJobDescriptionResolver,
+      expect.objectContaining({
+        suppressions: [
+          {
+            displayName: "Synthetic Person",
+            email: "person@example.test",
+            linkedInUrl: "",
+          },
+        ],
+      }),
+    );
+  });
+
+  it.each(["duplicate", "text", "oversized", "invalid-utf8", "empty-selected"])(
+    "refuses %s uploads before persistence",
+    async (attack) => {
+      const data = form();
+      const valid = new File(
+        ["name,email,linkedin\nPerson,person@example.test,"],
+        "dnc.csv",
+      );
+      data.set("doNotContactCsv", valid);
+      if (attack === "duplicate") data.append("doNotContactCsv", valid);
+      if (attack === "text") data.set("doNotContactCsv", "file");
+      if (attack === "oversized")
+        data.set("doNotContactCsv", new File(["x".repeat(500001)], "dnc.csv"));
+      if (attack === "invalid-utf8")
+        data.set(
+          "doNotContactCsv",
+          new File([new Uint8Array([255])], "dnc.csv"),
+        );
+      if (attack === "empty-selected")
+        data.set("doNotContactCsv", new File([], "dnc.csv"));
+      expect(
+        await createRoleDraftAction(idleRoleIntakeActionState, data),
+      ).toMatchObject({ status: "error" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
 
   it("uses the explicit fallback submitter to create without a JD", async () => {
     mocks.createDraftRole.mockResolvedValue({
@@ -577,6 +626,21 @@ describe("createRoleDraftAction", () => {
     },
   );
 
+  it("preserves a committed result when cache refresh fails", async () => {
+    mocks.createDraftRole.mockResolvedValue({
+      ok: true,
+      outcome: "created",
+      role: { roleId, companyId },
+    });
+    mocks.revalidatePath.mockImplementationOnce(() => {
+      throw new Error("Cache unavailable");
+    });
+    await expect(
+      createRoleDraftAction(idleRoleIntakeActionState, form()),
+    ).rejects.toThrow(`redirect:/roles/${roleId}`);
+    expect(mocks.createDraftRole).toHaveBeenCalledOnce();
+  });
+
   it("preserves a committed result when connection cleanup fails", async () => {
     mocks.createDraftRole.mockResolvedValue({
       ok: true,
@@ -595,6 +659,6 @@ describe("createRoleDraftAction", () => {
     ).rejects.toThrow(`redirect:/roles/${roleId}`);
 
     expect(mocks.close).toHaveBeenCalledOnce();
-    expect(mocks.revalidatePath).toHaveBeenCalledTimes(2);
+    expect(mocks.revalidatePath).toHaveBeenCalledTimes(4);
   });
 });

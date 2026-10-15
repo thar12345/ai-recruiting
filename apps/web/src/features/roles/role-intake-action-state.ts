@@ -1,4 +1,7 @@
+import type { SuppressionCsvErrorCode } from "@provena/application";
+
 export type RoleIntakeField =
+  | "doNotContactCsv"
   | "companyId"
   | "hiringManagerEmail"
   | "hiringManagerName"
@@ -11,6 +14,7 @@ export type RoleIntakeField =
   | "weeklyApprovalTarget";
 
 export type RoleIntakeActionErrorCode =
+  | `csv-${SuppressionCsvErrorCode}`
   | "company-already-exists"
   | "company-inactive"
   | "company-not-found"
@@ -34,6 +38,7 @@ export type RoleIntakeActionState =
       code: RoleIntakeActionErrorCode;
       field: RoleIntakeField | null;
       status: "error";
+      row?: number | null;
     }>;
 
 export const idleRoleIntakeActionState = Object.freeze({

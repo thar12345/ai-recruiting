@@ -45,6 +45,7 @@ import {
 import { triageCandidateFirstName } from "../view-model";
 import type { TriageDecisionDialogProps } from "./decision-dialog-props";
 import { SubmitIncluded } from "./submit-included";
+import { SubmitNotePreview } from "./submit-note-preview";
 import {
   SubmitRegeneratePanel,
   type SubmitRegenerateComplaint,
@@ -564,6 +565,9 @@ function SubmitForm({
       </DialogClose>
 
       <div className="flex min-w-0 flex-col gap-2">
+        {!waiting && composer.note.trim() !== "" ? (
+          <SubmitNotePreview note={composer.note} />
+        ) : null}
         <label className="type-label" htmlFor={noteId}>
           {t("submit.noteLabel")}
         </label>
@@ -584,7 +588,7 @@ function SubmitForm({
           readOnly={waiting}
           ref={noteRef}
           rows={5}
-          value={composer.note}
+          value={waiting ? "" : composer.note}
         />
         {tooLong ? (
           <p className="type-caption text-destructive" id={tooLongId}>

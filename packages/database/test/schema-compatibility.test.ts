@@ -322,22 +322,18 @@ describe("schema compatibility", () => {
     // named place a pool filter rather than a judgement. Every sourcing chat
     // prompt activation sets the runtime floor to its own revision, so the head
     // and every floor move here together.
+    // The Slack presentation reader and writer require the new migration;
+    // it follows CSV intake so the ledger floor cannot move backwards.
     //
-    // 20261014041423 adds supporting indexes only; nothing a runtime reads or
+    // 20261015033448 adds supporting indexes only; nothing a runtime reads or
     // writes changes shape, so only the head moves.
     //
-    // 20261014052855 replaces one Sourcing read with a bounded query of the
+    // 20261015034200 replaces one Sourcing read with a bounded query of the
     // same signature, shape and grants, so again only the head moves.
-    //
-    // 20261014064853 replaces the Sourcing results page, review facets and
-    // approval guard readers, and the two completeness readers beneath them,
-    // with set-based queries of the same signatures, shapes, outcomes and
-    // grants, and adds one internal helper that no runtime role can execute,
-    // so only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261014064853");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261013221715");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261013221715");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261013221715");
+    expect(MAX_SCHEMA_REVISION).toBe("20261015034200");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261014222656");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

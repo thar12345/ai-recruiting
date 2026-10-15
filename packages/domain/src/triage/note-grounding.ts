@@ -35,6 +35,22 @@ import {
   splitPlainTextSentences,
 } from "./plain-text.ts";
 
+/** Editorial labels carry no candidate assertions; all other lines still need source evidence. */
+export const submissionNoteHeadingLabels = Object.freeze([
+  "Why they fit",
+  "Relevant experience",
+  "Career progression",
+  "Technical strengths",
+  "Sales strengths",
+  "Communication strengths",
+  "Transferable strengths",
+  "Candidate interest",
+  "Motivation",
+  "Questions to clarify",
+  "Timing and availability",
+  "Considerations",
+] as const);
+
 export const noteGroundingSpanWords = 3;
 
 export type TriageSubmissionNoteSources = Readonly<{
@@ -171,7 +187,15 @@ export function groundTriageSubmissionNote(
   const normalized = normalizeGroundingText(note);
   const violations: TriageSubmissionNoteViolation[] = [];
 
-  for (const sentence of splitPlainTextSentences(note)) {
+  const claims = splitPlainTextSentences(note).filter(
+    (sentence) =>
+      !submissionNoteHeadingLabels.some((label) => sentence === `## ${label}`),
+  );
+  if (claims.length === 0)
+    violations.push(
+      Object.freeze({ code: "unsupported_sentence", sentence: note }),
+    );
+  for (const sentence of claims) {
     if (!sentenceIsSupported(sentence, sourceRuns)) {
       violations.push(
         Object.freeze({ code: "unsupported_sentence", sentence }),
@@ -197,7 +221,7 @@ export function groundTriageSubmissionNote(
     ok: true,
     unverifiedProperNouns: Object.freeze([
       ...findUnverifiedSpans(
-        splitPlainTextSentences(note),
+        claims,
         normalizeGroundingText(
           [...sourceTexts, sources.roleBrainText ?? ""].join(" "),
         ),

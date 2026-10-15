@@ -78,6 +78,10 @@ Tables `app.company_facts` (key `provider_company_id`),
   for employers the definition's quantifiers read.
 - Write doors are worker only and fenced by the scan or chat job's claim token.
   Per-page company spend is recorded by `record_company_credits_used`.
+- Company search also retains the nullable HTTPS `basic_info.logo_permalink` in
+  `company_facts.logo_url`, keyed by the exact provider company id. Missing logos
+  do not trigger a fetch. Slack cards reuse this cache; it is separate from the
+  hiring Company's Brain.
 - A rescore reads the cache and never fetches.
 
 ## Scoring and judgement

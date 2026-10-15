@@ -142,6 +142,22 @@ reopens `SENDING_RELEASE_ENABLED`.
   `private.apply_triggered_company_suppression`, which accepts reason `complaint`
   only. A bounce invalidates the contact and does not suppress. There is no
   unsubscribe signal.
+- Role intake accepts an optional UTF-8 CSV with `name,email,linkedin` headers.
+  `Name,Email Address,LinkedIn URL` headers are also accepted, in any order.
+  Every row needs a name and an email or LinkedIn profile URL.
+  `packages/application/src/role-intake-suppression.ts` parses quoted fields and
+  bounds imports to 1,000 people and 500,000 bytes. Invalid files fail before any
+  Role or suppression write.
+- `private.create_role_draft_with_company_and_suppressions` creates the Draft
+  through the Company policy door and applies each entry through
+  `private.apply_company_suppression` with reason `client_dnc`. The Company opt-in,
+  Role and all entries commit together; a refused entry rolls them back.
+  Imported entries use the existing duplicate, normalization and cascade rules
+  across every Role belonging to the Company.
+- The Role creation receipt binds a hash of the normalized import. Preflight
+  checks that hash and the initial Company opt-in before resolving a job
+  description URL. A changed retry returns `idempotency_conflict`; an unchanged
+  retry returns the existing Role without repeating suppression effects.
 - Cascade: `private.cascade_company_suppression` runs at Company scope. It writes
   immutable `enrollment_control_transitions` that survive a campaign pause or
   generation bump, writes `enrollment_holds` and queues provider lead stops.
