@@ -7,6 +7,7 @@ import {
   approveCandidate,
   nextDecisionResponse,
   openApprovalDialog,
+  rejectCandidate,
   submitApproval,
 } from "./candidate-decision";
 import { test } from "./authenticated-test";
@@ -1364,11 +1365,11 @@ test.describe("the Sourcing tab's Run", () => {
     );
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await firstDetail.getByRole("button", { name: rejection.trigger }).click();
-    await page
-      .getByRole("dialog", { name: rejection.title })
-      .getByRole("button", { name: rejection.standards.too_senior })
-      .click();
+    await rejectCandidate(
+      page,
+      firstDetail.getByRole("button", { name: rejection.trigger }),
+      rejection.standards.too_senior,
+    );
     await expect(candidateItem(page, "Candidate 1")).toContainText(
       rejectedStatus(rejection.standards.too_senior),
     );
@@ -1386,10 +1387,12 @@ test.describe("the Sourcing tab's Run", () => {
     await customDialog
       .getByLabel(rejection.customLabel)
       .fill("Missing the required customer discovery experience");
+    const customSaved = nextDecisionResponse(page);
     await customDialog.getByRole("button", { name: rejection.save }).click();
     await expect(candidateItem(page, "Candidate 2")).toContainText(
       "Missing the required customer discovery experience",
     );
+    await customSaved;
     expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual({
       ...before,
       reviewActions: before.reviewActions + 2,

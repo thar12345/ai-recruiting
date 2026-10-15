@@ -410,7 +410,8 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   // is gone and the counts have moved by the time the Member sees either; the
   // pane has already moved on to another candidate.
   await expectReviewProgress(page, { undecided: 123, ready: 1 });
-  await expect(page.getByText(firstName)).toHaveCount(0);
+  // The saved-decision announcement names the candidate, so look in the list.
+  await expect(reviewCandidateList(page).getByText(firstName)).toHaveCount(0);
   await expect(visible).toHaveCount(25);
 
   await page
