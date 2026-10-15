@@ -1,6 +1,9 @@
 "use client";
 
-import type { RoleCompanyOption } from "@provena/application";
+import {
+  maximumSuppressionCsvBytes,
+  type RoleCompanyOption,
+} from "@provena/application";
 import {
   isValidOptionalRoleCompanyPrimaryDomain,
   isValidOptionalRoleHiringManagerEmail,
@@ -145,6 +148,36 @@ function ServerFeedback({
     case "invalid-input":
       message = t("feedback.invalidInput");
       break;
+    case "csv-format":
+      message = t("suppressionCsv.errors.format", { row: state.row ?? 0 });
+      break;
+    case "csv-headers":
+      message = t("suppressionCsv.errors.headers");
+      break;
+    case "csv-empty":
+      message = t("suppressionCsv.errors.empty");
+      break;
+    case "csv-too-large":
+      message = t("suppressionCsv.errors.tooLarge");
+      break;
+    case "csv-invalid-name":
+      message = t("suppressionCsv.errors.invalidName", { row: state.row ?? 0 });
+      break;
+    case "csv-invalid-email":
+      message = t("suppressionCsv.errors.invalidEmail", {
+        row: state.row ?? 0,
+      });
+      break;
+    case "csv-invalid-linkedin":
+      message = t("suppressionCsv.errors.invalidLinkedin", {
+        row: state.row ?? 0,
+      });
+      break;
+    case "csv-identifier-required":
+      message = t("suppressionCsv.errors.identifierRequired", {
+        row: state.row ?? 0,
+      });
+      break;
     case "unavailable":
       message = t("feedback.unavailable");
       break;
@@ -199,6 +232,9 @@ function CreateRoleForm({
   const [values, setValues] = useState<DraftValues>(initialValues);
   // Unchecked records the client as denied: training use needs an explicit yes.
   const [trainingUseAllowed, setTrainingUseAllowed] = useState(false);
+  const [suppressionCsvSize, setSuppressionCsvSize] = useState<number | null>(
+    null,
+  );
   const [touched, setTouched] = useState<ReadonlySet<RoleIntakeField>>(
     () => new Set(),
   );
@@ -293,6 +329,12 @@ function CreateRoleForm({
 
   function allErrors(omitJobDescription = false): ClientErrors {
     const errors: ClientErrors = {};
+    if (
+      suppressionCsvSize !== null &&
+      suppressionCsvSize > maximumSuppressionCsvBytes
+    ) {
+      errors.doNotContactCsv = t("suppressionCsv.errors.tooLarge");
+    }
     if (companyKind === "existing" && selectedCompany === null) {
       errors.companyId = t("company.required");
     }
@@ -490,6 +532,7 @@ function CreateRoleForm({
       aria-describedby={hasGlobalFeedback ? feedbackId : undefined}
       className="contents"
       noValidate
+      onReset={(event) => event.preventDefault()}
       onSubmit={handleSubmit}
     >
       <input
@@ -1042,20 +1085,49 @@ function CreateRoleForm({
           </FieldError>
         </Field>
 
-        <Field className="sm:col-span-2" data-disabled>
+        <Field
+          className="sm:col-span-2"
+          data-invalid={
+            serverField === "doNotContactCsv" ||
+            errors.doNotContactCsv !== undefined
+          }
+        >
           <FieldLabel htmlFor={`${fieldPrefix}-suppression-csv`}>
             {t("suppressionCsv.label")}
           </FieldLabel>
           <Input
             id={`${fieldPrefix}-suppression-csv`}
             accept=".csv,text/csv"
-            aria-describedby={`${fieldPrefix}-suppression-csv-description`}
-            disabled
+            name={suppressionCsvSize === null ? undefined : "doNotContactCsv"}
+            aria-describedby={[
+              `${fieldPrefix}-suppression-csv-description`,
+              serverField === "doNotContactCsv" ? feedbackId : null,
+              errors.doNotContactCsv
+                ? `${fieldPrefix}-suppression-csv-error`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            aria-invalid={
+              serverField === "doNotContactCsv" ||
+              errors.doNotContactCsv !== undefined
+            }
+            disabled={pending}
+            onChange={(event) => {
+              setSuppressionCsvSize(
+                event.currentTarget.files?.[0]?.size ?? null,
+              );
+              onDirty();
+              dismissServerError("doNotContactCsv");
+            }}
             type="file"
           />
           <FieldDescription id={`${fieldPrefix}-suppression-csv-description`}>
             {t("suppressionCsv.description")}
           </FieldDescription>
+          <FieldError id={`${fieldPrefix}-suppression-csv-error`}>
+            {errors.doNotContactCsv}
+          </FieldError>
         </Field>
       </FieldGroup>
 

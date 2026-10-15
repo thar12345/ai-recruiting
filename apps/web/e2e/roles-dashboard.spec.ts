@@ -12,6 +12,7 @@ import {
   createRoleBrainWeeklyDiffFixture,
   createRolesDashboardFixture,
   readCreatedDraftRoleEvidence,
+  readCompanySuppressionCount,
   readInlineCompanyDraftEvidence,
   readRoleIntakeArtifactCounts,
 } from "./roles-dashboard-fixture";
@@ -880,7 +881,7 @@ test.describe("live Roles register", () => {
     await expect(targetInput).toHaveValue("3");
     await expect(dialog.getByLabel("Slack channel")).toHaveCount(0);
     await expect(suppressionCsvInput).toBeVisible();
-    await expect(suppressionCsvInput).toBeDisabled();
+    await expect(suppressionCsvInput).toBeEnabled();
     await expect(suppressionCsvInput).not.toHaveAttribute("name");
     await expect(
       dialog.getByText(roles.create.suppressionCsv.description, {
@@ -1180,6 +1181,110 @@ test.describe("live Roles register", () => {
       .click();
     await expect(trainingUse).toHaveCount(0);
   });
+  for (const width of [320, 1280]) {
+    test(`imports client DNC CSV into the Company list at ${width}px`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      const fixture = await createRolesDashboardFixture({
+        authUserId: syntheticSession.ids.authUserId,
+        memberId: syntheticSession.ids.memberId,
+      });
+      const suffix = randomUUID().slice(0, 8);
+      const roleTitle = `CSV Role ${suffix}`;
+      const emailPerson = `Synthetic Email ${suffix}`;
+      const linkedinPerson = `Synthetic LinkedIn ${suffix}`;
+      await page.goto("/roles");
+      await page.getByRole("button", { name: roles.create.trigger }).click();
+      const dialog = page.getByRole("dialog", { name: roles.create.title });
+      await dialog
+        .getByRole("button", { name: roles.create.company.triggerLabel })
+        .click();
+      await dialog
+        .getByLabel(roles.create.company.label)
+        .fill(fixture.companyName);
+      await page
+        .getByRole("option")
+        .filter({ hasText: fixture.companyName })
+        .click();
+      await dialog.getByLabel(roles.create.roleTitle.label).fill(roleTitle);
+      const upload = dialog.getByLabel(roles.create.suppressionCsv.label);
+      await upload.setInputFiles({
+        name: "invalid.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from("name,email,linkedin\nSynthetic Person,,"),
+      });
+      const key = await dialog
+        .locator('input[name="idempotencyKey"]')
+        .inputValue();
+      await submitServerAction(
+        page,
+        dialog.getByRole("button", { name: roles.create.submit }),
+      );
+      await expect(dialog.getByRole("alert")).toContainText(
+        roles.create.suppressionCsv.errors.identifierRequired.replace(
+          "{row, number}",
+          "2",
+        ),
+      );
+      await expect(upload).toHaveAttribute("aria-invalid", "true");
+      expect(
+        await upload.evaluate(
+          (element: HTMLInputElement) => element.files?.[0]?.name,
+        ),
+      ).toBe("invalid.csv");
+      expect(
+        (
+          await readRoleIntakeArtifactCounts({
+            companyId: fixture.companyId,
+            idempotencyKey: key,
+            roleTitle,
+          })
+        ).roles,
+      ).toBe(0);
+      expect(await readCompanySuppressionCount(fixture.companyId)).toBe(0);
+      await dialog.getByRole("alert").scrollIntoViewIfNeeded();
+      await testInfo.attach(`role-csv-error-${width}`, {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+      await upload.setInputFiles({
+        name: "client-dnc.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+          `Name,Email Address,LinkedIn URL\n${emailPerson},csv.${suffix}+client@example.test,\n${linkedinPerson},,https://www.linkedin.com/in/csv-${suffix}/\n${emailPerson},csv.${suffix}+client@example.test,`,
+        ),
+      });
+      await expectNoAccessibilityViolations({
+        attachmentName: `role-csv-ready-${width}`,
+        page,
+        testInfo,
+      });
+      await upload.scrollIntoViewIfNeeded();
+      await testInfo.attach(`role-csv-ready-${width}`, {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+      await Promise.all([
+        page.waitForURL(/\/roles\/[0-9a-f-]+$/u),
+        dialog.getByRole("button", { name: roles.create.submit }).click(),
+      ]);
+      expect(await readCompanySuppressionCount(fixture.companyId)).toBe(2);
+      await page.goto(`/companies/${fixture.companySlug}`);
+      await expect(page.getByText(emailPerson, { exact: true })).toBeVisible();
+      await expect(
+        page.getByText(linkedinPerson, { exact: true }),
+      ).toBeVisible();
+      await page
+        .getByText(emailPerson, { exact: true })
+        .scrollIntoViewIfNeeded();
+      await testInfo.attach(`company-csv-import-${width}`, {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+    });
+  }
 
   test("creates a Draft with an inline Company and lists that Company afterward", async ({
     page,

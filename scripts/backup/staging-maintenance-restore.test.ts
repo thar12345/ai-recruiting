@@ -423,6 +423,8 @@ test("production restore preserves full bundles for the reviewed sources only", 
     "review",
     "lineage",
     "judgement",
+    "focus",
+    "submissions",
   ] as const) {
     const f = await bundle(profile);
     const project = "rnhlaavrhzcjalzhsomi";

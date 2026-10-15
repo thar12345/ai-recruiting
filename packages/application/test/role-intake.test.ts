@@ -93,6 +93,7 @@ describe("Create Draft Role application command", () => {
     const result = await run();
 
     const normalizedIntent = {
+      suppressions: [],
       actorAuthUserId: actorAuthUserId.toLowerCase(),
       actorMemberId: actorMemberId.toLowerCase(),
       company: {
@@ -240,6 +241,59 @@ describe("Create Draft Role application command", () => {
       expect(resolveJobDescription).not.toHaveBeenCalled();
     },
   );
+
+  it("validates and normalizes DNC entries before preflight and persistence", async () => {
+    await run({
+      suppressions: [
+        {
+          displayName: " Synthetic Person ",
+          email: "Person+client@Example.test",
+          linkedInUrl: "",
+        },
+      ],
+    });
+    const expected = {
+      suppressions: [
+        {
+          displayName: "Synthetic Person",
+          identifiers: [
+            {
+              kind: "email",
+              rawValue: "Person+client@Example.test",
+              normalizedValue: "person@example.test",
+            },
+          ],
+        },
+      ],
+    };
+    expect(preflightDraftRolePort).toHaveBeenCalledWith(
+      expect.objectContaining(expected),
+    );
+    expect(createDraftRolePort).toHaveBeenCalledWith(
+      expect.objectContaining(expected),
+    );
+  });
+  it("refuses invalid DNC entries before resolving a JD or touching the database", async () => {
+    expect(
+      await run({
+        suppressions: [
+          {
+            displayName: "Synthetic Person",
+            email: "invalid",
+            linkedInUrl: "",
+          },
+        ],
+        jobDescriptionMode: "url",
+        jobDescriptionValue: "https://jobs.example.test/role",
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "role_intake_invalid_request" },
+    });
+    expect(preflightDraftRolePort).not.toHaveBeenCalled();
+    expect(createDraftRolePort).not.toHaveBeenCalled();
+    expect(resolveJobDescription).not.toHaveBeenCalled();
+  });
 
   it("normalizes new Company intent before preflight and persistence", async () => {
     await run({

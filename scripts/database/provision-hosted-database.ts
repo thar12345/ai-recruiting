@@ -372,8 +372,8 @@ function isReviewedSlackContractBridge(
   toMinimum: string,
 ): boolean {
   if (
-    toCurrent !== "20261013221715" ||
-    toMinimum !== "20261013221715" ||
+    toCurrent !== "20261014222656" ||
+    toMinimum !== "20261014222656" ||
     fromCurrent === null ||
     fromMinimum === null ||
     fromCurrent < "20261001030000" ||
@@ -426,6 +426,8 @@ function isReviewedSlackContractBridge(
     ["20261013194934", "20261013194934"],
     ["20261013221711", "20261013194934"],
     ["20261013221715", "20261013221715"],
+    ["20261014175208", "20261013221715"],
+    ["20261014222656", "20261014222656"],
   ] as const;
   return boundaries.some(
     ([revision, minimum]) =>
@@ -441,7 +443,7 @@ export function isReviewedCandidateReviewContractBridge(
 ): boolean {
   return (
     currentRevision !== null &&
-    currentRevision >= "20261010000000" &&
+    currentRevision >= "20261012231252" &&
     isReviewedSlackContractBridge(
       currentRevision,
       minimumRuntimeRevision,
@@ -493,7 +495,7 @@ export async function verifyHostedReleaseCompatibility(
     fail();
   if (
     slackContractBridge &&
-    (checkedHead !== "20261013221715" || checkedFloor !== "20261013221715")
+    (checkedHead !== "20261014222656" || checkedFloor !== "20261014222656")
   )
     fail();
   if (
@@ -508,8 +510,8 @@ export async function verifyHostedReleaseCompatibility(
     reviewContractBridge &&
     (config.environment !== "production" ||
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261012204221" ||
-      checkedFloor !== "20261012204221")
+      checkedHead !== "20261014222656" ||
+      checkedFloor !== "20261014222656")
   )
     fail();
   const versions = inventory.map(({ version }) => version);

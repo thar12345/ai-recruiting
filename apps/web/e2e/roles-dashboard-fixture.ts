@@ -1581,3 +1581,31 @@ export async function createRolesDashboardFixture(
     fail(error);
   }
 }
+
+export async function readCompanySuppressionCount(
+  companyId: string,
+): Promise<number> {
+  try {
+    return await withOwnerClient(
+      "provena_e2e_role_csv_count",
+      async (owner) => {
+        await owner.query("begin transaction read only");
+        try {
+          await owner.query("set local role provena_migrator");
+          const result = await owner.query<{ count: number }>(
+            "select count(*)::integer as count from app.company_suppressions where company_id=$1::uuid and is_active",
+            [companyId],
+          );
+          const count = result.rows[0]?.count;
+          if (typeof count !== "number")
+            throw new Error("Suppression count unavailable");
+          return count;
+        } finally {
+          await owner.query("rollback");
+        }
+      },
+    );
+  } catch {
+    throw new Error("Synthetic suppression evidence unavailable");
+  }
+}

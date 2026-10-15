@@ -172,6 +172,7 @@ function snapshotToWireRow(
     lastFundraiseOn: snapshot.lastFundraiseOn,
     lastRoundType: snapshot.lastRoundType,
     name: snapshot.name,
+    logoUrl: snapshot.logoUrl ?? null,
     providerCompanyId: snapshot.providerCompanyId,
     totalInvestmentUsd: snapshot.totalInvestmentUsd,
     yearFounded: snapshot.yearFounded,

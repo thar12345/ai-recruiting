@@ -573,12 +573,19 @@ async function repairFixture(request: RepairRequest) {
        order by result_row.provider_rank asc, result_row.id asc`,
       [request.runId],
     );
-    const status = await owner.query<{ status: string }>(
-      `select status from app.sourcing_runs where id = $1::uuid`,
+    const status = await owner.query<{
+      status: string;
+      failure_code: string | null;
+    }>(
+      `select status, failure_code from app.sourcing_runs where id = $1::uuid`,
       [request.runId],
     );
+    const failedJudgement = request.judgement === "failed";
     if (
-      status.rows[0]?.status !== "completed" ||
+      status.rows[0]?.status !== (failedJudgement ? "failed" : "completed") ||
+      (failedJudgement &&
+        (status.rows[0]?.failure_code !== "sourcing_scoring_incomplete" ||
+          persisted.rows.length !== 0)) ||
       persisted.rows.some((row) => row.evaluationId === null) ||
       networkAttempts.value !== 0
     )

@@ -38,7 +38,7 @@ export async function verifySourcingProductionMaintenance(
   await verifyPlatform(environment);
 }
 
-/** Read-only admission for the reviewed October 10 to judgement-lineage transition. */
+/** Read-only admission for the reviewed Focus to client-submission transition. */
 export async function verifyCandidateReviewProductionMaintenance(
   environment: Environment,
   verifyPlatform = verifyStagingMaintenance,
@@ -50,11 +50,11 @@ export async function verifyCandidateReviewProductionMaintenance(
     !maintenanceEnvironmentMatches(
       environment.APP_ENV,
       environment.GITHUB_REF,
-      "lineage",
+      "focus",
       environment.SUPABASE_PROJECT_REF,
     ) ||
     environment.INNGEST_ENVIRONMENT !== "production" ||
-    target !== "20261012204221" ||
+    target !== "20261014222656" ||
     floor !== target ||
     [
       environment.SENDING_RELEASE_ENABLED,
