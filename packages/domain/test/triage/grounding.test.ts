@@ -39,6 +39,29 @@ function replySources(
 }
 
 describe("submission note grounding", () => {
+  it("permits editorial labels but still grounds every bullet and factual heading", () => {
+    expect(
+      groundTriageSubmissionNote("## Relevant experience", noteSources()).ok,
+    ).toBe(false);
+    expect(
+      groundTriageSubmissionNote(
+        "## Relevant experience\n- Closed enterprise deals with fintech buyers.",
+        noteSources(),
+      ).ok,
+    ).toBe(true);
+    expect(
+      groundTriageSubmissionNote(
+        "## Managed forty successful salespeople\n- Closed enterprise deals with fintech buyers.",
+        noteSources(),
+      ).ok,
+    ).toBe(false);
+    expect(
+      groundTriageSubmissionNote(
+        "## Relevant experience\n- Managed forty successful salespeople.",
+        noteSources(),
+      ).ok,
+    ).toBe(false);
+  });
   it("accepts evidenced career progression and role terminology", () => {
     expect(
       groundTriageSubmissionNote(

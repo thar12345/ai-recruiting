@@ -67,8 +67,6 @@ export {
   composeApproveView,
   composePassReasonOptions,
   composePassView,
-  maximumBrainAntiPatternOptions,
   slackWindowCopy,
-  type BrainAntiPatternOption,
 } from "../compose/windows.ts";
 export type { SlackModalView } from "../compose/block-kit.ts";

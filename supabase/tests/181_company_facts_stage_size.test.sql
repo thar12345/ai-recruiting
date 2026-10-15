@@ -8,7 +8,7 @@
 -- store what the read now returns.
 begin;
 
-select plan(19);
+select plan(20);
 
 select ok(
   exists (
@@ -234,6 +234,7 @@ select private.record_company_fact_snapshots(
   '[{
     "providerCompanyId": 181020,
     "name": "Synthetic Written Co",
+    "logoUrl": "https://media.example.invalid/company.jpg",
     "yearFounded": 2018,
     "headcountTotal": 75,
     "lastRoundType": "series_b",
@@ -259,6 +260,7 @@ from private.load_company_facts(array[181020]::bigint[]) as loaded
 reset role;
 
 select is(:'written_snapshots'::integer, 1, 'record_company_fact_snapshots writes the snapshot');
+select is((select logo_url from app.company_facts where provider_company_id=181020),'https://media.example.invalid/company.jpg','company snapshots retain the provider logo');
 
 select is(:'written_history'::text, 'recorded', 'record_company_history writes the history and the round');
 

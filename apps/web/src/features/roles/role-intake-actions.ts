@@ -5,7 +5,9 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
-  assessRoleIntakeSuppressionReadiness,
+  parseRoleSuppressionCsv,
+  maximumSuppressionCsvBytes,
+  type RoleSuppressionEntry,
   createDraftRole,
   searchActiveRoleCompanies,
 } from "@provena/application";
@@ -43,7 +45,7 @@ const requiredKeys = new Set([
   "schedulingUrl",
   "weeklyApprovalTarget",
 ]);
-const optionalKeys = new Set(["jobDescriptionFallback"]);
+const optionalKeys = new Set(["jobDescriptionFallback", suppressionCsvField]);
 
 const commonInputSchema = z
   .object({
@@ -86,8 +88,8 @@ function exactFormData(
     (key) => !key.startsWith("$ACTION_"),
   );
   if (
-    (keys.length !== requiredKeys.size &&
-      keys.length !== requiredKeys.size + 1) ||
+    keys.length < requiredKeys.size ||
+    keys.length > requiredKeys.size + optionalKeys.size ||
     Array.from(requiredKeys).some((key) => !keys.includes(key)) ||
     keys.some(
       (key) =>
@@ -97,7 +99,11 @@ function exactFormData(
   ) {
     return null;
   }
-  return Object.fromEntries(keys.map((key) => [key, formData.get(key)!]));
+  return Object.fromEntries(
+    keys
+      .filter((key) => key !== suppressionCsvField)
+      .map((key) => [key, formData.get(key)!]),
+  );
 }
 
 function failed(
@@ -177,13 +183,37 @@ export async function createRoleDraftAction(
   formData: FormData,
 ): Promise<RoleIntakeActionState> {
   const actor = await requireActiveMember();
-  const suppressionReadiness = assessRoleIntakeSuppressionReadiness(
-    formData.has(suppressionCsvField),
-  );
-  if (!suppressionReadiness.ok) return failed("unavailable");
-
   const parsed = inputSchema.safeParse(exactFormData(formData));
   if (!parsed.success) return failed("invalid-input");
+
+  let suppressions: readonly RoleSuppressionEntry[] = [];
+  const upload = formData.get(suppressionCsvField);
+  if (upload !== null) {
+    if (!(upload instanceof File))
+      return failed("csv-format", "doNotContactCsv");
+    if (upload.size > maximumSuppressionCsvBytes)
+      return failed("csv-too-large", "doNotContactCsv");
+    // Browsers submit an empty File when the optional picker has no selection.
+    if (upload.size !== 0 || upload.name !== "") {
+      let text: string;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(
+          await upload.arrayBuffer(),
+        );
+      } catch {
+        return failed("csv-format", "doNotContactCsv");
+      }
+      const csv = parseRoleSuppressionCsv(text);
+      if (!csv.ok)
+        return {
+          code: `csv-${csv.code}`,
+          field: "doNotContactCsv",
+          row: csv.row,
+          status: "error",
+        };
+      suppressions = csv.entries;
+    }
+  }
 
   const result = await executeDatabase((database) =>
     createDraftRole(database, publicJobDescriptionResolver, {
@@ -213,6 +243,7 @@ export async function createRoleDraftAction(
         parsed.data.jobDescriptionFallback === "omit"
           ? ""
           : parsed.data.jobDescriptionValue,
+      suppressions,
       schedulingUrl: parsed.data.schedulingUrl,
       title: parsed.data.roleTitle,
       weeklyApprovalTarget: parsed.data.weeklyApprovalTarget,
@@ -262,7 +293,13 @@ export async function createRoleDraftAction(
     }
   }
 
-  revalidatePath("/roles");
-  revalidatePath(`/roles/${result.role.roleId}`);
+  try {
+    revalidatePath("/companies");
+    revalidatePath("/companies/[companyId]", "page");
+    revalidatePath("/roles");
+    revalidatePath(`/roles/${result.role.roleId}`);
+  } catch {
+    // Cache refresh failure cannot undo the committed role and suppression import.
+  }
   redirect(`/roles/${result.role.roleId}`);
 }

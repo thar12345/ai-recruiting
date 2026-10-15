@@ -28,7 +28,7 @@ select is(
    where prompt_row.capability = 'triage_submission_note'
      and prompt_row.activated_at is not null
      and prompt_row.retired_at is null),
-  array['b7000000-0000-4000-8000-000000000004'::uuid],
+  array['b7000000-0000-4000-8000-000000000005'::uuid],
   'exactly the reviewed version is what a note draft request''s prompt lookup finds');
 
 select ok(

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_profile:
-        description: Exact reviewed schema contract before or after the judgement upgrade
+        description: Exact reviewed source or completed submission contract
         required: true
         default: sourcing
         type: choice
@@ -13,6 +13,8 @@ on:
           - review
           - lineage
           - judgement
+          - focus
+          - submissions
       confirm_project_ref:
         description: Exact production Supabase project reference
         required: true

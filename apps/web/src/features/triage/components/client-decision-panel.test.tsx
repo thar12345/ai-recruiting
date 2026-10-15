@@ -10,6 +10,7 @@ vi.mock("./triage-refresher", () => ({
   useTriageRefresher: () => ({ refreshNow: mocks.refresh }),
 }));
 
+import english from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
   ClientDecisionPanel,
@@ -215,7 +216,19 @@ describe("Triage client decision", () => {
     expect(mocks.correct.mock.calls[1]?.[0].idempotencyKey).not.toBe(firstKey);
   });
 
-  it("retains edited and deleted Slack messages below the email history", () => {
+  it.each([null, undefined, state])(
+    "hides the Slack thread button when there is no history",
+    (empty) => {
+      renderWithIntl(<ClientSlackThread state={empty} />);
+      expect(
+        screen.queryByRole("button", {
+          name: english.Product.Triage.client.thread.open,
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("opens Slack history in a separate panel and retains edited and deleted messages", async () => {
     renderWithIntl(
       <ClientSlackThread
         state={{
@@ -237,10 +250,28 @@ describe("Triage client decision", () => {
         }}
       />,
     );
-    expect(screen.getByText("Original client text")).toBeVisible();
+    expect(screen.queryByText("Original client text")).not.toBeInTheDocument();
+    const trigger = screen.getByRole("button", {
+      name: english.Product.Triage.client.thread.open,
+    });
+    fireEvent.click(trigger);
+    const panel = await screen.findByRole("dialog", {
+      name: english.Product.Triage.client.thread.title,
+    });
+    expect(
+      within(panel).getByText("Client conversation about Alex Kim with Warp."),
+    ).toBeVisible();
+    expect(within(panel).getByText("Original client text")).toBeVisible();
     expect(screen.getByText("Edited")).toBeVisible();
     expect(
       screen.getByText("Deleted in Slack · original text retained"),
     ).toBeVisible();
+    fireEvent.click(
+      within(panel).getByRole("button", { name: english.Product.Common.close }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 });

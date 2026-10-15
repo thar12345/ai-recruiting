@@ -68,6 +68,45 @@ const callsOf = (
 ) => slack.calls.filter((call) => call.method === method);
 
 describe("submission card delivery", () => {
+  it("keeps frozen photos and safe formatted exchanges across duplicate delivery attempts", async () => {
+    const r = rig();
+    r.store.state = {
+      ...r.store.state,
+      presentation: {
+        version: 2,
+        photoUrl: "https://media.example.invalid/person.jpg",
+        employerName: "Example Labs",
+        employerLogoUrl: "https://media.example.invalid/company.jpg",
+      },
+    };
+    await r.run();
+    await r.run();
+    const posts = callsOf(r.slack, "postMessage");
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.input).toMatchObject({
+      blocks: expect.arrayContaining([
+        expect.objectContaining({
+          accessory: expect.objectContaining({
+            image_url: "https://media.example.invalid/person.jpg",
+          }),
+        }),
+      ]),
+    });
+    expect(posts[1]?.input).toMatchObject({
+      plainText: true,
+      blocks: expect.arrayContaining([
+        {
+          type: "section",
+          text: {
+            type: "plain_text",
+            text: "Synthetic email <@U0MENTION>",
+            emoji: false,
+          },
+        },
+      ]),
+    });
+    expect(r.store.state.postedTranscriptChunks).toHaveLength(1);
+  });
   it("holds with the gate off, even when credentials and a ready channel exist", async () => {
     const r = rig();
     expect(

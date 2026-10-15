@@ -25,12 +25,25 @@ are in [triage.md](triage.md). The generic provider-effect protocol is in
 - Grounding: `packages/domain/src/triage/note-grounding.ts` requires every note
   sentence to trace to the profile or the candidate's words. Role Brain context
   supports fit reasoning and known terminology, never candidate qualifications.
+  A closed set of editorial heading labels is exempt from sentence grounding;
+  bullets and all other lines still require source evidence.
   `reply-grounding.ts` restricts links to the Company domain or scheduling URL and
   forbids compensation figures and claims to know the recipient. `reply-body.ts`
   is the single plain-text sanitiser. A refusal is `draft_grounding_refused`.
+- Submission-note regeneration treats the authenticated recruiter's complaint
+  and `wantedInstead` as editorial direction for length, emphasis, tone and
+  organization. Profile, Brain, messages and the previous draft remain quoted
+  source material. Feedback cannot establish candidate facts or override
+  grounding, privacy or the output schema.
 - Worker: `generate-message-draft-v1` serialises per Role. The drafter shares the
   classifier gate and key. With the gate off a job is still written and fails
   closed as `configuration_unavailable`.
+  A submission note rejected only for unsupported sentences returns its durable
+  job to pending and uses the worker's existing five-retry budget. Each attempt
+  reloads the pinned sources and reruns grounding; rejected text never becomes a
+  draft. The dialog keeps polling while the job is pending. Links, compensation
+  figures, recipient-knowledge claims and reply grounding failures remain
+  terminal. Exhausted retries dead-letter the job.
 
 ## Reply send
 

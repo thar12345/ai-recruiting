@@ -2165,6 +2165,18 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 312"]),
     version: "20261013221715",
   }),
+  Object.freeze({
+    filename: "20261014175208_role_intake_company_suppression_csv.sql",
+    name: "role_intake_company_suppression_csv",
+    statements: Object.freeze(["select 313"]),
+    version: "20261014175208",
+  }),
+  Object.freeze({
+    filename: "20261014222656_format_slack_submissions_and_client_notes.sql",
+    name: "format_slack_submissions_and_client_notes",
+    statements: Object.freeze(["select 314"]),
+    version: "20261014222656",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2840,6 +2852,8 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261013194934", "20261013194934"],
       ["20261013221711", "20261013194934"],
       ["20261013221715", "20261013221715"],
+      ["20261014175208", "20261013221715"],
+      ["20261014222656", "20261014222656"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3711,7 +3725,7 @@ test("production Sourcing preview reads project and compatibility without changi
   ]);
 });
 
-test("retired production lineage bridge stays closed once the head moves past its pinned target", async () => {
+test("production submission bridge admits exact Focus and forward recovery only", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261008010000";
   let floor = revision;
@@ -3765,16 +3779,20 @@ test("retired production lineage bridge stays closed once the head moves past it
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
     );
-    // The bridge was pinned to the judgement-lineage release it was reviewed
-    // for. Once the checked head moves past that release, every boundary it
-    // once admitted, including the current head, is refused.
-    for (const target of [
-      "20261010000000",
-      "20261012204221",
-      MAX_SCHEMA_REVISION,
-    ]) {
+    // Older maintenance transitions cannot select the new production bridge.
+    for (const target of ["20261010000000", "20261012204221"]) {
       revision = floor = target;
       await assert.rejects(verify());
+    }
+    for (const [head, minimum] of [
+      ["20261012231252", "20261012204221"],
+      ["20261013194934", "20261013194934"],
+      ["20261013221715", "20261013221715"],
+      [MAX_SCHEMA_REVISION, MAX_SCHEMA_REVISION],
+    ]) {
+      revision = head!;
+      floor = minimum!;
+      await verify();
     }
     for (const target of ["20261008010000", "20261009000000"]) {
       revision = floor = target;

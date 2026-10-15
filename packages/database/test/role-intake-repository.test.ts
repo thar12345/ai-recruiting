@@ -84,7 +84,7 @@ describe("Role intake database repository", () => {
     const [query, ...values] = execute.mock.calls[0] ?? [];
     const sql = query?.join("?");
     expect(sql).toContain(
-      "private.create_role_draft_with_company_policy_and_job_description(",
+      "private.create_role_draft_with_company_and_suppressions(",
     );
     expect(sql).toContain("?::pg_catalog.int2");
     expect(sql).not.toContain("insert into");
@@ -107,6 +107,7 @@ describe("Role intake database repository", () => {
       3,
       idempotencyKey,
       correlationId,
+      "[]",
     ]);
   });
 
@@ -143,6 +144,7 @@ describe("Role intake database repository", () => {
       3,
       idempotencyKey,
       correlationId,
+      "[]",
     ]);
   });
 
@@ -180,6 +182,7 @@ describe("Role intake database repository", () => {
       3,
       idempotencyKey,
       correlationId,
+      "[]",
     ]);
   });
 
@@ -208,7 +211,9 @@ describe("Role intake database repository", () => {
 
     const [query, ...values] = execute.mock.calls[0] ?? [];
     const sql = query?.join("?");
-    expect(sql).toContain("private.preflight_create_role_draft_with_company(");
+    expect(sql).toContain(
+      "private.preflight_create_role_draft_with_company_suppressions(",
+    );
     expect(sql).not.toContain(
       "create_role_draft_with_company_and_job_description",
     );
@@ -220,6 +225,7 @@ describe("Role intake database repository", () => {
       companyId,
       null,
       null,
+      null,
       baseCommand.title,
       baseCommand.hiringManagerName,
       baseCommand.hiringManagerEmail,
@@ -229,6 +235,7 @@ describe("Role intake database repository", () => {
       3,
       idempotencyKey,
       correlationId,
+      "[]",
     ]);
   });
 
@@ -294,6 +301,39 @@ describe("Role intake database repository", () => {
       "acme.example",
       "allowed",
     ]);
+  });
+
+  it("preserves the inline Company opt-in in CSV preflight and creation", async () => {
+    const command = {
+      ...pastedCommand,
+      company: {
+        kind: "new" as const,
+        name: "Synthetic CSV Company",
+        primaryDomain: null,
+        trainingUse: "denied" as const,
+      },
+      suppressions: [
+        {
+          displayName: "Synthetic Person",
+          identifiers: [
+            {
+              kind: "email" as const,
+              rawValue: "person@example.test",
+              normalizedValue: "person@example.test",
+            },
+          ],
+        },
+      ],
+    };
+    execute
+      .mockResolvedValueOnce([{ ...emptyResult, outcome: "ready" }])
+      .mockResolvedValueOnce([createdRow]);
+    await repository().preflightDraftRole(command);
+    await repository().createDraftRole(command);
+    for (const call of execute.mock.calls) {
+      expect(call[7]).toBe("denied");
+      expect(call.at(-1)).toBe(JSON.stringify(command.suppressions));
+    }
   });
 
   it("refuses a new Company without an explicit training choice before querying", async () => {
@@ -420,6 +460,49 @@ describe("Role intake database repository", () => {
       expect(execute).not.toHaveBeenCalled();
     },
   );
+
+  it("passes the same canonical DNC payload to preflight and creation", async () => {
+    execute
+      .mockResolvedValueOnce([{ ...emptyResult, outcome: "ready" }])
+      .mockResolvedValueOnce([createdRow]);
+    const suppressions = [
+      {
+        displayName: "Synthetic Person",
+        identifiers: [
+          {
+            kind: "email" as const,
+            rawValue: "person@example.test",
+            normalizedValue: "person@example.test",
+          },
+        ],
+      },
+    ];
+    await repository().preflightDraftRole({ ...pastedCommand, suppressions });
+    await repository().createDraftRole({ ...pastedCommand, suppressions });
+    for (const call of execute.mock.calls)
+      expect(call.at(-1)).toBe(JSON.stringify(suppressions));
+  });
+  it("rejects forged normalized DNC values before querying", async () => {
+    const suppressions = [
+      {
+        displayName: "Synthetic Person",
+        identifiers: [
+          {
+            kind: "email" as const,
+            rawValue: "person@example.test",
+            normalizedValue: "different@example.test",
+          },
+        ],
+      },
+    ];
+    await expect(
+      repository().preflightDraftRole({ ...pastedCommand, suppressions }),
+    ).rejects.toThrow(safeDatabaseError);
+    await expect(
+      repository().createDraftRole({ ...pastedCommand, suppressions }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
 
   it("sanitizes driver failures for both operations", async () => {
     execute.mockRejectedValue(new Error("driver leaked manager@example.com"));
