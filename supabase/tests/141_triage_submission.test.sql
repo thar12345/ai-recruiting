@@ -1234,7 +1234,7 @@ select ok(exists(select 1 from pg_catalog.jsonb_array_elements(private.triage_su
   where item->>'section'='must_have' and item->'structuredValue'='{"minimumYears":2}'::jsonb),
   'Brain context retains structured requirement values');
 alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
-update app.ai_prompt_versions set retired_at = now() where capability = 'triage_submission_note' and version_number = 1;
+update app.ai_prompt_versions set retired_at = now() where capability = 'triage_submission_note' and version_number in (1,3) and activated_at is not null;
 update app.ai_prompt_versions set activated_at = now(), retired_at = null where capability = 'triage_submission_note' and version_number = 2;
 alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
 set local role provena_web;

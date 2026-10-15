@@ -480,7 +480,6 @@ function ReadyThread({
         thread={thread}
         messageBodies={latest.messageBodies ?? {}}
       />
-      <ClientSlackThread state={model.clientState} />
     </>
   );
   const banners = (
@@ -697,6 +696,11 @@ function ReadyThread({
           />
         ) : null}
       </ThreadScrollBody>
+      {model.clientState && model.clientState.messages.length > 0 ? (
+        <div className="flex shrink-0 flex-col px-4 pb-3">
+          <ClientSlackThread state={model.clientState} />
+        </div>
+      ) : null}
       {introOpen ? (
         <p className="border-t px-4 py-3 type-caption text-muted-foreground">
           {t("intro.sendBelow")}

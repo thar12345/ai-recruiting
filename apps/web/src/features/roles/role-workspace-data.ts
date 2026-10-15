@@ -14,6 +14,7 @@ import {
   type RoleReadinessProjection,
 } from "@provena/domain";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
 
@@ -34,8 +35,12 @@ export type RoleWorkspaceDataState =
   | Readonly<{ status: "unavailable" }>;
 
 const unavailable = Object.freeze({ availability: "unavailable" as const });
-/** Resolve a persisted Role identity without leaking the database record. */
-export async function loadRoleWorkspaceData(
+/**
+ * Resolve a persisted Role identity without leaking the database record.
+ * Memoised per request on the Role id: the Role layout and every tab page ask
+ * for the same view, and the two reads below run once for all of them.
+ */
+export const loadRoleWorkspaceData = cache(async function loadRoleWorkspaceData(
   roleId: string,
 ): Promise<RoleWorkspaceDataState> {
   const actor = await requireActiveMember();
@@ -52,16 +57,15 @@ export async function loadRoleWorkspaceData(
         memberId: actor.id,
       },
     });
-    result = await loadRoleIdentity(database, {
+    const session = {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       roleId,
-    });
-    brainApproval = await loadRoleBrainApproval(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      roleId,
-    });
+    };
+    [result, brainApproval] = await Promise.all([
+      loadRoleIdentity(database, session),
+      loadRoleBrainApproval(database, session),
+    ]);
     await database.close();
   } catch {
     await database?.close().catch(() => undefined);
@@ -109,4 +113,4 @@ export async function loadRoleWorkspaceData(
       title: result.identity.title,
     }),
   });
-}
+});

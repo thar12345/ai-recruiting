@@ -28,8 +28,8 @@ import {
  * Like `outreach-fixture.ts` there is no teardown of product history: replies,
  * label events and audit rows are append-only, and CI rebuilds the database.
  * What this file does restore is shared state: the second Member is removed,
- * and the `triage_submission_note` prompt is activated only inside
- * `withSubmissionNotePromptActive` and put back afterwards. The
+ * and `withSubmissionNotePromptActive` preserves the submission-note prompt's
+ * activation state. The
  * `reply_classification` prompt has been active since migration
  * 20260917060000, so Classify again needs no fixture of its own.
  *
@@ -37,8 +37,8 @@ import {
  * no worker runs, so a Classify again request stays queued.
  */
 
-/** The `triage_submission_note` prompt is seeded inactive. */
-const submissionNotePromptId = "b7000000-0000-4000-8000-000000000002";
+/** The reviewed `triage_submission_note` v3 seed remains active. */
+const submissionNotePromptId = "b7000000-0000-4000-8000-000000000005";
 /** The `triage_reply_draft` prompt is seeded inactive. */
 const replyDraftPromptId = "b7000000-0000-4000-8000-000000000003";
 
@@ -979,13 +979,14 @@ async function withPromptActive<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
   const previous = await withMigrator(async (owner) => {
+    // Preserve microseconds for seeds whose activation equals their creation.
     const lifecycle = only(
       (
         await owner.query<{
-          activated_at: Date | null;
-          retired_at: Date | null;
+          activated_at: string | null;
+          retired_at: string | null;
         }>(
-          "select activated_at, retired_at from app.ai_prompt_versions where id = $1::uuid",
+          "select activated_at::text as activated_at, retired_at::text as retired_at from app.ai_prompt_versions where id = $1::uuid",
           [promptId],
         )
       ).rows,

@@ -83,9 +83,13 @@ function makeHarness() {
   const calls: string[] = [];
   const execute = vi.fn<RoleIntakeQueryExecutor>(async (query, ...values) => {
     const sql = query.join("?");
-    if (sql.includes("private.preflight_create_role_draft_with_company(")) {
+    if (
+      sql.includes(
+        "private.preflight_create_role_draft_with_company_suppressions(",
+      )
+    ) {
       calls.push("preflight");
-      const requestedIdempotencyKey = requireString(values[13]);
+      const requestedIdempotencyKey = requireString(values[14]);
       if (stored?.idempotencyKey === requestedIdempotencyKey) {
         return [
           {
@@ -98,9 +102,7 @@ function makeHarness() {
       return [emptyResult];
     }
     if (
-      sql.includes(
-        "private.create_role_draft_with_company_policy_and_job_description(",
-      )
+      sql.includes("private.create_role_draft_with_company_and_suppressions(")
     ) {
       calls.push("create");
       const kind = values[10];

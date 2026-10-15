@@ -30,6 +30,7 @@ import {
   createDatabasePoolConfig,
   RuntimeDatabaseError,
 } from "../src/client.js";
+import { resetSharedDatabaseRuntimes } from "../src/shared-database-runtime.js";
 
 const connectionString =
   "postgresql://provena_web_login:test-only@127.0.0.1:54322/postgres?sslmode=disable";
@@ -166,7 +167,8 @@ const provisioningInboxFailure = Object.freeze({
 });
 
 describe("runtime database client", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await resetSharedDatabaseRuntimes();
     prismaClient.disconnect.mockReset().mockResolvedValue(undefined);
     prismaClient.queryRaw.mockReset();
   });
@@ -181,7 +183,7 @@ describe("runtime database client", () => {
       idleTimeoutMillis: 30_000,
       keepAlive: true,
       lock_timeout: 2_000,
-      max: 3,
+      max: 10,
       min: 0,
       query_timeout: 10_000,
       statement_timeout: 10_000,
@@ -348,6 +350,43 @@ describe("runtime database client", () => {
     const second = createDatabase(connectionString, { runtime: "web" });
 
     expect(first).not.toBe(second);
+    await Promise.all([first.close(), second.close()]);
+  });
+
+  it("reports sql timing to each facade's own diagnostics on the shared pool", async () => {
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        authUserId: memberIdentity.authUserId,
+        avatarUrl: memberIdentity.avatarUrl,
+        displayName: memberIdentity.displayName,
+        email: memberIdentity.email,
+        lockVersion: 0n,
+        memberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      },
+    ]);
+    const firstReport = vi.fn();
+    const secondReport = vi.fn();
+    const first = createDatabase(connectionString, {
+      runtime: "web",
+      readDiagnostics: firstReport,
+    });
+    const second = createDatabase(connectionString, {
+      runtime: "web",
+      readDiagnostics: secondReport,
+    });
+
+    await first.findActiveMember(memberIdentity);
+
+    expect(firstReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "database_query",
+        stage: "sql",
+        outcome: "success",
+      }),
+    );
+    expect(secondReport).not.toHaveBeenCalledWith(
+      expect.objectContaining({ stage: "sql" }),
+    );
     await Promise.all([first.close(), second.close()]);
   });
 

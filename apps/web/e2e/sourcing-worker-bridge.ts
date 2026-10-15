@@ -49,7 +49,7 @@ const repairSchema = z
     resultIds: z.array(z.uuid()),
     runId: z.uuid(),
     searchCalls: z.literal(0),
-    status: z.literal("completed"),
+    status: z.enum(["completed", "failed"]),
   })
   .strict();
 
@@ -141,8 +141,8 @@ export function runSourcingWorkerBridge(
 
 /**
  * S6 (PRO-305). How the fake judge answers the evaluation job: "failed" is a
- * permanent refusal (every row falls back to its provisional code band as
- * "not fully scored"); `verdicts` overrides the default split (`p1` "not",
+ * permanent refusal (the run fails closed and unjudged rows stay awaiting
+ * judgement); `verdicts` overrides the default split (`p1` "not",
  * every other batch ref "met") per batch ref, for every criterion.
  */
 export type SourcingEvaluationOptions = Readonly<{
@@ -194,6 +194,8 @@ export function runSourcingScoringRepairBridge(
       const parsed = repairSchema.safeParse(response);
       if (code === 0 && signal === null && parsed.success) {
         if (
+          parsed.data.status !==
+            (options.judgement === "failed" ? "failed" : "completed") ||
           parsed.data.evaluationJobId !== evaluationJobId ||
           parsed.data.runId !== runId ||
           parsed.data.resultIds.length !== parsed.data.evaluationIds.length ||

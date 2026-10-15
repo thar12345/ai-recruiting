@@ -5,7 +5,12 @@ import type { SubmissionClientState } from "@provena/application";
 import type { Route } from "next";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { CircleAlertIcon, CircleCheckIcon, InfoIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  InfoIcon,
+  MessagesSquareIcon,
+} from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -17,6 +22,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 
 import { recordSubmissionDecisionCorrectionAction } from "../submission-correction-actions";
@@ -297,56 +311,80 @@ export function ClientSlackThread({
 }) {
   const t = useTranslations("Product.Triage.client");
   const format = useFormatter();
+  const common = useTranslations("Product.Common");
   if (!state || state.messages.length === 0) return null;
   return (
-    <section aria-label={t("thread.title")} className="space-y-3 border-t pt-4">
-      <h3 className="type-section-title">{t("thread.title")}</h3>
-      <ol className="space-y-3">
-        {state.messages.map((message) => (
-          <li key={message.id} className="rounded-md border p-3">
-            <p className="type-caption text-muted-foreground">
-              {t("thread.by", {
-                actor: message.isBot
-                  ? t("thread.bot")
-                  : (message.actorName ?? t("unknownClientPerson")),
-                date: format.dateTime(
-                  new Date(message.occurredAt),
-                  "dayMonthTime",
-                ),
-              })}
-            </p>
-            <p className="type-body break-words whitespace-pre-wrap">
-              {message.bodyText}
-            </p>
-            {message.editedAt === null ? null : (
+    <Sheet key={state.submissionId}>
+      <SheetTrigger
+        render={<Button type="button" size="sm" variant="outline" />}
+      >
+        <MessagesSquareIcon aria-hidden="true" data-icon="inline-start" />
+        {t("thread.open")}
+      </SheetTrigger>
+      <SheetContent
+        className="data-[side=right]:w-full motion-reduce:transition-none data-[side=right]:sm:max-w-xl"
+        closeLabel={common("close")}
+      >
+        <SheetHeader className="border-b pr-12">
+          <SheetTitle>{t("thread.title")}</SheetTitle>
+          <SheetDescription>
+            {t("thread.description", {
+              candidate: state.candidateName,
+              company: state.companyName,
+            })}
+          </SheetDescription>
+        </SheetHeader>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="space-y-3 px-4 pb-4">
+            <ol className="space-y-3">
+              {state.messages.map((message) => (
+                <li key={message.id} className="rounded-md border p-3">
+                  <p className="type-caption text-muted-foreground">
+                    {t("thread.by", {
+                      actor: message.isBot
+                        ? t("thread.bot")
+                        : (message.actorName ?? t("unknownClientPerson")),
+                      date: format.dateTime(
+                        new Date(message.occurredAt),
+                        "dayMonthTime",
+                      ),
+                    })}
+                  </p>
+                  <p className="type-body break-words whitespace-pre-wrap">
+                    {message.bodyText}
+                  </p>
+                  {message.editedAt === null ? null : (
+                    <p className="type-caption text-muted-foreground">
+                      {t("thread.edited")}
+                    </p>
+                  )}
+                  {message.deletedAt === null ? null : (
+                    <p className="type-caption text-muted-foreground">
+                      {t("thread.deleted")}
+                    </p>
+                  )}
+                  {message.attachments.map((file) => (
+                    <a
+                      key={file.url}
+                      className="block break-words underline underline-offset-2"
+                      href={file.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {file.name}
+                    </a>
+                  ))}
+                </li>
+              ))}
+            </ol>
+            {state.messagesTruncated ? (
               <p className="type-caption text-muted-foreground">
-                {t("thread.edited")}
+                {t("thread.truncated")}
               </p>
-            )}
-            {message.deletedAt === null ? null : (
-              <p className="type-caption text-muted-foreground">
-                {t("thread.deleted")}
-              </p>
-            )}
-            {message.attachments.map((file) => (
-              <a
-                key={file.url}
-                className="block underline underline-offset-2"
-                href={file.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {file.name}
-              </a>
-            ))}
-          </li>
-        ))}
-      </ol>
-      {state.messagesTruncated ? (
-        <p className="type-caption text-muted-foreground">
-          {t("thread.truncated")}
-        </p>
-      ) : null}
-    </section>
+            ) : null}
+          </div>
+        </ScrollArea>
+      </SheetContent>
+    </Sheet>
   );
 }
