@@ -19,6 +19,7 @@ provider credentials except the Slack pair.
 | `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                   |
 | `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                   |
 | `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.               |
+| `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                              |
 | `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                    |
 | `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).          |
 | `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only candidate profile read. See [sourcing.md](sourcing.md).        |
@@ -94,8 +95,8 @@ check runs on the server.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
   page except the two auth pages calls `requireMember`, the `route.ts` inventory is
   exact, `requireActiveMember` runs before params, query and database in the
-  status and badges routes, the Slack handler checks gate, bounded body, signature,
-  parse and store in that order, and the `"use server"` module inventory is exact
+  status, badges and Company logo routes, the Slack handler checks gate, bounded
+  body, signature, parse and store in that order, and the `"use server"` module inventory is exact
   with a `requireActiveMember` call in each listed exported action.
 - Test users are synthetic. No Google account is involved.
 - `apps/web/e2e/synthetic-member-session.ts` inserts a Google identity, an
@@ -139,7 +140,7 @@ Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
 
 | Feature directory        | Surface                                                                               |
 | ------------------------ | ------------------------------------------------------------------------------------- |
-| `features/companies`     | Register, Company page, manual suppression, Slack channel card.                       |
+| `features/companies`     | Register, Company page, logo upload, manual suppression, Slack channel card.          |
 | `features/company-brain` | Panel, editor, start, retry, refresh, edit actions.                                   |
 | `features/roles`         | Dashboard, create dialog, Role workspace, Role Brain, sourcing, candidate decisions.  |
 | `features/outreach`      | Members, publish, enrichment retry, sequence, sending setup, review, launch, exports. |
@@ -173,6 +174,13 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
   [background-jobs.md](background-jobs.md).
 - The Role Brain transcript upload uses Storage through
   `apps/web/src/server/role-brain-transcript-storage.ts`.
+- A Company logo is stored in Postgres, not Storage. The route
+  `apps/web/src/app/api/companies/[companyId]/logo/route.ts` serves it with the
+  stored media type, `nosniff` and a same-origin resource policy. Its
+  `Content-Security-Policy` is `default-src 'none'; sandbox`. It caches
+  privately and immutably only when `?v=` matches the stored version. Refusals are `private, no-store`
+  with 403, 404 or 503. See
+  [roles-companies-and-brains.md](roles-companies-and-brains.md).
 
 ## Design system and i18n
 
