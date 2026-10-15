@@ -169,6 +169,14 @@ function loadedWorkspace() {
   });
 }
 
+function expectRefreshBeforeRedirect() {
+  expect(mocks.refresh).toHaveBeenCalledOnce();
+  expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  expect(mocks.refresh.mock.invocationCallOrder[0]).toBeLessThan(
+    mocks.redirect.mock.invocationCallOrder[0] ?? Number.NEGATIVE_INFINITY,
+  );
+}
+
 function setUpDatabase() {
   mocks.requireActiveMember.mockResolvedValue(
     Object.freeze({ authUserId: actorAuthUserId, id: actorMemberId }),
@@ -223,14 +231,8 @@ describe("activateRoleForSourcingAction", () => {
         idempotencyKey,
       }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/roles");
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}`,
-      "layout",
-    );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
     expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
   });
@@ -274,9 +276,7 @@ describe("activateRoleForSourcingAction", () => {
     expect(mocks.activateRoleForSourcing).toHaveBeenCalledWith(
       expect.objectContaining({ expectedStrategyLockVersion: BigInt(8) }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
@@ -329,9 +329,7 @@ describe("removeSourcingStrategyFilterAction", () => {
       versionId: "00000000-0000-4000-8000-000000000402",
       versionNumber: 2,
     });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -394,9 +392,7 @@ describe("removeSourcingStrategyFilterAction", () => {
     );
     expect(result).toEqual({ code: "conflict", status: "error" });
     expect(mocks.refresh).toHaveBeenCalledOnce();
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -491,9 +487,7 @@ describe("sendSourcingMessageAction", () => {
     expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
       expect.objectContaining({ outboxEventId }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -616,9 +610,7 @@ describe("answerSourcingChatQuestionsAction", () => {
     expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
       expect.objectContaining({ outboxEventId }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -733,9 +725,7 @@ describe("setSourcingStrategyApprovalAction", () => {
     expect(mocks.setSourcingStrategyApproval).toHaveBeenCalledWith(
       expect.objectContaining({ approved: true, roleId }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -794,9 +784,7 @@ describe("setSourcingStrategyApprovalAction", () => {
     );
     expect(result).toEqual({ code: "conflict", status: "error" });
     expect(mocks.setSourcingStrategyApproval).not.toHaveBeenCalled();
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
@@ -1003,9 +991,7 @@ describe("runSourcingSearchAction", () => {
     expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
       expect.objectContaining({ outboxEventId: runOutboxEventId }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
@@ -1103,9 +1089,7 @@ describe("runSourcingSearchAction", () => {
       runForm(),
     );
     expect(result).toEqual({ code: "conflict", status: "error" });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
@@ -1330,9 +1314,8 @@ describe("requestSourcingRunRescoreAction", () => {
     expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ outboxEventId: runOutboxEventId }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("replays a receipt without waking a second outbox event", async () => {
@@ -1502,9 +1485,8 @@ describe("findMoreSourcingMatchesAction", () => {
     expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
       expect.objectContaining({ outboxEventId: runOutboxEventId }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("refuses continuation-unavailable without a completed run to continue", async () => {
@@ -1734,9 +1716,8 @@ describe("saveSourcingChecklistTuningAction", () => {
         }),
       }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("reports a rescore was triggered when the door returns one", async () => {
@@ -2430,9 +2411,8 @@ describe("the chat a command names (PRO-327)", () => {
     );
 
     expect(result).toEqual({ code: "conflict", status: "error" });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("reads and runs the chat the form names, and refuses one that is not the Role's", async () => {
@@ -2521,9 +2501,7 @@ describe("the chat strip's commands (PRO-327)", () => {
     expect(mocks.createSourcingChatThread).toHaveBeenCalledWith(
       expect.objectContaining({ idempotencyKey, roleId }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
+    expectRefreshBeforeRedirect();
     expect(mocks.redirect).toHaveBeenCalledWith(
       `/roles/${roleId}/sourcing?thread=${newThreadId}`,
     );
@@ -2592,7 +2570,8 @@ describe("the chat strip's commands (PRO-327)", () => {
         title: "NYC sellers",
       }),
     );
-    expect(mocks.refresh).toHaveBeenCalled();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("maps a stale rename to a conflict that refreshes the strip", async () => {
@@ -2614,10 +2593,8 @@ describe("the chat strip's commands (PRO-327)", () => {
     );
 
     expect(result).toEqual({ code: "conflict", status: "error" });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing`,
-    );
-    expect(mocks.refresh).toHaveBeenCalled();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("maps an invalid name to an invalid request", async () => {
@@ -2661,6 +2638,7 @@ describe("the chat strip's commands (PRO-327)", () => {
     expect(mocks.archiveSourcingChatThread).toHaveBeenCalledWith(
       expect.objectContaining({ roleId, strategyId }),
     );
+    expectRefreshBeforeRedirect();
     expect(mocks.redirect).toHaveBeenCalledWith(
       `/roles/${roleId}/sourcing?thread=${nextThreadId}`,
     );
@@ -2679,6 +2657,7 @@ describe("the chat strip's commands (PRO-327)", () => {
       threadForm({ landOnThreadId: "", roleId, threadId: strategyId }),
     );
 
+    expectRefreshBeforeRedirect();
     expect(mocks.redirect).toHaveBeenCalledWith(`/roles/${roleId}/sourcing`);
   });
 
@@ -2721,11 +2700,13 @@ describe("the chat strip's commands (PRO-327)", () => {
       idleSourcingThreadActionState,
       threadForm({ roleId, threadId: strategyId }),
     );
+    expectRefreshBeforeRedirect();
     expect(mocks.redirect).toHaveBeenCalledWith(
       `/roles/${roleId}/sourcing?thread=${strategyId}`,
     );
 
     mocks.redirect.mockClear();
+    mocks.refresh.mockClear();
     mocks.restoreSourcingChatThread.mockResolvedValue({
       lockVersion: null,
       outcome: "thread_limit",

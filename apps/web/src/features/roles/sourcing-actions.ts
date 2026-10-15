@@ -34,7 +34,7 @@ import {
   type SourcingChatAnswer,
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
-import { refresh, revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -131,14 +131,10 @@ export async function activateRoleForSourcingAction(
     return Object.freeze({ status: "error", code: "unavailable" });
   if (result.outcome === "actor_forbidden") return redirect("/not-authorized");
   if (result.outcome === "activated" || result.outcome === "replayed") {
-    revalidatePath("/roles");
-    revalidatePath(`/roles/${data.roleId}`, "layout");
-    revalidatePath(`/roles/${data.roleId}/sourcing`);
     refresh();
     return Object.freeze({ status: "success" });
   }
   if (result.outcome === "conflict") {
-    revalidatePath(`/roles/${data.roleId}/sourcing`);
     refresh();
   }
   const codes = {
@@ -273,7 +269,6 @@ export async function removeSourcingStrategyFilterAction(
         // A concurrent edit landed first: refresh so the CPL sees the chips
         // that are actually current rather than the ones this click was
         // computed against.
-        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
         refresh();
         return state({ code: "conflict", status: "error" });
       case "sourcing_workspace_role_locked":
@@ -284,7 +279,6 @@ export async function removeSourcingStrategyFilterAction(
       case "sourcing_workspace_thread_not_found":
         return state({ code: "not-found", status: "error" });
       case "sourcing_workspace_thread_archived":
-        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
         refresh();
         return state({ code: "conflict", status: "error" });
       case "sourcing_workspace_filter_not_found":
@@ -294,7 +288,6 @@ export async function removeSourcingStrategyFilterAction(
     }
   }
 
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
   refresh();
   return state({
     lockVersion: result.lockVersion.toString(),
@@ -587,7 +580,6 @@ export async function saveSourcingChecklistTuningAction(
     }
     switch (result.error.code) {
       case "sourcing_workspace_conflict":
-        revalidatePath(`/roles/${data.roleId}/sourcing`);
         refresh();
         return tuningState({ code: "conflict", status: "error" });
       case "sourcing_workspace_role_locked":
@@ -604,7 +596,6 @@ export async function saveSourcingChecklistTuningAction(
       case "sourcing_workspace_criterion_not_found":
         return tuningState({ code: "not-found", status: "error" });
       case "sourcing_workspace_thread_archived":
-        revalidatePath(`/roles/${data.roleId}/sourcing`);
         refresh();
         return tuningState({ code: "conflict", status: "error" });
       case "sourcing_workspace_invalid_spec":
@@ -614,7 +605,6 @@ export async function saveSourcingChecklistTuningAction(
     }
   }
 
-  revalidatePath(`/roles/${data.roleId}/sourcing`);
   refresh();
   return tuningState({
     lockVersion: result.lockVersion.toString(),
@@ -653,8 +643,8 @@ function approvalState(
  * version.
  *
  * The button is one form with an inverted hidden `approved` field, so a
- * conflict -- someone else's edit or chat turn landed first -- revalidates
- * and refreshes exactly like a chip removal's does, before the CPL is told
+ * conflict -- someone else's edit or chat turn landed first -- refreshes
+ * the page exactly like a chip removal's does, before the CPL is told
  * anything: the card they see next already reflects who actually won.
  */
 export async function setSourcingStrategyApprovalAction(
@@ -699,7 +689,6 @@ export async function setSourcingStrategyApprovalAction(
       case "sourcing_workspace_conflict":
         // A concurrent edit or approval landed first: refresh so the CPL sees
         // the version and pointer that are actually current.
-        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
         refresh();
         return approvalState({ code: "conflict", status: "error" });
       case "sourcing_workspace_role_locked":
@@ -713,7 +702,6 @@ export async function setSourcingStrategyApprovalAction(
       case "sourcing_workspace_thread_not_found":
         return approvalState({ code: "not-found", status: "error" });
       case "sourcing_workspace_thread_archived":
-        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
         refresh();
         return approvalState({ code: "conflict", status: "error" });
       case "sourcing_workspace_strategy_empty":
@@ -725,7 +713,6 @@ export async function setSourcingStrategyApprovalAction(
     }
   }
 
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
   refresh();
   return approvalState({
     approved: result.outcome === "approved",
@@ -837,7 +824,7 @@ async function threadForMessage(
  * `sourcing-strategy.tsx`'s chip removal: a key shared across retries would
  * let a lost response for one message replay as the answer to another.
  * Success schedules the same outbox wake `saveCampaignSequenceAction`'s
- * sibling drafting request uses and revalidates the route; the chat's own
+ * sibling drafting request uses and refreshes the page; the chat's own
  * poller picks up the persisted turn once the worker answers it.
  */
 export async function sendSourcingMessageAction(
@@ -917,7 +904,6 @@ export async function sendSourcingMessageAction(
     correlationId,
     outboxEventId: result.turn.outboxEventId,
   });
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
   refresh();
   return chatState({ status: "sent" });
 }
@@ -1057,7 +1043,6 @@ export async function answerSourcingChatQuestionsAction(
     correlationId,
     outboxEventId: result.turn.outboxEventId,
   });
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
   refresh();
   return chatAnswerState({ status: "sent" });
 }
@@ -1271,7 +1256,6 @@ export async function runSourcingSearchAction(
     }
     switch (result.error.code) {
       case "sourcing_run_conflict":
-        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
         refresh();
         return runState({ code: "conflict", status: "error" });
       case "sourcing_run_not_approved":
@@ -1283,7 +1267,6 @@ export async function runSourcingSearchAction(
       case "sourcing_run_thread_not_found":
         return runState({ code: "not-found", status: "error" });
       case "sourcing_run_thread_archived":
-        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
         refresh();
         return runState({ code: "conflict", status: "error" });
       case "sourcing_run_spec_invalid":
@@ -1316,7 +1299,6 @@ export async function runSourcingSearchAction(
       outboxEventId: result.run.outboxEventId,
     });
   }
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
   refresh();
   return runState({ status: "queued" });
 }
@@ -1490,7 +1472,6 @@ export async function findMoreSourcingMatchesAction(
     }
     switch (result.error.code) {
       case "sourcing_run_conflict":
-        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
         refresh();
         return runState({ code: "conflict", status: "error" });
       case "sourcing_run_not_approved":
@@ -1502,7 +1483,6 @@ export async function findMoreSourcingMatchesAction(
       case "sourcing_run_thread_not_found":
         return runState({ code: "not-found", status: "error" });
       case "sourcing_run_thread_archived":
-        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
         refresh();
         return runState({ code: "conflict", status: "error" });
       case "sourcing_run_spec_invalid":
@@ -1531,7 +1511,6 @@ export async function findMoreSourcingMatchesAction(
       outboxEventId: result.run.outboxEventId,
     });
   }
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
   refresh();
   return runState({ status: "queued" });
 }
@@ -1587,7 +1566,6 @@ export async function requestSourcingRunRescoreAction(
     result.outcome === "completed" ||
     result.outcome === "already_complete"
   ) {
-    revalidatePath(`/roles/${input.data.roleId}/sourcing`);
     refresh();
     if (result.outcome === "created" || result.outcome === "replayed") {
       return result.jobId === null
@@ -1639,7 +1617,6 @@ type SourcingThreadRefusalCode =
 /** The one mapping from a thread door's refusal to what the chat selector reads. */
 function threadRefusal(
   code: SourcingThreadRefusalCode,
-  roleId: string,
 ): SourcingThreadActionState {
   if (code === "sourcing_workspace_forbidden") {
     return redirect("/not-authorized");
@@ -1649,7 +1626,6 @@ function threadRefusal(
     case "sourcing_workspace_thread_archived":
       // Another Member's rename or archive landed first: show the chat list as it
       // is now, so the Member sees who won before being told they lost.
-      revalidatePath(`/roles/${roleId}/sourcing`);
       refresh();
       return threadState({ code: "conflict", status: "error" });
     case "sourcing_workspace_invalid_spec":
@@ -1708,8 +1684,8 @@ export async function createSourcingChatThreadAction(
   if (result === null) {
     return threadState({ code: "unavailable", status: "error" });
   }
-  if (!result.ok) return threadRefusal(result.error.code, input.data.roleId);
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  if (!result.ok) return threadRefusal(result.error.code);
+  refresh();
   return redirect(sourcingThreadHref(input.data.roleId, result.strategyId));
 }
 
@@ -1753,8 +1729,7 @@ export async function renameSourcingChatThreadAction(
   if (result === null) {
     return threadState({ code: "unavailable", status: "error" });
   }
-  if (!result.ok) return threadRefusal(result.error.code, input.data.roleId);
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  if (!result.ok) return threadRefusal(result.error.code);
   refresh();
   return threadState({ status: "success" });
 }
@@ -1796,8 +1771,8 @@ export async function archiveSourcingChatThreadAction(
   if (result === null) {
     return threadState({ code: "unavailable", status: "error" });
   }
-  if (!result.ok) return threadRefusal(result.error.code, input.data.roleId);
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  if (!result.ok) return threadRefusal(result.error.code);
+  refresh();
   return redirect(
     sourcingThreadHref(input.data.roleId, input.data.landOnThreadId),
   );
@@ -1831,7 +1806,7 @@ export async function restoreSourcingChatThreadAction(
   if (result === null) {
     return threadState({ code: "unavailable", status: "error" });
   }
-  if (!result.ok) return threadRefusal(result.error.code, input.data.roleId);
-  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  if (!result.ok) return threadRefusal(result.error.code);
+  refresh();
   return redirect(sourcingThreadHref(input.data.roleId, input.data.threadId));
 }

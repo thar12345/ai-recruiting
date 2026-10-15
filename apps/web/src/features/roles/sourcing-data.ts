@@ -3,6 +3,7 @@ import "server-only";
 import { loadSourcingWorkspace } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
+import { cache } from "react";
 
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
@@ -45,6 +46,57 @@ export async function readSourcingWorkspaceForThread(
   return Object.freeze({ result: requested, threadNotFound: false as const });
 }
 
+/**
+ * The outcome of the one workspace read a request makes per chat. `failed`
+ * means the database could not answer; a refusal it did answer is a `read`
+ * whose result is not ok.
+ */
+export type SourcingWorkspaceRead =
+  | Readonly<{
+      status: "read";
+      result: Awaited<
+        ReturnType<typeof readSourcingWorkspaceForThread>
+      >["result"];
+      threadNotFound: boolean;
+    }>
+  | Readonly<{ status: "failed" }>;
+
+const failedWorkspaceRead = Object.freeze({ status: "failed" as const });
+
+/**
+ * Reads the chat's workspace once per request. The Sourcing tab's strategy,
+ * activation and results loaders all start from this one snapshot, so keying
+ * it on the Role and the chat keeps `load_sourcing_workspace` to a single
+ * call per render. Callers always pass the thread explicitly (`null` for the
+ * default chat) so equal reads share one entry. It never throws except for the
+ * Member guard's redirect, which runs before the read.
+ */
+export const readSourcingWorkspace = cache(async function readSourcingWorkspace(
+  roleId: string,
+  threadId: string | null,
+): Promise<SourcingWorkspaceRead> {
+  const actor = await requireActiveMember();
+  let database: Database | undefined;
+
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
+    });
+    const { result, threadNotFound } = await readSourcingWorkspaceForThread(
+      database,
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+      threadId,
+    );
+    await database.close();
+    return Object.freeze({ status: "read", result, threadNotFound });
+  } catch {
+    await database?.close().catch(() => undefined);
+    return failedWorkspaceRead;
+  }
+});
+
 export type SourcingWorkspaceData =
   | Readonly<{ status: "ready"; view: SourcingWorkspaceView }>
   | Readonly<{ status: "not_found" }>
@@ -64,36 +116,18 @@ export async function loadSourcingWorkspaceData(
   roleId: string,
   threadId: string | null = null,
 ): Promise<SourcingWorkspaceData> {
-  const actor = await requireActiveMember();
-  let database: Database | undefined;
+  const read = await readSourcingWorkspace(roleId, threadId ?? null);
+  if (read.status === "failed") return Object.freeze({ status: "unavailable" });
+  if (!read.result.ok) return Object.freeze({ status: "not_found" });
 
   try {
-    database = createDatabase(loadWebServerConfig().databaseUrl, {
-      runtime: "web",
-      readDiagnostics: await sourcingReadReporter(),
-    });
-    const session = {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-    };
-    const { result, threadNotFound } = await readSourcingWorkspaceForThread(
-      database,
-      session,
-      roleId,
-      threadId,
-    );
-    await database.close();
-
-    if (!result.ok) return Object.freeze({ status: "not_found" });
-
     return Object.freeze({
       status: "ready",
-      view: toSourcingWorkspaceView(result.snapshot, roleId, {
-        threadNotFound,
+      view: toSourcingWorkspaceView(read.result.snapshot, roleId, {
+        threadNotFound: read.threadNotFound,
       }),
     });
   } catch {
-    await database?.close().catch(() => undefined);
     return Object.freeze({ status: "unavailable" });
   }
 }
