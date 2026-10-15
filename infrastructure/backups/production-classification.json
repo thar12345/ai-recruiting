@@ -94,6 +94,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.company_logos",
+      "disposition": "exported"
+    },
+    {
       "name": "app.company_profile_facts",
       "disposition": "exported"
     },

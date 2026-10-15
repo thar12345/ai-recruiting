@@ -30,6 +30,7 @@ values
   ('company_data_use_policies'),
   ('company_facts'),
   ('company_funding_rounds'),
+  ('company_logos'),
   ('company_headcount_history'),
   ('company_profile_facts'),
   ('company_suppression_identifiers'),
