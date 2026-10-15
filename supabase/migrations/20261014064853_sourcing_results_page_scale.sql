@@ -16,8 +16,9 @@ set search_path = '';
 --
 -- private.sourcing_run_evaluation_completeness answers for a whole run, or one
 -- result, in one set-based pass. The run-constant facts (judgement criteria,
--- the needed criterion rows, the lineage root) are read once, the criterion
--- rows are counted by one grouped join, and the manifest's jobId is compared
+-- the needed criterion rows, the lineage root) are read once, each AI run's job
+-- is resolved once, a row's criterion rows are counted only when it has one
+-- evaluation from an AI run, and the manifest's jobId is compared
 -- as a uuid after a lowercase canonical-form check, so a malformed or
 -- upper-case value is incomplete and never raises. Every condition of the
 -- previous per-row function is kept; the answer is false unless every one
