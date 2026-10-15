@@ -9,8 +9,8 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20261014041423'
-      and revision.minimum_runtime_revision = '20261013221715'
+    where revision.revision = '20261015033448'
+      and revision.minimum_runtime_revision = '20261014222656'
       and revision.release_sha is null
   ),
   'the read path indexes revision keeps the previous runtime floor'
@@ -77,7 +77,7 @@ select is(
   (
     select pg_catalog.count(*)::integer
     from app.schema_revisions
-    where revision = '20261014041423'
+    where revision = '20261015033448'
   ),
   1,
   'the revision is recorded exactly once'

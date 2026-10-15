@@ -2,9 +2,8 @@ import { chunkTranscript, type SlackTranscriptInput } from "@provena/domain";
 
 /**
  * The candidate's email thread, posted into the card's thread as one or more
- * plain-text messages. The cut is the domain's `chunkTranscript`; this is the
- * one place it is turned into the texts a worker posts in order, so a thread
- * never carries mrkdwn a message body could have written.
+ * plain-text messages. The cut is the domain's `chunkTranscript`; the legacy
+ * plain-text projection remains unchanged for already frozen deliveries.
  */
 export type TranscriptMessagesInput = SlackTranscriptInput;
 
@@ -12,4 +11,70 @@ export function composeTranscriptMessages(
   input: TranscriptMessagesInput,
 ): readonly string[] {
   return chunkTranscript(input);
+}
+
+import {
+  bold,
+  context,
+  plainText,
+  section,
+  type SlackBlock,
+} from "./block-kit.ts";
+
+/** Each exchange has its own author line and plain-text body; email content cannot write Slack markup. */
+export function composeFormattedTranscriptMessages(
+  input: TranscriptMessagesInput,
+): readonly Readonly<{ text: string; blocks: readonly SlackBlock[] }>[] {
+  const title = `Email thread with ${input.candidate.slice(0, 300)}, as of ${input.date.slice(0, 64)}`;
+  const messages: { text: string; blocks: SlackBlock[] }[] = [];
+  let current: { text: string; blocks: SlackBlock[] } = {
+    text: title,
+    blocks: [context(bold(title))],
+  };
+  for (const line of input.lines) {
+    const author = line.author.slice(0, 300);
+    const at = line.at.slice(0, 64);
+    let body = line.body;
+    let continuation = false;
+    do {
+      let cut = Math.min(body.length, 2400);
+      if (
+        cut < body.length &&
+        body.charCodeAt(cut - 1) >= 0xd800 &&
+        body.charCodeAt(cut - 1) <= 0xdbff
+      )
+        cut--;
+      const part = body.slice(0, cut);
+      body = body.slice(cut);
+      // Slack can collapse newlines inside one plain-text section. Separate
+      // paragraph blocks preserve the email's spacing without interpreting markup.
+      const paragraphs = part.match(/[\s\S]+?(?:\r?\n[ \t]*\r?\n|$)/gu) ?? [
+        "—",
+      ];
+      for (let offset = 0; offset < paragraphs.length; offset += 47) {
+        const batch = paragraphs.slice(offset, offset + 47);
+        const suffix = continuation ? " · continued" : "";
+        const text = `${author} · ${at}${suffix}\n${batch.join("")}`;
+        if (
+          current.text.length + text.length + 2 > 4000 ||
+          current.blocks.length + batch.length + 2 > 50
+        ) {
+          messages.push(current);
+          current = { text: title, blocks: [context(bold(title))] };
+        }
+        current.text += `\n\n${text}`;
+        current.blocks.push(
+          { type: "divider" },
+          section(`${bold(author)} · ${bold(at)}${suffix}`),
+          ...batch.map((paragraph) => ({
+            type: "section" as const,
+            text: plainText(paragraph),
+          })),
+        );
+        continuation = true;
+      }
+    } while (body.length > 0);
+  }
+  messages.push(current);
+  return messages;
 }

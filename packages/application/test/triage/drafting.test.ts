@@ -173,11 +173,11 @@ describe("runMessageDraft", () => {
   });
 
   it.each([
-    [
-      "an unsupported sentence",
-      "Holds a pilot licence and speaks five languages.",
-    ],
     ["a compensation figure", "Leads platform work today and wants $250,000."],
+    [
+      "an unsupported sentence and a compensation figure",
+      "Holds a pilot licence and wants $250,000.",
+    ],
     [
       "a link",
       "Leads platform work today, see https://profile.example/synthetic.",
@@ -208,6 +208,37 @@ describe("runMessageDraft", () => {
       });
     },
   );
+
+  it("retries an unsupported note without persisting its text", async () => {
+    const store = storeFor();
+    const port = drafter(
+      succeeded("Holds a pilot licence and speaks five languages."),
+    );
+    port.draft
+      .mockResolvedValueOnce(
+        succeeded("Holds a pilot licence and speaks five languages."),
+      )
+      .mockResolvedValueOnce(succeeded(groundedNote));
+
+    const first = await runMessageDraft(store, port, ids.job);
+    expect(first.outcome).toBe("retryable_failure");
+    expect(store.completeMessageDraft).not.toHaveBeenCalled();
+    expect(store.failMessageDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "draft_grounding_refused",
+        retryable: true,
+      }),
+    );
+
+    const second = await runMessageDraft(store, port, ids.job);
+    expect(second.outcome).toBe("completed");
+    expect(store.completeMessageDraft).toHaveBeenCalledTimes(1);
+    expect(store.completeMessageDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: groundedNote.replaceAll("\r\n", "\n").trim(),
+      }),
+    );
+  });
 
   it("completes a grounded reply through the reply sanitiser", async () => {
     const store = storeFor(replyClaim());

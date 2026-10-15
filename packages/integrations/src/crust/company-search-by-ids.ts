@@ -110,10 +110,20 @@ export type CompanySearchByIdsObservation = Readonly<{
   lastFundraiseOn: string | null;
   lastRoundType: string | null;
   name: string | null;
+  logoUrl: string | null;
   providerCompanyId: number;
   totalInvestmentUsd: number | null;
   yearFounded: number | null;
 }>;
+
+function logoUrl(value: unknown): string | null {
+  const result = z.url().max(2048).safeParse(value);
+  if (!result.success) return null;
+  const url = new URL(result.data);
+  return url.protocol === "https:" && url.username === "" && url.password === ""
+    ? result.data
+    : null;
+}
 
 function observation(company: unknown): CompanySearchByIdsObservation | null {
   const providerCompanyId = path(company, ["crustdata_company_id"]);
@@ -130,6 +140,7 @@ function observation(company: unknown): CompanySearchByIdsObservation | null {
     lastFundraiseOn: isoDate(path(company, ["funding", "last_fundraise_date"])),
     lastRoundType: token(path(company, ["funding", "last_round_type"])),
     name: text(path(company, ["basic_info", "name"]), 500),
+    logoUrl: logoUrl(path(company, ["basic_info", "logo_permalink"])),
     providerCompanyId: parsedId.data,
     totalInvestmentUsd: nonnegativeInteger(
       path(company, ["funding", "total_investment_usd"]),
@@ -249,6 +260,7 @@ export function createCrustCompanySearchByIds(
               fields: [
                 "crustdata_company_id",
                 "basic_info.name",
+                "basic_info.logo_permalink",
                 "basic_info.year_founded",
                 "headcount.total",
                 "headcount.growth_percent",

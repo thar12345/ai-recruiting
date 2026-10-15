@@ -37,10 +37,12 @@
 - `app.companies`: `name`, unique `slug`, `primary_domain`, `status` (`active`,
   `archived`, paired with `archived_at`), `time_zone`, `business_calendar_code`,
   `created_by_member_id`, `lock_version`.
-- Creation happens only inline during Role intake, in
-  `private.create_role_draft_with_company_policy_and_job_description`, the one
-  creation door `provena_web` may execute. It records the Company's training
-  opt-in in the same transaction and calls
+- Creation happens only inline during Role intake. The web calls
+  `private.create_role_draft_with_company_and_suppressions`, which imports any
+  do-not-contact entries and calls
+  `private.create_role_draft_with_company_policy_and_job_description` as owner.
+  The policy door also remains callable during rolling deployment. It records
+  the Company's training opt-in in the same transaction and calls
   `private.create_role_draft_with_company_and_job_description` as owner, which
   derives the slug and refuses `company_already_exists` and `company_inactive`.
   That inner door has no runtime grant, so a web session cannot create a
@@ -75,7 +77,7 @@
   roles table, the training data use card, the Slack channel card and the
   operations slot. The card is `apps/web/src/features/companies/components/company-data-use-policy-card.tsx`
   and records through `apps/web/src/features/companies/data-use-policy-actions.ts`.
-- Company suppression has its own doors and one web action. See
+- Company suppression accepts manual entries and Role intake CSV imports. See
   [outreach-and-sending.md](outreach-and-sending.md).
 - `company_facts`, `company_headcount_history` and `company_funding_rounds` are
   not client Company data. They are keyed by provider company id and serve
@@ -102,10 +104,12 @@ None has a UI. They are migration-recreated in backups.
 - Intake: `createRoleDraftAction` in
   `apps/web/src/features/roles/role-intake-actions.ts` parses exact form fields.
   `createDraftRole` in `packages/application/src/role-intake.ts` runs a
-  preflight door (actor, Company, idempotency replay), resolves the job
-  description URL outside any transaction, then writes in one transaction: the
-  Role as `draft` assigned to the creator, the target event, an empty
-  `role_brains` row and the job description version.
+  preflight door (actor, Company, opt-in, idempotency replay and suppression
+  import), resolves the job description URL outside any transaction, then writes
+  in one transaction: the Role as `draft` assigned to the creator, the target
+  event, an empty `role_brains` row, the job description version and any Company
+  suppressions. See
+  [outreach-and-sending.md#suppression](outreach-and-sending.md#suppression).
 - `private.update_role_scheduling_url` edits the scheduling URL later, called by
   `apps/web/src/features/roles/role-scheduling-actions.ts`.
 - Lifecycle: `draft` to `active` only through `private.activate_role_for_sourcing`.

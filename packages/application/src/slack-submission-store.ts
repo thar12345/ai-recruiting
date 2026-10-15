@@ -13,6 +13,13 @@ export type SlackSubmissionDelivery = Readonly<{
   actionNonce: string;
   candidateName: string;
   headline: string | null;
+  /** Captured before delivery; absent on submissions created by the original renderer. */
+  presentation?: Readonly<{
+    version: 2;
+    photoUrl: string | null;
+    employerName: string | null;
+    employerLogoUrl: string | null;
+  }> | null;
   noteText: string;
   linkedinUrl: string | null;
   roleTitle: string;

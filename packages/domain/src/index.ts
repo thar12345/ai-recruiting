@@ -758,6 +758,7 @@ export {
   type TriageSubmissionNoteGroundingResult,
   type TriageSubmissionNoteSources,
   type TriageSubmissionNoteViolation,
+  submissionNoteHeadingLabels,
 } from "./triage/note-grounding.ts";
 export {
   groundTriageCandidateReply,

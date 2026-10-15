@@ -142,7 +142,45 @@ export function createSlackSubmissionRepository(
         ["loaded"],
       );
       if (row.loaded === null) return null;
-      const doc = record(row.loaded, stateKeys);
+      const hasPresentation =
+        typeof row.loaded === "object" &&
+        row.loaded !== null &&
+        "presentation" in row.loaded;
+      const doc = record(
+        row.loaded,
+        hasPresentation ? [...stateKeys, "presentation"] : stateKeys,
+      );
+      let presentation: SlackSubmissionDelivery["presentation"];
+      if (hasPresentation) {
+        const visual = record(doc.presentation, [
+          "version",
+          "photoUrl",
+          "employerName",
+          "employerLogoUrl",
+        ]);
+        if (visual.version !== 2) return fail();
+        const image = (value: unknown): string => {
+          const parsed = text(value, 2048);
+          try {
+            const url = new URL(parsed);
+            if (
+              url.protocol === "https:" &&
+              url.username === "" &&
+              url.password === ""
+            )
+              return parsed;
+          } catch {
+            /* Refuse malformed image addresses at the database boundary. */
+          }
+          return fail();
+        };
+        presentation = Object.freeze({
+          version: 2,
+          photoUrl: nullable(visual.photoUrl, image),
+          employerName: nullable(visual.employerName, text),
+          employerLogoUrl: nullable(visual.employerLogoUrl, image),
+        });
+      }
       if (
         doc.schemaVersion !== 1 ||
         !Array.isArray(doc.transcript) ||
@@ -168,6 +206,7 @@ export function createSlackSubmissionRepository(
         cardUrl: nullable(doc.cardUrl, permalink),
         actionNonce: uuid(doc.actionNonce),
         candidateName: text(doc.candidateName),
+        ...(presentation === undefined ? {} : { presentation }),
         headline: nullable(doc.headline, text),
         noteText: text(doc.noteText, 4000),
         linkedinUrl: nullable(doc.linkedinUrl, (value) => text(value, 2048)),

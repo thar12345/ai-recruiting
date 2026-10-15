@@ -413,7 +413,11 @@ type PreparedDraft =
       text: string;
       unverifiedProperNouns: readonly string[];
     }>
-  | Readonly<{ errorCode: MessageDraftFailureCode; ok: false }>;
+  | Readonly<{
+      errorCode: MessageDraftFailureCode;
+      ok: false;
+      retryable: boolean;
+    }>;
 
 /**
  * The same doors a Member's text passes through. The agent is not a privileged
@@ -429,6 +433,7 @@ function prepareDraft(claim: MessageDraftClaim, output: string): PreparedDraft {
       return Object.freeze({
         errorCode: "message_draft_output_invalid",
         ok: false,
+        retryable: false,
       });
     }
     const grounded = groundTriageSubmissionNote(text, {
@@ -442,7 +447,13 @@ function prepareDraft(claim: MessageDraftClaim, output: string): PreparedDraft {
           text,
           unverifiedProperNouns: grounded.unverifiedProperNouns,
         })
-      : Object.freeze({ errorCode: "draft_grounding_refused", ok: false });
+      : Object.freeze({
+          errorCode: "draft_grounding_refused",
+          ok: false,
+          retryable: grounded.violations.every(
+            (violation) => violation.code === "unsupported_sentence",
+          ),
+        });
   }
 
   const sanitized = sanitizeTriageReplyBody(output);
@@ -450,6 +461,7 @@ function prepareDraft(claim: MessageDraftClaim, output: string): PreparedDraft {
     return Object.freeze({
       errorCode: "message_draft_output_invalid",
       ok: false,
+      retryable: false,
     });
   }
   const grounded = groundTriageCandidateReply(sanitized.text, {
@@ -477,7 +489,11 @@ function prepareDraft(claim: MessageDraftClaim, output: string): PreparedDraft {
         text: sanitized.text,
         unverifiedProperNouns: grounded.unverifiedProperNouns,
       })
-    : Object.freeze({ errorCode: "draft_grounding_refused", ok: false });
+    : Object.freeze({
+        errorCode: "draft_grounding_refused",
+        ok: false,
+        retryable: false,
+      });
 }
 
 /**
@@ -489,7 +505,8 @@ function prepareDraft(claim: MessageDraftClaim, output: string): PreparedDraft {
  * Submit dialog shows a named state rather than one that never stops drafting.
  * A retryable failure returns `retryable_failure` and the caller throws to spend
  * an attempt; a terminal one returns having recorded its code, so no retry is
- * spent on a refusal, invalid output or a grounding refusal.
+ * spent on a provider refusal, invalid output or prohibited content. Unsupported
+ * submission-note sentences use the worker's bounded retry budget.
  */
 export async function runMessageDraft(
   port: Pick<
@@ -564,7 +581,8 @@ export async function runMessageDraft(
     return recordFailure("message_draft_output_invalid", false);
   }
   const prepared = prepareDraft(claim, parsed.data.text);
-  if (!prepared.ok) return recordFailure(prepared.errorCode, false);
+  if (!prepared.ok)
+    return recordFailure(prepared.errorCode, prepared.retryable);
 
   const completed = await port.completeMessageDraft({
     aiRunId: claim.aiRunId,
