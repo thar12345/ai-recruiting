@@ -19,8 +19,8 @@ select plan(68);
 -- ---------------------------------------------------------------------------
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261014064853'
-    and revision.minimum_runtime_revision = '20261013221715'
+  where revision.revision = '20261015034938'
+    and revision.minimum_runtime_revision = '20261014222656'
     and revision.release_sha is null),
   'the results page scale revision keeps the previous runtime floor');
 

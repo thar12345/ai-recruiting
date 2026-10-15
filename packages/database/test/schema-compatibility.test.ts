@@ -330,7 +330,13 @@ describe("schema compatibility", () => {
     //
     // 20261015034200 replaces one Sourcing read with a bounded query of the
     // same signature, shape and grants, so again only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261015034200");
+    //
+    // 20261015034938 replaces the Sourcing results page, review facets and
+    // approval guard readers, and the two completeness readers beneath them,
+    // with set-based queries of the same signatures, shapes, outcomes and
+    // grants, and adds one internal helper that no runtime role can execute,
+    // so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261015034938");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");

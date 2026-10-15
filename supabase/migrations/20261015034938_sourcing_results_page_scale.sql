@@ -954,7 +954,7 @@ $check$;
 -- Same signatures and shapes for every reader, so no runtime build changes
 -- behaviour and the floor stays where the previous head row put it.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261014064853', '20261013221715', null);
+values ('20261015034938', '20261014222656', null);
 
 reset search_path;
 reset role;
