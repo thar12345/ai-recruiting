@@ -47,7 +47,7 @@ export type CandidateDecisionControlsProps = Readonly<{
   /** PRO-331 passes the thread so the superseded link lands on the chat. */
   threadId?: string | null;
   /** Called once with the stored decision after a confirmed save. The action
-   * revalidates the Role's layout, so the page refreshes itself; an extra
+   * refreshes the page itself in its response; an extra
    * `router.refresh()` here duplicated that round trip and could hold a later
    * lost response on "Saving". */
   onDecided?: ((decision: SourcingResultsDecisionView) => void) | undefined;

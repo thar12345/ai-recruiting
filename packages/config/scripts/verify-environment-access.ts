@@ -382,6 +382,11 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 ]);
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
+  // The shared web pool survives hot reloads on one named global slot.
+  [
+    "packages/database/src/shared-database-runtime.ts",
+    new Set(["__provenaSharedDatabaseRuntimes"]),
+  ],
   [
     "apps/web/src/features/tasks/components/tasks-refresher.tsx",
     new Set(["setInterval", "clearInterval"]),

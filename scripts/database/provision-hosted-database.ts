@@ -446,7 +446,7 @@ export function isReviewedCandidateReviewContractBridge(
 ): boolean {
   return (
     currentRevision !== null &&
-    currentRevision >= "20261010000000" &&
+    currentRevision >= "20261012231252" &&
     isReviewedSlackContractBridge(
       currentRevision,
       minimumRuntimeRevision,
@@ -513,8 +513,8 @@ export async function verifyHostedReleaseCompatibility(
     reviewContractBridge &&
     (config.environment !== "production" ||
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261012204221" ||
-      checkedFloor !== "20261012204221")
+      checkedHead !== "20261014222656" ||
+      checkedFloor !== "20261014222656")
   )
     fail();
   const versions = inventory.map(({ version }) => version);
