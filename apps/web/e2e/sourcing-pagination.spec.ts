@@ -234,6 +234,10 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
     sourcing.results.filters.scoreBelow50,
   );
   await expect(visible).toHaveCount(53);
+  // The controls answer before the page does, so the choices are waited for
+  // in the address before the page is reloaded from it.
+  await expect(page).toHaveURL(/resultsTier=3/u);
+  await expect(page).toHaveURL(/resultsScore=below_50/u);
   const filteredScreenshot = testInfo.outputPath(
     "synthetic-sourcing-results-filtered-signal-columns.png",
   );

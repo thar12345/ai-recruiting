@@ -1118,25 +1118,39 @@ test.describe("the Review step's Focus view reads profiles as they are needed (P
 
     // Open Setup, then move to Review: the move is the page's own RSC read.
     await page.goto(`${sourcingPath}?step=setup`);
-    const reviewRead = page.waitForResponse((response) => {
-      const request = response.request();
-      const described = describeOutreachRscRequest(
-        {
-          headers: request.headers(),
-          method: request.method(),
-          url: request.url(),
-        },
-        sourcingPath,
-      );
-      return described?.kind === "refresh" && described.method === "GET";
-    });
+    // The body is read as the response passes, because the browser drops it
+    // once the page it belongs to is replaced.
+    let payload: Buffer | null = null;
+    await page.route(
+      (url) => url.pathname === sourcingPath,
+      async (route) => {
+        const request = route.request();
+        const described = describeOutreachRscRequest(
+          {
+            headers: request.headers(),
+            method: request.method(),
+            url: request.url(),
+          },
+          sourcingPath,
+        );
+        if (described?.kind !== "refresh" || described.method !== "GET") {
+          await route.continue();
+          return;
+        }
+        const response = await route.fetch();
+        payload = await response.body();
+        await route.fulfill({ response });
+      },
+    );
     await openReviewStep(page);
-    const payload = Buffer.from(await (await reviewRead).body());
+    await expect.poll(() => payload).not.toBeNull();
+    if (payload === null) throw new Error("The Review read was not seen.");
+    const bytes: Buffer = payload;
     await testInfo.attach("review-rsc-payload-bytes", {
-      body: `${payload.byteLength} bytes for a Focus page of 25 candidates`,
+      body: `${bytes.byteLength} bytes for a Focus page of 25 candidates`,
       contentType: "text/plain",
     });
-    const text = payload.toString("utf8");
+    const text = bytes.toString("utf8");
     // The pane opens on the first candidate, whose profile rides with the page.
     expect(text).toContain(marker(1));
     for (let rank = 2; rank <= 25; rank += 1) {

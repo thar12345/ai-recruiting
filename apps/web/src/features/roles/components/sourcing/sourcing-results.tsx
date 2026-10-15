@@ -12,7 +12,12 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { CircleAlertIcon, LayoutGridIcon, PanelLeftIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  LayoutGridIcon,
+  LoaderCircleIcon,
+  PanelLeftIcon,
+} from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -539,6 +544,12 @@ function SourcingResultsContent({
                 {navigationPending ? t("results.loading") : ""}
               </p>
               <p className="type-caption text-muted-foreground">
+                {navigationPending ? (
+                  <LoaderCircleIcon
+                    aria-hidden="true"
+                    className="mr-1 inline size-3.5 animate-spin align-text-bottom motion-reduce:animate-none"
+                  />
+                ) : null}
                 {data.view.run.kind === "checklist"
                   ? t("results.summaryChecklist", {
                       hiddenCount: data.view.run.hiddenCount,
@@ -607,65 +618,60 @@ function SourcingResultsContent({
                   </ProgressLabel>
                 </Progress>
               ) : null}
-              <div
-                className="min-w-0 transition-opacity data-[pending=true]:opacity-60 motion-reduce:transition-none"
-                data-pending={navigationPending}
-              >
-                {data.view.rows.length === 0 ? (
-                  <ResultsPageEmpty
-                    query={effectiveQuery}
-                    t={t}
-                    view={data.view}
-                  />
-                ) : effectiveQuery.view === "cards" ? (
-                  <CandidateCardGrid
-                    asOfUtc={data.asOfUtc}
-                    focusHref={focusHref}
-                    query={effectiveQuery}
-                    requirementLabels={data.requirementLabels}
-                    review={reviewRun}
-                    roleId={roleId}
-                    t={t}
-                    threadId={data.threadId}
-                    view={data.view}
-                  />
-                ) : (
-                  <ReviewFocusView
-                    asOfUtc={data.asOfUtc}
-                    candidateId={candidateId}
-                    currentSearch={currentSearch}
-                    key={focusListKey}
-                    nextPageHref={
-                      data.view.pagination.hasNext
-                        ? pinnedHref({
-                            ...shownQuery,
-                            page: shownQuery.page + 1,
-                          })
-                        : null
-                    }
-                    onNextPage={() =>
-                      follow(
-                        { ...shownQuery, page: shownQuery.page + 1 },
-                        pinnedHref({
+              {data.view.rows.length === 0 ? (
+                <ResultsPageEmpty
+                  query={effectiveQuery}
+                  t={t}
+                  view={data.view}
+                />
+              ) : effectiveQuery.view === "cards" ? (
+                <CandidateCardGrid
+                  asOfUtc={data.asOfUtc}
+                  focusHref={focusHref}
+                  query={effectiveQuery}
+                  requirementLabels={data.requirementLabels}
+                  review={reviewRun}
+                  roleId={roleId}
+                  t={t}
+                  threadId={data.threadId}
+                  view={data.view}
+                />
+              ) : (
+                <ReviewFocusView
+                  asOfUtc={data.asOfUtc}
+                  candidateId={candidateId}
+                  currentSearch={currentSearch}
+                  key={focusListKey}
+                  nextPageHref={
+                    data.view.pagination.hasNext
+                      ? pinnedHref({
                           ...shownQuery,
                           page: shownQuery.page + 1,
-                        }),
-                      )
-                    }
-                    outreachReadyCount={readyCount > 0 ? readyCount : null}
-                    query={{
-                      ...effectiveQuery,
-                      page: data.view.pagination.page,
-                    }}
-                    requirementLabels={data.requirementLabels}
-                    review={reviewRun}
-                    roleId={roleId}
-                    selectedProfile={data.selectedProfile}
-                    threadId={data.threadId}
-                    view={data.view}
-                  />
-                )}
-              </div>
+                        })
+                      : null
+                  }
+                  onNextPage={() =>
+                    follow(
+                      { ...shownQuery, page: shownQuery.page + 1 },
+                      pinnedHref({
+                        ...shownQuery,
+                        page: shownQuery.page + 1,
+                      }),
+                    )
+                  }
+                  outreachReadyCount={readyCount > 0 ? readyCount : null}
+                  query={{
+                    ...effectiveQuery,
+                    page: data.view.pagination.page,
+                  }}
+                  requirementLabels={data.requirementLabels}
+                  review={reviewRun}
+                  roleId={roleId}
+                  selectedProfile={data.selectedProfile}
+                  threadId={data.threadId}
+                  view={data.view}
+                />
+              )}
               <ResultsPagination
                 href={(page) => pinnedHref({ ...shownQuery, page })}
                 navigate={navigate}

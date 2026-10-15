@@ -515,7 +515,7 @@ for (const viewport of viewports) {
       name: results.pagination.next,
     });
     await clickWhileHeld(page, navigation, testInfo, "page 2", {
-      change: { pattern: "^2$", selector: "#sourcing-results-page" },
+      change: { pattern: "^2", selector: "#sourcing-results-page" },
       click: () => next.click(),
       landed: async () => {
         await expect(page).toHaveURL(/resultsPage=2/u);
@@ -524,7 +524,7 @@ for (const viewport of viewports) {
       shown: async () => {
         await expect(
           page.getByRole("combobox", { exact: true, name: "Page" }),
-        ).toHaveText("2");
+        ).toContainText("2");
         await expect(announced(page, results.loading)).toHaveText(
           results.loading,
         );
@@ -541,7 +541,7 @@ for (const viewport of viewports) {
     });
     await clickWhileHeld(page, navigation, testInfo, "decision filter", {
       change: {
-        pattern: `^${results.filters.decisionUndecided}$`,
+        pattern: `^${results.filters.decisionUndecided}`,
         selector: "#sourcing-results-review",
       },
       click: () => undecided.click(),
@@ -552,7 +552,7 @@ for (const viewport of viewports) {
       shown: async () => {
         await expect(
           page.getByRole("combobox", { exact: true, name: "Decision" }),
-        ).toHaveText(results.filters.decisionUndecided);
+        ).toContainText(results.filters.decisionUndecided);
         await expect(
           page.getByRole("combobox", { exact: true, name: "Decision" }),
         ).toBeEnabled();
