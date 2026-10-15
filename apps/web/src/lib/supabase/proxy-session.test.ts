@@ -11,13 +11,14 @@ import {
 } from "@supabase/supabase-js";
 
 const getClaims = vi.hoisted(() => vi.fn());
+const getUser = vi.hoisted(() => vi.fn());
 const createServerClient = vi.hoisted(() =>
   vi.fn(
     (url: string, key: string, options: { cookies: CookieMethodsServer }) => {
       void url;
       void key;
       void options;
-      return { auth: { getClaims } };
+      return { auth: { getClaims, getUser } };
     },
   ),
 );
@@ -164,6 +165,7 @@ describe("proxy Supabase cookie bridge", () => {
 describe("proxy Supabase session refresh", () => {
   beforeEach(() => {
     getClaims.mockReset();
+    getUser.mockReset();
     createServerClient.mockClear();
   });
 
@@ -262,4 +264,22 @@ describe("proxy Supabase session refresh", () => {
       });
     },
   );
+
+  it("never asks Auth for the full user, which costs a network round trip", async () => {
+    getClaims.mockResolvedValueOnce({
+      data: { claims: { sub: "28a02714-1a2d-4ec8-95d3-49c6419f7b08" } },
+      error: null,
+    });
+    await refreshProxySession(request());
+    getClaims.mockResolvedValueOnce({
+      data: null,
+      error: new AuthSessionMissingError(),
+    });
+    await refreshProxySession(request());
+    getClaims.mockRejectedValueOnce(new Error("provider detail"));
+    await refreshProxySession(request());
+
+    expect(getClaims).toHaveBeenCalledTimes(3);
+    expect(getUser).not.toHaveBeenCalled();
+  });
 });

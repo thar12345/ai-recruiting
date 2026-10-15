@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   maintenanceEnvironmentMatches,
+  maintenanceRuntimeWindowMatches,
   stagingMaintenanceSourceFromLedger,
   stagingMaintenanceSourceProfile,
   stagingMaintenanceSources,
@@ -21,6 +22,8 @@ test("review source pins the hosted October 8 contract without changing older pr
     "review",
     "lineage",
     "judgement",
+    "focus",
+    "submissions",
   ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];
@@ -111,5 +114,51 @@ test("completed judgement recovery pins the current schema and refuses a differe
       "awlmdhtbmdygijyshhyp",
     ),
     false,
+  );
+});
+
+test("Focus source pins both canonical runtimes after the failed production cutover", () => {
+  assert.equal(
+    stagingMaintenanceSourceFromLedger("20261012231252", "20261012204221"),
+    "focus",
+  );
+  for (const [environment, worker, minimum, maximum] of [
+    ["staging", false, "20261012231252", "20261012231252"],
+    ["staging", true, "20261012204221", "20261012231252"],
+    ["production", false, "20261012204221", "20261012220000"],
+    ["production", true, "20261012204221", "20261012220000"],
+  ] as const)
+    assert.equal(
+      maintenanceRuntimeWindowMatches(
+        "focus",
+        environment,
+        worker,
+        minimum,
+        maximum,
+      ),
+      true,
+    );
+  for (const [environment, worker, minimum, maximum] of [
+    ["production", false, "20261012231252", "20261012231252"],
+    ["staging", false, "20261012204221", "20261012231252"],
+    ["production", true, "20261012204221", "20261012220001"],
+    ["local", false, "20261012231252", "20261012231252"],
+  ] as const)
+    assert.equal(
+      maintenanceRuntimeWindowMatches(
+        "focus",
+        environment,
+        worker,
+        minimum,
+        maximum,
+      ),
+      false,
+    );
+  assert.throws(() =>
+    stagingMaintenanceSourceFromLedger("20261012231252", "20261012231252"),
+  );
+  assert.equal(
+    stagingMaintenanceSourceFromLedger("20261014222656", "20261014222656"),
+    "submissions",
   );
 });

@@ -13,7 +13,7 @@ rules reject forbidden imports. All of them run in `pnpm check`.
 | `packages/domain`        | Framework-free invariants and state rules.                            | Nothing. No npm, core or `@provena/*` imports.                     |
 | `packages/contracts`     | Zod schemas for events, wire formats and AI output.                   | `domain`, `zod`.                                                   |
 | `packages/application`   | Use cases and the ports they need.                                    | `contracts`, `domain`.                                             |
-| `packages/database`      | Implements application ports over Postgres through `private.*` doors. | `application`, `domain`, Prisma, `pg`.                             |
+| `packages/database`      | Implements application ports over Postgres through `private.*` doors. | `application`, `domain`, Prisma, `pg`, `@vercel/functions`.        |
 | `packages/integrations`  | Provider adapters. No root export, only reviewed `exports` subpaths.  | `application`, `contracts`, `domain`, provider SDKs.               |
 | `packages/config`        | Zod-validated environment loading per runtime. No root export.        | Itself, `zod`, `server-only`.                                      |
 | `packages/observability` | Logging, OpenTelemetry context and Sentry helpers.                    | Itself.                                                            |
@@ -52,9 +52,10 @@ How the parts talk:
 
 - Browser to web: pages and server actions. `apps/web/src/proxy.ts` gates every
   path except the probes, Slack ingress, auth transitions and static assets.
-- Web and workflows to Postgres: each opens a short-lived node-postgres pool
-  per request through `createDatabase` and closes it in a `finally` block. Pool
-  limits are in `packages/database/src/client.ts`.
+- Web and workflows to Postgres: both go through `createDatabase`. The web app
+  reuses one node-postgres pool per server instance and closes only its
+  per-call facade in a `finally` block. Workflows open a private pool per call
+  and disconnect it on close. Pool limits are in `packages/database/src/client.ts`.
 - Web to Inngest: the only event web sends is the outbox wake
   `provena/outbox.scan.requested.v1`, scheduled after commit by
   `apps/web/src/server/a2-outbox-wake.ts`.
@@ -73,8 +74,9 @@ How the parts talk:
   from Inngest steps through adapters wired in the Inngest route. See
   [providers-and-integrations.md](providers-and-integrations.md).
 
-Both apps are stateless. Configuration, the Inngest client and the database pool
-are built per request. Nothing durable lives in module memory. The outbox
+Both apps are stateless. Configuration and the Inngest client are built per
+request. The web database pool is the one retained resource: it holds
+connections, never business state. Nothing durable lives in module memory. The outbox
 dispatchers rescan `app.outbox_events` on a one-minute cron, so a lost wake only
 delays work. See [background-jobs.md](background-jobs.md).
 

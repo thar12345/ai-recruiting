@@ -191,21 +191,32 @@ function fixture(
         } else if (maintenance) {
           status = 503;
           data = { status: "unavailable", reason: "initializing" };
-        } else
+        } else {
+          const production = surfaceEnv.APP_ENV === "production";
+          const sendingReleaseEnabled =
+            profile !== "sending" && profile !== "submissions";
           data = {
             status: "ready",
             schemaRevision: sourceHead,
             minimumRuntimeSchemaRevision: sourceFloor,
             runtimeMinimumSchemaRevision:
-              profile !== "sending"
-                ? sourceFloor
-                : runtime === "worker"
+              profile === "sending"
+                ? runtime === "worker"
                   ? "20260923140000"
-                  : "20260924060000",
-            runtimeMaximumSchemaRevision: sourceHead,
+                  : "20260924060000"
+                : profile === "focus"
+                  ? runtime === "worker" || production
+                    ? "20261012204221"
+                    : "20261012231252"
+                  : sourceFloor,
+            runtimeMaximumSchemaRevision:
+              profile === "focus" && production ? "20261012220000" : sourceHead,
             sendingReleaseEnabled:
-              fault === "source_gate" ? false : profile !== "sending",
+              fault === "source_gate"
+                ? !sendingReleaseEnabled
+                : sendingReleaseEnabled,
           };
+        }
       } else assert.fail("unexpected hosted destination");
       return new Response(JSON.stringify(data), {
         status,
@@ -459,6 +470,8 @@ test("prepares every reviewed source on both hosted environments", async () => {
     "review",
     "lineage",
     "judgement",
+    "focus",
+    "submissions",
   ] as const) {
     for (const production of [false, true]) {
       const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
@@ -484,6 +497,32 @@ test("prepares every reviewed source on both hosted environments", async () => {
         worker: "dpl_bootworker",
       });
     }
+  }
+});
+
+test("refuses a submissions source whose sending release is open on both hosted environments", async () => {
+  for (const production of [false, true]) {
+    const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
+    const surface = {
+      ...env,
+      APP_ENV: production ? "production" : "staging",
+      INNGEST_ENVIRONMENT: production ? "production" : "staging",
+      GITHUB_REF: production
+        ? "refs/heads/production-release"
+        : "refs/heads/main",
+      SUPABASE_PROJECT_REF: project,
+      DIRECT_URL: `postgresql://postgres:synthetic@db.${project}.supabase.co:5432/postgres`,
+    };
+    const f = fixture("source_gate", "submissions", surface);
+    await assert.rejects(
+      prepareStagingMaintenance(
+        { ...request, projectRef: project, sourceProfile: "submissions" },
+        surface,
+        f.ports,
+      ),
+      /_source_readiness_sending_release$/u,
+    );
+    assert.deepEqual(f.posts, []);
   }
 });
 

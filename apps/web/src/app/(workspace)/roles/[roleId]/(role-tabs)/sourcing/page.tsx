@@ -7,10 +7,15 @@ import {
   SourcingResultsSkeleton,
   SourcingSkeleton,
 } from "@/features/roles/components/sourcing/sourcing-skeleton";
-import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
+import {
+  loadRoleWorkspaceData,
+  type RoleWorkspaceDataState,
+} from "@/features/roles/role-workspace-data";
 import {
   loadSourcingResultsData,
   loadSourcingReviewActor,
+  type SourcingResultsData,
+  type SourcingReviewActor,
 } from "@/features/roles/sourcing-results-data";
 import {
   parseSourcingResultsPage,
@@ -23,8 +28,14 @@ import {
   reviewSummaryForThread,
   type SourcingStep,
 } from "@/features/roles/sourcing-step-view-model";
-import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
-import { loadSourcingActivationData } from "@/features/roles/sourcing-activation-data";
+import {
+  loadSourcingWorkspaceData,
+  type SourcingWorkspaceData,
+} from "@/features/roles/sourcing-data";
+import {
+  loadSourcingActivationData,
+  type SourcingActivationData,
+} from "@/features/roles/sourcing-activation-data";
 import { requireMember } from "@/lib/auth/require-member";
 import { parseScopedId, type ScopedId } from "@/features/roles/scoped-id";
 import {
@@ -32,7 +43,10 @@ import {
   type CandidateReviewRunsData,
 } from "@/features/roles/candidate-review-runs-data";
 import { CalibrationCard } from "@/features/roles/components/sourcing/calibration-card";
-import { loadSourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
+import {
+  loadSourcingCalibrationData,
+  type SourcingCalibrationData,
+} from "@/features/roles/sourcing-calibration-data";
 
 /**
  * The id no chat has. A `?thread=` that is not even a UUID is read as a chat
@@ -50,37 +64,74 @@ type SourcingPageQuery = SourcingResultsPageQuery &
     querySignature: string;
   }>;
 
+/** What the Review step reads beside the section's own reads. */
+type ReviewReads = Readonly<{
+  actor: Promise<SourcingReviewActor>;
+  calibration: Promise<SourcingCalibrationData>;
+  results: Promise<SourcingResultsData>;
+}>;
+
+/**
+ * Keeps a read that starts before anything awaits it from becoming an
+ * unhandled rejection when the section that would await it is never rendered
+ * (a 404 or a different step). The rejection still reaches whoever awaits the
+ * returned promise.
+ */
+function started<Value>(read: Promise<Value>): Promise<Value> {
+  read.catch(() => undefined);
+  return read;
+}
+
+/** The step the screen opens on, from the reads the default depends on. */
+function openedStep(
+  input: Readonly<{
+    page: SourcingPageQuery;
+    reviewRuns: CandidateReviewRunsData;
+    runParam: ScopedId;
+    sourcing: SourcingWorkspaceData;
+  }>,
+): SourcingStep {
+  return defaultSourcingStep({
+    stepParam: input.page.step,
+    runParam: input.runParam,
+    // The chat that is actually shown, which is the Role's default chat when
+    // the URL names none, so the default step and the count follow what is on
+    // screen.
+    threadId:
+      input.sourcing.status === "ready" ? input.sourcing.view.threadId : null,
+    reviewRuns: input.reviewRuns,
+  });
+}
+
 async function CalibrationSection({
+  data,
   roleId,
-  runId,
 }: {
+  data: Promise<SourcingCalibrationData>;
   roleId: string;
-  runId: string | null;
 }) {
-  const data = await loadSourcingCalibrationData(roleId, runId);
-  return <CalibrationCard data={data} roleId={roleId} />;
+  return <CalibrationCard data={await data} roleId={roleId} />;
 }
 
 async function SourcingResultsSection({
+  actor: actorRead,
+  data,
   page,
   reviewRuns,
   roleId,
-  threadId,
 }: {
+  actor: Promise<SourcingReviewActor>;
+  data: Promise<SourcingResultsData>;
   page: SourcingPageQuery;
   reviewRuns: CandidateReviewRunsData;
   roleId: string;
-  threadId: string | null;
 }) {
-  const [data, actor] = await Promise.all([
-    loadSourcingResultsData(roleId, threadId, page),
-    loadSourcingReviewActor(),
-  ]);
+  const [results, actor] = await Promise.all([data, actorRead]);
   return (
     <SourcingResults
       actor={actor}
       candidateId={page.candidateId}
-      data={data}
+      data={results}
       reviewRuns={reviewRuns}
       roleId={roleId}
       query={page}
@@ -90,23 +141,29 @@ async function SourcingResultsSection({
 }
 
 async function SourcingSection({
-  beforeReviewRun,
+  activation: activationRead,
   page,
+  reviewReads,
+  reviewRuns: reviewRunsRead,
   roleId,
   runParam,
-  threadId,
+  sourcing: sourcingRead,
+  workspace: workspaceRead,
 }: {
-  beforeReviewRun: number | null;
+  activation: Promise<SourcingActivationData>;
   page: SourcingPageQuery;
+  reviewReads: Promise<ReviewReads | null>;
+  reviewRuns: Promise<CandidateReviewRunsData>;
   roleId: string;
   runParam: ScopedId;
-  threadId: string | null;
+  sourcing: Promise<SourcingWorkspaceData>;
+  workspace: Promise<RoleWorkspaceDataState>;
 }) {
   const [workspace, sourcing, activation, reviewRuns] = await Promise.all([
-    loadRoleWorkspaceData(roleId),
-    loadSourcingWorkspaceData(roleId, threadId),
-    loadSourcingActivationData(roleId, threadId),
-    loadCandidateReviewRunsData(roleId, beforeReviewRun),
+    workspaceRead,
+    sourcingRead,
+    activationRead,
+    reviewRunsRead,
   ]);
 
   if (workspace.status === "not_found" || sourcing.status === "not_found") {
@@ -116,19 +173,13 @@ async function SourcingSection({
     throw new Error("Role workspace data is unavailable.");
   }
 
-  // The chat that is actually shown, which is the Role's default chat when the
-  // URL names none, so the default step and the count follow what is on screen.
+  const step = openedStep({ page, reviewRuns, runParam, sourcing });
   const viewedThreadId =
     sourcing.status === "ready" ? sourcing.view.threadId : null;
-  const step = defaultSourcingStep({
-    stepParam: page.step,
-    runParam,
-    threadId: viewedThreadId,
-    reviewRuns,
-  });
   const reviewCount =
     reviewSummaryForThread(reviewRuns, viewedThreadId, page.runId)
       ?.undecidedCount ?? 0;
+  const reads = step === "review" ? await reviewReads : null;
 
   return (
     <SourcingScreen
@@ -138,21 +189,22 @@ async function SourcingSection({
       pinStep={page.step === null && runParam.kind === "absent"}
       reviewCount={reviewCount}
       resultsSection={
-        step === "review" ? (
+        reads !== null ? (
           <Suspense fallback={<SourcingResultsSkeleton />}>
             <SourcingResultsSection
+              actor={reads.actor}
+              data={reads.results}
               page={page}
               reviewRuns={reviewRuns}
               roleId={roleId}
-              threadId={threadId}
             />
           </Suspense>
         ) : null
       }
       calibrationSection={
-        step === "review" ? (
+        reads !== null ? (
           <Suspense fallback={null}>
-            <CalibrationSection roleId={roleId} runId={page.runId} />
+            <CalibrationSection data={reads.calibration} roleId={roleId} />
           </Suspense>
         ) : null
       }
@@ -178,6 +230,12 @@ async function SourcingSection({
  * results page never blocks the chat selector and step switch. PRO-351: the
  * Calibration card is a third independent read, rendered under the results on
  * Review only.
+ *
+ * PRO-427: every read starts here, once, before any section awaits one. When
+ * the URL fixes the step, the results and Calibration reads start with the
+ * rest rather than after them; when the default decides it, they start as soon
+ * as the strategy and unfinished-runs reads it depends on resolve, and not at
+ * all on Set up.
  */
 export default async function RoleSourcingPage(
   props: PageProps<"/roles/[roleId]/sourcing">,
@@ -210,15 +268,47 @@ export default async function RoleSourcingPage(
     querySignature: sourcingResultsQuerySignature(searchParams),
   });
 
+  const workspace = started(loadRoleWorkspaceData(roleId));
+  const sourcing = started(loadSourcingWorkspaceData(roleId, threadId));
+  const activation = started(loadSourcingActivationData(roleId, threadId));
+  const reviewRuns = started(
+    loadCandidateReviewRunsData(roleId, beforeReviewRun),
+  );
+  const startReviewReads = (): ReviewReads =>
+    Object.freeze({
+      actor: started(loadSourcingReviewActor()),
+      calibration: started(loadSourcingCalibrationData(roleId, page.runId)),
+      results: started(loadSourcingResultsData(roleId, threadId, page)),
+    });
+  const knownStep =
+    page.step ?? (parsedRun.kind !== "absent" ? "review" : null);
+  const reviewReads = started(
+    knownStep !== null
+      ? Promise.resolve(knownStep === "review" ? startReviewReads() : null)
+      : Promise.all([sourcing, reviewRuns]).then(([viewed, runs]) =>
+          openedStep({
+            page,
+            reviewRuns: runs,
+            runParam: parsedRun,
+            sourcing: viewed,
+          }) === "review"
+            ? startReviewReads()
+            : null,
+        ),
+  );
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Suspense fallback={<SourcingSkeleton step={page.step} />}>
         <SourcingSection
-          beforeReviewRun={beforeReviewRun}
+          activation={activation}
           page={page}
+          reviewReads={reviewReads}
+          reviewRuns={reviewRuns}
           roleId={roleId}
           runParam={parsedRun}
-          threadId={threadId}
+          sourcing={sourcing}
+          workspace={workspace}
         />
       </Suspense>
     </div>
