@@ -527,6 +527,10 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
     "apps/web/src/sentry.server.config.ts",
     new Set(["APP_ENV", "APP_VERSION", "SENTRY_DSN"]),
   ],
+  [
+    "apps/web/src/design-system/environment-accent.ts",
+    new Set(["NEXT_PUBLIC_APP_ENV"]),
+  ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
   [

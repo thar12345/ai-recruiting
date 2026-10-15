@@ -12,6 +12,9 @@ describe("environmentAccent", () => {
     ["staging", "staging"],
     ["local", "local"],
     ["test", "local"],
+    ["preview", undefined],
+    ["", undefined],
+    [undefined, undefined],
   ] as const)("gives %s the %s accent", (appEnv, accent) => {
     expect(environmentAccent(appEnv)).toBe(accent);
   });
