@@ -177,9 +177,9 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 - A Company logo is stored in Postgres, not Storage. The route
   `apps/web/src/app/api/companies/[companyId]/logo/route.ts` serves it with the
   stored media type, `nosniff` and a same-origin resource policy. Its
-  `Content-Security-Policy` is `default-src 'none'; sandbox`. It caches
-  privately and immutably only when `?v=` matches the stored version. Refusals are `private, no-store`
-  with 403, 404 or 503. See
+  `Content-Security-Policy` is `default-src 'none'; sandbox`. Like every
+  signed-in response it is `private, no-store`, so `?v=` in the avatar URL only
+  makes a replacement re-render. Refusals are 403, 404 or 503. See
   [roles-companies-and-brains.md](roles-companies-and-brains.md).
 
 ## Design system and i18n

@@ -116,9 +116,7 @@ test.describe("company logo", () => {
     expect(served.status()).toBe(200);
     expect(served.headers()["content-type"]).toBe("image/png");
     expect(served.headers()["x-content-type-options"]).toBe("nosniff");
-    expect(served.headers()["cache-control"]).toBe(
-      "private, max-age=31536000, immutable",
-    );
+    expect(served.headers()["cache-control"]).toContain("no-store");
     expect((await served.body()).toString("base64")).toBe(pngBase64);
     await testInfo.attach("company-logo-uploaded-desktop", {
       body: await main.screenshot(),

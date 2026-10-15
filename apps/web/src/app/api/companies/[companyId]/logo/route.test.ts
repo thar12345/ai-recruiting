@@ -64,13 +64,12 @@ describe("GET /api/companies/[companyId]/logo", () => {
     expect(response.status).toBe(200);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(png);
     expect(Object.fromEntries(response.headers)).toMatchObject({
-      "cache-control": "private, max-age=31536000, immutable",
+      "cache-control": "private, no-store",
       "content-disposition": "inline",
       "content-length": String(png.byteLength),
       "content-security-policy": "default-src 'none'; sandbox",
       "content-type": "image/png",
       "cross-origin-resource-policy": "same-origin",
-      etag: `"${sha256}"`,
       "x-content-type-options": "nosniff",
     });
     expect(mocks.loadCompanyLogo).toHaveBeenCalledExactlyOnceWith(
@@ -80,15 +79,6 @@ describe("GET /api/companies/[companyId]/logo", () => {
     );
     expect(mocks.close).toHaveBeenCalledOnce();
   });
-
-  it.each([[""], ["?v=1"], ["?v=2&v=2"], ["?v=x"]])(
-    "revalidates instead of caching for good when the query is %j",
-    async (query) => {
-      const response = await request(query);
-      expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toBe("private, no-cache");
-    },
-  );
 
   it("refuses a malformed company id before opening the database", async () => {
     const response = await GET(

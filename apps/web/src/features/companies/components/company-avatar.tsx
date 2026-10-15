@@ -31,8 +31,7 @@ export function companyLogoUrl(primaryDomain: string | null): string | null {
 
 /**
  * A Member-uploaded logo wins over the domain favicon. Its version is part of
- * the URL, so a replacement is fetched at once and an unchanged logo can be
- * cached.
+ * the URL, so a replacement changes the image source and is drawn at once.
  */
 export function companyAvatarSrc(
   companyId: string,

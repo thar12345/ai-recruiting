@@ -125,7 +125,6 @@ describe("web authorization inventory", () => {
     const guard = source.indexOf("await requireActiveMember()");
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(source.indexOf("await context.params"));
-    expect(guard).toBeLessThan(source.indexOf("readVersion(request.url)"));
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 

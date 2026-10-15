@@ -155,8 +155,8 @@ export function CompanyPageHeader({
             )}
           </span>
         </TooltipTrigger>
-        <TooltipContent>
-          {label}
+        <TooltipContent className="max-w-[min(20rem,calc(100vw-2rem))] flex-col items-start gap-0.5">
+          <span>{label}</span>
           <span className="text-background/80">{t("hint")}</span>
         </TooltipContent>
       </Tooltip>
