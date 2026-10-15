@@ -336,8 +336,16 @@ describe("schema compatibility", () => {
     // with set-based queries of the same signatures, shapes, outcomes and
     // grants, and adds one internal helper that no runtime role can execute,
     // so only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261015034938");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261014222656");
+    //
+    // 20261015035609 adds private.load_sourcing_status (PRO-431), a read-only
+    // door granted to the web runtime that the Sourcing tab's status route
+    // calls. No deployed build calls it and nothing a runtime reads or writes
+    // changes shape, so the stored ledger floor and the worker minimum stay at
+    // 20261014222656. A web build with the route would fail on the first poll
+    // against a database without the door, so the web minimum follows the head
+    // and readiness fails first.
+    expect(MAX_SCHEMA_REVISION).toBe("20261015035609");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261015035609");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
   });
