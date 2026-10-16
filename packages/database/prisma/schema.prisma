@@ -2688,18 +2688,18 @@ model sending_domains {
   created_at                DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   role_id                   String                    @unique(map: "sending_domains_one_live_per_role_idx", where: raw("(retired_at IS NULL)")) @db.Uuid
+  company_sending_domain_id String                    @db.Uuid
+  company_sending_domains   company_sending_domains   @relation(fields: [company_sending_domain_id, company_id, domain_name], references: [id, company_id, domain_name], onUpdate: NoAction, map: "sending_domains_company_domain_fkey")
   companies                 companies                 @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   members                   members                   @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   provider_connections      provider_connections?     @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   provider_object_mappings  provider_object_mappings? @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onDelete: Restrict, onUpdate: NoAction, map: "sending_domains_provider_mapping_id_fkey")
   roles                     roles                     @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "sending_domains_role_fkey")
   sending_inboxes           sending_inboxes[]
-  company_sending_domain_id String                    @db.Uuid
-  company_sending_domains   company_sending_domains   @relation(fields: [company_sending_domain_id, company_id, domain_name], references: [id, company_id, domain_name], onDelete: Restrict, onUpdate: NoAction, map: "sending_domains_company_domain_fkey")
 
   @@unique([id, company_id], map: "sending_domains_id_company_key")
-  @@index([company_id, status], map: "sending_domains_company_status_idx")
   @@index([company_sending_domain_id], map: "sending_domains_company_domain_idx")
+  @@index([company_id, status], map: "sending_domains_company_status_idx")
   @@schema("app")
 }
 
@@ -5252,7 +5252,7 @@ model company_sending_domains {
   company_id      String            @db.Uuid
   domain_name     String            @unique(map: "company_sending_domains_name_key") @db.Citext
   created_at      DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  companies       companies         @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "company_sending_domains_company_fkey")
+  companies       companies         @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "company_sending_domains_company_fkey")
   sending_domains sending_domains[]
 
   @@unique([id, company_id, domain_name], map: "company_sending_domains_identity_key")
