@@ -12,6 +12,7 @@ import { createCrustCapabilityDiscovery } from "../../src/crust/account.ts";
 import { createCrustCompanyCohortSearch } from "../../src/crust/company-cohort-search.ts";
 import { createCrustEmployerFacts } from "../../src/crust/company-facts.ts";
 import { createCrustPersonEnrich } from "../../src/crust/person-enrich.ts";
+import { createCrustContactEnrichment } from "../../src/outreach/crust/index.ts";
 import { createCrustProfessionalSearch } from "../../src/crust/professional-search.ts";
 import { crustCompanyCohortSearchRequestSchema } from "../../src/crust/company-cohort-search.ts";
 import {
@@ -110,6 +111,15 @@ const enrichedPerson = [
   },
 ];
 
+const contactEnvelope = [
+  {
+    matched_on: profileUrl,
+    match_type: "professional_network_profile_url",
+    match_status: "not_found",
+    matches: [],
+  },
+];
+
 type Observed = Readonly<{
   dispatches: number;
   retryAfterMs: number | null;
@@ -171,6 +181,24 @@ const adapters: readonly Readonly<{
       };
     },
   })),
+  {
+    adapter: "contact enrichment (Outreach lane)",
+    observe: async (rateCase) => {
+      const fetchApi = answering(contactEnvelope, rateCase);
+      const result = await createCrustContactEnrichment({
+        apiKey,
+        fetchApi,
+        random: zeroJitter,
+      }).enrich({ profileUrl }, context());
+      return {
+        dispatches: fetchApi.mock.calls.length,
+        retryAfterMs: result.metadata.retryAfterMs,
+        refused:
+          result.outcome !== "accepted" &&
+          result.errorCode === "provider_rate_limited",
+      };
+    },
+  },
   {
     adapter: "employer facts Company Search",
     observe: async (rateCase) => {
@@ -238,6 +266,29 @@ describe.each(adapters)("$adapter rate window", ({ observe }) => {
       });
     },
   );
+});
+
+describe("contact enrichment malformed answer", () => {
+  it("reports no cooldown while requests remain", async () => {
+    const [open] = crustRateWindowCases;
+    const fetchApi = vi.fn<typeof fetch>(
+      async () =>
+        new Response("not json", {
+          status: open.status,
+          headers: open.headers,
+        }),
+    );
+    const result = await createCrustContactEnrichment({
+      apiKey,
+      fetchApi,
+      random: zeroJitter,
+    }).enrich({ profileUrl }, context());
+    expect(result).toMatchObject({
+      outcome: "failed",
+      errorCode: "provider_response_malformed",
+      metadata: { rateRemaining: 29, retryAfterMs: null },
+    });
+  });
 });
 
 function permissions() {
