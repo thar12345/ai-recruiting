@@ -28,6 +28,10 @@ import { CompanyBrainEditor } from "@/features/company-brain/components/company-
 
 const sectionMessageKeys = Object.freeze({
   competitor: "competitors",
+  customers_and_business_model: "customersBusinessModel",
+  technology_and_engineering: "technologyEngineering",
+  growth_and_momentum: "growthMomentum",
+  founders_and_team: "foundersTeam",
   selling_point: "sellPoints",
   stage_and_funding: "stageFunding",
   talent_source: "talentPool",
@@ -119,7 +123,7 @@ function SourceList({ section }: { section: CompanyBrainSectionSnapshot }) {
         item.sources.map((source) => (
           <li key={`${item.itemId}:${source.sourceId}`}>
             <a
-              className="text-link type-caption underline-offset-4 hover:underline"
+              className="text-link type-caption break-words underline-offset-4 hover:underline"
               href={source.url}
               rel="noreferrer noopener"
               target="_blank"
@@ -157,7 +161,7 @@ function BrainSection({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2
-          className="type-table-heading font-semibold tracking-table-heading text-muted-foreground uppercase"
+          className="type-section-title font-semibold"
           id={`company-brain-${section.section}`}
         >
           {label}
@@ -173,10 +177,12 @@ function BrainSection({
       ) : (
         <ul
           aria-label={t("factsLabel", { section: label })}
-          className="flex flex-col gap-2"
+          className="flex list-disc flex-col gap-3 pl-5"
         >
           {section.items.map((item) => (
-            <li key={item.itemId}>{item.text}</li>
+            <li className="break-words whitespace-pre-line" key={item.itemId}>
+              {item.text}
+            </li>
           ))}
         </ul>
       )}
@@ -327,7 +333,7 @@ export function CompanyBrainPanel({
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex min-w-0 flex-col gap-6">
         {state.status === "unavailable" ? (
           <Alert variant="destructive">
             <InfoIcon />
@@ -350,7 +356,7 @@ export function CompanyBrainPanelSkeleton() {
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex min-w-0 flex-col gap-6">
         {companyBrainSections.map((section) => (
           <div className="flex flex-col gap-2" key={section}>
             <Skeleton className="h-3 w-32" />

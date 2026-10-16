@@ -1957,7 +1957,11 @@
           "stageFunding": "Stage and funding",
           "competitors": "Competitors",
           "talentPool": "Talent pool",
-          "sellPoints": "Candidate sell-points"
+          "sellPoints": "Candidate sell-points",
+          "customersBusinessModel": "Customers and business model",
+          "technologyEngineering": "Technology and engineering",
+          "growthMomentum": "Growth and momentum",
+          "foundersTeam": "Founders and team"
         }
       },
       "roles": {

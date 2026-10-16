@@ -18,10 +18,10 @@ type CompanyBrainOpenAIRequest = Readonly<{
   include: ["web_search_call.action.sources"];
   input: string;
   instructions: string;
-  max_output_tokens: 4_000;
-  max_tool_calls: 4;
+  max_output_tokens: 4_000 | 32_000;
+  max_tool_calls: 4 | 16;
   model: string;
-  reasoning: Readonly<{ effort: "low" }>;
+  reasoning: Readonly<{ effort: "low" | "medium" | "high" }>;
   store: false;
   stream: false;
   text: Readonly<{
@@ -42,12 +42,12 @@ export type CompanyBrainOpenAIResponseSender = Readonly<{
     options: Readonly<{
       maxRetries: 0;
       signal: AbortSignal;
-      timeout: 30_000;
+      timeout: 30_000 | 480_000;
     }>,
   ) => Promise<Response>;
 }>;
 
-const timeoutMilliseconds = 30_000 as const;
+const timeoutMilliseconds = 480_000 as const;
 const unknownMetadata = Object.freeze({
   inputTokenCount: 0,
   outputTokenCount: 0,
@@ -161,6 +161,7 @@ function hasRefusal(response: Response): boolean | null {
 
 function consultedSources(
   response: Response,
+  includeCompletedPageUrls: boolean,
 ): readonly Readonly<{ title: null; url: string }>[] | null {
   if (!Array.isArray(response.output)) return null;
   if (
@@ -180,20 +181,31 @@ function consultedSources(
   }
   if (
     calls.length < 1 ||
-    calls.length > 4 ||
-    calls.some((call) => call.status !== "completed" || !isRecord(call.action))
+    (!includeCompletedPageUrls &&
+      (calls.length > 4 ||
+        calls.some(
+          (call) => call.status !== "completed" || !isRecord(call.action),
+        )))
   ) {
     return null;
   }
 
   const sources: Array<Readonly<{ title: null; url: string }>> = [];
+  let completedSearch = false;
   for (const call of calls) {
+    // A completed response can retain an unfinished exploratory tool record.
+    // Only completed provider actions contribute citation authority.
+    if (call.status !== "completed") continue;
     const action = call.action;
     if (!isRecord(action)) return null;
     if (action.type === "search") {
-      if (!Array.isArray(action.sources) || action.sources.length < 1) {
+      if (
+        !Array.isArray(action.sources) ||
+        (!includeCompletedPageUrls && action.sources.length < 1)
+      ) {
         return null;
       }
+      completedSearch = true;
       for (const source of action.sources) {
         if (!isRecord(source) || typeof source.url !== "string") return null;
         sources.push(Object.freeze({ title: null, url: source.url }));
@@ -206,13 +218,21 @@ function consultedSources(
       ) {
         return null;
       }
+      if (includeCompletedPageUrls && typeof action.url === "string") {
+        sources.push(Object.freeze({ title: null, url: action.url }));
+      }
     } else if (action.type === "find_in_page") {
       if (typeof action.url !== "string") return null;
+      if (includeCompletedPageUrls) {
+        sources.push(Object.freeze({ title: null, url: action.url }));
+      }
     } else {
       return null;
     }
   }
-  return sources.length < 1 ? null : Object.freeze(sources);
+  return sources.length < 1 && !(includeCompletedPageUrls && completedSearch)
+    ? null
+    : Object.freeze(sources);
 }
 
 function companyInput(
@@ -240,6 +260,8 @@ export function createOpenAICompanyBrainResearchFromSender(
         return failure("configuration_unavailable", false);
       }
 
+      const deepResearch = request.schemaVersion === 3;
+      const invocationTimeout = deepResearch ? timeoutMilliseconds : 30_000;
       let response: Response;
       try {
         response = await sender.create(
@@ -248,10 +270,12 @@ export function createOpenAICompanyBrainResearchFromSender(
             include: ["web_search_call.action.sources"],
             input: companyInput(request),
             instructions: request.promptTemplate,
-            max_output_tokens: 4_000,
-            max_tool_calls: 4,
+            max_output_tokens: deepResearch ? 32_000 : 4_000,
+            max_tool_calls: deepResearch ? 16 : 4,
             model: request.model,
-            reasoning: { effort: "low" },
+            reasoning: {
+              effort: deepResearch ? request.reasoningEffort : "low",
+            },
             store: false,
             stream: false,
             text: {
@@ -267,8 +291,8 @@ export function createOpenAICompanyBrainResearchFromSender(
           },
           {
             maxRetries: 0,
-            signal: AbortSignal.timeout(timeoutMilliseconds),
-            timeout: timeoutMilliseconds,
+            signal: AbortSignal.timeout(invocationTimeout),
+            timeout: invocationTimeout,
           },
         );
       } catch (error) {
@@ -292,7 +316,7 @@ export function createOpenAICompanyBrainResearchFromSender(
       ) {
         return failure("provider_incomplete", false, metadata);
       }
-      const sources = consultedSources(response);
+      const sources = consultedSources(response, deepResearch);
       if (sources === null) {
         return failure("company_brain_sources_invalid", false, metadata);
       }

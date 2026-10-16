@@ -22,6 +22,12 @@ effort. See each adapter for its limits.
 | `triage_submission_note`     | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                    | `triage-message-draft.ts`                          | `generate-message-draft-v1` (`message-draft.generate.requested.v1`) | Same as classifier.                                    |
 | `triage_reply_draft`         | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                            | `triage-message-draft.ts`                          | `generate-message-draft-v1`                                         | Same as classifier. Prompt row can be seeded inactive. |
 
+Company Brain returns source-cited items across product, customers and business
+model, competitors, technology and engineering, funding, growth, founders,
+selling points and talent sources. Its contract also accepts historical
+five-section research for pinned older jobs. It has one research call and no
+separate composition, review or publication capability.
+
 Not AI:
 
 - `packages/integrations/src/jd-extraction/` fetches job description pages and
@@ -82,8 +88,9 @@ All adapters start with `import "server-only"` and share a shape.
   The stored prompt tells the model these are quoted data.
 - Per call: `maxRetries: 0` and an `AbortSignal` timeout. Inngest step retries
   and database leases own retries.
-- Only sourcing chat and judgement read `reasoning_effort`. Other adapters
-  hardcode `low`, so a stored effort there has no effect.
+- Sourcing chat, judgement and Company Brain read `reasoning_effort`. Company
+  Brain requires `high` for the nine-section contract. Other adapters hardcode
+  `low`, so a stored effort there has no effect.
 - Outcomes: a refusal is `provider_refused` (not retryable). `response.error`
   goes through `classifyOpenAIResponseError`. An incomplete response is
   `provider_unavailable` (retryable). Unparsable output is
@@ -108,7 +115,11 @@ All adapters start with `import "server-only"` and share a shape.
   caps, pacing admission and the grounded company set.
 - Company Brain uses only the hosted `web_search` tool, required, with a call
   cap. Consulted sources come from completed `web_search_call` items, and the use
-  case grounds items against them.
+  case grounds items against them. The research response allows sixteen hosted
+  tool actions, a bounded output and an eight-minute timeout. The nine-section
+  job uses a longer lease so its response can finish before the claim expires.
+  Only cited sources are persisted for that contract. Source membership verifies
+  that a page was consulted; it is not a separate factual review of its claims.
 - Every other capability is tool-free.
 
 ## Cost and usage accounting
@@ -200,4 +211,4 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
 - `cost_minor` is always zero. No code prices OpenAI usage. No hosted OpenAI
   spend cap exists in code.
 - The `reasoning_effort` column comment says only the sourcing chat adapter reads
-  it. The judgement adapter reads it too.
+  it. The judgement and Company Brain adapters read it too.

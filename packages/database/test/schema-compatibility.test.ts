@@ -356,10 +356,11 @@ describe("schema compatibility", () => {
     // doors. Existing setup and worker doors retain their contracts, keeping
     // the runtime floor and worker minimum at 20261014222656. This web build
     // calls the new doors, so its minimum advances with the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261016054857");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261016054857");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
+    // Nine-section Company Brain versions require both runtimes to understand schema 3; older readers reject its sections.
+    expect(MAX_SCHEMA_REVISION).toBe("20261016230732");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261016230732");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261016230732");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261016230732");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

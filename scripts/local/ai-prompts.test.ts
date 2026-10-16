@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { companyBrainResearchJsonSchema } from "../../packages/contracts/src/company-brain-research.js";
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import {
   planReviewedPromptLifecycle,
@@ -23,7 +24,7 @@ const row = {
 };
 
 test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
-  assert.equal(reviewedLocalPrompts.length, 2);
+  assert.equal(reviewedLocalPrompts.length, 3);
   assert.equal(expected.capability, "triage_reply_draft");
   assert.equal(expected.version, 1);
   assert.equal(expected.provider, "openai");
@@ -222,3 +223,56 @@ test("preview writes nothing and activation touches only the exact reply draft",
     assert.equal(closed, true);
   }
 });
+
+test("Company Brain v2 pins deeper nine-section research without changing Role Brain or campaign prompts", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "company_brain_generation",
+  )!;
+  const migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261016230732_deepen_company_brain_research.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000002");
+  assert.equal(reviewed.version, 2);
+  assert.equal(reviewed.model, "gpt-6-astra");
+  assert.equal(hash(template), reviewed.templateHash);
+  const parsed: unknown = JSON.parse(schema);
+  assert.deepEqual(parsed, companyBrainResearchJsonSchema);
+  assert.equal(hash(postgresJsonText(parsed)), reviewed.schemaHash);
+  assert.match(
+    template,
+    /Public professional background and achievements are allowed/u,
+  );
+  assert.match(
+    template,
+    /not as requirements for a particular Role|never as requirements for a particular Role/u,
+  );
+  assert.equal(
+    reviewedLocalPrompts.some(
+      (item) => item.capability === "role_brain_generation",
+    ),
+    false,
+  );
+});
+
+function postgresJsonText(value: unknown): string {
+  if (Array.isArray(value))
+    return `[${value.map(postgresJsonText).join(", ")}]`;
+  if (typeof value === "object" && value !== null) {
+    return `{${Object.entries(value)
+      .sort(
+        ([left], [right]) =>
+          Buffer.byteLength(left) - Buffer.byteLength(right) ||
+          Buffer.compare(Buffer.from(left), Buffer.from(right)),
+      )
+      .map(([key, item]) => `${JSON.stringify(key)}: ${postgresJsonText(item)}`)
+      .join(", ")}}`;
+  }
+  return JSON.stringify(value);
+}

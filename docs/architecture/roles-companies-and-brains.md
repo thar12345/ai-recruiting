@@ -222,13 +222,20 @@ pinning, and the triage reply drafter's selling points.
 ## Company Brain
 
 Web-researched, source-cited knowledge about a client Company. Sections are in
-`packages/domain/src/company-brain.ts`: `what_they_do`, `stage_and_funding`,
-`competitor`, `talent_source`, `selling_point`. Coverage per section is
-`supported` or `unknown`.
+`packages/domain/src/company-brain.ts`: `what_they_do`,
+`customers_and_business_model`, `competitor`, `technology_and_engineering`,
+`stage_and_funding`, `growth_and_momentum`, `founders_and_team`,
+`selling_point`, `talent_source`. Coverage per section is `supported` or
+`unknown`. Talent sources are Company-level recruiting suggestions, not Role
+requirements.
 
 - Storage: `company_brains`, `company_brain_versions`, `company_brain_items`,
   `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
   approval step.
+- Contract: research uses nine sections with up to ten source-cited items per
+  section. Historical five-section versions remain readable and editable.
+  Refresh can add missing sections while preserving human-edited sections.
+  Contract validation is in `packages/contracts/src/company-brain-research.ts`.
 - Grounding: `groundCompanyBrainResearch` accepts an item only when every cited
   URL is in the completed provider `web_search` source set or is the front page
   (`https://<host>/`) of a site in that set, which the search reports by its
@@ -238,7 +245,9 @@ Web-researched, source-cited knowledge about a client Company. Sections are in
   repeated canonical URLs are coalesced. The first validated observation
   supplies the stored title. Duplicate citations within an item remain invalid.
 - Adapter: `packages/integrations/src/company-brain/openai-company-brain.ts`,
-  one Responses call with the hosted `web_search` tool required.
+  one Responses call with the hosted `web_search` tool required. The model
+  returns the section items directly. There is no separate composition or AI
+  review call.
 - Paths: automatic on inline Company creation; manual `start_company_brain_generation`
   and `retry_company_brain_generation`; manual `request_company_brain_refresh`;
   `edit_company_brain` takes a full source-free snapshot
@@ -257,9 +266,12 @@ Web-researched, source-cited knowledge about a client Company. Sections are in
   after a human edit loses to the human version. A provider failure raises a
   `provider_failure` operator task.
 - Web: `apps/web/src/features/company-brain/` actions start, retry, refresh and
-  edit, each with an idempotency key and optimistic lock.
+  edit, each with an idempotency key and optimistic lock. The panel presents
+  section headings, bullet items, coverage labels and source links.
 - Consumers: sourcing chat lines, campaign copy (refuses `company_brain_pending`
-  while research runs), the triage drafter summary, and role activation.
+  while research runs), the triage drafter summary, and role activation. These
+  consumers read the saved Company Brain. Role Brain generation receives only
+  transcript lines.
 
 ## Tasks
 

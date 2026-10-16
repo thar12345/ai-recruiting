@@ -1,5 +1,6 @@
 import {
   companyBrainSections,
+  companyBrainLegacySections,
   type CompanyBrainCoverage,
   type CompanyBrainSection,
   type CompanyBrainSectionProvenance,
@@ -69,6 +70,11 @@ export function refreshableCompanyBrainSections(
   return Object.freeze(
     companyBrainSections.filter((section) => {
       const provenance = byName.get(section)?.provenance;
+      if (provenance === undefined)
+        return (
+          sections.length === companyBrainLegacySections.length &&
+          companyBrainLegacySections.every((name) => byName.has(name))
+        );
       return trigger === "manual_legacy_reresearch"
         ? provenance === "ai_researched" || provenance === "legacy_unverified"
         : provenance === "ai_researched";
@@ -120,7 +126,21 @@ export function planCompanyBrainRefreshMerge(
   const plans = companyBrainSections.map((section) => {
     const base = current.get(section);
     if (base === undefined) {
-      throw new TypeError("Every Company Brain section is required.");
+      const completeLegacy =
+        currentSections.length === companyBrainLegacySections.length &&
+        companyBrainLegacySections.every((name) => current.has(name));
+      if (
+        !completeLegacy ||
+        companyBrainLegacySections.some((name) => name === section)
+      ) {
+        throw new TypeError("Every Company Brain section is required.");
+      }
+      return Object.freeze({
+        operation: requested.has(section)
+          ? ("replace" as const)
+          : ("preserve" as const),
+        section,
+      });
     }
     const newCoverage = draft.coverage[section];
     const preserve =

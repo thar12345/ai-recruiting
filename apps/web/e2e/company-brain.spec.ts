@@ -146,6 +146,75 @@ test.describe("persisted Company page", () => {
     });
   });
 
+  test("shows nine research sections as readable bullets on desktop and mobile", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createCompanyBrainFixture(
+      syntheticSession.ids.memberId,
+      "nine",
+    );
+    await page.goto(`/companies/${fixture.slug}`);
+    const main = await companyPage(page, fixture.companyName);
+    const labels = [
+      brain.sections.whatTheyDo,
+      brain.sections.customersBusinessModel,
+      brain.sections.competitors,
+      brain.sections.technologyEngineering,
+      brain.sections.stageFunding,
+      brain.sections.growthMomentum,
+      brain.sections.foundersTeam,
+      brain.sections.sellPoints,
+      brain.sections.talentPool,
+    ];
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const name of labels) {
+        const section = main.getByRole("region", { name, exact: true });
+        await expect(
+          section.getByRole("heading", { name, exact: true }),
+        ).toBeVisible();
+        const list = section.getByRole("list", {
+          name: brain.factsLabel.replace("{section}", name),
+        });
+        await expect(list).toHaveClass(/list-disc/u);
+        await expect(list.getByRole("listitem")).toHaveCount(1);
+        await expect(section.getByRole("link")).toHaveAttribute(
+          "target",
+          "_blank",
+        );
+      }
+      await expect(
+        main.getByRole("button", { name: brain.editor.edit }),
+      ).toBeVisible();
+      await expectNoAccessibilityViolations({
+        attachmentName: `nine-section-${width}-axe`,
+        page,
+        testInfo,
+      });
+      expect(
+        await page.locator("html").evaluate((element) => element.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await testInfo.attach(`nine-section-${width}`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    }
+    await saveWhatTheyDo(
+      page,
+      "Synthetic edited company positioning",
+      "Corrected synthetic positioning",
+    );
+    await page.reload();
+    await companyPage(page, fixture.companyName);
+    await expect(
+      page.getByText("Synthetic edited company positioning", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Persisted nine founders_and_team", { exact: true }),
+    ).toBeVisible();
+  });
+
   test("persists replay-safe initial start and terminal retry across reload", async ({
     page,
     syntheticSession,
