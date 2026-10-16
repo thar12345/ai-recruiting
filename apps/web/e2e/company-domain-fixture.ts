@@ -24,6 +24,9 @@ export async function createCompanyDomainFixture(memberId: string) {
   await withOwner(async (owner) => {
     await owner.query("begin");
     try {
+      await owner.query(
+        "grant provena_web, provena_worker to postgres with inherit false, set true",
+      );
       await owner.query("set local role provena_migrator");
       const actor = await owner.query<{ auth_user_id: string }>(
         "select auth_user_id from app.members where id=$1",

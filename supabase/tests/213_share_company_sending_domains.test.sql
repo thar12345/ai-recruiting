@@ -1,5 +1,6 @@
 begin;
 select plan(35);
+grant provena_web, provena_worker to postgres with inherit false, set true;
 
 select ok(exists(select 1 from app.schema_revisions where revision = '20261016054857' and minimum_runtime_revision = '20261014222656'), 'company domains record an additive revision');
 select has_table('app', 'company_sending_domains', 'company domains have one canonical table');
