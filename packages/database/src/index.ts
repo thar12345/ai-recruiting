@@ -251,6 +251,10 @@ export {
   type CompanyDataUsePolicyQueryExecutor,
 } from "./company-data-use-policy-repository.ts";
 export {
+  createCompanyLogoRepository,
+  type CompanyLogoQueryExecutor,
+} from "./company-logo-repository.ts";
+export {
   createCompanyOverviewRepository,
   type CompanyOverviewActorSession,
   type CompanyOverviewQueryExecutor,

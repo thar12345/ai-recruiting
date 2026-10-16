@@ -41,6 +41,17 @@ export {
   type NormalizedCompanyDataUsePolicy,
   type TrainingUse,
 } from "./company-data-use-policy.ts";
+export {
+  companyLogoMaximumBytes,
+  companyLogoMediaTypes,
+  isCompanyLogoMediaType,
+  parseCompanyLogo,
+  sniffCompanyLogoMediaType,
+  type CompanyLogoMediaType,
+  type CompanyLogoParseErrorCode,
+  type CompanyLogoParseResult,
+  type ParsedCompanyLogo,
+} from "./company-logo.ts";
 export { normalizePublicSourceUrl } from "./public-source-url.ts";
 export {
   calendarDayMonthsBefore,

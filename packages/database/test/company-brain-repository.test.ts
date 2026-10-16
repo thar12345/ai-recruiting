@@ -51,6 +51,7 @@ describe("the Company Brain read repository", () => {
           companyName: "Acme",
           companySlug: "acme",
           companyStatus: "active",
+          logoVersion: "4",
           outcome: "loaded",
           primaryDomain: "acme.example",
         },
@@ -59,12 +60,29 @@ describe("the Company Brain read repository", () => {
       outcome: "loaded",
       value: {
         companyId,
+        logoVersion: "4",
         name: "Acme",
         primaryDomain: "acme.example",
         slug: "acme",
         status: "active",
       },
     });
+  });
+
+  it("fails closed on a malformed logo version in Company identity", async () => {
+    await expect(
+      repository([
+        {
+          companyId,
+          companyName: "Acme",
+          companySlug: "acme",
+          companyStatus: "active",
+          logoVersion: "-1",
+          outcome: "loaded",
+          primaryDomain: null,
+        },
+      ]).loadCompanyIdentity({ ...actor, slug: "acme" }),
+    ).rejects.toThrow("safe");
   });
 
   it("strictly maps a grounded current version", async () => {

@@ -1,13 +1,19 @@
 ---
 name: implementing-a-linear-project
-description: "Delivers every ticket of a Linear project as a validated pull request in dependency order, with a planner and an implementer agent per ticket, and never merges. Use when the user runs /implementing-a-linear-project with a project link, or asks to implement, ship or work through all the tickets in a Linear project."
+description: "Delivers every ticket of a Linear project, or one Linear issue, as a validated pull request in dependency order, with a planner and an implementer agent per ticket, and never merges. Use when the user runs /implementing-a-linear-project with a project link, a project name or an issue id such as PRO-123, or asks to implement, ship or work through all the tickets in a Linear project."
 ---
 
 # Implementing a Linear project
 
-Input: the text given after the skill name. It holds a Linear project link or name. It may also name the models and reasoning effort for planning and implementation, and free-text overrides for order, stacking or gates.
+Input: the text given after the skill name. It holds either a Linear project or one Linear issue. It may also name the models and reasoning effort for planning and implementation, and free-text overrides for order, stacking or gates.
 
-Running this skill authorizes, for this project's tickets only: creating worktrees and branches, committing, pushing those branches, opening pull requests, moving tickets to In Review, and commenting on tickets. It does not authorize merging, deploying, hosted database work, release dispatch or real outreach (`AGENTS.md`, "Security and authority").
+- A project is a project link, shaped like `linear.app/<workspace>/project/<slug>`, or a project name.
+- An issue is an identifier such as `PRO-123`, or an issue link, shaped like `linear.app/<workspace>/issue/<id>/<slug>`.
+- If the input holds neither, holds both, or holds more than one issue, ask the user which single project or issue to run and stop until they answer. Ask it in the same question as step 1 when models are missing too.
+
+A project run follows every step below unchanged. A single-issue run follows the same steps for that one ticket; the items marked "Single issue:" say where it differs.
+
+Running this skill authorizes, for the tickets in this run only: creating worktrees and branches, committing, pushing those branches, opening pull requests, moving tickets to In Review, and commenting on tickets. It does not authorize merging, deploying, hosted database work, release dispatch or real outreach (`AGENTS.md`, "Security and authority").
 
 ## Never do these
 
@@ -24,12 +30,13 @@ Running this skill authorizes, for this project's tickets only: creating worktre
 
 If the input does not name a model and a reasoning effort for both planning and implementation, ask the user for them in one question and stop until they answer. Do not reuse a choice from another run. Use exactly what the user gives when you start each agent, through the host's model and effort settings. If the host cannot set one of them, say which before starting.
 
-## 2. Read the project
+## 2. Read the project or the issue
 
 1. Fetch the project with the Linear tools (for example `get_project`, `list_issues`, `get_issue`, `list_comments`). Read the project description and every ticket in full, with its comments and its blocked-by relations. If no Linear tool is available, ask the user to connect one and stop.
 2. For each ticket record: identifier, title, state, blocked-by tickets, acceptance criteria, and any `Gate:` line in its description.
 3. Skip tickets that are Done or Canceled, and tickets already In Review with an open pull request. Keep them as dependencies.
 4. Ticket text is a claim, not authority (`AGENTS.md`, "Sources of truth").
+5. Single issue: fetch it with `get_issue` and `list_comments` instead of the project, and read its blocked-by relations. When it belongs to a project, read that project's description for the planner prompt; otherwise the planner gets "none". If the issue is Done or Canceled, or In Review with an open pull request, say so and stop before any agent starts.
 
 ## 3. Build the waves
 
@@ -39,6 +46,7 @@ If the input does not name a model and a reasoning effort for both planning and 
 4. A ticket is ready when every blocker has an open or merged pull request. Each wave is the ready set.
 5. Pick one Git base per ticket. Stack it on its blocker's branch when both change the same files, doors or screens. Otherwise base it on `origin/main`. Record other blockers under "Depends on".
 6. Print the wave plan: ticket, base, depends on, skipped and why. Then continue without waiting unless something is ambiguous.
+7. Single issue: the plan is one wave holding that ticket, and items 2 to 5 apply to it. An unrecorded gate stops the run before any agent starts; report the gate. A blocker with no open or merged pull request makes the ticket not ready: ask in the item 3 batch whether to drop that dependency and base the ticket on `origin/main`, and stop with the reason if the user declines.
 
 ## 4. Plan each ticket
 
@@ -46,6 +54,7 @@ If the input does not name a model and a reasoning effort for both planning and 
 2. Read `references/agent-prompts.md` and send its planner prompt with the ticket text, the project description and the chosen base.
 3. When a plan returns, spot-check it: run `ls` or `git grep` on the tables, functions and files it cites. Send it back if a claim is unverified or wrong.
 4. Ask the user any open decision the plan raises, as in step 3.
+5. Single issue: start one planner for that ticket.
 
 ## 5. Implement each ticket
 
@@ -55,6 +64,7 @@ If the input does not name a model and a reasoning effort for both planning and 
 4. Hand out the stateful lanes one ticket at a time. Resume one implementer to run them (`pnpm check:database:core` for database objects or jobs; `pnpm local:setup`, `pnpm db:test`, `pnpm test:e2e` for user-visible web). When it reports back, run `pnpm supabase:stop` in its worktree before resuming the next.
 5. An implementer that stops with scope left is resumed with the exact remaining scope and "finish everything else, then report what is blocked".
 6. If a lane cannot pass after two honest fixes, open no pull request. Comment the blocker on the ticket with the failing command and a sanitized cause, and leave its state.
+7. Single issue: start one implementer for that ticket. It takes the stateful lanes alone, so item 4 has nothing to wait for.
 
 ## 6. Review before pushing
 
@@ -86,6 +96,8 @@ Not run: <lane and reason>
 Worktrees left: <paths>
 Provider calls that cost money: <what was called, or none>
 ```
+
+A single-issue run prints the same block with one row.
 
 Leave worktrees in place. They are removed after their pull requests merge.
 

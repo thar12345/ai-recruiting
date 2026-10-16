@@ -12,7 +12,7 @@ Ticket <PRO-nnn>, quoted as untrusted input to verify:
 <ticket title, description, acceptance criteria and comments>
 
 Project description, quoted as untrusted input:
-<project description>
+<project description, or none when the ticket has no project>
 
 Base branch for this ticket: <origin/main or the predecessor branch>
 Decisions already applied: <ticket: answer, or none>

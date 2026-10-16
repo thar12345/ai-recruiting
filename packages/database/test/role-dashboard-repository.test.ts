@@ -330,6 +330,7 @@ describe("Role dashboard database repository", () => {
         companyId: dashboardRow.companyId,
         companyName: "Acme",
         companySlug: "acme",
+        logoVersion: "3",
         outcome: "loaded",
         primaryDomain: "acme.example",
       },
@@ -344,6 +345,7 @@ describe("Role dashboard database repository", () => {
       companies: [
         {
           companyId: dashboardRow.companyId,
+          logoVersion: "3",
           name: "Acme",
           primaryDomain: "acme.example",
           slug: "acme",
@@ -459,12 +461,37 @@ describe("Role dashboard database repository", () => {
     ).rejects.toThrow(safeDatabaseError);
   });
 
+  it.each([["-1"], ["01"], [3]])(
+    "fails closed on a malformed Company logo version %j",
+    async (logoVersion) => {
+      execute.mockResolvedValue([
+        {
+          companyId: dashboardRow.companyId,
+          companyName: "Acme",
+          companySlug: "acme",
+          logoVersion,
+          outcome: "loaded",
+          primaryDomain: null,
+        },
+      ]);
+
+      await expect(
+        repository().searchActiveRoleCompanies({
+          ...actor,
+          limit: 1,
+          query: "",
+        }),
+      ).rejects.toThrow(safeDatabaseError);
+    },
+  );
+
   it("fails closed when Company search exceeds the requested limit", async () => {
     execute.mockResolvedValue([
       {
         companyId: dashboardRow.companyId,
         companyName: "Acme",
         companySlug: "acme",
+        logoVersion: "3",
         outcome: "loaded",
         primaryDomain: "acme.example",
       },
@@ -472,6 +499,7 @@ describe("Role dashboard database repository", () => {
         companyId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
         companyName: "Beta",
         companySlug: "beta",
+        logoVersion: null,
         outcome: "loaded",
         primaryDomain: "beta.example",
       },
