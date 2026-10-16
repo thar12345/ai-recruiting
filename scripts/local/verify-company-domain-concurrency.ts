@@ -24,6 +24,19 @@ function client(name: string): Client {
   });
 }
 
+async function waitForBlockedQuery(owner: Client, pid: number): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const result = await owner.query<{ blocked: boolean }>(
+      "select cardinality(pg_blocking_pids($1::integer)) > 0 as blocked",
+      [pid],
+    );
+    if (result.rows[0]?.blocked) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("Competing company-domain query did not block");
+}
+
 async function main(): Promise<void> {
   if (!parseCompanyDomainConcurrencyArguments(process.argv.slice(2)))
     throw new Error("arguments");
@@ -113,6 +126,8 @@ async function main(): Promise<void> {
     const backend = await second.query<{ pid: number }>(
       "select pg_backend_pid() as pid",
     );
+    const competingPid = backend.rows[0]?.pid;
+    assert(competingPid !== undefined);
     const competing = second.query<{ outcome: string }>(reuseSql, [
       member,
       auth,
@@ -122,12 +137,7 @@ async function main(): Promise<void> {
       reuseKey,
       correlation,
     ]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const blocked = await owner.query<{ blocked: boolean }>(
-      "select cardinality(pg_blocking_pids($1::integer)) > 0 as blocked",
-      [backend.rows[0]?.pid],
-    );
-    assert.equal(blocked.rows[0]?.blocked, true);
+    await waitForBlockedQuery(owner, competingPid);
     await first.query("commit");
     assert.equal((await competing).rows[0]?.outcome, "local_part_taken");
     const noPartialSetup = await owner.query<{ count: number }>(
@@ -158,12 +168,7 @@ async function main(): Promise<void> {
       sending_domain_id: string;
       outbox_event_ids: string[];
     }>(reuseSql, args);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const retryBlocked = await owner.query<{ blocked: boolean }>(
-      "select cardinality(pg_blocking_pids($1::integer)) > 0 as blocked",
-      [backend.rows[0]?.pid],
-    );
-    assert.equal(retryBlocked.rows[0]?.blocked, true);
+    await waitForBlockedQuery(owner, competingPid);
     await first.query("commit");
     const replay = await retry;
     assert.equal(replay.rows[0]?.outcome, "already_set_up");

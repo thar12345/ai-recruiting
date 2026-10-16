@@ -60,10 +60,19 @@ export async function createCompanyDomainFixture(memberId: string) {
       );
       if (setup.rows[0]?.outcome !== "set_up")
         throw new Error("Synthetic domain setup refused");
-      await owner.query("set local role provena_worker");
-      await owner.query(
-        "select private.record_provider_connection_probe('instantly','connected',null)",
+      await owner.query("set local role provena_migrator");
+      const connection = await owner.query<{ status: string }>(
+        "select status::text from app.provider_connections where provider='instantly' and scope_type='global' and scope_key='global'",
       );
+      if (connection.rows.length === 0) {
+        await owner.query("set local role provena_worker");
+        await owner.query(
+          "select private.record_provider_connection_probe('instantly','connected',null)",
+        );
+      } else if (connection.rows[0]?.status !== "connected") {
+        throw new Error("Synthetic sending connection is unavailable");
+      }
+      await owner.query("set local role provena_worker");
       await owner.query("select private.record_sending_domain_ordered($1,$2)", [
         setup.rows[0].sending_domain_id,
         domainName,
