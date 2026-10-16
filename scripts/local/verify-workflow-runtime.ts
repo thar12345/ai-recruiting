@@ -62,6 +62,7 @@ const workflowsAppId = "provena-workflows";
 export const workflowRuntimeFunctionCount = 60;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
+const sendingReconcilerFunctionId = "reconcile-sending-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
 const companyBrainRetryIntegrationModule =
   "./apps/workflows/testkit/verify-company-brain-retry-dispatch-integration.ts";
@@ -970,6 +971,19 @@ async function openProviderReconcileFixture() {
         )
       )
         throw new Error(failureMessage);
+      // The Sending reconciler's */5 cron opens a command-recovery cursor on
+      // any unrevoked global Instantly connection, disconnected or not, so a
+      // boundary inside the server window gives the fixture one. Run it here
+      // so cleanup meets that cursor on every run rather than one in twenty.
+      // The run's summary carries no command-recovery count, so prove the
+      // cursor itself exists rather than trusting a completed run.
+      await waitForCompletedRun(
+        await invokeFunction(sendingReconcilerFunctionId),
+        sendingReconcilerFunctionId,
+        dispatchTimeoutMilliseconds,
+        completedRunDependencies,
+        (output) => typeof output.controlCandidates === "number",
+      );
       await owner.query("begin transaction read only");
       try {
         await owner.query("set local role provena_migrator");
@@ -978,6 +992,16 @@ async function openProviderReconcileFixture() {
           [rows.map((row) => row.id)],
         );
         if (attempts.rows[0]?.count !== "0") throw new Error(failureMessage);
+        const commandCursors = await owner.query<{ count: string }>(
+          `select count(*)::text as count from app.integration_sync_cursors
+           where provider_connection_id=$1::uuid
+             and resource_type='sending_interactive_command_recovery'
+             and cursor_json='{}'::jsonb
+             and lease_owner is null and lease_expires_at is null`,
+          [observedIds.get("instantly")],
+        );
+        if (commandCursors.rows[0]?.count !== "1")
+          throw new Error(failureMessage);
         await owner.query("commit");
       } catch (error) {
         await owner.query("rollback").catch(() => undefined);
@@ -1026,14 +1050,18 @@ async function openProviderReconcileFixture() {
               select 1 from app.enrichment_call_gate
               where permit_id is not null
             )`);
-          // Health evaluation owns a fair cursor even with no candidates. It
-          // belongs to this fixture's newly created connection; remove only
-          // that cursor after the workers are quiescent, before its FK parent.
+          // Health evaluation and Sending command recovery each own a fair
+          // cursor even with no candidates. Both belong to this fixture's newly
+          // created connection; remove only those idle cursors, and only a
+          // command cursor that never advanced past a real transition, after
+          // the workers are quiescent and before their FK parent.
           await owner.query(
             `delete from app.integration_sync_cursors
              where provider_connection_id=any($1::uuid[])
-               and resource_type='mailbox_health_evaluation_v1'
-               and lease_owner is null and lease_expires_at is null`,
+               and lease_owner is null and lease_expires_at is null
+               and (resource_type='mailbox_health_evaluation_v1'
+                 or (resource_type='sending_interactive_command_recovery'
+                   and cursor_json='{}'::jsonb))`,
             [ids],
           );
           await owner.query(
