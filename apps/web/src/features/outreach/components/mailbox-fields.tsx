@@ -121,7 +121,7 @@ export function MailboxFields({
             <FieldLabel htmlFor={localId}>
               {t("order.fields.localPartLabel")}
             </FieldLabel>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
               <Input
                 id={localId}
                 value={draft.localPart}
@@ -134,7 +134,7 @@ export function MailboxFields({
                 }
                 className="min-w-0 flex-1"
               />
-              <span className="shrink-0 text-sm text-muted-foreground">
+              <span className="min-w-0 text-sm break-all text-muted-foreground sm:shrink-0">
                 {t("order.fields.atDomain", { domain })}
               </span>
             </div>

@@ -61,6 +61,13 @@ vi.mock("@/features/outreach/sending-domain-suggestions", () => ({
   loadSendingDomainSuggestions: mocks.loadSendingDomainSuggestions,
 }));
 
+vi.mock("../company-sending-actions", () => ({
+  loadCompanySendingDomainsAction: vi
+    .fn()
+    .mockResolvedValue({ status: "ready", roleLockVersion: "0", domains: [] }),
+  reuseCompanySendingDomainAction: vi.fn(),
+}));
+
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { LaunchCard } from "./launch-card";
@@ -1768,7 +1775,9 @@ describe("SetupSendingDialog", () => {
       title: "Recruiting Lead",
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+    });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Check mailbox 2.",

@@ -352,8 +352,12 @@ describe("schema compatibility", () => {
     // doors, and the worker calls none of them, so the stored ledger floor and
     // the worker minimum stay at 20261014222656. This web build reads
     // logo_version and calls the new doors, so the web minimum follows the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261015231424");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261015231424");
+    // 20261016054857 adds company-owned sending domains and web-only reuse
+    // doors. Existing setup and worker doors retain their contracts, keeping
+    // the runtime floor and worker minimum at 20261014222656. This web build
+    // calls the new doors, so its minimum advances with the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261016054857");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261016054857");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
   });

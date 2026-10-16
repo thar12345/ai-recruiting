@@ -12,6 +12,10 @@ const sendingActions = vi.hoisted(() => ({
   updateSendingInboxIdentityAction: vi.fn(),
 }));
 vi.mock("@/features/outreach/sending-actions", () => sendingActions);
+vi.mock("@/features/outreach/company-sending-actions", () => ({
+  loadCompanySendingDomainsAction: vi.fn(),
+  reuseCompanySendingDomainAction: vi.fn(),
+}));
 
 const reviewActions = vi.hoisted(() => ({
   pauseCampaignAction: vi.fn(),

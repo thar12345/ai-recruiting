@@ -554,6 +554,40 @@ describe("runtime database client", () => {
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
   });
 
+  it.each(["worker", "web-readiness", "worker-readiness"] as const)(
+    "refuses company-domain commands from %s before querying",
+    async (runtime) => {
+      const database = createDatabase(connectionString, { runtime });
+      const scope = {
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      };
+      await expect(
+        database.loadReusableCompanySendingDomains(scope),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.reuseCompanySendingDomain({
+          ...scope,
+          companySendingDomainId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          expectedRoleLockVersion: 0n,
+          idempotencyKey: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          correlationId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+          inboxes: [
+            {
+              localPart: "alex",
+              firstName: "Alex",
+              lastName: "Example",
+              title: "Founder",
+            },
+          ],
+        }),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+      await database.close();
+    },
+  );
+
   it("fails closed before querying from a non-interactive runtime", async () => {
     const database = createDatabase(connectionString, { runtime: "worker" });
 

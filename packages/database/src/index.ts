@@ -360,3 +360,8 @@ export { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repos
 export { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
 
 export { createSlackMemberClientFacetsRepository } from "./slack-member-client-facets-repository.ts";
+
+export {
+  createCompanySendingDomainsRepository,
+  type CompanySendingDomainsQueryExecutor,
+} from "./company-sending-domains-repository.ts";

@@ -28,6 +28,10 @@ after capture is in [triage.md](triage.md).
    `provision-role-sending-v1` places the paid done-for-you order.
    `addRoleSendingMailboxAction` queues `role-sending.mailbox.requested.v1`. Domain
    availability checks go from web to the workflows internal sending-orders route.
+   `reuseCompanySendingDomainAction` in
+   `apps/web/src/features/outreach/company-sending-actions.ts` selects a mapped
+   domain from the Role's Company. It creates a separate Role setup and queues
+   only mailbox orders, which provisioning sends as `extra_accounts`.
 5. **Warm-up and identity.** `reconcile-provider-v1` syncs provider accounts and
    warm-up analytics into `sending_inboxes`. Launch requires the warm-up floor and
    health threshold from `app.sending_warmup_policy`, plus a verified sender
@@ -80,7 +84,7 @@ after capture is in [triage.md](triage.md).
 
 | Area                  | Tables                                                                                                                                                                                                                                       |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mailboxes and domains | `sending_domains`, `sending_inboxes`, `sending_warmup_policy`, `sending_policy`                                                                                                                                                              |
+| Mailboxes and domains | `company_sending_domains`, `sending_domains`, `sending_inboxes`, `sending_warmup_policy`, `sending_policy`                                                                                                                                   |
 | Campaign and copy     | `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_memberships`, `campaign_batch_dismissals`                                                                              |
 | Contacts              | `contact_methods`, `contact_bounce_applications`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                         |
 | Enrichment            | `enrichment_policy`, `enrichment_work_items`, `enrichment_attempts`, `enrichment_call_gate`                                                                                                                                                  |
@@ -211,6 +215,11 @@ environment-wide concurrency 1.
   duplicates become `address_conflict`.
 - Send-time eligibility requires: not suppressed, `email_eligible`, a usable first
   name, and a personal, verified, non-invalidated contact.
+- A Company domain can serve multiple Roles. Each inbox belongs to exactly one
+  Role setup, and its address stays claimed after retirement. A company-domain
+  lock serializes address claims. Reuse checks Company scope and the Role revision.
+- Warm-up, readiness, capacity and retirement belong to each Role's own inboxes.
+  Retiring one setup leaves the company domain and other Role setups intact.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.

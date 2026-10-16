@@ -82,14 +82,15 @@ Newer vocabularies are `text` with a named check constraint.
 | `campaign_publication_batches` -> `campaign_memberships`                                                | Published candidates.                                               | **status** pending_enrichment to completed          |
 | `sequence_enrollments`                                                                                  | A candidate in a sequence. `sending_inbox_id`, `release_batch_id`.  | **status** `sequence_status`                        |
 | `sequence_step_executions`, `sequence_send_plans`, `enrollment_control_transitions`, `enrollment_holds` | Per-step state, stop or resume intents, holds.                      | transition **state** pending to superseded          |
-| `sending_domains` -> `sending_inboxes`                                                                  | Per-Role domain and mailboxes.                                      | domain **status**; inbox **warmup_status**          |
+| `company_sending_domains` -> `sending_domains` -> `sending_inboxes`                                     | Company domain, Role setup and exclusive mailboxes.                 | domain **status**; inbox **warmup_status**          |
 | `sending_policy`, `sending_warmup_policy`                                                               | Singleton policy rows.                                              | none                                                |
 | `mailbox_send_ledger`, `send_release_batches`, `send_execution_reservations`                            | Day plan and immutable release batches.                             | batch **state** prepared to settled                 |
 | `provider_campaigns`, `provider_campaign_transitions`, `provider_campaign_control_requests`             | Provider-side campaign state and ordered controls.                  | `launch_state`, `desired_state`, `observed_state`   |
 | `sending_release_*`, `scoped_sending_*`                                                                 | Release authority and scoped acceptance ledgers.                    | grants and receipts                                 |
 
-A done-for-you provider order has no table. It is recorded on `sending_domains`
-and `sending_inboxes` by the `private.record_sending_*` doors.
+`company_sending_domains` owns the unique physical domain and its Company.
+Role setups reference it through a Company-and-name-scoped foreign key; reuse
+creates new inboxes and extra-account intent, without another domain purchase.
 
 ### Messaging and triage
 
@@ -125,7 +126,7 @@ and `sending_inboxes` by the `private.record_sending_*` doors.
 | Sequence enrollment      | `settle_pending_enrollments`, `stop_enrollment`, `record_reply`, `record_hard_bounce`, `cascade_company_suppression`, `record_enrollment_stopped`, `complete_sequence_from_send_facts`.                                                        |
 | Triage thread            | `accept_reply_handoff`, `open_triage_thread`, `close_triage_thread_internal` and its callers.                                                                                                                                                  |
 | Submission               | `submit_from_triage`, `claim_submission_delivery`, `settle_submission_delivery`, `record_submission_decision`, `withdraw_submission`.                                                                                                          |
-| Sending domain and inbox | `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`.                                                                                                                                                    |
+| Sending domain and inbox | `setup_role_sending`, `reuse_company_sending_domain`, `add_role_sending_mailbox`, `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`.                                                                  |
 | Campaign                 | `launch_campaign`, `pause_campaign`, trigger `roles_archive_stops_campaign`.                                                                                                                                                                   |
 | Company data-use policy  | `record_company_data_use_policy`, and `create_role_draft_with_company_policy_and_job_description` for a new Company. `companies.current_data_use_policy_id` is the policy in force.                                                            |
 | Member                   | `bootstrap_member`, `bind_authenticated_member`, `manage_member_add`, `manage_member_revoke`.                                                                                                                                                  |
