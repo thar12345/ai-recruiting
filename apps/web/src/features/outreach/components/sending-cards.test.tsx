@@ -1775,7 +1775,9 @@ describe("SetupSendingDialog", () => {
       title: "Recruiting Lead",
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+    });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Check mailbox 2.",
