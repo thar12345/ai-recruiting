@@ -361,6 +361,10 @@ describe("the domain check action", () => {
     ],
     // A simulation verdict answers a question this action did not ask.
     [{ outcome: "valid" }, { outcome: "unverified" }],
+    [
+      { outcome: "suggestions", suggestions: ["warphiring.com"] },
+      { outcome: "unverified" },
+    ],
   ])("maps %o to %o", async (response, expected) => {
     mocks.requestSendingOrderCheck.mockResolvedValue(response);
 

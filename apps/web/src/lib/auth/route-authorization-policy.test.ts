@@ -70,6 +70,7 @@ describe("web authorization inventory", () => {
       "api/ready/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
       "api/roles/[roleId]/sourcing/status/route.ts",
+      "api/sending-domain-suggestions/route.ts",
       "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
       "auth/callback/route.ts",
@@ -92,6 +93,19 @@ describe("web authorization inventory", () => {
     expect(verify).toBeLessThan(parse);
     expect(source).not.toContain("@provena/integrations/slack/execution");
     expect(store).toBeGreaterThan(-1);
+  });
+
+  it("guards domain suggestions before parsing input or contacting workflows", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/sending-domain-suggestions/route.ts"),
+      "utf8",
+    );
+    const guard = source.indexOf("await requireActiveMember();");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await request.json()"));
+    expect(guard).toBeLessThan(
+      source.indexOf("await requestSendingOrderCheck("),
+    );
   });
 
   it("guards the private export attachment before resolving params or opening resources", () => {

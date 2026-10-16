@@ -174,14 +174,23 @@ async function checkDomain(
     return Object.freeze({ outcome: "restricted" as const });
   }
 
-  // The domain is known to be taken whether or not suggestions arrive, so a
-  // failed suggestion call degrades to an empty list rather than to unverified.
+  // Suggestions have their own request so their latency cannot hide a known
+  // taken verdict behind the web availability deadline.
+  return Object.freeze({ outcome: "taken" as const, suggestions: [] });
+}
+
+async function suggestDomains(
+  port: SendingInfrastructurePort,
+  domainName: string,
+  correlationId: string,
+  startedAt: number,
+): Promise<SendingOrderResponse> {
   const suggestions = await port.suggestSimilarDomains(
     { domainName },
     callContext(correlationId, "suggestions", startedAt),
   );
   return Object.freeze({
-    outcome: "taken" as const,
+    outcome: "suggestions" as const,
     suggestions:
       suggestions.outcome === "accepted"
         ? selectSuggestedDomains(suggestions.value)
@@ -235,9 +244,14 @@ async function answer(
     return unverified("not_configured");
   }
   const startedAt = Date.now();
-  return request.mode === "domain"
-    ? checkDomain(port, request.domainName, correlationId, startedAt)
-    : simulateOrder(port, request, correlationId, startedAt);
+  switch (request.mode) {
+    case "domain":
+      return checkDomain(port, request.domainName, correlationId, startedAt);
+    case "suggestions":
+      return suggestDomains(port, request.domainName, correlationId, startedAt);
+    case "simulate":
+      return simulateOrder(port, request, correlationId, startedAt);
+  }
 }
 
 async function handle(

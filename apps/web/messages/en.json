@@ -3342,6 +3342,7 @@
             "taken": "Taken",
             "takenDescription": "Someone already owns this domain. Pick an alternative below or edit the name.",
             "takenNoSuggestions": "Someone already owns this domain. Edit the name and try another.",
+            "takenLoadingSuggestions": "Someone already owns this domain. Looking for alternatives…",
             "restricted": "Restricted",
             "restrictedDescription": "The provider cannot order this domain. Choose a different name.",
             "unverified": "Not confirmed",
