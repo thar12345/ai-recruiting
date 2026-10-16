@@ -66,6 +66,7 @@ import type {
   CompanyBrainReadPort,
   CompanyBrainRecoveryPort,
   CompanyDataUsePolicyPort,
+  CompanyLogoPort,
   MemberAccessPort,
   MemberAdministrationPort,
   CompanyOverviewPort,
@@ -184,6 +185,7 @@ import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
 import { createCompanyDataUsePolicyRepository } from "./company-data-use-policy-repository.ts";
+import { createCompanyLogoRepository } from "./company-logo-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
 import { createCompanyBrainGenerationRepository } from "./company-brain-generation-repository.ts";
 import { createCompanyBrainRefreshRepository } from "./company-brain-refresh-repository.ts";
@@ -368,6 +370,7 @@ export interface Database
     CompanyBrainReadPort,
     CompanyBrainRecoveryPort,
     CompanyDataUsePolicyPort,
+    CompanyLogoPort,
     MemberAccessPort,
     CompanyOverviewPort,
     CompanySuppressionPort,
@@ -735,6 +738,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const companyDataUsePolicy = createCompanyDataUsePolicyRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const companyLogo = createCompanyLogoRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1241,6 +1248,18 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return companyDataUsePolicy.recordCompanyDataUsePolicy(...arguments_);
+    },
+    loadCompanyLogo: async (
+      ...arguments_: Parameters<CompanyLogoPort["loadCompanyLogo"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyLogo.loadCompanyLogo(...arguments_);
+    },
+    uploadCompanyLogo: async (
+      ...arguments_: Parameters<CompanyLogoPort["uploadCompanyLogo"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyLogo.uploadCompanyLogo(...arguments_);
     },
     loadCompanyRoles: async (
       ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyRoles"]>

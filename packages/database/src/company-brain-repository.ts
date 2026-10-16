@@ -33,6 +33,7 @@ const canonicalUuidPattern =
 const identityKeys = Object.freeze([
   "companyId",
   "companyName",
+  "logoVersion",
   "primaryDomain",
   "companySlug",
   "companyStatus",
@@ -147,6 +148,12 @@ function readUuid(value: unknown): string | null {
     : null;
 }
 
+function readLogoVersion(value: unknown): string | null {
+  return typeof value === "string" && /^(0|[1-9]\d{0,17})$/u.test(value)
+    ? value
+    : null;
+}
+
 function readText(value: unknown, maximum = 10_000): string | null {
   return typeof value === "string" &&
     value.trim() !== "" &&
@@ -214,11 +221,14 @@ function mapIdentity(value: unknown): CompanyReadPortResult<CompanyIdentity> {
   const primaryDomain =
     row.primaryDomain === null ? null : readText(row.primaryDomain, 253);
   const slug = readText(row.companySlug, 200);
+  const logoVersion =
+    row.logoVersion === null ? null : readLogoVersion(row.logoVersion);
   if (
     row.outcome !== "loaded" ||
     companyId === null ||
     name === null ||
     (row.primaryDomain !== null && primaryDomain === null) ||
+    (row.logoVersion !== null && logoVersion === null) ||
     slug === null ||
     row.companyStatus !== "active"
   ) {
@@ -228,6 +238,7 @@ function mapIdentity(value: unknown): CompanyReadPortResult<CompanyIdentity> {
     outcome: "loaded",
     value: Object.freeze({
       companyId,
+      logoVersion,
       name,
       primaryDomain,
       slug,
@@ -627,7 +638,8 @@ export function createCompanyBrainReadRepository(
             loaded.company_name as "companyName",
             loaded.primary_domain as "primaryDomain",
             loaded.company_slug as "companySlug",
-            loaded.company_status as "companyStatus"
+            loaded.company_status as "companyStatus",
+            loaded.logo_version::pg_catalog.text as "logoVersion"
           from private.load_company_identity(
             ${query.actorMemberId}::pg_catalog.uuid,
             ${query.actorAuthUserId}::pg_catalog.uuid,

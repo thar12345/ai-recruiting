@@ -2,10 +2,9 @@ import type { CompanyIdentity } from "@provena/application";
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
-import { PageHeader } from "@/components/product/page-header";
 import { PageState } from "@/components/page-state";
 import { Badge } from "@/components/ui/badge";
-import { CompanyAvatar } from "@/features/companies/components/company-avatar";
+import { CompanyPageHeader } from "@/features/companies/components/company-page-header";
 
 export type CompanyLivePageProps = Readonly<{
   brain: ReactNode;
@@ -25,13 +24,14 @@ export function CompanyLivePage({
   const t = useTranslations("Product.Company");
   return (
     <div className="flex min-h-svh flex-col">
-      <PageHeader
+      <CompanyPageHeader
+        companyId={identity.companyId}
+        companySlug={identity.slug}
+        logoVersion={identity.logoVersion}
+        name={identity.name}
+        primaryDomain={identity.primaryDomain}
         title={
           <span className="flex items-center gap-3">
-            <CompanyAvatar
-              name={identity.name}
-              primaryDomain={identity.primaryDomain}
-            />
             <span>{identity.name}</span>
             <Badge variant="success">{t(`status.${identity.status}`)}</Badge>
           </span>

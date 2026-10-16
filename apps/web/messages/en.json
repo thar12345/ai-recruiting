@@ -1808,6 +1808,23 @@
       "status": {
         "active": "Active"
       },
+      "logo": {
+        "upload": "Upload a logo for {company}",
+        "replace": "Replace the logo for {company}",
+        "hint": "PNG, JPEG or WebP, up to 256 KB",
+        "uploading": "Uploading logo…",
+        "uploaded": "Logo updated.",
+        "errors": {
+          "tooLarge": "The logo must be 256 KB or smaller.",
+          "unsupported": "Use a PNG, JPEG or WebP image.",
+          "invalid": "Choose an image file to upload.",
+          "forbidden": "You no longer have access to change this logo.",
+          "notFound": "This company could not be found.",
+          "companyInactive": "This company is archived, so its logo cannot change.",
+          "conflict": "The logo changed since this page loaded. Reload and try again.",
+          "unavailable": "The logo could not be saved. Try again."
+        }
+      },
       "brain": {
         "title": "Company Brain",
         "description": "A fixed research summary used across every role.",

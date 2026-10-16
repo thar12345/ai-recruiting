@@ -14,14 +14,22 @@ vi.mock("@/components/ui/avatar", () => ({
 
 import {
   CompanyAvatar,
+  companyAvatarSrc,
   companyInitials,
   companyLogoUrl,
 } from "./company-avatar";
 
+const companyId = "00000000-0000-4000-8000-000000000301";
+
 describe("CompanyAvatar", () => {
   it("renders the Company's own favicon when its primary domain is present", () => {
     const { container } = render(
-      <CompanyAvatar name="Acme Corporation" primaryDomain="Acme.Example" />,
+      <CompanyAvatar
+        companyId={companyId}
+        logoVersion={null}
+        name="Acme Corporation"
+        primaryDomain="Acme.Example"
+      />,
     );
 
     expect(companyLogoUrl("Acme.Example")).toBe(
@@ -34,9 +42,34 @@ describe("CompanyAvatar", () => {
     expect(screen.getByText("AC")).toBeInTheDocument();
   });
 
-  it("keeps deterministic initials when no safe domain is available", () => {
+  it("prefers an uploaded logo, versioned in its URL, over the favicon", () => {
     const { container } = render(
-      <CompanyAvatar name="Ångström" primaryDomain={null} />,
+      <CompanyAvatar
+        companyId={companyId}
+        logoVersion="3"
+        name="Acme Corporation"
+        primaryDomain="acme.example"
+      />,
+    );
+
+    expect(container.querySelector("img")).toHaveAttribute(
+      "src",
+      `/api/companies/${companyId}/logo?v=3`,
+    );
+    expect(companyAvatarSrc(companyId, "0", null)).toBe(
+      `/api/companies/${companyId}/logo?v=0`,
+    );
+    expect(screen.getByText("AC")).toBeInTheDocument();
+  });
+
+  it("keeps deterministic initials when no logo or safe domain is available", () => {
+    const { container } = render(
+      <CompanyAvatar
+        companyId={companyId}
+        logoVersion={null}
+        name="Ångström"
+        primaryDomain={null}
+      />,
     );
 
     expect(container.querySelector("img")).toBeNull();

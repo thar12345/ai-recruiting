@@ -88,6 +88,8 @@ export type RoleIdentity = Readonly<{
 
 export type RoleCompanyOption = Readonly<{
   companyId: string;
+  /** Version of the Member-uploaded logo, or null when none was uploaded. */
+  logoVersion: string | null;
   name: string;
   primaryDomain: string | null;
   slug: string;

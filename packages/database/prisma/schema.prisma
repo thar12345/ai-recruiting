@@ -481,6 +481,7 @@ model companies {
   company_data_use_policies_companies_current_data_use_policy_idTocompany_data_use_policies company_data_use_policies?       @relation("companies_current_data_use_policy_idTocompany_data_use_policies", fields: [current_data_use_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "companies_current_data_use_policy_fkey")
   company_brains                                                                            company_brains?
   company_data_use_policies_company_data_use_policies_company_idTocompanies                 company_data_use_policies[]      @relation("company_data_use_policies_company_idTocompanies")
+  company_logos                                                                             company_logos?
   company_profile_facts                                                                     company_profile_facts[]
   company_suppressions                                                                      company_suppressions[]
   contact_safety_checks                                                                     contact_safety_checks[]
@@ -611,6 +612,22 @@ model company_data_use_policies {
   members                                                                   members     @relation(fields: [recorded_by_member_id], references: [id], onUpdate: NoAction)
 
   @@index([company_id, effective_from(sort: Desc), recorded_at(sort: Desc), id(sort: Desc)], map: "company_data_use_policies_company_effective_idx")
+  @@schema("app")
+}
+
+model company_logos {
+  company_id            String    @id @db.Uuid
+  media_type            String
+  content               Bytes
+  byte_size             Int
+  sha256                String
+  uploaded_by_member_id String    @db.Uuid
+  uploaded_at           DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version          BigInt    @default(0)
+  created_at            DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  companies             companies @relation(fields: [company_id], references: [id], onUpdate: NoAction)
+  members               members   @relation(fields: [uploaded_by_member_id], references: [id], onUpdate: NoAction)
+
   @@schema("app")
 }
 
@@ -1627,6 +1644,7 @@ model members {
   company_brain_items                                                     company_brain_items[]
   company_brain_versions                                                  company_brain_versions[]
   company_data_use_policies                                               company_data_use_policies[]
+  company_logos                                                           company_logos[]
   company_profile_facts                                                   company_profile_facts[]
   company_suppressions_company_suppressions_created_by_member_idTomembers company_suppressions[]                      @relation("company_suppressions_created_by_member_idTomembers")
   company_suppressions_company_suppressions_revoked_by_member_idTomembers company_suppressions[]                      @relation("company_suppressions_revoked_by_member_idTomembers")
