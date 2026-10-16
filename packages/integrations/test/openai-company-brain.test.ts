@@ -622,21 +622,19 @@ describe("OpenAI Company Brain adapter", () => {
       ]),
     );
     const sender = {
-      create: vi
-        .fn()
-        .mockResolvedValue(
-          response({
-            output: [
-              {
-                action: { type: "search", sources: [] },
-                id: "empty_search_synthetic",
-                status: "completed",
-                type: "web_search_call",
-              },
-            ],
-            output_text: JSON.stringify(output),
-          }),
-        ),
+      create: vi.fn().mockResolvedValue(
+        response({
+          output: [
+            {
+              action: { type: "search", sources: [] },
+              id: "empty_search_synthetic",
+              status: "completed",
+              type: "web_search_call",
+            },
+          ],
+          output_text: JSON.stringify(output),
+        }),
+      ),
     };
     const result =
       await createOpenAICompanyBrainResearchFromSender(sender).research(
