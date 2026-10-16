@@ -25,7 +25,7 @@ select ('00000000-0000-4000-8000-0000000189' || n::text)::uuid,
 from generate_series(11,14) n;
 reset role;
 create temp table company_domain_fixture(label text primary key,id uuid);
-grant select,insert on company_domain_fixture to provena_web,provena_worker;
+grant select,insert on company_domain_fixture to provena_web,provena_worker,provena_migrator;
 
 set local role provena_web;
 insert into company_domain_fixture
@@ -38,11 +38,12 @@ select is((select domains_json from private.load_reusable_company_sending_domain
 set local role provena_worker;
 select private.record_provider_connection_probe('instantly','connected',null);
 select private.record_sending_domain_ordered((select id from company_domain_fixture where label='domain'),'shared.example.test');
-reset role;
+set local role provena_migrator;
 update app.sending_inboxes set warmup_status='ready',warmup_started_at=transaction_timestamp()-interval '30 days',warmup_health_score=100 where sending_domain_id=(select id from company_domain_fixture where label='domain');
 select is((select count(*)::integer from app.company_sending_domains where domain_name='shared.example.test'),1,'new orders create a single company domain identity');
 insert into company_domain_fixture select 'original-inbox',id from app.sending_inboxes where sending_domain_id=(select id from company_domain_fixture where label='domain');
 
+reset role;
 create function pg_temp.reuse_company_domain_test(target integer, expected bigint, boxes jsonb, request_id uuid)
 returns table(outcome text,sending_domain_id uuid,outbox_event_ids uuid[])
 language sql as $function$
@@ -57,11 +58,11 @@ set local role provena_web;
 select is((select outcome from private.reuse_company_sending_domain('00000000-0000-4000-8000-000000018902','00000000-0000-4000-8000-000000018999','00000000-0000-4000-8000-000000018912',(select id from company_domain_fixture where label='domain'),0,'[]','00000000-0000-4000-8000-000000018951','00000000-0000-4000-8000-000000018950')), 'actor_forbidden','reuse checks the active actor pair before inputs');
 select is((select outcome from pg_temp.reuse_company_domain_test(12,0,'[1]','00000000-0000-4000-8000-000000018951')), 'invalid_request','scalar mailbox entries return a closed refusal');
 select is((select outcome from pg_temp.reuse_company_domain_test(99,0,'[{"localPart":"jamie","firstName":"Jamie","lastName":"Example","title":"Founder"}]','00000000-0000-4000-8000-000000018951')), 'role_not_found','a missing role cannot reuse a domain');
-reset role;
+set local role provena_migrator;
 update app.roles set status='archived' where id='00000000-0000-4000-8000-000000018913';
 set local role provena_web;
 select is((select outcome from pg_temp.reuse_company_domain_test(13,0,'[{"localPart":"jamie","firstName":"Jamie","lastName":"Example","title":"Founder"}]','00000000-0000-4000-8000-000000018951')), 'role_not_found','an archived role cannot reuse a domain');
-reset role;
+set local role provena_migrator;
 update app.roles set status='active' where id='00000000-0000-4000-8000-000000018913';
 set local role provena_web;
 select is((select pg_catalog.jsonb_array_length(domains_json) from private.load_reusable_company_sending_domains('00000000-0000-4000-8000-000000018902','00000000-0000-4000-8000-000000018901','00000000-0000-4000-8000-000000018912')),1,'the second role sees its company domain');
@@ -77,7 +78,7 @@ select is((select outcome from pg_temp.reuse_company_domain_test(12,0,'[{"localP
 select is((select outcome from pg_temp.reuse_company_domain_test(12,0,'[{"localPart":"different","firstName":"Jamie","lastName":"Example","title":"Founder"}]','00000000-0000-4000-8000-000000018951')), 'conflict','an idempotency key cannot order different inboxes');
 select is((select outcome from pg_temp.reuse_company_domain_test(12,1,'[{"localPart":"different","firstName":"Jamie","lastName":"Example","title":"Founder"}]','00000000-0000-4000-8000-000000018952')), 'role_already_set_up','a role cannot attach a second live setup');
 select is((select outcome from private.add_role_sending_mailbox('00000000-0000-4000-8000-000000018902','00000000-0000-4000-8000-000000018901','00000000-0000-4000-8000-000000018911','jamie','Jamie','Example','Founder','shared-domain-add-taken','00000000-0000-4000-8000-000000018950')), 'local_part_taken','later add-mailbox orders check addresses across all roles on the domain');
-reset role;
+set local role provena_migrator;
 select is((select count(*)::integer from app.company_sending_domains where domain_name='shared.example.test'),1,'reuse does not create another company domain');
 select is((select count(*)::integer from app.sending_domains where domain_name='shared.example.test'),2,'each role has an independent sending setup');
 select is((select count(*)::integer from app.sending_inboxes where sending_domain_id=(select id from company_domain_fixture where label='second-setup') and warmup_status='not_started' and warmup_started_at is null),2,'new role inboxes do not inherit existing warm-up');
@@ -90,7 +91,7 @@ set local role provena_web;
 select * from private.retire_role_sending('00000000-0000-4000-8000-000000018902','00000000-0000-4000-8000-000000018901','00000000-0000-4000-8000-000000018911','00000000-0000-4000-8000-000000018950');
 select is((select pg_catalog.jsonb_array_length(domains_json) from private.load_reusable_company_sending_domains('00000000-0000-4000-8000-000000018902','00000000-0000-4000-8000-000000018901','00000000-0000-4000-8000-000000018913')),1,'retiring the original setup does not discard the company domain');
 select is((select outcome from pg_temp.reuse_company_domain_test(13,0,'[{"localPart":"alex","firstName":"Alex","lastName":"Example","title":"Founder"}]','00000000-0000-4000-8000-000000018953')), 'local_part_taken','retired mailbox addresses remain exclusive');
-reset role;
+set local role provena_migrator;
 select is((select count(*)::integer from app.sending_inboxes where sending_domain_id=(select id from company_domain_fixture where label='second-setup') and retired_at is null),2,'retiring one role leaves the other role inboxes intact');
 
 select * from finish();
