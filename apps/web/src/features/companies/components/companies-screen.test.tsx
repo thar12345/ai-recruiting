@@ -1,7 +1,19 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import {
+  createElement,
+  type ComponentProps,
+  type PropsWithChildren,
+} from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
+
+// The real image only mounts once the browser has loaded it.
+vi.mock("@/components/ui/avatar", () => ({
+  Avatar: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  AvatarFallback: ({ children }: PropsWithChildren) => <span>{children}</span>,
+  AvatarImage: (props: ComponentProps<"img">) => createElement("img", props),
+}));
 
 import { CompaniesScreen } from "./companies-screen";
 
@@ -13,6 +25,7 @@ describe("CompaniesScreen", () => {
           companies: [
             {
               companyId: "00000000-0000-4000-8000-000000000401",
+              logoVersion: null,
               name: "Acme Corporation",
               primaryDomain: "acme.example",
               slug: "acme",
@@ -29,6 +42,30 @@ describe("CompaniesScreen", () => {
     expect(screen.getByText("AC")).toBeVisible();
     expect(screen.getByText("acme.example")).toBeVisible();
     expect(screen.queryByText("Preview data")).not.toBeInTheDocument();
+  });
+
+  it("draws an uploaded logo by its version instead of the favicon", () => {
+    const { container } = renderWithIntl(
+      <CompaniesScreen
+        state={{
+          companies: [
+            {
+              companyId: "00000000-0000-4000-8000-000000000401",
+              logoVersion: "5",
+              name: "Acme Corporation",
+              primaryDomain: "acme.example",
+              slug: "acme",
+            },
+          ],
+          status: "ready",
+        }}
+      />,
+    );
+
+    expect(container.querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/companies/00000000-0000-4000-8000-000000000401/logo?v=5",
+    );
   });
 
   it("renders the empty state when no persisted Companies exist", () => {

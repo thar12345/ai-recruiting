@@ -628,6 +628,8 @@ function databaseHandle(
     deadLetterSourcingChecklistRescore: vi.fn(),
     updateRoleSchedulingUrl: vi.fn(),
     recordCompanyDataUsePolicy: vi.fn(),
+    loadCompanyLogo: vi.fn(),
+    uploadCompanyLogo: vi.fn(),
   } satisfies Database;
 }
 

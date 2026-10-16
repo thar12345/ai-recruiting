@@ -29,6 +29,7 @@ function readyState(
       companyOptions: [
         {
           companyId: "00000000-0000-4000-8000-000000000401",
+          logoVersion: null,
           name: "Acme",
           primaryDomain: "acme.example",
           slug: "acme",

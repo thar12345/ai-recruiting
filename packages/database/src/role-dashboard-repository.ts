@@ -75,6 +75,7 @@ const companyResultKeys = Object.freeze([
   "companyId",
   "companyName",
   "companySlug",
+  "logoVersion",
   "outcome",
   "primaryDomain",
 ] as const);
@@ -116,6 +117,12 @@ function normalizeUuid(value: unknown): string | null {
 
 function readCanonicalUuid(value: unknown): string | null {
   return typeof value === "string" && canonicalUuidPattern.test(value)
+    ? value
+    : null;
+}
+
+function readLogoVersion(value: unknown): string | null {
+  return typeof value === "string" && /^(0|[1-9]\d{0,17})$/u.test(value)
     ? value
     : null;
 }
@@ -423,6 +430,7 @@ function mapCompanies(
       first.companyId !== null ||
       first.companyName !== null ||
       first.companySlug !== null ||
+      first.logoVersion !== null ||
       first.primaryDomain !== null
     ) {
       throw new Error("Invalid Role Company search result.");
@@ -444,6 +452,7 @@ function mapCompanies(
         rows.length !== 1 ||
         row.companyName !== null ||
         row.companySlug !== null ||
+        row.logoVersion !== null ||
         row.primaryDomain !== null
       ) {
         throw new Error("Invalid Role Company search result.");
@@ -455,17 +464,22 @@ function mapCompanies(
     const slug = readText(row.companySlug);
     const primaryDomain =
       row.primaryDomain === null ? null : readText(row.primaryDomain);
+    const logoVersion =
+      row.logoVersion === null ? null : readLogoVersion(row.logoVersion);
     if (
       companyId === null ||
       seen.has(companyId) ||
       name === null ||
       slug === null ||
-      (row.primaryDomain !== null && primaryDomain === null)
+      (row.primaryDomain !== null && primaryDomain === null) ||
+      (row.logoVersion !== null && logoVersion === null)
     ) {
       throw new Error("Invalid Role Company search result.");
     }
     seen.add(companyId);
-    companies.push(Object.freeze({ companyId, name, primaryDomain, slug }));
+    companies.push(
+      Object.freeze({ companyId, logoVersion, name, primaryDomain, slug }),
+    );
   }
   if (companies.length > requestedLimit) {
     throw new Error("Invalid Role Company search result.");
@@ -662,7 +676,8 @@ export function createRoleDashboardRepository(
             loaded.company_id as "companyId",
             loaded.company_name as "companyName",
             loaded.company_slug as "companySlug",
-            loaded.primary_domain as "primaryDomain"
+            loaded.primary_domain as "primaryDomain",
+            loaded.logo_version::pg_catalog.text as "logoVersion"
           from private.search_active_role_companies(
             ${actor.actorMemberId}::pg_catalog.uuid,
             ${actor.actorAuthUserId}::pg_catalog.uuid,
