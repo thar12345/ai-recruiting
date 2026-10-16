@@ -67,6 +67,15 @@ const base = [
   { outcome: "loaded", row: null, summary },
   { outcome: "loaded", row, summary: null },
 ];
+// vi.fn() erases the generic parameter of the transaction signature, so spy on
+// a property that keeps the declared generic type instead.
+function spyOnTransaction(
+  implementation: CampaignMembersReadTransaction,
+): CampaignMembersReadTransaction {
+  const host = { transaction: implementation };
+  vi.spyOn(host, "transaction");
+  return host.transaction;
+}
 function setup(
   baseValue: unknown = base,
   factories: CampaignMembersOptionalReaderFactories = {},
@@ -95,11 +104,7 @@ function setup(
     if (statement === "later facet") return [];
     throw new Error("unexpected SQL");
   });
-  const transaction = vi.fn(
-    async <T>(
-      read: (execute: CampaignPublicationQueryExecutor) => Promise<T>,
-    ) => read(execute),
-  );
+  const transaction = spyOnTransaction((read) => read(execute));
   return {
     port: createCampaignMembersRepository(transaction, factories),
     transaction,
@@ -163,7 +168,7 @@ describe("one-handle publication snapshot", () => {
   );
   it("returns whole-read unavailable after three explicit rollback attempts", async () => {
     const fixture = setup();
-    const transaction = vi.fn(fixture.transaction);
+    const transaction = spyOnTransaction(fixture.transaction);
     const port = createCampaignMembersRepository(transaction, {
       sending: () => ({
         loadMemberSendingFacets: async () => {
@@ -869,6 +874,9 @@ describe("mock-only cross-project member projection seam", () => {
     sendingBucket: "queued" | "in_sequence" | "stopped" | null,
     order: string[],
   ): CampaignMembersOptionalReaderFactories {
+    // A membership still waiting on enrichment has no Sending summary.
+    const sendingStatus =
+      expectedStatus === "pending_enrichment" ? null : expectedStatus;
     return {
       exports: () => async () => {
         order.push("publish");
@@ -908,14 +916,14 @@ describe("mock-only cross-project member projection seam", () => {
             kind: "available",
             value: {
               members:
-                sendingBucket === null
+                sendingBucket === null || sendingStatus === null
                   ? []
                   : [
                       {
                         membershipId: id(10),
-                        baseStatus: expectedStatus,
+                        baseStatus: sendingStatus,
                         summary: {
-                          baseStatus: expectedStatus,
+                          baseStatus: sendingStatus,
                           bucket: sendingBucket,
                         },
                       },

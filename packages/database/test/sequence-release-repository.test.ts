@@ -24,14 +24,26 @@ const result = {
   ledgerDay: "2026-09-08",
 };
 
+// vi.fn() erases the executor's generic row type, so wrap a typed property in a
+// spy. A driver hands back unvalidated rows typed by the caller; the single
+// widening cast below stands in for that and is exactly what the repository
+// must not trust.
+function executorReturning(rows: readonly unknown[] = []) {
+  const host: { execute: SequenceReleaseQueryExecutor } = {
+    execute: async <T = unknown>() => rows as readonly T[],
+  };
+  const spy = vi.spyOn(host, "execute");
+  return { execute: host.execute, spy };
+}
+
 describe("sequence release repository", () => {
   it("binds the complete frozen release identity in one protected call", async () => {
-    const execute = vi.fn<SequenceReleaseQueryExecutor>(async () => [result]);
+    const { execute, spy } = executorReturning([result]);
     await expect(
       createSequenceReleaseRepository(execute).releaseMembers(command),
     ).resolves.toEqual(result);
-    expect(execute).toHaveBeenCalledTimes(1);
-    const call = execute.mock.calls[0]!;
+    expect(spy).toHaveBeenCalledTimes(1);
+    const call = spy.mock.calls[0]!;
     expect(call[0].join("?").replace(/\s+/gu, " ").trim()).toBe(
       'select released.outcome, released.batch_id as "batchId", released.released_count as "releasedCount", released.excluded_json as "excluded", released.ledger_day::text as "ledgerDay" from private.release_members( ?::uuid, ?::uuid, ?::uuid[], ?::uuid, ?::text, ?::uuid ) as released',
     );
@@ -46,14 +58,14 @@ describe("sequence release repository", () => {
   });
 
   it("rejects malformed input without querying", async () => {
-    const execute = vi.fn<SequenceReleaseQueryExecutor>();
+    const { execute, spy } = executorReturning();
     await expect(
       createSequenceReleaseRepository(execute).releaseMembers({
         ...command,
         candidateMemberIds: [],
       }),
     ).rejects.toEqual(new SequenceReleaseRepositoryError("invalid_input"));
-    expect(execute).not.toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -61,7 +73,7 @@ describe("sequence release repository", () => {
     { rows: [result, result] },
     { rows: [{ ...result, providerPayload: "private" }] },
   ])("rejects malformed protected output", async ({ rows }) => {
-    const execute = vi.fn<SequenceReleaseQueryExecutor>(async () => rows);
+    const { execute } = executorReturning(rows);
     await expect(
       createSequenceReleaseRepository(execute).releaseMembers(command),
     ).rejects.toEqual(new SequenceReleaseRepositoryError("invalid_result"));
