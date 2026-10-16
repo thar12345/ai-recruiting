@@ -598,6 +598,9 @@ describe("sending sync repository connection", () => {
 describe("sendingSyncStoreFor", () => {
   it("presents the store's members under the port's names", async () => {
     const store = {
+      recordSendingMailboxIdentityObservation: vi
+        .fn()
+        .mockResolvedValue("verified"),
       listMailboxesForSync: vi.fn().mockResolvedValue([]),
       loadProviderConnectionStatus: vi.fn().mockResolvedValue(null),
       recordProviderConnectionProbe: vi.fn().mockResolvedValue(undefined),
@@ -618,12 +621,24 @@ describe("sendingSyncStoreFor", () => {
       externalId: "sample@sync-lane.example.invalid",
       sendingInboxId,
     };
+    const identityObservation = {
+      email: "sample@sync-lane.example.invalid",
+      firstName: "Sample",
+      identityRevision: "1",
+      lastName: "Mailbox",
+      observedAt,
+      providerMappingId,
+      sendingInboxId,
+    };
 
     await expect(port.listMailboxesForSync({ limit: 5 })).resolves.toEqual([]);
     await expect(
       port.loadConnectionStatus({ provider: "instantly" }),
     ).resolves.toBeNull();
     await port.recordConnectionProbe(probe);
+    await expect(
+      port.recordIdentityObservation(identityObservation),
+    ).resolves.toBe("verified");
     await expect(port.recordObservation(observation())).resolves.toEqual({
       domainStatus: "warming",
       inboxStatus: "warming",
@@ -637,6 +652,9 @@ describe("sendingSyncStoreFor", () => {
       provider: "instantly",
     });
     expect(store.recordProviderConnectionProbe).toHaveBeenCalledWith(probe);
+    expect(store.recordSendingMailboxIdentityObservation).toHaveBeenCalledWith(
+      identityObservation,
+    );
     expect(store.recordSendingInboxObservation).toHaveBeenCalledWith(
       observation(),
     );

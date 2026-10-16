@@ -417,7 +417,7 @@ describe("sending history cursor repository", () => {
   });
 
   it("accepts legacy cursor state and upgrades it on settlement", async () => {
-    const legacy = cursorState();
+    const legacy: Record<string, unknown> = cursorState();
     delete legacy.retryAt;
     legacy.schemaVersion = 1;
     const execute = vi

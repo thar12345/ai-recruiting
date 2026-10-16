@@ -225,7 +225,9 @@ describe("claimSourcingRun", () => {
 });
 
 describe("persistSourcingRunChunk", () => {
-  const normalizedRow = Object.freeze({
+  const scoredRow = Object.freeze({
+    band: null,
+    checklistEvidence: null,
     contentChecksum:
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     currentCompanyName: null,
@@ -272,7 +274,7 @@ describe("persistSourcingRunChunk", () => {
     const result = await port.persistSourcingRunChunk({
       claimToken: ids.claim,
       jobId: ids.job,
-      rows: [normalizedRow],
+      rows: [scoredRow],
     });
     expect(result).toEqual({
       identityConflictCount: 0,
@@ -281,7 +283,7 @@ describe("persistSourcingRunChunk", () => {
       runDuplicateCount: 0,
     });
     const call = execute.mock.calls[0]!;
-    expect(JSON.parse(call[3] as string)).toEqual([normalizedRow]);
+    expect(JSON.parse(call[3] as string)).toEqual([scoredRow]);
   });
 
   it("refuses locally rather than querying with zero rows", async () => {

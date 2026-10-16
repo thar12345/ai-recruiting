@@ -17,7 +17,7 @@ const occurredAt = new Date("2026-08-30T12:00:00.000Z");
 function command(
   overrides: Partial<TransitionCandidateCommand> = {},
 ): TransitionCandidateCommand {
-  return Object.freeze({
+  return Object.freeze<TransitionCandidateCommand>({
     actor: { kind: "member", memberId },
     candidacyId,
     causationId: null,

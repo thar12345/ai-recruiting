@@ -804,11 +804,8 @@ describe("correcting a mailbox identity", () => {
       await repository(execute).updateSendingInboxIdentity(identityCommand);
 
     expect(result).toEqual({ outcome: "updated" });
-    const [query, ...values] = execute.mock.calls[0] as [
-      TemplateStringsArray,
-      ...unknown[],
-    ];
-    expect(query.join("?")).toContain("private.update_sending_inbox_identity");
+    const [query, ...values] = vi.mocked(execute).mock.calls[0] ?? [];
+    expect(query?.join("?")).toContain("private.update_sending_inbox_identity");
     expect(values).toEqual([
       memberId,
       authUserId,
@@ -889,11 +886,8 @@ describe("retiring a Role's sending", () => {
       mailboxes: [retiredMailbox],
       outcome: "retired",
     });
-    const [query, ...values] = execute.mock.calls[0] as [
-      TemplateStringsArray,
-      ...unknown[],
-    ];
-    expect(query.join("?")).toContain("private.retire_role_sending");
+    const [query, ...values] = vi.mocked(execute).mock.calls[0] ?? [];
+    expect(query?.join("?")).toContain("private.retire_role_sending");
     expect(values).toEqual([memberId, authUserId, roleId, correlationId]);
   });
 

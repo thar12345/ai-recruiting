@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createSendingReleaseRepository,
   SendingReleaseRepositoryError,
+  type SendingReleaseQueryExecutor,
 } from "../src/sending-release-repository.ts";
 
 const batchId = "11111111-1111-4111-8111-111111111111";
@@ -42,7 +43,7 @@ function payloadRow(overrides: Record<string, unknown> = {}) {
 }
 
 function repository(result: unknown) {
-  const execute = vi.fn(async () => result);
+  const execute = vi.fn<SendingReleaseQueryExecutor>(async () => result);
   return { execute, store: createSendingReleaseRepository(execute) };
 }
 

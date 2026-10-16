@@ -132,9 +132,9 @@ describe("enrollment control repository", () => {
         transitionId: id("1"),
         workerId: "worker",
       }),
-    ).rejects.toMatchObject<Partial<EnrollmentControlRepositoryError>>({
+    ).rejects.toMatchObject({
       code: "invalid_result",
-    });
+    } satisfies Partial<EnrollmentControlRepositoryError>);
 
     const failed = vi
       .fn<EnrollmentControlQueryExecutor>()
@@ -146,8 +146,8 @@ describe("enrollment control repository", () => {
           transitionId: id("1"),
         },
       ),
-    ).rejects.toMatchObject<Partial<EnrollmentControlRepositoryError>>({
+    ).rejects.toMatchObject({
       code: "query_failed",
-    });
+    } satisfies Partial<EnrollmentControlRepositoryError>);
   });
 });

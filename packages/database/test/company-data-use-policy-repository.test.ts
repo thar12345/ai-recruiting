@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createCompanyDataUsePolicyRepository } from "../src/company-data-use-policy-repository.js";
+import {
+  createCompanyDataUsePolicyRepository,
+  type CompanyDataUsePolicyQueryExecutor,
+} from "../src/company-data-use-policy-repository.js";
 
 const ids = Object.freeze({
   auth: "00000000-0000-4000-8000-000000000001",
@@ -53,7 +56,7 @@ const recordCommand = {
   trainingUse: "denied",
 } as const;
 
-function repository(execute: ReturnType<typeof vi.fn>) {
+function repository(execute: CompanyDataUsePolicyQueryExecutor) {
   return createCompanyDataUsePolicyRepository(
     execute,
     () => new Error(safeError),
@@ -62,7 +65,9 @@ function repository(execute: ReturnType<typeof vi.fn>) {
 
 describe("Company data-use policy repository: load", () => {
   it("maps the history newest first with dates and the current pointer", async () => {
-    const execute = vi.fn().mockResolvedValue([loadedRow]);
+    const execute = vi
+      .fn<CompanyDataUsePolicyQueryExecutor>()
+      .mockResolvedValue([loadedRow]);
 
     const result = await repository(execute).loadCompanyDataUsePolicies(
       actor,
@@ -98,14 +103,16 @@ describe("Company data-use policy repository: load", () => {
   });
 
   it("maps a Company with no policy to an empty history", async () => {
-    const execute = vi.fn().mockResolvedValue([
-      {
-        companyLockVersion: "0",
-        currentPolicyId: null,
-        outcome: "loaded",
-        policiesJson: [],
-      },
-    ]);
+    const execute = vi
+      .fn<CompanyDataUsePolicyQueryExecutor>()
+      .mockResolvedValue([
+        {
+          companyLockVersion: "0",
+          currentPolicyId: null,
+          outcome: "loaded",
+          policiesJson: [],
+        },
+      ]);
     await expect(
       repository(execute).loadCompanyDataUsePolicies(actor, ids.company),
     ).resolves.toEqual({
@@ -121,14 +128,16 @@ describe("Company data-use policy repository: load", () => {
   it.each(["actor_forbidden", "not_found"])(
     "maps the %s refusal",
     async (outcome) => {
-      const execute = vi.fn().mockResolvedValue([
-        {
-          companyLockVersion: null,
-          currentPolicyId: null,
-          outcome,
-          policiesJson: null,
-        },
-      ]);
+      const execute = vi
+        .fn<CompanyDataUsePolicyQueryExecutor>()
+        .mockResolvedValue([
+          {
+            companyLockVersion: null,
+            currentPolicyId: null,
+            outcome,
+            policiesJson: null,
+          },
+        ]);
       await expect(
         repository(execute).loadCompanyDataUsePolicies(actor, ids.company),
       ).resolves.toEqual({ outcome });
@@ -194,14 +203,18 @@ describe("Company data-use policy repository: load", () => {
       ],
     ],
   ])("fails closed on %s", async (_label, rows) => {
-    const execute = vi.fn().mockResolvedValue(rows);
+    const execute = vi
+      .fn<CompanyDataUsePolicyQueryExecutor>()
+      .mockResolvedValue(rows);
     await expect(
       repository(execute).loadCompanyDataUsePolicies(actor, ids.company),
     ).rejects.toThrow(safeError);
   });
 
   it("raises the safe error when the database call fails", async () => {
-    const execute = vi.fn().mockRejectedValue(new Error("synthetic secret"));
+    const execute = vi
+      .fn<CompanyDataUsePolicyQueryExecutor>()
+      .mockRejectedValue(new Error("synthetic secret"));
     await expect(
       repository(execute).loadCompanyDataUsePolicies(actor, ids.company),
     ).rejects.toThrow(safeError);
@@ -210,14 +223,16 @@ describe("Company data-use policy repository: load", () => {
 
 describe("Company data-use policy repository: record", () => {
   it("passes the exact command to the door and maps a recording", async () => {
-    const execute = vi.fn().mockResolvedValue([
-      {
-        lockVersion: "3",
-        outcome: "recorded",
-        policyId: ids.newer,
-        wasReplayed: false,
-      },
-    ]);
+    const execute = vi
+      .fn<CompanyDataUsePolicyQueryExecutor>()
+      .mockResolvedValue([
+        {
+          lockVersion: "3",
+          outcome: "recorded",
+          policyId: ids.newer,
+          wasReplayed: false,
+        },
+      ]);
 
     await expect(
       repository(execute).recordCompanyDataUsePolicy(recordCommand),
@@ -327,14 +342,18 @@ describe("Company data-use policy repository: record", () => {
       ],
     ],
   ])("fails closed on %s", async (_label, rows) => {
-    const execute = vi.fn().mockResolvedValue(rows);
+    const execute = vi
+      .fn<CompanyDataUsePolicyQueryExecutor>()
+      .mockResolvedValue(rows);
     await expect(
       repository(execute).recordCompanyDataUsePolicy(recordCommand),
     ).rejects.toThrow(safeError);
   });
 
   it("raises the safe error when the database call fails", async () => {
-    const execute = vi.fn().mockRejectedValue(new Error("synthetic secret"));
+    const execute = vi
+      .fn<CompanyDataUsePolicyQueryExecutor>()
+      .mockRejectedValue(new Error("synthetic secret"));
     await expect(
       repository(execute).recordCompanyDataUsePolicy(recordCommand),
     ).rejects.toThrow(safeError);
