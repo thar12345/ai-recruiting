@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createCampaignSendingStateRepository } from "../src/campaign-sending-state-repository.ts";
+import {
+  createCampaignSendingStateRepository,
+  type CampaignSendingStateQueryExecutor,
+} from "../src/campaign-sending-state-repository.ts";
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -7,7 +10,7 @@ const query = { actorMemberId: id(1), actorAuthUserId: id(2), roleId: id(3) };
 
 describe("campaign Sending state repository", () => {
   it("uses one protected active-pair Role read", async () => {
-    const execute = vi.fn(async () => [
+    const execute = vi.fn<CampaignSendingStateQueryExecutor>(async () => [
       {
         result: {
           outcome: "loaded",

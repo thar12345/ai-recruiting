@@ -62,7 +62,7 @@ const firstDraft: RequestMessageDraftCommand = Object.freeze({
   previousDraftId: null,
 });
 
-const regenerate: RequestMessageDraftCommand = Object.freeze({
+const regenerate = Object.freeze<RequestMessageDraftCommand>({
   ...firstDraft,
   complaint: {
     structuredFeedback: {

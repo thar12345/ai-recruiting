@@ -13,7 +13,7 @@ import {
   parseCrustAccountCapabilityInventory,
   parseCrustAccountCredits,
 } from "@provena/integrations/crust/account-contract";
-import { readContactEnrichmentMetadata } from "@provena/integrations/outreach/crust/contract";
+import { readEnforcedContactEnrichmentMetadata } from "@provena/integrations/outreach/crust/contract";
 
 import type { FakeCrustContactResponse } from "./contact-enrichment-fake.ts";
 
@@ -111,10 +111,11 @@ export class FakeCrustCapabilityDiscovery implements CrustCapabilityDiscoveryPor
     const read = (endpoint: CrustCapabilityDiscoveryEndpoint) => {
       this.dispatches.push(endpoint);
       const response = this.#responses[endpoint];
-      const metadata = readContactEnrichmentMetadata(
+      const metadata = readEnforcedContactEnrichmentMetadata(
         new Headers(
           response.kind === "response" ? response.headers : undefined,
         ),
+        response.kind === "response" ? response.status : 0,
         0,
       );
       receipts.push({

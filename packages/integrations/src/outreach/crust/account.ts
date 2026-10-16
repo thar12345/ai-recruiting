@@ -16,7 +16,10 @@ import {
   parseCrustAccountPermissions,
   parseCrustAccountCredits,
 } from "./account-contract.ts";
-import { readContactEnrichmentMetadata } from "./metadata.ts";
+import {
+  readContactEnrichmentMetadata,
+  readEnforcedContactEnrichmentMetadata,
+} from "./metadata.ts";
 import { readJson, DeadlineError, MalformedBodyError } from "./http.ts";
 
 export type CrustAccountDiscoveryOptions = Readonly<{
@@ -139,8 +142,9 @@ export function createCrustAccountDiscovery(
             }),
           timeout,
         ]);
-        const metadata = readContactEnrichmentMetadata(
+        const metadata = readEnforcedContactEnrichmentMetadata(
           response.headers,
+          response.status,
           jitterMs,
         );
         receipts[receiptIndex] = Object.freeze({

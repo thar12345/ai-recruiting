@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createSendingReplyRepository } from "../src/sending-reply-repository.ts";
+import {
+  createSendingReplyRepository,
+  type SendingReplyQueryExecutor,
+} from "../src/sending-reply-repository.ts";
 
 const enrollmentId = "11111111-1111-4111-8111-111111111111";
 const observationId = "22222222-2222-4222-8222-222222222222";
@@ -96,7 +99,9 @@ describe("sending reply repository", () => {
       "observation_mismatch",
       "owner_conflict",
     ] as const)("passes the %s outcome through", async (outcome) => {
-      const execute = vi.fn(async () => [{ outcome }]);
+      const execute = vi.fn<SendingReplyQueryExecutor>(async () => [
+        { outcome },
+      ]);
       await expect(
         createSendingReplyRepository(execute).recordReplyContent(request),
       ).resolves.toBe(outcome);

@@ -40,16 +40,17 @@ describe("sending day recovery repository", () => {
     ).resolves.toEqual(value);
     expect(execute.mock.calls[0]?.slice(1)).toEqual([id]);
   });
-  it.each([[], [{ value: null }], [{ value: {} }, { value: {} }]])(
-    "rejects malformed protected loads",
-    async (rows) => {
-      await expect(
-        createSendingDayControlRecoveryRepository(
-          vi.fn(async () => rows),
-        ).loadSendingDayControlRecovery(id),
-      ).rejects.toThrow("sending_day_recovery_invalid_result");
-    },
-  );
+  it.each([
+    { rows: [] },
+    { rows: [{ value: null }] },
+    { rows: [{ value: {} }, { value: {} }] },
+  ])("rejects malformed protected loads", async ({ rows }) => {
+    await expect(
+      createSendingDayControlRecoveryRepository(
+        vi.fn(async () => rows),
+      ).loadSendingDayControlRecovery(id),
+    ).rejects.toThrow("sending_day_recovery_invalid_result");
+  });
   it("rejects excess discovery rows and malformed IDs", async () => {
     await expect(
       createSendingDayControlRecoveryRepository(

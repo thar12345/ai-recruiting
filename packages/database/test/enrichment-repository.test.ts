@@ -416,17 +416,20 @@ describe.each(cases)("enrichment repository $name", (fixture) => {
       expect(execute).not.toHaveBeenCalled();
     });
   it.each([
-    [],
-    [{ result: {} }],
-    [{ result: fixture.response, raw: profile }],
-    [{ result: fixture.response }, { result: fixture.response }],
-  ])("refuses malformed or non-singleton database rows %#", async (rows) => {
-    const execute = vi.fn<EnrichmentQueryExecutor>().mockResolvedValue(rows);
-    await expect(fixture.run(execute)).rejects.toMatchObject({
-      code: "invalid_result",
-    });
-    expect(execute).toHaveBeenCalledTimes(1);
-  });
+    { rows: [] },
+    { rows: [{ result: {} }] },
+    { rows: [{ result: fixture.response, raw: profile }] },
+    { rows: [{ result: fixture.response }, { result: fixture.response }] },
+  ])(
+    "refuses malformed or non-singleton database rows %#",
+    async ({ rows }) => {
+      const execute = vi.fn<EnrichmentQueryExecutor>().mockResolvedValue(rows);
+      await expect(fixture.run(execute)).rejects.toMatchObject({
+        code: "invalid_result",
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
   it.each([
     { code: "40001" },
     { code: "40P01" },

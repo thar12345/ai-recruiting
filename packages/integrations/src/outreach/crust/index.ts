@@ -13,7 +13,7 @@ import {
   crustContactResponseByteLimit,
   prepareCrustContactEnrichmentRequest,
   interpretCrustContactEnrichmentResponse,
-  readContactEnrichmentMetadata,
+  readEnforcedContactEnrichmentMetadata,
 } from "./contract.ts";
 
 export type CrustContactEnrichmentTelemetry = Readonly<{
@@ -145,7 +145,11 @@ function createCrustContactTransport(
           timeout,
         ]);
         httpStatus = response.status;
-        metadata = readContactEnrichmentMetadata(response.headers, jitterMs);
+        metadata = readEnforcedContactEnrichmentMetadata(
+          response.headers,
+          response.status,
+          jitterMs,
+        );
         let body: unknown;
         if (response.status === 403) {
           // This HTTP refusal remains authoritative if its optional error body is unusable.

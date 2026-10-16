@@ -29,11 +29,16 @@ const actor: SourcingWorkspaceActor = Object.freeze({
   actorMemberId: memberId,
 });
 
-const spec: SourcingSearchSpec = Object.freeze({
-  filters: Object.freeze([]),
-  ranking: Object.freeze([]),
+const spec = Object.freeze<SourcingSearchSpec>({
+  kind: "checklist",
+  schemaVersion: 1,
+  filters: [],
+  ranking: [],
   sort: "stable",
-}) as SourcingSearchSpec;
+  requirements: [],
+  definitions: [],
+  notes: { assumptions: [], answers: [] },
+});
 
 const storedVersion = Object.freeze({
   changeReason: "Removed the last filter chip",

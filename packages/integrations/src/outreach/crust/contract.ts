@@ -4,14 +4,17 @@ import type {
   ContactEnrichmentRequest,
 } from "@provena/application";
 import { z } from "zod";
-import { readContactEnrichmentMetadata } from "./metadata.ts";
+import { readEnforcedContactEnrichmentMetadata } from "./metadata.ts";
 import {
   contactEnrichmentRequestSchema,
   emptyContactEnrichmentValue,
   parseContactEnrichmentResponse,
 } from "./response.ts";
 
-export { readContactEnrichmentMetadata } from "./metadata.ts";
+export {
+  readContactEnrichmentMetadata,
+  readEnforcedContactEnrichmentMetadata,
+} from "./metadata.ts";
 export const crustContactResponseByteLimit = 262_144;
 
 /** Pure wire validation shared with testkit; no transport or credential access. */
@@ -59,7 +62,11 @@ export function interpretCrustContactEnrichmentResponse(
   }>,
   jitterMs = 0,
 ): ContactEnrichmentOutcome {
-  const metadata = readContactEnrichmentMetadata(input.headers, jitterMs);
+  const metadata = readEnforcedContactEnrichmentMetadata(
+    input.headers,
+    input.status,
+    jitterMs,
+  );
   if (
     !Number.isInteger(input.status) ||
     input.status < 100 ||
