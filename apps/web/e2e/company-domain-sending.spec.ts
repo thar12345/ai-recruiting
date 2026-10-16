@@ -14,6 +14,8 @@ test("two roles reuse one company domain and retain exclusive inboxes", async ({
   page,
   syntheticSession,
 }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const fixture = await createCompanyDomainFixture(
     syntheticSession.ids.memberId,
   );
@@ -23,7 +25,7 @@ test("two roles reuse one company domain and retain exclusive inboxes", async ({
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await testInfo.attach("new-domain-order", {
-    body: await page.screenshot(),
+    body: await page.screenshot({ animations: "disabled" }),
     contentType: "image/png",
   });
   await dialog.getByRole("tab", { name: copy.reuse.existingDomain }).click();
@@ -47,7 +49,7 @@ test("two roles reuse one company domain and retain exclusive inboxes", async ({
     dialog.getByRole("button", { name: copy.reuse.confirm }),
   ).toBeDisabled();
   await testInfo.attach("existing-inbox-reserved", {
-    body: await page.screenshot(),
+    body: await page.screenshot({ animations: "disabled" }),
     contentType: "image/png",
   });
   await dialog
@@ -64,7 +66,7 @@ test("two roles reuse one company domain and retain exclusive inboxes", async ({
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
     await testInfo.attach(`shared-company-domain-${width}`, {
-      body: await page.screenshot(),
+      body: await page.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });
   }
