@@ -59,11 +59,11 @@ select is((select outcome from private.reuse_company_sending_domain('00000000-00
 select is((select outcome from pg_temp.reuse_company_domain_test(12,0,'[1]','00000000-0000-4000-8000-000000018951')), 'invalid_request','scalar mailbox entries return a closed refusal');
 select is((select outcome from pg_temp.reuse_company_domain_test(99,0,'[{"localPart":"jamie","firstName":"Jamie","lastName":"Example","title":"Founder"}]','00000000-0000-4000-8000-000000018951')), 'role_not_found','a missing role cannot reuse a domain');
 set local role provena_migrator;
-update app.roles set status='archived' where id='00000000-0000-4000-8000-000000018913';
+update app.roles set status='archived',archived_at=transaction_timestamp() where id='00000000-0000-4000-8000-000000018913';
 set local role provena_web;
 select is((select outcome from pg_temp.reuse_company_domain_test(13,0,'[{"localPart":"jamie","firstName":"Jamie","lastName":"Example","title":"Founder"}]','00000000-0000-4000-8000-000000018951')), 'role_not_found','an archived role cannot reuse a domain');
 set local role provena_migrator;
-update app.roles set status='active' where id='00000000-0000-4000-8000-000000018913';
+update app.roles set status='active',archived_at=null where id='00000000-0000-4000-8000-000000018913';
 set local role provena_web;
 select is((select pg_catalog.jsonb_array_length(domains_json) from private.load_reusable_company_sending_domains('00000000-0000-4000-8000-000000018902','00000000-0000-4000-8000-000000018901','00000000-0000-4000-8000-000000018912')),1,'the second role sees its company domain');
 select is((select domains_json from private.load_reusable_company_sending_domains('00000000-0000-4000-8000-000000018902','00000000-0000-4000-8000-000000018901','00000000-0000-4000-8000-000000018914')), '[]'::jsonb,'another company cannot list this domain');
