@@ -4,6 +4,10 @@ import {
   createCrustContactEnrichment,
 } from "../../src/outreach/crust/index.ts";
 import { parseCrustAccountPermissions } from "../../src/outreach/crust/account-contract.ts";
+import {
+  crustRateWindowCases,
+  type CrustRateWindowCase,
+} from "../crust/rate-window-cases.ts";
 
 vi.mock("server-only", () => ({}));
 afterEach(() => vi.useRealTimers());
@@ -480,7 +484,7 @@ describe("free Crust account transport", () => {
     expect(dispatchedAt).toEqual([0, 2_000]);
   });
 
-  it("honors successful permissions Retry-After before legacy credits", async () => {
+  it("honors successful permissions Retry-After before legacy credits when the remaining count is missing", async () => {
     let clock = 0;
     const dispatchedAt: number[] = [];
     const fetchApi = vi.fn<typeof fetch>().mockImplementation(async () => {
@@ -505,4 +509,55 @@ describe("free Crust account transport", () => {
     expect(result.outcome).toBe("available");
     expect(dispatchedAt).toEqual([0, 2_000]);
   });
+});
+
+describe("legacy account discovery rate window", () => {
+  async function discover(rateCase: CrustRateWindowCase) {
+    let clock = 0;
+    const dispatchedAt: number[] = [];
+    const fetchApi = vi.fn<typeof fetch>().mockImplementation(async () => {
+      dispatchedAt.push(clock);
+      return dispatchedAt.length === 1
+        ? response(permissions(), rateCase.status, rateCase.headers)
+        : response({ account: { credits: 350 } });
+    });
+    const outcome = await createCrustAccountDiscovery({
+      apiKey: "synthetic",
+      fetchApi,
+      now: () => clock,
+      random: () => 0,
+      wait: async (milliseconds) => {
+        clock += milliseconds;
+      },
+    }).discover({
+      correlationId: "synthetic-discovery",
+      deadline: new Date(10_000),
+      tokenLimitRpm: null,
+    });
+    return { dispatchedAt, outcome };
+  }
+
+  it("reads credits straight after permissions while requests remain", async () => {
+    const [open] = crustRateWindowCases;
+    const { dispatchedAt, outcome } = await discover(open);
+    expect(outcome.outcome).toBe("available");
+    expect(outcome.receipts[0]?.metadata.retryAfterMs).toBeNull();
+    expect(dispatchedAt).toEqual([0, 0]);
+  });
+
+  it.each(crustRateWindowCases.slice(1))(
+    "holds the credits read for the reset when $window",
+    async (rateCase) => {
+      const { dispatchedAt, outcome } = await discover(rateCase);
+      // A reset longer than the ten-second deadline refuses the second read.
+      expect(outcome).toMatchObject({
+        outcome: "failed",
+        errorCode: "provider_rate_limited",
+      });
+      expect(outcome.receipts[0]?.metadata.retryAfterMs).toBe(
+        rateCase.cooldownMs,
+      );
+      expect(dispatchedAt).toEqual([0]);
+    },
+  );
 });
