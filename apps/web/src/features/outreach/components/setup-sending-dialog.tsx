@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { normalizeSendingDomainName } from "@provena/domain";
+import { loadSendingDomainSuggestions } from "@/features/outreach/sending-domain-suggestions";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -59,11 +60,12 @@ import { type OutreachSendingView } from "@/features/outreach/sending-view-model
 
 /**
  * PRD V1-OUT-1: the CPL orders the lookalike domain from inside the OS. The
- * provider is consulted twice, and only through the workflows app: once when
+ * provider is consulted only through the workflows app: once when
  * the CPL leaves the domain field, and once as a whole-order simulation when
  * they confirm. Never per keystroke — the provider allows thirty domain checks
  * a minute across the account. The confirmation persists the order and appends
- * an outbox row; the order itself is placed by a later worker.
+ * an outbox row; the order itself is placed by a later worker. Taken domains
+ * load optional suggestions separately without holding the availability result.
  *
  * `{client}careers.com` is the proposal, not the rule. Nothing below this
  * component constrains the suffix — the schema, `normalizeSendingDomainName`
@@ -77,7 +79,11 @@ type DomainAvailability =
   | Readonly<{ status: "idle" }>
   | Readonly<{ status: "checking" }>
   | Readonly<{ status: "available" }>
-  | Readonly<{ status: "taken"; suggestions: readonly string[] }>
+  | Readonly<{
+      status: "taken";
+      suggestions: readonly string[];
+      suggestionsPending: boolean;
+    }>
   | Readonly<{ status: "restricted" }>
   | Readonly<{ status: "unverified" }>;
 
@@ -432,7 +438,19 @@ export function SetupSendingDialog({
         setAvailability({
           status: "taken",
           suggestions: verdict.suggestions,
+          suggestionsPending: verdict.suggestions.length === 0,
         });
+        if (verdict.suggestions.length === 0) {
+          const suggestions = await loadSendingDomainSuggestions(
+            normalized.value,
+          );
+          if (sequence !== checkSequence.current) return;
+          setAvailability({
+            status: "taken",
+            suggestions,
+            suggestionsPending: false,
+          });
+        }
         break;
       case "invalid":
         setAvailability(idleAvailability);
@@ -472,6 +490,9 @@ export function SetupSendingDialog({
       case "available":
         return t("order.availability.availableDescription");
       case "taken":
+        if (availability.suggestionsPending) {
+          return t("order.availability.takenLoadingSuggestions");
+        }
         return availability.suggestions.length === 0
           ? t("order.availability.takenNoSuggestions")
           : t("order.availability.takenDescription");

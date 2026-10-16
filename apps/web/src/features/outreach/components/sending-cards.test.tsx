@@ -19,6 +19,7 @@ const emptyMemberCounts = Object.freeze({
 const mocks = vi.hoisted(() => ({
   addRoleSendingMailboxAction: vi.fn(),
   checkSendingDomainAction: vi.fn(),
+  loadSendingDomainSuggestions: vi.fn(),
   launchCampaignAction: vi.fn(),
   retireRoleSendingAction: vi.fn(),
   setupRoleSendingAction: vi.fn(),
@@ -54,6 +55,10 @@ vi.mock("@/features/outreach/sending-actions", () => ({
   retireRoleSendingAction: mocks.retireRoleSendingAction,
   setupRoleSendingAction: mocks.setupRoleSendingAction,
   updateSendingInboxIdentityAction: mocks.updateSendingInboxIdentityAction,
+}));
+
+vi.mock("@/features/outreach/sending-domain-suggestions", () => ({
+  loadSendingDomainSuggestions: mocks.loadSendingDomainSuggestions,
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -1616,6 +1621,8 @@ describe("LaunchCard", () => {
 describe("SetupSendingDialog", () => {
   beforeEach(() => {
     mocks.setupRoleSendingAction.mockReset();
+    mocks.loadSendingDomainSuggestions.mockReset();
+    mocks.loadSendingDomainSuggestions.mockResolvedValue([]);
     mocks.checkSendingDomainAction.mockReset();
     mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "available" });
   });
@@ -2003,9 +2010,13 @@ describe("SetupSendingDialog", () => {
     mocks.checkSendingDomainAction
       .mockResolvedValueOnce({
         outcome: "taken",
-        suggestions: ["warphiring.com", "warptalent.org"],
+        suggestions: [],
       })
       .mockResolvedValueOnce({ outcome: "available" });
+    mocks.loadSendingDomainSuggestions.mockResolvedValue([
+      "warphiring.com",
+      "warptalent.org",
+    ]);
     openSetupDialog();
     typePerson(1, {
       firstName: "Sarah",
@@ -2022,7 +2033,7 @@ describe("SetupSendingDialog", () => {
     expect(
       screen.getByRole("button", { name: "Set up sending" }),
     ).toBeDisabled();
-    const alternatives = screen.getByRole("group", {
+    const alternatives = await screen.findByRole("group", {
       name: "Available alternatives",
     });
     expect(
@@ -2045,6 +2056,90 @@ describe("SetupSendingDialog", () => {
     expect(
       screen.getByRole("button", { name: "Set up sending" }),
     ).toBeEnabled();
+  });
+
+  it("shows taken and blocks setup while suggestions are still pending", async () => {
+    mocks.checkSendingDomainAction.mockResolvedValue({
+      outcome: "taken",
+      suggestions: [],
+    });
+    let finish!: (suggestions: readonly string[]) => void;
+    mocks.loadSendingDomainSuggestions.mockReturnValue(
+      new Promise<readonly string[]>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Recruiter",
+    });
+    fireEvent.blur(screen.getByLabelText("Domain"));
+    expect(await screen.findByText("Taken")).toBeVisible();
+    expect(screen.getByText(/Looking for alternatives/u)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeDisabled();
+    expect(mocks.loadSendingDomainSuggestions).toHaveBeenCalledWith(
+      "warpcareers.com",
+    );
+    fireEvent.blur(screen.getByLabelText("Domain"));
+    expect(mocks.loadSendingDomainSuggestions).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish(["warphiring.com"]);
+    });
+    expect(
+      screen.getByRole("button", { name: "Use warphiring.com" }),
+    ).toBeVisible();
+    expect(screen.getByText("Taken")).toBeVisible();
+  });
+
+  it("keeps a taken verdict when no suggestions can be fetched", async () => {
+    mocks.checkSendingDomainAction.mockResolvedValue({
+      outcome: "taken",
+      suggestions: [],
+    });
+    mocks.loadSendingDomainSuggestions.mockResolvedValue([]);
+    openSetupDialog();
+    fireEvent.blur(screen.getByLabelText("Domain"));
+    expect(
+      await screen.findByText(
+        "Someone already owns this domain. Edit the name and try another.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Taken")).toBeVisible();
+    expect(screen.queryByText("Not confirmed")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeDisabled();
+  });
+
+  it("ignores stale suggestions while a new domain check completes independently", async () => {
+    mocks.checkSendingDomainAction
+      .mockResolvedValueOnce({ outcome: "taken", suggestions: [] })
+      .mockResolvedValueOnce({ outcome: "available" });
+    let finish!: (suggestions: readonly string[]) => void;
+    mocks.loadSendingDomainSuggestions.mockReturnValue(
+      new Promise<readonly string[]>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    openSetupDialog();
+    const domain = screen.getByLabelText("Domain");
+    fireEvent.blur(domain);
+    expect(await screen.findByText("Taken")).toBeVisible();
+    fireEvent.change(domain, { target: { value: "warptalent.org" } });
+    fireEvent.blur(domain);
+    expect(await screen.findByText("Available")).toBeVisible();
+    await act(async () => {
+      finish(["warphiring.com"]);
+    });
+    expect(screen.getByText("Available")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Use warphiring.com" }),
+    ).not.toBeInTheDocument();
   });
 
   it("says a restricted domain cannot be ordered", async () => {
@@ -2778,6 +2873,8 @@ describe("choosing a different domain after a refused order", () => {
 
   beforeEach(() => {
     mocks.retireRoleSendingAction.mockReset();
+    mocks.loadSendingDomainSuggestions.mockReset();
+    mocks.loadSendingDomainSuggestions.mockResolvedValue([]);
     mocks.checkSendingDomainAction.mockReset();
     mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "available" });
   });

@@ -27,6 +27,7 @@ import type { SendingOrderRequest } from "@provena/contracts";
 import {
   requestSendingOrderCheck,
   sendingOrdersTimeoutMs,
+  sendingSuggestionsTimeoutMs,
   type SendingOrdersClientDependencies,
 } from "./sending-orders-client";
 
@@ -65,6 +66,7 @@ function dependencies(
       workflowsInternalBaseUrl: "http://127.0.0.1:3001/",
     }),
     timeoutMs: sendingOrdersTimeoutMs,
+    suggestionsTimeoutMs: sendingSuggestionsTimeoutMs,
     ...overrides,
   };
 }
@@ -82,6 +84,28 @@ describe("the sending-orders client", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("gives optional suggestions their provider budget without extending availability checks", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const fetchApi = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ outcome: "suggestions", suggestions: [] }),
+      );
+    await requestSendingOrderCheck(
+      { domainName, mode: "suggestions" },
+      correlationId,
+      dependencies(fetchApi),
+    );
+    expect(timeout).toHaveBeenLastCalledWith(12_000);
+    await requestSendingOrderCheck(
+      domainRequest,
+      correlationId,
+      dependencies(fetchApi),
+    );
+    expect(timeout).toHaveBeenLastCalledWith(4_000);
   });
 
   it("posts the request with the bearer token and returns the parsed answer", async () => {

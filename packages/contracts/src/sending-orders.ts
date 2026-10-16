@@ -55,6 +55,10 @@ export const sendingOrderRequestSchema = z.discriminatedUnion("mode", [
   }),
   z.strictObject({
     domainName: sendingDomainNameSchema,
+    mode: z.literal("suggestions"),
+  }),
+  z.strictObject({
+    domainName: sendingDomainNameSchema,
     mailboxes: z
       .array(
         z.strictObject({
@@ -125,6 +129,10 @@ export const sendingOrderResponseSchema = z.discriminatedUnion("outcome", [
     suggestions: z.array(suggestedDomainSchema).max(maximumSuggestions),
   }),
   z.strictObject({ outcome: z.literal("restricted") }),
+  z.strictObject({
+    outcome: z.literal("suggestions"),
+    suggestions: z.array(suggestedDomainSchema).max(maximumSuggestions),
+  }),
   z.strictObject({ outcome: z.literal("valid") }),
   z.strictObject({
     mailboxReasons: z.array(

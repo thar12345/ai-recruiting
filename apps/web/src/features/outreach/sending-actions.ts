@@ -238,6 +238,7 @@ function availabilityFrom(
     case "invalid":
     case "unverified":
     case "valid":
+    case "suggestions":
       return Object.freeze({ outcome: "unverified" });
   }
 }
@@ -318,6 +319,7 @@ async function simulateOrder(
     case "restricted":
     case "taken":
     case "unverified":
+    case "suggestions":
       return { kind: "proceed", note: "confirmed_at_order" };
   }
 }

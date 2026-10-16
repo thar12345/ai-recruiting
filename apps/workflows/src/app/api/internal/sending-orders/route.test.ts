@@ -291,11 +291,21 @@ describe("POST /api/internal/sending-orders", () => {
       expect(context?.reconciliationTag).toContain(correlationId);
     });
 
-    it("answers taken with at most five .com or .org suggestions", async () => {
+    it("returns taken without requesting or waiting for suggestions", async () => {
       fake.script("checkDomainAvailability", {
         outcome: "accepted",
         value: { available: false, domainName, reason: "taken" },
       });
+
+      const body = await completed(await post(JSON.stringify(domainRequest)));
+
+      expect(body).toEqual({ outcome: "taken", suggestions: [] });
+      expect(fake.calls.map((call) => call.method)).toEqual([
+        "checkDomainAvailability",
+      ]);
+    });
+
+    it("fetches at most five .com or .org suggestions", async () => {
       fake.script("suggestSimilarDomains", {
         outcome: "accepted",
         value: [
@@ -308,10 +318,12 @@ describe("POST /api/internal/sending-orders", () => {
         ],
       });
 
-      const body = await completed(await post(JSON.stringify(domainRequest)));
+      const body = await completed(
+        await post(JSON.stringify({ domainName, mode: "suggestions" })),
+      );
 
       expect(body).toEqual({
-        outcome: "taken",
+        outcome: "suggestions",
         suggestions: [
           "northwind-careers.com",
           "northwindcareers.org",
@@ -321,25 +333,22 @@ describe("POST /api/internal/sending-orders", () => {
         ],
       });
       expect(fake.calls.map((call) => call.method)).toEqual([
-        "checkDomainAvailability",
         "suggestSimilarDomains",
       ]);
       expectSanitizedLogs();
     });
 
-    it("answers taken with no suggestions when the suggestion call fails", async () => {
-      fake.script("checkDomainAvailability", {
-        outcome: "accepted",
-        value: { available: false, domainName, reason: "taken" },
-      });
+    it("returns no alternatives when the suggestion call fails", async () => {
       fake.script("suggestSimilarDomains", {
         outcome: "ambiguous",
         reasonCode: "provider_call_deadline_exceeded",
       });
 
-      const body = await completed(await post(JSON.stringify(domainRequest)));
+      const body = await completed(
+        await post(JSON.stringify({ domainName, mode: "suggestions" })),
+      );
 
-      expect(body).toEqual({ outcome: "taken", suggestions: [] });
+      expect(body).toEqual({ outcome: "suggestions", suggestions: [] });
     });
 
     it("answers restricted without asking for suggestions", async () => {

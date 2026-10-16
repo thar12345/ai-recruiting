@@ -24,6 +24,10 @@ const sendingOrdersPath = "/api/internal/sending-orders";
 
 /** Below Next's action budget so an outage answers before the form gives up. */
 export const sendingOrdersTimeoutMs = 4_000;
+// The optional suggestions request runs outside the action queue. Allow the
+// worker's ten-second provider deadline plus transport time without delaying
+// the availability verdict or subsequent domain checks.
+export const sendingSuggestionsTimeoutMs = 12_000;
 
 export type SendingOrdersConnection = Readonly<{
   internalServiceToken: string;
@@ -34,6 +38,7 @@ export type SendingOrdersClientDependencies = Readonly<{
   fetchApi: typeof fetch;
   loadConnection: () => SendingOrdersConnection;
   timeoutMs: number;
+  suggestionsTimeoutMs: number;
 }>;
 
 const providerUnavailable: SendingOrderResponse = Object.freeze({
@@ -52,6 +57,7 @@ const productionDependencies: SendingOrdersClientDependencies = Object.freeze({
     });
   },
   timeoutMs: sendingOrdersTimeoutMs,
+  suggestionsTimeoutMs: sendingSuggestionsTimeoutMs,
 });
 
 type CheckFailure =
@@ -123,7 +129,11 @@ export async function requestSendingOrderCheck(
           "x-correlation-id": correlationId,
         },
         method: "POST",
-        signal: AbortSignal.timeout(dependencies.timeoutMs),
+        signal: AbortSignal.timeout(
+          request.mode === "suggestions"
+            ? dependencies.suggestionsTimeoutMs
+            : dependencies.timeoutMs,
+        ),
       },
     );
   } catch (error) {

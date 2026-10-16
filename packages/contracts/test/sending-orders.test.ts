@@ -98,6 +98,7 @@ describe("sending order request schema", () => {
 describe("sending order response schema", () => {
   it.each([
     { outcome: "available" },
+    { outcome: "suggestions", suggestions: ["northwindhiring.com"] },
     { outcome: "taken", suggestions: ["northwind-careers.com", "nw.org"] },
     { outcome: "taken", suggestions: [] },
     { outcome: "restricted" },
@@ -115,6 +116,10 @@ describe("sending order response schema", () => {
 
   it.each([
     ["a price beside a valid outcome", { outcome: "valid", price: 9.5 }],
+    [
+      "a price beside suggestions",
+      { outcome: "suggestions", suggestions: [], price: 9.5 },
+    ],
     [
       "a total beside a taken outcome",
       { outcome: "taken", suggestions: [], total: 12 },
