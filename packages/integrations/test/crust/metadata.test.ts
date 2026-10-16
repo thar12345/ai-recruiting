@@ -44,9 +44,9 @@ describe("Crust rate-window cooldown", () => {
     ).toBeNull();
   });
 
-  it("leaves the raw Outreach-lane reader reporting every reset", () => {
-    // Contact enrichment still reads the reset as reported; moving it to the
-    // enforced rule belongs to that lane's owner.
+  it("keeps the raw reader reporting every reset", () => {
+    // The raw reading is the enforced rule's input; the contact enrichment
+    // adapters apply the rule on top of it.
     expect(
       readCrustMetadata(
         new Headers({

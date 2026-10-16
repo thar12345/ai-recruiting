@@ -13,7 +13,7 @@ import {
   parseCrustAccountPermissions,
   parseCrustAccountCredits,
 } from "@provena/integrations/outreach/crust/account-contract";
-import { readContactEnrichmentMetadata } from "@provena/integrations/outreach/crust/contract";
+import { readEnforcedContactEnrichmentMetadata } from "@provena/integrations/outreach/crust/contract";
 import type { FakeCrustContactResponse } from "./contact-enrichment-fake.ts";
 
 /** Synthetic wire fixtures, parsed by the same strict contract as real discovery. */
@@ -85,10 +85,11 @@ export class FakeContactEnrichmentDiscovery implements ContactEnrichmentDiscover
     const read = (endpoint: ContactEnrichmentDiscoveryEndpoint) => {
       this.dispatches.push(endpoint);
       const response = this.#responses[endpoint];
-      const metadata = readContactEnrichmentMetadata(
+      const metadata = readEnforcedContactEnrichmentMetadata(
         new Headers(
           response.kind === "response" ? response.headers : undefined,
         ),
+        response.kind === "response" ? response.status : 0,
         0,
       );
       receipts.push({
