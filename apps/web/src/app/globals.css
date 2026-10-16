@@ -246,6 +246,77 @@
   --sidebar-ring: #e8b98a;
 }
 
+/*
+ * The root layout names the deployment's accent so people can tell which
+ * environment they are in: staging keeps the base gold above, production is
+ * purple and local development is blue. Each accent recolours every gold token,
+ * including the warning status and chart ramp, and overrides the same tokens
+ * in both modes; `:root.dark` outranks the light override in dark mode.
+ */
+:root[data-environment-accent="production"] {
+  --primary: #7a50a8;
+  --primary-hover: #683f95;
+  --accent: #ebe3f3;
+  --accent-foreground: #5f3b87;
+  --ring: #7a50a8;
+  --sidebar-primary: #7a50a8;
+  --sidebar-ring: #c8aee6;
+  --warning: #6b3d99;
+  --chart-1: #e3d6f1;
+  --chart-2: #a985d2;
+  --chart-3: #7a50a8;
+  --chart-4: #573880;
+  --chart-5: #2f2240;
+}
+
+:root.dark[data-environment-accent="production"] {
+  --primary: #b28cdc;
+  --primary-hover: #cfb4ee;
+  --accent: #3d3049;
+  --accent-foreground: #f5f1eb;
+  --ring: #b28cdc;
+  --sidebar-primary: #b28cdc;
+  --sidebar-ring: #cfb4ee;
+  --warning: #c9a6ef;
+  --chart-1: #d8c3f0;
+  --chart-2: #b28cdc;
+  --chart-3: #7a50a8;
+  --chart-4: #573880;
+  --chart-5: #3d3049;
+}
+
+:root[data-environment-accent="local"] {
+  --primary: #3c66a3;
+  --primary-hover: #2f5690;
+  --accent: #e1e9f4;
+  --accent-foreground: #2f5287;
+  --ring: #3c66a3;
+  --sidebar-primary: #3c66a3;
+  --sidebar-ring: #9fc0ea;
+  --warning: #2d5a94;
+  --chart-1: #d6e2f2;
+  --chart-2: #7fa3d6;
+  --chart-3: #3c66a3;
+  --chart-4: #2b4b7a;
+  --chart-5: #1f2d40;
+}
+
+:root.dark[data-environment-accent="local"] {
+  --primary: #7ea8df;
+  --primary-hover: #a8c6ee;
+  --accent: #2b3a4c;
+  --accent-foreground: #f5f1eb;
+  --ring: #7ea8df;
+  --sidebar-primary: #7ea8df;
+  --sidebar-ring: #a8c6ee;
+  --warning: #9cc2f2;
+  --chart-1: #c4d7f2;
+  --chart-2: #7ea8df;
+  --chart-3: #3c66a3;
+  --chart-4: #2b4b7a;
+  --chart-5: #2b3a4c;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
