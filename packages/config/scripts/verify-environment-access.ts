@@ -430,6 +430,11 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   // Isolated synthetic child denies network while importing the actual manual CLI.
   ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
+  // Reads a picked approval tag's rendered colours against the dialog's.
+  [
+    "apps/web/e2e/sourcing-candidate-cards.spec.ts",
+    new Set(["getComputedStyle"]),
+  ],
   // Test-only component executor: no app route or provider capability is mounted.
   ["apps/web/e2e/publish-candidates.spec.ts", new Set(["publishHarness"])],
   [
@@ -526,6 +531,10 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   [
     "apps/web/src/sentry.server.config.ts",
     new Set(["APP_ENV", "APP_VERSION", "SENTRY_DSN"]),
+  ],
+  [
+    "apps/web/src/design-system/environment-accent.ts",
+    new Set(["NEXT_PUBLIC_APP_ENV"]),
   ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],

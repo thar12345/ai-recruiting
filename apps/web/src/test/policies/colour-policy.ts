@@ -58,6 +58,9 @@ type OffsetRange = {
 };
 
 const canonicalGlobalsPath = "src/app/globals.css";
+const environmentAccentAttribute = "data-environment-accent";
+const environmentAccentSelectorPattern =
+  /^:root(\.dark)?\[data-environment-accent="([a-z]+)"\]$/;
 const fatalErrorPath = "src/app/global-error.tsx";
 const structuralColourValues = new Set([
   "currentcolor",
@@ -3321,47 +3324,47 @@ export function auditColourPolicy({
     }
 
     const modeSets = new Map<string, Set<string>>();
+    const modeDependencies = new Map<string, Map<string, Set<string>>>();
     const allowedRawRanges: OffsetRange[] = [];
 
-    for (const selector of [":root", ".dark"]) {
-      const blocks = parsed.blocks.filter(
-        (block) =>
-          block.depth === 0 && normalizeSelector(block.selector) === selector,
-      );
-
-      if (blocks.length !== 1) {
-        issues.push(
-          createIssue(
-            file.path,
-            file.source,
-            blocks[0]?.selectorOffset ?? 0,
-            "colour-mode-block-count",
-            "globals.css must contain exactly one top-level " +
-              selector +
-              " block.",
-          ),
-        );
-      }
-
-      const blockIds = new Set(blocks.map((block) => block.id));
+    function auditModeDeclarations({
+      baseDependencies,
+      blockIds,
+      mappedOnly,
+      selector,
+    }: {
+      baseDependencies?: ReadonlyMap<string, ReadonlySet<string>>;
+      blockIds: ReadonlySet<number>;
+      mappedOnly: boolean;
+      selector: string;
+    }) {
       const counts = new Map<string, number>();
       const dependencies = new Map<string, Set<string>>();
       const tokens = new Set<string>();
 
       for (const declaration of parsed.declarations) {
-        if (
-          !blockIds.has(declaration.blockId) ||
-          !declaration.property.startsWith("--")
-        ) {
+        if (!blockIds.has(declaration.blockId)) continue;
+
+        if (!mappedTokens.has(declaration.property)) {
+          if (mappedOnly) {
+            issues.push(
+              createIssue(
+                file.path,
+                file.source,
+                declaration.propertyOffset,
+                "environment-accent-declaration-invalid",
+                selector +
+                  " may override only mapped colour-book tokens, not " +
+                  declaration.property +
+                  ".",
+              ),
+            );
+          }
           continue;
         }
 
         const value = declaration.value.trim();
         const references = getVarReferences(value);
-
-        if (!mappedTokens.has(declaration.property)) {
-          continue;
-        }
 
         counts.set(
           declaration.property,
@@ -3432,7 +3435,14 @@ export function auditColourPolicy({
         }
       }
 
-      for (const token of getCyclicColourTokens(dependencies)) {
+      // An override replaces its base definition on the same element, so a
+      // cycle can only form through the tokens the cascade actually resolves.
+      const effectiveDependencies = new Map(baseDependencies ?? []);
+      for (const [token, references] of dependencies) {
+        effectiveDependencies.set(token, references);
+      }
+
+      for (const token of getCyclicColourTokens(effectiveDependencies)) {
         issues.push(
           createIssue(
             file.path,
@@ -3447,7 +3457,130 @@ export function auditColourPolicy({
         );
       }
 
+      return { dependencies, tokens };
+    }
+
+    for (const selector of [":root", ".dark"]) {
+      const blocks = parsed.blocks.filter(
+        (block) =>
+          block.depth === 0 && normalizeSelector(block.selector) === selector,
+      );
+
+      if (blocks.length !== 1) {
+        issues.push(
+          createIssue(
+            file.path,
+            file.source,
+            blocks[0]?.selectorOffset ?? 0,
+            "colour-mode-block-count",
+            "globals.css must contain exactly one top-level " +
+              selector +
+              " block.",
+          ),
+        );
+      }
+
+      const { dependencies, tokens } = auditModeDeclarations({
+        blockIds: new Set(blocks.map((block) => block.id)),
+        mappedOnly: false,
+        selector,
+      });
+
       modeSets.set(selector, tokens);
+      modeDependencies.set(selector, dependencies);
+    }
+
+    const accentBlocks = new Map<
+      string,
+      { dark: CssBlock[]; light: CssBlock[] }
+    >();
+
+    for (const block of parsed.blocks) {
+      const selector = normalizeSelector(block.selector);
+      if (!selector.includes(environmentAccentAttribute)) continue;
+
+      const match = environmentAccentSelectorPattern.exec(selector);
+      if (block.depth !== 0 || !match?.[2]) {
+        issues.push(
+          createIssue(
+            file.path,
+            file.source,
+            block.selectorOffset,
+            "environment-accent-selector-invalid",
+            "Environment accents must be top-level " +
+              ':root[data-environment-accent="<name>"] or ' +
+              ':root.dark[data-environment-accent="<name>"] blocks.',
+          ),
+        );
+        continue;
+      }
+
+      const accent = accentBlocks.get(match[2]) ?? { dark: [], light: [] };
+      (match[1] ? accent.dark : accent.light).push(block);
+      accentBlocks.set(match[2], accent);
+    }
+
+    for (const [name, accent] of [...accentBlocks].sort(([left], [right]) =>
+      left.localeCompare(right),
+    )) {
+      const accentTokens = new Map<string, Set<string>>();
+
+      for (const [mode, blocks] of [
+        [":root", accent.light],
+        [".dark", accent.dark],
+      ] as const) {
+        const selector =
+          (mode === ".dark" ? ":root.dark" : ":root") +
+          "[" +
+          environmentAccentAttribute +
+          '="' +
+          name +
+          '"]';
+
+        if (blocks.length !== 1) {
+          issues.push(
+            createIssue(
+              file.path,
+              file.source,
+              blocks[0]?.selectorOffset ?? 0,
+              "environment-accent-block-count",
+              "globals.css must contain exactly one " + selector + " block.",
+            ),
+          );
+        }
+
+        accentTokens.set(
+          mode,
+          auditModeDeclarations({
+            baseDependencies: modeDependencies.get(mode) ?? new Map(),
+            blockIds: new Set(blocks.map((block) => block.id)),
+            mappedOnly: true,
+            selector,
+          }).tokens,
+        );
+      }
+
+      const lightTokens = accentTokens.get(":root") ?? new Set<string>();
+      const darkTokens = accentTokens.get(".dark") ?? new Set<string>();
+      for (const token of [
+        ...new Set([...lightTokens, ...darkTokens]),
+      ].sort()) {
+        if (lightTokens.has(token) && darkTokens.has(token)) continue;
+
+        issues.push(
+          createIssue(
+            file.path,
+            file.source,
+            0,
+            "environment-accent-mode-drift",
+            "Environment accent " +
+              name +
+              " must override " +
+              token +
+              " in both light and dark modes.",
+          ),
+        );
+      }
     }
 
     addSetParityIssues({

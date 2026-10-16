@@ -50,6 +50,14 @@ async function computedBackground(page: Page, label: string) {
     .evaluate((element) => window.getComputedStyle(element).backgroundColor);
 }
 
+async function computedWarningBackground(page: Page) {
+  return page
+    .locator("p")
+    .filter({ hasText: /^Warning$/ })
+    .locator("..")
+    .evaluate((element) => window.getComputedStyle(element).backgroundColor);
+}
+
 async function computedButtonBackground(page: Page) {
   return page
     .getByRole("button", { name: "Default", exact: true })
@@ -76,6 +84,11 @@ test("colour book supports accessible light and dark themes", async ({
 
   await expect(themeButton).toBeEnabled();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
+  // Browser suites run the test environment, which shares the local accent.
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-environment-accent",
+    "local",
+  );
   await expect(page.locator('[data-typography="display-title"]')).toHaveCSS(
     "font-size",
     "30px",
@@ -181,6 +194,8 @@ test("colour book supports accessible light and dark themes", async ({
     "Primary hover",
   );
 
+  expect(primaryBackground).toBe("rgb(60, 102, 163)");
+  expect(await computedWarningBackground(page)).toBe("rgb(45, 90, 148)");
   expect(primaryHoverBackground).not.toBe(primaryBackground);
   await primaryButton.hover();
   await expect
@@ -208,6 +223,8 @@ test("colour book supports accessible light and dark themes", async ({
     "Primary hover",
   );
 
+  expect(darkPrimaryBackground).toBe("rgb(126, 168, 223)");
+  expect(await computedWarningBackground(page)).toBe("rgb(156, 194, 242)");
   expect(darkPrimaryHoverBackground).not.toBe(darkPrimaryBackground);
   await primaryButton.hover();
   await expect
