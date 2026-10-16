@@ -181,9 +181,9 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 - `apps/web/src/app/globals.css` (Tailwind) maps semantic colour tokens as
   `--color-*`, with light values in `:root` and dark in `.dark`. The root layout
   sets `data-environment-accent` from `NEXT_PUBLIC_APP_ENV` through
-  `apps/web/src/design-system/environment-accent.ts`. Production overrides the
-  accent tokens with purple, local and test with blue, and staging keeps the base
-  gold. Type roles are `type-*` utilities such as `type-page-title`,
+  `apps/web/src/design-system/environment-accent.ts`. Production recolours every
+  gold token, including the warning status and chart ramp, with purple, local
+  and test with blue, and staging keeps the base gold. Type roles are `type-*` utilities such as `type-page-title`,
   `type-body` and `type-label`. Explicit `text-sm` and `text-xs` compatibility
   sizes exist.
 - `apps/web/src/design-system/colour-registry.ts` groups specimens, with label keys
