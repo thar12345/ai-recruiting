@@ -483,6 +483,7 @@ model companies {
   company_data_use_policies_company_data_use_policies_company_idTocompanies                 company_data_use_policies[]      @relation("company_data_use_policies_company_idTocompanies")
   company_logos                                                                             company_logos?
   company_profile_facts                                                                     company_profile_facts[]
+  company_sending_domains                                                                   company_sending_domains[]
   company_suppressions                                                                      company_suppressions[]
   contact_safety_checks                                                                     contact_safety_checks[]
   contact_safety_subjects                                                                   contact_safety_subjects[]
@@ -2672,30 +2673,33 @@ model roles {
 }
 
 model sending_domains {
-  id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id               String                    @db.Uuid
-  domain_name              String                    @unique @db.Citext
-  status                   domain_status             @default(requested)
-  ordered_at               DateTime?                 @db.Timestamptz(6)
-  provisioning_started_at  DateTime?                 @db.Timestamptz(6)
-  safe_to_send_at          DateTime?                 @db.Timestamptz(6)
-  failure_code             String?
-  retired_at               DateTime?                 @db.Timestamptz(6)
-  provider_connection_id   String?                   @db.Uuid
-  provider_mapping_id      String?                   @db.Uuid
-  created_by_member_id     String                    @db.Uuid
-  created_at               DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at               DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  role_id                  String                    @unique(map: "sending_domains_one_live_per_role_idx", where: raw("(retired_at IS NULL)")) @db.Uuid
-  companies                companies                 @relation(fields: [company_id], references: [id], onUpdate: NoAction)
-  members                  members                   @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
-  provider_connections     provider_connections?     @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  provider_object_mappings provider_object_mappings? @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onDelete: Restrict, onUpdate: NoAction, map: "sending_domains_provider_mapping_id_fkey")
-  roles                    roles                     @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "sending_domains_role_fkey")
-  sending_inboxes          sending_inboxes[]
+  id                        String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                String                    @db.Uuid
+  domain_name               String                    @db.Citext
+  status                    domain_status             @default(requested)
+  ordered_at                DateTime?                 @db.Timestamptz(6)
+  provisioning_started_at   DateTime?                 @db.Timestamptz(6)
+  safe_to_send_at           DateTime?                 @db.Timestamptz(6)
+  failure_code              String?
+  retired_at                DateTime?                 @db.Timestamptz(6)
+  provider_connection_id    String?                   @db.Uuid
+  provider_mapping_id       String?                   @db.Uuid
+  created_by_member_id      String                    @db.Uuid
+  created_at                DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  role_id                   String                    @unique(map: "sending_domains_one_live_per_role_idx", where: raw("(retired_at IS NULL)")) @db.Uuid
+  companies                 companies                 @relation(fields: [company_id], references: [id], onUpdate: NoAction)
+  members                   members                   @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
+  provider_connections      provider_connections?     @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_object_mappings  provider_object_mappings? @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onDelete: Restrict, onUpdate: NoAction, map: "sending_domains_provider_mapping_id_fkey")
+  roles                     roles                     @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "sending_domains_role_fkey")
+  sending_inboxes           sending_inboxes[]
+  company_sending_domain_id String                    @db.Uuid
+  company_sending_domains   company_sending_domains   @relation(fields: [company_sending_domain_id, company_id, domain_name], references: [id, company_id, domain_name], onDelete: Restrict, onUpdate: NoAction, map: "sending_domains_company_domain_fkey")
 
   @@unique([id, company_id], map: "sending_domains_id_company_key")
   @@index([company_id, status], map: "sending_domains_company_status_idx")
+  @@index([company_sending_domain_id], map: "sending_domains_company_domain_idx")
   @@schema("app")
 }
 
@@ -5240,5 +5244,17 @@ model submission_decision_corrections {
   @@unique([actor_member_id, idempotency_key], map: "submission_decision_correctio_actor_member_id_idempotency_k_key")
   @@unique([submission_id, submission_lock_version], map: "submission_decision_correctio_submission_id_submission_lock_key")
   @@index([submission_id, submission_lock_version(sort: Desc)], map: "submission_decision_corrections_latest_idx")
+  @@schema("app")
+}
+
+model company_sending_domains {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id      String            @db.Uuid
+  domain_name     String            @unique(map: "company_sending_domains_name_key") @db.Citext
+  created_at      DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  companies       companies         @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "company_sending_domains_company_fkey")
+  sending_domains sending_domains[]
+
+  @@unique([id, company_id, domain_name], map: "company_sending_domains_identity_key")
   @@schema("app")
 }

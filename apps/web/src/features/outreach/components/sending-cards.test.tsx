@@ -61,6 +61,13 @@ vi.mock("@/features/outreach/sending-domain-suggestions", () => ({
   loadSendingDomainSuggestions: mocks.loadSendingDomainSuggestions,
 }));
 
+vi.mock("../company-sending-actions", () => ({
+  loadCompanySendingDomainsAction: vi
+    .fn()
+    .mockResolvedValue({ status: "ready", roleLockVersion: "0", domains: [] }),
+  reuseCompanySendingDomainAction: vi.fn(),
+}));
+
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { LaunchCard } from "./launch-card";

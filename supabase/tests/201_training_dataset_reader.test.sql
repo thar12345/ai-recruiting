@@ -476,7 +476,7 @@ select is((select value from reader_results where name = 'run_results'), '2',
   'the role reads unfiltered tables in full');
 select is((select value from reader_results where name = 'company_name'), 'Quill Dataset Co',
   'the role reads the Company name it needs to scrub');
-select is((select value from reader_results where name = 'head'), '20261015231424',
+select is((select value from reader_results where name = 'head'), '20261016054857',
   'the role reads the head through the backup schema state function');
 select is((select value from reader_results where name = 'consent'), 'false',
   'the role reads the consent helper, which is closed without a policy');

@@ -3754,7 +3754,35 @@
           }
         },
         "archivedTitle": "This role is archived",
-        "archivedDescription": "Its sending domain and mailboxes stay attached and dormant. Nothing can be ordered or changed here until the role is active again."
+        "archivedDescription": "Its sending domain and mailboxes stay attached and dormant. Nothing can be ordered or changed here until the role is active again.",
+        "reuse": {
+          "modeLabel": "Sending domain",
+          "newDomain": "Order a new domain",
+          "existingDomain": "Use a company domain",
+          "description": "Choose a domain already owned by {company} and order new inboxes for this role.",
+          "loading": "Loading company domains…",
+          "loadFailed": "Company domains could not be loaded. Try again.",
+          "refresh": "Refresh company domains",
+          "empty": "This company has no available sending domains yet. Order a new domain to get started.",
+          "domainLabel": "Company domain",
+          "domainHelp": "The domain is already owned. You will only order the new inboxes below.",
+          "addressTaken": "This address is already reserved. Choose a new inbox address for this role.",
+          "duplicateAddress": "Each inbox needs a different address.",
+          "mailboxHelp": "These inboxes belong only to this role and will warm up separately. Existing inboxes on the domain stay with their current roles.",
+          "confirm": "Order inboxes",
+          "confirmPending": "Ordering inboxes…",
+          "ordered": "The domain is attached and the new inboxes are queued for ordering.",
+          "errors": {
+            "forbidden": "You do not have access to set up sending.",
+            "not-found": "This role is no longer available.",
+            "domain-not-available": "This domain is no longer available for this company. Refresh and choose another domain.",
+            "role-already-set-up": "Sending has already been set up for this role. Refresh the page.",
+            "local-part-taken": "An inbox address is already reserved on this domain. Choose a different address.",
+            "conflict": "The role changed while this form was open. Refresh company domains and try again.",
+            "invalid": "Check the inbox addresses and sender details, then try again.",
+            "unavailable": "The order could not be confirmed. Try again."
+          }
+        }
       }
     },
     "Triage": {

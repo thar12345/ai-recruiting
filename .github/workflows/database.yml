@@ -101,6 +101,9 @@ jobs:
       - name: Verify candidate stage recording concurrency
         run: pnpm test:candidate-stage-concurrency
 
+      - name: Verify shared company domain concurrency
+        run: pnpm test:company-domain-concurrency
+
       - name: Reset after disposable Candidate Review concurrency
         run: pnpm local:setup
 

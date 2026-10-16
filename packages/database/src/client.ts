@@ -72,6 +72,7 @@ import type {
   CompanyOverviewPort,
   CompanySuppressionPort,
   OutreachSendingPort,
+  CompanySendingDomainsPort,
   OperatorAlertPort,
   OutboundEvidenceAcknowledgementPort,
   ProvisionalSendPort,
@@ -201,6 +202,7 @@ import {
   createCompanySuppressionRepository,
   type CompanySuppressionActorSession,
 } from "./company-suppression-repository.ts";
+import { createCompanySendingDomainsRepository } from "./company-sending-domains-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { createSendingConnectionRepository } from "./sending-connection-repository.ts";
 import {
@@ -376,6 +378,7 @@ export interface Database
     CompanySuppressionPort,
     MemberAdministrationPort,
     OutreachSendingPort,
+    CompanySendingDomainsPort,
     OperatorAlertPort,
     SendingConnectionPort,
     MailboxSendingHealthPort,
@@ -826,6 +829,9 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const campaignSendingState = createCampaignSendingStateRepository(
+    executeMemberAccessQuery,
+  );
+  const companySendingDomains = createCompanySendingDomainsRepository(
     executeMemberAccessQuery,
   );
   const outreachSending = createOutreachSendingRepository(
@@ -1588,6 +1594,24 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return memberAdministration.addAllowlistMember(...arguments_);
+    },
+    loadReusableCompanySendingDomains: async (
+      ...arguments_: Parameters<
+        CompanySendingDomainsPort["loadReusableCompanySendingDomains"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companySendingDomains.loadReusableCompanySendingDomains(
+        ...arguments_,
+      );
+    },
+    reuseCompanySendingDomain: async (
+      ...arguments_: Parameters<
+        CompanySendingDomainsPort["reuseCompanySendingDomain"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companySendingDomains.reuseCompanySendingDomain(...arguments_);
     },
     addRoleSendingMailbox: async (
       ...arguments_: Parameters<OutreachSendingPort["addRoleSendingMailbox"]>
