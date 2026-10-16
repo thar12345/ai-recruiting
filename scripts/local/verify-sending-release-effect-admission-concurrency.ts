@@ -859,6 +859,10 @@ async function cleanup(admin: Client, fixture: Fixture): Promise<void> {
     fixture.domainId,
   ]);
   await admin.query("delete from app.roles where id=$1", [fixture.roleId]);
+  await admin.query(
+    "delete from app.company_sending_domains where company_id=$1::uuid",
+    [fixture.companyId],
+  );
   await admin.query("delete from app.companies where id=$1", [
     fixture.companyId,
   ]);
