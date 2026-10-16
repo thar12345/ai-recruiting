@@ -3,6 +3,8 @@ import { isValidOptionalRoleCompanyPrimaryDomain } from "@provena/domain";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 export type CompanyAvatarProps = Readonly<{
+  companyId: string;
+  logoVersion: string | null;
   name: string;
   primaryDomain: string | null;
 }>;
@@ -27,8 +29,28 @@ export function companyLogoUrl(primaryDomain: string | null): string | null {
   return `https://${domain}/favicon.ico`;
 }
 
-export function CompanyAvatar({ name, primaryDomain }: CompanyAvatarProps) {
-  const logoUrl = companyLogoUrl(primaryDomain);
+/**
+ * A Member-uploaded logo wins over the domain favicon. Its version is part of
+ * the URL, so a replacement changes the image source and is drawn at once.
+ */
+export function companyAvatarSrc(
+  companyId: string,
+  logoVersion: string | null,
+  primaryDomain: string | null,
+): string | null {
+  if (logoVersion !== null) {
+    return `/api/companies/${encodeURIComponent(companyId)}/logo?v=${encodeURIComponent(logoVersion)}`;
+  }
+  return companyLogoUrl(primaryDomain);
+}
+
+export function CompanyAvatar({
+  companyId,
+  logoVersion,
+  name,
+  primaryDomain,
+}: CompanyAvatarProps) {
+  const logoUrl = companyAvatarSrc(companyId, logoVersion, primaryDomain);
 
   return (
     <Avatar>

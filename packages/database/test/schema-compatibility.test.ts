@@ -344,8 +344,16 @@ describe("schema compatibility", () => {
     // 20261014222656. A web build with the route would fail on the first poll
     // against a database without the door, so the web minimum follows the head
     // and readiness fails first.
-    expect(MAX_SCHEMA_REVISION).toBe("20261015035609");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261015035609");
+    //
+    // 20261015231424 adds app.company_logos with its web-only upload and read
+    // doors (PRO-451), and recreates load_company_identity and
+    // search_active_role_companies with a trailing logo_version column. Older
+    // web builds select those reads by column name and never call the new
+    // doors, and the worker calls none of them, so the stored ledger floor and
+    // the worker minimum stay at 20261014222656. This web build reads
+    // logo_version and calls the new doors, so the web minimum follows the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261015231424");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261015231424");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
   });

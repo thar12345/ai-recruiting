@@ -671,6 +671,18 @@ export {
   type RecordCompanyDataUsePolicyResult,
 } from "./company-data-use-policy.ts";
 export {
+  loadCompanyLogo,
+  uploadCompanyLogo,
+  type CompanyLogoActor,
+  type CompanyLogoLoadResult,
+  type CompanyLogoPort,
+  type CompanyLogoUploadResult,
+  type StoredCompanyLogo,
+  type UploadCompanyLogoCommand,
+  type UploadCompanyLogoPortCommand,
+  type UploadCompanyLogoResult,
+} from "./company-logo.ts";
+export {
   loadCompanyPage,
   type CompanyOverviewPort,
   type CompanyOverviewSnapshot,

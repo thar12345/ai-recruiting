@@ -68,9 +68,35 @@
   `private.load_company_data_use_policies` reads the history for the page.
   Neither writes an outbox event. The audit row carries identifiers and flags,
   never the document reference or note.
+- `app.company_logos` holds at most one Member-uploaded logo per Company, keyed
+  by `company_id`. The raster bytes sit in the `bytea` column `content`, not in
+  a Storage bucket. Checks allow only PNG, JPEG or WebP of 1 to 262144 bytes
+  and require the file signature to match the media type. SVG is refused
+  because it can carry script. The row keeps a door-computed `sha256`, the
+  uploading Member and its own `lock_version`, separate from the Company
+  `lock_version`. Its backup disposition is `exported`.
+- `private.upload_company_logo` stores or replaces the logo of an active
+  Company. It locks the Company row, compares the logo `lock_version`, where
+  null means the caller saw no logo, and replays under the idempotency scope
+  `company.logo:<company>`. Its `company.logo.uploaded` audit row carries the
+  media type, size, hash, version and a replaced flag, never the bytes.
+  `private.load_company_logo` returns the bytes of an active Company's logo.
+  Both doors are web only. An upload writes no outbox event and calls no
+  provider.
+- `packages/application/src/company-logo.ts` takes the media type from the
+  file signature, never from the browser. The sniffing lives in
+  `packages/domain/src/company-logo.ts`.
 - Reads: `private.search_active_role_companies`, `load_company_identity`,
   `load_company_overview`, `load_company_sending_infrastructure`,
-  `load_company_roles`, `load_company_brain_state`.
+  `load_company_roles`, `load_company_brain_state`. The first two return
+  `logo_version`, null when the Company has no uploaded logo.
+- The Company avatar draws the uploaded logo, else the domain's `favicon.ico`,
+  else initials. The source order is in
+  `apps/web/src/features/companies/components/company-avatar.tsx`. The logo URL
+  carries `logo_version`, so a replacement is fetched at once. On the Company
+  page the avatar is the upload control, in
+  `apps/web/src/features/companies/components/company-page-header.tsx`. It
+  posts to `apps/web/src/features/companies/company-logo-actions.ts`.
 - Web: `apps/web/src/features/companies/companies-page-data.ts` lists active
   Companies. The page `apps/web/src/app/(workspace)/companies/[companyId]/page.tsx`
   receives a slug in its `companyId` parameter and streams the Brain panel, the

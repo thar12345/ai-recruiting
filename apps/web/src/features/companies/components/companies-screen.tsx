@@ -60,6 +60,8 @@ export function CompaniesScreen({ state }: { state: CompaniesPageState }) {
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <CompanyAvatar
+                            companyId={company.companyId}
+                            logoVersion={company.logoVersion}
                             name={company.name}
                             primaryDomain={company.primaryDomain}
                           />

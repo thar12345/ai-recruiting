@@ -238,6 +238,30 @@ async function noHorizontalOverflow(page: Page): Promise<void> {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
+/** A picked tag must stand out from the dialog behind it and from the tags
+ * left unpicked, in its fill and its border (PRO-450). */
+async function expectPickedTagStandsOut(
+  dialog: Locator,
+  picked: Locator,
+  unpicked: Locator,
+): Promise<void> {
+  await expect(picked).toHaveAttribute("aria-pressed", "true");
+  await expect(unpicked).toHaveAttribute("aria-pressed", "false");
+  const colours = (element: Locator) =>
+    element.evaluate((node) => {
+      const style = window.getComputedStyle(node);
+      return { fill: style.backgroundColor, border: style.borderTopColor };
+    });
+  const behind = await colours(dialog);
+  const plainTag = await colours(unpicked);
+  await expect
+    .poll(async () => {
+      const tag = await colours(picked);
+      return tag.fill !== behind.fill && tag.border !== plainTag.border;
+    })
+    .toBe(true);
+}
+
 async function attachScreenshot(
   page: Page,
   testInfo: TestInfo,
@@ -495,6 +519,14 @@ test.describe("the Sourcing tab's card view", () => {
         exact: true,
       }),
     ).toHaveAttribute("aria-pressed", "true");
+    await expectPickedTagStandsOut(
+      approvalDialog,
+      strongTrajectory,
+      approvalDialog.getByRole("button", {
+        name: approvalTags.exact_skill_match,
+        exact: true,
+      }),
+    );
     await expect(approveSave).toBeEnabled();
     // The decision shows, and focus follows it, before the server answers.
     const posts = await holdDecisionPosts(page);
@@ -716,12 +748,22 @@ test.describe("the Sourcing tab's card view in dark mode at phone width", () => 
         name: decision.approve,
       }),
     );
-    await approval
-      .getByRole("button", { name: approvalTags.other, exact: true })
-      .click();
+    const otherTag = approval.getByRole("button", {
+      name: approvalTags.other,
+      exact: true,
+    });
+    await otherTag.click();
     await expect(
       approval.getByText(approveDialog.noteRequiredForOther),
     ).toBeVisible();
+    await expectPickedTagStandsOut(
+      approval,
+      otherTag,
+      approval.getByRole("button", {
+        name: approvalTags.strong_trajectory,
+        exact: true,
+      }),
+    );
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-candidate-cards-approve-dialog-dark-320-axe",
       page,

@@ -18,6 +18,8 @@ export type CompanyReadActor = Readonly<{
 
 export type CompanyIdentity = Readonly<{
   companyId: string;
+  /** Version of the Member-uploaded logo, or null when none was uploaded. */
+  logoVersion: string | null;
   name: string;
   primaryDomain: string | null;
   slug: string;

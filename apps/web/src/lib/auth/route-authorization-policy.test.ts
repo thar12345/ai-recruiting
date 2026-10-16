@@ -65,6 +65,7 @@ describe("web authorization inventory", () => {
   it("requires every Route Handler to enter the reviewed route matrix", () => {
     expect(relativeFiles(appDirectory, (name) => name === "route.ts")).toEqual([
       "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
+      "api/companies/[companyId]/logo/route.ts",
       "api/health/route.ts",
       "api/ready/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
@@ -110,6 +111,21 @@ describe("web authorization inventory", () => {
     expect(source.indexOf("await requireActiveMember()")).toBeLessThan(
       source.indexOf("database = createDatabase("),
     );
+  });
+
+  it("guards the Company logo read before parsing params or opening the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/companies/[companyId]/logo/route.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await context.params"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
   it("guards the sourcing status poll before parsing params, the query or opening the database", () => {
@@ -167,6 +183,7 @@ describe("web authorization inventory", () => {
     });
 
     expect(actionModules).toEqual([
+      "features/companies/company-logo-actions.ts",
       "features/companies/data-use-policy-actions.ts",
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
@@ -210,6 +227,7 @@ describe("web authorization inventory", () => {
   it("re-checks the current Member inside every product Server Action", () => {
     for (const file of [
       "features/company-brain/company-brain-actions.ts",
+      "features/companies/company-logo-actions.ts",
       "features/companies/data-use-policy-actions.ts",
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
