@@ -242,7 +242,7 @@ describe("persisted Members card", () => {
     expect(screen.getByText("Synthetic candidate 1")).toBeVisible();
     expect(
       screen.getByText(
-        "This Role is archived. Publishing resumes if it is un-archived.",
+        "This Role is archived, so nothing more can be published to it.",
       ),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Batches" })).toBeVisible();

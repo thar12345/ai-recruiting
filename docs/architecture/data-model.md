@@ -92,6 +92,10 @@ Newer vocabularies are `text` with a named check constraint.
 Role setups reference it through a Company-and-name-scoped foreign key; reuse
 creates new inboxes and extra-account intent, without another domain purchase.
 
+`sending_inboxes.released_at` is null while a Role holds a mailbox. Archiving the
+Role sets it on each live mailbox. The row keeps its setup, address, history and
+warm-up, and the address stays claimed.
+
 ### Messaging and triage
 
 | Table                                                                                                   | Purpose and key foreign keys                                                     | Status                                                  |
@@ -126,11 +130,11 @@ creates new inboxes and extra-account intent, without another domain purchase.
 | Sequence enrollment      | `settle_pending_enrollments`, `stop_enrollment`, `record_reply`, `record_hard_bounce`, `cascade_company_suppression`, `record_enrollment_stopped`, `complete_sequence_from_send_facts`.                                                        |
 | Triage thread            | `accept_reply_handoff`, `open_triage_thread`, `close_triage_thread_internal` and its callers.                                                                                                                                                  |
 | Submission               | `submit_from_triage`, `claim_submission_delivery`, `settle_submission_delivery`, `record_submission_decision`, `withdraw_submission`.                                                                                                          |
-| Sending domain and inbox | `setup_role_sending`, `reuse_company_sending_domain`, `add_role_sending_mailbox`, `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`.                                                                  |
+| Sending domain and inbox | `setup_role_sending`, `reuse_company_sending_domain`, `add_role_sending_mailbox`, `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`. `archive_role` sets `sending_inboxes.released_at`.               |
 | Campaign                 | `launch_campaign`, `pause_campaign`, trigger `roles_archive_stops_campaign`.                                                                                                                                                                   |
 | Company data-use policy  | `record_company_data_use_policy`, and `create_role_draft_with_company_policy_and_job_description` for a new Company. `companies.current_data_use_policy_id` is the policy in force.                                                            |
 | Member                   | `bootstrap_member`, `bind_authenticated_member`, `manage_member_add`, `manage_member_revoke`.                                                                                                                                                  |
-| Role                     | `activate_role_for_sourcing` writes draft to active.                                                                                                                                                                                           |
+| Role                     | `activate_role_for_sourcing` writes draft to active. `archive_role` writes draft, active or paused to archived.                                                                                                                                |
 | Provider effect          | Claim, complete, fail, mark ambiguous, release doors over `app.idempotency_records`.                                                                                                                                                           |
 
 Candidate pipeline edges, defined twice and kept equal:
@@ -329,8 +333,8 @@ Protection layers:
 
 ## Known gaps
 
-- No door writes `roles.status` to `paused` or `archived`. Triggers react to
-  archive, and pgTAP tests update roles directly.
+- No door writes `roles.status` to `paused`, and no door leaves `archived`.
+  pgTAP tests update roles directly.
 - No door writes `sourcing_runs.status` to `partially_completed` or `cancelled`.
 - The doc string on `isSuppressionReason` in
   `packages/domain/src/company-suppression.ts` says six reasons. The list holds

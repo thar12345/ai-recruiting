@@ -2,6 +2,7 @@ import {
   domainOrderEffectName,
   mailboxCeilingReasonCode,
   mailboxOrderEffectName,
+  roleArchivedReasonCode,
   provisionRoleSending,
   provisionRoleSendingMailbox,
   type DomainOrderRequest,
@@ -602,6 +603,7 @@ describe("provisionRoleSending", () => {
       lastName: "Mailbox",
       localPart: "fourth",
       providerConnectionId: null,
+      released: false,
       retiredAt: null,
       sendingDomainId: domainId,
       sendingInboxId: fourthId,
@@ -628,6 +630,45 @@ describe("provisionRoleSending", () => {
       },
     ]);
     assertTelemetryClean();
+  });
+
+  it("places no domain order for a Role archived after the order was queued", async () => {
+    const domain = store.domains.get(domainId);
+    if (domain !== undefined) domain.roleArchived = true;
+
+    const result = await setup();
+
+    expect(result).toEqual({
+      mailboxCount: 3,
+      outcome: "blocked",
+      reasonCode: roleArchivedReasonCode,
+    });
+    expect(provider.calls).toEqual([]);
+    expect(idempotency.records.size).toBe(0);
+    expect(store.domains.get(domainId)?.status).toBe("requested");
+    expect(alerts.alerts).toEqual([
+      {
+        dedupeKey: `provider_effect:${domainOrderEffectName}:${setupEventId}`,
+        reasonCode: roleArchivedReasonCode,
+        subjectId: setupEventId,
+        subjectType: "outbox_event",
+        type: "provider_failure",
+      },
+    ]);
+    assertTelemetryClean();
+  });
+
+  it("places no domain order when one of its mailboxes was released", async () => {
+    Object.assign(store.inboxes.get(secondId) ?? {}, { released: true });
+
+    const result = await setup();
+
+    expect(result).toMatchObject({
+      outcome: "blocked",
+      reasonCode: roleArchivedReasonCode,
+    });
+    expect(provider.calls).toEqual([]);
+    expect(idempotency.records.size).toBe(0);
   });
 
   it("refuses a domain with no live mailbox before any provider call", async () => {
@@ -911,6 +952,43 @@ describe("provisionRoleSending", () => {
       {
         dedupeKey: `provider_effect:${mailboxOrderEffectName}:${mailboxEventId}`,
         reasonCode: "domain_not_orderable",
+        subjectId: mailboxEventId,
+        subjectType: "outbox_event",
+        type: "provider_failure",
+      },
+    ]);
+    assertTelemetryClean();
+  });
+
+  it.each([
+    ["a Role archived after the order was queued", "roleArchived"],
+    ["a mailbox released from its Role", "released"],
+  ])("places no mailbox order for %s", async (_label, fence) => {
+    if (fence === "roleArchived") {
+      const domain = store.domains.get(warmingDomainId);
+      if (domain !== undefined) domain.roleArchived = true;
+    } else {
+      Object.assign(store.inboxes.get(warmingSecondId) ?? {}, {
+        released: true,
+      });
+    }
+
+    const result = await addMailbox({}, warmingSecondId);
+
+    expect(result).toEqual({
+      mailboxCount: 1,
+      outcome: "blocked",
+      reasonCode: roleArchivedReasonCode,
+    });
+    expect(provider.calls).toEqual([]);
+    expect(idempotency.records.size).toBe(0);
+    expect(store.inboxes.get(warmingSecondId)?.warmupStatus).toBe(
+      "not_started",
+    );
+    expect(alerts.alerts).toEqual([
+      {
+        dedupeKey: `provider_effect:${mailboxOrderEffectName}:${mailboxEventId}`,
+        reasonCode: roleArchivedReasonCode,
         subjectId: mailboxEventId,
         subjectType: "outbox_event",
         type: "provider_failure",

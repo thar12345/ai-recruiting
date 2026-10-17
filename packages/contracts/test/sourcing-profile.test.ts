@@ -58,6 +58,49 @@ function baseV4(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
+const oneEntryEvidence = {
+  invalidWithinLimitCount: 0,
+  omittedByLimitCount: 0,
+  receivedCount: 1,
+};
+
+const v3OneEntryEvidence = {
+  currentEmployment: oneEntryEvidence,
+  pastEmployment: knownEmptyEvidence,
+  schools: knownEmptyEvidence,
+};
+const v4OneEntryEvidence = {
+  ...v3OneEntryEvidence,
+  employmentTruncated: false,
+};
+
+function oneEmploymentEntry(entry: Record<string, unknown>) {
+  return [
+    {
+      companyId: null,
+      employerName: "Ramp",
+      endDate: null,
+      startDate: null,
+      title: "Engineer",
+      ...entry,
+    },
+  ];
+}
+
+function v3WithOneEntry(entry: Record<string, unknown>) {
+  return baseV3({
+    collectionEvidence: v3OneEntryEvidence,
+    currentEmployment: oneEmploymentEntry(entry),
+  });
+}
+
+function v4WithOneEntry(entry: Record<string, unknown>) {
+  return baseV4({
+    collectionEvidence: v4OneEntryEvidence,
+    currentEmployment: oneEmploymentEntry(entry),
+  });
+}
+
 describe("sourcingProfileV3Schema (kept read-only, exactly as before v4)", () => {
   it("still parses a v3 snapshot unchanged", () => {
     expect(sourcingProfileV3Schema.safeParse(baseV3()).success).toBe(true);
@@ -90,6 +133,17 @@ describe("sourcingProfileV3Schema (kept read-only, exactly as before v4)", () =>
 
   it("still parses through the union snapshot schema", () => {
     expect(sourcingProfileSnapshotSchema.safeParse(baseV3()).success).toBe(
+      true,
+    );
+  });
+
+  it("still refuses an employment entry carrying employerDomain", () => {
+    expect(
+      sourcingProfileV3Schema.safeParse(
+        v3WithOneEntry({ employerDomain: "ramp.com" }),
+      ).success,
+    ).toBe(false);
+    expect(sourcingProfileV3Schema.safeParse(v3WithOneEntry({})).success).toBe(
       true,
     );
   });
@@ -181,6 +235,34 @@ describe("sourcingProfileV4Schema", () => {
       }),
     );
     expect(result.success).toBe(true);
+  });
+
+  it.each([
+    ["absent", {}],
+    ["null", { employerDomain: null }],
+    ["a canonical domain", { employerDomain: "ramp.com" }],
+  ])("accepts an employment entry whose employerDomain is %s", (_, entry) => {
+    expect(
+      sourcingProfileV4Schema.safeParse(v4WithOneEntry(entry)).success,
+    ).toBe(true);
+  });
+
+  it.each(["www.ramp.com", "Ramp.com", "http://ramp.com", "", "localhost", 42])(
+    "refuses a non-canonical employerDomain %j",
+    (employerDomain) => {
+      expect(
+        sourcingProfileV4Schema.safeParse(v4WithOneEntry({ employerDomain }))
+          .success,
+      ).toBe(false);
+    },
+  );
+
+  it("still refuses any other unknown employment entry key", () => {
+    expect(
+      sourcingProfileV4Schema.safeParse(
+        v4WithOneEntry({ companyWebsite: "http://ramp.com" }),
+      ).success,
+    ).toBe(false);
   });
 
   it("parses through the union snapshot schema alongside v3 and legacy", () => {

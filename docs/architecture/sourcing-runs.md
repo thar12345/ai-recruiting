@@ -62,6 +62,12 @@ cursors, credits, counts and per-requirement pass counts.
 - Normalization is `sourcing-run-normalizer.ts` in
   `packages/application/src/`. It builds `profileJson` field by field, so contact
   data cannot pass through.
+- A schema 4 employment entry may carry `employerDomain`, the Crust
+  `company_website` reduced to a bare hostname. The rule is
+  `normalizeCompanyWebsiteDomain` in
+  `packages/domain/src/company-website-domain.ts`. An unusable website is stored
+  as null and never quarantines the row. The model projection in
+  `packages/application/src/sourcing-profile-projection.ts` does not read it.
 
 ## Company facts
 
@@ -223,6 +229,11 @@ humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
   `evidence_conflict`, `state_conflict`, `suppressed`, `idempotency_conflict`,
   `already_decided`, `role_inactive`, `role_brain_not_approved`, `ineligible`,
   `candidate_changed`.
+- The experience list in
+  `apps/web/src/features/roles/components/sourcing/candidate-profile-card.tsx`
+  shows each employer's favicon. The browser loads it from
+  `https://<employerDomain>/favicon.ico` with no referrer, and nothing stores it.
+  An employer with no domain, or whose image fails, keeps its initials.
 - Approval moves the Candidacy `surfaced` to `cpl_approved`. A `cpl_approved`
   Candidacy is in the Ready pool. The publish gate in
   [outreach-and-sending.md](outreach-and-sending.md) moves it to `published`.

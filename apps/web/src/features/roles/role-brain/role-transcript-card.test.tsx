@@ -41,6 +41,28 @@ describe("RoleTranscriptCard", () => {
     ).toBeEnabled();
   });
 
+  it("offers no way to add a transcript to an archived Role and keeps history", () => {
+    renderWithIntl(
+      <RoleTranscriptCard
+        pasteIdempotencyKey="55555555-5555-4555-8555-555555555555"
+        readOnly
+        roleId={roleId}
+        transcripts={[]}
+        uploadIdempotencyKey="66666666-6666-4666-8666-666666666666"
+      />,
+    );
+
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(
+      screen.getByText(
+        "This role is archived, so transcripts can no longer be added. Saved versions stay readable.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("No transcript has been added yet.")).toBeVisible();
+  });
+
   it("renders versioned transcript anchors without inventing missing speakers", () => {
     renderWithIntl(
       <RoleTranscriptCard

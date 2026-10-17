@@ -496,6 +496,56 @@ export function createRoleDashboardRepository(
   roleContactCounts?: RoleContactCountsPort,
 ): RoleDashboardPort {
   return Object.freeze({
+    archiveRole: async (command) => {
+      try {
+        const actor = normalizeActor(command);
+        const roleId = normalizeUuid(command.roleId);
+        const correlationId = normalizeUuid(command.correlationId);
+        if (actor === null || roleId === null || correlationId === null) {
+          throw new Error("Invalid Role archive command.");
+        }
+        const rows = await execute`
+          select archived.outcome, archived.released_inbox_count
+          from private.archive_role(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${correlationId}::pg_catalog.uuid
+          ) as archived
+        `;
+        const row = exactRows(rows, ["outcome", "released_inbox_count"]);
+        const outcome = row?.length === 1 ? row[0]?.outcome : null;
+        const releasedInboxCount =
+          row?.length === 1 ? row[0]?.released_inbox_count : null;
+        if (
+          typeof releasedInboxCount !== "number" ||
+          !Number.isSafeInteger(releasedInboxCount) ||
+          releasedInboxCount < 0
+        ) {
+          throw new Error("Invalid Role archive result.");
+        }
+        if (outcome === "archived") {
+          return Object.freeze({
+            outcome,
+            releasedInboxCount,
+          });
+        }
+        if (
+          releasedInboxCount === 0 &&
+          (outcome === "already_archived" ||
+            outcome === "outreach_in_flight" ||
+            outcome === "intro_send_in_flight" ||
+            outcome === "not_found" ||
+            outcome === "invalid_request" ||
+            outcome === "actor_forbidden")
+        ) {
+          return Object.freeze({ outcome });
+        }
+        throw new Error("Invalid Role archive result.");
+      } catch {
+        throw createError();
+      }
+    },
     updateRoleSchedulingUrl: async (command) => {
       try {
         const actor = normalizeActor(command);

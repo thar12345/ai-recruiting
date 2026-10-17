@@ -125,6 +125,12 @@ export const domainOrderEffectName = "instantly_dfy_order";
 export const mailboxOrderEffectName = "instantly_extra_accounts_order";
 /** The reason a blocked result carries when the stored rows break the ceiling. */
 export const mailboxCeilingReasonCode = "invariant_violation";
+/**
+ * The reason a blocked result carries when the Role was archived, or the
+ * mailbox released, after the order was queued. Checked before any provider
+ * call, so an archive stops a paid order the Role no longer wants.
+ */
+export const roleArchivedReasonCode = "role_archived";
 
 const domainResourceType = "dfy_domain";
 const mailboxResourceType = "email_account";
@@ -573,6 +579,12 @@ export async function provisionRoleSending(
     return finish(run, { failureCode, mailboxCount, outcome: "failed" });
   };
 
+  if (
+    intent.roleArchived ||
+    intent.mailboxes.some(({ released }) => released)
+  ) {
+    return blocked(run, fingerprint, mailboxCount, roleArchivedReasonCode);
+  }
   // The rows have passed the table's ceiling trigger; a count outside it is
   // a broken invariant, not an order to place.
   if (mailboxCount < 1 || mailboxCount > maximumRoleInboxes) {
@@ -636,6 +648,9 @@ export async function provisionRoleSendingMailbox(
     provider: "instantly",
     subjectId: command.outboxEventId,
   });
+  if (intent.roleArchived || intent.mailbox.released) {
+    return blocked(run, fingerprint, mailboxCount, roleArchivedReasonCode);
+  }
   // An extra account joins a domain the provider already holds; a domain
   // still waiting for its order, or one that failed or retired, has no
   // account list for the mailbox to join.

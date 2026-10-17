@@ -59,6 +59,7 @@ export type ProvisioningDomainRow = {
   providerConnectionId: string | null;
   providerMappingId: string | null;
   provisioningStartedAt: Date | null;
+  roleArchived: boolean;
   roleId: string;
   sendingDomainId: string;
   status: SendingDomainStatus;
@@ -71,6 +72,7 @@ export type ProvisioningInboxRow = {
   lastName: string;
   localPart: string;
   providerConnectionId: string | null;
+  released: boolean;
   retiredAt: Date | null;
   sendingDomainId: string;
   sendingInboxId: string;
@@ -87,6 +89,7 @@ export type ProvisioningDomainSeed = Readonly<{
   companyId?: string;
   domainName: string;
   failureCode?: string | null;
+  roleArchived?: boolean;
   roleId?: string;
   sendingDomainId: string;
   status?: SendingDomainStatus;
@@ -96,6 +99,7 @@ export type ProvisioningInboxSeed = Readonly<{
   firstName?: string;
   lastName?: string;
   localPart: string;
+  released?: boolean;
   retiredAt?: Date | null;
   sendingDomainId: string;
   sendingInboxId: string;
@@ -157,6 +161,7 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
         providerConnectionId: null,
         providerMappingId: null,
         provisioningStartedAt: null,
+        roleArchived: seed.roleArchived ?? false,
         roleId: seed.roleId ?? fakeRoleId,
         sendingDomainId: seed.sendingDomainId,
         status: seed.status ?? "requested",
@@ -174,6 +179,7 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
         lastName: seed.lastName ?? "Mailbox",
         localPart: seed.localPart,
         providerConnectionId: null,
+        released: seed.released ?? false,
         retiredAt: seed.retiredAt ?? null,
         sendingDomainId: seed.sendingDomainId,
         sendingInboxId: seed.sendingInboxId,
@@ -201,6 +207,7 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       firstName: inbox.firstName,
       lastName: inbox.lastName,
       localPart: inbox.localPart,
+      released: inbox.released,
       sendingInboxId: inbox.sendingInboxId,
       warmupStatus: inbox.warmupStatus,
     });
@@ -236,6 +243,7 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       domainStatus: domain.status,
       failureCode: domain.failureCode,
       mailboxes: Object.freeze(mailboxes),
+      roleArchived: domain.roleArchived,
       roleId: domain.roleId,
       sendingDomainId: domain.sendingDomainId,
     });
@@ -256,6 +264,7 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       domainStatus: domain.status,
       failureCode: domain.failureCode,
       mailbox: this.#mailbox(inbox),
+      roleArchived: domain.roleArchived,
       roleId: domain.roleId,
       sendingDomainId: domain.sendingDomainId,
     });

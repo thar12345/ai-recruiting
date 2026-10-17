@@ -1831,6 +1831,7 @@ describe("SourcingResults card view (PRO-331)", () => {
           currentCompanyName: "Ramp",
           currentEmployment: [
             {
+              employerDomain: null,
               employerName: "Ramp",
               endDate: null,
               startDate: { precision: "month" as const, value: "2024-07" },

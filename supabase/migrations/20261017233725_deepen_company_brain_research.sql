@@ -2901,7 +2901,7 @@ do $check$ begin
   end if;
 end $check$;
 
-insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha) values ('20261016230732', '20261016230732', null);
+insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha) values ('20261017233725', '20261017233725', null);
 
 reset search_path;
 reset role;

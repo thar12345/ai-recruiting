@@ -1,6 +1,13 @@
 "use client";
 
-import { Fragment, useId, useState, useTransition } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -94,6 +101,7 @@ import {
   type RoleWorkspaceState,
 } from "@/features/roles/overview-fixtures";
 import { cn } from "@/lib/utils";
+import { ArchiveRoleCard } from "@/features/roles/components/archive-role-card";
 import { updateRoleSchedulingUrlAction } from "@/features/roles/role-scheduling-actions";
 
 export type {
@@ -1504,11 +1512,39 @@ export function RoleOverviewScreen({
     roleBrain?.diff.latestChangeSet?.lockVersion ?? 0,
   ].join(":");
 
+  const archived = resolvedModel.lifecycleStatus === "archived";
+  const regionRef = useRef<HTMLElement>(null);
+  const announcementRef = useRef<HTMLDivElement>(null);
+  const wasArchived = useRef(archived);
+  // The Archive card unmounts with the refreshed Overview, so the confirmation
+  // lives here: focus moves to the Overview region and a polite live region
+  // announces the result. Opening an already archived Role announces nothing.
+  useEffect(() => {
+    if (archived && !wasArchived.current) {
+      if (announcementRef.current !== null) {
+        announcementRef.current.textContent = t("overview.archive.success");
+      }
+      regionRef.current?.focus();
+    }
+    wasArchived.current = archived;
+  }, [archived, t]);
+
   return (
     <section
       aria-label={t("overview.label")}
-      className={cn("bg-background p-4 md:p-6", className)}
+      className={cn(
+        "bg-background p-4 focus-visible:outline-none md:p-6",
+        className,
+      )}
+      ref={regionRef}
+      tabIndex={-1}
     >
+      <div
+        aria-live="polite"
+        className="sr-only"
+        ref={announcementRef}
+        role="status"
+      />
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-4">
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
           <div className="flex min-w-0 flex-col gap-4">
@@ -1527,6 +1563,7 @@ export function RoleOverviewScreen({
               <RoleTranscriptCard
                 key={transcripts[0]?.transcriptId}
                 pasteIdempotencyKey={transcriptPasteIdempotencyKey}
+                readOnly={resolvedModel.lifecycleStatus === "archived"}
                 roleId={roleId}
                 transcripts={transcripts}
                 uploadIdempotencyKey={transcriptUploadIdempotencyKey}
@@ -1548,6 +1585,7 @@ export function RoleOverviewScreen({
                 diffIdempotencyKey={roleBrainDiffIdempotencyKey}
                 generationIdempotencyKey={roleBrainGenerationIdempotencyKey}
                 latestTranscriptId={transcripts?.[0]?.transcriptId ?? null}
+                readOnly={resolvedModel.lifecycleStatus === "archived"}
                 reviewIdempotencyKey={roleBrainReviewIdempotencyKey}
                 roleBrain={roleBrain}
                 roleId={roleId}
@@ -1574,6 +1612,10 @@ export function RoleOverviewScreen({
               companyName={companyName}
               companySlug={companySlug}
             />
+            {roleId !== undefined &&
+            resolvedModel.lifecycleStatus !== "archived" ? (
+              <ArchiveRoleCard roleId={roleId} />
+            ) : null}
             {detailsAvailable ? (
               <SubmissionsCard
                 model={resolvedModel}

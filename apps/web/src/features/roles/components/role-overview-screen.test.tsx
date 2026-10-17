@@ -8,6 +8,12 @@ vi.mock("@/features/roles/role-brain/transcript-actions", () => ({
   pasteRoleTranscriptAction: vi.fn(),
   uploadRoleTranscriptAction: vi.fn(),
 }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+vi.mock("@/features/roles/role-archive-actions", () => ({
+  archiveRoleAction: vi.fn(),
+}));
 vi.mock("@/features/roles/role-scheduling-actions", () => ({
   updateRoleSchedulingUrlAction: vi.fn(),
 }));
@@ -343,5 +349,210 @@ describe("RoleOverviewScreen publish checklist", () => {
     }
     expect(within(checklist).queryByRole("button")).not.toBeInTheDocument();
     expect(within(checklist).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  describe("archive card", () => {
+    const archiveRoleId = "00000000-0000-4000-8000-000000000701";
+    const archiveReadiness = projectRoleReadiness({
+      brainApproval: unavailable,
+      jobDescription: unavailable,
+      slackChannel: unavailable,
+      warmedInbox: unavailable,
+    });
+
+    function renderArchive(
+      props: Readonly<{
+        lifecycleStatus?: "active" | "archived";
+        persisted?: boolean;
+      }> = {},
+    ) {
+      return renderWithIntl(
+        <RoleOverviewScreen
+          companyBrainAvailability="available"
+          companyName="Acme"
+          companySlug="acme"
+          detailsAvailability="unavailable"
+          model={{
+            lifecycleStatus: props.lifecycleStatus ?? "active",
+            setup: {
+              brainStatus: "empty",
+              publishStatus: "blocked",
+              transcriptStatus: "missing",
+            },
+          }}
+          readiness={archiveReadiness}
+          {...(props.persisted === false ? {} : { roleId: archiveRoleId })}
+        />,
+      );
+    }
+
+    it("sits in the right-hand column directly below the Company Brain card", () => {
+      renderArchive();
+
+      const summary = screen.getByRole("complementary", {
+        name: "Role readiness and health",
+      });
+      const titles = Array.from(
+        summary.querySelectorAll('[data-slot="card-title"]'),
+      ).map((title) => title.textContent);
+      const archive = titles.indexOf("Archive role");
+      expect(archive).toBeGreaterThan(-1);
+      expect(titles[archive - 1]).toBe("Company Brain");
+      expect(
+        within(summary).getByRole("button", { name: "Archive role" }),
+      ).toBeVisible();
+    });
+
+    it("is absent for an archived Role", () => {
+      renderArchive({ lifecycleStatus: "archived" });
+
+      expect(screen.queryByRole("button", { name: "Archive role" })).toBeNull();
+      expect(screen.queryByText("Archive role")).toBeNull();
+    });
+
+    it("keeps an archived Role's Brain and transcripts readable but not editable", () => {
+      const versionId = "00000000-0000-4000-8000-000000000801";
+      renderWithIntl(
+        <RoleOverviewScreen
+          companyBrainAvailability="available"
+          companyName="Acme"
+          companySlug="acme"
+          detailsAvailability="unavailable"
+          model={{
+            lifecycleStatus: "archived",
+            setup: {
+              brainStatus: "draft",
+              publishStatus: "blocked",
+              transcriptStatus: "missing",
+            },
+          }}
+          readiness={archiveReadiness}
+          roleBrain={{
+            currentVersion: {
+              coverage: {
+                anti_pattern: "not_covered",
+                location_rule: "not_covered",
+                must_have: "covered",
+                nice_to_have: "not_covered",
+                salary_band: "not_covered",
+                selling_point: "not_covered",
+                seniority: "not_covered",
+                target_background: "not_covered",
+                target_company: "not_covered",
+              },
+              createdAt: "2026-09-02T12:00:00.000Z",
+              id: versionId,
+              items: [
+                {
+                  createdByMemberId: null,
+                  displayText: "Distributed systems experience",
+                  evidence: [],
+                  evidenceExemptionReason: "Synthetic exemption",
+                  id: "00000000-0000-4000-8000-000000000802",
+                  ordinal: 0,
+                  originKind: "ai_extracted",
+                  parentItemId: null,
+                  section: "must_have",
+                  stableKey: "must_have:1",
+                },
+              ],
+              source: "ai",
+              versionNumber: 1,
+            },
+            diff: {
+              brainLockVersion: 0,
+              currentVersionId: versionId,
+              currentVersionTranscriptId: null,
+              latestChangeSet: null,
+              recovery: {
+                action: "none",
+                attemptNumber: null,
+                latestTranscriptId: null,
+                retryChangeSetId: null,
+              },
+              roleId: archiveRoleId,
+            },
+            generation: null,
+            latestApprovedVersionId: null,
+            lockVersion: 0,
+          }}
+          roleBrainDiffIdempotencyKey="00000000-0000-4000-8000-000000000803"
+          roleBrainGenerationIdempotencyKey="00000000-0000-4000-8000-000000000804"
+          roleBrainReviewIdempotencyKey="00000000-0000-4000-8000-000000000805"
+          roleId={archiveRoleId}
+          transcriptPasteIdempotencyKey="00000000-0000-4000-8000-000000000806"
+          transcriptUploadIdempotencyKey="00000000-0000-4000-8000-000000000807"
+          transcripts={[]}
+        />,
+      );
+
+      expect(screen.getByText("Distributed systems experience")).toBeVisible();
+      expect(
+        screen.getByText(
+          "This role is archived, so transcripts can no longer be added. Saved versions stay readable.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      for (const name of [
+        /^Approve/u,
+        /^Edit /u,
+        "Save transcript",
+        "Archive role",
+      ]) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+    });
+
+    it("moves focus to the Overview and announces once when the Role becomes archived", async () => {
+      const props = {
+        companyBrainAvailability: "available",
+        companyName: "Acme",
+        companySlug: "acme",
+        detailsAvailability: "unavailable",
+        readiness: archiveReadiness,
+        roleId: archiveRoleId,
+      } as const;
+      const model = (lifecycleStatus: "active" | "archived") => ({
+        lifecycleStatus,
+        setup: {
+          brainStatus: "empty" as const,
+          publishStatus: "blocked" as const,
+          transcriptStatus: "missing" as const,
+        },
+      });
+      const { rerender } = renderWithIntl(
+        <RoleOverviewScreen {...props} model={model("active")} />,
+      );
+      const region = screen.getByRole("region", { name: "Role overview" });
+      expect(region).not.toHaveFocus();
+      const announced = () =>
+        screen
+          .getAllByRole("status")
+          .map((status) => status.textContent)
+          .join("");
+      expect(announced()).toBe("");
+
+      rerender(<RoleOverviewScreen {...props} model={model("archived")} />);
+
+      await waitFor(() => expect(region).toHaveFocus());
+      expect(announced()).toBe("This role is archived.");
+    });
+
+    it("announces nothing when an archived Role is simply opened", () => {
+      renderArchive({ lifecycleStatus: "archived" });
+
+      for (const status of screen.queryAllByRole("status")) {
+        expect(status).toBeEmptyDOMElement();
+      }
+      expect(
+        screen.getByRole("region", { name: "Role overview" }),
+      ).not.toHaveFocus();
+    });
+
+    it("is absent when no persisted Role is shown", () => {
+      renderArchive({ persisted: false });
+
+      expect(screen.queryByText("Archive role")).toBeNull();
+    });
   });
 });

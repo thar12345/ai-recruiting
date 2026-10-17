@@ -356,11 +356,24 @@ describe("schema compatibility", () => {
     // doors. Existing setup and worker doors retain their contracts, keeping
     // the runtime floor and worker minimum at 20261014222656. This web build
     // calls the new doors, so its minimum advances with the head.
-    // Nine-section Company Brain versions require both runtimes to understand schema 3; older readers reject its sections.
-    expect(MAX_SCHEMA_REVISION).toBe("20261016230732");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261016230732");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261016230732");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261016230732");
+    //
+    // 20261017021311 adds the web-only private.archive_role door (PRO-455) and
+    // a nullable sending_inboxes.released_at. It also widens five Role Brain
+    // reads to answer for an archived Role and locks the Role read in
+    // add_role_sending_mailbox, all with unchanged signatures and shapes. The
+    // worker calls none of the doors. It does read the two provisioning
+    // loaders, which gain trailing archive and release columns that the new
+    // worker reads to place no order for an archived Role. An older worker
+    // selects only the old columns, so the stored ledger floor stays at
+    // 20261014222656. This web build calls the door and this worker needs the
+    // columns, so both minimums advance with the head.
+    //
+    // Nine-section Company Brain versions require both runtimes to understand
+    // schema 3; older readers reject its sections.
+    expect(MAX_SCHEMA_REVISION).toBe("20261017233725");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261017233725");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261017233725");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261017233725");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

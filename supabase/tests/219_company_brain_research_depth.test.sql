@@ -1,0 +1,36 @@
+begin;
+grant provena_web to postgres with inherit false, set true;
+select plan(14);
+select ok(exists (select 1 from app.schema_revisions where revision = '20261017233725' and minimum_runtime_revision = '20261017233725'), 'nine-section readers require the matching runtime');
+select function_privs_are('private', 'claim_company_brain_generation', array['uuid','uuid','uuid','integer','text'], 'provena_worker', array['EXECUTE'], 'only worker claims research');
+select function_privs_are('private', 'claim_company_brain_generation', array['uuid','uuid','uuid','integer','text'], 'provena_web', array[]::text[], 'web cannot claim research');
+select ok(not exists (select 1 from pg_catalog.unnest(array['anon','authenticated','service_role','provena_web','provena_worker','provena_backup']) roles(name) where pg_catalog.has_function_privilege(roles.name, 'private.company_brain_v3_manifest_is_valid(jsonb)', 'EXECUTE')), 'manifest helper is internal');
+select is((select count(*)::integer from app.ai_prompt_versions where capability='company_brain_generation' and version_number=2 and model_default='gpt-6-astra' and reasoning_effort='high' and activated_at is null and retired_at is null), 1, 'strong nine-section prompt is seeded inactive');
+insert into auth.users (id) values ('00000000-0000-4000-8000-000000021901');
+set local role provena_migrator;
+insert into app.members (id,auth_user_id,email,status) values ('00000000-0000-4000-8000-000000021911','00000000-0000-4000-8000-000000021901','research-reader@example.test','active');
+insert into app.companies (id,name,slug,status,time_zone,created_by_member_id) values ('00000000-0000-4000-8000-000000021921','Nine section research','nine-section-research','active','UTC','00000000-0000-4000-8000-000000021911');
+insert into app.company_brains (id,company_id) values ('00000000-0000-4000-8000-000000021931','00000000-0000-4000-8000-000000021921');
+create temporary table research_manifest (value jsonb) on commit drop;
+insert into research_manifest select pg_catalog.jsonb_object_agg(section, pg_catalog.jsonb_build_object('coverage','supported','provenance','cpl_edited','researched_at',null,'human_edit_reason','Checked source details')) from pg_catalog.unnest(array['what_they_do','customers_and_business_model','competitor','technology_and_engineering','stage_and_funding','growth_and_momentum','founders_and_team','selling_point','talent_source']) as section;
+select ok(private.company_brain_v3_manifest_is_valid((select value from research_manifest)), 'all nine sections accept the existing provenance metadata');
+select ok(not private.company_brain_v2_manifest_is_valid((select value from research_manifest)), 'historic manifest stays five sections');
+insert into app.company_brain_versions(id,company_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id) values ('00000000-0000-4000-8000-000000021941','00000000-0000-4000-8000-000000021931',1,'human_edit',3,pg_catalog.repeat('a',64),(select value from research_manifest),'00000000-0000-4000-8000-000000021911');
+insert into app.company_brain_items(company_brain_version_id,section,display_text,ordinal,stable_key,origin_kind,created_by_member_id)
+select '00000000-0000-4000-8000-000000021941', section, 'Detailed evidence ' || ordinal::text,ordinal,section || ':' || ordinal::text,'human_authored','00000000-0000-4000-8000-000000021911' from pg_catalog.jsonb_object_keys((select value from research_manifest)) as section cross join pg_catalog.generate_series(0,9) as ordinal;
+select lives_ok($$update app.company_brains set current_version_id='00000000-0000-4000-8000-000000021941',lock_version=1 where id='00000000-0000-4000-8000-000000021931'$$, 'nine sections retain ten bullets each');
+select is((select count(*)::integer from app.company_brain_items where company_brain_version_id='00000000-0000-4000-8000-000000021941'),90,'all ninety bullets persist');
+set local role provena_web;
+select is((select current_version_json ->> 'schemaVersion' from private.load_company_brain_state('00000000-0000-4000-8000-000000021911','00000000-0000-4000-8000-000000021901','00000000-0000-4000-8000-000000021921')),'3','existing read door returns research version');
+select is((select outcome from private.load_company_brain_state('00000000-0000-4000-8000-000000021911','00000000-0000-4000-8000-000000021999','00000000-0000-4000-8000-000000021921')),'actor_forbidden','mismatched identity is refused');
+reset role;
+set local role provena_migrator;
+insert into app.company_brain_versions(id,company_brain_id,parent_version_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id) values ('00000000-0000-4000-8000-000000021942','00000000-0000-4000-8000-000000021931','00000000-0000-4000-8000-000000021941',2,'human_edit',3,pg_catalog.repeat('b',64),(select value from research_manifest),'00000000-0000-4000-8000-000000021911');
+insert into app.company_brain_items(company_brain_version_id,section,display_text,ordinal,stable_key,origin_kind,created_by_member_id)
+select '00000000-0000-4000-8000-000000021942', section, 'Detailed evidence ' || ordinal::text,ordinal,section || ':' || ordinal::text,'human_authored','00000000-0000-4000-8000-000000021911' from pg_catalog.jsonb_object_keys((select value from research_manifest)) as section cross join pg_catalog.generate_series(0,10) as ordinal;
+select throws_ok($$update app.company_brains set current_version_id='00000000-0000-4000-8000-000000021942' where id='00000000-0000-4000-8000-000000021931'$$,'23514','Company Brain section coverage is invalid.','eleven bullets cannot become current');
+select is((select current_version_id::text from app.company_brains where id='00000000-0000-4000-8000-000000021931'),'00000000-0000-4000-8000-000000021941','invalid research preserves prior version');
+select throws_ok($$insert into app.company_brain_versions(id,company_brain_id,parent_version_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id) values ('00000000-0000-4000-8000-000000021943','00000000-0000-4000-8000-000000021931','00000000-0000-4000-8000-000000021942',3,'human_edit',2,pg_catalog.repeat('c',64),(select value from research_manifest),'00000000-0000-4000-8000-000000021911')$$,'23514','Company Brain version 2 is invalid.','historical versions cannot contain a nine-section manifest');
+reset role;
+select * from finish();
+rollback;

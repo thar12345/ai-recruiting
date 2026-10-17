@@ -20,6 +20,7 @@ const profile = {
   currentCompanyName: "Ramp",
   currentEmployment: [
     {
+      employerDomain: "ramp.com",
       employerName: "Ramp",
       endDate: null,
       startDate: { precision: "month" as const, value: "2025-10" },
@@ -60,6 +61,34 @@ describe("sourcingProfileResponseSchema", () => {
     expect(
       sourcingProfileResponseSchema.parse({ status: "unsupported_profile" }),
     ).toEqual({ status: "unsupported_profile" });
+  });
+
+  it("accepts an employer with no known domain", () => {
+    const position = { ...profile.currentEmployment[0], employerDomain: null };
+
+    expect(
+      sourcingProfileResponseSchema.safeParse({
+        ...loaded,
+        profile: { ...profile, currentEmployment: [position] },
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ["a missing employer domain", undefined],
+    ["an employer domain with www.", "www.ramp.com"],
+    ["an employer domain in capitals", "Ramp.com"],
+    ["an employer domain with a scheme", "https://ramp.com"],
+    ["a single-label employer domain", "localhost"],
+  ])("refuses %s", (_name, employerDomain) => {
+    const position = { ...profile.currentEmployment[0], employerDomain };
+
+    expect(
+      sourcingProfileResponseSchema.safeParse({
+        ...loaded,
+        profile: { ...profile, currentEmployment: [position] },
+      }).success,
+    ).toBe(false);
   });
 
   it("accepts a profile with nothing optional saved", () => {

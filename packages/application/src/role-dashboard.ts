@@ -122,7 +122,25 @@ export type SearchRoleCompaniesPortResult =
     }>
   | Readonly<{ outcome: "actor_forbidden" }>;
 
+export type ArchiveRoleCommand = RoleDashboardActor &
+  Readonly<{ correlationId: string; roleId: string }>;
+
+export type ArchiveRoleResult =
+  | Readonly<{ outcome: "archived"; releasedInboxCount: number }>
+  | Readonly<{
+      outcome:
+        | "already_archived"
+        | "outreach_in_flight"
+        | "intro_send_in_flight"
+        | "not_found"
+        | "invalid_request"
+        | "actor_forbidden";
+    }>;
+
 export interface RoleDashboardPort {
+  readonly archiveRole: (
+    command: ArchiveRoleCommand,
+  ) => Promise<ArchiveRoleResult>;
   readonly updateRoleSchedulingUrl: (
     command: RoleDashboardActor &
       Readonly<{
@@ -184,6 +202,13 @@ export async function updateRoleSchedulingUrl(
     ...command,
     schedulingUrl: normalized.value,
   });
+}
+
+export async function archiveRole(
+  port: RoleDashboardPort,
+  command: ArchiveRoleCommand,
+): Promise<ArchiveRoleResult> {
+  return port.archiveRole(command);
 }
 
 export type RoleDashboardForbidden = Readonly<{

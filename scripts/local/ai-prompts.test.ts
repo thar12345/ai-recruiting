@@ -230,7 +230,7 @@ test("Company Brain v2 pins deeper nine-section research without changing Role B
   )!;
   const migration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261016230732_deepen_company_brain_research.sql",
+      "../../supabase/migrations/20261017233725_deepen_company_brain_research.sql",
       import.meta.url,
     ),
     "utf8",

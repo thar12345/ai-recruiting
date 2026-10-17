@@ -74,7 +74,9 @@ const intentKeys = Object.freeze([
   "lastName",
   "localPart",
   "mailboxId",
+  "mailboxReleased",
   "mailboxWarmupStatus",
+  "roleArchived",
   "roleId",
   "sendingDomainId",
 ]);
@@ -139,6 +141,11 @@ function readUuid(createError: ErrorFactory, value: unknown): string {
   return value;
 }
 
+function readBoolean(createError: ErrorFactory, value: unknown): boolean {
+  if (typeof value !== "boolean") throw createError("invalid_result");
+  return value;
+}
+
 function readText(createError: ErrorFactory, value: unknown): string {
   if (
     typeof value !== "string" ||
@@ -200,6 +207,7 @@ function mapDomain(
       domainStatuses,
     ),
     failureCode: readNullableLabel(createError, row.failureCode),
+    roleArchived: readBoolean(createError, row.roleArchived),
     roleId: readUuid(createError, row.roleId),
     sendingDomainId: readUuid(createError, row.sendingDomainId),
   });
@@ -211,6 +219,7 @@ function sameDomain(left: IntentDomain, right: IntentDomain): boolean {
     left.domainName === right.domainName &&
     left.domainStatus === right.domainStatus &&
     left.failureCode === right.failureCode &&
+    left.roleArchived === right.roleArchived &&
     left.roleId === right.roleId &&
     left.sendingDomainId === right.sendingDomainId
   );
@@ -222,6 +231,7 @@ const mailboxColumns = Object.freeze([
   "lastName",
   "localPart",
   "mailboxId",
+  "mailboxReleased",
   "mailboxWarmupStatus",
 ]);
 
@@ -238,6 +248,7 @@ function mapMailbox(
     firstName: readName(createError, row.firstName),
     lastName: readName(createError, row.lastName),
     localPart: readText(createError, row.localPart),
+    released: readBoolean(createError, row.mailboxReleased),
     sendingInboxId: readUuid(createError, row.mailboxId),
     warmupStatus: readMember<InboxWarmupStatus>(
       createError,
@@ -314,7 +325,9 @@ export function createProvisioningRepository(
             loaded.email as "email",
             loaded.first_name as "firstName",
             loaded.last_name as "lastName",
-            loaded.mailbox_warmup_status as "mailboxWarmupStatus"
+            loaded.mailbox_warmup_status as "mailboxWarmupStatus",
+            loaded.mailbox_released as "mailboxReleased",
+            loaded.role_archived as "roleArchived"
           from private.load_role_sending_intent(
             ${query.sendingDomainId}::pg_catalog.uuid
           ) as loaded
@@ -343,7 +356,9 @@ export function createProvisioningRepository(
             loaded.email as "email",
             loaded.first_name as "firstName",
             loaded.last_name as "lastName",
-            loaded.mailbox_warmup_status as "mailboxWarmupStatus"
+            loaded.mailbox_warmup_status as "mailboxWarmupStatus",
+            loaded.mailbox_released as "mailboxReleased",
+            loaded.role_archived as "roleArchived"
           from private.load_role_sending_mailbox_intent(
             ${query.sendingInboxId}::pg_catalog.uuid
           ) as loaded

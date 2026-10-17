@@ -5,6 +5,7 @@ export type TranscriptActionErrorCode =
   | "conflict"
   | "invalid_input"
   | "not_found"
+  | "role_archived"
   | "storage_unavailable"
   | "unavailable";
 

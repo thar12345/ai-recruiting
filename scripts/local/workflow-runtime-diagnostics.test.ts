@@ -48,7 +48,76 @@ test("the parent reads the first complete marker as the root cause", () => {
     parseWorkflowRuntimeChildFailure(
       `synthetic-private-output\n${lines.join("\n")}\n`,
     ),
-    { cause: "Error", stage: "exercise" },
+    { cause: "Error", stage: "exercise", step: null },
+  );
+});
+
+test("a child names the scenario step within its stage", () => {
+  const lines: string[] = [];
+  const write = (line: string) => lines.push(line);
+  reportWorkflowRuntimeChildFailure("exercise", undefined, write, "judgement");
+  reportWorkflowRuntimeChildFailure(
+    "exercise",
+    new Error("private"),
+    write,
+    "checklist-judgement",
+  );
+  reportWorkflowRuntimeChildFailure(
+    "exercise",
+    new Error("private"),
+    write,
+    "A b=c",
+  );
+  assert.deepEqual(lines, [
+    "provena_workflow_runtime_failure:exercise/judgement",
+    "provena_workflow_runtime_failure:exercise/checklist-judgement Error",
+    "provena_workflow_runtime_failure:exercise Error",
+  ]);
+});
+
+test("the parent reads the step, with or without a cause and with CRLF", () => {
+  assert.deepEqual(
+    parseWorkflowRuntimeChildFailure(
+      "provena_workflow_runtime_failure:exercise/checklist-judgement Error\n",
+    ),
+    { cause: "Error", stage: "exercise", step: "checklist-judgement" },
+  );
+  assert.deepEqual(
+    parseWorkflowRuntimeChildFailure(
+      "provena_workflow_runtime_failure:exercise/company-facts\r\n",
+    ),
+    { cause: null, stage: "exercise", step: "company-facts" },
+  );
+});
+
+test("an unsafe step is withheld without losing the stage or the cause", () => {
+  for (const step of [
+    "reason=forged",
+    "Upper",
+    "1leading-digit",
+    "x".repeat(41),
+    "",
+  ])
+    assert.deepEqual(
+      parseWorkflowRuntimeChildFailure(
+        `provena_workflow_runtime_failure:exercise/${step} Error\n`,
+      ),
+      { cause: "Error", stage: "exercise", step: null },
+    );
+  assert.deepEqual(
+    parseWorkflowRuntimeChildFailure(
+      `provena_workflow_runtime_failure:exercise/${"x".repeat(40)}\n`,
+    ),
+    { cause: null, stage: "exercise", step: "x".repeat(40) },
+  );
+});
+
+test("a space ends the step, so the rest is read, and withheld, as a cause", () => {
+  assert.deepEqual(
+    parseWorkflowRuntimeChildFailure(
+      "provena_workflow_runtime_failure:exercise/two words check=forged\n",
+    ),
+    { cause: "withheld", stage: "exercise", step: "two" },
   );
 });
 
@@ -57,7 +126,7 @@ test("the parent accepts CRLF lines and a marker without a cause", () => {
     parseWorkflowRuntimeChildFailure(
       "provena_workflow_runtime_failure:topology\r\n",
     ),
-    { cause: null, stage: "topology" },
+    { cause: null, stage: "topology", step: null },
   );
 });
 
@@ -73,6 +142,7 @@ test("anything but a whole, terminated, closed marker line is ignored", () => {
     assert.deepEqual(parseWorkflowRuntimeChildFailure(stderr), {
       cause: null,
       stage: null,
+      step: null,
     });
 });
 
@@ -86,7 +156,7 @@ test("a forged or unsafe cause is withheld whole", () => {
       parseWorkflowRuntimeChildFailure(
         `provena_workflow_runtime_failure:exercise ${cause}\n`,
       ),
-      { cause: "withheld", stage: "exercise" },
+      { cause: "withheld", stage: "exercise", step: null },
     );
 });
 
@@ -104,6 +174,7 @@ test("the formatted diagnostic names check, reason, stage and cause only", () =>
       check: "outbox-dispatch",
       reason: "deadline_exceeded",
       stage: null,
+      step: null,
     }),
     "Workflow runtime check failed: check=outbox-dispatch reason=deadline_exceeded.",
   );
@@ -113,8 +184,19 @@ test("the formatted diagnostic names check, reason, stage and cause only", () =>
       check: "role-brain-diff",
       reason: "exit_nonzero",
       stage: "fixture",
+      step: null,
     }),
     "Workflow runtime check failed: check=role-brain-diff reason=exit_nonzero stage=fixture cause=DatabaseError code:23505.",
+  );
+  assert.equal(
+    formatWorkflowRuntimeFailure({
+      cause: "Error",
+      check: "sourcing-run",
+      reason: "exit_nonzero",
+      stage: "exercise",
+      step: "checklist-judgement",
+    }),
+    "Workflow runtime check failed: check=sourcing-run reason=exit_nonzero stage=exercise step=checklist-judgement cause=Error.",
   );
   assert.equal(
     formatWorkflowRuntimeFailure({
@@ -122,6 +204,7 @@ test("the formatted diagnostic names check, reason, stage and cause only", () =>
       check: "outbox-dispatch",
       reason: "failed",
       stage: null,
+      step: null,
     }),
     "Workflow runtime check failed: check=outbox-dispatch reason=failed cause=withheld.",
   );

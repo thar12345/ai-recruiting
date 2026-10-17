@@ -128,6 +128,7 @@ const river: SourcingRunResultFixtureRow = {
   employment: {
     current: [
       {
+        employerDomain: "rippling.example",
         employerName: "Rippling",
         endDate: null,
         startDate: month("2025-10"),
@@ -136,24 +137,28 @@ const river: SourcingRunResultFixtureRow = {
     ],
     past: [
       {
+        employerDomain: "rippling.example",
         employerName: "Rippling",
         endDate: month("2025-10"),
         startDate: month("2024-07"),
         title: "Sales Development Representative",
       },
       {
+        employerDomain: "pingidentity.example",
         employerName: "Ping Identity",
         endDate: month("2023-11"),
         startDate: month("2022-04"),
         title: "Associate Account Manager",
       },
       {
+        employerDomain: "pingidentity.example",
         employerName: "Ping Identity",
         endDate: month("2022-04"),
         startDate: month("2021-09"),
         title: "Outbound Sales Development Representative",
       },
       {
+        employerDomain: "pingidentity.example",
         employerName: "Ping Identity",
         endDate: month("2021-09"),
         startDate: month("2021-06"),
@@ -356,6 +361,12 @@ test.describe("the Sourcing tab's card view", () => {
       "Ping Identity",
     ]);
     expect(profileRequests).toEqual([]);
+    // Playwright aborts every `/favicon.ico` request while routing is on, as
+    // it is here for the photos, so neither employer's favicon can load: a
+    // domain whose logo cannot be fetched keeps its initials.
+    await expect(riverCard.locator('img[src$="/favicon.ico"]')).toHaveCount(0);
+    await expect(riverCard.getByText("R", { exact: true })).toBeVisible();
+    await expect(riverCard.getByText("PI", { exact: true })).toBeVisible();
     for (const range of [
       "Jul 2024 → Oct 2025 (1 yr 4 mos)",
       "Apr 2022 → Nov 2023 (1 yr 8 mos)",

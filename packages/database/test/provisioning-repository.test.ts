@@ -21,6 +21,7 @@ function domainColumns(overrides: Record<string, unknown> = {}) {
     domainName,
     domainStatus: "requested",
     failureCode: null,
+    roleArchived: false,
     roleId,
     sendingDomainId,
     ...overrides,
@@ -35,6 +36,7 @@ function intentRow(overrides: Record<string, unknown> = {}) {
     lastName: "Mailbox",
     localPart: "first",
     mailboxId: firstInboxId,
+    mailboxReleased: false,
     mailboxWarmupStatus: "not_started",
     ...overrides,
   };
@@ -48,6 +50,7 @@ function emptyMailboxRow(overrides: Record<string, unknown> = {}) {
     lastName: null,
     localPart: null,
     mailboxId: null,
+    mailboxReleased: null,
     mailboxWarmupStatus: null,
   };
 }
@@ -91,6 +94,7 @@ describe("provisioning repository intent", () => {
           firstName: "Sample",
           lastName: "Mailbox",
           localPart: "first",
+          released: false,
           sendingInboxId: firstInboxId,
           warmupStatus: "not_started",
         },
@@ -99,6 +103,7 @@ describe("provisioning repository intent", () => {
           sendingInboxId: secondInboxId,
         }),
       ],
+      roleArchived: false,
       roleId,
       sendingDomainId,
     });
@@ -222,10 +227,48 @@ describe("provisioning repository mailbox intent", () => {
         firstName: "Sample",
         lastName: "Mailbox",
         localPart: "first",
+        released: false,
         sendingInboxId: firstInboxId,
         warmupStatus: "retired",
       },
     });
+  });
+
+  it("reports an archived Role and a released mailbox", async () => {
+    const execute = vi
+      .fn<ProvisioningQueryExecutor>()
+      .mockResolvedValue([
+        intentRow({ mailboxReleased: true, roleArchived: true }),
+      ]);
+
+    await expect(
+      createProvisioningRepository(execute).loadRoleSendingMailboxIntent({
+        sendingInboxId: firstInboxId,
+      }),
+    ).resolves.toMatchObject({
+      mailbox: { released: true },
+      roleArchived: true,
+    });
+    expect(sqlText(execute)).toContain("loaded.role_archived");
+    expect(sqlText(execute)).toContain("loaded.mailbox_released");
+  });
+
+  it.each([
+    ["a missing archive flag", { roleArchived: undefined }],
+    ["a non-boolean archive flag", { roleArchived: "false" }],
+    ["a non-boolean release flag", { mailboxReleased: "false" }],
+    ["a null release flag beside a mailbox", { mailboxReleased: null }],
+  ])("refuses %s", async (_label, overrides) => {
+    const execute = vi
+      .fn<ProvisioningQueryExecutor>()
+      .mockResolvedValue([intentRow(overrides)]);
+
+    await expectRepositoryError(
+      createProvisioningRepository(execute).loadRoleSendingMailboxIntent({
+        sendingInboxId: firstInboxId,
+      }),
+      "invalid_result",
+    );
     expect(sqlText(execute)).toContain(
       "from private.load_role_sending_mailbox_intent(",
     );

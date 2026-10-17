@@ -16,7 +16,9 @@
  * was present in this synthetic fixture before PRO-269. The profile photo key
  * was observed under `basic_profile` on 2026-10-05 (one bounded Search probe,
  * 0.03 credit; the response had no `professional_network` object), so the
- * synthetic photo URL sits there too.
+ * synthetic photo URL sits there too. Each employment entry's
+ * `company_website` was observed in one bounded Search probe for PRO-459 as a
+ * scheme-prefixed URL, with or without `www.` (`http://www.…`, `https://…`).
  * `packages/application/src/sourcing-run-normalizer.ts` reads exactly this
  * shape (`profileJson.schemaVersion: 4` since S1, PRO-300).
  */
@@ -44,6 +46,7 @@ export const syntheticSourcingSearchRow = Object.freeze({
       current: Object.freeze([
         Object.freeze({
           company_headcount_latest: 5200,
+          company_website: "http://www.initech.example",
           crustdata_company_id: 9_001_001,
           end_date: null,
           name: "Initech Labs",
@@ -56,6 +59,7 @@ export const syntheticSourcingSearchRow = Object.freeze({
       past: Object.freeze([
         Object.freeze({
           company_headcount_latest: 800,
+          company_website: "https://exampleprior.example",
           crustdata_company_id: 9_001_002,
           end_date: "2021-02-01T00:00:00",
           name: "Example Prior Co",
@@ -66,6 +70,7 @@ export const syntheticSourcingSearchRow = Object.freeze({
         }),
         Object.freeze({
           company_headcount_latest: 800,
+          company_website: "https://exampleprior.example",
           crustdata_company_id: 9_001_002,
           end_date: "2018-06-01T00:00:00",
           name: "Example Prior Co",

@@ -142,9 +142,28 @@ None has a UI. They are migration-recreated in backups.
   It refuses `company_inactive`, `role_inactive`, `time_zone_missing`,
   `role_brain_not_approved`, `strategy_not_approved` and `strategy_empty`. Stale
   expected ids return `conflict`. It stores the reviewed time zone.
+- Archive: the Archive card on the Overview tab opens a confirmation dialog and
+  `archiveRoleAction` in `apps/web/src/features/roles/role-archive-actions.ts`
+  calls `private.archive_role`. The door checks the active Member pair, locks the
+  Company, the Role and its campaign, and returns a closed outcome. It refuses
+  `outreach_in_flight` while a member is `pending_enrichment`, or
+  `email_eligible` or `enrolled` on a launched or paused campaign. It refuses
+  `intro_send_in_flight` while an intro send is claimed or ambiguous. A repeat
+  returns `already_archived`. Otherwise it sets `released_at` on every live
+  mailbox of the Role, archives the Role, and writes one `role.archived` audit
+  row that holds the status and the released count only. Archive is permanent,
+  and no command un-archives a Role.
 - Archive triggers: `roles_archive_stops_campaign`,
   `roles_archive_withdraws_slack_submissions` and
-  `roles_archive_refuses_inflight_intro`.
+  `roles_archive_refuses_inflight_intro`. They fire on the status change the
+  door makes and stay as the backstop for any other writer.
+- An archived Role stays readable. The Role Brain reads
+  `private.load_role_brain_workspace`, `private.load_role_brain_diff_workspace`,
+  `private.load_role_brain_approval`, `private.load_role_brain_generation_state`
+  and `private.load_role_brain_diff_recovery_state` do not filter on
+  `archived_at`, so the
+  Overview renders with the Archived badge and no Archive card. Every Role Brain
+  write door still refuses an archived Role.
 - Dashboard: `private.load_roles_dashboard`, with filters from
   `packages/domain/src/role-dashboard.ts`. Health signals are `behind_target`
   against the weekly target and `overdue` for pending items.
@@ -314,7 +333,8 @@ pipeline including a Ready pool. Reference data is in
 
 ## Known gaps
 
-- No product command pauses, resumes or archives a Role. `paused` is only read.
+- No product command pauses or resumes a Role. `paused` is only read. No
+  command un-archives a Role.
 - No command archives a Company or changes its time zone.
 - `role_requests` and the `role_request_alert` task have no producer after the
   baseline migration.

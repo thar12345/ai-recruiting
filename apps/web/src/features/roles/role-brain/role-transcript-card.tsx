@@ -47,6 +47,7 @@ export type RoleTranscriptView = Readonly<{
 
 type RoleTranscriptCardProps = Readonly<{
   pasteIdempotencyKey: string;
+  readOnly?: boolean;
   roleId: string;
   transcripts: readonly RoleTranscriptView[];
   uploadIdempotencyKey: string;
@@ -83,6 +84,7 @@ function millisecondsLabel(value: number): string {
 
 export function RoleTranscriptCard({
   pasteIdempotencyKey,
+  readOnly = false,
   roleId,
   transcripts,
   uploadIdempotencyKey,
@@ -105,82 +107,88 @@ export function RoleTranscriptCard({
         <CardDescription>{t("liveDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        <Tabs defaultValue="paste">
-          <TabsList aria-label={t("inputMethodLabel")}>
-            <TabsTrigger value="paste">{t("methods.paste")}</TabsTrigger>
-            <TabsTrigger value="upload">{t("methods.upload")}</TabsTrigger>
-          </TabsList>
-          <TabsContent value="paste" className="pt-3">
-            <form action={pasteAction} className="flex flex-col gap-3">
-              <input type="hidden" name="roleId" value={roleId} />
-              <input
-                type="hidden"
-                name="idempotencyKey"
-                value={pasteIdempotencyKey}
-              />
-              <Field>
-                <FieldLabel htmlFor="role-intake-transcript-text">
-                  {t("pasteLabel")}
-                </FieldLabel>
-                <Textarea
-                  id="role-intake-transcript-text"
-                  name="transcriptText"
-                  placeholder={t("pastePlaceholder")}
-                  className="min-h-32"
-                  required
+        {readOnly ? (
+          <p className="rounded-lg border p-3 text-muted-foreground">
+            {t("archivedNote")}
+          </p>
+        ) : (
+          <Tabs defaultValue="paste">
+            <TabsList aria-label={t("inputMethodLabel")}>
+              <TabsTrigger value="paste">{t("methods.paste")}</TabsTrigger>
+              <TabsTrigger value="upload">{t("methods.upload")}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="paste" className="pt-3">
+              <form action={pasteAction} className="flex flex-col gap-3">
+                <input type="hidden" name="roleId" value={roleId} />
+                <input
+                  type="hidden"
+                  name="idempotencyKey"
+                  value={pasteIdempotencyKey}
+                />
+                <Field>
+                  <FieldLabel htmlFor="role-intake-transcript-text">
+                    {t("pasteLabel")}
+                  </FieldLabel>
+                  <Textarea
+                    id="role-intake-transcript-text"
+                    name="transcriptText"
+                    placeholder={t("pastePlaceholder")}
+                    className="min-h-32"
+                    required
+                    disabled={pastePending}
+                  />
+                  <FieldDescription>{t("pasteHelp")}</FieldDescription>
+                </Field>
+                <Button
+                  type="submit"
+                  className="self-start"
                   disabled={pastePending}
+                >
+                  <FileTextIcon data-icon="inline-start" aria-hidden="true" />
+                  {pastePending ? t("saving") : t("savePaste")}
+                </Button>
+                <div aria-live="polite">
+                  <ActionFeedback state={pasteState} />
+                </div>
+              </form>
+            </TabsContent>
+            <TabsContent value="upload" className="pt-3">
+              <form action={uploadAction} className="flex flex-col gap-3">
+                <input type="hidden" name="roleId" value={roleId} />
+                <input
+                  type="hidden"
+                  name="idempotencyKey"
+                  value={uploadIdempotencyKey}
                 />
-                <FieldDescription>{t("pasteHelp")}</FieldDescription>
-              </Field>
-              <Button
-                type="submit"
-                className="self-start"
-                disabled={pastePending}
-              >
-                <FileTextIcon data-icon="inline-start" aria-hidden="true" />
-                {pastePending ? t("saving") : t("savePaste")}
-              </Button>
-              <div aria-live="polite">
-                <ActionFeedback state={pasteState} />
-              </div>
-            </form>
-          </TabsContent>
-          <TabsContent value="upload" className="pt-3">
-            <form action={uploadAction} className="flex flex-col gap-3">
-              <input type="hidden" name="roleId" value={roleId} />
-              <input
-                type="hidden"
-                name="idempotencyKey"
-                value={uploadIdempotencyKey}
-              />
-              <Field>
-                <FieldLabel htmlFor="role-intake-transcript-file">
-                  {t("uploadLabel")}
-                </FieldLabel>
-                <Input
-                  id="role-intake-transcript-file"
-                  name="transcriptFile"
-                  type="file"
-                  accept=".txt,text/plain,.md,text/markdown,.vtt,text/vtt"
-                  required
+                <Field>
+                  <FieldLabel htmlFor="role-intake-transcript-file">
+                    {t("uploadLabel")}
+                  </FieldLabel>
+                  <Input
+                    id="role-intake-transcript-file"
+                    name="transcriptFile"
+                    type="file"
+                    accept=".txt,text/plain,.md,text/markdown,.vtt,text/vtt"
+                    required
+                    disabled={uploadPending}
+                  />
+                  <FieldDescription>{t("uploadHelp")}</FieldDescription>
+                </Field>
+                <Button
+                  type="submit"
+                  className="self-start"
                   disabled={uploadPending}
-                />
-                <FieldDescription>{t("uploadHelp")}</FieldDescription>
-              </Field>
-              <Button
-                type="submit"
-                className="self-start"
-                disabled={uploadPending}
-              >
-                <UploadIcon data-icon="inline-start" aria-hidden="true" />
-                {uploadPending ? t("uploading") : t("saveUpload")}
-              </Button>
-              <div aria-live="polite">
-                <ActionFeedback state={uploadState} />
-              </div>
-            </form>
-          </TabsContent>
-        </Tabs>
+                >
+                  <UploadIcon data-icon="inline-start" aria-hidden="true" />
+                  {uploadPending ? t("uploading") : t("saveUpload")}
+                </Button>
+                <div aria-live="polite">
+                  <ActionFeedback state={uploadState} />
+                </div>
+              </form>
+            </TabsContent>
+          </Tabs>
+        )}
 
         <section
           aria-labelledby="role-transcript-history-title"
