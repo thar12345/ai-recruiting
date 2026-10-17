@@ -110,9 +110,10 @@ begin
     return new;
   end if;
   if new.content_checksum !~ '^[0-9a-f]{64}$'
-    or not case when new.schema_version = 3 then
-      private.company_brain_v3_manifest_is_valid(new.section_coverage_json)
-      else private.company_brain_v2_manifest_is_valid(new.section_coverage_json) end
+    or (new.schema_version = 3 and not
+      private.company_brain_v3_manifest_is_valid(new.section_coverage_json))
+    or (new.schema_version = 2 and not
+      private.company_brain_v2_manifest_is_valid(new.section_coverage_json))
     or (new.source = 'ai' and (
       new.ai_run_id is null or new.created_by_member_id is not null
     ))
@@ -265,12 +266,12 @@ begin
     return new;
   end if;
 
-  foreach section_name in array case when version_record.schema_version = 3 then array['what_they_do', 'customers_and_business_model', 'competitor',
+  foreach section_name in array (case when version_record.schema_version = 3 then array['what_they_do', 'customers_and_business_model', 'competitor',
     'technology_and_engineering', 'stage_and_funding', 'growth_and_momentum',
     'founders_and_team', 'selling_point', 'talent_source']::text[] else array[
     'what_they_do', 'stage_and_funding', 'competitor',
     'talent_source', 'selling_point'
-  ]::text[] end
+  ]::text[] end)
   loop
     expected_coverage := version_record.section_coverage_json
       -> section_name ->> 'coverage';
@@ -658,15 +659,15 @@ begin
     or pg_catalog.jsonb_typeof(p_draft -> 'coverage') <> 'object'
     or pg_catalog.jsonb_typeof(p_draft -> 'items') <> 'array'
     or pg_catalog.jsonb_typeof(p_draft -> 'sources') <> 'array'
-    or pg_catalog.jsonb_array_length(p_draft -> 'items') > case when research_schema = 3 then 90 else 32 end
+    or pg_catalog.jsonb_array_length(p_draft -> 'items') > (case when research_schema = 3 then 90 else 32 end)
     or pg_catalog.jsonb_array_length(p_draft -> 'sources') not between
-      case when research_schema = 3 and p_draft ->> 'contentState' = 'empty'
+      (case when research_schema = 3 and p_draft ->> 'contentState' = 'empty'
         and pg_catalog.jsonb_array_length(p_draft -> 'items') = 0
         and not exists (select 1 from pg_catalog.jsonb_each_text(p_draft -> 'coverage') as section(name, coverage) where section.coverage is distinct from 'unknown')
-        then 0 else 1 end
-      and case when research_schema = 3 then 450 else 100 end
+        then 0 else 1 end)
+      and (case when research_schema = 3 then 450 else 100 end)
     or (select pg_catalog.count(*)
-      from pg_catalog.jsonb_object_keys(p_draft -> 'coverage')) <> case when research_schema = 3 then 9 else 5 end
+      from pg_catalog.jsonb_object_keys(p_draft -> 'coverage')) <> (case when research_schema = 3 then 9 else 5 end)
     or exists (
       select 1
       from pg_catalog.jsonb_object_keys(p_draft -> 'coverage') as key(value)
@@ -1017,15 +1018,15 @@ begin
     or (select pg_catalog.count(*)
       from pg_catalog.jsonb_object_keys(p_draft)) <> 5
     or p_draft ->> 'contentState' not in ('completed', 'partial', 'empty')
-    or pg_catalog.jsonb_array_length(p_draft -> 'items') > case when research_schema = 3 then 90 else 32 end
+    or pg_catalog.jsonb_array_length(p_draft -> 'items') > (case when research_schema = 3 then 90 else 32 end)
     or pg_catalog.jsonb_array_length(p_draft -> 'sources') not between
-      case when research_schema = 3 and p_draft ->> 'contentState' = 'empty'
+      (case when research_schema = 3 and p_draft ->> 'contentState' = 'empty'
         and pg_catalog.jsonb_array_length(p_draft -> 'items') = 0
         and not exists (select 1 from pg_catalog.jsonb_each_text(p_draft -> 'coverage') as section(name, coverage) where section.coverage is distinct from 'unknown')
-        then 0 else 1 end
-      and case when research_schema = 3 then 450 else 100 end
+        then 0 else 1 end)
+      and (case when research_schema = 3 then 450 else 100 end)
     or (select pg_catalog.count(*)
-      from pg_catalog.jsonb_object_keys(p_draft -> 'coverage')) <> case when research_schema = 3 then 9 else 5 end
+      from pg_catalog.jsonb_object_keys(p_draft -> 'coverage')) <> (case when research_schema = 3 then 9 else 5 end)
     or exists (
       select 1
       from pg_catalog.jsonb_object_keys(p_draft -> 'coverage') as key(value)
