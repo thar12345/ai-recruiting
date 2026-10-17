@@ -1,4 +1,5 @@
 begin;
+grant provena_worker to postgres with inherit false, set true;
 select plan(14);
 insert into auth.users(id) values ('00000000-0000-4000-8000-000000021801');
 set local role provena_migrator;

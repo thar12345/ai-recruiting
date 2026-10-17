@@ -1,4 +1,5 @@
 begin;
+grant provena_web, provena_worker to postgres with inherit false, set true;
 select plan(20);
 set local role provena_migrator;
 update app.ai_prompt_versions set retired_at=pg_catalog.transaction_timestamp() where capability='company_brain_generation' and activated_at is not null and retired_at is null;

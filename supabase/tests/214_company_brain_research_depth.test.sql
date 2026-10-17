@@ -1,4 +1,5 @@
 begin;
+grant provena_web to postgres with inherit false, set true;
 select plan(14);
 select ok(exists (select 1 from app.schema_revisions where revision = '20261016230732' and minimum_runtime_revision = '20261016230732'), 'nine-section readers require the matching runtime');
 select function_privs_are('private', 'claim_company_brain_generation', array['uuid','uuid','uuid','integer','text'], 'provena_worker', array['EXECUTE'], 'only worker claims research');
