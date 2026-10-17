@@ -158,8 +158,10 @@ None has a UI. They are migration-recreated in backups.
   `roles_archive_refuses_inflight_intro`. They fire on the status change the
   door makes and stay as the backstop for any other writer.
 - An archived Role stays readable. The Role Brain reads
-  `private.load_role_brain_workspace`, `private.load_role_brain_diff_workspace`
-  and `private.load_role_brain_approval` do not filter on `archived_at`, so the
+  `private.load_role_brain_workspace`, `private.load_role_brain_diff_workspace`,
+  `private.load_role_brain_approval`, `private.load_role_brain_generation_state`
+  and `private.load_role_brain_diff_recovery_state` do not filter on
+  `archived_at`, so the
   Overview renders with the Archived badge and no Archive card. Every Role Brain
   write door still refuses an archived Role.
 - Dashboard: `private.load_roles_dashboard`, with filters from

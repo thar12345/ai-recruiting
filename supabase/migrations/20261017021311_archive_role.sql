@@ -54,42 +54,39 @@ $patch_add_mailbox_role_lock$;
 
 -- An archived Role stays readable: its Overview still renders, with the
 -- Archived badge. Every door that changes a Role Brain keeps refusing an
--- archived Role; only these three reads stop filtering on it.
+-- archived Role; only these reads stop filtering on it: the workspace, diff
+-- workspace, approval, generation state (through its original body) and diff
+-- recovery state.
 do $patch_role_brain_reads$
 declare
+  target record;
   definition text;
-  filter_pattern constant text := E'\n[ ]*and role_row\\.archived_at is null';
-  inline_text constant text := ' and role_row.archived_at is null';
-  expected_count integer;
+  filter_text constant text := 'role_row.archived_at is null';
+  occurrences integer;
   patched text;
 begin
-  definition := pg_catalog.pg_get_functiondef(
-    'private.load_role_brain_workspace(uuid, uuid, uuid)'::pg_catalog.regprocedure);
-  expected_count := (pg_catalog.length(definition)
-    - pg_catalog.length(pg_catalog.replace(definition, 'role_row.archived_at is null', '')))
-    / pg_catalog.length('role_row.archived_at is null');
-  if expected_count <> 2 then
-    raise exception 'The Role Brain workspace Role filters must match exactly twice.';
-  end if;
-  patched := pg_catalog.regexp_replace(definition, filter_pattern, '', 'g');
-  if pg_catalog.strpos(patched, 'role_row.archived_at is null') <> 0 then
-    raise exception 'The Role Brain workspace Role filters were not all removed.';
-  end if;
-  execute patched;
-
-  foreach definition in array array[
-    pg_catalog.pg_get_functiondef(
-      'private.load_role_brain_diff_workspace(uuid, uuid, uuid)'::pg_catalog.regprocedure),
-    pg_catalog.pg_get_functiondef(
-      'private.load_role_brain_approval(uuid, uuid, uuid)'::pg_catalog.regprocedure)
-  ]
+  for target in
+    select * from (values
+      ('private.load_role_brain_workspace(uuid, uuid, uuid)', 2),
+      ('private.load_role_brain_diff_workspace(uuid, uuid, uuid)', 1),
+      ('private.load_role_brain_approval(uuid, uuid, uuid)', 1),
+      ('private.load_role_brain_generation_state_legacy_20260902150000(uuid, uuid, uuid)', 2),
+      ('private.load_role_brain_diff_recovery_state(uuid, uuid, uuid)', 1)
+    ) as reads(signature, expected_count)
   loop
-    if (pg_catalog.length(definition)
-      - pg_catalog.length(pg_catalog.replace(definition, inline_text, '')))
-      / pg_catalog.length(inline_text) <> 1 then
-      raise exception 'The Role Brain Role filter must match exactly once.';
+    definition := pg_catalog.pg_get_functiondef(target.signature::pg_catalog.regprocedure);
+    occurrences := (pg_catalog.length(definition)
+      - pg_catalog.length(pg_catalog.replace(definition, filter_text, '')))
+      / pg_catalog.length(filter_text);
+    if occurrences <> target.expected_count then
+      raise exception 'A Role Brain read has an unexpected number of Role filters.';
     end if;
-    execute pg_catalog.replace(definition, inline_text, '');
+    patched := pg_catalog.regexp_replace(
+      definition, '[[:space:]]+and role_row\.archived_at is null', '', 'g');
+    if pg_catalog.strpos(patched, filter_text) <> 0 then
+      raise exception 'A Role Brain read still filters on the Role archive.';
+    end if;
+    execute patched;
   end loop;
 end
 $patch_role_brain_reads$;
@@ -273,6 +270,12 @@ begin
       'role_row.archived_at is null') <> 0
     or pg_catalog.strpos(pg_catalog.pg_get_functiondef(
       'private.load_role_brain_approval(uuid, uuid, uuid)'::pg_catalog.regprocedure),
+      'role_row.archived_at is null') <> 0
+    or pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+      'private.load_role_brain_generation_state_legacy_20260902150000(uuid, uuid, uuid)'::pg_catalog.regprocedure),
+      'role_row.archived_at is null') <> 0
+    or pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+      'private.load_role_brain_diff_recovery_state(uuid, uuid, uuid)'::pg_catalog.regprocedure),
       'role_row.archived_at is null') <> 0
   then
     raise exception 'A Role Brain read still refuses an archived Role.';

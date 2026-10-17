@@ -1,7 +1,7 @@
 -- PRO-455: archiving a Role frees its mailboxes, refuses while outreach or an
 -- intro send is in flight, and leaves the archived Role readable.
 begin;
-select plan(50);
+select plan(52);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $function$
@@ -305,6 +305,10 @@ select is((select outcome from private.load_role_brain_diff_workspace(pg_temp.u(
   'loaded', 'an archived Role''s Brain diff workspace still loads');
 select is((select outcome from private.load_role_brain_approval(pg_temp.u(11), pg_temp.u(1), pg_temp.u(31))),
   'loaded', 'an archived Role''s Brain approval state still loads');
+select is((select outcome from private.load_role_brain_generation_state(pg_temp.u(11), pg_temp.u(1), pg_temp.u(31)) limit 1),
+  'loaded', 'an archived Role''s Brain generation state still loads');
+select is((select outcome from private.load_role_brain_diff_recovery_state(pg_temp.u(11), pg_temp.u(1), pg_temp.u(31))),
+  'loaded', 'an archived Role''s Brain diff recovery state still loads');
 select is((select outcome from private.approve_role_brain(
   pg_temp.u(11), pg_temp.u(1), pg_temp.u(31), 0, pg_temp.u(92), pg_temp.u(90))),
   'role_not_found', 'a Role Brain write still refuses an archived Role');
