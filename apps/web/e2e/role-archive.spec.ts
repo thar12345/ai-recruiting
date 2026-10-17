@@ -24,6 +24,7 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
   const fixture = await createOutreachFixture(
     "ready",
     syntheticSession.ids.memberId,
+    { approveRoleBrain: true },
   );
   const before = await readRoleArchiveFootprint(fixture.roleId);
   expect(before.roleStatus).toBe("active");
@@ -125,6 +126,7 @@ test("explains that outreach is still in flight and changes nothing", async ({
   const fixture = await createOutreachFixture(
     "live",
     syntheticSession.ids.memberId,
+    { approveRoleBrain: true },
   );
   const before = await readRoleArchiveFootprint(fixture.roleId);
   expect(before.campaignStatus).toBe("launched");

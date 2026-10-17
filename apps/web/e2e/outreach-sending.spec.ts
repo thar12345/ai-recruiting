@@ -97,7 +97,9 @@ test.describe("outreach sending setup", () => {
 
         const dialog = page.getByRole("dialog");
         await expect(dialog).toBeVisible();
-        const domainField = dialog.getByLabel(sending.order.fields.domain);
+        const domainField = dialog.getByLabel(sending.order.fields.domain, {
+          exact: true,
+        });
         await expect(domainField).toHaveValue(/careers\.com$/u);
 
         // PRD V1-OUT-1: the lookalike is the proposal the CPL starts from, so a
