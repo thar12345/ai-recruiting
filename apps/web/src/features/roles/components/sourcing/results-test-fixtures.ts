@@ -204,6 +204,7 @@ export const riverProfile: CandidateReviewProfile = {
   currentCompanyName: "Rippling",
   currentEmployment: [
     {
+      employerDomain: "rippling.example",
       employerName: "Rippling",
       endDate: null,
       startDate: { precision: "month", value: "2025-10" },
@@ -217,24 +218,28 @@ export const riverProfile: CandidateReviewProfile = {
   location: "New York, New York, United States",
   pastEmployment: [
     {
+      employerDomain: "rippling.example",
       employerName: "Rippling",
       endDate: { precision: "month", value: "2025-10" },
       startDate: { precision: "month", value: "2024-07" },
       title: "Sales Development Representative",
     },
     {
+      employerDomain: null,
       employerName: "Ping Identity",
       endDate: { precision: "month", value: "2023-11" },
       startDate: { precision: "month", value: "2022-04" },
       title: "Associate Account Manager",
     },
     {
+      employerDomain: null,
       employerName: "Ping Identity",
       endDate: { precision: "month", value: "2022-04" },
       startDate: { precision: "month", value: "2021-09" },
       title: "Outbound Sales Development Representative",
     },
     {
+      employerDomain: null,
       employerName: "Ping Identity",
       endDate: { precision: "month", value: "2021-09" },
       startDate: { precision: "month", value: "2021-06" },

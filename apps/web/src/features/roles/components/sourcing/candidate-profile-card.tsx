@@ -119,12 +119,31 @@ export function CandidateExperience({
               key={`${group.employerName ?? ""}-${index}`}
             >
               <div className="flex items-center gap-2">
-                <span
+                <Avatar
                   aria-hidden="true"
-                  className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted type-caption font-semibold text-muted-foreground"
+                  className="rounded-md after:rounded-md"
+                  size="sm"
                 >
-                  {group.initials ?? <Building2Icon className="size-3.5" />}
-                </span>
+                  {group.logoUrl === null ? null : (
+                    <AvatarImage
+                      alt=""
+                      className="rounded-md object-contain"
+                      decoding="async"
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      src={group.logoUrl}
+                    />
+                  )}
+                  <AvatarFallback className="rounded-md">
+                    {group.initials === null ? (
+                      <Building2Icon className="size-3.5" />
+                    ) : (
+                      <span className="type-caption font-semibold">
+                        {group.initials}
+                      </span>
+                    )}
+                  </AvatarFallback>
+                </Avatar>
                 <p className="min-w-0 font-medium break-words">
                   {group.employerName ?? tc("unknownCompany")}
                 </p>

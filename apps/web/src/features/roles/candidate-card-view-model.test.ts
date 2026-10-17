@@ -19,8 +19,10 @@ function pos(
   title: string | null,
   start: string | null,
   end: string | null,
+  employerDomain: string | null = null,
 ): CandidateReviewPosition {
   return {
+    employerDomain,
     employerName,
     endDate: end === null ? null : month(end),
     startDate: start === null ? null : month(start),
@@ -194,6 +196,39 @@ describe("groupEmployerStints", () => {
     );
     expect(groups).toHaveLength(2);
     expect(groups.map((group) => group.initials)).toEqual([null, null]);
+  });
+
+  it("draws a group's logo from the first stint that records a domain", () => {
+    const groups = groupEmployerStints(
+      [pos("Rippling", "Senior SDR", "2025-10", null)],
+      [
+        pos("Rippling", "SDR", "2024-07", "2025-10", "rippling.example"),
+        pos("Ping Identity", "AM", "2022-04", "2023-11"),
+      ],
+      asOfUtc,
+    );
+    expect(groups.map((group) => group.logoUrl)).toEqual([
+      "https://rippling.example/favicon.ico",
+      null,
+    ]);
+    expect(groups.map((group) => group.initials)).toEqual(["R", "PI"]);
+  });
+
+  it("keeps a logo with the employer it belongs to", () => {
+    const groups = groupEmployerStints(
+      [],
+      [
+        pos("Ping", "A", "2023-01", "2024-01", "ping.example"),
+        pos("Rippling", "B", "2022-01", "2023-01"),
+        pos(null, "C", "2021-01", "2022-01", "unnamed.example"),
+      ],
+      asOfUtc,
+    );
+    expect(groups.map((group) => group.logoUrl)).toEqual([
+      "https://ping.example/favicon.ico",
+      null,
+      "https://unnamed.example/favicon.ico",
+    ]);
   });
 
   it("returns no groups for no history", () => {

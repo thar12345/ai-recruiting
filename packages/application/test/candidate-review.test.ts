@@ -237,4 +237,30 @@ describe("decodeCandidateReviewProfile", () => {
       receivedCount: 25,
     });
   });
+
+  it("decodes only a canonical employer domain and reads anything else as unknown", () => {
+    const profile = decodeCandidateReviewProfile(4, {
+      schemaVersion: 4,
+      fullName: "Grace Hopper",
+      currentEmployment: [
+        { employerDomain: "ramp.com", employerName: "Ramp" },
+        { employerName: "No Website" },
+        { employerDomain: null, employerName: "Null Website" },
+      ],
+      pastEmployment: [
+        { employerDomain: "www.ramp.com", employerName: "Prefixed" },
+        { employerDomain: "Ramp.com", employerName: "Uppercase" },
+        { employerDomain: "http://ramp.com", employerName: "Scheme" },
+        { employerDomain: "localhost", employerName: "Local" },
+        { employerDomain: 42, employerName: "Number" },
+      ],
+      schools: [],
+    });
+    expect(
+      profile?.currentEmployment.map((position) => position.employerDomain),
+    ).toEqual(["ramp.com", null, null]);
+    expect(
+      profile?.pastEmployment.map((position) => position.employerDomain),
+    ).toEqual([null, null, null, null, null]);
+  });
 });

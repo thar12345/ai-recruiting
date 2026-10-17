@@ -1090,6 +1090,9 @@ export async function readSourcingResultEligibilityByFullName(
  * directly rather than running a raw provider row through the normalizer. */
 export type SourcingRunResultFixtureEmploymentEntry = Readonly<{
   companyId?: number | null;
+  /** v4 only: the employer's canonical bare domain, whose favicon the
+   * experience list draws. Omitted, the entry carries no such key. */
+  employerDomain?: string | null;
   employerName: string;
   endDate?: Readonly<{
     precision: "day" | "month" | "year";
@@ -1146,20 +1149,27 @@ function fixtureProfileJson(
   row: SourcingRunResultFixtureRow,
 ): Record<string, unknown> {
   const schemaVersion = row.profileSchemaVersion ?? 2;
-  const currentEmployment = (row.employment?.current ?? []).map((entry) => ({
-    companyId: entry.companyId ?? null,
-    employerName: entry.employerName,
-    endDate: entry.endDate ?? null,
-    startDate: entry.startDate ?? null,
-    title: entry.title,
-  }));
-  const pastEmployment = (row.employment?.past ?? []).map((entry) => ({
-    companyId: entry.companyId ?? null,
-    employerName: entry.employerName,
-    endDate: entry.endDate ?? null,
-    startDate: entry.startDate ?? null,
-    title: entry.title,
-  }));
+  const employmentEntry = (entry: SourcingRunResultFixtureEmploymentEntry) => {
+    if (entry.employerDomain !== undefined && schemaVersion !== 4) {
+      throw new Error(
+        "Only a v4 profile fixture can carry an employer domain.",
+      );
+    }
+    return {
+      companyId: entry.companyId ?? null,
+      ...(entry.employerDomain === undefined
+        ? {}
+        : { employerDomain: entry.employerDomain }),
+      employerName: entry.employerName,
+      endDate: entry.endDate ?? null,
+      startDate: entry.startDate ?? null,
+      title: entry.title,
+    };
+  };
+  const currentEmployment = (row.employment?.current ?? []).map(
+    employmentEntry,
+  );
+  const pastEmployment = (row.employment?.past ?? []).map(employmentEntry);
   const schools = (row.schools ?? []).map((school) => ({
     ...(schemaVersion >= 3
       ? {

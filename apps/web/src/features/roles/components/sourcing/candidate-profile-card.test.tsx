@@ -1,5 +1,14 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { createElement, type ComponentProps } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+// jsdom never loads an image, so the real Avatar would never mount its <img>.
+vi.mock("@/components/ui/avatar", () => ({
+  Avatar: (props: ComponentProps<"span">) => createElement("span", props),
+  AvatarFallback: (props: ComponentProps<"span">) =>
+    createElement("span", props),
+  AvatarImage: (props: ComponentProps<"img">) => createElement("img", props),
+}));
 
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
@@ -37,6 +46,42 @@ describe("CandidateExperience", () => {
     ]) {
       expect(within(experience).getByText(range)).toBeInTheDocument();
     }
+  });
+
+  it("draws an employer's favicon from its domain and keeps the initials beneath it", () => {
+    sections();
+    const experience = screen
+      .getByRole("heading", { level: 4, name: "Recent experience" })
+      .closest("section")!;
+    const logos = experience.querySelectorAll("img");
+    expect(logos).toHaveLength(1);
+    expect(logos[0]).toHaveAttribute(
+      "src",
+      "https://rippling.example/favicon.ico",
+    );
+    expect(logos[0]).toHaveAttribute("alt", "");
+    expect(logos[0]).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(logos[0]!.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(within(experience).getByText("R")).toBeInTheDocument();
+    expect(within(experience).getByText("PI")).toBeInTheDocument();
+  });
+
+  it("draws no image for an employer with no known domain", () => {
+    const withoutDomains = {
+      ...riverProfile,
+      currentEmployment: riverProfile.currentEmployment.map((position) => ({
+        ...position,
+        employerDomain: null,
+      })),
+      pastEmployment: riverProfile.pastEmployment.map((position) => ({
+        ...position,
+        employerDomain: null,
+      })),
+    };
+    const { container } = sections(withoutDomains);
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("R")).toBeInTheDocument();
+    expect(screen.getByText("PI")).toBeInTheDocument();
   });
 
   it("says when no work history was saved", () => {
