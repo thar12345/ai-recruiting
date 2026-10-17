@@ -201,8 +201,72 @@ async function main(): Promise<void> {
       mailbox_events: 2,
       domain_events: 1,
     });
+
+    // An archive that wins the Role lock refuses a mailbox add that was
+    // waiting on it, and an add that already holds the Role is released by the
+    // archive that waited behind it: no live mailbox outlives its Role's archive.
+    const archiveSql = `select * from private.archive_role($1,$2,$3,$4)`;
+    const addSql = `select * from private.add_role_sending_mailbox($1,$2,$3,$4,'Synthetic','Sender','Founder',$5,$6)`;
+    await first.query("begin");
+    const archived = await first.query<{
+      outcome: string;
+      released_inbox_count: number;
+    }>(archiveSql, [member, auth, roleB, correlation]);
+    assert.deepEqual(archived.rows[0], {
+      outcome: "archived",
+      released_inbox_count: 1,
+    });
+    const lateAdd = second.query<{ outcome: string }>(addSql, [
+      member,
+      auth,
+      roleB,
+      "toolate",
+      randomUUID(),
+      correlation,
+    ]);
+    await waitForBlockedQuery(owner, competingPid);
+    await first.query("commit");
+    assert.equal((await lateAdd).rows[0]?.outcome, "role_not_found");
+
+    await first.query("begin");
+    const added = await first.query<{ outcome: string }>(addSql, [
+      member,
+      auth,
+      roleA,
+      "latecomer",
+      randomUUID(),
+      correlation,
+    ]);
+    assert.equal(added.rows[0]?.outcome, "added");
+    const waitingArchive = second.query<{
+      outcome: string;
+      released_inbox_count: number;
+    }>(archiveSql, [member, auth, roleA, correlation]);
+    await waitForBlockedQuery(owner, competingPid);
+    await first.query("commit");
+    assert.deepEqual((await waitingArchive).rows[0], {
+      outcome: "archived",
+      released_inbox_count: 3,
+    });
+
+    const archiveState = await owner.query<{
+      archived_roles: number;
+      unreleased_live: number;
+      late_mailboxes: number;
+    }>(
+      `select (select count(*)::integer from app.roles where company_id=$1 and status='archived') as archived_roles,
+       (select count(*)::integer from app.sending_inboxes i join app.sending_domains d on d.id=i.sending_domain_id
+         where d.company_id=$1 and i.retired_at is null and i.released_at is null) as unreleased_live,
+       (select count(*)::integer from app.sending_inboxes where company_id=$1 and local_part='toolate') as late_mailboxes`,
+      [company],
+    );
+    assert.deepEqual(archiveState.rows[0], {
+      archived_roles: 2,
+      unreleased_live: 0,
+      late_mailboxes: 0,
+    });
     console.log(
-      "Company-domain concurrency passed: one address owner, no partial setup, and exact retries converge after blocking.",
+      "Company-domain concurrency passed: one address owner, no partial setup, exact retries converge, and an archive never leaves a live mailbox unreleased.",
     );
   } finally {
     await Promise.allSettled(

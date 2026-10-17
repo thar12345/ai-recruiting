@@ -356,8 +356,16 @@ describe("schema compatibility", () => {
     // doors. Existing setup and worker doors retain their contracts, keeping
     // the runtime floor and worker minimum at 20261014222656. This web build
     // calls the new doors, so its minimum advances with the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261016054857");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261016054857");
+    //
+    // 20261017021311 adds the web-only private.archive_role door (PRO-455) and
+    // a nullable sending_inboxes.released_at. It also widens three Role Brain
+    // reads to answer for an archived Role and locks the Role read in
+    // add_role_sending_mailbox, all with unchanged signatures and shapes. The
+    // worker calls none of it, so the stored ledger floor and the worker
+    // minimum stay at 20261014222656. This web build calls the door, so its
+    // minimum advances with the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261017021311");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261017021311");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
   });
