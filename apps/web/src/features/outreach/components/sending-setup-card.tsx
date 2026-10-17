@@ -744,10 +744,10 @@ export function canAddMailbox(view: OutreachSendingView): boolean {
 }
 
 /**
- * An archived Role's sending assets stay attached so un-archiving restores
- * them, but nothing may be ordered or changed while it is archived. The
- * controls are absent rather than disabled, and the card says why: a disabled
- * Setup Sending button on an archived Role reads as a temporary wait.
+ * Archiving frees an archived Role's mailboxes for another Role, and nothing
+ * may be ordered or changed while it is archived. The controls are absent
+ * rather than disabled, and the card says why: a disabled Setup Sending button
+ * on an archived Role reads as a temporary wait.
  */
 function ArchivedRoleNotice() {
   const t = useTranslations("Product.Outreach.sending");

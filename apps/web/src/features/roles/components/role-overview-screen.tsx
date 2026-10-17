@@ -94,6 +94,7 @@ import {
   type RoleWorkspaceState,
 } from "@/features/roles/overview-fixtures";
 import { cn } from "@/lib/utils";
+import { ArchiveRoleCard } from "@/features/roles/components/archive-role-card";
 import { updateRoleSchedulingUrlAction } from "@/features/roles/role-scheduling-actions";
 
 export type {
@@ -1574,6 +1575,10 @@ export function RoleOverviewScreen({
               companyName={companyName}
               companySlug={companySlug}
             />
+            {roleId !== undefined &&
+            resolvedModel.lifecycleStatus !== "archived" ? (
+              <ArchiveRoleCard companyName={companyName} roleId={roleId} />
+            ) : null}
             {detailsAvailable ? (
               <SubmissionsCard
                 model={resolvedModel}

@@ -588,6 +588,26 @@
           "summary": "Company research, positioning, competitors, and reusable candidate sell-points.",
           "view": "View Company Brain"
         },
+        "archive": {
+          "title": "Archive role",
+          "description": "Retire this role and free its mailboxes for another role at the same company.",
+          "action": "Archive role",
+          "dialog": {
+            "title": "Archive this role?",
+            "description": "Archiving is permanent. Outreach for this role stops and its mailboxes are freed for another role at {company} to use. The role and its history stay readable.",
+            "closeDialog": "Close archive dialog",
+            "cancel": "Cancel",
+            "confirm": "Archive role",
+            "confirmPending": "Archiving…"
+          },
+          "errors": {
+            "outreachInFlight": "Candidates are still being prepared or contacted for this role. Archive it once their outreach has finished.",
+            "introSendInFlight": "An introduction email for this role is being sent. Try again once it has finished.",
+            "notFound": "This role could not be found. Refresh the page and try again.",
+            "invalid": "The archive request was not valid. Refresh the page and try again.",
+            "unavailable": "Archiving could not be confirmed. Refresh the page to see whether the role is archived, then try again if it is not."
+          }
+        },
         "submissions": {
           "title": "Submissions",
           "description": "Candidates shared with the client for a decision.",
@@ -2669,7 +2689,7 @@
             "download": "Download the export of {date}"
           }
         },
-        "archived": "This Role is archived. Publishing resumes if it is un-archived.",
+        "archived": "This Role is archived, so nothing more can be published to it.",
         "reviewNeeded": "Client review needed before publishing — mark the current sequence as client-reviewed first.",
         "gateUnavailable": "Sequence and client-review readiness could not be confirmed.",
         "campaignPaused": "Campaign paused",
@@ -3462,7 +3482,7 @@
             "pendingTitle": "Waiting for provider stop confirmation",
             "pendingDescription": "The Role is archived and Provena has stopped adding candidates. Instantly may still send until every mailbox's stop is confirmed below.",
             "confirmedTitle": "Provider stop confirmed — role archived",
-            "confirmedDescription": "Every mailbox's sending campaign is observed stopped. The sending domain and mailboxes remain attached to the archived Role."
+            "confirmedDescription": "Every mailbox's sending campaign is observed stopped. Archiving freed this Role's mailboxes for another Role at the same company."
           }
         },
         "editMailbox": {
@@ -3754,7 +3774,7 @@
           }
         },
         "archivedTitle": "This role is archived",
-        "archivedDescription": "Its sending domain and mailboxes stay attached and dormant. Nothing can be ordered or changed here until the role is active again.",
+        "archivedDescription": "Archiving freed its mailboxes for another role at the same company. Nothing can be ordered or changed here.",
         "reuse": {
           "modeLabel": "Sending domain",
           "newDomain": "Order a new domain",

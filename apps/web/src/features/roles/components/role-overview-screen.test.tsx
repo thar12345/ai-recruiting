@@ -8,6 +8,9 @@ vi.mock("@/features/roles/role-brain/transcript-actions", () => ({
   pasteRoleTranscriptAction: vi.fn(),
   uploadRoleTranscriptAction: vi.fn(),
 }));
+vi.mock("@/features/roles/role-archive-actions", () => ({
+  archiveRoleAction: vi.fn(),
+}));
 vi.mock("@/features/roles/role-scheduling-actions", () => ({
   updateRoleSchedulingUrlAction: vi.fn(),
 }));
@@ -343,5 +346,71 @@ describe("RoleOverviewScreen publish checklist", () => {
     }
     expect(within(checklist).queryByRole("button")).not.toBeInTheDocument();
     expect(within(checklist).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  describe("archive card", () => {
+    const archiveRoleId = "00000000-0000-4000-8000-000000000701";
+    const archiveReadiness = projectRoleReadiness({
+      brainApproval: unavailable,
+      jobDescription: unavailable,
+      slackChannel: unavailable,
+      warmedInbox: unavailable,
+    });
+
+    function renderArchive(
+      props: Readonly<{
+        lifecycleStatus?: "active" | "archived";
+        persisted?: boolean;
+      }> = {},
+    ) {
+      return renderWithIntl(
+        <RoleOverviewScreen
+          companyBrainAvailability="available"
+          companyName="Acme"
+          companySlug="acme"
+          detailsAvailability="unavailable"
+          model={{
+            lifecycleStatus: props.lifecycleStatus ?? "active",
+            setup: {
+              brainStatus: "empty",
+              publishStatus: "blocked",
+              transcriptStatus: "missing",
+            },
+          }}
+          readiness={archiveReadiness}
+          {...(props.persisted === false ? {} : { roleId: archiveRoleId })}
+        />,
+      );
+    }
+
+    it("sits in the right-hand column directly below the Company Brain card", () => {
+      renderArchive();
+
+      const summary = screen.getByRole("complementary", {
+        name: "Role readiness and health",
+      });
+      const titles = Array.from(
+        summary.querySelectorAll('[data-slot="card-title"]'),
+      ).map((title) => title.textContent);
+      const archive = titles.indexOf("Archive role");
+      expect(archive).toBeGreaterThan(-1);
+      expect(titles[archive - 1]).toBe("Company Brain");
+      expect(
+        within(summary).getByRole("button", { name: "Archive role" }),
+      ).toBeVisible();
+    });
+
+    it("is absent for an archived Role", () => {
+      renderArchive({ lifecycleStatus: "archived" });
+
+      expect(screen.queryByRole("button", { name: "Archive role" })).toBeNull();
+      expect(screen.queryByText("Archive role")).toBeNull();
+    });
+
+    it("is absent when no persisted Role is shown", () => {
+      renderArchive({ persisted: false });
+
+      expect(screen.queryByText("Archive role")).toBeNull();
+    });
   });
 });

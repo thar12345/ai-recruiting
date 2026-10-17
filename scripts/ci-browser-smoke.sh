@@ -33,6 +33,7 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/outreach-publish.spec.ts 'publishes the chosen candidate, shows the stored batch and survives a reload' 'Publish eligibility'
     run_selected playwright.config.ts e2e/candidate-stages.spec.ts 'records the stages and a final outcome from the Candidates tab and survives a reload' 'Candidate stages'
     run_selected playwright.config.ts e2e/company-domain-sending.spec.ts 'two roles reuse one company domain and retain exclusive inboxes' 'Shared company domain'
+    run_selected playwright.config.ts e2e/role-archive.spec.ts 'archives a Role after confirmation, frees its mailboxes and renders it archived' 'Role archive'
     ;;
   gates)
     run_selected playwright.sending-release.config.ts e2e/campaign-release-admission.spec.ts 'admits an exact-1 browser launch only into PostgreSQL and the outbox' 'Provider-free launch admission'
