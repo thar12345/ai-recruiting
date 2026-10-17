@@ -267,6 +267,7 @@ export interface SendingInfrastructurePort {
     input: DomainLookup,
     context: ProviderCallContext,
   ) => Promise<SendingInfrastructureCallOutcome<readonly OrderedAccount[]>>;
+  /** Missing accounts are omitted; other provider failures reject the read. */
   readonly readMailboxes: (
     input: MailboxSelection,
     context: ProviderCallContext,
