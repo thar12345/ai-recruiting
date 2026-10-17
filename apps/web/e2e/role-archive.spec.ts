@@ -1,0 +1,166 @@
+import { expect, type Page } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import { roleOverview, waitForLandmark } from "./landmarks";
+import { createOutreachFixture } from "./outreach-fixture";
+import { readRoleArchiveFootprint } from "./role-archive-fixture";
+
+const role = englishMessages.Product.Role;
+const copy = role.overview.archive;
+
+async function openOverview(page: Page, roleId: string) {
+  await page.goto(`/roles/${roleId}`);
+  return waitForLandmark(roleOverview(page));
+}
+
+test("archives a Role after confirmation, frees its mailboxes and renders it archived", async ({
+  page,
+  syntheticSession,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const fixture = await createOutreachFixture(
+    "ready",
+    syntheticSession.ids.memberId,
+    { approveRoleBrain: true },
+  );
+  const before = await readRoleArchiveFootprint(fixture.roleId);
+  expect(before.roleStatus).toBe("active");
+  expect(before.mailboxes.length).toBeGreaterThan(0);
+  expect(before.mailboxes.every((mailbox) => !mailbox.released)).toBe(true);
+
+  const overview = await openOverview(page, fixture.roleId);
+  const archiveButton = overview.getByRole("button", {
+    name: copy.action,
+  });
+  const companyBrainLink = overview.getByRole("link", {
+    name: role.overview.companyBrain.view,
+  });
+  const brainBox = await companyBrainLink.boundingBox();
+  const archiveBox = await archiveButton.boundingBox();
+  expect(brainBox).not.toBeNull();
+  expect(archiveBox).not.toBeNull();
+  expect(archiveBox!.y).toBeGreaterThan(brainBox!.y);
+  expect(Math.abs(archiveBox!.x - brainBox!.x)).toBeLessThan(
+    brainBox!.width + archiveBox!.width,
+  );
+
+  await archiveButton.click();
+  const dialog = page.getByRole("dialog", { name: copy.dialog.title });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(copy.dialog.description);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoAccessibilityViolations({
+      attachmentName: `archive-role-dialog-${width}-axe`,
+      page,
+      testInfo,
+    });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await testInfo.attach(`archive-role-dialog-${width}`, {
+      body: await page.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 1000 });
+
+  await dialog.getByRole("button", { name: copy.dialog.cancel }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(archiveButton).toBeFocused();
+  expect(await readRoleArchiveFootprint(fixture.roleId)).toEqual(before);
+
+  await archiveButton.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(archiveButton).toBeFocused();
+  expect(await readRoleArchiveFootprint(fixture.roleId)).toEqual(before);
+
+  await archiveButton.click();
+  await dialog.getByRole("button", { name: copy.dialog.confirm }).click();
+  await expect(
+    page.getByText(role.header.status.archived, { exact: true }),
+  ).toBeVisible();
+  await expect(archiveButton).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  await expect(roleOverview(page)).toBeFocused();
+  await expect(
+    roleOverview(page).getByRole("status").filter({ hasText: copy.success }),
+  ).toHaveCount(1);
+
+  const after = await readRoleArchiveFootprint(fixture.roleId);
+  expect(after.roleStatus).toBe("archived");
+  expect(after.roleArchived).toBe(true);
+  expect(
+    after.campaignStatus === null || after.campaignStatus === "archived",
+  ).toBe(true);
+  expect(after.mailboxes).toHaveLength(before.mailboxes.length);
+  expect(
+    after.mailboxes.every((mailbox) => mailbox.retired || mailbox.released),
+  ).toBe(true);
+  expect(after.archivedAuditRows).toBe(1);
+
+  await page.reload();
+  await waitForLandmark(roleOverview(page));
+  await expect(
+    page.getByText(role.header.status.archived, { exact: true }),
+  ).toBeVisible();
+  await expect(archiveButton).toHaveCount(0);
+  await expectNoAccessibilityViolations({
+    attachmentName: "archived-role-overview-axe",
+    page,
+    testInfo,
+  });
+  await testInfo.attach("archived-role-overview", {
+    body: await page.screenshot({ animations: "disabled" }),
+    contentType: "image/png",
+  });
+});
+
+test("explains that outreach is still in flight and changes nothing", async ({
+  page,
+  syntheticSession,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const fixture = await createOutreachFixture(
+    "live",
+    syntheticSession.ids.memberId,
+    { approveRoleBrain: true },
+  );
+  const before = await readRoleArchiveFootprint(fixture.roleId);
+  expect(before.campaignStatus).toBe("launched");
+
+  const overview = await openOverview(page, fixture.roleId);
+  await overview.getByRole("button", { name: copy.action }).click();
+  const dialog = page.getByRole("dialog", { name: copy.dialog.title });
+  await dialog.getByRole("button", { name: copy.dialog.confirm }).click();
+
+  await expect(dialog.getByRole("alert")).toHaveText(
+    copy.errors.outreachInFlight,
+  );
+  await expect(dialog).toBeVisible();
+  expect(await readRoleArchiveFootprint(fixture.roleId)).toEqual(before);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await expectNoAccessibilityViolations({
+    attachmentName: "archive-role-in-flight-axe",
+    page,
+    testInfo,
+  });
+  await testInfo.attach("archive-role-in-flight", {
+    body: await page.screenshot({ animations: "disabled" }),
+    contentType: "image/png",
+  });
+
+  await dialog.getByRole("button", { name: copy.dialog.cancel }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByText(role.header.status.active, { exact: true }),
+  ).toBeVisible();
+});

@@ -547,6 +547,7 @@ export {
 export {
   domainOrderEffectName,
   mailboxCeilingReasonCode,
+  roleArchivedReasonCode,
   mailboxOrderEffectName,
   provisionRoleSending,
   provisionRoleSendingMailbox,
@@ -707,10 +708,13 @@ export {
   type TranscriptArtifact,
 } from "./role-brain.ts";
 export {
+  archiveRole,
   loadRoleIdentity,
   updateRoleSchedulingUrl,
   loadRolesDashboard,
   searchActiveRoleCompanies,
+  type ArchiveRoleCommand,
+  type ArchiveRoleResult,
   type LoadRoleActivityPortResult,
   type LoadRoleDashboardPortResult,
   type LoadRoleIdentityPortResult,

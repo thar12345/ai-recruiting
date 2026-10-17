@@ -628,6 +628,7 @@ function databaseHandle(
     persistSourcingChecklistRescoreChunk: vi.fn(),
     completeSourcingChecklistRescore: vi.fn(),
     deadLetterSourcingChecklistRescore: vi.fn(),
+    archiveRole: vi.fn(),
     updateRoleSchedulingUrl: vi.fn(),
     recordCompanyDataUsePolicy: vi.fn(),
     loadCompanyLogo: vi.fn(),

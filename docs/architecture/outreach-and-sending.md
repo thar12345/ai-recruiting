@@ -220,6 +220,18 @@ environment-wide concurrency 1.
   lock serializes address claims. Reuse checks Company scope and the Role revision.
 - Warm-up, readiness, capacity and retirement belong to each Role's own inboxes.
   Retiring one setup leaves the company domain and other Role setups intact.
+- Archiving a Role releases its mailboxes. `private.archive_role` sets
+  `sending_inboxes.released_at` on every live mailbox of the Role's live setup in
+  the transaction that archives the Role, and leaves retired mailboxes alone.
+  `private.add_role_sending_mailbox` share-locks the Role, so an add and an
+  archive of one Role run one after the other and no live mailbox is left
+  unreleased on an archived Role. The archive makes no provider call. The worker loaders
+  `private.load_role_sending_intent` and `private.load_role_sending_mailbox_intent`
+  report whether the Role is archived and whether each mailbox is released, and
+  `provisionRoleSending` and `provisionRoleSendingMailbox` in
+  `packages/application/src/provision-role-sending.ts` return `blocked` with
+  `role_archived` before any provider call, so an order queued before the
+  archive is not bought afterwards.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.

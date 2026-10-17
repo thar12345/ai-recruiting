@@ -155,6 +155,120 @@ describe("RoleBrainLiveCard", () => {
     expect(screen.getByText("Draft (v1)")).toBeInTheDocument();
   });
 
+  it("keeps an archived Role's Brain readable with no way to change it", () => {
+    const versionId = "44444444-4444-4444-8444-444444444444";
+    const weeklyTranscriptId = "99999999-9999-4999-8999-999999999999";
+    renderWithIntl(
+      <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
+        generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
+        latestTranscriptId={weeklyTranscriptId}
+        readOnly
+        reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
+        roleId="33333333-3333-4333-8333-333333333333"
+        roleBrain={{
+          currentVersion: {
+            coverage,
+            createdAt: "2026-09-02T12:00:00.000Z",
+            id: versionId,
+            items: [
+              {
+                createdByMemberId: null,
+                displayText: "Distributed systems experience",
+                evidence: [],
+                evidenceExemptionReason: "Synthetic exemption",
+                id: "66666666-6666-4666-8666-666666666666",
+                ordinal: 0,
+                originKind: "ai_extracted",
+                parentItemId: null,
+                section: "must_have",
+                stableKey: "must_have:1",
+              },
+            ],
+            source: "ai",
+            versionNumber: 1,
+          },
+          diff: {
+            brainLockVersion: 1,
+            currentVersionId: versionId,
+            currentVersionTranscriptId: "22222222-2222-4222-8222-222222222222",
+            latestChangeSet: {
+              appliedVersionId: null,
+              baseVersionId: versionId,
+              changeSetId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              createdAt: "2026-09-03T12:00:00.000Z",
+              errorCode: null,
+              lockVersion: 3,
+              proposals: [
+                {
+                  beforeDisplayText: "TypeScript",
+                  decision: "pending",
+                  evidence: [],
+                  operation: "change",
+                  ordinal: 0,
+                  proposalId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                  proposedDisplayText: "TypeScript and distributed systems",
+                  section: "must_have",
+                  targetStableKey: "must_have:1",
+                },
+              ],
+              status: "reviewable",
+              transcriptId: weeklyTranscriptId,
+            },
+            recovery: {
+              action: "fresh_newer_transcript",
+              attemptNumber: null,
+              latestTranscriptId: weeklyTranscriptId,
+              retryChangeSetId: null,
+            },
+            roleId: "33333333-3333-4333-8333-333333333333",
+          },
+          generation: null,
+          latestApprovedVersionId: null,
+          lockVersion: 1,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Distributed systems experience")).toBeVisible();
+    expect(
+      screen.getByText("TypeScript and distributed systems"),
+    ).toBeVisible();
+    for (const name of [
+      /^Approve/u,
+      /^Edit /u,
+      "Accept",
+      "Reject",
+      "Apply reviewed changes",
+      /Compare/u,
+      /Retry/u,
+    ]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+
+  it("hides extraction for an archived Role that has a transcript but no Brain", () => {
+    renderWithIntl(
+      <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
+        generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
+        latestTranscriptId="22222222-2222-4222-8222-222222222222"
+        readOnly
+        reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
+        roleId="33333333-3333-4333-8333-333333333333"
+        roleBrain={{
+          currentVersion: null,
+          diff: emptyDiff,
+          generation: null,
+          latestApprovedVersionId: null,
+          lockVersion: 0,
+        }}
+      />,
+    );
+
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("offers extraction only when a transcript exists", () => {
     renderWithIntl(
       <RoleBrainLiveCard

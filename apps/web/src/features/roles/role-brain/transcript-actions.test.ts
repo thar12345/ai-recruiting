@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadRoleBrainWorkspace: vi.fn(),
+  loadRoleIdentity: vi.fn(),
   recordRoleTranscript: vi.fn(),
   redirect: vi.fn(),
   removeTranscriptObject: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
   loadRoleBrainWorkspace: mocks.loadRoleBrainWorkspace,
+  loadRoleIdentity: mocks.loadRoleIdentity,
   recordRoleTranscript: mocks.recordRoleTranscript,
 }));
 vi.mock("@provena/config/web-server", () => ({
@@ -81,6 +83,10 @@ describe("Role transcript Server Actions", () => {
         roleId,
         transcripts: [],
       },
+    });
+    mocks.loadRoleIdentity.mockReset().mockResolvedValue({
+      identity: { roleId, status: "active" },
+      ok: true,
     });
     mocks.recordRoleTranscript.mockReset().mockResolvedValue({
       ok: true,
@@ -187,6 +193,45 @@ describe("Role transcript Server Actions", () => {
     );
     expect(mocks.removeTranscriptObject).not.toHaveBeenCalled();
   });
+
+  it("refuses an archived Role before any object reaches Storage", async () => {
+    mocks.loadRoleIdentity.mockResolvedValue({
+      identity: { roleId, status: "archived" },
+      ok: true,
+    });
+    const file = new File(["Manager: Synthetic transcript"], "intake.txt", {
+      type: "text/plain",
+    });
+
+    await expect(
+      uploadRoleTranscriptAction(idleTranscriptActionState, uploadForm(file)),
+    ).resolves.toEqual({ code: "role_archived", status: "error" });
+    expect(mocks.uploadTranscriptObject).not.toHaveBeenCalled();
+    expect(mocks.removeTranscriptObject).not.toHaveBeenCalled();
+    expect(mocks.recordRoleTranscript).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ error: { kind: "not_found" }, ok: false }, "not_found"],
+    [null, "unavailable"],
+  ])(
+    "refuses before Storage when the Role status read is %j",
+    async (identity, code) => {
+      if (identity === null) {
+        mocks.loadRoleIdentity.mockRejectedValue(new Error("synthetic"));
+      } else {
+        mocks.loadRoleIdentity.mockResolvedValue(identity);
+      }
+      const file = new File(["Manager: Synthetic transcript"], "intake.txt", {
+        type: "text/plain",
+      });
+
+      await expect(
+        uploadRoleTranscriptAction(idleTranscriptActionState, uploadForm(file)),
+      ).resolves.toEqual({ code, status: "error" });
+      expect(mocks.uploadTranscriptObject).not.toHaveBeenCalled();
+    },
+  );
 
   it("removes an uploaded object when the database command fails", async () => {
     mocks.recordRoleTranscript.mockResolvedValue({

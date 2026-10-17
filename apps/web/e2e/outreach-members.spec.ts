@@ -525,7 +525,7 @@ test.describe("stored Outreach Members", () => {
     });
     await expect(healthStatus).toHaveAttribute("aria-live", "polite");
     await expect(
-      page.getByText("Sending progress", { exact: true }),
+      page.getByRole("heading", { name: "Sending progress", exact: true }),
     ).toBeVisible();
     const resumeSends = healthStatus.getByRole("button", {
       name: "Resume sends",

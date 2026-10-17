@@ -4020,6 +4020,14 @@ export function createDatabase(
       }
       return roleDashboard.loadRoleIdentity(...arguments_);
     },
+    archiveRole: async (
+      ...arguments_: Parameters<RoleDashboardPort["archiveRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleDashboard.archiveRole(...arguments_);
+    },
     updateRoleSchedulingUrl: async (
       ...arguments_: Parameters<RoleDashboardPort["updateRoleSchedulingUrl"]>
     ) => {

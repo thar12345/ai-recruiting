@@ -196,6 +196,7 @@ type RoleBrainLiveCardProps = Readonly<{
   diffIdempotencyKey: string;
   generationIdempotencyKey: string;
   latestTranscriptId: string | null;
+  readOnly?: boolean;
   reviewIdempotencyKey: string;
   roleBrain: RoleBrainLiveView;
   roleId: string;
@@ -303,6 +304,7 @@ export function RoleBrainLiveCard({
   diffIdempotencyKey,
   generationIdempotencyKey,
   latestTranscriptId,
+  readOnly = false,
   reviewIdempotencyKey,
   roleBrain,
   roleId,
@@ -373,10 +375,12 @@ export function RoleBrainLiveCard({
     latestTranscriptId !== null && !generationActive && current === null;
   const diffRecovery = roleBrain.diff.recovery;
   const canRequestDiff =
+    !readOnly &&
     (diffRecovery.action === "fresh_newer_transcript" ||
       diffRecovery.action === "fresh_obsolete_base") &&
     diffRecovery.latestTranscriptId !== null;
   const canRetryDiff =
+    !readOnly &&
     diffRecovery.action === "retry_exact" &&
     diffRecovery.retryChangeSetId !== null;
   const isApproved =
@@ -533,7 +537,7 @@ export function RoleBrainLiveCard({
                 ? t("approvedBadge", { version: current.versionNumber })
                 : t("draftVersionBadge", { version: current.versionNumber })}
             </Badge>
-            {!isApproved ? (
+            {!isApproved && !readOnly ? (
               <Button
                 type="button"
                 size="sm"
@@ -690,7 +694,7 @@ export function RoleBrainLiveCard({
                             />
                           ))}
                         </span>
-                        {proposal.decision === "pending" ? (
+                        {proposal.decision === "pending" && !readOnly ? (
                           <div className="flex gap-2">
                             {diffDecisionOptions.map((decision) => (
                               <form key={decision} action={diffDecisionAction}>
@@ -739,26 +743,28 @@ export function RoleBrainLiveCard({
                 })}
               </ol>
             )}
-            <form action={diffApplyAction}>
-              <input type="hidden" name="roleId" value={roleId} />
-              <input
-                type="hidden"
-                name="changeSetId"
-                value={changeSet.changeSetId}
-              />
-              <input
-                type="hidden"
-                name="expectedLockVersion"
-                value={changeSet.lockVersion}
-              />
-              <Button
-                type="submit"
-                disabled={!allDiffProposalsDecided || diffApplyPending}
-              >
-                <CheckCircle2Icon aria-hidden="true" />
-                {diffApplyPending ? t("diff.applying") : t("diff.apply")}
-              </Button>
-            </form>
+            {readOnly ? null : (
+              <form action={diffApplyAction}>
+                <input type="hidden" name="roleId" value={roleId} />
+                <input
+                  type="hidden"
+                  name="changeSetId"
+                  value={changeSet.changeSetId}
+                />
+                <input
+                  type="hidden"
+                  name="expectedLockVersion"
+                  value={changeSet.lockVersion}
+                />
+                <Button
+                  type="submit"
+                  disabled={!allDiffProposalsDecided || diffApplyPending}
+                >
+                  <CheckCircle2Icon aria-hidden="true" />
+                  {diffApplyPending ? t("diff.applying") : t("diff.apply")}
+                </Button>
+              </form>
+            )}
           </section>
         ) : null}
 
@@ -791,17 +797,19 @@ export function RoleBrainLiveCard({
                         <Badge variant="outline">
                           {t(`coverage.${current.coverage[section]}`)}
                         </Badge>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={t("editSection", {
-                            section: sectionLabel,
-                          })}
-                          onClick={() => beginEdit(section)}
-                        >
-                          <PencilIcon aria-hidden="true" />
-                        </Button>
+                        {readOnly ? null : (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={t("editSection", {
+                              section: sectionLabel,
+                            })}
+                            onClick={() => beginEdit(section)}
+                          >
+                            <PencilIcon aria-hidden="true" />
+                          </Button>
+                        )}
                       </div>
                     </div>
                     {items.length === 0 ? (
@@ -850,7 +858,7 @@ export function RoleBrainLiveCard({
           </>
         )}
       </CardContent>
-      {latestTranscriptId !== null && current === null ? (
+      {latestTranscriptId !== null && current === null && !readOnly ? (
         <CardFooter className="flex-col items-start gap-2">
           <form action={generationAction}>
             <input type="hidden" name="roleId" value={roleId} />

@@ -49,7 +49,8 @@ select is(
   'TABLE(sending_domain_id uuid, company_id uuid, role_id uuid, '
   || 'domain_name text, domain_status text, failure_code text, '
   || 'mailbox_id uuid, local_part text, email text, first_name text, '
-  || 'last_name text, mailbox_warmup_status text)',
+  || 'last_name text, mailbox_warmup_status text, mailbox_released boolean, '
+  || 'role_archived boolean)',
   'the intent loader returns the domain and each mailbox with its person'
 );
 
