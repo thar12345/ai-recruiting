@@ -6,7 +6,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { readStoredCompanyDataUsePolicies } from "./company-data-use-policy-fixture";
-import { roleOverview, waitForLandmark } from "./landmarks";
+import { roleOverview, waitForLandmark, workspaceMain } from "./landmarks";
 import {
   createRoleBrainReviewFixture,
   createRoleBrainWeeklyDiffFixture,
@@ -1272,11 +1272,12 @@ test.describe("live Roles register", () => {
       ]);
       expect(await readCompanySuppressionCount(fixture.companyId)).toBe(2);
       await page.goto(`/companies/${fixture.companySlug}`);
-      await expect(page.getByText(emailPerson, { exact: true })).toBeVisible();
+      const main = workspaceMain(page);
+      await expect(main.getByText(emailPerson, { exact: true })).toBeVisible();
       await expect(
-        page.getByText(linkedinPerson, { exact: true }),
+        main.getByText(linkedinPerson, { exact: true }),
       ).toBeVisible();
-      await page
+      await main
         .getByText(emailPerson, { exact: true })
         .scrollIntoViewIfNeeded();
       await testInfo.attach(`company-csv-import-${width}`, {
