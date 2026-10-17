@@ -358,15 +358,18 @@ describe("schema compatibility", () => {
     // calls the new doors, so its minimum advances with the head.
     //
     // 20261017021311 adds the web-only private.archive_role door (PRO-455) and
-    // a nullable sending_inboxes.released_at. It also widens three Role Brain
+    // a nullable sending_inboxes.released_at. It also widens five Role Brain
     // reads to answer for an archived Role and locks the Role read in
     // add_role_sending_mailbox, all with unchanged signatures and shapes. The
-    // worker calls none of it, so the stored ledger floor and the worker
-    // minimum stay at 20261014222656. This web build calls the door, so its
-    // minimum advances with the head.
+    // worker calls none of the doors. It does read the two provisioning
+    // loaders, which gain trailing archive and release columns that the new
+    // worker reads to place no order for an archived Role. An older worker
+    // selects only the old columns, so the stored ledger floor stays at
+    // 20261014222656. This web build calls the door and this worker needs the
+    // columns, so both minimums advance with the head.
     expect(MAX_SCHEMA_REVISION).toBe("20261017021311");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261017021311");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261014222656");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261017021311");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(

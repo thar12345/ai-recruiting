@@ -38,6 +38,8 @@ export type RoleSendingIntentMailbox = Readonly<{
   firstName: string;
   lastName: string;
   localPart: string;
+  /** Archiving the Role released it; nothing may be ordered for it. */
+  released: boolean;
   sendingInboxId: string;
   warmupStatus: InboxWarmupStatus;
 }>;
@@ -49,6 +51,8 @@ export type RoleSendingIntent = Readonly<{
   failureCode: string | null;
   /** Live mailboxes only, in local-part order; never more than the ceiling. */
   mailboxes: readonly RoleSendingIntentMailbox[];
+  /** An archived Role orders nothing, whatever was queued before it was archived. */
+  roleArchived: boolean;
   roleId: string;
   sendingDomainId: string;
 }>;
@@ -64,6 +68,7 @@ export type RoleSendingMailboxIntent = Readonly<{
   domainStatus: SendingDomainStatus;
   failureCode: string | null;
   mailbox: RoleSendingIntentMailbox;
+  roleArchived: boolean;
   roleId: string;
   sendingDomainId: string;
 }>;

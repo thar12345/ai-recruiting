@@ -547,6 +547,7 @@ export {
 export {
   domainOrderEffectName,
   mailboxCeilingReasonCode,
+  roleArchivedReasonCode,
   mailboxOrderEffectName,
   provisionRoleSending,
   provisionRoleSendingMailbox,

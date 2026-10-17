@@ -1,7 +1,7 @@
 -- PRO-455: archiving a Role frees its mailboxes, refuses while outreach or an
 -- intro send is in flight, and leaves the archived Role readable.
 begin;
-select plan(52);
+select plan(60);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $function$
@@ -32,6 +32,12 @@ select is((select pg_catalog.array_agg(role_name order by role_name collate pg_c
     'provena_release_operator']) as role_name
   where pg_catalog.has_function_privilege(role_name, 'private.archive_role(uuid,uuid,uuid,uuid)', 'EXECUTE')),
   null, 'no other role can archive a Role');
+select ok(pg_catalog.has_function_privilege('provena_worker', 'private.load_role_sending_intent(uuid)', 'EXECUTE')
+  and pg_catalog.has_function_privilege('provena_worker', 'private.load_role_sending_mailbox_intent(uuid)', 'EXECUTE'),
+  'the worker can read both provisioning loaders');
+select ok(not pg_catalog.has_function_privilege('provena_web', 'private.load_role_sending_intent(uuid)', 'EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_web', 'private.load_role_sending_mailbox_intent(uuid)', 'EXECUTE'),
+  'the web runtime cannot read the provisioning loaders');
 select ok(pg_catalog.pg_get_functiondef('private.add_role_sending_mailbox(uuid,uuid,uuid,extensions.citext,text,text,text,text,uuid)'::pg_catalog.regprocedure)
   ~ 'where role_row\.id = p_role_id\s+for share;',
   'adding a mailbox share-locks the Role it reads');
@@ -133,7 +139,22 @@ reset role;
 set local session_replication_role = origin;
 set local role provena_migrator;
 insert into archive_fixture select 'campaign-a', id from app.campaigns where role_id = pg_temp.u(31);
+insert into archive_fixture select 'alex-inbox', id from app.sending_inboxes
+where email = 'alex@archive-role.example.test';
+insert into archive_fixture select 'casey-inbox', id from app.sending_inboxes
+where email = 'casey@archive-role.example.test';
+insert into archive_fixture select 'drew-inbox', id from app.sending_inboxes
+where email = 'drew@archive-role.example.test';
 insert into archive_numbers select 'role-a-lock', lock_version from app.roles where id = pg_temp.u(31);
+
+set local role provena_worker;
+select ok((select pg_catalog.bool_and(not loaded.role_archived and loaded.mailbox_released is false)
+    and pg_catalog.count(*) = 2
+  from private.load_role_sending_intent((select id from archive_fixture where label = 'domain')) as loaded),
+  'before the archive the setup loader reports a live Role and no released mailbox');
+select ok((select not loaded.role_archived and not loaded.mailbox_released
+  from private.load_role_sending_mailbox_intent((select id from archive_fixture where label = 'alex-inbox')) as loaded),
+  'before the archive the mailbox loader reports a live Role and an unreleased mailbox');
 
 -- 1. Refusals that precede any lock.
 set local role provena_web;
@@ -280,6 +301,21 @@ select ok((select audit_row.member_id = pg_temp.u(11) and audit_row.correlation_
   from app.audit_events as audit_row
   where audit_row.action = 'role.archived' and audit_row.resource_id = pg_temp.u(31)),
   'the audit row names the Member, the correlation id and the prior status');
+
+set local role provena_worker;
+select ok((select pg_catalog.bool_and(loaded.role_archived and loaded.mailbox_released)
+    and pg_catalog.count(*) = 2
+  from private.load_role_sending_intent((select id from archive_fixture where label = 'domain')) as loaded),
+  'after the archive the setup loader reports the Role archived and its live mailboxes released');
+select ok((select loaded.role_archived and loaded.mailbox_released
+  from private.load_role_sending_mailbox_intent((select id from archive_fixture where label = 'alex-inbox')) as loaded),
+  'after the archive the mailbox loader reports a released mailbox of an archived Role');
+select ok((select loaded.role_archived and not loaded.mailbox_released
+  from private.load_role_sending_mailbox_intent((select id from archive_fixture where label = 'casey-inbox')) as loaded),
+  'a retired mailbox is not released but still belongs to an archived Role');
+select ok((select not loaded.role_archived and not loaded.mailbox_released
+  from private.load_role_sending_mailbox_intent((select id from archive_fixture where label = 'drew-inbox')) as loaded),
+  'another Role''s mailbox on the same company domain still reads as live');
 
 -- 5. A repeat, and what an archived Role still allows or refuses.
 set local role provena_web;

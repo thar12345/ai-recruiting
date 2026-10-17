@@ -5,15 +5,17 @@ set local statement_timeout = '60s';
 set role provena_migrator;
 set search_path = '';
 
--- Additive: a nullable column, a web-only door nothing calls yet, and reads that
--- now also answer for an archived Role. The previous runtime floor stays valid.
+-- Additive: a nullable column, a web-only door, a locked Role read in
+-- add_role_sending_mailbox, Role Brain reads that now also answer for an
+-- archived Role, and two worker loaders with trailing columns. A worker that
+-- predates the loaders still reads its columns, so the ledger floor stays.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
 values ('20261017021311', '20261014222656', null);
 
 alter table app.sending_inboxes add column released_at timestamptz;
 
 comment on column app.sending_inboxes.released_at is
-  'When archiving its Role freed this mailbox for reuse by another Role of the same Company. Null while the Role still holds it. The mailbox keeps its setup, address, history and warm-up; only Role archive sets it, and a later reassignment clears it.';
+  'When archiving its Role released this mailbox from that Role. Null while the Role still holds it. The mailbox keeps its setup, address, history and warm-up. Only Role archive sets it; a later reuse feature will clear it when it gives the mailbox to another Role.';
 
 -- Mailbox creation must observe a concurrent archive. The Role row was read
 -- without a lock, so an add could commit a live mailbox after the archive had
@@ -91,6 +93,122 @@ begin
 end
 $patch_role_brain_reads$;
 
+-- A provisioning order queued before an archive must not be bought afterwards.
+-- The worker reads these loaders before any provider call, so they report
+-- whether the Role was archived and whether each mailbox was released. The new
+-- columns are last and the old ones keep their names, so a worker that selects
+-- the old columns still reads them.
+drop function private.load_role_sending_intent(uuid);
+
+create function private.load_role_sending_intent(p_sending_domain_id uuid)
+returns table (
+  sending_domain_id uuid,
+  company_id uuid,
+  role_id uuid,
+  domain_name text,
+  domain_status text,
+  failure_code text,
+  mailbox_id uuid,
+  local_part text,
+  email text,
+  first_name text,
+  last_name text,
+  mailbox_warmup_status text,
+  mailbox_released boolean,
+  role_archived boolean
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select
+    domain_row.id,
+    domain_row.company_id,
+    domain_row.role_id,
+    domain_row.domain_name::text,
+    domain_row.status::text,
+    domain_row.failure_code,
+    inbox_row.id,
+    inbox_row.local_part,
+    inbox_row.email::text,
+    inbox_row.first_name,
+    inbox_row.last_name,
+    inbox_row.warmup_status::text,
+    case when inbox_row.id is null then null
+      else inbox_row.released_at is not null end,
+    role_row.status = 'archived'::app.role_status
+  from app.sending_domains as domain_row
+  join app.roles as role_row on role_row.id = domain_row.role_id
+  left join app.sending_inboxes as inbox_row
+    on inbox_row.sending_domain_id = domain_row.id
+    and inbox_row.retired_at is null
+  where domain_row.id = p_sending_domain_id
+  order by inbox_row.local_part collate pg_catalog."C", inbox_row.id
+$function$;
+
+drop function private.load_role_sending_mailbox_intent(uuid);
+
+create function private.load_role_sending_mailbox_intent(p_sending_inbox_id uuid)
+returns table (
+  sending_domain_id uuid,
+  company_id uuid,
+  role_id uuid,
+  domain_name text,
+  domain_status text,
+  failure_code text,
+  mailbox_id uuid,
+  local_part text,
+  email text,
+  first_name text,
+  last_name text,
+  mailbox_warmup_status text,
+  mailbox_released boolean,
+  role_archived boolean
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select
+    domain_row.id,
+    domain_row.company_id,
+    domain_row.role_id,
+    domain_row.domain_name::text,
+    domain_row.status::text,
+    domain_row.failure_code,
+    inbox_row.id,
+    inbox_row.local_part,
+    inbox_row.email::text,
+    inbox_row.first_name,
+    inbox_row.last_name,
+    inbox_row.warmup_status::text,
+    inbox_row.released_at is not null,
+    role_row.status = 'archived'::app.role_status
+  from app.sending_inboxes as inbox_row
+  join app.sending_domains as domain_row
+    on domain_row.id = inbox_row.sending_domain_id
+  join app.roles as role_row on role_row.id = domain_row.role_id
+  where inbox_row.id = p_sending_inbox_id
+$function$;
+
+revoke all privileges on function
+  private.load_role_sending_intent(uuid),
+  private.load_role_sending_mailbox_intent(uuid)
+from public, anon, authenticated, service_role, authenticator,
+  supabase_auth_admin, provena_web, provena_worker, provena_release_operator,
+  provena_backup;
+grant execute on function
+  private.load_role_sending_intent(uuid),
+  private.load_role_sending_mailbox_intent(uuid)
+to provena_worker;
+
+comment on function private.load_role_sending_intent(uuid) is
+  'Worker-only read of a sending setup order: the domain, its live mailboxes, whether each was released and whether the Role was archived. The worker refuses to order for an archived Role.';
+comment on function private.load_role_sending_mailbox_intent(uuid) is
+  'Worker-only read of one mailbox order with its domain, whether the mailbox was released and whether the Role was archived. The worker refuses to order for an archived Role.';
+
 create function private.archive_role(
   p_actor_member_id uuid,
   p_actor_auth_user_id uuid,
@@ -104,7 +222,6 @@ security definer
 set search_path = ''
 as $function$
 declare
-  role_company_id uuid;
   role_record app.roles%rowtype;
   released_count integer;
   now_value timestamptz := pg_catalog.transaction_timestamp();
@@ -125,18 +242,9 @@ begin
     return;
   end if;
 
-  select role_row.company_id into role_company_id
-  from app.roles as role_row
-  where role_row.id = p_role_id;
-  if role_company_id is null then
-    return query select 'not_found'::text, 0;
-    return;
-  end if;
-
-  perform 1 from app.companies as company_row
-  where company_row.id = role_company_id
-  for share;
-
+  -- The Role is locked first and the Company is never locked: the Role Brain
+  -- workers lock the Role and then its Company, and this door never reads the
+  -- Company row.
   select role_row.* into role_record
   from app.roles as role_row
   where role_row.id = p_role_id
@@ -241,7 +349,7 @@ grant execute on function private.archive_role(uuid, uuid, uuid, uuid)
 to provena_web;
 
 comment on function private.archive_role(uuid, uuid, uuid, uuid) is
-  'PRO-455. Active-Member command that archives a Role: frees its live mailboxes by setting released_at, archives its campaign through the existing Role archive trigger, and writes one role.archived audit row. Refuses with outreach_in_flight or intro_send_in_flight, and reports a repeat as already_archived. Closed outcomes: archived, already_archived, outreach_in_flight, intro_send_in_flight, not_found, invalid_request, actor_forbidden. Web only.';
+  'PRO-455. Active-Member command that archives a Role: releases its live mailboxes by setting released_at, archives its campaign through the existing Role archive trigger, and writes one role.archived audit row. Refuses with outreach_in_flight or intro_send_in_flight, and reports a repeat as already_archived. Closed outcomes: archived, already_archived, outreach_in_flight, intro_send_in_flight, not_found, invalid_request, actor_forbidden. Web only.';
 
 do $check$
 begin
@@ -279,6 +387,16 @@ begin
       'role_row.archived_at is null') <> 0
   then
     raise exception 'A Role Brain read still refuses an archived Role.';
+  end if;
+
+  if pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+      'private.load_role_sending_intent(uuid)'::pg_catalog.regprocedure),
+      'role_archived boolean') = 0
+    or pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+      'private.load_role_sending_mailbox_intent(uuid)'::pg_catalog.regprocedure),
+      'role_archived boolean') = 0
+  then
+    raise exception 'A provisioning loader does not report the Role archive.';
   end if;
 
   if not exists (

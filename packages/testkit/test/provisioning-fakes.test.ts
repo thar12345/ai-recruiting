@@ -99,6 +99,7 @@ describe("InMemoryProvisioningStore", () => {
           firstName: "Sample",
           lastName: "Mailbox",
           localPart: "first",
+          released: false,
           sendingInboxId: firstId,
           warmupStatus: "not_started",
         },
@@ -107,6 +108,7 @@ describe("InMemoryProvisioningStore", () => {
           sendingInboxId: secondId,
         }),
       ],
+      roleArchived: false,
       roleId: expect.any(String),
       sendingDomainId: domainId,
     });

@@ -249,6 +249,36 @@ async function main(): Promise<void> {
       released_inbox_count: 3,
     });
 
+    // A mailbox order queued before the archive is only safe because the
+    // worker's loader reports the archive and the release: the worker refuses
+    // to buy from the provider when either is set.
+    const queued = await owner.query<{ id: string }>(
+      "select id from app.sending_inboxes where company_id=$1",
+      [company],
+    );
+    await owner.query("begin");
+    await owner.query("set local role provena_worker");
+    const fence = {
+      rows: [] as { mailbox_released: boolean; role_archived: boolean }[],
+    };
+    for (const { id } of queued.rows) {
+      const loaded = await owner.query<{
+        mailbox_released: boolean;
+        role_archived: boolean;
+      }>(
+        "select mailbox_released, role_archived from private.load_role_sending_mailbox_intent($1)",
+        [id],
+      );
+      fence.rows.push(...loaded.rows);
+    }
+    await owner.query("rollback");
+    assert.equal(fence.rows.length, 4);
+    assert(
+      fence.rows.every(
+        (row) => row.mailbox_released === true && row.role_archived === true,
+      ),
+    );
+
     const archiveState = await owner.query<{
       archived_roles: number;
       unreleased_live: number;
