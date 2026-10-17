@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   loadRoleBrainWorkspace,
+  loadRoleIdentity,
   recordRoleTranscript,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -205,6 +206,22 @@ export async function uploadRoleTranscriptAction(
     if (workspace.error.kind === "forbidden") redirect("/not-authorized");
     return failed("not_found");
   }
+
+  // The workspace read still answers for an archived Role, and the command
+  // would refuse it only after the object is in Storage, so refuse it first.
+  const identity = await executeDatabase((database) =>
+    loadRoleIdentity(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId: input.data.roleId,
+    }),
+  );
+  if (identity === null) return failed("unavailable");
+  if (!identity.ok) {
+    if (identity.error.kind === "forbidden") redirect("/not-authorized");
+    return failed("not_found");
+  }
+  if (identity.identity.status === "archived") return failed("role_archived");
 
   const artifactId = randomUUID();
   const upload = await uploadTranscriptObject({

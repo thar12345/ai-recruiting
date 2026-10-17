@@ -13,7 +13,7 @@ import { ArchiveRoleCard } from "./archive-role-card";
 const roleId = "00000000-0000-4000-8000-000000000601";
 
 function renderCard() {
-  return renderWithIntl(<ArchiveRoleCard companyName="Acme" roleId={roleId} />);
+  return renderWithIntl(<ArchiveRoleCard roleId={roleId} />);
 }
 
 async function openDialog() {
@@ -34,7 +34,7 @@ describe("ArchiveRoleCard", () => {
 
     expect(dialog).toHaveAccessibleName("Archive this role?");
     expect(dialog).toHaveTextContent(
-      "Archiving is permanent. Outreach for this role stops and its mailboxes are freed for another role at Acme to use. The role and its history stay readable.",
+      "Archiving is permanent. Outreach for this role stops and its mailboxes are released from it. The role and its history stay readable.",
     );
     expect(mocks.archive).not.toHaveBeenCalled();
   });
@@ -104,6 +104,22 @@ describe("ArchiveRoleCard", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeVisible();
     finish({ status: "success" });
+  });
+
+  it("closes the dialog and announces the stored archive when the refreshed page has not replaced the card", async () => {
+    mocks.archive.mockResolvedValue({ status: "success" });
+    renderCard();
+    const dialog = await openDialog();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive role" }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This role is archived.",
+    );
+    expect(screen.getByRole("button", { name: "Archive role" })).toBeDisabled();
   });
 
   it.each([

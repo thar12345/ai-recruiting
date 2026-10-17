@@ -50,7 +50,7 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
   await archiveButton.click();
   const dialog = page.getByRole("dialog", { name: copy.dialog.title });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(fixture.companyName);
+  await expect(dialog).toContainText(copy.dialog.description);
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expectNoAccessibilityViolations({
@@ -87,6 +87,10 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
   ).toBeVisible();
   await expect(archiveButton).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
+  await expect(roleOverview(page)).toBeFocused();
+  await expect(
+    roleOverview(page).getByRole("status").filter({ hasText: copy.success }),
+  ).toHaveCount(1);
 
   const after = await readRoleArchiveFootprint(fixture.roleId);
   expect(after.roleStatus).toBe("archived");

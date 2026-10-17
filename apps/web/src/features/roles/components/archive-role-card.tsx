@@ -2,12 +2,13 @@
 
 import { useActionState, useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArchiveIcon, CircleAlertIcon } from "lucide-react";
+import { ArchiveIcon, CircleAlertIcon, CircleCheckBigIcon } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardContent,
   CardDescription,
   CardFooter,
   CardHeader,
@@ -39,14 +40,11 @@ const errorKeys = {
 } as const satisfies Record<RoleArchiveActionErrorCode, string>;
 
 /**
- * Archiving is permanent and frees the Role's mailboxes, so the button only
+ * Archiving is permanent and releases the Role's mailboxes, so the button only
  * opens a confirmation. The dialog hands focus back to the button when it
  * closes, and a refusal from an earlier attempt is not shown on reopening.
  */
-export function ArchiveRoleCard({
-  companyName,
-  roleId,
-}: Readonly<{ companyName: string; roleId: string }>) {
+export function ArchiveRoleCard({ roleId }: Readonly<{ roleId: string }>) {
   const t = useTranslations("Product.Role.overview.archive");
   const [open, setOpen] = useState(false);
   const [seenState, setSeenState] = useState<RoleArchiveActionState>(
@@ -58,6 +56,10 @@ export function ArchiveRoleCard({
     idleRoleArchiveActionState,
   );
   const error = state.status === "error" && state !== seenState ? state : null;
+  // The archive is stored once the action succeeds. Normally the refreshed
+  // Overview removes this card; if the refresh did not arrive, the dialog still
+  // closes and the stored result is announced here.
+  const archived = state.status === "success";
 
   return (
     <Card size="sm">
@@ -65,6 +67,14 @@ export function ArchiveRoleCard({
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
+      <CardContent aria-live="polite" role="status">
+        {archived ? (
+          <Alert role="presentation" variant="success">
+            <CircleCheckBigIcon aria-hidden="true" />
+            <AlertDescription>{t("success")}</AlertDescription>
+          </Alert>
+        ) : null}
+      </CardContent>
       <CardFooter>
         <Dialog
           onOpenChange={(next) => {
@@ -72,9 +82,10 @@ export function ArchiveRoleCard({
             if (next) setSeenState(state);
             setOpen(next);
           }}
-          open={open}
+          open={open && !archived}
         >
           <DialogTrigger
+            disabled={archived}
             render={<Button type="button" variant="destructive" />}
           >
             <ArchiveIcon aria-hidden="true" data-icon="inline-start" />
@@ -86,9 +97,7 @@ export function ArchiveRoleCard({
           >
             <DialogHeader>
               <DialogTitle>{t("dialog.title")}</DialogTitle>
-              <DialogDescription>
-                {t("dialog.description", { company: companyName })}
-              </DialogDescription>
+              <DialogDescription>{t("dialog.description")}</DialogDescription>
             </DialogHeader>
             {error === null ? null : (
               <Alert id={errorId} role="alert" variant="destructive">

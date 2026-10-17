@@ -314,6 +314,7 @@
         "transcript": {
           "title": "Intake transcript",
           "liveDescription": "Paste or upload the intake transcript. It stays private and is not sent to AI until you request extraction.",
+          "archivedNote": "This role is archived, so transcripts can no longer be added. Saved versions stay readable.",
           "inputMethodLabel": "Transcript input method",
           "methods": {
             "paste": "Paste text",
@@ -352,6 +353,7 @@
             "conflict": "This form was already used for different content. Refresh and try again.",
             "invalid_input": "Check the transcript and try again.",
             "not_found": "This role is no longer available.",
+            "role_archived": "This role is archived, so transcripts can no longer be added.",
             "storage_unavailable": "Private file storage is temporarily unavailable. Nothing was saved.",
             "unavailable": "Transcript storage is temporarily unavailable. Nothing was saved."
           },
@@ -590,11 +592,12 @@
         },
         "archive": {
           "title": "Archive role",
-          "description": "Retire this role and free its mailboxes for another role at the same company.",
+          "description": "Retire this role. Its outreach stops and its mailboxes are released from it.",
           "action": "Archive role",
+          "success": "This role is archived.",
           "dialog": {
             "title": "Archive this role?",
-            "description": "Archiving is permanent. Outreach for this role stops and its mailboxes are freed for another role at {company} to use. The role and its history stay readable.",
+            "description": "Archiving is permanent. Outreach for this role stops and its mailboxes are released from it. The role and its history stay readable.",
             "closeDialog": "Close archive dialog",
             "cancel": "Cancel",
             "confirm": "Archive role",
@@ -3482,7 +3485,7 @@
             "pendingTitle": "Waiting for provider stop confirmation",
             "pendingDescription": "The Role is archived and Provena has stopped adding candidates. Instantly may still send until every mailbox's stop is confirmed below.",
             "confirmedTitle": "Provider stop confirmed — role archived",
-            "confirmedDescription": "Every mailbox's sending campaign is observed stopped. Archiving freed this Role's mailboxes for another Role at the same company."
+            "confirmedDescription": "Every mailbox's sending campaign is observed stopped. Archiving released this Role's mailboxes from it."
           }
         },
         "editMailbox": {
@@ -3774,7 +3777,7 @@
           }
         },
         "archivedTitle": "This role is archived",
-        "archivedDescription": "Archiving freed its mailboxes for another role at the same company. Nothing can be ordered or changed here.",
+        "archivedDescription": "Archiving released its mailboxes from this role. Nothing can be ordered or changed here.",
         "reuse": {
           "modeLabel": "Sending domain",
           "newDomain": "Order a new domain",
