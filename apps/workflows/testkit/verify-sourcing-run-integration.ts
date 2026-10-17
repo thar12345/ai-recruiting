@@ -3347,6 +3347,7 @@ export async function verifySourcingRunIntegration(): Promise<void> {
   let inserted = false;
   let failed = false;
   let stage: WorkflowRuntimeChildStage = "topology";
+  let step: string | undefined;
   const cleanupFailed = (caught?: unknown): void => {
     reportWorkflowRuntimeChildFailure("cleanup", caught);
     failed = true;
@@ -3364,23 +3365,24 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await insertFixture(owner, input);
     inserted = true;
     stage = "exercise";
+    step = "happy-path";
     await exercise(owner, web, worker, input);
-    stage = "exercise";
+    step = "judgement";
     await exerciseJudgement(owner, web, worker, input);
-    stage = "exercise";
+    step = "checklist";
     await exerciseChecklist(owner, web, worker, input);
-    stage = "exercise";
+    step = "checklist-judgement";
     await exerciseChecklistJudgement(owner, web, worker, input);
-    stage = "exercise";
+    step = "thread-serialization";
     await exerciseThreadSerialization(owner, web, input);
-    stage = "exercise";
+    step = "continuation";
     await exerciseContinuation(owner, web, worker, input);
-    stage = "exercise";
+    step = "checklist-rescore";
     await exerciseChecklistRescore(owner, web, worker, input);
-    stage = "exercise";
+    step = "company-facts";
     await exerciseCompanyFacts(owner, web, worker, input);
   } catch (caught) {
-    reportWorkflowRuntimeChildFailure(stage, caught);
+    reportWorkflowRuntimeChildFailure(stage, caught, undefined, step);
     failed = true;
   } finally {
     if (worker !== undefined) await worker.close().catch(cleanupFailed);
