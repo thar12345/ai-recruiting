@@ -589,8 +589,17 @@ async function readChunk(
         mailboxes.outcome === "rejected" && mailboxes.kind === "unauthorized",
     };
   }
+  const observedEmails = new Set(
+    mailboxes.value.map((mailbox) => normalizeAddress(mailbox.email)),
+  );
+  const availableEmails = emails.filter((email) =>
+    observedEmails.has(normalizeAddress(email)),
+  );
+  if (availableEmails.length === 0) {
+    return { analytics: [], mailboxes: mailboxes.value, ok: true };
+  }
   const analytics = await run.provider.readWarmupAnalytics(
-    { emails },
+    { emails: availableEmails },
     readContext(run.command, "read_warmup_analytics"),
   );
   if (analytics.outcome !== "accepted") {
