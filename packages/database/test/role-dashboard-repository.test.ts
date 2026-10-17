@@ -91,6 +91,81 @@ describe("Role dashboard database repository", () => {
     ]);
   });
 
+  it("archives a Role through only the protected command and reports its release count", async () => {
+    execute.mockResolvedValue([
+      { outcome: "archived", released_inbox_count: 2 },
+    ]);
+    await expect(
+      repository().archiveRole({
+        ...actor,
+        roleId,
+        correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).resolves.toEqual({ outcome: "archived", releasedInboxCount: 2 });
+    const [query, ...values] = execute.mock.calls[0] ?? [];
+    expect(query?.join("?")).toContain("private.archive_role(");
+    expect(values).toEqual([
+      actor.actorMemberId,
+      actor.actorAuthUserId,
+      roleId,
+      "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    ]);
+  });
+
+  it.each([
+    "already_archived",
+    "outreach_in_flight",
+    "intro_send_in_flight",
+    "not_found",
+    "invalid_request",
+    "actor_forbidden",
+  ])("returns the %s refusal without a release count", async (outcome) => {
+    execute.mockResolvedValue([{ outcome, released_inbox_count: 0 }]);
+    await expect(
+      repository().archiveRole({
+        ...actor,
+        roleId,
+        correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).resolves.toEqual({ outcome });
+  });
+
+  it.each([
+    [[]],
+    [[{ outcome: "archived" }]],
+    [[{ outcome: "archived", released_inbox_count: "2" }]],
+    [[{ outcome: "archived", released_inbox_count: -1 }]],
+    [[{ outcome: "outreach_in_flight", released_inbox_count: 1 }]],
+    [[{ outcome: "unknown", released_inbox_count: 0 }]],
+    [
+      [
+        { outcome: "archived", released_inbox_count: 1 },
+        { outcome: "archived", released_inbox_count: 1 },
+      ],
+    ],
+    [[{ outcome: "archived", released_inbox_count: 1, extra: true }]],
+  ])("refuses a malformed archive result %#", async (rows) => {
+    execute.mockResolvedValue(rows);
+    await expect(
+      repository().archiveRole({
+        ...actor,
+        roleId,
+        correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses a malformed archive command before any query", async () => {
+    await expect(
+      repository().archiveRole({
+        ...actor,
+        roleId: "not-a-uuid",
+        correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("loads and strictly maps dashboard rows through only the protected read", async () => {
     execute.mockResolvedValue([dashboardRow]);
 

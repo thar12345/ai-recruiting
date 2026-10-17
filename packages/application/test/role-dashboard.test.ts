@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  archiveRole,
   loadRoleIdentity,
   loadRolesDashboard,
   searchActiveRoleCompanies,
@@ -102,6 +103,9 @@ describe("Role dashboard application", () => {
       loadRoleDashboard: loadRoleDashboardPort,
       loadRoleIdentity: loadRoleIdentityPort,
       searchActiveRoleCompanies: searchActiveRoleCompaniesPort,
+      archiveRole: vi
+        .fn()
+        .mockResolvedValue({ outcome: "archived", releasedInboxCount: 2 }),
       updateRoleSchedulingUrl: vi
         .fn()
         .mockResolvedValue({ outcome: "updated" }),
@@ -134,6 +138,24 @@ describe("Role dashboard application", () => {
       }),
     ).resolves.toEqual({ outcome: "invalid_request" });
     expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("archives a Role only through the protected command and returns its outcome unchanged", async () => {
+    const archive = vi.mocked(port.archiveRole);
+    const command = {
+      ...actor,
+      roleId,
+      correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    };
+    await expect(archiveRole(port, command)).resolves.toEqual({
+      outcome: "archived",
+      releasedInboxCount: 2,
+    });
+    expect(archive).toHaveBeenCalledExactlyOnceWith(command);
+    archive.mockResolvedValueOnce({ outcome: "outreach_in_flight" });
+    await expect(archiveRole(port, command)).resolves.toEqual({
+      outcome: "outreach_in_flight",
+    });
   });
 
   it("combines stored health with available activity and operator signals", async () => {
