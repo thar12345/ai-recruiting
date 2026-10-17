@@ -41,6 +41,7 @@ const profile = {
   currentCompanyName: "Ramp",
   currentEmployment: [
     {
+      employerDomain: "ramp.com",
       employerName: "Ramp",
       endDate: null,
       startDate: { precision: "month" as const, value: "2025-10" },
@@ -268,13 +269,26 @@ describe("sourcing profile route", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it("answers 503 for a profile that does not match the contract", async () => {
+  it.each([
+    ["a photo that is not https", { photoUrl: "http://images.example.test/a" }],
+    [
+      "an employer domain that is not a bare hostname",
+      {
+        currentEmployment: [
+          {
+            ...profile.currentEmployment[0],
+            employerDomain: "http://ramp.com",
+          },
+        ],
+      },
+    ],
+  ])("answers 503 for a profile with %s", async (_name, change) => {
     mocks.loadSourcingRunReviewFacets.mockResolvedValue({
       ...loaded,
       rows: [
         {
           profile: {
-            profile: { ...profile, photoUrl: "http://images.example.test/a" },
+            profile: { ...profile, ...change },
             schemaVersion: 4,
             status: "loaded",
           },

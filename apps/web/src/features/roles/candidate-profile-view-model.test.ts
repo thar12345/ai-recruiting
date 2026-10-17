@@ -10,29 +10,39 @@ describe("saved candidate chronology", () => {
     const jobs: CandidateReviewPosition[] = [
       {
         title: "October",
+        employerDomain: null,
         employerName: "A",
         startDate: null,
         endDate: { precision: "month", value: "2023-10" },
       },
       {
         title: "January",
+        employerDomain: null,
         employerName: "A",
         startDate: null,
         endDate: { precision: "month", value: "2023-01" },
       },
       {
         title: "Year only",
+        employerDomain: null,
         employerName: "A",
         startDate: null,
         endDate: { precision: "year", value: "2024" },
       },
       {
         title: "Promotion",
+        employerDomain: null,
         employerName: "A",
         startDate: null,
         endDate: { precision: "month", value: "2023-10" },
       },
-      { title: "Undated", employerName: "A", startDate: null, endDate: null },
+      {
+        title: "Undated",
+        employerDomain: null,
+        employerName: "A",
+        startDate: null,
+        endDate: null,
+      },
     ];
     expect(orderCandidateReviewHistory(jobs).map((job) => job.title)).toEqual([
       "Year only",

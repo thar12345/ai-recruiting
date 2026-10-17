@@ -118,6 +118,35 @@ async function routeFixturePhotos(page: Page): Promise<void> {
   );
 }
 
+const ripplingLogo = "https://rippling.example/favicon.ico";
+const pingIdentityLogo = "https://pingidentity.example/favicon.ico";
+
+type LogoRequest = Readonly<{ referrer: string | null; url: string }>;
+
+/** Employer favicons load straight from each domain. Rippling's answers with a
+ * small image and Ping Identity's fails, so its initials must stay. Returns
+ * every request seen, with the Referer it carried. */
+async function routeEmployerLogos(page: Page): Promise<LogoRequest[]> {
+  const requests: LogoRequest[] = [];
+  await page.route("https://*.example/favicon.ico", async (route) => {
+    const url = route.request().url();
+    requests.push({
+      referrer: (await route.request().headerValue("referer")) ?? null,
+      url,
+    });
+    if (url === ripplingLogo) {
+      await route.fulfill({
+        status: 200,
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#4f6f96"/></svg>',
+      });
+    } else {
+      await route.abort();
+    }
+  });
+  return requests;
+}
+
 function month(value: string) {
   return { precision: "month", value } as const;
 }
@@ -128,6 +157,7 @@ const river: SourcingRunResultFixtureRow = {
   employment: {
     current: [
       {
+        employerDomain: "rippling.example",
         employerName: "Rippling",
         endDate: null,
         startDate: month("2025-10"),
@@ -136,24 +166,28 @@ const river: SourcingRunResultFixtureRow = {
     ],
     past: [
       {
+        employerDomain: "rippling.example",
         employerName: "Rippling",
         endDate: month("2025-10"),
         startDate: month("2024-07"),
         title: "Sales Development Representative",
       },
       {
+        employerDomain: "pingidentity.example",
         employerName: "Ping Identity",
         endDate: month("2023-11"),
         startDate: month("2022-04"),
         title: "Associate Account Manager",
       },
       {
+        employerDomain: "pingidentity.example",
         employerName: "Ping Identity",
         endDate: month("2022-04"),
         startDate: month("2021-09"),
         title: "Outbound Sales Development Representative",
       },
       {
+        employerDomain: "pingidentity.example",
         employerName: "Ping Identity",
         endDate: month("2021-09"),
         startDate: month("2021-06"),
@@ -304,6 +338,7 @@ test.describe("the Sourcing tab's card view", () => {
       ...Array.from({ length: 24 }, (_, index) => plain(index + 4)),
     ]);
     await routeFixturePhotos(page);
+    const logoRequests = await routeEmployerLogos(page);
     // Cards draw every profile from the page itself, so no profile is read
     // one candidate at a time.
     const profileRequests: string[] = [];
@@ -356,6 +391,29 @@ test.describe("the Sourcing tab's card view", () => {
       "Ping Identity",
     ]);
     expect(profileRequests).toEqual([]);
+    const ripplingImage = riverCard.locator(`img[src="${ripplingLogo}"]`);
+    await expect(ripplingImage).toBeVisible();
+    await expect(ripplingImage).toHaveAttribute(
+      "referrerpolicy",
+      "no-referrer",
+    );
+    expect(
+      await ripplingImage.evaluate(
+        (image: HTMLImageElement) => image.complete && image.naturalWidth > 0,
+      ),
+    ).toBe(true);
+    await expect(riverCard.getByText("R", { exact: true })).toHaveCount(0);
+    // Ping Identity's favicon was asked for and failed, so its initials stay.
+    await expect
+      .poll(() => logoRequests.map((request) => request.url))
+      .toContain(pingIdentityLogo);
+    await expect(
+      riverCard.locator(`img[src="${pingIdentityLogo}"]`),
+    ).toHaveCount(0);
+    await expect(riverCard.getByText("PI", { exact: true })).toBeVisible();
+    expect(logoRequests.map((request) => request.referrer)).toEqual(
+      logoRequests.map(() => null),
+    );
     for (const range of [
       "Jul 2024 → Oct 2025 (1 yr 4 mos)",
       "Apr 2022 → Nov 2023 (1 yr 8 mos)",

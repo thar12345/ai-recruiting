@@ -1,4 +1,5 @@
 import {
+  normalizeCompanyWebsiteDomain,
   normalizeSuppressionLinkedInUrl,
   partialDateDayBounds,
 } from "@provena/domain";
@@ -30,6 +31,7 @@ export type CandidateReviewActor = Readonly<{
   actorAuthUserId: string;
 }>;
 export type CandidateReviewPosition = Readonly<{
+  employerDomain: string | null;
   employerName: string | null;
   title: string | null;
   startDate: PartialCalendarDate | null;
@@ -249,6 +251,14 @@ function linkedin(value: unknown): string | null {
     ? `https://www.${normalized.value.normalizedValue}`
     : null;
 }
+/** Only a domain already in canonical form is shown; anything else reads as
+ * unknown, so the browser never requests an image from an unchecked host. */
+function employerDomain(value: unknown): string | null {
+  return typeof value === "string" &&
+    normalizeCompanyWebsiteDomain(value) === value
+    ? value
+    : null;
+}
 function positions(value: unknown): readonly CandidateReviewPosition[] {
   if (!Array.isArray(value)) return [];
   return Object.freeze(
@@ -257,6 +267,7 @@ function positions(value: unknown): readonly CandidateReviewPosition[] {
       .filter(record)
       .map((v) =>
         Object.freeze({
+          employerDomain: employerDomain(v.employerDomain),
           employerName: text(v.employerName, 300),
           title: text(v.title, 300),
           startDate: date(v.startDate),

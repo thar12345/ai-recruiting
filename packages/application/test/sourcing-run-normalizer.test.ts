@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { toModelPreviewSample } from "../src/sourcing-profile-projection.ts";
 import {
   normalizeSourcingSearchRow,
   normalizeSourcingSearchRows,
@@ -84,6 +85,7 @@ describe("normalizeSourcingSearchRow", () => {
     expect(profile.currentEmployment).toEqual([
       {
         companyId: 1001,
+        employerDomain: null,
         employerName: "Ramp",
         endDate: null,
         startDate: { precision: "month", value: "2022-03" },
@@ -93,6 +95,7 @@ describe("normalizeSourcingSearchRow", () => {
     expect(profile.pastEmployment).toEqual([
       {
         companyId: 1002,
+        employerDomain: null,
         employerName: "Stripe",
         endDate: { precision: "month", value: "2022-02" },
         startDate: { precision: "month", value: "2020-06" },
@@ -183,12 +186,55 @@ describe("normalizeSourcingSearchRow", () => {
     expect(profile.currentEmployment).toEqual([
       {
         companyId: null,
+        employerDomain: null,
         employerName: "Ramp",
         endDate: null,
         startDate: null,
         title: "Founding AE",
       },
     ]);
+  });
+
+  it("keeps each employer's website as a bare domain and reads junk as unknown", async () => {
+    const result = await normalizeSourcingSearchRow(
+      rawRow({
+        experience: {
+          employment_details: {
+            current: [
+              {
+                company_website: "http://www.ramp.com",
+                crustdata_company_id: 1001,
+                name: "Ramp",
+                title: "Founding AE",
+              },
+            ],
+            past: [
+              {
+                company_website: "http://localhost:3000",
+                name: "Stripe",
+                title: "SDR",
+              },
+              { company_website: { url: "stripe.com" }, name: "Plaid" },
+              { company_website: "javascript:alert(1)", name: "Brex" },
+            ],
+          },
+        },
+      }),
+      1,
+    );
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return;
+    const profile = result.row.profileJson as Record<string, unknown>;
+    const domains = (entries: unknown) =>
+      (entries as readonly Record<string, unknown>[]).map(
+        (entry) => entry.employerDomain,
+      );
+    expect(domains(profile.currentEmployment)).toEqual(["ramp.com"]);
+    expect(domains(profile.pastEmployment)).toEqual([null, null, null]);
+    expect(JSON.stringify(profile)).not.toContain("company_website");
+    const modelInput = JSON.stringify(toModelPreviewSample(profile));
+    expect(modelInput).not.toContain("employerDomain");
+    expect(modelInput).not.toContain("ramp.com");
   });
 
   it("quarantines a row with no identity at all", async () => {
