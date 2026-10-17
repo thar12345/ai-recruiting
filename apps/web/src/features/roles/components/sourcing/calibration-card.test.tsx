@@ -36,6 +36,7 @@ const profile: CandidateReviewProfile = {
   currentCompanyName: "Rippling",
   currentEmployment: [
     {
+      employerDomain: null,
       employerName: "Rippling",
       endDate: null,
       startDate: { precision: "month", value: "2025-10" },

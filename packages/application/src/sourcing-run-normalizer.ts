@@ -1,4 +1,5 @@
 import {
+  normalizeCompanyWebsiteDomain,
   normalizeSuppressionLinkedInUrl,
   partialDateDayBounds,
 } from "@provena/domain";
@@ -46,6 +47,12 @@ import {
  * an unread older stint could have decided it: true only when we know for
  * certain either employment array actually lost entries to the limit, null
  * when that evidence itself is unknown, never inferred from silence.
+ *
+ * Each v4 employment entry also carries `employerDomain`: the entry's
+ * `company_website` reduced to a bare hostname by
+ * `normalizeCompanyWebsiteDomain`, or null when absent or unusable. A junk
+ * website never quarantines the row. Only the browser uses it, to draw the
+ * employer's favicon; the model projection never reads it.
  */
 
 const maxNameLength = 300;
@@ -112,6 +119,7 @@ function readUrl(value: unknown, maxLength: number): string | null {
 
 type EmploymentEntry = Readonly<{
   companyId: number | null;
+  employerDomain: string | null;
   employerName: string | null;
   endDate: PartialCalendarDate | null;
   startDate: PartialCalendarDate | null;
@@ -216,6 +224,7 @@ function readEmploymentEntries(
     entries.push(
       Object.freeze({
         companyId: readCompanyId(raw.crustdata_company_id),
+        employerDomain: normalizeCompanyWebsiteDomain(raw.company_website),
         employerName: readString(raw.name, maxNameLength),
         endDate: readMonthDate(raw.end_date),
         startDate: readMonthDate(raw.start_date),

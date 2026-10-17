@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { partialDateDayBounds } from "@provena/domain";
+import {
+  normalizeCompanyWebsiteDomain,
+  partialDateDayBounds,
+} from "@provena/domain";
 
 /** v3 kept this at 10; v4 (S1, PRO-300) raises it to 20 so a checklist
  * requirement about an older stint has more history to check before falling
@@ -51,6 +54,23 @@ const employmentEntrySchema = z
     endDate: partialCalendarDateSchema.nullable(),
     startDate: partialCalendarDateSchema.nullable(),
     title: z.string().min(1).max(300).nullable(),
+  })
+  .strict();
+
+/** v4 entries may also carry the employer's bare website domain, already in
+ * `normalizeCompanyWebsiteDomain` canonical form. The browser draws that
+ * domain's favicon; no logo is stored and the field is never model input. */
+const employmentEntryV4Schema = employmentEntrySchema
+  .extend({
+    employerDomain: z
+      .string()
+      .min(1)
+      .max(253)
+      .refine((value) => normalizeCompanyWebsiteDomain(value) === value, {
+        message: "Employer domain must be a canonical bare hostname.",
+      })
+      .nullable()
+      .optional(),
   })
   .strict();
 
@@ -185,7 +205,9 @@ export const sourcingProfileV3Schema = z
  * provider's full history fit, and null when collection evidence itself is
  * unknown. The checklist evaluator reads this flag to mark a requirement
  * `unverified` (rather than `fail`) when an older stint it would need is not
- * in the twenty read.
+ * in the twenty read. Each v4 employment entry may also carry an optional
+ * `employerDomain` (see `employmentEntryV4Schema`); snapshots written before it
+ * existed simply omit it.
  */
 export const sourcingProfileV4Schema = z
   .object({
@@ -199,7 +221,7 @@ export const sourcingProfileV4Schema = z
       .strict(),
     currentCompanyName: z.string().min(1).max(300).nullable(),
     currentEmployment: z
-      .array(employmentEntrySchema)
+      .array(employmentEntryV4Schema)
       .max(sourcingProfileMaximumEmploymentEntries),
     currentTitle: z.string().min(1).max(300).nullable(),
     fullName: z.string().min(1).max(300),
@@ -210,7 +232,7 @@ export const sourcingProfileV4Schema = z
       .nullable(),
     location: z.string().min(1).max(300).nullable(),
     pastEmployment: z
-      .array(employmentEntrySchema)
+      .array(employmentEntryV4Schema)
       .max(sourcingProfileMaximumEmploymentEntries),
     photoUrl: z
       .url()

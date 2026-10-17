@@ -1,4 +1,5 @@
 import type { SourcingReviewFacetsProfile } from "@provena/application";
+import { normalizeCompanyWebsiteDomain } from "@provena/domain";
 import {
   sourcingProfileMaximumDegreeLength,
   sourcingProfileMaximumDescriptionLength,
@@ -35,7 +36,12 @@ const collectionEvidence = z.strictObject({
   omittedByLimitCount: count,
   receivedCount: count,
 });
+const employerDomain = z
+  .string()
+  .max(253)
+  .refine((value) => normalizeCompanyWebsiteDomain(value) === value);
 const position = z.strictObject({
+  employerDomain: employerDomain.nullable(),
   employerName: shortText.nullable(),
   endDate: partialDate.nullable(),
   startDate: partialDate.nullable(),

@@ -13,7 +13,8 @@ import { syntheticSourcingSearchRow } from "../fixtures/crust/sourcing-search-ro
  * precision, a school's bare year parses at year precision, and a promotion
  * at one employer -- two past entries sharing `crustdata_company_id` with
  * different titles -- is visible in the normalized `pastEmployment` array
- * for the scorer to merge.
+ * for the scorer to merge. Each entry's `company_website` becomes a bare
+ * `employerDomain` for the browser's favicon.
  */
 describe("the synthetic sourcing search row matches the normalizer's schema v4 reading", () => {
   it("normalizes every dated field the probe confirmed", async () => {
@@ -39,6 +40,7 @@ describe("the synthetic sourcing search row matches the normalizer's schema v4 r
     expect(current).toHaveLength(1);
     expect(current[0]).toMatchObject({
       companyId: 9_001_001,
+      employerDomain: "initech.example",
       employerName: "Initech Labs",
       endDate: null,
       startDate: { precision: "month", value: "2021-03" },
@@ -48,6 +50,9 @@ describe("the synthetic sourcing search row matches the normalizer's schema v4 r
     const past = profile.pastEmployment as readonly Record<string, unknown>[];
     expect(past).toHaveLength(2);
     expect(past.every((entry) => entry.companyId === 9_001_002)).toBe(true);
+    expect(
+      past.every((entry) => entry.employerDomain === "exampleprior.example"),
+    ).toBe(true);
     expect(new Set(past.map((entry) => entry.title))).toEqual(
       new Set(["Senior Engineer", "Software Engineer"]),
     );
