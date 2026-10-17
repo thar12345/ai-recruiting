@@ -1867,9 +1867,10 @@ async function exerciseChecklistJudgement(
     fail();
   }
 
-  // ---- A permanently failing batch leaves every awaiting row admitted on
-  // its provisional code band, marked "not fully scored", and the run
-  // completes rather than failing -- unlike a legacy F13 run. ----
+  // ---- A permanently failing batch fails the run closed: it settles
+  // exhausted, the run reads failed with sourcing_scoring_incomplete, and the
+  // unjudged survivors stay awaiting_judgement with no Candidacy and no
+  // fallback evaluation, their staged code evidence kept for a retry. ----
   const failedRole = await insertChecklistRoleFixture(
     owner,
     input,
@@ -1919,32 +1920,49 @@ async function exerciseChecklistJudgement(
     failedRequested.run.runId,
   ]);
   if (
-    failedSettled.rows[0]?.status !== "completed" ||
-    failedSettled.rows[0]?.failure_code !== null
+    failedSettled.rows[0]?.status !== "failed" ||
+    failedSettled.rows[0]?.failure_code !== "sourcing_scoring_incomplete"
   ) {
     fail();
   }
 
   const failedResults = await owner.query<{
+    candidacy_id: string | null;
     eligibility: string;
-    evaluation_kind: string | null;
-    judgement_state: string | null;
+    evaluation_id: string | null;
+    has_code_evidence: boolean;
   }>(
-    `select rr.eligibility, ce.evaluation_kind,
-       ce.checklist_evidence_json -> 'judgement' ->> 'state' as judgement_state
+    `select rr.eligibility, rr.candidacy_id, ce.id as evaluation_id,
+       (rr.code_checklist_evidence_json is not null) as has_code_evidence
      from app.sourcing_run_results rr
      left join app.candidate_evaluations ce on ce.sourcing_run_result_id = rr.id
-     where rr.sourcing_run_id = $1::uuid and rr.eligibility = 'eligible'`,
+     where rr.sourcing_run_id = $1::uuid and rr.eligibility <> 'filtered'`,
     [failedRequested.run.runId],
   );
   if (
     failedResults.rows.length !== 3 ||
     failedResults.rows.some(
       (row) =>
-        row.eligibility !== "eligible" ||
-        row.evaluation_kind !== "checklist" ||
-        row.judgement_state !== "unavailable",
+        row.eligibility !== "awaiting_judgement" ||
+        row.candidacy_id !== null ||
+        row.evaluation_id !== null ||
+        !row.has_code_evidence,
     )
+  ) {
+    fail();
+  }
+
+  const failedBatches = await owner.query<{ status: string }>(
+    `select sjb.status
+     from app.sourcing_judgement_batches sjb
+     join app.job_runs jr on jr.id = sjb.evaluation_job_id
+     where jr.job_type = 'evaluate-sourcing-run-v1'
+       and jr.idempotency_key = $1::text`,
+    [failedRequested.run.runId],
+  );
+  if (
+    failedBatches.rows.length === 0 ||
+    failedBatches.rows.some((row) => row.status !== "exhausted")
   ) {
     fail();
   }
@@ -1964,9 +1982,19 @@ async function exerciseChecklistJudgement(
   });
   if (
     !failedPage.ok ||
-    failedPage.run.pendingJudgementCount !== 0 ||
+    failedPage.run.status !== "failed" ||
+    failedPage.run.failureCode !== "sourcing_scoring_incomplete" ||
+    failedPage.run.pendingJudgementCount !== 3 ||
+    failedPage.run.missingCount !== 3 ||
+    failedPage.run.scoredCount !== 0 ||
     failedPage.rows.length !== 3 ||
-    failedPage.rows.some((row) => !row.notFullyScored)
+    failedPage.rows.some(
+      (row) =>
+        row.eligibility !== "awaiting_judgement" ||
+        row.candidacyId !== null ||
+        row.scoringState !== "pending" ||
+        row.notFullyScored,
+    )
   ) {
     fail();
   }
@@ -3319,6 +3347,7 @@ export async function verifySourcingRunIntegration(): Promise<void> {
   let inserted = false;
   let failed = false;
   let stage: WorkflowRuntimeChildStage = "topology";
+  let step: string | undefined;
   const cleanupFailed = (caught?: unknown): void => {
     reportWorkflowRuntimeChildFailure("cleanup", caught);
     failed = true;
@@ -3336,23 +3365,24 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await insertFixture(owner, input);
     inserted = true;
     stage = "exercise";
+    step = "happy-path";
     await exercise(owner, web, worker, input);
-    stage = "exercise";
+    step = "judgement";
     await exerciseJudgement(owner, web, worker, input);
-    stage = "exercise";
+    step = "checklist";
     await exerciseChecklist(owner, web, worker, input);
-    stage = "exercise";
+    step = "checklist-judgement";
     await exerciseChecklistJudgement(owner, web, worker, input);
-    stage = "exercise";
+    step = "thread-serialization";
     await exerciseThreadSerialization(owner, web, input);
-    stage = "exercise";
+    step = "continuation";
     await exerciseContinuation(owner, web, worker, input);
-    stage = "exercise";
+    step = "checklist-rescore";
     await exerciseChecklistRescore(owner, web, worker, input);
-    stage = "exercise";
+    step = "company-facts";
     await exerciseCompanyFacts(owner, web, worker, input);
   } catch (caught) {
-    reportWorkflowRuntimeChildFailure(stage, caught);
+    reportWorkflowRuntimeChildFailure(stage, caught, undefined, step);
     failed = true;
   } finally {
     if (worker !== undefined) await worker.close().catch(cleanupFailed);

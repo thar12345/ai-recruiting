@@ -1204,6 +1204,7 @@ export async function runWorkflowRuntimeCheck<T>(
         check,
         reason: "failed",
         stage: null,
+        step: null,
       },
       report,
     );
@@ -1416,6 +1417,7 @@ async function verifyEnrichment(): Promise<void> {
     check: "enrichment",
     reason,
     stage: null,
+    step: null,
   });
 }
 
@@ -1464,6 +1466,7 @@ async function verifyEnrollmentControl(): Promise<void> {
     check: "enrollment-control",
     reason,
     stage: null,
+    step: null,
   });
 }
 
@@ -1508,6 +1511,7 @@ async function verifySendingWebhook(): Promise<void> {
     check: "sending-webhook",
     reason,
     stage: null,
+    step: null,
   });
 }
 
@@ -1552,6 +1556,7 @@ async function verifyOutreachProductionJourney(): Promise<void> {
     check: "outreach-production-journey",
     reason,
     stage: null,
+    step: null,
   });
 }
 

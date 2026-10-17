@@ -163,6 +163,13 @@ describe("CandidateCard", () => {
 
   describe("provider photo", () => {
     const photoUrl = "https://images.example.test/river.jpg";
+    // The fixture's Rippling stints carry a domain, so the experience list
+    // preloads that employer's favicon after the photo, also with no referrer.
+    const employerLogo = {
+      referrerPolicy: "no-referrer",
+      src: "https://rippling.example/favicon.ico",
+    };
+    const photoSelector = `img[data-slot="avatar-image"][src="${photoUrl}"]`;
     let preloads: { referrerPolicy: string; src: string }[];
 
     beforeEach(() => {
@@ -193,17 +200,16 @@ describe("CandidateCard", () => {
     it("shows the photo without a referrer and hides the initials", async () => {
       const { container } = renderWithIntl(<Harness />);
       await waitFor(() => {
-        expect(
-          container.querySelector('img[data-slot="avatar-image"]'),
-        ).not.toBeNull();
+        expect(container.querySelector(photoSelector)).not.toBeNull();
       });
-      const image = container.querySelector('img[data-slot="avatar-image"]');
+      const image = container.querySelector(photoSelector);
       expect(image).toHaveAttribute("src", photoUrl);
       expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
       expect(image).toHaveAttribute("decoding", "async");
       expect(image).toHaveAttribute("alt", "");
       expect(preloads).toEqual([
         { referrerPolicy: "no-referrer", src: photoUrl },
+        employerLogo,
       ]);
       expect(screen.queryByText("RB")).not.toBeInTheDocument();
     });
@@ -220,10 +226,8 @@ describe("CandidateCard", () => {
         />,
       );
       expect(screen.getByText("RB")).toBeVisible();
-      expect(
-        container.querySelector('img[data-slot="avatar-image"]'),
-      ).toBeNull();
-      expect(preloads).toEqual([]);
+      expect(container.querySelector(photoSelector)).toBeNull();
+      expect(preloads).toEqual([employerLogo]);
     });
   });
 

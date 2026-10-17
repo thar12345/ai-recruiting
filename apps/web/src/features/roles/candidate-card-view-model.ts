@@ -4,6 +4,8 @@ import {
   type PartialCalendarDate,
 } from "@provena/domain";
 
+import { companyLogoUrl } from "@/features/companies/components/company-avatar";
+
 import { orderCandidateReviewHistory } from "./candidate-profile-view-model";
 
 /** PRO-331 (P-2). A stint's length in whole years and remaining months. */
@@ -27,6 +29,9 @@ export type CandidateCardEmployerGroup = Readonly<{
   /** Initials for the neutral square that stands in for a logo; null when the
    * employer is not recorded. */
   initials: string | null;
+  /** The employer's favicon, drawn by the browser from its domain and never
+   * stored; null when no stint in the group carries a domain. */
+  logoUrl: string | null;
   roles: readonly CandidateCardRole[];
 }>;
 
@@ -80,6 +85,7 @@ export function stintDuration(
 }
 
 type KeyedRole = Readonly<{
+  employerDomain: string | null;
   employerName: string | null;
   role: CandidateCardRole;
 }>;
@@ -90,6 +96,7 @@ function toKeyedRoles(
   asOfUtc: string,
 ): readonly KeyedRole[] {
   return orderCandidateReviewHistory(positions).map((position) => ({
+    employerDomain: position.employerDomain,
     employerName: position.employerName,
     role: Object.freeze({
       current,
@@ -125,16 +132,18 @@ export function groupEmployerStints(
     ...toKeyedRoles(past, false, asOfUtc),
   ];
   const groups: {
+    employerDomain: string | null;
     employerName: string | null;
     key: string | null;
     roles: CandidateCardRole[];
   }[] = [];
-  for (const { employerName, role } of ordered) {
+  for (const { employerDomain, employerName, role } of ordered) {
     const key = employerKey(employerName);
     const previous = groups.at(-1);
     if (previous === undefined || key === null || previous.key !== key) {
-      groups.push({ employerName, key, roles: [role] });
+      groups.push({ employerDomain, employerName, key, roles: [role] });
     } else {
+      previous.employerDomain ??= employerDomain;
       previous.roles.push(role);
     }
   }
@@ -146,6 +155,7 @@ export function groupEmployerStints(
           group.employerName === null
             ? null
             : personInitials(group.employerName),
+        logoUrl: companyLogoUrl(group.employerDomain),
         roles: Object.freeze(group.roles),
       }),
     ),

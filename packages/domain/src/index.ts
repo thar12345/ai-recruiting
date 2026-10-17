@@ -53,6 +53,7 @@ export {
   type ParsedCompanyLogo,
 } from "./company-logo.ts";
 export { normalizePublicSourceUrl } from "./public-source-url.ts";
+export { normalizeCompanyWebsiteDomain } from "./company-website-domain.ts";
 export {
   calendarDayMonthsBefore,
   partialDateDayBounds,

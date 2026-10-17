@@ -110,6 +110,23 @@ test("a failing integration child is named by its closed marker, never its outpu
   ]);
 });
 
+test("a failing integration child names its scenario step when it reports one", async () => {
+  const reported: string[] = [];
+  await assert.rejects(
+    runWorkflowRuntimeIntegrationChild(
+      "sourcing-run",
+      evalChild(
+        "process.stderr.write('provena_workflow_runtime_failure:exercise/checklist-judgement Error\\n'); process.exitCode = 1;",
+      ),
+      { report: (line) => reported.push(line) },
+    ),
+    WorkflowRuntimeCheckFailure,
+  );
+  assert.deepEqual(reported, [
+    "Workflow runtime check failed: check=sourcing-run reason=exit_nonzero stage=exercise step=checklist-judgement cause=Error.",
+  ]);
+});
+
 test("an integration child past its deadline is stopped and named", async () => {
   const reported: string[] = [];
   await assert.rejects(
