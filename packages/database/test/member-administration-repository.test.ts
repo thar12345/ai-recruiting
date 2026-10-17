@@ -199,23 +199,29 @@ describe("Member administration database repository", () => {
   );
 
   it.each([
-    [],
-    [
-      { ...targetRow, outcome: "created" },
-      { ...targetRow, outcome: "created" },
-    ],
-    [{ ...targetRow, email: "other@example.com", outcome: "created" }],
-    [{ ...targetRow, outcome: "conflict" }],
-    [
-      {
-        ...nullMemberProjection,
-        memberId: targetMemberId,
-        outcome: "invalid_email",
-      },
-    ],
+    { rows: [] },
+    {
+      rows: [
+        { ...targetRow, outcome: "created" },
+        { ...targetRow, outcome: "created" },
+      ],
+    },
+    {
+      rows: [{ ...targetRow, email: "other@example.com", outcome: "created" }],
+    },
+    { rows: [{ ...targetRow, outcome: "conflict" }] },
+    {
+      rows: [
+        {
+          ...nullMemberProjection,
+          memberId: targetMemberId,
+          outcome: "invalid_email",
+        },
+      ],
+    },
   ])(
     "fails closed on malformed or ambiguous add command rows",
-    async (rows) => {
+    async ({ rows }) => {
       execute.mockResolvedValue(rows);
 
       await expect(

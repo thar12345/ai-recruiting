@@ -598,38 +598,44 @@ describe("protected committed export download and same-snapshot history", () => 
     });
   });
   it.each([
-    [],
-    [{ outcome: "actor_forbidden", row: null }],
-    [{ outcome: "loaded", row: history }],
-    [
-      { outcome: "loaded", row: null },
-      {
-        outcome: "loaded",
-        row: { ...history, objectPath: objectPath(artifactId, id(90)) },
-      },
-    ],
-    [
-      { outcome: "loaded", row: null },
-      { outcome: "loaded", row: history },
-      { outcome: "loaded", row: history },
-    ],
-    [
-      { outcome: "loaded", row: null },
-      { outcome: "loaded", row: history },
-      {
-        outcome: "loaded",
-        row: {
-          ...history,
-          exportId: id(90),
-          fileArtifactId: id(91),
-          objectPath: objectPath(id(91)),
-          createdAt: "2026-09-08T00:00:00.000Z",
+    { rows: [] },
+    { rows: [{ outcome: "actor_forbidden", row: null }] },
+    { rows: [{ outcome: "loaded", row: history }] },
+    {
+      rows: [
+        { outcome: "loaded", row: null },
+        {
+          outcome: "loaded",
+          row: { ...history, objectPath: objectPath(artifactId, id(90)) },
         },
-      },
-    ],
+      ],
+    },
+    {
+      rows: [
+        { outcome: "loaded", row: null },
+        { outcome: "loaded", row: history },
+        { outcome: "loaded", row: history },
+      ],
+    },
+    {
+      rows: [
+        { outcome: "loaded", row: null },
+        { outcome: "loaded", row: history },
+        {
+          outcome: "loaded",
+          row: {
+            ...history,
+            exportId: id(90),
+            fileArtifactId: id(91),
+            objectPath: objectPath(id(91)),
+            createdAt: "2026-09-08T00:00:00.000Z",
+          },
+        },
+      ],
+    },
   ])(
     "refuses malformed, cross-Role, duplicated or unsorted history %#",
-    async (rows) => {
+    async ({ rows }) => {
       const h = await fixture();
       h.execute.mockResolvedValue(rows);
       expect(await h.port.loadExportHistory(h.historyQuery)).toEqual({

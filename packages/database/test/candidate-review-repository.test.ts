@@ -300,11 +300,10 @@ describe("candidate approval database boundary", () => {
       criterionCorrections: [],
     });
     expect(execute.mock.calls[0]?.slice(-1)).toEqual(["[]"]);
+    const correctionWithExtraKey = { ...correction, note: null, agrees: false };
     await port.approveReviewedCandidate({
       ...approvalCommand,
-      criterionCorrections: [
-        { ...correction, note: null, agrees: false } as typeof correction,
-      ],
+      criterionCorrections: [correctionWithExtraKey],
     });
     expect(execute.mock.calls[1]?.slice(-1)).toEqual([
       JSON.stringify([

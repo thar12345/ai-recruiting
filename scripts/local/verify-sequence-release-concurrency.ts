@@ -1200,6 +1200,10 @@ export async function verifySequenceReleaseConcurrency(
         await owner.query("delete from app.roles where id=$1", [
           fixture.roleId,
         ]);
+        await owner.query(
+          "delete from app.company_sending_domains where company_id=$1::uuid",
+          [fixture.companyId],
+        );
         await owner.query("delete from app.companies where id=$1", [
           fixture.companyId,
         ]);

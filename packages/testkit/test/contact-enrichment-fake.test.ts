@@ -101,4 +101,30 @@ describe("synthetic Crust provider", () => {
       );
     },
   );
+
+  it("reports no cooldown for a 200 answer while requests remain, like the guarded transport", async () => {
+    const body = [
+      {
+        matched_on: request.profileUrl,
+        match_type: "professional_network_profile_url",
+        matches: [],
+      },
+    ];
+    const headers = {
+      "x-ratelimit-remaining": "29",
+      "x-ratelimit-reset": "60",
+    };
+    const fake = new FakeContactEnrichmentProvider(() => 0);
+    fake.respondWith({ kind: "response", status: 200, body, headers });
+    const real = createCrustContactEnrichment({
+      apiKey: "synthetic",
+      now: () => 0,
+      random: () => 0,
+      fetchApi: async () =>
+        new Response(JSON.stringify(body), { status: 200, headers }),
+    });
+    const observed = await fake.enrich(request, context);
+    expect(observed.metadata.retryAfterMs).toBeNull();
+    expect(observed).toEqual(await real.enrich(request, context));
+  });
 });

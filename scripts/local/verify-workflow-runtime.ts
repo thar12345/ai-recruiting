@@ -836,6 +836,10 @@ async function removeDispatchFixture(
       [fixture.roleId],
     );
     await owner.query(
+      "delete from app.company_sending_domains where company_id=$1::uuid",
+      [fixture.companyId],
+    );
+    await owner.query(
       `delete from app.companies as company_row
        where company_row.id = $1::uuid`,
       [fixture.companyId],

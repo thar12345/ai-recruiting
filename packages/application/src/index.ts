@@ -2351,3 +2351,14 @@ export {
   syncSlackThreads,
   type SlackThreadSyncResult,
 } from "./slack-thread-sync.ts";
+
+export {
+  normalizeCompanyDomainInboxes,
+  reuseCompanySendingDomain,
+  type CompanySendingDomainsPort,
+  type LoadCompanySendingDomainsCommand,
+  type LoadCompanySendingDomainsResult,
+  type ReusableCompanySendingDomain,
+  type ReuseCompanySendingDomainCommand,
+  type ReuseCompanySendingDomainResult,
+} from "./company-sending-domains.ts";

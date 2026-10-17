@@ -77,27 +77,31 @@ describe("Company Brain recovery repository", () => {
   });
 
   it.each([
-    [],
-    [
-      {
-        companyBrainId: ids.brain,
-        extra: "unsafe",
-        jobId: ids.job,
-        outcome: "created",
-        outboxEventId: ids.outbox,
-        replayed: false,
-      },
-    ],
-    [
-      {
-        companyBrainId: ids.brain,
-        jobId: ids.job,
-        outcome: "created",
-        outboxEventId: ids.outbox,
-        replayed: true,
-      },
-    ],
-  ])("rejects malformed protected output %#", async (rows) => {
+    { rows: [] },
+    {
+      rows: [
+        {
+          companyBrainId: ids.brain,
+          extra: "unsafe",
+          jobId: ids.job,
+          outcome: "created",
+          outboxEventId: ids.outbox,
+          replayed: false,
+        },
+      ],
+    },
+    {
+      rows: [
+        {
+          companyBrainId: ids.brain,
+          jobId: ids.job,
+          outcome: "created",
+          outboxEventId: ids.outbox,
+          replayed: true,
+        },
+      ],
+    },
+  ])("rejects malformed protected output %#", async ({ rows }) => {
     const unavailable = new Error("sanitized unavailable");
     await expect(
       createCompanyBrainRecoveryRepository(

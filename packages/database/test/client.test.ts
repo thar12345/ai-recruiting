@@ -554,6 +554,40 @@ describe("runtime database client", () => {
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
   });
 
+  it.each(["worker", "web-readiness", "worker-readiness"] as const)(
+    "refuses company-domain commands from %s before querying",
+    async (runtime) => {
+      const database = createDatabase(connectionString, { runtime });
+      const scope = {
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      };
+      await expect(
+        database.loadReusableCompanySendingDomains(scope),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.reuseCompanySendingDomain({
+          ...scope,
+          companySendingDomainId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          expectedRoleLockVersion: 0n,
+          idempotencyKey: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          correlationId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+          inboxes: [
+            {
+              localPart: "alex",
+              firstName: "Alex",
+              lastName: "Example",
+              title: "Founder",
+            },
+          ],
+        }),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+      await database.close();
+    },
+  );
+
   it("fails closed before querying from a non-interactive runtime", async () => {
     const database = createDatabase(connectionString, { runtime: "worker" });
 
@@ -674,6 +708,59 @@ describe("runtime database client", () => {
         },
         "instantly",
       ),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+    await database.close();
+  });
+
+  // Each literal below deviates from its command type in exactly one way, so
+  // the single directive above it absorbs only that error. If the command type
+  // is loosened, the directive becomes unused and `tsc` fails with TS2578.
+  it("rejects malformed web-only commands at compile time and refuses them on a worker handle", async () => {
+    const database = createDatabase(connectionString, { runtime: "worker" });
+
+    await expect(
+      database.addRoleSendingMailbox({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        firstName: "Ana",
+        idempotencyKey: "add-mailbox-1",
+        lastName: "Diaz",
+        localPart: "ana",
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        title: "Recruiting Lead",
+        // @ts-expect-error The command has no field named inventedField.
+        inventedField: "not part of the command",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      // @ts-expect-error The command requires title.
+      database.addRoleSendingMailbox({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        firstName: "Ana",
+        idempotencyKey: "add-mailbox-1",
+        lastName: "Diaz",
+        localPart: "ana",
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      // @ts-expect-error The command requires expectedTitle.
+      database.updateSendingInboxIdentity({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        expectedFirstName: "Ana",
+        expectedLastName: "Diaz",
+        firstName: "Ana",
+        lastName: "Diaz",
+        sendingInboxId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        title: "Recruiting Lead",
+      }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).not.toHaveBeenCalled();
 

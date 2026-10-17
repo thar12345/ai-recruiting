@@ -33,6 +33,7 @@ values
   ('company_logos'),
   ('company_headcount_history'),
   ('company_profile_facts'),
+  ('company_sending_domains'),
   ('company_suppression_identifiers'),
   ('company_suppressions'),
   ('contact_bounce_applications'),

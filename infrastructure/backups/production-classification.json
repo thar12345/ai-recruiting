@@ -102,6 +102,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.company_sending_domains",
+      "disposition": "exported"
+    },
+    {
       "name": "app.company_suppression_identifiers",
       "disposition": "exported"
     },

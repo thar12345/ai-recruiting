@@ -77,6 +77,18 @@ describe("strict network-free discovery fake", () => {
       body: {},
       headers: { "x-credits-used": "0.125" },
     },
+    {
+      kind: "response",
+      status: 200,
+      body: { account: { credits: 9.25 } },
+      headers: { "x-ratelimit-remaining": "29", "x-ratelimit-reset": "60" },
+    },
+    {
+      kind: "response",
+      status: 200,
+      body: { account: { credits: 9.25 } },
+      headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "60" },
+    },
     { kind: "response", status: 200, body: { oversized: "x".repeat(262145) } },
     { kind: "lost_response" },
   ] satisfies FakeCrustContactResponse[])(
@@ -108,6 +120,40 @@ describe("strict network-free discovery fake", () => {
       expect(fetchApi).toHaveBeenCalledTimes(2);
     },
   );
+
+  it("matches real adapter cooldowns for a permissions reply while requests remain", async () => {
+    const open: FakeCrustContactResponse = {
+      ...allowed,
+      headers: { "x-ratelimit-remaining": "29", "x-ratelimit-reset": "60" },
+    };
+    const credits: FakeCrustContactResponse = {
+      kind: "response",
+      status: 200,
+      body: { account: { credits: 9.25 } },
+    };
+    const fake = new FakeContactEnrichmentDiscovery(() => 0);
+    fake.respondWith("permissions", open);
+    fake.respondWith("credits", credits);
+    const replies = [open, credits];
+    const fetchApi = vi.fn<typeof fetch>().mockImplementation(async () => {
+      const next = replies.shift();
+      if (!next) throw new Error("unexpected extra dispatch");
+      return new Response(JSON.stringify(next.body), {
+        status: next.status,
+        ...(next.headers === undefined ? {} : { headers: next.headers }),
+      });
+    });
+    const observed = await fake.discover(context);
+    expect(observed.receipts[0]?.metadata.retryAfterMs).toBeNull();
+    expect(observed).toEqual(
+      await createCrustAccountDiscovery({
+        apiKey: "synthetic",
+        fetchApi,
+        now: () => 0,
+        random: () => 0,
+      }).discover(context),
+    );
+  });
 
   it("does not dispatch with an expired deadline", async () => {
     const fake = new FakeContactEnrichmentDiscovery(() => 0);

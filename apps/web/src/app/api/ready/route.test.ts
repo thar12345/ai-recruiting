@@ -332,6 +332,8 @@ function databaseHandle(
       lockVersion: null,
       outcome: "actor_forbidden",
     }),
+    loadReusableCompanySendingDomains: vi.fn(),
+    reuseCompanySendingDomain: vi.fn(),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

@@ -199,9 +199,18 @@ async function createFixture(admin: Client, fixture: Fixture): Promise<void> {
       [fixture.roleId, fixture.companyId, fixture.memberId],
     );
     await admin.query(
-      `insert into app.sending_domains(id,company_id,role_id,domain_name,status,
+      `insert into app.company_sending_domains(id,company_id,domain_name)
+       values($1,$2,$3)`,
+      [
+        fixture.domainId,
+        fixture.companyId,
+        `snd20b-${fixture.domainId}.example.invalid`,
+      ],
+    );
+    await admin.query(
+      `insert into app.sending_domains(id,company_sending_domain_id,company_id,role_id,domain_name,status,
         ordered_at,provisioning_started_at,provider_connection_id,created_by_member_id)
-       values($1,$2,$3,$4,'warming',now()-interval '30 days',now()-interval '29 days',$5,$6)`,
+       values($1,$1,$2,$3,$4,'warming',now()-interval '30 days',now()-interval '29 days',$5,$6)`,
       [
         fixture.domainId,
         fixture.companyId,
@@ -859,6 +868,10 @@ async function cleanup(admin: Client, fixture: Fixture): Promise<void> {
     fixture.domainId,
   ]);
   await admin.query("delete from app.roles where id=$1", [fixture.roleId]);
+  await admin.query(
+    "delete from app.company_sending_domains where company_id=$1::uuid",
+    [fixture.companyId],
+  );
   await admin.query("delete from app.companies where id=$1", [
     fixture.companyId,
   ]);

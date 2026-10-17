@@ -38,6 +38,8 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CompanyDomainSendingForm } from "./company-domain-sending-form";
 import { Input } from "@/components/ui/input";
 import {
   emptyMailboxDraft,
@@ -303,6 +305,8 @@ export function SetupSendingDialog({
   view: OutreachSendingView;
 }>) {
   const t = useTranslations("Product.Outreach.sending");
+  const [domainMode, setDomainMode] = useState<"new" | "existing">("new");
+  const [existingPending, setExistingPending] = useState(false);
   // The field the simulation refused belongs to the domain that was submitted;
   // once the CPL edits the name the refusal no longer describes the field.
   const [submittedDomain, setSubmittedDomain] = useState<string | null>(null);
@@ -576,173 +580,215 @@ export function SetupSendingDialog({
         <DialogHeader>
           <DialogTitle>{t("order.title")}</DialogTitle>
           <DialogDescription>
-            {t("order.description", { company: view.companyName })}
+            {domainMode === "new"
+              ? t("order.description", { company: view.companyName })
+              : t("reuse.description", { company: view.companyName })}
           </DialogDescription>
         </DialogHeader>
 
-        <form action={action} aria-describedby={feedbackId}>
-          <input type="hidden" name="roleId" value={view.roleId} />
-          <input
-            type="hidden"
-            name="idempotencyKey"
-            value={idempotencyKey}
-            readOnly
-          />
-          <input
-            type="hidden"
-            name="inboxes"
-            value={JSON.stringify(complete)}
-            readOnly
-          />
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor={`${fieldId}-domain`}>
-                {t("order.fields.domain")}
-              </FieldLabel>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  ref={domainInputRef}
-                  id={`${fieldId}-domain`}
-                  name="domainName"
-                  value={domainName}
-                  onChange={(event) => changeDomain(event.target.value)}
-                  onBlur={() => void checkDomain(domainName)}
-                  disabled={pending}
-                  aria-invalid={
-                    domainInvalid || domainRefused || domainRefusal !== null
-                  }
-                  aria-describedby={`${fieldId}-domain-description`}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="min-w-0 flex-1"
-                />
-                <span role="status" aria-live="polite" aria-atomic="true">
-                  <AvailabilityBadge availability={availability} />
-                </span>
-              </div>
-              <FieldDescription id={`${fieldId}-domain-description`}>
-                {domainDescription()}
-              </FieldDescription>
-              {suggestions.length > 0 ? (
-                <div
-                  role="group"
-                  aria-labelledby={`${fieldId}-suggestions`}
-                  className="flex flex-wrap items-center gap-2"
-                >
-                  <span
-                    id={`${fieldId}-suggestions`}
-                    className="text-sm text-muted-foreground"
-                  >
-                    {t("order.availability.suggestionsLabel")}
-                  </span>
-                  {suggestions.map((suggestion) => (
-                    <Button
-                      key={suggestion}
-                      type="button"
-                      variant="outline"
-                      size="sm"
+        <Tabs
+          value={domainMode}
+          onValueChange={(value) => {
+            if (value === "new" || value === "existing") setDomainMode(value);
+          }}
+        >
+          <TabsList
+            aria-label={t("reuse.modeLabel")}
+            className="w-full group-data-horizontal/tabs:h-auto sm:group-data-horizontal/tabs:h-8"
+          >
+            <TabsTrigger
+              value="new"
+              className="min-w-0 whitespace-normal"
+              disabled={pending || existingPending}
+            >
+              {t("reuse.newDomain")}
+            </TabsTrigger>
+            <TabsTrigger
+              value="existing"
+              className="min-w-0 whitespace-normal"
+              disabled={pending || existingPending}
+            >
+              {t("reuse.existingDomain")}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="existing">
+            <CompanyDomainSendingForm
+              roleId={view.roleId}
+              onOrdered={() => onOrdered?.(null)}
+              onPendingChange={setExistingPending}
+            />
+          </TabsContent>
+          <TabsContent value="new">
+            <form action={action} aria-describedby={feedbackId}>
+              <input type="hidden" name="roleId" value={view.roleId} />
+              <input
+                type="hidden"
+                name="idempotencyKey"
+                value={idempotencyKey}
+                readOnly
+              />
+              <input
+                type="hidden"
+                name="inboxes"
+                value={JSON.stringify(complete)}
+                readOnly
+              />
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor={`${fieldId}-domain`}>
+                    {t("order.fields.domain")}
+                  </FieldLabel>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      ref={domainInputRef}
+                      id={`${fieldId}-domain`}
+                      name="domainName"
+                      value={domainName}
+                      onChange={(event) => changeDomain(event.target.value)}
+                      onBlur={() => void checkDomain(domainName)}
                       disabled={pending}
-                      aria-label={t("order.availability.useSuggestion", {
-                        domain: suggestion,
-                      })}
-                      onClick={() => applySuggestion(suggestion)}
+                      aria-invalid={
+                        domainInvalid || domainRefused || domainRefusal !== null
+                      }
+                      aria-describedby={`${fieldId}-domain-description`}
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="min-w-0 flex-1"
+                    />
+                    <span role="status" aria-live="polite" aria-atomic="true">
+                      <AvailabilityBadge availability={availability} />
+                    </span>
+                  </div>
+                  <FieldDescription id={`${fieldId}-domain-description`}>
+                    {domainDescription()}
+                  </FieldDescription>
+                  {suggestions.length > 0 ? (
+                    <div
+                      role="group"
+                      aria-labelledby={`${fieldId}-suggestions`}
+                      className="flex flex-wrap items-center gap-2"
                     >
-                      {suggestion}
-                    </Button>
-                  ))}
-                </div>
-              ) : null}
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor={`${fieldId}-inbox-0-local`}>
-                {t("order.fields.inboxes")}
-              </FieldLabel>
-              <ul className="flex flex-col gap-3">
-                {inboxes.map((inbox, index) => {
-                  const rowId = `${fieldId}-inbox-${String(index)}`;
-                  return (
-                    <li
-                      key={index}
-                      className="flex flex-col gap-3 rounded-lg border p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-medium">
-                          {t("order.fields.mailboxHeading", {
-                            position: index + 1,
-                          })}
-                        </span>
+                      <span
+                        id={`${fieldId}-suggestions`}
+                        className="text-sm text-muted-foreground"
+                      >
+                        {t("order.availability.suggestionsLabel")}
+                      </span>
+                      {suggestions.map((suggestion) => (
                         <Button
+                          key={suggestion}
                           type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={inboxes.length === 1 || pending}
-                          aria-label={t("order.removeInbox", {
-                            position: index + 1,
+                          variant="outline"
+                          size="sm"
+                          disabled={pending}
+                          aria-label={t("order.availability.useSuggestion", {
+                            domain: suggestion,
                           })}
-                          onClick={() =>
-                            setInboxes((current) =>
-                              current.filter(
-                                (_, entryIndex) => entryIndex !== index,
-                              ),
-                            )
-                          }
+                          onClick={() => applySuggestion(suggestion)}
                         >
-                          <XIcon data-icon="inline-start" aria-hidden="true" />
+                          {suggestion}
                         </Button>
-                      </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </Field>
 
-                      <MailboxFields
-                        domain={previewDomain}
-                        draft={inbox}
-                        idPrefix={rowId}
-                        issueFor={(field) => fieldIssue(index, field)}
-                        onChange={(patch) => updateInbox(index, patch)}
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={inboxes.length >= maximumRoleInboxes || pending}
-                onClick={() =>
-                  setInboxes((current) => [...current, emptyMailboxDraft])
-                }
-              >
-                <PlusIcon data-icon="inline-start" aria-hidden="true" />
-                {t("order.addInbox")}
-              </Button>
-              <FieldDescription>
-                {t("order.fields.inboxesDescription")}
-              </FieldDescription>
-            </Field>
-          </FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor={`${fieldId}-inbox-0-local`}>
+                    {t("order.fields.inboxes")}
+                  </FieldLabel>
+                  <ul className="flex flex-col gap-3">
+                    {inboxes.map((inbox, index) => {
+                      const rowId = `${fieldId}-inbox-${String(index)}`;
+                      return (
+                        <li
+                          key={index}
+                          className="flex flex-col gap-3 rounded-lg border p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-medium">
+                              {t("order.fields.mailboxHeading", {
+                                position: index + 1,
+                              })}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={inboxes.length === 1 || pending}
+                              aria-label={t("order.removeInbox", {
+                                position: index + 1,
+                              })}
+                              onClick={() =>
+                                setInboxes((current) =>
+                                  current.filter(
+                                    (_, entryIndex) => entryIndex !== index,
+                                  ),
+                                )
+                              }
+                            >
+                              <XIcon
+                                data-icon="inline-start"
+                                aria-hidden="true"
+                              />
+                            </Button>
+                          </div>
 
-          <Alert variant="warning" role="status" className="mt-4">
-            <Clock3Icon aria-hidden="true" />
-            <AlertTitle>{t("order.warmupTitle")}</AlertTitle>
-            <AlertDescription>
-              {t("order.warmupDescription", {
-                days: Math.ceil(view.minimumWarmupHours / 24),
-                score: view.minimumHealthScore,
-              })}
-            </AlertDescription>
-          </Alert>
+                          <MailboxFields
+                            domain={previewDomain}
+                            draft={inbox}
+                            idPrefix={rowId}
+                            issueFor={(field) => fieldIssue(index, field)}
+                            onChange={(patch) => updateInbox(index, patch)}
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={inboxes.length >= maximumRoleInboxes || pending}
+                    onClick={() =>
+                      setInboxes((current) => [...current, emptyMailboxDraft])
+                    }
+                  >
+                    <PlusIcon data-icon="inline-start" aria-hidden="true" />
+                    {t("order.addInbox")}
+                  </Button>
+                  <FieldDescription>
+                    {t("order.fields.inboxesDescription")}
+                  </FieldDescription>
+                </Field>
+              </FieldGroup>
 
-          <div className="mt-4">
-            <OrderFeedback id={feedbackId} state={state} />
-          </div>
+              <Alert variant="warning" role="status" className="mt-4">
+                <Clock3Icon aria-hidden="true" />
+                <AlertTitle>{t("order.warmupTitle")}</AlertTitle>
+                <AlertDescription>
+                  {t("order.warmupDescription", {
+                    days: Math.ceil(view.minimumWarmupHours / 24),
+                    score: view.minimumHealthScore,
+                  })}
+                </AlertDescription>
+              </Alert>
 
-          <DialogFooter className="mt-4">
-            <DialogClose render={<Button variant="outline" type="button" />}>
-              {t("actions.cancel")}
-            </DialogClose>
-            <ConfirmButton disabled={!canSubmit} />
-          </DialogFooter>
-        </form>
+              <div className="mt-4">
+                <OrderFeedback id={feedbackId} state={state} />
+              </div>
+
+              <DialogFooter className="mt-4">
+                <DialogClose
+                  render={<Button variant="outline" type="button" />}
+                >
+                  {t("actions.cancel")}
+                </DialogClose>
+                <ConfirmButton disabled={!canSubmit} />
+              </DialogFooter>
+            </form>
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );

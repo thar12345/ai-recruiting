@@ -2207,6 +2207,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 319"]),
     version: "20261015231424",
   }),
+  Object.freeze({
+    filename: "20261016054857_share_company_sending_domains.sql",
+    name: "share_company_sending_domains",
+    statements: Object.freeze(["select 320"]),
+    version: "20261016054857",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2889,6 +2895,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261015034938", "20261014222656"],
       ["20261015035609", "20261014222656"],
       ["20261015231424", "20261014222656"],
+      ["20261016054857", "20261014222656"],
     ]) {
       revision = head!;
       floor = minimum!;

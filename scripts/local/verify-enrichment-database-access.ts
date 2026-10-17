@@ -537,6 +537,10 @@ async function clean(
         "delete from app.contact_safety_subjects where company_id=$1::uuid",
         [f.companyId],
       );
+      await owner.query(
+        "delete from app.company_sending_domains where company_id=$1::uuid",
+        [f.companyId],
+      );
       await owner.query("delete from app.companies where id=$1::uuid", [
         f.companyId,
       ]);

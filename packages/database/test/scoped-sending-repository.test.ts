@@ -45,11 +45,11 @@ const admission = {
   expectedEffectClaimGeneration: 1,
   correlationId: id(22),
 };
+type ScopedSendingExecutor = Parameters<
+  typeof createScopedSendingRepository
+>[0];
 function store(value: unknown) {
-  const execute = vi.fn(async (...args: readonly unknown[]) => {
-    void args;
-    return value;
-  });
+  const execute = vi.fn<ScopedSendingExecutor>(async () => value);
   return {
     execute,
     repository: createScopedSendingRepository(execute, sanitizer),
