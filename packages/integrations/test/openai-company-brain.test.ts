@@ -1043,7 +1043,10 @@ describe("Company Brain production SDK transport", () => {
       inputTokenCount: 120,
       outputTokenCount: 80,
       consultedSources: [
-        { title: null, url: "https://northstar.example/engineering" },
+        {
+          title: "Synthetic engineering",
+          url: "https://northstar.example/engineering",
+        },
       ],
       output: {
         what_they_do: {

@@ -5,13 +5,21 @@ import {
 } from "@provena/contracts";
 import { normalizeCompanyBrainSourceUrl } from "@provena/domain";
 
-type Citation = Readonly<{ start: number; end: number; url: string }>;
+type Citation = Readonly<{
+  start: number;
+  end: number;
+  url: string;
+  title: string | null;
+}>;
 type Bullet = Readonly<{ section: string; start: number; end: number }>;
 type ParsedNativeResearch =
   | Readonly<{
       ok: true;
       output: CompanyBrainResearchOutput;
-      consultedSources: readonly Readonly<{ title: null; url: string }>[];
+      consultedSources: readonly Readonly<{
+        title: string | null;
+        url: string;
+      }>[];
     }>
   | Readonly<{
       ok: false;
@@ -122,10 +130,15 @@ export function parseNativeCompanyBrainResearch(
           )
         )
           return invalid(true);
+        const title = annotation.title
+          .normalize("NFKC")
+          .replace(/\s+/gu, " ")
+          .trim();
         citations.push({
           start: base + annotation.start_index,
           end: base + annotation.end_index,
           url: normalizedUrl,
+          title: title !== "" && [...title].length <= 300 ? title : null,
         });
       }
     }
@@ -181,7 +194,10 @@ export function parseNativeCompanyBrainResearch(
   if (sections.size !== companyBrainResearchSectionNames.length)
     return invalid();
   const used = new Set<Citation>();
-  const sources = new Map<string, Readonly<{ title: null; url: string }>>();
+  const sources = new Map<
+    string,
+    Readonly<{ title: string | null; url: string }>
+  >();
   for (const bullet of bullets) {
     const bound = citations
       .filter(
@@ -196,7 +212,13 @@ export function parseNativeCompanyBrainResearch(
     for (const citation of bound) {
       used.add(citation);
       urls.add(citation.url);
-      sources.set(citation.url, { title: null, url: citation.url });
+      const existing = sources.get(citation.url);
+      if (
+        existing === undefined ||
+        (existing.title === null && citation.title !== null)
+      ) {
+        sources.set(citation.url, { title: citation.title, url: citation.url });
+      }
       const previous = ranges.at(-1);
       if (previous !== undefined && citation.start < previous.end) {
         if (citation.start !== previous.start || citation.end !== previous.end)

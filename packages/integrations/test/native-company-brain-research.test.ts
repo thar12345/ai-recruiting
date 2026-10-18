@@ -72,8 +72,72 @@ describe("native Company Brain section projection", () => {
         },
         founders_and_team: { coverage: "unknown", items: [] },
       },
-      consultedSources: [{ title: null, url }],
+      consultedSources: [{ title: "Synthetic source", url }],
     });
+  });
+
+  it("retains a trimmed provider title for the existing source display", () => {
+    const text = document();
+    expect(
+      parseNativeCompanyBrainResearch(
+        response(text, [
+          annotation(text, marker, { title: "  Synthetic source title  " }),
+        ]),
+      ),
+    ).toMatchObject({
+      ok: true,
+      consultedSources: [{ title: "Synthetic source title", url }],
+    });
+  });
+
+  it.each(["", " \t\n ", "x".repeat(301), "🚀".repeat(301), "ﬃ".repeat(101)])(
+    "keeps valid citations with blank or overlong titles using the existing fallback %#",
+    (title) => {
+      const text = document();
+      expect(
+        parseNativeCompanyBrainResearch(
+          response(text, [annotation(text, marker, { title })]),
+        ),
+      ).toMatchObject({ ok: true, consultedSources: [{ title: null, url }] });
+    },
+  );
+
+  it("measures the title limit in Unicode characters", () => {
+    const text = document();
+    const title = "🚀".repeat(300);
+    expect(
+      parseNativeCompanyBrainResearch(
+        response(text, [annotation(text, marker, { title })]),
+      ),
+    ).toMatchObject({ ok: true, consultedSources: [{ title, url }] });
+  });
+
+  it("keeps the first useful provider title across canonical duplicates and later fallbacks", () => {
+    const text = document();
+    const parsed = parseNativeCompanyBrainResearch(
+      response(text, [
+        annotation(text, marker, {
+          title: " ",
+          url: "https://NORTHSTAR.EXAMPLE:443/about",
+        }),
+        annotation(text, marker, { title: "  First useful title  " }),
+        annotation(text, marker, { title: "Later alternative title" }),
+        annotation(text, marker, { title: "" }),
+      ]),
+    );
+    expect(parsed).toMatchObject({
+      ok: true,
+      consultedSources: [{ title: "First useful title", url }],
+      output: { what_they_do: { items: [{ source_urls: [url] }] } },
+    });
+    if (!parsed.ok) return;
+    expect(
+      groundCompanyBrainResearch(
+        parsed.output,
+        parsed.consultedSources,
+        companyBrainSections,
+      ),
+    ).toMatchObject({ ok: true });
   });
 
   it("preserves Unicode, adjacent punctuation, and multiple source URLs on one citation span", () => {
@@ -368,7 +432,7 @@ describe("native Company Brain section projection", () => {
       );
       expect(parsed).toMatchObject({
         ok: true,
-        consultedSources: [{ title: null, url }],
+        consultedSources: [{ title: "Synthetic source", url }],
       });
       if (!parsed.ok) return;
       expect(
@@ -420,7 +484,7 @@ describe("native Company Brain section projection", () => {
     expect(parsed).toMatchObject({
       ok: true,
       output: { what_they_do: { items: [{ source_urls: [url] }] } },
-      consultedSources: [{ title: null, url }],
+      consultedSources: [{ title: "Synthetic source", url }],
     });
     if (!parsed.ok) return;
     expect(
