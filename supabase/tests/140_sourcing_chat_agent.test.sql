@@ -636,7 +636,7 @@ select private.fail_sourcing_chat_turn(
 
 insert into app.company_brain_versions (
   id, company_brain_id, version_number, source, schema_version,
-  content_checksum, section_coverage_json, created_by_member_id
+  content_checksum, section_coverage_json, created_by_member_id, parent_version_id
 )
 select
   '00000000-0000-4000-8000-000000014953',
@@ -647,7 +647,8 @@ select
     'coverage', 'supported', 'provenance', 'cpl_edited',
     'researched_at', null, 'human_edit_reason', 'Synthetic sourcing compatibility fixture'
   )),
-  '00000000-0000-4000-8000-000000014911'
+  '00000000-0000-4000-8000-000000014911',
+  '00000000-0000-4000-8000-000000014952'
 from pg_catalog.unnest(array[
   'what_they_do', 'customers_and_business_model', 'competitor',
   'technology_and_engineering', 'stage_and_funding', 'growth_and_momentum',
