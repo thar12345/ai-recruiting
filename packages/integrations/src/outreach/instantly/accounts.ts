@@ -1,4 +1,4 @@
-import type { Instantly } from "@instantlyai/sdk";
+import { ResponseError, type Instantly } from "@instantlyai/sdk";
 import type {
   MailboxConfiguration,
   MailboxObservation,
@@ -86,11 +86,19 @@ export function createAccountOperations(
       execute("readMailboxes", context, async (signal, tally) => {
         const observations: MailboxObservation[] = [];
         for (const email of input.emails) {
-          const account = parseResponse(
-            accountSchema,
-            await client.accounts.get(email, { signal }),
-          );
-          observations.push(toMailboxObservation(account, tally));
+          try {
+            const account = parseResponse(
+              accountSchema,
+              await client.accounts.get(email, { signal }),
+            );
+            observations.push(toMailboxObservation(account, tally));
+          } catch (error: unknown) {
+            // An accepted order can precede the account's availability. Its
+            // absence must not discard observations for existing mailboxes.
+            if (error instanceof ResponseError && error.response.status === 404)
+              continue;
+            throw error;
+          }
         }
         return Object.freeze(observations);
       }),
