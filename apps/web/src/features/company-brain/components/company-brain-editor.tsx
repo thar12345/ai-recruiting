@@ -179,6 +179,7 @@ export function CompanyBrainEditor({
       <input name="idempotencyKey" type="hidden" value={idempotencyKey} />
       <input name="snapshot" type="hidden" value={JSON.stringify(snapshot)} />
       {draft.map((section, sectionIndex) => {
+        if (section.section === "talent_source") return null;
         const label = sectionT(labels[section.section]);
         return (
           <fieldset

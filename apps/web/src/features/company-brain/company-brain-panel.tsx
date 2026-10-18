@@ -229,6 +229,9 @@ function CompanyBrainContent({
     view.content.state === "absent"
       ? unavailableSections()
       : view.content.sections;
+  const visibleSections = sections.filter(
+    (section) => section.section !== "talent_source",
+  );
   const canRefresh =
     view.content.state !== "absent" &&
     (view.refresh.state === "due" ||
@@ -307,7 +310,7 @@ function CompanyBrainContent({
         />
       )}
       <div className="flex flex-col gap-3">
-        {sections.map((section, index) => (
+        {visibleSections.map((section, index) => (
           <div className="flex flex-col gap-3" key={section.section}>
             {index === 0 ? null : <Separator />}
             <BrainSection
@@ -359,12 +362,14 @@ export function CompanyBrainPanelSkeleton() {
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-6">
-        {companyBrainSections.map((section) => (
-          <div className="flex flex-col gap-2" key={section}>
-            <Skeleton className="h-3 w-32" />
-            <Skeleton className="h-4 w-full" />
-          </div>
-        ))}
+        {companyBrainSections
+          .filter((section) => section !== "talent_source")
+          .map((section) => (
+            <div className="flex flex-col gap-2" key={section}>
+              <Skeleton className="h-3 w-32" />
+              <Skeleton className="h-4 w-full" />
+            </div>
+          ))}
       </CardContent>
     </Card>
   );

@@ -244,15 +244,17 @@ Web-researched, source-cited knowledge about a client Company. Sections are in
 `packages/domain/src/company-brain.ts`: `what_they_do`,
 `customers_and_business_model`, `competitor`, `technology_and_engineering`,
 `stage_and_funding`, `growth_and_momentum`, `founders_and_team`,
-`selling_point`, `talent_source`. Coverage per section is `supported` or
-`unknown`. Talent sources are Company-level recruiting suggestions, not Role
-requirements.
+`selling_point`. Coverage per section is `supported` or `unknown`.
+The stored contract retains `talent_source` for historical compatibility.
+The research prompt leaves that slot unknown. The panel and editor omit it;
+an unrelated edit preserves its saved contents.
 
 - Storage: `company_brains`, `company_brain_versions`, `company_brain_items`,
   `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
   approval step.
-- Contract: research uses nine sections with up to ten source-cited items per
-  section. Historical five-section versions remain readable and editable.
+- Contract: research populates eight sections with up to ten source-cited items
+  per section. The wire and storage contract retains the retired talent slot.
+  Historical five-section versions remain readable and editable.
   Refresh can add missing sections while preserving human-edited sections.
   Contract validation is in `packages/contracts/src/company-brain-research.ts`.
 - Grounding: `groundCompanyBrainResearch` requires every item citation to match
@@ -295,7 +297,7 @@ requirements.
   `provider_failure` operator task.
 - Web: `apps/web/src/features/company-brain/` actions start, retry, refresh and
   edit, each with an idempotency key and optimistic lock. The panel presents
-  section headings, bullet items, coverage labels and source links.
+  section headings, bullet items, coverage labels and each item's source links.
 - Consumers: sourcing chat lines, campaign copy (refuses `company_brain_pending`
   while research runs), the triage drafter summary, and role activation. These
   consumers read the saved Company Brain. Role Brain generation receives only

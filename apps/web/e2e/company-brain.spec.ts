@@ -153,7 +153,7 @@ test.describe("persisted Company page", () => {
     });
   });
 
-  test("shows nine research sections as readable bullets on desktop and mobile", async ({
+  test("shows eight research sections as readable bullets on desktop and mobile", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -172,10 +172,15 @@ test.describe("persisted Company page", () => {
       brain.sections.growthMomentum,
       brain.sections.foundersTeam,
       brain.sections.sellPoints,
-      brain.sections.talentPool,
     ];
     for (const width of [1440, 320]) {
       await page.setViewportSize({ width, height: 900 });
+      await expect(
+        main.getByRole("region", {
+          name: brain.sections.talentPool,
+          exact: true,
+        }),
+      ).toHaveCount(0);
       for (const name of labels) {
         const section = main.getByRole("region", { name, exact: true });
         await expect(
@@ -194,14 +199,14 @@ test.describe("persisted Company page", () => {
         main.getByRole("button", { name: brain.editor.edit }),
       ).toBeVisible();
       await expectNoAccessibilityViolations({
-        attachmentName: `nine-section-${width}-axe`,
+        attachmentName: `eight-section-${width}-axe`,
         page,
         testInfo,
       });
       expect(
         await page.locator("html").evaluate((element) => element.scrollWidth),
       ).toBeLessThanOrEqual(width);
-      await testInfo.attach(`nine-section-${width}`, {
+      await testInfo.attach(`eight-section-${width}`, {
         body: await page.screenshot({ fullPage: true }),
         contentType: "image/png",
       });
@@ -459,7 +464,7 @@ test.describe("persisted Company page", () => {
       page.getByRole("link", { name: /Source what_they_do/u }),
     ).toBeVisible();
     await expect(
-      page.getByRole("link", { name: /Source talent_source/u }),
+      page.getByRole("link", { name: /Source selling_point/u }),
     ).toBeVisible();
 
     await page.getByRole("button", { name: brain.editor.edit }).click();
@@ -490,7 +495,7 @@ test.describe("persisted Company page", () => {
       page.getByRole("link", { name: /Source what_they_do/u }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: /Source talent_source/u }),
+      page.getByRole("link", { name: /Source selling_point/u }),
     ).toBeVisible();
     await page.reload();
     const company = await companyPage(page, fixture.companyName);
@@ -501,7 +506,7 @@ test.describe("persisted Company page", () => {
       page.getByRole("link", { name: /Source what_they_do/u }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: /Source talent_source/u }),
+      page.getByRole("link", { name: /Source selling_point/u }),
     ).toBeVisible();
   });
 

@@ -24,8 +24,9 @@ effort. See each adapter for its limits.
 
 Company Brain returns source-cited items across product, customers and business
 model, competitors, technology and engineering, funding, growth, founders,
-selling points and talent sources. Its contract also accepts historical
-five-section research for pinned older jobs. It has one research call and no
+and selling points. The prompt leaves the retired talent slot unknown; the
+wire contract keeps that slot for saved-version compatibility. Its contract also
+accepts historical five-section research for pinned older jobs. It has one research call and no
 separate composition, review or publication capability.
 
 Not AI:

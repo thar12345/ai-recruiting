@@ -228,9 +228,15 @@ test("preview writes nothing and activation touches only the exact reply draft",
 });
 
 test("Company Brain v6 pins source-first writing with unchanged native transport", () => {
-  const reviewed = reviewedLocalPrompts.find(
-    (item) => item.capability === "company_brain_generation",
-  )!;
+  const reviewed = {
+    id: "a3000000-0000-4000-8000-000000000006",
+    version: 6,
+    model: "gpt-6-astra",
+    templateHash:
+      "a14360f6e3647e0125f204fe124cb146bcdc2caee7c2c5aff971c4b61252dab2",
+    schemaHash:
+      "d7497c1d6cc05c9f1ad2cf2f442c77b92cc757c722065e7a965c26e91b01676a",
+  };
   const migration = readFileSync(
     new URL(
       "../../supabase/migrations/20261018184351_company_brain_source_first_prompt.sql",
@@ -374,3 +380,36 @@ function postgresJsonText(value: unknown): string {
   }
   return JSON.stringify(value);
 }
+
+test("Company Brain v7 retires talent research without changing the historical wire schema", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (row) => row.capability === "company_brain_generation",
+  )!;
+  const migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261018185034_company_brain_eight_section_prompt.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000007");
+  assert.equal(reviewed.version, 7);
+  assert.equal(hash(template), reviewed.templateHash);
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.match(template, /Research only the eight current sections/u);
+  assert.match(
+    template,
+    /talent_sources is a retired compatibility field: always return Unknown/u,
+  );
+  assert.doesNotMatch(
+    template,
+    /talent_sources: Company-wide recruiting hypotheses/u,
+  );
+  assert.deepEqual(JSON.parse(schema), {
+    ...companyBrainResearchJsonSchema,
+    "x-provena-wire-format": "native-cited-sections-v1",
+  });
+});

@@ -203,7 +203,7 @@ function emptyView(): CompanyBrainView {
 }
 
 describe("CompanyBrainPanel", () => {
-  it("renders nine unavailable sections with the bounded start action", () => {
+  it("renders eight unavailable sections with the bounded start action", () => {
     renderWithIntl(
       <CompanyBrainPanel
         companySlug="stored-company"
@@ -214,7 +214,7 @@ describe("CompanyBrainPanel", () => {
     expect(screen.getByText("Research has not started")).toBeVisible();
     expect(
       screen.getAllByText("Not enough reliable information found."),
-    ).toHaveLength(9);
+    ).toHaveLength(8);
     expect(
       screen.getByRole("button", { name: "Start research" }),
     ).toBeVisible();
@@ -233,13 +233,13 @@ describe("CompanyBrainPanel", () => {
     const links = screen.getAllByRole("link", {
       name: "Company overview — example.com",
     });
-    expect(links).toHaveLength(5);
+    expect(links).toHaveLength(4);
     expect(links[0]).toHaveAttribute("href", "https://example.com/company");
     expect(links[0]).toHaveAttribute("target", "_blank");
     expect(links[0]).toHaveAttribute("rel", "noreferrer noopener");
   });
 
-  it("presents all nine research sections as readable bullet lists with their sources", () => {
+  it("presents the eight research sections as readable bullet lists with their sources", () => {
     renderWithIntl(
       <CompanyBrainPanel
         companySlug="stored-company"
@@ -256,7 +256,6 @@ describe("CompanyBrainPanel", () => {
       labels.growthMomentum,
       labels.foundersTeam,
       labels.sellPoints,
-      labels.talentPool,
     ];
     expect(
       screen
@@ -279,6 +278,9 @@ describe("CompanyBrainPanel", () => {
         "https://example.com/company",
       );
     }
+    expect(
+      screen.queryByRole("region", { name: labels.talentPool }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", {
         name: englishMessages.Product.Company.brain.editor.edit,
@@ -360,7 +362,7 @@ describe("CompanyBrainPanel", () => {
     expect(screen.getByText("Legacy content")).toBeVisible();
     expect(
       screen.getAllByText("Legacy content — sources unavailable"),
-    ).toHaveLength(5);
+    ).toHaveLength(4);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
@@ -372,12 +374,12 @@ describe("CompanyBrainPanel", () => {
       />,
     );
 
-    expect(screen.getAllByText("Machine researched")).toHaveLength(3);
+    expect(screen.getAllByText("Machine researched")).toHaveLength(2);
     expect(screen.getByText("CPL edited")).toBeVisible();
     expect(screen.getByText("Machine + CPL")).toBeVisible();
     expect(
       screen.getAllByText("Not enough reliable information found."),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
   });
 
   it("renders an explicit empty research result", () => {
@@ -393,7 +395,7 @@ describe("CompanyBrainPanel", () => {
     ).toBeVisible();
     expect(
       screen.getAllByText("Not enough reliable information found."),
-    ).toHaveLength(5);
+    ).toHaveLength(4);
   });
 
   it.each([
