@@ -272,8 +272,9 @@ describe("CompanyBrainPanel", () => {
         ),
       });
       expect(facts).toHaveClass("list-disc");
-      expect(within(facts).getAllByRole("listitem")).toHaveLength(1);
-      expect(within(section).getByRole("link")).toHaveAttribute(
+      const items = within(facts).getAllByRole("listitem");
+      expect(items).toHaveLength(1);
+      expect(within(items[0]!).getByRole("link")).toHaveAttribute(
         "href",
         "https://example.com/company",
       );
@@ -283,6 +284,69 @@ describe("CompanyBrainPanel", () => {
         name: englishMessages.Product.Company.brain.editor.edit,
       }),
     ).toBeVisible();
+  });
+
+  it("keeps each fact's sources with that fact instead of pooling links across the section", () => {
+    const view = fullView(3);
+    if (view.content.state === "absent")
+      throw new Error("Expected stored content");
+    const original = view.content.sections[0]!;
+    const item = original.items[0]!;
+    const source = item.sources[0]!;
+    renderWithIntl(
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{
+          status: "ready",
+          view: {
+            ...view,
+            content: {
+              ...view.content,
+              sections: [
+                {
+                  ...original,
+                  items: [
+                    item,
+                    {
+                      ...item,
+                      itemId: "00000000-0000-4000-8000-000000000599",
+                      ordinal: 1,
+                      stableKey: "what_they_do:second",
+                      text: "A separate product achievement",
+                      sources: [
+                        {
+                          ...source,
+                          sourceId: "00000000-0000-4000-8000-000000000699",
+                          title: "Product achievement",
+                          url: "https://example.com/achievement",
+                        },
+                      ],
+                    },
+                  ],
+                },
+                ...view.content.sections.slice(1),
+              ],
+            },
+          },
+        }}
+      />,
+    );
+    const section = screen.getByRole("region", {
+      name: englishMessages.Product.Company.brain.sections.whatTheyDo,
+    });
+    const items = within(section).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(within(items[0]!).getByRole("link")).toHaveAttribute(
+      "href",
+      "https://example.com/company",
+    );
+    expect(within(items[1]!).getByRole("link")).toHaveAttribute(
+      "href",
+      "https://example.com/achievement",
+    );
+    expect(
+      within(items[0]!).queryByRole("link", { name: /Product achievement/u }),
+    ).not.toBeInTheDocument();
   });
 
   it("marks schema-v1 content as legacy with sources unavailable", () => {

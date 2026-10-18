@@ -186,10 +186,9 @@ test.describe("persisted Company page", () => {
         });
         await expect(list).toHaveClass(/list-disc/u);
         await expect(list.getByRole("listitem")).toHaveCount(1);
-        await expect(section.getByRole("link")).toHaveAttribute(
-          "target",
-          "_blank",
-        );
+        await expect(
+          list.getByRole("listitem").getByRole("link"),
+        ).toHaveAttribute("target", "_blank");
       }
       await expect(
         main.getByRole("button", { name: brain.editor.edit }),

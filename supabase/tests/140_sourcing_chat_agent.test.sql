@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(34);
+select plan(37);
 
 select ok(
   exists (
@@ -634,6 +634,43 @@ select private.fail_sourcing_chat_turn(
   'provider_refused', false
 );
 
+insert into app.company_brain_versions (
+  id, company_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id
+)
+select
+  '00000000-0000-4000-8000-000000014953',
+  '00000000-0000-4000-8000-000000014942',
+  2, 'human_edit'::app.brain_version_source, 3,
+  pg_catalog.repeat('c', 64),
+  pg_catalog.jsonb_object_agg(section_name, pg_catalog.jsonb_build_object(
+    'coverage', 'supported', 'provenance', 'cpl_edited',
+    'researched_at', null, 'human_edit_reason', 'Synthetic sourcing compatibility fixture'
+  )),
+  '00000000-0000-4000-8000-000000014911'
+from pg_catalog.unnest(array[
+  'what_they_do', 'customers_and_business_model', 'competitor',
+  'technology_and_engineering', 'stage_and_funding', 'growth_and_momentum',
+  'founders_and_team', 'selling_point', 'talent_source'
+]) as section_name;
+
+insert into app.company_brain_items (
+  company_brain_version_id, section, display_text, ordinal,
+  stable_key, origin_kind, created_by_member_id
+)
+select version_row.id, section_row.key,
+  'Synthetic ' || section_row.key || ' fact ' || item_ordinal::text,
+  item_ordinal, section_row.key || ':sourcing-' || item_ordinal::text,
+  'human_authored', '00000000-0000-4000-8000-000000014911'
+from app.company_brain_versions as version_row
+cross join lateral pg_catalog.jsonb_each(version_row.section_coverage_json) as section_row
+cross join pg_catalog.generate_series(0, 1) as item_ordinal
+where version_row.id = '00000000-0000-4000-8000-000000014953';
+
+update app.company_brains
+set current_version_id = '00000000-0000-4000-8000-000000014953'
+where id = '00000000-0000-4000-8000-000000014942';
+
 create temporary table third_turn_request on commit drop as
 select *
 from private.request_sourcing_chat_turn(
@@ -681,6 +718,32 @@ select is(
     )
   ),
   'the remembered turns are exactly the two succeeded ones, oldest first'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from third_turn_claim
+   where source_kind = 'company_brain'),
+  18,
+  'sourcing receives both bullets from every section of the current nine-section Brain'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from third_turn_claim
+   where source_kind = 'role_brain' and source_section = 'must_have'
+     and source_text = 'Founding sales experience'),
+  1,
+  'richer Company Brain context leaves the Role Brain source unchanged'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer
+   from app.ai_run_sources as source_row
+   join third_turn_request as created on created.ai_run_id = source_row.ai_run_id
+   where source_row.source_type = 'company_brain_version'
+     and source_row.source_id = '00000000-0000-4000-8000-000000014953'
+     and source_row.content_checksum = pg_catalog.repeat('c', 64)),
+  1,
+  'the sourcing turn pins the new nine-section version and its checksum'
 );
 
 select * from finish();

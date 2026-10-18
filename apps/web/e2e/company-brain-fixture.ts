@@ -65,7 +65,7 @@ function coverageFor(state: "empty" | "full" | "machine" | "nine" | "partial") {
   );
 }
 
-async function insertVersion(
+export async function insertCompanyBrainFixtureVersion(
   owner: Client,
   input: Readonly<{
     brainId: string;
@@ -312,7 +312,7 @@ export async function createCompanyBrainFixture(
         state === "nine" ||
         state === "partial"
       ) {
-        await insertVersion(owner, {
+        await insertCompanyBrainFixtureVersion(owner, {
           brainId,
           memberId,
           state,

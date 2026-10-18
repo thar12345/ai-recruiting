@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { RequestSourcingChatTurnCommand } from "@provena/application";
+import { companyBrainSections } from "@provena/domain";
 
 import {
   createSourcingChatTurnRepository,
@@ -176,6 +177,30 @@ describe("claiming a sourcing chat turn", () => {
     expect(result.claim.claimToken).toBe(ids.claim);
     expect(result.claim.baseVersionId).toBeNull();
     expect(result.claim.recentTurns).toEqual([]);
+  });
+
+  it("preserves all nine Company Brain sections and their per-section ordinals", async () => {
+    const sources = companyBrainSections.flatMap((section) =>
+      [0, 1].map((ordinal) => ({
+        kind: "company_brain" as const,
+        ordinal,
+        section,
+        text: `Synthetic ${section} fact ${ordinal}`,
+      })),
+    );
+    const { port } = repository(
+      sources.map((source) => ({
+        ...claimedRowBase,
+        sourceKind: source.kind,
+        sourceOrdinal: source.ordinal,
+        sourceSection: source.section,
+        sourceText: source.text,
+      })),
+    );
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome !== "claimed") return;
+    expect(result.claim.sources).toEqual(sources);
   });
 
   it("carries up to ten recent turns oldest first", async () => {

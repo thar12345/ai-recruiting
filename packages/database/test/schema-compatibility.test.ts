@@ -374,7 +374,7 @@ describe("schema compatibility", () => {
     // Native cited transport needs a new worker; older workers would send JSON.
     // The ledger and worker minimum advance, while web reads unchanged schema 3.
     // Source-coherent writing keeps the native protocol and all runtime floors.
-    expect(MAX_SCHEMA_REVISION).toBe("20261018091412");
+    expect(MAX_SCHEMA_REVISION).toBe("20261018184351");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261017233725");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261018084503");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261018084503");

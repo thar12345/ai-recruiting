@@ -110,35 +110,38 @@ function ResearchNotice({ research }: { research: CompanyBrainResearchView }) {
   );
 }
 
-function SourceList({ section }: { section: CompanyBrainSectionSnapshot }) {
+function ItemSources({
+  item,
+  sectionLabel,
+}: {
+  item: CompanyBrainSectionSnapshot["items"][number];
+  sectionLabel: string;
+}) {
   const t = useTranslations("Product.Company.brain");
+  if (item.sources.length === 0) return null;
   return (
-    <ul
-      aria-label={t("sources.label", {
-        section: t(`sections.${sectionMessageKeys[section.section]}`),
-      })}
-      className="flex flex-col gap-1"
+    <div
+      aria-label={t("sources.label", { section: sectionLabel })}
+      className="mt-1 flex flex-col gap-1"
+      role="group"
     >
-      {section.items.flatMap((item) =>
-        item.sources.map((source) => (
-          <li key={`${item.itemId}:${source.sourceId}`}>
-            <a
-              className="text-link type-caption break-words underline-offset-4 hover:underline"
-              href={source.url}
-              rel="noreferrer noopener"
-              target="_blank"
-            >
-              {source.publisher === null
-                ? source.title
-                : t("sources.named", {
-                    publisher: source.publisher,
-                    title: source.title,
-                  })}
-            </a>
-          </li>
-        )),
-      )}
-    </ul>
+      {item.sources.map((source) => (
+        <a
+          className="text-link type-caption break-words underline-offset-4 hover:underline"
+          href={source.url}
+          key={source.sourceId}
+          rel="noreferrer noopener"
+          target="_blank"
+        >
+          {source.publisher === null
+            ? source.title
+            : t("sources.named", {
+                publisher: source.publisher,
+                title: source.title,
+              })}
+        </a>
+      ))}
+    </div>
   );
 }
 
@@ -152,7 +155,6 @@ function BrainSection({
   const format = useFormatter();
   const t = useTranslations("Product.Company.brain");
   const label = t(`sections.${sectionMessageKeys[section.section]}`);
-  const hasSources = section.items.some((item) => item.sources.length > 0);
 
   return (
     <section
@@ -181,12 +183,12 @@ function BrainSection({
         >
           {section.items.map((item) => (
             <li className="break-words whitespace-pre-line" key={item.itemId}>
-              {item.text}
+              <p>{item.text}</p>
+              <ItemSources item={item} sectionLabel={label} />
             </li>
           ))}
         </ul>
       )}
-      {hasSources ? <SourceList section={section} /> : null}
       {section.researchedAt === null ? null : (
         <p className="type-caption text-muted-foreground">
           {t("researched", {

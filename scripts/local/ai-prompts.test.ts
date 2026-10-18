@@ -227,13 +227,13 @@ test("preview writes nothing and activation touches only the exact reply draft",
   }
 });
 
-test("Company Brain v5 pins source coherence with unchanged native transport", () => {
+test("Company Brain v6 pins source-first writing with unchanged native transport", () => {
   const reviewed = reviewedLocalPrompts.find(
     (item) => item.capability === "company_brain_generation",
   )!;
   const migration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261018091412_company_brain_source_coherent_prompt.sql",
+      "../../supabase/migrations/20261018184351_company_brain_source_first_prompt.sql",
       import.meta.url,
     ),
     "utf8",
@@ -241,8 +241,8 @@ test("Company Brain v5 pins source coherence with unchanged native transport", (
   const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
   const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(template && schema);
-  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000005");
-  assert.equal(reviewed.version, 5);
+  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000006");
+  assert.equal(reviewed.version, 6);
   assert.equal(reviewed.model, "gpt-6-astra");
   assert.equal(hash(template), reviewed.templateHash);
   const v4Migration = readFileSync(
@@ -256,7 +256,7 @@ test("Company Brain v5 pins source coherence with unchanged native transport", (
   const v4Schema = v4Migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(v4Template && v4Schema);
   const coherenceInstruction =
-    "Every material factual clause must be supported by the native citations attached to its bullet. When combining facts supported by different pages, include each supporting native citation or split the facts into separate source-coherent bullets. Cite funding rounds, prior career achievements, and publications independently: an earlier announcement does not support a later milestone, and a profile does not support an unrelated product achievement. ";
+    "Write from evidence rather than assembling a paragraph from memory: choose an inspected source passage first, then write a bullet containing only the factual point that passage establishes. Keep independently sourced milestones, employers, dates, and publications in separate bullets; do not append them to a bullet merely because they concern the same person or Company. A comparison may use multiple pages, but each side needs its own native citation. Recruiting interpretations must be identifiable as interpretations of the cited facts, without adding new factual claims. Every material factual clause must be supported by the native citations attached to its bullet. When combining facts supported by different pages, include each supporting native citation or split the facts into separate source-coherent bullets. Cite funding rounds, prior career achievements, and publications independently: an earlier announcement does not support a later milestone, and a profile does not support an unrelated product achievement. ";
   assert.equal(
     template,
     v4Template.replace(
