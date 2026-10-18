@@ -41,14 +41,14 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
   Object.freeze([
     Object.freeze({
       capability: "company_brain_generation",
-      id: "a3000000-0000-4000-8000-000000000003",
+      id: "a3000000-0000-4000-8000-000000000004",
       model: "gpt-6-astra",
       provider: "openai" as const,
       schemaHash:
-        "4ac7c113b2e39c2cb9bdc6d6bceedecc874ea135c5bbb837441dee281915a537",
+        "d7497c1d6cc05c9f1ad2cf2f442c77b92cc757c722065e7a965c26e91b01676a",
       templateHash:
-        "cb6836074dbb8f9a5cf65a05c4db2f99b7b70631dc3f69d70535bbcada3a8c7b",
-      version: 3,
+        "c424a672a68fa380e07d0cdd24cefff51d404640dde13d2cb5cdc2b78bbf025a",
+      version: 4,
     }),
     Object.freeze({
       capability: "campaign_copy_generation",

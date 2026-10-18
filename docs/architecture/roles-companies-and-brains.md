@@ -257,7 +257,7 @@ requirements.
   Contract validation is in `packages/contracts/src/company-brain-research.ts`.
 - Grounding: `groundCompanyBrainResearch` requires every item citation to match
   provider-recorded source authority or the front page of a recorded site.
-  Nine-section research includes completed search/open/find action URLs and
+  Nine-section strict JSON includes completed search/open/find action URLs and
   validated native citation annotations on completed output messages; annotation
   authority also requires a completed hosted search. Model JSON URLs alone grant
   no authority. Membership proves neither page opening nor factual accuracy.
@@ -267,9 +267,15 @@ requirements.
   precedes duplicate coalescing; the first valid observation supplies the title.
   Duplicate item citations and obvious personal data remain invalid.
 - Adapter: `packages/integrations/src/company-brain/openai-company-brain.ts`,
-  one Responses call with the hosted `web_search` tool required. The model
-  returns the section items directly. There is no separate composition or AI
-  review call.
+  one Responses call with hosted `web_search` required. Immutable schema metadata
+  can select native text with nine named headings and cited bullets. A
+  deterministic parser binds each provider annotation to its containing bullet,
+  strips validated citation markers and returns the existing section-item JSON.
+  Native parsing requires a completed web search or safe page action. Its source
+  URLs come from those annotations, not model-authored links or another bullet's
+  citations. Normalized duplicate annotation URLs coalesce. Unknown sections remain explicit. Unmarked prompt
+  schemas retain strict JSON output. Grounding, persistence and display use the
+  same internal contract. There is no separate composition or AI review call.
 - Paths: automatic on inline Company creation; manual `start_company_brain_generation`
   and `retry_company_brain_generation`; manual `request_company_brain_refresh`;
   `edit_company_brain` takes a full source-free snapshot

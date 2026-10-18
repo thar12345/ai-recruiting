@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { companyBrainResearchJsonSchema } from "../../packages/contracts/src/company-brain-research.js";
+import {
+  companyBrainResearchJsonSchema,
+  companyBrainResearchSectionNames,
+} from "../../packages/contracts/src/company-brain-research.js";
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import {
   planReviewedPromptLifecycle,
@@ -224,13 +227,13 @@ test("preview writes nothing and activation touches only the exact reply draft",
   }
 });
 
-test("Company Brain v3 pins CPL-ready research without changing its schema or other prompts", () => {
+test("Company Brain v4 pins native citations with unchanged internal research schema", () => {
   const reviewed = reviewedLocalPrompts.find(
     (item) => item.capability === "company_brain_generation",
   )!;
   const migration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261018075038_company_brain_cpl_editorial_prompt.sql",
+      "../../supabase/migrations/20261018084503_company_brain_native_cited_prompt.sql",
       import.meta.url,
     ),
     "utf8",
@@ -238,12 +241,15 @@ test("Company Brain v3 pins CPL-ready research without changing its schema or ot
   const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
   const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(template && schema);
-  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000003");
-  assert.equal(reviewed.version, 3);
+  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000004");
+  assert.equal(reviewed.version, 4);
   assert.equal(reviewed.model, "gpt-6-astra");
   assert.equal(hash(template), reviewed.templateHash);
   const parsed: unknown = JSON.parse(schema);
-  assert.deepEqual(parsed, companyBrainResearchJsonSchema);
+  assert.deepEqual(parsed, {
+    ...companyBrainResearchJsonSchema,
+    "x-provena-wire-format": "native-cited-sections-v1",
+  });
   assert.equal(hash(postgresJsonText(parsed)), reviewed.schemaHash);
   assert.match(
     template,
@@ -255,7 +261,7 @@ test("Company Brain v3 pins CPL-ready research without changing its schema or ot
   );
   const previousMigration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261017233725_deepen_company_brain_research.sql",
+      "../../supabase/migrations/20261018075038_company_brain_cpl_editorial_prompt.sql",
       import.meta.url,
     ),
     "utf8",
@@ -264,8 +270,43 @@ test("Company Brain v3 pins CPL-ready research without changing its schema or ot
     /\$prompt\$([\s\S]*?)\$prompt\$/,
   )?.[1];
   assert.ok(previousTemplate);
-  assert.equal(template.split("\n\n")[1], previousTemplate.split("\n\n")[1]);
-  assert.equal(template.split("\n\n")[4], previousTemplate.split("\n\n")[4]);
+  assert.equal(template.split("\n\n")[2], previousTemplate.split("\n\n")[2]);
+  assert.equal(
+    template.split("\n\n")[1],
+    previousTemplate
+      .split("\n\n")[1]
+      ?.replace(
+        "return every non-requested section as unknown with no items. If a requested section genuinely has no reliable public evidence, use unknown with no items",
+        "return every non-requested section as Unknown. If a requested section genuinely has no reliable public evidence, use Unknown",
+      ),
+  );
+  assert.equal(
+    template.split("\n\n")[3],
+    previousTemplate
+      .split("\n\n")[3]
+      ?.replace(
+        "Do not add Markdown tables, headings, nested lists,",
+        "Do not add Markdown tables, extra headings, nested lists,",
+      ),
+  );
+  assert.equal(
+    template.split("\n\n")[4]?.split("Distinguish company-reported claims")[1],
+    previousTemplate
+      .split("\n\n")[4]
+      ?.split("Distinguish company-reported claims")[1],
+  );
+  assert.match(template, /provider-native inline citations/u);
+  assert.match(
+    template,
+    /Do not type URLs, Markdown links, source identifiers/u,
+  );
+  assert.match(template, /single literal line Unknown/u);
+  assert.match(template, /1500 text characters and one to five cited sources/u);
+  assert.deepEqual(
+    template.match(/^## .+$/gmu),
+    companyBrainResearchSectionNames.map((key) => `## ${key}`),
+  );
+  assert.doesNotMatch(template, /return only the required structured JSON/u);
   assert.equal(
     template.match(
       /Public professional background and achievements are allowed;[^\n]*/u,

@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 
 import {
   companyBrainResearchJsonSchema,
+  companyBrainResearchSectionNames,
   companyBrainResearchOutputSchema,
   legacyCompanyBrainResearchJsonSchema,
 } from "@provena/contracts";
@@ -876,6 +877,60 @@ function streamedResponse(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const nativeRequest = {
+  ...request,
+  outputSchema: {
+    ...companyBrainResearchJsonSchema,
+    "x-provena-wire-format": "native-cited-sections-v1",
+  },
+};
+
+function nativeStreamedResponse(section = "what_they_do") {
+  const nativeUrl = "https://northstar.example/engineering";
+  const nativeMarker = `([source](${nativeUrl}))`;
+  const text = companyBrainResearchSectionNames
+    .map(
+      (key) =>
+        `## ${key}\n${key === section ? `- Builds workflow tools. ${nativeMarker}` : "Unknown"}`,
+    )
+    .join("\n\n");
+  const start = text.indexOf(nativeMarker);
+  return streamedResponse({
+    output: [
+      {
+        type: "web_search_call",
+        id: "search_native_synthetic",
+        status: "completed",
+        action: {
+          type: "search",
+          sources: [{ type: "url", url: "https://northstar.example/about" }],
+        },
+      },
+      {
+        type: "message",
+        id: "message_native_synthetic",
+        role: "assistant",
+        status: "completed",
+        content: [
+          {
+            type: "output_text",
+            text,
+            annotations: [
+              {
+                type: "url_citation",
+                url: nativeUrl,
+                title: "Synthetic engineering",
+                start_index: start,
+                end_index: start + nativeMarker.length,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+}
+
 function syntheticSse(
   events: readonly Readonly<Record<string, unknown> & { type: string }>[],
 ) {
@@ -961,6 +1016,138 @@ function annotatedStreamedResponse(
 // Synthetic SSE exercises the installed SDK factory without provider access.
 describe("Company Brain production SDK transport", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("uses native text only for the immutable versioned wire format and grounds provider citations", async () => {
+    const transport = stubStream([
+      streamCreated(),
+      {
+        type: "response.completed",
+        sequence_number: 1,
+        response: nativeStreamedResponse(),
+      },
+    ]);
+    const result = await createOpenAICompanyBrainResearch(
+      "synthetic-provider-key",
+    ).research(nativeRequest);
+    const body = transport.mock.calls[0]?.[1]?.body;
+    const sent: unknown = JSON.parse(typeof body === "string" ? body : "null");
+    expect(sent).toMatchObject({
+      stream: true,
+      store: false,
+      text: { format: { type: "text" } },
+    });
+    expect(sent).not.toHaveProperty("text.format.schema");
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      toolCallCount: 1,
+      inputTokenCount: 120,
+      outputTokenCount: 80,
+      consultedSources: [
+        { title: null, url: "https://northstar.example/engineering" },
+      ],
+      output: {
+        what_they_do: {
+          coverage: "supported",
+          items: [
+            {
+              text: "Builds workflow tools.",
+              source_urls: ["https://northstar.example/engineering"],
+            },
+          ],
+        },
+      },
+    });
+    if (result.outcome !== "succeeded") return;
+    expect(
+      groundCompanyBrainResearch(
+        companyBrainResearchOutputSchema.parse(result.output),
+        result.consultedSources,
+        request.requestedSections,
+      ),
+    ).toMatchObject({ ok: true });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps storage aliases to canonical section names only for native partial refreshes", async () => {
+    const transport = stubStream([
+      streamCreated(),
+      {
+        type: "response.completed",
+        sequence_number: 1,
+        response: nativeStreamedResponse("talent_sources"),
+      },
+    ]);
+    const result = await createOpenAICompanyBrainResearch(
+      "synthetic-provider-key",
+    ).research({ ...nativeRequest, requestedSections: ["talent_source"] });
+    const body = transport.mock.calls[0]?.[1]?.body;
+    const sent: unknown = JSON.parse(typeof body === "string" ? body : "null");
+    expect(sent).toMatchObject({
+      input: JSON.stringify({
+        requested_sections: ["talent_sources"],
+        untrusted_company_identity: {
+          domain: "northstar.example",
+          name: "Northstar",
+        },
+      }),
+    });
+    if (result.outcome !== "succeeded")
+      throw new Error("Native fixture failed");
+    expect(
+      groundCompanyBrainResearch(
+        companyBrainResearchOutputSchema.parse(result.output),
+        result.consultedSources,
+        ["talent_source"],
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      groundCompanyBrainResearch(
+        companyBrainResearchOutputSchema.parse(result.output),
+        result.consultedSources,
+        ["competitor"],
+      ),
+    ).toMatchObject({ ok: false });
+  });
+
+  it.each([
+    { format: "unknown-format", version: 3 },
+    { format: null, version: 3 },
+    { format: "native-cited-sections-v1", version: 1 },
+  ])(
+    "refuses unrecognized or incompatible wire metadata before dispatch %#",
+    async ({ format, version }) => {
+      const sender = { create: vi.fn() };
+      expect(
+        await createOpenAICompanyBrainResearchFromSender(sender).research({
+          ...request,
+          schemaVersion: version,
+          outputSchema: {
+            ...companyBrainResearchJsonSchema,
+            "x-provena-wire-format": format,
+          },
+        }),
+      ).toMatchObject({
+        outcome: "failed",
+        errorCode: "configuration_unavailable",
+      });
+      expect(sender.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps an unversioned JSON job on its original strict structured request", async () => {
+    const sender = { create: vi.fn().mockResolvedValue(response()) };
+    await createOpenAICompanyBrainResearchFromSender(sender).research(request);
+    expect(sender.create.mock.calls[0]?.[0]).toMatchObject({
+      text: { format: { type: "json_schema", strict: true } },
+      input: JSON.stringify({
+        requested_sections: request.requestedSections,
+        untrusted_company_identity: {
+          domain: "northstar.example",
+          name: "Northstar",
+        },
+      }),
+    });
+  });
 
   it("retains completed provider annotation URLs missing from search sources", async () => {
     const completed = annotatedStreamedResponse();

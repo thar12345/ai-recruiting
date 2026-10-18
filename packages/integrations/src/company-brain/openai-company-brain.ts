@@ -13,6 +13,7 @@ import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
+import { parseNativeCompanyBrainResearch } from "./native-company-brain-research.ts";
 
 type CompanyBrainOpenAIRequest = Readonly<{
   background: false;
@@ -26,12 +27,14 @@ type CompanyBrainOpenAIRequest = Readonly<{
   store: false;
   stream: false;
   text: Readonly<{
-    format: Readonly<{
-      name: string;
-      schema: Record<string, unknown>;
-      strict: true;
-      type: "json_schema";
-    }>;
+    format:
+      | Readonly<{
+          name: string;
+          schema: Record<string, unknown>;
+          strict: true;
+          type: "json_schema";
+        }>
+      | Readonly<{ type: "text" }>;
   }>;
   tool_choice: "required";
   tools: [Readonly<{ external_web_access: true; type: "web_search" }>];
@@ -278,9 +281,20 @@ function consultedSources(
 
 function companyInput(
   request: Parameters<CompanyBrainResearchPort["research"]>[0],
+  nativeCitations: boolean,
 ): string {
   return JSON.stringify({
-    requested_sections: request.requestedSections,
+    requested_sections: nativeCitations
+      ? request.requestedSections.map((section) =>
+          section === "competitor"
+            ? "competitors"
+            : section === "selling_point"
+              ? "selling_points"
+              : section === "talent_source"
+                ? "talent_sources"
+                : section,
+        )
+      : request.requestedSections,
     untrusted_company_identity: {
       domain: request.company.domain,
       name: request.company.name,
@@ -296,6 +310,16 @@ export function createOpenAICompanyBrainResearchFromSender(
     async research(
       request: Parameters<CompanyBrainResearchPort["research"]>[0],
     ) {
+      if (!isRecord(request.outputSchema))
+        return failure("configuration_unavailable", false);
+      const wireFormat = request.outputSchema["x-provena-wire-format"];
+      if (
+        wireFormat !== undefined &&
+        (wireFormat !== "native-cited-sections-v1" ||
+          request.schemaVersion !== 3)
+      )
+        return failure("configuration_unavailable", false);
+      const nativeCitations = wireFormat === "native-cited-sections-v1";
       const providerSchema = projectProviderSchema(request.outputSchema);
       if (providerSchema === null) {
         return failure("configuration_unavailable", false);
@@ -309,7 +333,7 @@ export function createOpenAICompanyBrainResearchFromSender(
           {
             background: false,
             include: ["web_search_call.action.sources"],
-            input: companyInput(request),
+            input: companyInput(request, nativeCitations),
             instructions: request.promptTemplate,
             max_output_tokens: deepResearch ? 32_000 : 4_000,
             max_tool_calls: deepResearch ? 16 : 4,
@@ -320,12 +344,14 @@ export function createOpenAICompanyBrainResearchFromSender(
             store: false,
             stream: false,
             text: {
-              format: {
-                name: `company_brain_generation_v${request.schemaVersion}`,
-                schema: providerSchema,
-                strict: true,
-                type: "json_schema",
-              },
+              format: nativeCitations
+                ? { type: "text" }
+                : {
+                    name: `company_brain_generation_v${request.schemaVersion}`,
+                    schema: providerSchema,
+                    strict: true,
+                    type: "json_schema",
+                  },
             },
             tool_choice: "required",
             tools: [{ external_web_access: true, type: "web_search" }],
@@ -356,6 +382,16 @@ export function createOpenAICompanyBrainResearchFromSender(
         response.incomplete_details !== null
       ) {
         return failure("provider_incomplete", false, metadata);
+      }
+      if (nativeCitations) {
+        const parsed = parseNativeCompanyBrainResearch(response);
+        if (!parsed.ok) return failure(parsed.errorCode, false, metadata);
+        return Object.freeze({
+          ...metadata,
+          consultedSources: parsed.consultedSources,
+          outcome: "succeeded" as const,
+          output: parsed.output,
+        });
       }
       const sources = consultedSources(response, deepResearch);
       if (sources === null) {

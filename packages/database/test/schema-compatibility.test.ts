@@ -370,12 +370,35 @@ describe("schema compatibility", () => {
     //
     // Nine-section Company Brain versions require both runtimes to understand
     // schema 3; older readers reject its sections.
-    // An inactive editorial-only prompt uses the same schema and runtime doors.
-    // Only the checked head advances; the Company Brain runtime floor stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261018075038");
+    // The inactive editorial-only prompt preserved the schema and runtime doors.
+    // Native cited transport needs a new worker; older workers would send JSON.
+    // The ledger and worker minimum advance, while web reads unchanged schema 3.
+    expect(MAX_SCHEMA_REVISION).toBe("20261018084503");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261017233725");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261017233725");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261017233725");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261018084503");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261018084503");
+  });
+  it("rejects pre-native workers and accepts unchanged web storage reads", () => {
+    expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION > "20261018075038").toBe(true);
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: "20261018075038",
+          minimumRuntimeRevision: "20261017233725",
+        },
+        WORKER_MIN_SCHEMA_REVISION,
+      ),
+    ).toEqual({ status: "incompatible" });
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: MAX_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WEB_MIN_SCHEMA_REVISION,
+      ).status,
+    ).toBe("compatible");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

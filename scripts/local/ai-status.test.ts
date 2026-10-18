@@ -187,14 +187,14 @@ test("hosted and unsupported targets fail before acquiring the local lock", asyn
   }
 });
 
-test("Company Brain readiness pins the reviewed editorial prompt without changing Role Brain", () => {
+test("Company Brain readiness pins the reviewed native-citation prompt without changing Role Brain", () => {
   assert.deepEqual(
     localAiPromptExpectations.find(
       ([capability]) => capability === "company_brain_generation",
     ),
     [
       "company_brain_generation",
-      "a3000000-0000-4000-8000-000000000003",
+      "a3000000-0000-4000-8000-000000000004",
       "gpt-6-astra",
     ],
   );

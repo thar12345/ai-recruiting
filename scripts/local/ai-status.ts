@@ -39,7 +39,7 @@ export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
   [
     "company_brain_generation",
-    "a3000000-0000-4000-8000-000000000003",
+    "a3000000-0000-4000-8000-000000000004",
     "gpt-6-astra",
   ] as const,
 ]);
