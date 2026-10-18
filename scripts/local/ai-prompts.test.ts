@@ -227,13 +227,13 @@ test("preview writes nothing and activation touches only the exact reply draft",
   }
 });
 
-test("Company Brain v4 pins native citations with unchanged internal research schema", () => {
+test("Company Brain v5 pins source coherence with unchanged native transport", () => {
   const reviewed = reviewedLocalPrompts.find(
     (item) => item.capability === "company_brain_generation",
   )!;
   const migration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261018084503_company_brain_native_cited_prompt.sql",
+      "../../supabase/migrations/20261018091412_company_brain_source_coherent_prompt.sql",
       import.meta.url,
     ),
     "utf8",
@@ -241,10 +241,31 @@ test("Company Brain v4 pins native citations with unchanged internal research sc
   const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
   const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(template && schema);
-  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000004");
-  assert.equal(reviewed.version, 4);
+  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000005");
+  assert.equal(reviewed.version, 5);
   assert.equal(reviewed.model, "gpt-6-astra");
   assert.equal(hash(template), reviewed.templateHash);
+  const v4Migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261018084503_company_brain_native_cited_prompt.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const v4Template = v4Migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const v4Schema = v4Migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(v4Template && v4Schema);
+  const coherenceInstruction =
+    "Every material factual clause must be supported by the native citations attached to its bullet. When combining facts supported by different pages, include each supporting native citation or split the facts into separate source-coherent bullets. Cite funding rounds, prior career achievements, and publications independently: an earlier announcement does not support a later milestone, and a profile does not support an unrelated product achievement. ";
+  assert.equal(
+    template,
+    v4Template.replace(
+      "Use the web tool's native citation mechanism",
+      coherenceInstruction + "Use the web tool's native citation mechanism",
+    ),
+  );
+  assert.equal(schema, v4Schema);
+
   const parsed: unknown = JSON.parse(schema);
   assert.deepEqual(parsed, {
     ...companyBrainResearchJsonSchema,
