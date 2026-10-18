@@ -87,7 +87,14 @@ async function saveWhatTheyDo(
     )
     .fill(reason);
   await page.getByRole("button", { name: brain.editor.save }).click();
-  await expect(page.getByText(text, { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("list", {
+        name: brain.factsLabel.replace("{section}", brain.sections.whatTheyDo),
+        exact: true,
+      })
+      .getByText(text, { exact: true }),
+  ).toBeVisible();
 }
 
 test.describe("persisted Company page", () => {
