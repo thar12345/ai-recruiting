@@ -224,13 +224,13 @@ test("preview writes nothing and activation touches only the exact reply draft",
   }
 });
 
-test("Company Brain v2 pins deeper nine-section research without changing Role Brain or campaign prompts", () => {
+test("Company Brain v3 pins CPL-ready research without changing its schema or other prompts", () => {
   const reviewed = reviewedLocalPrompts.find(
     (item) => item.capability === "company_brain_generation",
   )!;
   const migration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261017233725_deepen_company_brain_research.sql",
+      "../../supabase/migrations/20261018075038_company_brain_cpl_editorial_prompt.sql",
       import.meta.url,
     ),
     "utf8",
@@ -238,8 +238,8 @@ test("Company Brain v2 pins deeper nine-section research without changing Role B
   const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
   const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(template && schema);
-  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000002");
-  assert.equal(reviewed.version, 2);
+  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000003");
+  assert.equal(reviewed.version, 3);
   assert.equal(reviewed.model, "gpt-6-astra");
   assert.equal(hash(template), reviewed.templateHash);
   const parsed: unknown = JSON.parse(schema);
@@ -253,6 +253,42 @@ test("Company Brain v2 pins deeper nine-section research without changing Role B
     template,
     /not as requirements for a particular Role|never as requirements for a particular Role/u,
   );
+  const previousMigration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261017233725_deepen_company_brain_research.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const previousTemplate = previousMigration.match(
+    /\$prompt\$([\s\S]*?)\$prompt\$/,
+  )?.[1];
+  assert.ok(previousTemplate);
+  assert.equal(template.split("\n\n")[1], previousTemplate.split("\n\n")[1]);
+  assert.equal(template.split("\n\n")[4], previousTemplate.split("\n\n")[4]);
+  assert.equal(
+    template.match(
+      /Public professional background and achievements are allowed;[^\n]*/u,
+    )?.[0],
+    previousTemplate.match(
+      /Public professional background and achievements are allowed;[^\n]*/u,
+    )?.[0],
+  );
+  assert.match(template, /Lead with the strongest concrete fact/u);
+  assert.match(template, /one or two concise sentences/u);
+  assert.match(
+    template,
+    /Do not narrate the research process, list unavailable metrics, or advise the CPL what to verify/u,
+  );
+  assert.match(
+    template,
+    /both attributable prior work and concrete achievements building this Company/u,
+  );
+  assert.match(
+    template,
+    /rather than repeat the full fundraising or customer lists/u,
+  );
+  assert.doesNotMatch(migration, /update app\.ai_prompt_versions/iu);
   assert.equal(
     reviewedLocalPrompts.some(
       (item) => item.capability === "role_brain_generation",

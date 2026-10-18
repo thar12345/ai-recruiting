@@ -198,6 +198,25 @@ function sourceTitle(
   return [...title].length <= 300 ? title : null;
 }
 
+function pageWithoutTracking(url: string): string {
+  const page = new URL(url);
+  for (const name of [
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "utm_id",
+    "gclid",
+    "fbclid",
+    "msclkid",
+    "trk",
+  ]) {
+    page.searchParams.delete(name);
+  }
+  return page.toString();
+}
+
 export function deriveCompanyBrainContentState(
   coverage: Readonly<
     Partial<Record<CompanyBrainSection, CompanyBrainCoverage>>
@@ -270,6 +289,14 @@ export function groundCompanyBrainResearch(
   const consultedSiteRoots = new Set(
     [...sources.keys()].map((url) => `${new URL(url).origin}/`),
   );
+  // Resolve analytics aliases to observed URLs, retaining content query parameters.
+  const recordedPages = new Map<string, string>();
+  if (schemaVersion === 3) {
+    for (const url of sources.keys()) {
+      const page = pageWithoutTracking(url);
+      if (!recordedPages.has(page)) recordedPages.set(page, url);
+    }
+  }
 
   const requested = new Set(requestedSections);
   const coverage = {} as Record<CompanyBrainSection, CompanyBrainCoverage>;
@@ -309,7 +336,11 @@ export function groundCompanyBrainResearch(
         return invalid("company_brain_output_invalid");
       }
       seenText.add(normalizedKey);
-      const sourceUrls = item.source_urls.map(normalizeCompanyBrainSourceUrl);
+      const sourceUrls = item.source_urls.map((citation) => {
+        const url = normalizeCompanyBrainSourceUrl(citation);
+        if (url === null || sources.has(url)) return url;
+        return recordedPages.get(pageWithoutTracking(url)) ?? url;
+      });
       if (
         (schemaVersion === 3 &&
           (sourceUrls.length < 1 || sourceUrls.length > 5)) ||

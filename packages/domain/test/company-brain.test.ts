@@ -377,6 +377,88 @@ describe("Company Brain grounding", () => {
     }
   });
 
+  it("resolves analytics-only citation differences to the exact recorded page", () => {
+    const recorded =
+      "https://research.example/company?article=1&utm_source=linkedin&trk=feed";
+    const research = output();
+    research.what_they_do.items[0]!.source_urls = [
+      "https://research.example/company?article=1",
+    ];
+    const result = groundCompanyBrainResearch(
+      research,
+      [{ url: recorded }],
+      companyBrainSections,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.items[0]?.sourceUrls).toEqual([recorded]);
+    expect(result.value.sources.map((source) => source.url)).toEqual([
+      recorded,
+    ]);
+    expect(result.value.canonicalContent).toContain(recorded);
+  });
+
+  it("does not treat a different document, host or content query as a tracking alias", () => {
+    for (const cited of [
+      "https://research.example/company?article=2",
+      "https://research.example/other?article=1",
+      "https://other.example/company?article=1",
+      "https://research.example/company?article=1&ref=other",
+    ]) {
+      const research = output();
+      research.what_they_do.items[0]!.source_urls = [cited];
+      expect(
+        groundCompanyBrainResearch(
+          research,
+          [{ url: "https://research.example/company?article=1&trk=feed" }],
+          companyBrainSections,
+        ),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "company_brain_sources_invalid" },
+      });
+    }
+  });
+
+  it("rejects two citations that resolve to the same recorded page", () => {
+    const research = output();
+    research.what_they_do.items[0]!.source_urls = [
+      "https://research.example/company",
+      "https://research.example/company?utm_source=other",
+    ];
+    expect(
+      groundCompanyBrainResearch(
+        research,
+        [{ url: "https://research.example/company?trk=feed" }],
+        companyBrainSections,
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "company_brain_sources_invalid" },
+    });
+  });
+
+  it.each([1, 2])(
+    "keeps schema %i citations exact despite tracking parameters",
+    (version) => {
+      const research = output();
+      research.what_they_do.items[0]!.source_urls = [
+        "https://research.example/company",
+      ];
+      expect(
+        groundCompanyBrainResearch(
+          research,
+          [{ url: "https://research.example/company?trk=feed" }],
+          companyBrainLegacySections,
+          version,
+        ),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "company_brain_sources_invalid" },
+      });
+    },
+  );
+
   it("rejects obvious personal contact data", () => {
     const unsafe = output();
     unsafe.what_they_do.items[0]!.text = "Contact person@example.com";

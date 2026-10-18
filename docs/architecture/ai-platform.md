@@ -113,13 +113,16 @@ All adapters start with `import "server-only"` and share a shape.
 - Sourcing chat is the only function-tool user. See
   [sourcing-chat.md](sourcing-chat.md). The executor owns schema validation,
   caps, pacing admission and the grounded company set.
-- Company Brain uses only the hosted `web_search` tool, required, with a call
-  cap. Consulted sources come from completed `web_search_call` items, and the use
-  case grounds items against them. The research response allows sixteen hosted
-  tool actions, a bounded output and an eight-minute timeout. The nine-section
-  job uses a longer lease so its response can finish before the claim expires.
-  Only cited sources are persisted for that contract. Source membership verifies
-  that a page was consulted; it is not a separate factual review of its claims.
+- Company Brain requires hosted `web_search` with a call cap. For nine-section
+  research, source authority includes completed search/open/find action URLs and
+  validated native `url_citation` annotations on completed output messages.
+  Annotations require a completed hosted search and valid text coordinates.
+  Model-authored JSON URLs alone cannot extend the provider-recorded source set.
+  Historical research retains its search-source contract. The research response
+  allows sixteen hosted actions, bounded output and an eight-minute timeout.
+  Its longer job lease accommodates that response. Only cited sources are saved.
+  Membership records provider citation authority; it proves neither that a page
+  was opened nor that its claims are true.
 - Every other capability is tool-free.
 
 ## Cost and usage accounting

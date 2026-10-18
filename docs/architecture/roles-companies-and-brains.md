@@ -255,14 +255,17 @@ requirements.
   section. Historical five-section versions remain readable and editable.
   Refresh can add missing sections while preserving human-edited sections.
   Contract validation is in `packages/contracts/src/company-brain-research.ts`.
-- Grounding: `groundCompanyBrainResearch` accepts an item only when every cited
-  URL is in the completed provider `web_search` source set or is the front page
-  (`https://<host>/`) of a site in that set, which the search reports by its
-  deep pages while the model cites the site itself. An admitted front page is
-  stored as a source titled by its host. Any other unconsulted URL is rejected,
-  as is obvious personal data. Each consulted URL and title is validated before
-  repeated canonical URLs are coalesced. The first validated observation
-  supplies the stored title. Duplicate citations within an item remain invalid.
+- Grounding: `groundCompanyBrainResearch` requires every item citation to match
+  provider-recorded source authority or the front page of a recorded site.
+  Nine-section research includes completed search/open/find action URLs and
+  validated native citation annotations on completed output messages; annotation
+  authority also requires a completed hosted search. Model JSON URLs alone grant
+  no authority. Membership proves neither page opening nor factual accuracy.
+  Known analytics-only query aliases resolve to the actual recorded URL, keeping
+  its host, path and content parameters. Historical research keeps exact matching.
+  An admitted site front page uses its host as title. URL and title validation
+  precedes duplicate coalescing; the first valid observation supplies the title.
+  Duplicate item citations and obvious personal data remain invalid.
 - Adapter: `packages/integrations/src/company-brain/openai-company-brain.ts`,
   one Responses call with the hosted `web_search` tool required. The model
   returns the section items directly. There is no separate composition or AI

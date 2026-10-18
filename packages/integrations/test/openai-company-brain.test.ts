@@ -909,9 +909,232 @@ function stubStream(
   return transport;
 }
 
+function annotatedStreamedResponse(
+  annotation: Record<string, unknown> = {},
+  messageStatus = "completed",
+) {
+  const base = streamedResponse();
+  const output: Record<string, unknown> = Object.fromEntries(
+    Object.keys(companyBrainResearchJsonSchema.properties).map((section) => [
+      section,
+      { coverage: "unknown", items: [] },
+    ]),
+  );
+  output.technology_and_engineering = {
+    coverage: "supported",
+    items: [
+      {
+        text: "Builds durable workflow execution.",
+        source_urls: ["https://northstar.example/engineering"],
+      },
+    ],
+  };
+  return streamedResponse({
+    output: [
+      ...base.output.slice(0, 1),
+      {
+        type: "message",
+        id: "annotated_message_synthetic",
+        role: "assistant",
+        status: messageStatus,
+        content: [
+          {
+            type: "output_text",
+            text: JSON.stringify(output),
+            annotations: [
+              {
+                type: "url_citation",
+                url: "https://northstar.example/engineering",
+                title: "Engineering",
+                start_index: 0,
+                end_index: 1,
+                ...annotation,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+}
+
 // Synthetic SSE exercises the installed SDK factory without provider access.
 describe("Company Brain production SDK transport", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("retains completed provider annotation URLs missing from search sources", async () => {
+    const completed = annotatedStreamedResponse();
+    const transport = stubStream([
+      streamCreated(),
+      { type: "response.completed", sequence_number: 1, response: completed },
+    ]);
+    const result = await createOpenAICompanyBrainResearch(
+      "synthetic-provider-key",
+    ).research(request);
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      consultedSources: [
+        { title: null, url: "https://northstar.example/about" },
+        { title: null, url: "https://northstar.example/engineering" },
+      ],
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+    if (result.outcome !== "succeeded") return;
+    expect(
+      groundCompanyBrainResearch(
+        companyBrainResearchOutputSchema.parse(result.output),
+        result.consultedSources,
+        request.requestedSections,
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
+  it.each(["incomplete", "failed"])(
+    "does not admit annotations from an overall %s response",
+    async (status) => {
+      const transport = stubStream([
+        streamCreated(),
+        {
+          type: `response.${status}`,
+          sequence_number: 1,
+          response: {
+            ...annotatedStreamedResponse(),
+            status,
+            error:
+              status === "failed"
+                ? { code: "server_error", message: "synthetic failure" }
+                : null,
+            incomplete_details:
+              status === "incomplete" ? { reason: "max_output_tokens" } : null,
+          },
+        },
+      ]);
+      const result = await createOpenAICompanyBrainResearch(
+        "synthetic-provider-key",
+      ).research(request);
+      expect(result).toMatchObject({
+        outcome: "failed",
+        errorCode:
+          status === "failed" ? "provider_unavailable" : "provider_incomplete",
+      });
+      expect(transport).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([1, 2])(
+    "keeps annotation URLs outside legacy schema %s authority",
+    async (schemaVersion) => {
+      stubStream([
+        streamCreated(),
+        {
+          type: "response.completed",
+          sequence_number: 1,
+          response: annotatedStreamedResponse(),
+        },
+      ]);
+      const result = await createOpenAICompanyBrainResearch(
+        "synthetic-provider-key",
+      ).research({ ...request, schemaVersion });
+      expect(result).toMatchObject({
+        outcome: "succeeded",
+        consultedSources: [
+          { title: null, url: "https://northstar.example/about" },
+        ],
+      });
+    },
+  );
+
+  it.each(["in_progress", "incomplete", "failed"])(
+    "does not admit citations from a %s message",
+    async (status) => {
+      stubStream([
+        streamCreated(),
+        {
+          type: "response.completed",
+          sequence_number: 1,
+          response: annotatedStreamedResponse({}, status),
+        },
+      ]);
+      const result = await createOpenAICompanyBrainResearch(
+        "synthetic-provider-key",
+      ).research(request);
+      expect(result).toMatchObject({
+        outcome: "succeeded",
+        consultedSources: [
+          { title: null, url: "https://northstar.example/about" },
+        ],
+      });
+    },
+  );
+
+  it("does not mistake noncitation annotations for provider web authority", async () => {
+    stubStream([
+      streamCreated(),
+      {
+        type: "response.completed",
+        sequence_number: 1,
+        response: annotatedStreamedResponse({ type: "file_citation" }),
+      },
+    ]);
+    const result = await createOpenAICompanyBrainResearch(
+      "synthetic-provider-key",
+    ).research(request);
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      consultedSources: [
+        { title: null, url: "https://northstar.example/about" },
+      ],
+    });
+  });
+
+  it.each([
+    { url: "javascript:alert(1)" },
+    { url: "http://127.0.0.1/private" },
+    { url: 42 },
+    { title: null },
+    { start_index: -1 },
+    { start_index: 1.5 },
+    { start_index: 2, end_index: 1 },
+    { end_index: Number.MAX_SAFE_INTEGER },
+  ])(
+    "fails closed on malformed relevant provider citation %#",
+    async (annotation) => {
+      stubStream([
+        streamCreated(),
+        {
+          type: "response.completed",
+          sequence_number: 1,
+          response: annotatedStreamedResponse(annotation),
+        },
+      ]);
+      const result = await createOpenAICompanyBrainResearch(
+        "synthetic-provider-key",
+      ).research(request);
+      expect(result).toMatchObject({
+        outcome: "failed",
+        errorCode: "company_brain_sources_invalid",
+      });
+    },
+  );
+
+  it("does not let annotations replace a completed research tool call", async () => {
+    const completed = annotatedStreamedResponse();
+    stubStream([
+      streamCreated(),
+      {
+        type: "response.completed",
+        sequence_number: 1,
+        response: { ...completed, output: completed.output.slice(1) },
+      },
+    ]);
+    const result = await createOpenAICompanyBrainResearch(
+      "synthetic-provider-key",
+    ).research(request);
+    expect(result).toMatchObject({
+      outcome: "failed",
+      errorCode: "company_brain_sources_invalid",
+    });
+  });
 
   it("receives streamed headers while retaining one final JSON result, completed sources, and usage", async () => {
     const completed = streamedResponse();

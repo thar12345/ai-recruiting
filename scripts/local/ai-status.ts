@@ -37,7 +37,11 @@ function expectedPrompt(
 export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_generation", "a2", "1", "luna"),
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
-  expectedPrompt("company_brain_generation", "a3", "1", "luna"),
+  [
+    "company_brain_generation",
+    "a3000000-0000-4000-8000-000000000003",
+    "gpt-6-astra",
+  ] as const,
 ]);
 const aiJobTypes = [
   "generate-role-brain-v1",

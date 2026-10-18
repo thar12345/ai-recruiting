@@ -555,7 +555,7 @@ jobs:
           if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            test "${TARGET_SCHEMA_HEAD}" = "20261017233725"
+            test "${TARGET_SCHEMA_HEAD}" = "20261018075038"
             test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261017233725"
 
             test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"
@@ -656,10 +656,10 @@ jobs:
                 expected_sha="${GITHUB_SHA}"
                 jq --exit-status --arg minimum "${target_minimum}" '
                   .status == "ready" and
-                  .schemaRevision == "20261017233725" and
+                  .schemaRevision == "20261018075038" and
                   .minimumRuntimeSchemaRevision == "20261017233725" and
                   .runtimeMinimumSchemaRevision == $minimum and
-                  .runtimeMaximumSchemaRevision == "20261017233725" and
+                  .runtimeMaximumSchemaRevision == "20261018075038" and
 
                   .sendingReleaseEnabled == false and
                   .slackClientApprovalEnabled == false

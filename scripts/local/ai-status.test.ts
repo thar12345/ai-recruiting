@@ -186,3 +186,26 @@ test("hosted and unsupported targets fail before acquiring the local lock", asyn
     assert.deepEqual(calls, { database: 0, probe: 0, session: 0 });
   }
 });
+
+test("Company Brain readiness pins the reviewed editorial prompt without changing Role Brain", () => {
+  assert.deepEqual(
+    localAiPromptExpectations.find(
+      ([capability]) => capability === "company_brain_generation",
+    ),
+    [
+      "company_brain_generation",
+      "a3000000-0000-4000-8000-000000000003",
+      "gpt-6-astra",
+    ],
+  );
+  assert.deepEqual(
+    localAiPromptExpectations.find(
+      ([capability]) => capability === "role_brain_generation",
+    ),
+    [
+      "role_brain_generation",
+      "a2000000-0000-4000-8000-000000000001",
+      "gpt-5.6-luna",
+    ],
+  );
+});
