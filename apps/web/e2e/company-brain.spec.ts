@@ -213,12 +213,16 @@ test.describe("persisted Company page", () => {
       "Corrected synthetic positioning",
     );
     await page.reload();
-    await companyPage(page, fixture.companyName);
+    const reloadedMain = await companyPage(page, fixture.companyName);
     await expect(
-      page.getByText("Synthetic edited company positioning", { exact: true }),
+      reloadedMain.getByText("Synthetic edited company positioning", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
-      page.getByText("Persisted nine founders_and_team", { exact: true }),
+      reloadedMain.getByText("Persisted nine founders_and_team", {
+        exact: true,
+      }),
     ).toBeVisible();
   });
 
