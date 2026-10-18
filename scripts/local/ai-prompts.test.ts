@@ -395,11 +395,66 @@ test("Company Brain v7 retires talent research without changing the historical w
   const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
   const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(template && schema);
-  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000007");
-  assert.equal(reviewed.version, 7);
+  assert.equal(
+    hash(template),
+    "837fbb6e6f7effb33ff4efc821641b926e73fad2d5096d0aaddbb78a053465d3",
+  );
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.match(template, /Research only the eight current sections/u);
+  assert.match(
+    template,
+    /talent_sources is a retired compatibility field: always return Unknown/u,
+  );
+  assert.doesNotMatch(
+    template,
+    /talent_sources: Company-wide recruiting hypotheses/u,
+  );
+  assert.deepEqual(JSON.parse(schema), {
+    ...companyBrainResearchJsonSchema,
+    "x-provena-wire-format": "native-cited-sections-v1",
+  });
+});
+
+test("Company Brain v8 keeps factual bullets within one inspected source page", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (row) => row.capability === "company_brain_generation",
+  )!;
+  const migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261018213944_company_brain_source_coherent_bullets.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000008");
+  assert.equal(reviewed.version, 8);
   assert.equal(hash(template), reviewed.templateHash);
   assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
   assert.match(template, /Research only the eight current sections/u);
+  assert.match(
+    template,
+    /Every factual clause in that bullet must be established by that same page/u,
+  );
+  assert.match(
+    template,
+    /A related fact found on another page belongs in a separate bullet/u,
+  );
+  assert.match(template, /exactly one provider-native inline citation/u);
+  assert.match(
+    template,
+    /State a funding total only when that page reports it/u,
+  );
+  assert.match(
+    template,
+    /Do not attach an uncited second side to a comparison/u,
+  );
+  assert.doesNotMatch(
+    template,
+    /one to five cited sources|A comparison may use multiple pages/u,
+  );
   assert.match(
     template,
     /talent_sources is a retired compatibility field: always return Unknown/u,
