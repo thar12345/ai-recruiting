@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -9,7 +9,10 @@ import {
 } from "@provena/contracts";
 import { groundCompanyBrainResearch } from "@provena/domain";
 
-import { createOpenAICompanyBrainResearchFromSender } from "../src/company-brain/openai-company-brain.js";
+import {
+  createOpenAICompanyBrainResearch,
+  createOpenAICompanyBrainResearchFromSender,
+} from "../src/company-brain/openai-company-brain.js";
 
 const request = Object.freeze({
   company: Object.freeze({ domain: "northstar.example", name: "Northstar" }),
@@ -827,5 +830,243 @@ describe("OpenAI Company Brain adapter", () => {
       outcome: "failed",
     });
     expect(sender.create).not.toHaveBeenCalled();
+  });
+});
+
+function streamedResponse(overrides: Record<string, unknown> = {}) {
+  const output = Object.fromEntries(
+    Object.keys(companyBrainResearchJsonSchema.properties).map((section) => [
+      section,
+      { coverage: "unknown", items: [] },
+    ]),
+  );
+  return {
+    id: "resp_stream_synthetic",
+    object: "response",
+    status: "completed",
+    error: null,
+    incomplete_details: null,
+    usage: { input_tokens: 120, output_tokens: 80, total_tokens: 200 },
+    output: [
+      {
+        type: "web_search_call",
+        id: "search_stream_synthetic",
+        status: "completed",
+        action: {
+          type: "search",
+          query: "Northstar northstar.example",
+          sources: [{ type: "url", url: "https://northstar.example/about" }],
+        },
+      },
+      {
+        type: "message",
+        id: "message_stream_synthetic",
+        role: "assistant",
+        status: "completed",
+        content: [
+          {
+            type: "output_text",
+            annotations: [],
+            text: JSON.stringify(output),
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function syntheticSse(
+  events: readonly Readonly<Record<string, unknown> & { type: string }>[],
+) {
+  return events
+    .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .join("");
+}
+
+function streamCreated() {
+  return {
+    type: "response.created",
+    sequence_number: 0,
+    response: streamedResponse({
+      status: "in_progress",
+      output: [],
+      usage: null,
+    }),
+  };
+}
+
+function stubStream(
+  events: readonly Readonly<Record<string, unknown> & { type: string }>[],
+) {
+  const transport = vi.fn<typeof fetch>(
+    async () =>
+      new Response(syntheticSse(events) + "data: [DONE]\n\n", {
+        headers: { "content-type": "text/event-stream" },
+      }),
+  );
+  vi.stubGlobal("fetch", transport);
+  return transport;
+}
+
+// Synthetic SSE exercises the installed SDK factory without provider access.
+describe("Company Brain production SDK transport", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("receives streamed headers while retaining one final JSON result, completed sources, and usage", async () => {
+    const completed = streamedResponse();
+    const transport = stubStream([
+      streamCreated(),
+      { type: "response.completed", sequence_number: 1, response: completed },
+    ]);
+    const result = await createOpenAICompanyBrainResearch(
+      "synthetic-provider-key",
+    ).research(request);
+    expect(transport).toHaveBeenCalledTimes(1);
+    const body = transport.mock.calls[0]?.[1]?.body;
+    expect(typeof body).toBe("string");
+    expect(JSON.parse(typeof body === "string" ? body : "null")).toMatchObject({
+      stream: true,
+      store: false,
+      background: false,
+      max_tool_calls: 16,
+      max_output_tokens: 32_000,
+      reasoning: { effort: "high" },
+    });
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      providerResponseId: completed.id,
+      inputTokenCount: 120,
+      outputTokenCount: 80,
+      toolCallCount: 1,
+      usageMeasurementStatus: "reported",
+      consultedSources: [
+        { title: null, url: "https://northstar.example/about" },
+      ],
+    });
+    if (result.outcome !== "succeeded") return;
+    expect(companyBrainResearchOutputSchema.parse(result.output)).toEqual(
+      Object.fromEntries(
+        Object.keys(companyBrainResearchJsonSchema.properties).map(
+          (section) => [section, { coverage: "unknown", items: [] }],
+        ),
+      ),
+    );
+  });
+
+  it.each([
+    [
+      "response.incomplete",
+      {
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+      },
+      "provider_incomplete",
+    ],
+    [
+      "response.failed",
+      {
+        status: "failed",
+        error: { code: "server_error", message: "synthetic private failure" },
+      },
+      "provider_unavailable",
+    ],
+    [
+      "response.completed",
+      {
+        output: [
+          {
+            type: "message",
+            id: "refusal_stream_synthetic",
+            role: "assistant",
+            status: "completed",
+            content: [
+              { type: "refusal", refusal: "synthetic private refusal" },
+            ],
+          },
+        ],
+      },
+      "provider_refused",
+    ],
+  ] as const)(
+    "rejects terminal %s without another request",
+    async (type, overrides, errorCode) => {
+      const transport = stubStream([
+        streamCreated(),
+        { type, sequence_number: 1, response: streamedResponse(overrides) },
+      ]);
+      const result = await createOpenAICompanyBrainResearch(
+        "synthetic-provider-key",
+      ).research(request);
+      expect(result).toMatchObject({ outcome: "failed", errorCode });
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(result)).not.toContain("synthetic private");
+    },
+  );
+
+  it("rejects a cleanly truncated stream that never completes", async () => {
+    const transport = stubStream([streamCreated()]);
+    const result = await createOpenAICompanyBrainResearch(
+      "synthetic-provider-key",
+    ).research(request);
+    expect(result).toMatchObject({
+      outcome: "failed",
+      errorCode: "provider_incomplete",
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry a disconnected research stream", async () => {
+    const encoder = new TextEncoder();
+    const transport = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(syntheticSse([streamCreated()])),
+              );
+            },
+            pull(controller) {
+              controller.error(new Error("synthetic private disconnect"));
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+    vi.stubGlobal("fetch", transport);
+    const result = await createOpenAICompanyBrainResearch(
+      "synthetic-provider-key",
+    ).research(request);
+    expect(result).toMatchObject({
+      outcome: "failed",
+      errorCode: "provider_unknown_failure",
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(result)).not.toContain("synthetic private");
+  });
+
+  it("keeps zero SDK retries on an initial transient HTTP failure", async () => {
+    const transport = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "server_error",
+              message: "synthetic private failure",
+            },
+          }),
+          { status: 503, headers: { "content-type": "application/json" } },
+        ),
+    );
+    vi.stubGlobal("fetch", transport);
+    const result = await createOpenAICompanyBrainResearch(
+      "synthetic-provider-key",
+    ).research(request);
+    expect(result).toMatchObject({
+      outcome: "failed",
+      errorCode: "provider_unavailable",
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 });

@@ -345,7 +345,11 @@ export function createOpenAICompanyBrainResearch(
     timeout: timeoutMilliseconds,
   });
   return createOpenAICompanyBrainResearchFromSender({
-    create: (body, options) => client.responses.create(body, options),
+    // Receive headers before long research completes, then validate one final response.
+    create: (body, options) =>
+      client.responses
+        .stream({ ...body, stream: true }, options)
+        .finalResponse(),
   });
 }
 
