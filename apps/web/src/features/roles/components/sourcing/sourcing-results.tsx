@@ -609,6 +609,7 @@ function SourcingResultsContent({
               data.view.run.status === "completed" &&
               totalCount > 0 ? (
                 <Progress
+                  aria-label={progressText}
                   aria-valuetext={progressText}
                   max={totalCount}
                   value={decidedCount}
