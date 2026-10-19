@@ -359,7 +359,8 @@ function mapFinalize(value: unknown): FinalizeSourcingRunEvaluationPortResult {
     row.outcome !== "busy" &&
     row.outcome !== "not_found" &&
     row.outcome !== "replayed" &&
-    row.outcome !== "role_inactive"
+    row.outcome !== "role_inactive" &&
+    row.outcome !== "scan_resumed"
   ) {
     throw new Error("Invalid sourcing run evaluation finalize result.");
   }

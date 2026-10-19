@@ -48,7 +48,9 @@ cursors, credits, counts and per-requirement pass counts.
   still `dispatched` after a crash becomes `ambiguous`. The run then fails with
   `sourcing_search_outcome_unknown`, and the page is never reissued.
 - The scan stops with `target_reached`, `pool_exhausted`, `credit_cap`,
-  `page_cap` or `failed`.
+  `page_cap` or `failed`. The `target_reached` check counts the run's
+  provisional matches, rows awaiting judgement included, so it only pauses the
+  scan. Only judged matches confirm it. See Scoring and judgement.
 - The page cap is defined in SQL by the newest scan page cap migration and
   mirrored by `sourcingScanPageCap` in
   `packages/application/src/sourcing-company-facts.ts`. The worker loop stops a
@@ -136,6 +138,20 @@ Tables `app.company_facts` (key `provider_company_id`),
   provisional band, and the run fails with `sourcing_scoring_incomplete` and
   valid evidence kept, for a missing-only repair through
   `requestSourcingRunRescoreAction`.
+- Only judged matches count toward the requested match count. A scan that
+  pauses on `target_reached` while rows await judgement keeps that stop reason
+  and moves to `evaluating`. `finalize_sourcing_run_evaluation_unchecked` then
+  completes the run as `target_reached` when the rows with band `match` reach
+  the requested count. When they fall short it answers `scan_resumed`: the same
+  run returns to `running` with no stop reason, counts recomputed from judged
+  bands, and a new `execute-sourcing-scan-v1` job and outbox row. The new job
+  starts at page ordinal 1, reads each persisted page as `already_persisted`
+  and continues from the stored cursor. The page cap, credit cap and pool
+  exhaustion bound every pass. A strategy without judgement requirements has no
+  awaiting rows and completes at its first stop.
+- Each pause appends the next numbered `evaluate-sourcing-run-v1` job for the
+  run, and each resume appends the next numbered scan job under the original
+  idempotency key. `sourcing_runs.job_run_id` always names the newest scan job.
 
 ## Continuation and rescore
 

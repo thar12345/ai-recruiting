@@ -371,11 +371,22 @@ describe("schema compatibility", () => {
     // 20261019032012 is sourcing chat prompt v22 (PRO-461): the title-family and
     // routing paragraphs add a job-fit judgement requirement for a type-of-job
     // search. Every sourcing chat prompt activation sets the runtime floor to
-    // its own revision, so the head and every floor move here together.
-    expect(MAX_SCHEMA_REVISION).toBe("20261019032012");
+    // its own revision, so the head and every floor moved together there.
+    //
+    // 20261019064524 resumes a paused sourcing scan after judgement
+    // (PRO-449). It replaces three worker-called doors with the same
+    // signatures and shapes: the page claim activates a pending job on an
+    // already running run, the paged completion numbers evaluation attempts,
+    // and the evaluation finalize answers scan_resumed and re-opens the run
+    // under a new scan job. A worker that predates it would complete a paused
+    // run target_reached on provisional matches and could not claim the
+    // re-opened job's pages, so the stored ledger floor and the worker minimum
+    // move to this revision. The web runtime calls none of them and keeps its
+    // minimum.
+    expect(MAX_SCHEMA_REVISION).toBe("20261019064524");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019032012");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019032012");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019032012");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019064524");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
