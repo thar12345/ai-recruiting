@@ -12917,6 +12917,297 @@
         "reply": "How recently should the startup have raised funding? That choice will determine which candidates qualify.",
         "spec": null
       }
+    },
+    {
+      "id": "founding_gtm_job_fit_judgement",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
+      "roleTitle": "Founding GTM",
+      "companyName": "Warp",
+      "roleBrainItems": [
+        {
+          "ordinal": 0,
+          "section": "must_have",
+          "text": "Owns selling and customer acquisition end to end as the first go-to-market hire."
+        },
+        {
+          "ordinal": 1,
+          "section": "must_have",
+          "text": "Runs outbound prospecting and early growth marketing experiments."
+        }
+      ],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find founding GTM and growth people",
+      "recordedOutput": {
+        "assumptions": [
+          "I read \u201cfounding GTM and growth people\u201d as people whose current title is a go-to-market or growth title, kept broad on purpose.",
+          "I excluded intern titles because the Role is a founding hire.",
+          "Whether their current job is really go-to-market work is AI-judged, not a title match."
+        ],
+        "reply": "I built a broad pool of GTM and growth titles and excluded interns. Whether each person's current job is really go-to-market work is AI-judged, and only for people who already pass every other requirement.",
+        "spec": {
+          "kind": "checklist",
+          "sort": "stable",
+          "notes": {
+            "answers": [],
+            "assumptions": [
+              "I read \u201cfounding GTM and growth people\u201d as people whose current title is a go-to-market or growth title, kept broad on purpose.",
+              "I excluded intern titles because the Role is a founding hire.",
+              "Whether their current job is really go-to-market work is AI-judged, not a title match."
+            ]
+          },
+          "filters": [
+            {
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "field": "current_title",
+              "origin": "chosen",
+              "values": [
+                "Founding GTM",
+                "GTM Lead",
+                "Head of Growth",
+                "Growth Marketing Manager",
+                "Founding Account Executive"
+              ],
+              "radiusKm": null,
+              "companyIds": null
+            },
+            {
+              "max": null,
+              "min": null,
+              "mode": "exclude",
+              "field": "current_title",
+              "origin": "assumed",
+              "values": ["GTM Intern", "Growth Intern", "Sales Intern"],
+              "radiusKm": null,
+              "companyIds": null
+            }
+          ],
+          "ranking": [],
+          "definitions": [],
+          "requirements": [
+            {
+              "id": "does-gtm-work",
+              "rule": {
+                "max": null,
+                "min": null,
+                "kind": "judgement",
+                "text": "Is their current job go-to-market work (selling, prospecting, acquiring customers, growth marketing)? A GTM, SDR, BDR or sales role with selling history counts. GTM strategy or ops analysis counts only partly. Engineering, product, data, consulting, finance, investing do not, even if titled Growth.",
+                "scope": null,
+                "value": null,
+                "values": null,
+                "minMonths": null,
+                "companyIds": null,
+                "quantifier": null,
+                "definitionId": null
+              },
+              "label": "Actually does go-to-market work",
+              "origin": "agent",
+              "allowance": {
+                "max": null,
+                "min": null
+              }
+            }
+          ],
+          "schemaVersion": 1
+        }
+      }
+    },
+    {
+      "id": "gtm_job_fit_carried_over_on_edit",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
+      "roleTitle": "Founding GTM",
+      "companyName": "Warp",
+      "roleBrainItems": [
+        {
+          "ordinal": 0,
+          "section": "must_have",
+          "text": "Owns selling and customer acquisition end to end as the first go-to-market hire."
+        },
+        {
+          "ordinal": 1,
+          "section": "must_have",
+          "text": "Runs outbound prospecting and early growth marketing experiments."
+        }
+      ],
+      "companyBrainItems": [],
+      "currentSpec": {
+        "kind": "checklist",
+        "sort": "stable",
+        "notes": {
+          "answers": [],
+          "assumptions": [
+            "I read \u201cfounding GTM and growth people\u201d as people whose current title is a go-to-market or growth title, kept broad on purpose.",
+            "I excluded intern titles because the Role is a founding hire.",
+            "Whether their current job is really go-to-market work is AI-judged, not a title match."
+          ]
+        },
+        "filters": [
+          {
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "field": "current_title",
+            "origin": "chosen",
+            "values": [
+              "Founding GTM",
+              "GTM Lead",
+              "Head of Growth",
+              "Growth Marketing Manager",
+              "Founding Account Executive"
+            ],
+            "radiusKm": null,
+            "companyIds": null
+          },
+          {
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "field": "current_title",
+            "origin": "assumed",
+            "values": ["GTM Intern", "Growth Intern", "Sales Intern"],
+            "radiusKm": null,
+            "companyIds": null
+          }
+        ],
+        "ranking": [],
+        "definitions": [],
+        "requirements": [
+          {
+            "id": "does-gtm-work",
+            "rule": {
+              "max": null,
+              "min": null,
+              "kind": "judgement",
+              "text": "Is their current job go-to-market work (selling, prospecting, acquiring customers, growth marketing)? A GTM, SDR, BDR or sales role with selling history counts. GTM strategy or ops analysis counts only partly. Engineering, product, data, consulting, finance, investing do not, even if titled Growth.",
+              "scope": null,
+              "value": null,
+              "values": null,
+              "minMonths": null,
+              "companyIds": null,
+              "quantifier": null,
+              "definitionId": null
+            },
+            "label": "Actually does go-to-market work",
+            "origin": "agent",
+            "allowance": {
+              "max": null,
+              "min": null
+            }
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "recentTurns": [
+        {
+          "memberMessage": "Find founding GTM and growth people",
+          "agentReply": "I built a broad pool of GTM and growth titles and excluded interns. Whether each person's current job is really go-to-market work is AI-judged, and only for people who already pass every other requirement."
+        }
+      ],
+      "newMessage": "also require at least two years in their current role",
+      "recordedOutput": {
+        "assumptions": [
+          "Two years is counted in the current role, from the profile's own dates."
+        ],
+        "reply": "I added a requirement of at least two years in the current role and left everything else as it was, including the AI-judged check that their current job is really go-to-market work.",
+        "spec": {
+          "kind": "checklist",
+          "sort": "stable",
+          "notes": {
+            "answers": [],
+            "assumptions": [
+              "Two years is counted in the current role, from the profile's own dates."
+            ]
+          },
+          "filters": [
+            {
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "field": "current_title",
+              "origin": "chosen",
+              "values": [
+                "Founding GTM",
+                "GTM Lead",
+                "Head of Growth",
+                "Growth Marketing Manager",
+                "Founding Account Executive"
+              ],
+              "radiusKm": null,
+              "companyIds": null
+            },
+            {
+              "max": null,
+              "min": null,
+              "mode": "exclude",
+              "field": "current_title",
+              "origin": "assumed",
+              "values": ["GTM Intern", "Growth Intern", "Sales Intern"],
+              "radiusKm": null,
+              "companyIds": null
+            }
+          ],
+          "ranking": [],
+          "definitions": [],
+          "requirements": [
+            {
+              "id": "does-gtm-work",
+              "rule": {
+                "max": null,
+                "min": null,
+                "kind": "judgement",
+                "text": "Is their current job go-to-market work (selling, prospecting, acquiring customers, growth marketing)? A GTM, SDR, BDR or sales role with selling history counts. GTM strategy or ops analysis counts only partly. Engineering, product, data, consulting, finance, investing do not, even if titled Growth.",
+                "scope": null,
+                "value": null,
+                "values": null,
+                "minMonths": null,
+                "companyIds": null,
+                "quantifier": null,
+                "definitionId": null
+              },
+              "label": "Actually does go-to-market work",
+              "origin": "agent",
+              "allowance": {
+                "max": null,
+                "min": null
+              }
+            },
+            {
+              "id": "two-years-in-role",
+              "rule": {
+                "max": null,
+                "min": 24,
+                "kind": "role_tenure_months",
+                "text": null,
+                "scope": null,
+                "value": null,
+                "values": null,
+                "minMonths": null,
+                "companyIds": null,
+                "quantifier": null,
+                "definitionId": null
+              },
+              "label": "At least two years in the current role",
+              "origin": "chosen",
+              "allowance": {
+                "max": null,
+                "min": null
+              }
+            }
+          ],
+          "schemaVersion": 1
+        }
+      }
     }
   ],
   "recording": {
