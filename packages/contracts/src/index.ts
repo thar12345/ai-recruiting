@@ -266,6 +266,7 @@ export {
   sourcingFunctionVocabulary,
   sourcingSeniorityVocabulary,
   type SourcingCompanyFieldRow,
+  type SourcingIncludeOnlyCompanyFieldRow,
   type SourcingEnumFieldRow,
   type SourcingFieldCatalogRow,
   type SourcingFieldKey,

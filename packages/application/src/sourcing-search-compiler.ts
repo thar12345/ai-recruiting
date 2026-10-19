@@ -395,6 +395,12 @@ function compileFilterNode(
         );
         return leaf(row.providerPath.include, row.operators.include, ids);
       }
+      // `validateSourcingSearchFilterFields` refuses an exclude on a row that
+      // lists only `include`, so a row without the exclude path is unreachable
+      // here; failing closed beats compiling an unprobed negative.
+      if (!("exclude" in row.providerPath && "exclude" in row.operators)) {
+        throw new Error(`Field "${row.key}" has no exclude form.`);
+      }
       const names = sortedUtf8(filter.values ?? []);
       return leaf(row.providerPath.exclude, row.operators.exclude, names);
     }
@@ -478,7 +484,13 @@ function compileSort(sort: SourcingSearchSort): CompiledSourcingSort {
  * an `and` or `or` group. Probe P5 (2026-10-19): `current.*` and `past.*`
  * arrays do not correlate at the root, which is why a past company beside a
  * current title needs no `all_of`. Probes P6 and P7 (2026-10-19): the
- * unprefixed all-jobs array does not correlate with `current.*` either. A
+ * unprefixed all-jobs array does not correlate with `current.*` either.
+ * Probes P8-P10 (2026-10-19), with C = or(unprefixed company_id in [689494],
+ * company_name in ["Ramp"]): C returned 7500; D = root and[C, unprefixed title
+ * (!) "intern"] returned 6010; E = all_of[C, title (.) "intern"] returned 1490.
+ * D = C - E exactly, so a root-level `(!)` is evaluated per person ("no entry
+ * matches"), not correlated with a sibling on the same array. Root exclusions
+ * therefore stay recall-safe beside the company node and beside `all_of`. A
  * legacy spec never produces `all_of`; only a derived filter does.
  */
 export function compileSourcingSearch(

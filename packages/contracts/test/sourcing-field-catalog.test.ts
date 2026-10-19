@@ -46,25 +46,27 @@ describe("sourcing field catalog", () => {
     }
   });
 
-  it("gives every company row a distinct provider path per mode and an explicit name path", () => {
+  it("gives every company row an id path, a name path and, where it can be excluded, a distinct exclude path", () => {
     for (const row of sourcingFieldCatalog) {
       if (row.valueType !== "company") continue;
-      expect(row.providerPath.include).not.toBe(row.providerPath.exclude);
       expect(row.providerPath.include.endsWith(".company_id")).toBe(true);
-      expect(row.providerPath.exclude.endsWith(".company_name")).toBe(true);
       expect(row.providerPath.name.endsWith(".company_name")).toBe(true);
+      if (!(row.modes as readonly string[]).includes("exclude")) continue;
+      expect(row.providerPath).toHaveProperty("exclude");
+      const exclude = (row.providerPath as { exclude: string }).exclude;
+      expect(row.providerPath.include).not.toBe(exclude);
+      expect(exclude.endsWith(".company_name")).toBe(true);
     }
   });
 
-  it("carries the any_company row on the unprefixed all-employment paths (PRO-460)", () => {
+  it("carries the include-only any_company row on the unprefixed all-employment paths (PRO-460)", () => {
     expect(sourcingFieldCatalogRow("any_company")).toEqual({
       bounds: { max: 50, min: 1 },
       displayGroup: "anyCompany",
       key: "any_company",
-      modes: ["include", "exclude"],
-      operators: { exclude: "not_in", include: "in" },
+      modes: ["include"],
+      operators: { include: "in" },
       providerPath: {
-        exclude: "experience.employment_details.company_name",
         include: "experience.employment_details.company_id",
         name: "experience.employment_details.company_name",
       },
@@ -179,7 +181,7 @@ describe("renderSourcingFieldCatalogPrompt", () => {
         "- open_to_work | signals | person | include | flag | none | none",
         "- current_company | currentCompany | current_employment | include,exclude | company | 1-50 | company_identify",
         "- past_company | pastCompany | past_employment | include,exclude | company | 1-50 | company_identify",
-        "- any_company | anyCompany | any_employment | include,exclude | company | 1-50 | company_identify",
+        "- any_company | anyCompany | any_employment | include | company | 1-50 | company_identify",
         "",
         `Closed seniority vocabulary: ${sourcingSeniorityVocabulary.join(", ")}`,
         `Closed function vocabulary: ${sourcingFunctionVocabulary.join(", ")}`,

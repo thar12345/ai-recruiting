@@ -241,8 +241,23 @@ export type SourcingCompanyFieldRow = SourcingFieldRowBase<
     vocabulary: "company_identify";
   }>;
 
+/** A company row that can only be included: `not_in` on the unprefixed
+ * `company_name` path was never probed, so the all-employment row offers no
+ * exclusion. Its `name` path serves a derived filter only. */
+export type SourcingIncludeOnlyCompanyFieldRow = SourcingFieldRowBase<
+  "company",
+  "include"
+> &
+  Readonly<{
+    bounds: SourcingFieldBounds;
+    operators: Readonly<{ include: "in" }>;
+    providerPath: Readonly<{ include: string; name: string }>;
+    vocabulary: "company_identify";
+  }>;
+
 export type SourcingFieldCatalogRow =
   | SourcingCompanyFieldRow
+  | SourcingIncludeOnlyCompanyFieldRow
   | SourcingEnumFieldRow
   | SourcingFlagFieldRow
   | SourcingRadiusFieldRow
@@ -629,17 +644,21 @@ export const sourcingFieldCatalog = Object.freeze([
     bounds: { max: 50, min: 1 },
     displayGroup: "anyCompany",
     key: "any_company",
-    modes: ["include", "exclude"],
-    operators: { exclude: "not_in", include: "in" },
+    modes: ["include"],
+    operators: { include: "in" },
     // Probe P1 (2026-10-19): `in` on the unprefixed company_name is
     // case-insensitive and admits homonym companies; a root `and` correlates
     // leaves on the same nested array to one entry. Probe P2 (2026-10-19):
     // the unprefixed company_id path works, and `all_of` decorrelates it from
     // a sibling title leaf (77 rows against 8). Probe P6/P7 (2026-10-19): the
     // unprefixed all-jobs array does not correlate with `current.*` at the
-    // root.
+    // root. Probes P8-P10 (2026-10-19): a root-level `(!)` title beside the
+    // company `or` returned exactly the company `or` minus the `all_of` with
+    // that title (7500 - 1490 = 6010), so root exclusions are evaluated per
+    // person and stay recall-safe beside it. Include-only: `not_in` on this
+    // company_name path was never probed, and the row also enters the legacy
+    // spec and tool enums.
     providerPath: {
-      exclude: "experience.employment_details.company_name",
       include: "experience.employment_details.company_id",
       name: "experience.employment_details.company_name",
     },

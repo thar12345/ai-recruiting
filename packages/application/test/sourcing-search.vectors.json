@@ -3316,7 +3316,7 @@
       }
     },
     {
-      "name": "PRO-460: a legacy spec authoring any_company include and exclude compiles without all_of",
+      "name": "PRO-460: a legacy spec authoring an any_company include compiles without all_of",
       "asOfDateUtc": "2026-10-19",
       "spec": {
         "filters": [
@@ -3337,15 +3337,6 @@
             "mode": "include",
             "radiusKm": null,
             "values": ["Ramp"]
-          },
-          {
-            "companyIds": [42],
-            "field": "any_company",
-            "max": null,
-            "min": null,
-            "mode": "exclude",
-            "radiusKm": null,
-            "values": ["Brex"]
           }
         ],
         "ranking": [],
@@ -3355,24 +3346,14 @@
         "filters": {
           "conditions": [
             {
-              "conditions": [
-                {
-                  "field": "experience.employment_details.title",
-                  "type": "(.)",
-                  "value": "Account Executive"
-                },
-                {
-                  "field": "experience.employment_details.company_id",
-                  "type": "in",
-                  "value": [689494]
-                }
-              ],
-              "op": "and"
+              "field": "experience.employment_details.title",
+              "type": "(.)",
+              "value": "Account Executive"
             },
             {
-              "field": "experience.employment_details.company_name",
-              "type": "not_in",
-              "value": ["Brex"]
+              "field": "experience.employment_details.company_id",
+              "type": "in",
+              "value": [689494]
             }
           ],
           "op": "and"
@@ -3409,25 +3390,31 @@
             "origin": null,
             "radiusKm": null,
             "value": "Ramp"
-          },
-          {
-            "displayGroup": "anyCompany",
-            "derived": false,
-            "field": "any_company",
-            "format": "value",
-            "key": "any_company|exclude|Brex",
-            "max": null,
-            "min": null,
-            "mode": "exclude",
-            "origin": null,
-            "radiusKm": null,
-            "value": "Brex"
           }
         ]
       }
     }
   ],
   "rejected": [
+    {
+      "name": "PRO-460: an any_company exclude is refused (not_in on the unprefixed company name was never probed)",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": [42],
+            "field": "any_company",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["Brex"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    },
     {
       "name": "empty filters cannot compile",
       "spec": {
