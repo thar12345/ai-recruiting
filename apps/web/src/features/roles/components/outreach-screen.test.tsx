@@ -102,6 +102,7 @@ function sending(
       proposedInboxLocalParts: Object.freeze([]),
       proposedFirstName: "Sarah",
       proposedLastName: "Chen",
+      unusableRecipientNameCount: 0,
       memberCounts: Object.freeze({
         pending: 0,
         eligible: 22,

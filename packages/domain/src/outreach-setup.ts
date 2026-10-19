@@ -462,6 +462,7 @@ export type CampaignLaunchDecision =
   | Readonly<{ ok: false; unmet: readonly CampaignLaunchGate[] }>;
 
 export type CampaignLaunchInput = Readonly<{
+  unusableRecipientNameCount: number;
   clientReviewedVersionId: string | null;
   currentVersionId: string | null;
   inbox: SendingInboxReadiness | null;
@@ -526,7 +527,11 @@ export function evaluateCampaignLaunch(
     unmet.push("client_review");
   }
   const memberCounts = parseOutreachMemberCounts(input.memberCounts);
-  if (memberCounts === null || memberCounts.eligible === 0)
+  if (
+    memberCounts === null ||
+    memberCounts.eligible === 0 ||
+    input.unusableRecipientNameCount !== 0
+  )
     unmet.push("published_members");
 
   return unmet.length === 0

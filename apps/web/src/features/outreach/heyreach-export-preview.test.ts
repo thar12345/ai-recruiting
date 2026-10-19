@@ -77,3 +77,19 @@ describe("named complete export preview", () => {
     ).toBe("unavailable");
   });
 });
+
+it("binds regenerated previews to the exact prior export", () => {
+  const expected = {
+    roleId: id(1),
+    scope: { kind: "export", exportId: id(5) } as const,
+  };
+  expect(
+    parseHeyReachExportPreview({ ...valid, ...expected }, expected).outcome,
+  ).toBe("loaded");
+  expect(
+    parseHeyReachExportPreview(
+      { ...valid, ...expected, scope: { kind: "export", exportId: id(6) } },
+      expected,
+    ).outcome,
+  ).toBe("unavailable");
+});

@@ -448,6 +448,10 @@ export function LaunchCard({
           ? t("launch.gates.reviewed")
           : t("launch.gates.notReviewed");
       case "publishedMembers":
+        if (view.unusableRecipientNameCount > 0)
+          return t("launch.gates.missingNames", {
+            count: view.unusableRecipientNameCount,
+          });
         if (publishedMet)
           return t("launch.gates.published", {
             count: view.memberCounts.eligible,
@@ -528,6 +532,17 @@ export function LaunchCard({
             ))}
           </FieldGroup>
         </FieldSet>
+        {view.unusableRecipientNameCount > 0 ? (
+          <Alert variant="warning" role="alert">
+            <CircleAlertIcon aria-hidden="true" />
+            <AlertTitle>{t("launch.namesBlockedTitle")}</AlertTitle>
+            <AlertDescription>
+              {t("launch.namesBlockedDescription", {
+                count: view.unusableRecipientNameCount,
+              })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {!runtimeAvailable ? (
           <Alert variant="warning" role="status">
             <CircleAlertIcon aria-hidden="true" />

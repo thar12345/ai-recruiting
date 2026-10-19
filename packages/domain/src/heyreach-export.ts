@@ -8,6 +8,7 @@ import {
 export type HeyReachExportScope =
   | Readonly<{ kind: "campaign" }>
   | Readonly<{ kind: "batch"; batchId: string }>
+  | Readonly<{ kind: "export"; exportId: string }>
   | Readonly<{ kind: "member"; membershipId: string }>;
 
 export function parseHeyReachExportScope(
@@ -33,6 +34,15 @@ export function parseHeyReachExportScope(
     return Object.freeze({
       kind: "member",
       membershipId: value.membershipId.toLowerCase(),
+    });
+  if (
+    value.kind === "export" &&
+    publicationExactKeys(value, ["kind", "exportId"]) &&
+    publicationUuid(value.exportId)
+  )
+    return Object.freeze({
+      kind: "export",
+      exportId: value.exportId.toLowerCase(),
     });
   return null;
 }
@@ -71,9 +81,11 @@ export function canonicalHeyReachExportRequestV1(
   const scope =
     parsed.scope.kind === "batch"
       ? { batchId: parsed.scope.batchId, kind: parsed.scope.kind }
-      : parsed.scope.kind === "member"
-        ? { kind: parsed.scope.kind, membershipId: parsed.scope.membershipId }
-        : { kind: parsed.scope.kind };
+      : parsed.scope.kind === "export"
+        ? { exportId: parsed.scope.exportId, kind: parsed.scope.kind }
+        : parsed.scope.kind === "member"
+          ? { kind: parsed.scope.kind, membershipId: parsed.scope.membershipId }
+          : { kind: parsed.scope.kind };
   return JSON.stringify({ formatVersion: 1, roleId: parsed.roleId, scope });
 }
 

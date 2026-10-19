@@ -50,6 +50,7 @@ import type {
 /** Caller-supplied facts. The sheet assembles the words; the caller has none. */
 export type HeyReachExportSheetScope =
   | Readonly<{ kind: "campaign" }>
+  | Readonly<{ kind: "export"; exportId: string }>
   | Readonly<{ kind: "batch"; batchId: string; confirmedAt: string }>
   | Readonly<{
       kind: "member";
@@ -243,7 +244,9 @@ function ExportScopeReading({
                   timeZone: "UTC",
                 }),
               })
-            : t("scope.member", { name: scope.fullName })}
+            : scope.kind === "export"
+              ? t("scope.export", { count: exportable.length })
+              : t("scope.member", { name: scope.fullName })}
       </p>
 
       {/* PS33a. A bounced member was reachable once, so a second channel is a
@@ -369,16 +372,20 @@ export function HeyReachExportSheet({
   const targetId =
     scope.kind === "batch"
       ? scope.batchId
-      : scope.kind === "member"
-        ? scope.membershipId
-        : null;
+      : scope.kind === "export"
+        ? scope.exportId
+        : scope.kind === "member"
+          ? scope.membershipId
+          : null;
   const exportScope = useMemo<HeyReachExportScope>(
     () =>
       targetId === null
         ? { kind: "campaign" }
         : scope.kind === "batch"
           ? { kind: "batch", batchId: targetId }
-          : { kind: "member", membershipId: targetId },
+          : scope.kind === "export"
+            ? { kind: "export", exportId: targetId }
+            : { kind: "member", membershipId: targetId },
     [scope.kind, targetId],
   );
 

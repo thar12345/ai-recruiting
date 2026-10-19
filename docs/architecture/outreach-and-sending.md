@@ -47,7 +47,9 @@ after capture is in [triage.md](triage.md).
 8. **Launch.** `launchCampaignAction` refuses unless `SENDING_RELEASE_ENABLED` is
    on for web (`campaign-runtime-availability.server.ts`). It checks the launch
    gates in `CampaignLaunchGate` (`packages/domain/src/outreach-setup.ts`) and
-   persists launch intent with `provena/provider-campaign.launch.requested.v1`.
+   refuses if any `email_eligible` member lacks a usable first name. The web
+   shows the blocker count, and `private.launch_campaign` rechecks it before
+   persisting `provena/provider-campaign.launch.requested.v1`.
 9. **Inactive campaigns.** `launch-campaign-v1` serializes the pinned version
    (`packages/application/src/sending/serialize-campaign.ts`) and creates one
    inactive provider campaign per mailbox in `provider_campaigns`, with an
@@ -201,7 +203,10 @@ environment-wide concurrency 1.
   renders `apps/web/src/features/roles/components/outreach-screen.tsx`.
 - The export download route is
   `apps/web/src/app/(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts`.
-  It serves a HeyReach CSV from Storage. No HeyReach adapter exists.
+  It serves immutable HeyReach CSV bytes from Storage. Regenerating a prior
+  export writes a new artifact from its same-campaign members who remain
+  unsuppressed and `linkedin_only`, using current canonical names. Original
+  downloads remain unchanged. No HeyReach adapter exists.
 - Components are in `apps/web/src/features/outreach/components/`. Settings sending
   health and enrichment are in `apps/web/src/features/settings/`.
 
@@ -215,6 +220,10 @@ environment-wide concurrency 1.
   duplicates become `address_conflict`.
 - Send-time eligibility requires: not suppressed, `email_eligible`, a usable first
   name, and a personal, verified, non-invalidated contact.
+- `private.populate_person_name_parts` fills missing `people` name parts on name
+  writes. Existing parts are preserved and must agree with a full name before its
+  missing part is filled. Full-only names use the first word and remainder;
+  mononyms have no surname. `packages/domain/src/candidate-names.ts` mirrors the rule for sourcing.
 - A Company domain can serve multiple Roles. Each inbox belongs to exactly one
   Role setup, and its address stays claimed after retirement. A company-domain
   lock serializes address claims. Reuse checks Company scope and the Role revision.

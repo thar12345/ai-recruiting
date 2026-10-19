@@ -64,6 +64,7 @@ const summaryRow = Object.freeze({
   policyInboxDailySendCap: 15,
   policyMinimumHealthScore: 90,
   policyMinimumWarmupHours: 96,
+  unusableRecipientNameCount: 0,
   memberCounts: emptyMemberCounts,
   roleId,
   roleTitle: "Senior SDR",
@@ -161,6 +162,19 @@ function launchCommand(
 }
 
 describe("loading the Role outreach setup", () => {
+  it.each([null, undefined, -1, 1.5, "1", Number.NaN])(
+    "fails closed on invalid name-blocker count %s",
+    async (unusableRecipientNameCount) => {
+      const execute = executorReturning([
+        { ...summaryRow, unusableRecipientNameCount },
+      ]);
+      await expect(
+        repository(execute).loadRoleOutreachSetup(actor, roleId),
+      ).rejects.toThrow(safeDatabaseError);
+      expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("maps all six counts through the protected JSON column", async () => {
     const memberCounts = {
       pending: 1,
@@ -215,6 +229,7 @@ describe("loading the Role outreach setup", () => {
         minimumHealthScore: 90,
         minimumWarmupHours: 96,
       },
+      unusableRecipientNameCount: 0,
       memberCounts: emptyMemberCounts,
       roleTitle: "Senior SDR",
     });

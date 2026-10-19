@@ -46,7 +46,7 @@ export async function createHeyReachBrowserFixture(
       ],
     );
     await owner.query(
-      "update app.people set first_name='Synthetic',last_name='CSV Candidate',current_company_name='Example, Inc.' where id in(select person_id from app.campaign_memberships where id=$1::uuid)",
+      "update app.people set current_company_name='Example, Inc.' where id in(select person_id from app.campaign_memberships where id=$1::uuid)",
       [fixture.membershipIds[0]],
     );
     if (options.includeBounced === true) {

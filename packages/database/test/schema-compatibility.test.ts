@@ -372,8 +372,10 @@ describe("schema compatibility", () => {
     // routing paragraphs add a job-fit judgement requirement for a type-of-job
     // search. Every sourcing chat prompt activation sets the runtime floor to
     // its own revision, so the head and every floor move here together.
-    expect(MAX_SCHEMA_REVISION).toBe("20261019032012");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019032012");
+    // Name repair and export regeneration are additive. Only the new web
+    // calls the name-blocker read; existing worker doors and return shapes stay valid.
+    expect(MAX_SCHEMA_REVISION).toBe("20261019162524");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019162524");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019032012");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019032012");
   });

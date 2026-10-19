@@ -2651,7 +2651,8 @@
             "batch": "{count, number} from the batch of {date}",
             "member": "This export covers {name}.",
             "bouncedNote": "This person was emailed once and the address bounced. Exporting adds them to a HeyReach campaign you run by hand.",
-            "noUrl": "{name} — no LinkedIn URL on record"
+            "noUrl": "{name} — no LinkedIn URL on record",
+            "export": "{count, plural, one {# eligible candidate} other {# eligible candidates}} from this earlier export, using current names and details."
           },
           "alreadyExported": "Everyone LinkedIn-only has already been exported",
           "noneWithUrl": "No one here has a LinkedIn URL on record, so there is nothing to export.",
@@ -2689,7 +2690,8 @@
             "line": "{date} UTC · {name} · {count, plural, one {# row} other {# rows}}",
             "lineUnattributed": "{date} UTC · Member name unavailable · {count, plural, one {# row} other {# rows}}",
             "downloadLabel": "Download",
-            "download": "Download the export of {date}"
+            "download": "Download the export of {date}",
+            "regenerate": "Regenerate CSV"
           }
         },
         "archived": "This Role is archived, so nothing more can be published to it.",
@@ -3439,7 +3441,8 @@
             "nonePublished": "No candidates published yet",
             "findingEmail": "{count, number} still finding an email",
             "noneEligible": "{count, number} published, none eligible for email",
-            "noneEligibleWithLinkedIn": "{count, number} published, none eligible for email — export {linkedinCount, number} LinkedIn-only {linkedinCount, plural, one {candidate} other {candidates}} to HeyReach"
+            "noneEligibleWithLinkedIn": "{count, number} published, none eligible for email — export {linkedinCount, number} LinkedIn-only {linkedinCount, plural, one {candidate} other {candidates}} to HeyReach",
+            "missingNames": "{count, plural, one {# candidate needs a first name} other {# candidates need first names}}"
           },
           "reasons": {
             "notStarted": "The sending mailbox has not started warming up.",
@@ -3451,7 +3454,7 @@
             "noInbox": "This role has no sending mailbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",
-            "noMembers": "No published candidate is eligible for email.",
+            "noMembers": "Publish candidates with verified emails and usable first names.",
             "senderIdentity": "The sender name must be verified at Instantly before sending."
           },
           "feedback": {
@@ -3486,7 +3489,9 @@
             "pendingDescription": "The Role is archived and Provena has stopped adding candidates. Instantly may still send until every mailbox's stop is confirmed below.",
             "confirmedTitle": "Provider stop confirmed — role archived",
             "confirmedDescription": "Every mailbox's sending campaign is observed stopped. Archiving released this Role's mailboxes from it."
-          }
+          },
+          "namesBlockedTitle": "Candidate names need attention",
+          "namesBlockedDescription": "{count, plural, one {# email-eligible candidate needs a usable first name} other {# email-eligible candidates need usable first names}} before launch. Correct the candidate names, then refresh this page."
         },
         "editMailbox": {
           "trigger": "Edit {mailbox}",
