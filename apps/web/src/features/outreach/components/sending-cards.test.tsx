@@ -177,6 +177,7 @@ function view(
     proposedInboxLocalParts: Object.freeze([] as const),
     proposedFirstName: "Sarah",
     proposedLastName: "Chen",
+    unusableRecipientNameCount: 0,
     memberCounts: emptyMemberCounts,
     roleId: "66666666-6666-4666-8666-666666666666",
     sendingCapacity: 15,
@@ -1197,6 +1198,27 @@ describe("LaunchCard", () => {
       ).toBeDisabled();
     },
   );
+
+  it("shows the missing-name blocker even when candidates have verified emails", () => {
+    renderWithIntl(
+      <LaunchCard
+        runtimeAvailable
+        view={view({
+          unusableRecipientNameCount: 2,
+          memberCounts: { ...emptyMemberCounts, eligible: 3 },
+          launchGates: ["published_members"],
+          state: "published",
+        })}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Candidate names need attention",
+    );
+    expect(badgeNamed("2 candidates need first names")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Launch campaign" }),
+    ).toBeDisabled();
+  });
 
   it("shows the eligible count rather than the mixed campaign total", () => {
     renderWithIntl(

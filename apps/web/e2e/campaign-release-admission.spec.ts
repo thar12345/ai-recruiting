@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
+import { expectNoAccessibilityViolations } from "./accessibility";
 import {
   createOutreachFixture,
   markSequenceClientReviewed,
@@ -65,4 +66,47 @@ test("admits an exact-1 browser launch only into PostgreSQL and the outbox", asy
     status: "launched",
     transitionCount: 1,
   });
+});
+
+test("shows missing candidate names before launch without creating sending intent", async ({
+  page,
+  syntheticSession,
+}, testInfo) => {
+  const fixture = await createOutreachFixture(
+    "published",
+    syntheticSession.ids.memberId,
+    {
+      approveRoleBrain: true,
+      connectReadyInbox: true,
+      candidateFullName: "...",
+    },
+  );
+  await markSequenceClientReviewed(
+    fixture.roleId,
+    syntheticSession.ids.memberId,
+  );
+  const before = await readCampaignLaunchFootprint(fixture.roleId);
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    await expect(
+      page.getByRole("alert").filter({ hasText: launch.namesBlockedTitle }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: launch.action, exact: true }),
+    ).toBeDisabled();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await expectNoAccessibilityViolations({
+      page,
+      testInfo,
+      attachmentName: `candidate-name-blocker-${width}-axe`,
+    });
+    await testInfo.attach(`candidate-name-blocker-${width}`, {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+  }
+  expect(await readCampaignLaunchFootprint(fixture.roleId)).toEqual(before);
 });

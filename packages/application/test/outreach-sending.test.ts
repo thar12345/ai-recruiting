@@ -101,6 +101,7 @@ function snapshot(
       minimumHealthScore: 90,
       minimumWarmupHours: 96,
     }),
+    unusableRecipientNameCount: 0,
     memberCounts: emptyMemberCounts,
     roleId: "66666666-6666-4666-8666-666666666666",
     roleTitle: "Senior SDR",

@@ -4,7 +4,7 @@
 -- keyset results page are asserted here.
 begin;
 
-select plan(50);
+select plan(52);
 
 select ok(
   exists (
@@ -521,6 +521,7 @@ select is(
 -- resolves by, so the row lands on this Person rather than a fresh one.
 insert into app.people (id, full_name, current_headline)
 values ('00000000-0000-4000-8000-0000000148d1', 'Existing Candidate', 'Already a candidate');
+update app.people set first_name='Existing Multi',last_name='Candidate' where id='00000000-0000-4000-8000-0000000148d1';
 
 insert into app.person_identifiers (
   person_id, kind, provider_connection_id, raw_value, normalized_value,
@@ -563,10 +564,17 @@ from private.persist_sourcing_run_chunk(
   :'second_run_job_run_id'::uuid, :'second_claim_claim_token'::uuid,
   ('[' ||
     '{"providerRank":1,"providerPersonId":"crust-new-1","linkedinUrl":"https://www.linkedin.com/in/new-candidate","firstName":null,"lastName":null,"fullName":"New Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"New Candidate"},"contentChecksum":"1111111111111111111111111111111111111111111111111111111111111111","matchRank":1,"matchScore":null,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}},' ||
-    '{"providerRank":2,"providerPersonId":null,"linkedinUrl":"https://www.linkedin.com/in/existing-candidate","firstName":null,"lastName":null,"fullName":"Existing Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Existing Candidate"},"contentChecksum":"2222222222222222222222222222222222222222222222222222222222222222","matchRank":2,"matchScore":null,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}},' ||
+    '{"providerRank":2,"providerPersonId":null,"linkedinUrl":"https://www.linkedin.com/in/existing-candidate","firstName":"Existing","lastName":"Candidate","fullName":"Existing Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Existing Candidate"},"contentChecksum":"2222222222222222222222222222222222222222222222222222222222222222","matchRank":2,"matchScore":null,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}},' ||
     '{"providerRank":3,"providerPersonId":null,"linkedinUrl":"https://www.linkedin.com/in/suppressed-candidate","firstName":null,"lastName":null,"fullName":"Suppressed Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Suppressed Candidate"},"contentChecksum":"3333333333333333333333333333333333333333333333333333333333333333","matchRank":3,"matchScore":null,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}}' ||
   ']')::jsonb
 ) \gset chunk1_
+select is((select first_name||'|'||last_name from app.people where id='00000000-0000-4000-8000-0000000148d1'),
+ 'Existing Multi|Candidate','rediscovery preserves existing structured names over derived source parts');
+select is((select person.first_name||'|'||person.last_name from app.people person
+ join app.person_identifiers identifier on identifier.person_id=person.id
+ where identifier.kind='provider_person_id' and identifier.normalized_value='crust-new-1'),
+ 'New|Candidate','full-name-only worker persistence populates canonical name parts');
+
 
 -- A true identity conflict needs a row whose provider id and LinkedIn url
 -- each already resolve to a DIFFERENT existing person: 148d1 (the

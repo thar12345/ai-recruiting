@@ -647,6 +647,7 @@ export async function createOutreachFixture(
     researchCompanyBrain?: boolean;
     /** PUB-04. Synthetic published-state operands for the verified-email gate. */
     memberStatuses?: readonly CampaignMembershipStatus[];
+    candidateFullName?: string;
   }> = {},
 ): Promise<OutreachFixture> {
   if (options.memberStatuses !== undefined && state !== "published") {
@@ -1009,8 +1010,8 @@ export async function createOutreachFixture(
         const membershipId = randomUUID();
 
         await owner.query(
-          `insert into app.people (id, full_name) values ($1::uuid, 'Published Fixture Person')`,
-          [personId],
+          `insert into app.people (id, full_name) values ($1::uuid, $2::text)`,
+          [personId, options.candidateFullName ?? "Published Fixture Person"],
         );
         await owner.query(
           `insert into app.candidacies (

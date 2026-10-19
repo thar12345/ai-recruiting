@@ -302,11 +302,12 @@ insert into app.people(id, first_name, last_name, full_name)
   select person_id, 'Synthetic', 'Person ' || slot, 'Synthetic Person ' || slot from m10_people;
 update app.people as person
 set first_name = case fixture.slot
-    when 1 then 'Ｏｌｉｖｉａ'
+    when 1 then null
     when 9 then ''
     when 10 then 'A'
     when 11 then '...'
-  end
+  end,
+  full_name = case fixture.slot when 1 then 'Ｏｌｉｖｉａ Person 1' when 9 then '...' else person.full_name end
 from m10_people as fixture
 where fixture.person_id = person.id and fixture.slot in (1, 9, 10, 11);
 insert into app.contact_methods(id, person_id, kind, classification, value, normalized_value,

@@ -2,6 +2,7 @@ import {
   normalizeCompanyWebsiteDomain,
   normalizeSuppressionLinkedInUrl,
   partialDateDayBounds,
+  resolveCandidateNames,
 } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
 import {
@@ -417,10 +418,9 @@ export async function normalizeSourcingSearchRow(
     contentChecksum,
     currentCompanyName,
     currentTitle,
-    firstName: null,
+    ...resolveCandidateNames({ fullName }),
     fullName,
     headline,
-    lastName: null,
     linkedinUrl,
     photoUrl,
     profileJson,

@@ -45,6 +45,9 @@ export function parseHeyReachExportPreview(
     (scope.kind === "batch" &&
       (expected.scope.kind !== "batch" ||
         scope.batchId !== expected.scope.batchId)) ||
+    (scope.kind === "export" &&
+      (expected.scope.kind !== "export" ||
+        scope.exportId !== expected.scope.exportId)) ||
     (scope.kind === "member" &&
       (expected.scope.kind !== "member" ||
         scope.membershipId !== expected.scope.membershipId))
