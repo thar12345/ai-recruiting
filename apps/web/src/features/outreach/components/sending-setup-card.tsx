@@ -226,10 +226,9 @@ function InboxRow({
   // Provena's figure leads; the provider's is shown only when it disagrees, so
   // a discrepancy is visible rather than silently resolved either way.
   function capLine(): string {
-    const value =
-      inbox.slowRampEnabled && !inbox.sendable
-        ? t("inbox.capRamping", { to: inbox.effectiveDailyCap })
-        : t("inbox.capValue", { count: inbox.effectiveDailyCap });
+    const value = inbox.slowRampEnabled
+      ? t("inbox.capRamping", { to: inbox.effectiveDailyCap })
+      : t("inbox.capValue", { count: inbox.effectiveDailyCap });
     if (
       inbox.providerReportedDailyCap === null ||
       inbox.providerReportedDailyCap === inbox.effectiveDailyCap

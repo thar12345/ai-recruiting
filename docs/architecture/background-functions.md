@@ -50,7 +50,7 @@ Schedules are in each function definition.
 | `release-sends-v1`                | cron                                       | Recover open batches, then release new leads.                                                                        |
 | `stop-enrollment-v1`              | `enrollment.stop` and `.resume` events     | Lead-level stop or resume at the provider.                                                                           |
 | `recover-scoped-sending-stops-v1` | cron                                       | Recover scoped-sending stop obligations.                                                                             |
-| `reconcile-provider-v1`           | `provider.reconcile.requested.v1`, cron    | Provider probes, mailbox observation, enrichment recovery.                                                           |
+| `reconcile-provider-v1`           | `provider.reconcile.requested.v1`, cron    | Provider probes, mailbox observation and configuration alignment, enrichment recovery.                               |
 | `reconcile-sending-v1`            | `sending.reconcile.requested.v1`, cron     | Full sending recovery owner, including triage sweeps.                                                                |
 | `process-webhook-inbox-v1`        | `webhook.process.requested.v1`, cron       | Reduce Instantly deliveries from `app.webhook_inbox`.                                                                |
 | `redact-webhook-payloads-v1`      | cron                                       | Redact expired webhook payloads and outbound evidence.                                                               |

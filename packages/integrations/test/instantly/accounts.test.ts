@@ -345,23 +345,26 @@ describe("readWarmupAnalytics", () => {
 });
 
 describe("configureMailbox", () => {
-  it("patches only the fields the caller set", async () => {
-    const harness = createHarness(() =>
-      jsonResponse(fixture("account-warming-documented.json")),
-    );
+  it.each([true, false])(
+    "patches only the requested slow ramp value (%s)",
+    async (slowRamp) => {
+      const harness = createHarness(() =>
+        jsonResponse(fixture("account-warming-documented.json")),
+      );
 
-    const outcome = await harness.adapter.configureMailbox(
-      { email: EMAIL, slowRamp: true },
-      context(),
-    );
+      const outcome = await harness.adapter.configureMailbox(
+        { email: EMAIL, slowRamp },
+        context(),
+      );
 
-    expect(outcome).toEqual({ outcome: "accepted", value: null });
-    expect(harness.requests[0]?.method).toBe("PATCH");
-    expect(decodeURIComponent(harness.requests[0]?.url.pathname ?? "")).toBe(
-      `/api/v2/accounts/${EMAIL}`,
-    );
-    expect(harness.requests[0]?.body).toEqual({ enable_slow_ramp: true });
-  });
+      expect(outcome).toEqual({ outcome: "accepted", value: null });
+      expect(harness.requests[0]?.method).toBe("PATCH");
+      expect(decodeURIComponent(harness.requests[0]?.url.pathname ?? "")).toBe(
+        `/api/v2/accounts/${EMAIL}`,
+      );
+      expect(harness.requests[0]?.body).toEqual({ enable_slow_ramp: slowRamp });
+    },
+  );
 
   it("never writes a daily limit", async () => {
     const harness = createHarness(() =>
