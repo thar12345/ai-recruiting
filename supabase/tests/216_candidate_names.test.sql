@@ -85,7 +85,7 @@ select is((select last_name from app.people where id=pg_temp.exp_id(43003)),null
 select is(private.normalize_sending_recipient_first_name((select first_name from app.people where id=pg_temp.exp_id(43003))),'Prince','mononyms pass the release name guard');
 select is((select first_name||'|'||last_name from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('member',2))),'María|de la Cruz','CSV population consumes canonical repaired name parts');
 select outcome,receipt_json->>'exportId' as original_export from pg_temp.exp_commit(pg_temp.exp_scope('campaign'),45001,46001,pg_temp.exp_members(pg_temp.exp_scope('campaign'))) \gset
-select is(:'outcome','created','initial full scope is committed');
+select is(:'outcome'::text,'created','initial full scope is committed');
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('campaign'))),0,'automatic export still excludes previously exported candidates');
 select jsonb_build_object('kind','export','exportId',:'original_export') as regenerate_scope \gset
 select is(private.heyreach_export_request_hash(pg_temp.exp_id(42101),:'regenerate_scope'),encode(extensions.digest('{"formatVersion":1,"roleId":"00000000-0000-4000-8000-000000042101","scope":{"exportId":"'||:'original_export'||'","kind":"export"}}','sha256'),'hex'),'regeneration hash matches the application canonical document');
@@ -96,8 +96,8 @@ select pg_temp.exp_members(:'regenerate_scope') as regenerate_members \gset
 set local role provena_web;
 select outcome,receipt_json->>'exportId' as regenerated_export from pg_temp.exp_commit(:'regenerate_scope',45002,46002,:'regenerate_members') \gset
 set local role provena_migrator;
-select is(:'outcome','created','runtime web regenerates an exact prior scope');
-select isnt(:'regenerated_export',:'original_export','regeneration creates a separate immutable artifact');
+select is(:'outcome'::text,'created','runtime web regenerates an exact prior scope');
+select isnt(:'regenerated_export'::text,:'original_export'::text,'regeneration creates a separate immutable artifact');
 select is((select count(*)::integer from app.export_rows where export_id=:'original_export'),3,'original export lineage is preserved');
 select is((select count(*)::integer from app.export_rows where export_id=:'regenerated_export'),3,'regenerated export retains all three eligible members');
 select is((select outcome from pg_temp.exp_commit(:'regenerate_scope',45002,46003,'[]')),'replayed','retry returns the same regenerated artifact');
