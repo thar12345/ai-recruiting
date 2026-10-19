@@ -104,9 +104,10 @@
  * truncating it: a filter missing a company would hide that company's alumni.
  *
  * Stated limits: a candidate whose employer requirement is `unverified`
- * because their history was truncated can still be banded Near-miss, and the
- * provider filter may exclude them, because the provider only sees the stints
- * it holds. The name leaf uses the provider's case-insensitive equality, which
+ * because the normalizer's employment collection limit dropped older stints
+ * (or the collection evidence is unknown) can still be banded Near-miss, and
+ * the provider filter may exclude them, because the older stint that would
+ * have matched was not read. The name leaf uses the provider's case-insensitive equality, which
  * admits homonym companies; the evaluator's lowercase name match admits the
  * same ones, and the requirement check still runs on every returned profile.
  */

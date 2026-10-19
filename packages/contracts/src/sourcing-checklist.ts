@@ -93,8 +93,8 @@ export const sourcingChecklistPoolFieldKeys = Object.freeze([
  *   `estimated_age` maximum.
  * - `current_company`, `past_company`, `any_company` (PRO-460): the named
  *   companies of an `employer` requirement, when every possible match must
- *   pass it (required outright, or every branch of an `or` is a named
- *   employer). The key follows the requirement's quantifier.
+ *   pass it (a top-level or and-ed requirement, or every branch of an `or`
+ *   is a named employer). The key follows the requirement's quantifier.
  *
  * These are derived keys only; the model-facing schema's pool-field enum is
  * `sourcingChecklistPoolFieldKeys`, which never listed any of them.
