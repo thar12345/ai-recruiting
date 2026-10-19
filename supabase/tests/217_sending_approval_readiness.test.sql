@@ -5,7 +5,7 @@ select has_function('private','load_campaign_sending_state_v2',array['uuid','uui
 select ok(pg_catalog.has_function_privilege('provena_web','private.load_campaign_sending_state_v2(uuid,uuid,uuid)','EXECUTE'),'web may read approval presence');
 select ok(not pg_catalog.has_function_privilege(r,'private.load_campaign_sending_state_v2(uuid,uuid,uuid)','EXECUTE'),'approval read is unavailable to '||r)
 from unnest(array['anon','authenticated','service_role','provena_worker','provena_backup','provena_release_operator']) r;
-select ok(exists(select 1 from app.schema_revisions where revision='20261019172537' and minimum_runtime_revision='20261019032012'),'approval read preserves the serving runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261019172537' and minimum_runtime_revision='20261019064524'),'approval read preserves the serving runtime floor');
 reset role;
 create function pg_temp.approval_id(n integer) returns uuid language sql immutable as $fn$
   select ('21700000-0000-4000-8000-' || pg_catalog.lpad(n::text,12,'0'))::uuid;

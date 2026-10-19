@@ -2227,15 +2227,27 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261019032012",
   }),
   Object.freeze({
+    filename: "20261019035514_sourcing_chat_prompt_v23.sql",
+    name: "sourcing_chat_prompt_v23",
+    statements: Object.freeze(["select 323"]),
+    version: "20261019035514",
+  }),
+  Object.freeze({
+    filename: "20261019064524_sourcing_scan_resumes_after_judgement.sql",
+    name: "sourcing_scan_resumes_after_judgement",
+    statements: Object.freeze(["select 324"]),
+    version: "20261019064524",
+  }),
+  Object.freeze({
     filename: "20261019162524_populate_candidate_names.sql",
     name: "populate_candidate_names",
-    statements: Object.freeze(["select 323"]),
+    statements: Object.freeze(["select 325"]),
     version: "20261019162524",
   }),
   Object.freeze({
     filename: "20261019172537_expose_sending_approval_readiness.sql",
     name: "expose_sending_approval_readiness",
-    statements: Object.freeze(["select 324"]),
+    statements: Object.freeze(["select 326"]),
     version: "20261019172537",
   }),
 ]);
@@ -2923,8 +2935,10 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261016054857", "20261014222656"],
       ["20261017021311", "20261014222656"],
       ["20261019032012", "20261019032012"],
-      ["20261019162524", "20261019032012"],
-      ["20261019172537", "20261019032012"],
+      ["20261019035514", "20261019035514"],
+      ["20261019064524", "20261019064524"],
+      ["20261019162524", "20261019064524"],
+      ["20261019172537", "20261019064524"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3925,15 +3939,17 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   for (const [head, floor] of [
     ["20261017021311", "20261014222656"],
     ["20261019032012", "20261019032012"],
-    ["20261019162524", "20261019032012"],
-    ["20261019172537", "20261019032012"],
+    ["20261019035514", "20261019035514"],
+    ["20261019064524", "20261019064524"],
+    ["20261019162524", "20261019064524"],
+    ["20261019172537", "20261019064524"],
   ] as const) {
     assert.equal(
       isReviewedOutreachContractBridge(
         head,
         floor,
         "20261019172537",
-        "20261019032012",
+        "20261019064524",
       ),
       true,
     );
@@ -3942,7 +3958,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
         head,
         floor,
         "20261019172538",
-        "20261019032012",
+        "20261019064524",
       ),
       false,
     );
@@ -3961,14 +3977,17 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
     ["20261017021311", "20261017021311"],
     ["20261014222656", "20261014222656"],
     ["20261019162524", "20261014222656"],
-    ["20261019172538", "20261019032012"],
+    ["20261019162524", "20261019032012"],
+    ["20261019172537", "20261019032012"],
+    ["20261019064524", "20261019035514"],
+    ["20261019172538", "20261019064524"],
   ] as const) {
     assert.equal(
       isReviewedOutreachContractBridge(
         head,
         floor,
         "20261019172537",
-        "20261019032012",
+        "20261019064524",
       ),
       false,
     );
@@ -4036,8 +4055,10 @@ test("Outreach compatibility requires the production project, ledger and exact t
     for (const [head, minimum] of [
       ["20261017021311", "20261014222656"],
       ["20261019032012", "20261019032012"],
-      ["20261019162524", "20261019032012"],
-      ["20261019172537", "20261019032012"],
+      ["20261019035514", "20261019035514"],
+      ["20261019064524", "20261019064524"],
+      ["20261019162524", "20261019064524"],
+      ["20261019172537", "20261019064524"],
     ] as const) {
       revision = head;
       floor = minimum;
@@ -4055,7 +4076,10 @@ test("Outreach compatibility requires the production project, ledger and exact t
       ["20261017021311", "20261017021311"],
       ["20261014222656", "20261014222656"],
       ["20261019162524", "20261014222656"],
-      ["20261019172538", "20261019032012"],
+      ["20261019162524", "20261019032012"],
+      ["20261019172537", "20261019032012"],
+      ["20261019064524", "20261019035514"],
+      ["20261019172538", "20261019064524"],
     ] as const) {
       revision = head;
       floor = minimum;

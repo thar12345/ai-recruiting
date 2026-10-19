@@ -499,4 +499,22 @@ describe("sourcing evaluation repository", () => {
       scoredCount: 1,
     });
   });
+
+  it("maps a finalization that re-opened the scan as scan_resumed", async () => {
+    const { port } = repository([
+      {
+        eligibleCount: 26,
+        outcome: "scan_resumed",
+        runId: ids.run,
+        scoredCount: 26,
+      },
+    ]);
+
+    expect(await port.finalizeSourcingRunEvaluation(ids.job)).toEqual({
+      eligibleCount: 26,
+      outcome: "scan_resumed",
+      runId: ids.run,
+      scoredCount: 26,
+    });
+  });
 });

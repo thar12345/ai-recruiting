@@ -60,7 +60,10 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
  * Scores a run's eligible rows against its judgement criteria in bounded
  * batches of twenty-five, waves of four concurrently. Finalization completes
  * only with exact evaluation coverage; otherwise it retains valid evidence
- * and marks the run failed for an explicit missing-only repair.
+ * and marks the run failed for an explicit missing-only repair. A scan that
+ * paused on provisional matches and found fewer judged matches than requested
+ * finalizes as `scan_resumed`: the run went back to running under a new scan
+ * job, which is a finished outcome here, not a retry or a failure.
  *
  * Each provider attempt is its own `score-judgement-batch-${i}-attempt-${n}`
  * step, so one attempt may use the judge's whole provider timeout without the

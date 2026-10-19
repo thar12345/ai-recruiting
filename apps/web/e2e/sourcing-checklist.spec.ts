@@ -246,6 +246,60 @@ const ageCeilingSpec = Object.freeze({
   }),
 });
 
+/**
+ * PRO-460. A "worked at Ramp" employer requirement and the
+ * `deriveSafeNarrowing`-shaped `any_company` filter it derives.
+ */
+const namedCompanySpec = Object.freeze({
+  kind: "checklist" as const,
+  schemaVersion: 1 as const,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "any_title",
+      max: null,
+      min: null,
+      mode: "include",
+      origin: "chosen" as const,
+      radiusKm: null,
+      values: Object.freeze(["Business Development Representative"]),
+    }),
+    Object.freeze({
+      companyIds: Object.freeze([689494]),
+      derived: Object.freeze({
+        fromRequirementIds: Object.freeze(["ramp-alumni"]),
+      }),
+      field: "any_company",
+      max: null,
+      min: null,
+      mode: "include" as const,
+      radiusKm: null,
+      values: Object.freeze(["Ramp"]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable" as const,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "ramp-alumni",
+      label: "Ramp alumni",
+      rule: Object.freeze({
+        kind: "employer" as const,
+        quantifier: "any" as const,
+        companyIds: Object.freeze([689494]),
+        values: Object.freeze(["Ramp"]),
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
 const matchRow: SourcingRunResultFixtureRow = Object.freeze({
   currentCompanyName: "Ramp",
   currentTitle: "Account Executive",
@@ -729,6 +783,31 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(
       page.getByText("Account Executive", { exact: true }),
     ).toBeVisible();
+  });
+
+  test("shows the derived company filter as a Safe narrowing chip with no remove control (PRO-460)", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      namedCompanySpec,
+      "Any title includes Business Development Representative; worked at Ramp",
+      "Requirements: Ramp alumni",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    const companyText = "Worked at Ramp";
+    await expect(page.getByText(companyText, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: `Remove ${companyText}` }),
+    ).toHaveCount(0);
   });
 });
 

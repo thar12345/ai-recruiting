@@ -2311,9 +2311,1110 @@
           }
         ]
       }
+    },
+    {
+      "name": "PRO-460: any_company derived beside an any_title pool compiles to all_of, the title group then the company id-or-name",
+      "asOfDateUtc": "2026-10-19",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "any_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Business Development Representative"]
+          },
+          {
+            "companyIds": [689494],
+            "derived": {
+              "fromRequirementIds": ["worked-at-ramp"]
+            },
+            "field": "any_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "worked-at-ramp",
+            "label": "Worked at Ramp",
+            "rule": {
+              "kind": "employer",
+              "quantifier": "any",
+              "companyIds": [689494],
+              "values": ["Ramp"]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "field": "experience.employment_details.title",
+              "type": "(.)",
+              "value": "Business Development Representative"
+            },
+            {
+              "conditions": [
+                {
+                  "field": "experience.employment_details.company_id",
+                  "type": "in",
+                  "value": [689494]
+                },
+                {
+                  "field": "experience.employment_details.company_name",
+                  "type": "in",
+                  "value": ["Ramp"]
+                }
+              ],
+              "op": "or"
+            }
+          ],
+          "op": "all_of"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "anyTitle",
+            "derived": false,
+            "field": "any_title",
+            "format": "value",
+            "key": "any_title|include|Business Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Business Development Representative"
+          },
+          {
+            "displayGroup": "anyCompany",
+            "derived": true,
+            "field": "any_company",
+            "format": "value",
+            "key": "any_company|include|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Ramp"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PRO-460: current_company derived beside a past_title pool is a root-level or, no all_of",
+      "asOfDateUtc": "2026-10-19",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "past_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Teacher"]
+          },
+          {
+            "companyIds": [689494],
+            "derived": {
+              "fromRequirementIds": ["at-ramp-now"]
+            },
+            "field": "current_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "at-ramp-now",
+            "label": "Currently at Ramp",
+            "rule": {
+              "kind": "employer",
+              "quantifier": "current",
+              "companyIds": [689494],
+              "values": ["Ramp"]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "conditions": [
+                {
+                  "field": "experience.employment_details.current.company_id",
+                  "type": "in",
+                  "value": [689494]
+                },
+                {
+                  "field": "experience.employment_details.current.company_name",
+                  "type": "in",
+                  "value": ["Ramp"]
+                }
+              ],
+              "op": "or"
+            },
+            {
+              "field": "experience.employment_details.past.title",
+              "type": "(.)",
+              "value": "Teacher"
+            }
+          ],
+          "op": "and"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "pastTitle",
+            "derived": false,
+            "field": "past_title",
+            "format": "value",
+            "key": "past_title|include|Teacher",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Teacher"
+          },
+          {
+            "displayGroup": "currentCompany",
+            "derived": true,
+            "field": "current_company",
+            "format": "value",
+            "key": "current_company|include|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Ramp"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PRO-460: current_company derived beside a current_title pool compiles to all_of",
+      "asOfDateUtc": "2026-10-19",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Teacher"]
+          },
+          {
+            "companyIds": [689494],
+            "derived": {
+              "fromRequirementIds": ["at-ramp-now"]
+            },
+            "field": "current_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "at-ramp-now",
+            "label": "Currently at Ramp",
+            "rule": {
+              "kind": "employer",
+              "quantifier": "current",
+              "companyIds": [689494],
+              "values": ["Ramp"]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "field": "experience.employment_details.current.title",
+              "type": "(.)",
+              "value": "Teacher"
+            },
+            {
+              "conditions": [
+                {
+                  "field": "experience.employment_details.current.company_id",
+                  "type": "in",
+                  "value": [689494]
+                },
+                {
+                  "field": "experience.employment_details.current.company_name",
+                  "type": "in",
+                  "value": ["Ramp"]
+                }
+              ],
+              "op": "or"
+            }
+          ],
+          "op": "all_of"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "derived": false,
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Teacher",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Teacher"
+          },
+          {
+            "displayGroup": "currentCompany",
+            "derived": true,
+            "field": "current_company",
+            "format": "value",
+            "key": "current_company|include|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Ramp"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PRO-460: past_company derived beside a person-only pool is a root-level or after the city leaf",
+      "asOfDateUtc": "2026-10-19",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "person_city",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["New York"]
+          },
+          {
+            "companyIds": [689494],
+            "derived": {
+              "fromRequirementIds": ["ramp-alumni"]
+            },
+            "field": "past_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "ramp-alumni",
+            "label": "Previously at Ramp",
+            "rule": {
+              "kind": "employer",
+              "quantifier": "past",
+              "companyIds": [689494],
+              "values": ["Ramp"]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "field": "basic_profile.location.city",
+              "type": "in",
+              "value": ["New York"]
+            },
+            {
+              "conditions": [
+                {
+                  "field": "experience.employment_details.past.company_id",
+                  "type": "in",
+                  "value": [689494]
+                },
+                {
+                  "field": "experience.employment_details.past.company_name",
+                  "type": "in",
+                  "value": ["Ramp"]
+                }
+              ],
+              "op": "or"
+            }
+          ],
+          "op": "and"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "location",
+            "derived": false,
+            "field": "person_city",
+            "format": "value",
+            "key": "person_city|include|New York",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "New York"
+          },
+          {
+            "displayGroup": "pastCompany",
+            "derived": true,
+            "field": "past_company",
+            "format": "value",
+            "key": "past_company|include|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Ramp"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PRO-460: Ramp or Rippling derives one any_company filter with both ids and names",
+      "asOfDateUtc": "2026-10-19",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "any_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Business Development Representative"]
+          },
+          {
+            "companyIds": [689494, 31337],
+            "derived": {
+              "fromRequirementIds": ["ramp-or-rippling"]
+            },
+            "field": "any_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp", "Rippling"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "ramp-or-rippling",
+            "label": "Ramp or Rippling",
+            "rule": {
+              "kind": "group",
+              "op": "or",
+              "rules": [
+                {
+                  "kind": "employer",
+                  "quantifier": "any",
+                  "companyIds": [689494],
+                  "values": ["Ramp"]
+                },
+                {
+                  "kind": "employer",
+                  "quantifier": "any",
+                  "companyIds": [31337],
+                  "values": ["Rippling"]
+                }
+              ]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "field": "experience.employment_details.title",
+              "type": "(.)",
+              "value": "Business Development Representative"
+            },
+            {
+              "conditions": [
+                {
+                  "field": "experience.employment_details.company_id",
+                  "type": "in",
+                  "value": [31337, 689494]
+                },
+                {
+                  "field": "experience.employment_details.company_name",
+                  "type": "in",
+                  "value": ["Ramp", "Rippling"]
+                }
+              ],
+              "op": "or"
+            }
+          ],
+          "op": "all_of"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "anyTitle",
+            "derived": false,
+            "field": "any_title",
+            "format": "value",
+            "key": "any_title|include|Business Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Business Development Representative"
+          },
+          {
+            "displayGroup": "anyCompany",
+            "derived": true,
+            "field": "any_company",
+            "format": "value",
+            "key": "any_company|include|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Ramp"
+          },
+          {
+            "displayGroup": "anyCompany",
+            "derived": true,
+            "field": "any_company",
+            "format": "value",
+            "key": "any_company|include|Rippling",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Rippling"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PRO-460: Ramp or other high-growth startups derives no company filter",
+      "asOfDateUtc": "2026-10-19",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "any_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Business Development Representative"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "ramp-or-growth",
+            "label": "Ramp or other high-growth startups",
+            "rule": {
+              "kind": "group",
+              "op": "or",
+              "rules": [
+                {
+                  "kind": "employer",
+                  "quantifier": "any",
+                  "companyIds": [689494],
+                  "values": ["Ramp"]
+                },
+                {
+                  "kind": "employer_definition",
+                  "quantifier": "any",
+                  "definitionId": "high-growth",
+                  "minMonths": null
+                }
+              ]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [
+          {
+            "id": "high-growth",
+            "name": "High-growth startup",
+            "kind": "company_class",
+            "predicate": {
+              "notAcquired": true,
+              "notPublic": true,
+              "foundedAfter": null,
+              "minTotalRaisedUsd": 0,
+              "minHeadcountGrowthPctPerYear": 20,
+              "measured": "while_there",
+              "fundingStages": null,
+              "minHeadcount": null,
+              "maxHeadcount": null,
+              "raisedWithinMonths": null
+            }
+          }
+        ],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "field": "experience.employment_details.title",
+          "type": "(.)",
+          "value": "Business Development Representative"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "anyTitle",
+            "derived": false,
+            "field": "any_title",
+            "format": "value",
+            "key": "any_title|include|Business Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Business Development Representative"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PRO-460: high-growth startups alone derives no company filter",
+      "asOfDateUtc": "2026-10-19",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "any_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Business Development Representative"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "growth",
+            "label": "High-growth startups",
+            "rule": {
+              "kind": "employer_definition",
+              "quantifier": "any",
+              "definitionId": "high-growth",
+              "minMonths": null
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [
+          {
+            "id": "high-growth",
+            "name": "High-growth startup",
+            "kind": "company_class",
+            "predicate": {
+              "notAcquired": true,
+              "notPublic": true,
+              "foundedAfter": null,
+              "minTotalRaisedUsd": 0,
+              "minHeadcountGrowthPctPerYear": 20,
+              "measured": "while_there",
+              "fundingStages": null,
+              "minHeadcount": null,
+              "maxHeadcount": null,
+              "raisedWithinMonths": null
+            }
+          }
+        ],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "field": "experience.employment_details.title",
+          "type": "(.)",
+          "value": "Business Development Representative"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "anyTitle",
+            "derived": false,
+            "field": "any_title",
+            "format": "value",
+            "key": "any_title|include|Business Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Business Development Representative"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PRO-460: current and past company filters with a title in each scope keep scope order",
+      "asOfDateUtc": "2026-10-19",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Account Executive"]
+          },
+          {
+            "companyIds": null,
+            "field": "past_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          },
+          {
+            "companyIds": [689494],
+            "derived": {
+              "fromRequirementIds": ["at-ramp-now"]
+            },
+            "field": "current_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          },
+          {
+            "companyIds": [31337],
+            "derived": {
+              "fromRequirementIds": ["was-at-rippling"]
+            },
+            "field": "past_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Rippling"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "at-ramp-now",
+            "label": "Currently at Ramp",
+            "rule": {
+              "kind": "employer",
+              "quantifier": "current",
+              "companyIds": [689494],
+              "values": ["Ramp"]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          },
+          {
+            "id": "was-at-rippling",
+            "label": "Previously at Rippling",
+            "rule": {
+              "kind": "employer",
+              "quantifier": "past",
+              "companyIds": [31337],
+              "values": ["Rippling"]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "conditions": [
+                {
+                  "field": "experience.employment_details.current.title",
+                  "type": "(.)",
+                  "value": "Account Executive"
+                },
+                {
+                  "conditions": [
+                    {
+                      "field": "experience.employment_details.current.company_id",
+                      "type": "in",
+                      "value": [689494]
+                    },
+                    {
+                      "field": "experience.employment_details.current.company_name",
+                      "type": "in",
+                      "value": ["Ramp"]
+                    }
+                  ],
+                  "op": "or"
+                }
+              ],
+              "op": "all_of"
+            },
+            {
+              "conditions": [
+                {
+                  "field": "experience.employment_details.past.title",
+                  "type": "(.)",
+                  "value": "Sales Development Representative"
+                },
+                {
+                  "conditions": [
+                    {
+                      "field": "experience.employment_details.past.company_id",
+                      "type": "in",
+                      "value": [31337]
+                    },
+                    {
+                      "field": "experience.employment_details.past.company_name",
+                      "type": "in",
+                      "value": ["Rippling"]
+                    }
+                  ],
+                  "op": "or"
+                }
+              ],
+              "op": "all_of"
+            }
+          ],
+          "op": "and"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "derived": false,
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Account Executive",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Account Executive"
+          },
+          {
+            "displayGroup": "pastTitle",
+            "derived": false,
+            "field": "past_title",
+            "format": "value",
+            "key": "past_title|include|Sales Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Sales Development Representative"
+          },
+          {
+            "displayGroup": "currentCompany",
+            "derived": true,
+            "field": "current_company",
+            "format": "value",
+            "key": "current_company|include|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Ramp"
+          },
+          {
+            "displayGroup": "pastCompany",
+            "derived": true,
+            "field": "past_company",
+            "format": "value",
+            "key": "past_company|include|Rippling",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Rippling"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PRO-460: a legacy spec authoring an any_company include compiles without all_of",
+      "asOfDateUtc": "2026-10-19",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "any_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Account Executive"]
+          },
+          {
+            "companyIds": [689494],
+            "field": "any_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "field": "experience.employment_details.title",
+              "type": "(.)",
+              "value": "Account Executive"
+            },
+            {
+              "field": "experience.employment_details.company_id",
+              "type": "in",
+              "value": [689494]
+            }
+          ],
+          "op": "and"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "anyTitle",
+            "derived": false,
+            "field": "any_title",
+            "format": "value",
+            "key": "any_title|include|Account Executive",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Account Executive"
+          },
+          {
+            "displayGroup": "anyCompany",
+            "derived": false,
+            "field": "any_company",
+            "format": "value",
+            "key": "any_company|include|Ramp",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Ramp"
+          }
+        ]
+      }
     }
   ],
   "rejected": [
+    {
+      "name": "PRO-460: an any_company exclude is refused (not_in on the unprefixed company name was never probed)",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": [42],
+            "field": "any_company",
+            "max": null,
+            "min": null,
+            "mode": "exclude",
+            "radiusKm": null,
+            "values": ["Brex"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    },
     {
       "name": "empty filters cannot compile",
       "spec": {
@@ -2704,6 +3805,201 @@
               "kind": "estimated_age",
               "min": null,
               "max": 25
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "PRO-460: a stale derived any_company filter is refused (the requirement re-derives to company 689494, not 999)",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "any_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Business Development Representative"]
+          },
+          {
+            "companyIds": [999],
+            "derived": {
+              "fromRequirementIds": ["worked-at-ramp"]
+            },
+            "field": "any_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "worked-at-ramp",
+            "label": "Worked at Ramp",
+            "rule": {
+              "kind": "employer",
+              "quantifier": "any",
+              "companyIds": [689494],
+              "values": ["Ramp"]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "PRO-460: a derived any_company filter is refused when its requirement also accepts a company class (nothing re-derives)",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "any_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Business Development Representative"]
+          },
+          {
+            "companyIds": [689494],
+            "derived": {
+              "fromRequirementIds": ["ramp-or-growth"]
+            },
+            "field": "any_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "ramp-or-growth",
+            "label": "Ramp or other high-growth startups",
+            "rule": {
+              "kind": "group",
+              "op": "or",
+              "rules": [
+                {
+                  "kind": "employer",
+                  "quantifier": "any",
+                  "companyIds": [689494],
+                  "values": ["Ramp"]
+                },
+                {
+                  "kind": "employer_definition",
+                  "quantifier": "any",
+                  "definitionId": "high-growth",
+                  "minMonths": null
+                }
+              ]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [
+          {
+            "id": "high-growth",
+            "name": "High-growth startup",
+            "kind": "company_class",
+            "predicate": {
+              "notAcquired": true,
+              "notPublic": true,
+              "foundedAfter": null,
+              "minTotalRaisedUsd": 0,
+              "minHeadcountGrowthPctPerYear": 20,
+              "measured": "while_there",
+              "fundingStages": null,
+              "minHeadcount": null,
+              "maxHeadcount": null,
+              "raisedWithinMonths": null
+            }
+          }
+        ],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "PRO-460: a derived any_company filter with extra names is refused (the requirement re-derives to Ramp alone)",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "any_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Business Development Representative"]
+          },
+          {
+            "companyIds": [689494],
+            "derived": {
+              "fromRequirementIds": ["worked-at-ramp"]
+            },
+            "field": "any_company",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Ramp", "Extra"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "worked-at-ramp",
+            "label": "Worked at Ramp",
+            "rule": {
+              "kind": "employer",
+              "quantifier": "any",
+              "companyIds": [689494],
+              "values": ["Ramp"]
             },
             "allowance": {
               "min": null,

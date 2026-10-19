@@ -6,7 +6,7 @@ create function pg_temp.exp_id(n integer) returns uuid language sql immutable as
 $f$;
 insert into auth.users(id) values(pg_temp.exp_id(42001)),(pg_temp.exp_id(42002));
 set local role provena_migrator;
-select ok(exists(select 1 from app.schema_revisions where revision='20261019162524' and minimum_runtime_revision='20261019032012'),'name repair retains the serving runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261019162524' and minimum_runtime_revision='20261019064524'),'name repair retains the serving runtime floor');
 select ok(pg_catalog.has_function_privilege('provena_web','private.load_role_unusable_recipient_name_count(uuid,uuid,uuid)','EXECUTE'),'web reads the name blocker count');
 select ok(not pg_catalog.has_function_privilege(r,'private.load_role_unusable_recipient_name_count(uuid,uuid,uuid)','EXECUTE'),'name blocker read is unavailable to '||r)
 from unnest(array['anon','authenticated','service_role','provena_worker','provena_backup']) r;
