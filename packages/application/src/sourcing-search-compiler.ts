@@ -45,7 +45,7 @@ export type CompiledSourcingWireNode =
   | CompiledSourcingWireLeaf
   | Readonly<{
       conditions: readonly CompiledSourcingWireNode[];
-      op: "and" | "or";
+      op: "all_of" | "and" | "or";
     }>;
 
 export type CompiledSourcingSortEntry = Readonly<{
@@ -126,11 +126,33 @@ function sameBoundsAndRequirementIds(
   fresh: SourcingChecklistFilter,
 ): boolean {
   if (stored.min !== fresh.min || stored.max !== fresh.max) return false;
-  const storedIds = [...(stored.derived?.fromRequirementIds ?? [])].sort();
-  const freshIds = [...(fresh.derived?.fromRequirementIds ?? [])].sort();
-  return (
-    storedIds.length === freshIds.length &&
-    storedIds.every((id, index) => id === freshIds[index])
+  if (
+    !sameSortedItems(
+      stored.companyIds ?? [],
+      fresh.companyIds ?? [],
+      (a, b) => a - b,
+    ) ||
+    !sameSortedItems(stored.values ?? [], fresh.values ?? [], compareUtf8)
+  ) {
+    return false;
+  }
+  return sameSortedItems(
+    stored.derived?.fromRequirementIds ?? [],
+    fresh.derived?.fromRequirementIds ?? [],
+    (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+  );
+}
+
+function sameSortedItems<T>(
+  left: readonly T[],
+  right: readonly T[],
+  compare: (a: T, b: T) => number,
+): boolean {
+  if (left.length !== right.length) return false;
+  const sortedLeft = [...left].sort(compare);
+  const sortedRight = [...right].sort(compare);
+  return sortedLeft.every(
+    (item, index) => compare(item, sortedRight[index]!) === 0,
   );
 }
 
@@ -244,6 +266,46 @@ export function group(
     : Object.freeze({ conditions: Object.freeze(conditions), op });
 }
 
+/**
+ * `all_of` matches each child against any entry of the employment array
+ * rather than correlating them to one entry (probes P2 and P4, 2026-10-19), so
+ * it is exactly the combinator that lets a derived company condition match a
+ * different job than the title beside it. It takes exactly two children and
+ * never collapses, because a one-child `all_of` would be a bare `and`.
+ */
+function allOf(
+  scopeIncludes: CompiledSourcingWireNode,
+  companyNode: CompiledSourcingWireNode,
+): CompiledSourcingWireNode {
+  return Object.freeze({
+    conditions: Object.freeze([scopeIncludes, companyNode]),
+    op: "all_of" as const,
+  });
+}
+
+/**
+ * A derived company filter's tree: the company id or the company name, on the
+ * row's own scope paths (probes P1 and P5, 2026-10-19). The name leaf lets a
+ * stint with no linked company id still match; the requirement check
+ * (`evaluateEmployerRule`) verifies each returned profile afterwards.
+ */
+function derivedCompanyNode(
+  filter: SourcingSearchFilter,
+  row: Extract<SourcingCatalogRow, { valueType: "company" }>,
+): CompiledSourcingWireNode {
+  const ids = Object.freeze(
+    [...(filter.companyIds ?? [])].sort((left, right) => left - right),
+  );
+  return group("or", [
+    leaf(row.providerPath.include, row.operators.include, ids),
+    leaf(
+      row.providerPath.name,
+      row.operators.include,
+      sortedUtf8(filter.values ?? []),
+    ),
+  ]);
+}
+
 function compileFilterNode(
   filter: SourcingSearchFilter,
   row: SourcingCatalogRow,
@@ -333,6 +395,12 @@ function compileFilterNode(
         );
         return leaf(row.providerPath.include, row.operators.include, ids);
       }
+      // `validateSourcingSearchFilterFields` refuses an exclude on a row that
+      // lists only `include`, so a row without the exclude path is unreachable
+      // here; failing closed beats compiling an unprobed negative.
+      if (!("exclude" in row.providerPath && "exclude" in row.operators)) {
+        throw new Error(`Field "${row.key}" has no exclude form.`);
+      }
       const names = sortedUtf8(filter.values ?? []);
       return leaf(row.providerPath.exclude, row.operators.exclude, names);
     }
@@ -395,12 +463,35 @@ function compileSort(sort: SourcingSearchSort): CompiledSourcingSort {
 /**
  * Compiles a search spec to the exact Crustdata filter tree and sort tuple.
  * Tree shape (pinned by the golden tests): root `{op:"and"}` holds every
- * person-scope leaf directly, then one nested `{op:"and"}` group per
- * employment scope correlating that scope's include leaves (same job), then
- * every employment-scope exclude leaf directly — so an exclusion can never be
- * narrowed into a same-employment group and escape. A single-child group
- * collapses to its child; the catalog's row order is what makes every part of
- * this deterministic.
+ * person-scope leaf directly, then one node per employment scope, then every
+ * employment-scope exclude leaf directly — so an exclusion can never be
+ * narrowed into a same-employment group and escape. A scope's node is a
+ * nested `{op:"and"}` group correlating its include leaves (same job). A
+ * single-child `and`/`or` group collapses to its child; the catalog's row
+ * order is what makes every part of this deterministic.
+ *
+ * A derived company filter (PRO-460) on a scope is an `or` of the company id
+ * and company name on that scope's own paths. With no include leaves in the
+ * scope it sits directly under the root at the scope's position. With include
+ * leaves it replaces the scope's node with `{op:"all_of"}` over exactly two
+ * children, the include group (or the bare leaf) then the company `or`, so the
+ * company matches a different stint than the title beside it. Probe P1
+ * (2026-10-19): a root `and` correlates leaves on one nested array to a single
+ * entry, so `and` would only find a title and a company on the same job. Probe
+ * P2 (2026-10-19): `all_of` decorrelates them. Probe P3 (2026-10-19): `all_of`
+ * accepts only employment-array children (HTTP 400 for a person field), so it
+ * never holds a person leaf. Probe P4 (2026-10-19): an `all_of` child may be
+ * an `and` or `or` group. Probe P5 (2026-10-19): `current.*` and `past.*`
+ * arrays do not correlate at the root, which is why a past company beside a
+ * current title needs no `all_of`. Probes P6 and P7 (2026-10-19): the
+ * unprefixed all-jobs array does not correlate with `current.*` either.
+ * Probes P8-P10 (2026-10-19), with C = or(unprefixed company_id in [689494],
+ * company_name in ["Ramp"]): C returned 7500; D = root and[C, unprefixed title
+ * (!) "intern"] returned 6010; E = all_of[C, title (.) "intern"] returned 1490.
+ * D = C - E exactly, so a root-level `(!)` is evaluated per person ("no entry
+ * matches"), not correlated with a sibling on the same array. Root exclusions
+ * therefore stay recall-safe beside the company node and beside `all_of`. A
+ * legacy spec never produces `all_of`; only a derived filter does.
  */
 export function compileSourcingSearch(
   spec: unknown,
@@ -448,6 +539,9 @@ export function compileSourcingSearch(
     current_employment: [],
     past_employment: [],
   };
+  const derivedCompanyNodes: Partial<
+    Record<(typeof employmentScopeOrder)[number], CompiledSourcingWireNode>
+  > = {};
   const employmentExcludeLeaves: CompiledSourcingWireNode[] = [];
 
   for (const row of sourcingFieldCatalog) {
@@ -456,6 +550,17 @@ export function compileSourcingSearch(
         (candidate) => candidate.field === row.key && candidate.mode === mode,
       );
       if (filter === undefined) continue;
+      if (
+        row.valueType === "company" &&
+        mode === "include" &&
+        isDerivedChecklistFilter(filter)
+      ) {
+        // Never a scope include leaf: it must match a different stint than
+        // the scope's own title or seniority leaves, so it is combined with
+        // them below by `all_of` rather than the correlating `and`.
+        derivedCompanyNodes[row.scope] = derivedCompanyNode(filter, row);
+        continue;
+      }
       const compiled = compileFilterNode(filter, row, options.asOfDateUtc);
       // A derived ceiling keeps people the provider has no figure for: the
       // row's `missing` operator pairs with the `=<` leaf (probe P3,
@@ -488,7 +593,14 @@ export function compileSourcingSearch(
   const rootChildren: CompiledSourcingWireNode[] = [...personLeaves];
   for (const scope of employmentScopeOrder) {
     const nodes = scopeIncludeLeaves[scope];
-    if (nodes.length > 0) rootChildren.push(group("and", nodes));
+    const companyNode = derivedCompanyNodes[scope];
+    if (companyNode === undefined) {
+      if (nodes.length > 0) rootChildren.push(group("and", nodes));
+    } else if (nodes.length === 0) {
+      rootChildren.push(companyNode);
+    } else {
+      rootChildren.push(allOf(group("and", nodes), companyNode));
+    }
   }
   rootChildren.push(...employmentExcludeLeaves);
 
@@ -506,10 +618,11 @@ export type SourcingSearchChipFormat =
 
 export type SourcingSearchChip = Readonly<{
   displayGroup: SourcingFilterDisplayGroup;
-  /** S4 (PRO-304), T5 (PRO-312). True exactly for `deriveSafeNarrowing`'s
-   * own `current_role_tenure_months` and `years_of_experience` filters — a
-   * checklist spec's two derived-only pool keys. Never true for a legacy
-   * spec, whose filters carry no `derived` field at all. */
+  /** S4 (PRO-304), T5 (PRO-312), PRO-460. True exactly for
+   * `deriveSafeNarrowing`'s own filters: `current_role_tenure_months`,
+   * `years_of_experience`, `current_company`, `past_company` and
+   * `any_company` — a checklist spec's derived-only pool keys. Never true for
+   * a legacy spec, whose filters carry no `derived` field at all. */
   derived: boolean;
   field: SourcingFieldKey;
   format: SourcingSearchChipFormat;

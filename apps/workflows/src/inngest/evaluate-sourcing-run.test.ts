@@ -249,6 +249,27 @@ describe("evaluate-sourcing-run-v1", () => {
     expect(JSON.stringify(result)).not.toContain("payments infrastructure");
   });
 
+  it("ends on a scan_resumed finalization without judging again or failing", async () => {
+    const db = database(2);
+    (
+      db.finalizeSourcingRunEvaluation as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({
+      eligibleCount: 2,
+      outcome: "scan_resumed",
+      runId: ids.run,
+      scoredCount: 2,
+    });
+    const judge = { judge: vi.fn().mockResolvedValue(met) };
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ outcome: "scan_resumed" });
+    expect(batchIndexes(db)).toEqual([0, 1]);
+    expect(judge.judge).toHaveBeenCalledTimes(2);
+    expect(db.finalizeSourcingRunEvaluation).toHaveBeenCalledWith(ids.job);
+  });
+
   it("saves successful peer batches but fails the run when one exhausts retries", async () => {
     const db = database(2);
     // Batch 0 always times out; batch 1 scores.

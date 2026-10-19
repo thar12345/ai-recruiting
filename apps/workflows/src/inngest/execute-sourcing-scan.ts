@@ -63,6 +63,11 @@ export async function settleSourcingScanFailure(
  * already settled is never re-billed on such a retry -- not to retry an
  * expected outcome, which `runSourcingScanPage` never throws for.
  *
+ * A scan re-opened after judgement is a new job on the same run, so it starts
+ * at ordinal 1 again: every page the earlier job persisted answers
+ * `already_persisted` and is skipped without a provider call, and the first
+ * fresh claim continues from the run's stored cursor.
+ *
  * A `waiting` outcome (the shared account-wide token-rate gate is momentarily
  * held) sleeps until the gate's own reported `nextEligibleAt` and retries the
  * same page, up to five times and never past a ten-minute horizon; beyond

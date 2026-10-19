@@ -236,6 +236,12 @@ export type SettleSourcingJudgementBatchPortResult = Readonly<{
   scoredCount: number | null;
 }>;
 
+/**
+ * `scan_resumed`: a scan that paused on provisional matches ended with fewer
+ * judged matches than the Member asked for, so the same run returned to
+ * running under a new scan job. The evaluation is finished and nothing more
+ * is owed to it.
+ */
 export type FinalizeSourcingRunEvaluationPortResult = Readonly<{
   eligibleCount: number | null;
   outcome:
@@ -245,7 +251,8 @@ export type FinalizeSourcingRunEvaluationPortResult = Readonly<{
     | "busy"
     | "not_found"
     | "replayed"
-    | "role_inactive";
+    | "role_inactive"
+    | "scan_resumed";
   runId: string | null;
   scoredCount: number | null;
 }>;
