@@ -5,6 +5,13 @@
     "sessionUrl": false
   },
   "enabledMcpjsonServers": ["playwright"],
+  "permissions": {
+    "allow": [
+      "mcp__claude_ai_Linear",
+      "mcp__linear-server",
+      "mcp__claude_ai_Supabase"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
