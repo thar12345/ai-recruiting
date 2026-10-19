@@ -13,7 +13,7 @@ import {
 
 /** The persisted provider schema and runtime contract must admit the same judgement preference. */
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261019032012_sourcing_chat_prompt_v22.sql",
+  "../../supabase/migrations/20261019035514_sourcing_chat_prompt_v23.sql",
   import.meta.url,
 );
 
@@ -25,12 +25,12 @@ async function readEmbeddedSchema(): Promise<unknown> {
     );
   assert.ok(
     match,
-    "prompt v22 migration must embed a $schema$-delimited schema",
+    "prompt v23 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v22's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v23's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -54,7 +54,7 @@ test("prompt v22's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v22's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v23's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -84,7 +84,7 @@ async function readMigration(name: string): Promise<string> {
 // Canary attempt 3 (2026-09-29): a checklist with an empty search pool passed
 // strict mode and failed zod. The stored schema holds the model to a non-empty
 // pool and to null rather than `[]` wherever a nullable array is used.
-test("prompt v22's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
+test("prompt v23's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
   const embedded = (await readEmbeddedSchema()) as EnvelopeSchema & {
     readonly $defs: unknown;
   };
@@ -139,19 +139,20 @@ async function readParagraphs(name: string): Promise<readonly string[]> {
 }
 
 const v19File = "20261007000000_sourcing_chat_prompt_v19.sql";
-const previousFile = "20261013221715_sourcing_chat_prompt_v21.sql";
-const currentFile = "20261019032012_sourcing_chat_prompt_v22.sql";
+const v21File = "20261013221715_sourcing_chat_prompt_v21.sql";
+const v22File = "20261019032012_sourcing_chat_prompt_v22.sql";
+const currentFile = "20261019035514_sourcing_chat_prompt_v23.sql";
 
 test("prompt v22 keeps v21's schema byte for byte", async () => {
-  const previous = schemaPattern.exec(await readMigration(previousFile));
-  const current = schemaPattern.exec(await readMigration(currentFile));
+  const previous = schemaPattern.exec(await readMigration(v21File));
+  const current = schemaPattern.exec(await readMigration(v22File));
   assert.ok(previous && current);
   assert.deepEqual(JSON.parse(current[1]!), JSON.parse(previous[1]!));
 });
 
 test("prompt v22's template has v21's paragraph count", async () => {
-  const v21 = await readParagraphs(previousFile);
-  const v22 = await readParagraphs(currentFile);
+  const v21 = await readParagraphs(v21File);
+  const v22 = await readParagraphs(v22File);
   assert.equal(v21.length, 20);
   assert.equal(v22.length, 20);
 });
@@ -161,8 +162,8 @@ test("prompt v22's template has v21's paragraph count", async () => {
 // job fits. v22 changes only the title-family and routing paragraphs: a
 // type-of-job search carries one job-fit judgement requirement.
 test("prompt v22 changes only the title-family and routing paragraphs from v21", async () => {
-  const v21 = await readParagraphs(previousFile);
-  const v22 = await readParagraphs(currentFile);
+  const v21 = await readParagraphs(v21File);
+  const v22 = await readParagraphs(v22File);
   const changedIndexes = [3, 14];
   for (const [index, paragraph] of v22.entries()) {
     if (changedIndexes.includes(index)) continue;
@@ -214,7 +215,75 @@ test("prompt v22 changes only the title-family and routing paragraphs from v21",
   }
 });
 
-test("prompt v22's example job-fit requirement fits the judgement text limit and carries no production wording", async () => {
+test("prompt v23 keeps v22's schema byte for byte", async () => {
+  const previous = schemaPattern.exec(await readMigration(v22File));
+  const current = schemaPattern.exec(await readMigration(currentFile));
+  assert.ok(previous && current);
+  assert.deepEqual(JSON.parse(current[1]!), JSON.parse(previous[1]!));
+});
+
+test("prompt v23's template has v22's paragraph count", async () => {
+  const v22 = await readParagraphs(v22File);
+  const v23 = await readParagraphs(currentFile);
+  assert.equal(v22.length, 20);
+  assert.equal(v23.length, 20);
+});
+
+// PRO-460: code now filters the search by the named companies of an employer
+// requirement. v23 changes only the pool paragraph, which stops saying that no
+// company condition narrows the pool, and the requirements opener, which stops
+// saying a requirement is never sent to the search provider.
+test("prompt v23 changes only the pool and requirements paragraphs from v22", async () => {
+  const v22 = await readParagraphs(v22File);
+  const v23 = await readParagraphs(currentFile);
+  const poolIndex = 2;
+  const requirementsIndex = 4;
+  for (const [index, paragraph] of v23.entries()) {
+    if (index === poolIndex || index === requirementsIndex) continue;
+    assert.equal(paragraph, v22[index], `paragraph ${index} must match v22`);
+  }
+
+  const pool = v23[poolIndex]!;
+  assert.ok(pool.startsWith("The pool (filters) is recall-safe by design:"));
+  assert.notEqual(pool, v22[poolIndex]);
+  for (const required of [
+    "A company is never a pool condition you write",
+    "an employer the recruiter asked for is always a requirement instead",
+    "code narrows the pool to those companies, by id or by name",
+    "(the requirement's whole rule or a conjunct of its top-level `and`, or an `or` whose every branch is a named employer)",
+    "on the scope the requirement names (current, past or either)",
+    "matches it on a different job than the title",
+    "A company class definition",
+    "never narrows the pool",
+    "a graduation condition never narrows the pool either",
+  ]) {
+    assert.ok(
+      pool.includes(required),
+      `v23's pool paragraph needs ${required}`,
+    );
+  }
+  assert.ok(
+    !pool.includes("because neither does"),
+    "v23's pool paragraph must not claim a company condition never narrows the pool",
+  );
+
+  const requirements = v23[requirementsIndex]!;
+  assert.ok(
+    requirements.startsWith("Requirements are what the recruiter's request"),
+  );
+  assert.notEqual(requirements, v22[requirementsIndex]);
+  assert.ok(
+    !requirements.includes("never sent to the search provider"),
+    "v23's requirements paragraph must not claim a requirement never reaches the provider",
+  );
+  assert.ok(
+    requirements.includes(
+      "code derives a company filter from a named-employer requirement",
+    ),
+  );
+});
+
+test("prompt v23's example job-fit requirement fits the judgement text limit and carries no production wording", async () => {
   const template = (await readParagraphs(currentFile)).join("\n\n");
   const example = /"(Is their current job go-to-market work[^"]*)"/u.exec(
     template,
@@ -224,26 +293,26 @@ test("prompt v22's example job-fit requirement fits the judgement text limit and
   for (const forbidden of ["Meta", "AI Glasses"]) {
     assert.ok(
       !template.includes(forbidden),
-      `v22 must not contain ${forbidden}`,
+      `v23 must not contain ${forbidden}`,
     );
   }
 });
 
 const genderPattern = /gender|\bmale\b|female/iu;
 
-test("prompt v22 keeps inferred gender in exactly one removable paragraph", async () => {
-  const v22 = await readParagraphs(currentFile);
-  const matching = v22
+test("prompt v23 keeps inferred gender in exactly one removable paragraph", async () => {
+  const v23 = await readParagraphs(currentFile);
+  const matching = v23
     .map((paragraph, index) => ({ index, paragraph }))
     .filter(({ paragraph }) => genderPattern.test(paragraph));
   assert.equal(matching.length, 1);
   assert.equal(matching[0]!.index, 5);
   assert.ok(matching[0]!.paragraph.startsWith("Inferred gender."));
-  const without = v22.filter((_, index) => index !== 5).join("\n\n");
+  const without = v23.filter((_, index) => index !== 5).join("\n\n");
   assert.equal(genderPattern.test(without), false);
 });
 
-test("prompt v22 keeps web search for public facts and off the message's own wording", async () => {
+test("prompt v23 keeps web search for public facts and off the message's own wording", async () => {
   const paragraphs = await readParagraphs(currentFile);
   const search = paragraphs[13]!;
   for (const required of [
@@ -256,7 +325,7 @@ test("prompt v22 keeps web search for public facts and off the message's own wor
   ]) {
     assert.ok(
       search.includes(required),
-      `v22's search paragraph needs ${required}`,
+      `v23's search paragraph needs ${required}`,
     );
   }
   const template = paragraphs.join("\n\n");
@@ -276,7 +345,7 @@ test("prompt v22 keeps web search for public facts and off the message's own wor
     '"Under 30"',
     "or none recorded",
   ]) {
-    assert.ok(template.includes(required), `v22 must contain ${required}`);
+    assert.ok(template.includes(required), `v23 must contain ${required}`);
   }
   // The corpus sentence's own misspelling is never the template's example, so
   // the corpus case tests the rule and not recall of the example.
@@ -289,7 +358,7 @@ test("prompt v22 keeps web search for public facts and off the message's own wor
   ]) {
     assert.ok(
       !template.includes(forbidden),
-      `v22 must not contain ${forbidden}`,
+      `v23 must not contain ${forbidden}`,
     );
   }
 });
@@ -298,7 +367,7 @@ test("prompt v22 keeps web search for public facts and off the message's own wor
 // array written as `type: ["array", "null"]` inside the recursive rule
 // definition (`400 invalid_json_schema`). The stored schema must never carry
 // that form anywhere in the checklist branch or its hoisted definitions.
-test("prompt v22's embedded schema writes no nullable array as a type array", async () => {
+test("prompt v23's embedded schema writes no nullable array as a type array", async () => {
   const embedded = await readEmbeddedSchema();
   const offenders: string[] = [];
   const walk = (node: unknown, path: string): void => {

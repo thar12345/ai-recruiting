@@ -20,8 +20,13 @@
  * Deliberately excluded because the deleted lane never proved them executable:
  * `current_role_description` (account refused the filter), company status
  * (the plan's verified enum list is seniority and function only),
- * `funding.last_round_type`, `has_all`/`all_of` correlation, and
- * coordinates-based radius (only the named-location form is kept).
+ * `funding.last_round_type`, `has_all` correlation, and coordinates-based
+ * radius (only the named-location form is kept). `all_of` is no longer
+ * excluded as an operator: bounded probes on 2026-10-19 proved it for
+ * nested-array children (P2, P4) and refused it for a person-scope child (P3,
+ * HTTP 400 "all_of/has_all conditions require nested array fields"), so the
+ * compiler may wrap employment-array children in it and never a person field.
+ * It is an operator the compiler uses, not a field key a filter can name.
  */
 
 /**
@@ -92,6 +97,7 @@ export const sourcingFilterDisplayGroups = Object.freeze([
   "anyTitle",
   "currentCompany",
   "pastCompany",
+  "anyCompany",
   "industry",
   "seniority",
   "function",
@@ -226,13 +232,32 @@ export type SourcingCompanyFieldRow = SourcingFieldRowBase<
     bounds: SourcingFieldBounds;
     operators: Readonly<{ exclude: "not_in"; include: "in" }>;
     /** Include filters on the id; exclude filters on the name, because
-     * `not_in` on company ids was never executed against this account. */
-    providerPath: Readonly<{ exclude: string; include: string }>;
+     * `not_in` on company ids was never executed against this account.
+     * `name` is the path a derived company filter pairs with `include` so a
+     * stint with no linked company id still matches (`in` on the name is
+     * case-insensitive, probe P1, 2026-10-19). It is explicit rather than an
+     * alias of `exclude`: the two uses are independent facts. */
+    providerPath: Readonly<{ exclude: string; include: string; name: string }>;
+    vocabulary: "company_identify";
+  }>;
+
+/** A company row that can only be included: `not_in` on the unprefixed
+ * `company_name` path was never probed, so the all-employment row offers no
+ * exclusion. Its `name` path serves a derived filter only. */
+export type SourcingIncludeOnlyCompanyFieldRow = SourcingFieldRowBase<
+  "company",
+  "include"
+> &
+  Readonly<{
+    bounds: SourcingFieldBounds;
+    operators: Readonly<{ include: "in" }>;
+    providerPath: Readonly<{ include: string; name: string }>;
     vocabulary: "company_identify";
   }>;
 
 export type SourcingFieldCatalogRow =
   | SourcingCompanyFieldRow
+  | SourcingIncludeOnlyCompanyFieldRow
   | SourcingEnumFieldRow
   | SourcingFlagFieldRow
   | SourcingRadiusFieldRow
@@ -584,9 +609,15 @@ export const sourcingFieldCatalog = Object.freeze([
     key: "current_company",
     modes: ["include", "exclude"],
     operators: { exclude: "not_in", include: "in" },
+    // Probe P5 (2026-10-19): `current.*` and `past.*` arrays do not
+    // correlate at the root, and `in` on `current.company_name` is accepted.
+    // Probe P6/P7 (2026-10-19): `current.*` does not correlate with the
+    // unprefixed all-jobs array either, so a derived filter on this row pairs
+    // only with `current.*` leaves.
     providerPath: {
       exclude: "experience.employment_details.current.company_name",
       include: "experience.employment_details.current.company_id",
+      name: "experience.employment_details.current.company_name",
     },
     scope: "current_employment",
     valueType: "company",
@@ -598,11 +629,40 @@ export const sourcingFieldCatalog = Object.freeze([
     key: "past_company",
     modes: ["include", "exclude"],
     operators: { exclude: "not_in", include: "in" },
+    // Probe P5 (2026-10-19): see `current_company`; the same holds for
+    // `past.*`.
     providerPath: {
       exclude: "experience.employment_details.past.company_name",
       include: "experience.employment_details.past.company_id",
+      name: "experience.employment_details.past.company_name",
     },
     scope: "past_employment",
+    valueType: "company",
+    vocabulary: "company_identify",
+  },
+  {
+    bounds: { max: 50, min: 1 },
+    displayGroup: "anyCompany",
+    key: "any_company",
+    modes: ["include"],
+    operators: { include: "in" },
+    // Probe P1 (2026-10-19): `in` on the unprefixed company_name is
+    // case-insensitive and admits homonym companies; a root `and` correlates
+    // leaves on the same nested array to one entry. Probe P2 (2026-10-19):
+    // the unprefixed company_id path works, and `all_of` decorrelates it from
+    // a sibling title leaf (77 rows against 8). Probe P6/P7 (2026-10-19): the
+    // unprefixed all-jobs array does not correlate with `current.*` at the
+    // root. Probes P8-P10 (2026-10-19): a root-level `(!)` title beside the
+    // company `or` returned exactly the company `or` minus the `all_of` with
+    // that title (7500 - 1490 = 6010), so root exclusions are evaluated per
+    // person and stay recall-safe beside it. Include-only: `not_in` on this
+    // company_name path was never probed, and the row also enters the legacy
+    // spec and tool enums.
+    providerPath: {
+      include: "experience.employment_details.company_id",
+      name: "experience.employment_details.company_name",
+    },
+    scope: "any_employment",
     valueType: "company",
     vocabulary: "company_identify",
   },
@@ -611,7 +671,7 @@ export const sourcingFieldCatalog = Object.freeze([
 /**
  * Derived from the catalog literal itself, not from `SourcingFieldCatalogRow`
  * (whose `key: string` is intentionally generic across variants), so this
- * stays the exact 31-name union rather than widening to `string`.
+ * stays the exact 32-name union rather than widening to `string`.
  */
 export type SourcingFieldKey = (typeof sourcingFieldCatalog)[number]["key"];
 
