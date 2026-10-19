@@ -35,13 +35,13 @@ begin
       select 1
       from app.provider_connections connection
       join lateral (
-        select authorization.*
-        from app.sending_release_authorizations authorization
-        where authorization.provider_connection_id = connection.id
-        order by authorization.generation desc limit 1
-      ) authorization on true
+        select authorization_row.*
+        from app.sending_release_authorizations authorization_row
+        where authorization_row.provider_connection_id = connection.id
+        order by authorization_row.generation desc limit 1
+      ) authorization_row on true
       join app.sending_release_capability_evidence evidence
-        on evidence.id = authorization.capability_evidence_id
+        on evidence.id = authorization_row.capability_evidence_id
       where connection.provider = 'instantly'
         and connection.scope_type = 'global' and connection.scope_key = 'global'
         and (
@@ -51,18 +51,18 @@ begin
             where provider.campaign_id = campaign_value.id and provider.retired_at is null
               and provider.provider_connection_id = connection.id)
         )
-        and authorization.valid_from <= now_value and authorization.valid_until > now_value
+        and authorization_row.valid_from <= now_value and authorization_row.valid_until > now_value
         and evidence.observed_at <= now_value and evidence.valid_until > now_value
         and evidence.provider_connection_id = connection.id
-        and evidence.provider_workspace_key = authorization.provider_workspace_key
+        and evidence.provider_workspace_key = authorization_row.provider_workspace_key
         and connection.company_id is null
         and connection.status = 'connected' and connection.revoked_at is null
         and connection.last_error_code is null
         and connection.last_health_check_at between now_value - interval '30 minutes'
           and now_value + interval '1 minute'
-        and connection.config_json ->> 'workspace_id' = authorization.provider_workspace_key
+        and connection.config_json ->> 'workspace_id' = authorization_row.provider_workspace_key
         and not exists (select 1 from app.sending_release_authorization_revocations revocation
-          where revocation.authorization_id = authorization.id and revocation.revoked_at <= now_value)
+          where revocation.authorization_id = authorization_row.id and revocation.revoked_at <= now_value)
     ) or exists (
       select 1 from app.scoped_sending_grants grant_row
       join app.provider_connections connection on connection.id = grant_row.provider_connection_id
