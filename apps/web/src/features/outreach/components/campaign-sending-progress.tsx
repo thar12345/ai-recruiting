@@ -55,6 +55,17 @@ export function CampaignSendingProgress({
         </Badge>
       </div>
 
+      {!view.sendingApprovalRecorded &&
+      known(view.campaignStatus) === "launched" ? (
+        <Alert variant="warning" role="alert">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertTitle>{t("approvalRequired.title")}</AlertTitle>
+          <AlertDescription>
+            {t("approvalRequired.description")}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {halted.length > 0 ? (
         <Alert variant="warning" role="status" aria-live="polite">
           <PauseIcon aria-hidden="true" />

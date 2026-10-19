@@ -11,6 +11,7 @@ export type CampaignMailboxProgress =
 export type CampaignSendingAggregateState =
   | "not_launched"
   | "launching"
+  | "approval_required"
   | "scheduled"
   | "live"
   | "partially_live"
@@ -31,6 +32,7 @@ export type CampaignSendingStateView = Readonly<{
   currentVersionId: string | null;
   launchedVersionId: string | null;
   observedAt: string;
+  sendingApprovalRecorded: boolean;
   aggregateState: CampaignSendingAggregateState;
   providerCampaigns: CampaignSendingState["providerCampaigns"];
   mailboxes: readonly CampaignMailboxProgress[];
@@ -107,6 +109,7 @@ export function aggregateCampaignSendingState(
   const liveCount = rows.filter(providerCampaignIsLive).length;
   if (liveCount === rows.length) return "live";
   if (liveCount > 0) return "partially_live";
+  if (!state.sendingApprovalRecorded) return "approval_required";
   if (
     rows.some(
       (row) =>

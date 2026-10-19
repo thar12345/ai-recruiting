@@ -3411,9 +3411,9 @@
         "launch": {
           "title": "Launch",
           "description": "Every gate must pass before any email is sent. None of them can be overridden.",
-          "liveTitle": "Launch recorded in Provena",
+          "liveTitle": "Launch requested",
           "liveDescription": "Pause the campaign to edit its sequence. Sending progress shows what Instantly has confirmed.",
-          "liveProgressDescription": "The mailboxes assigned to this campaign are listed in Sending progress. A recorded launch does not confirm that sending has started.",
+          "liveProgressDescription": "Your launch request is saved. Sending progress below shows whether the provider has started sending.",
           "unavailableTitle": "Launch gates could not be checked",
           "unavailableDescription": "The sending setup is unreadable, so no gate can be confirmed. Launching stays blocked until it can.",
           "gatesLegend": "Campaign launch gates",
@@ -3442,7 +3442,11 @@
             "findingEmail": "{count, number} still finding an email",
             "noneEligible": "{count, number} published, none eligible for email",
             "noneEligibleWithLinkedIn": "{count, number} published, none eligible for email — export {linkedinCount, number} LinkedIn-only {linkedinCount, plural, one {candidate} other {candidates}} to HeyReach",
-            "missingNames": "{count, plural, one {# candidate needs a first name} other {# candidates need first names}}"
+            "missingNames": "{count, plural, one {# candidate needs a first name} other {# candidates need first names}}",
+            "sendingApproval": "Sending approval",
+            "approvalRecorded": "Approval recorded",
+            "approvalMissing": "Approval required",
+            "approvalUnavailable": "Unable to check approval"
           },
           "reasons": {
             "notStarted": "The sending mailbox has not started warming up.",
@@ -3491,7 +3495,9 @@
             "confirmedDescription": "Every mailbox's sending campaign is observed stopped. Archiving released this Role's mailboxes from it."
           },
           "namesBlockedTitle": "Candidate names need attention",
-          "namesBlockedDescription": "{count, plural, one {# email-eligible candidate needs a usable first name} other {# email-eligible candidates need usable first names}} before launch. Correct the candidate names, then refresh this page."
+          "namesBlockedDescription": "{count, plural, one {# email-eligible candidate needs a usable first name} other {# email-eligible candidates need usable first names}} before launch. Correct the candidate names, then refresh this page.",
+          "approvalRequiredTitle": "Sending approval required",
+          "approvalRequiredDescription": "Provena has no current sending approval for this campaign. Contact Provena operations to complete sending setup before launching."
         },
         "editMailbox": {
           "trigger": "Edit {mailbox}",
@@ -3778,7 +3784,12 @@
             "failed": "Failed",
             "missing": "Missing at provider",
             "waiting_for_evidence": "Waiting for evidence",
-            "unknown": "Unknown"
+            "unknown": "Unknown",
+            "approval_required": "Sending approval required"
+          },
+          "approvalRequired": {
+            "title": "Sending approval required",
+            "description": "Provena has no current sending approval for this campaign. New sending work is blocked. Contact Provena operations to complete sending setup."
           }
         },
         "archivedTitle": "This role is archived",

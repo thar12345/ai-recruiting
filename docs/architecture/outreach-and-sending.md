@@ -45,7 +45,14 @@ after capture is in [triage.md](triage.md).
    `apps/web/src/features/outreach/campaign-review-actions.ts` records a review of
    an exact version. Launch and Resume require it.
 8. **Launch.** `launchCampaignAction` refuses unless `SENDING_RELEASE_ENABLED` is
-   on for web (`campaign-runtime-availability.server.ts`). It checks the launch
+   on for web (`campaign-runtime-availability.server.ts`). It also requires
+   recorded sending approval from the active-Member-scoped
+   `private.load_campaign_sending_state_v2` projection before persisting intent.
+   The projection reports unexpired, unrevoked general or scoped approval for a
+   healthy connection. It does not replace credential-bound worker admission.
+   Missing or unreadable approval disables Launch and direct submission fails
+   closed. Sending progress distinguishes a launch request from provider facts.
+   It checks the launch
    gates in `CampaignLaunchGate` (`packages/domain/src/outreach-setup.ts`) and
    refuses if any `email_eligible` member lacks a usable first name. The web
    shows the blocker count, and `private.launch_campaign` rechecks it before
