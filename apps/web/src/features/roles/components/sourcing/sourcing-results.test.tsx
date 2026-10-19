@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import {
   afterEach,
   beforeEach,
@@ -51,7 +52,7 @@ import {
   sourcingResultsQuerySignature,
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
-import { renderWithIntl } from "@/test/render-with-intl";
+import { IntlTestProvider, renderWithIntl } from "@/test/render-with-intl";
 import { decisionActor } from "./results-test-harness";
 import { approveThroughDialog } from "./approve-through-dialog";
 import { SourcingResults } from "./sourcing-results";
@@ -144,6 +145,23 @@ describe("SourcingResults", () => {
   });
   afterEach(() => {
     replaceState.mockRestore();
+  });
+  it("names review progress in the initial server markup before hydration", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(
+      <IntlTestProvider>
+        <SourcingResults
+          actor={decisionActor}
+          candidateId={null}
+          data={data({}, {}, reviewReady())}
+          reviewRuns={noOtherRuns}
+          roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
+        />
+      </IntlTestProvider>,
+    );
+    expect(within(container).getByRole("progressbar")).toHaveAccessibleName();
   });
   it("renders exact persisted score near the Tier threshold in the list and the detail pane", () => {
     render(data());
