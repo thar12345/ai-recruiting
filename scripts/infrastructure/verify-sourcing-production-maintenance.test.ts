@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { verifySourcingProductionMaintenance } from "./verify-sourcing-production-maintenance.js";
+import {
+  verifySourcingProductionMaintenance,
+  verifyOutreachProductionMaintenance,
+} from "./verify-sourcing-production-maintenance.js";
 import {
   maintenanceEnvironmentMatches,
   stagingMaintenanceSourceFromLedger,
@@ -92,7 +95,7 @@ test("release requires a fresh successful backup, restore evidence and maintenan
     "utf8",
   );
   const preflight = workflow.indexOf(
-    "name: Verify exact candidate review maintenance boundary",
+    "name: Verify exact Outreach maintenance boundary",
   );
   assert.ok(
     preflight > 0 &&
@@ -100,8 +103,8 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   );
   assert.match(workflow, /SOURCING_MAINTENANCE_BACKUP_RUN_ID/u);
   assert.match(workflow, /SOURCING_MAINTENANCE_RESTORE_EVIDENCE/u);
-  assert.match(workflow, /--verify-review-contract-bridge/u);
-  assert.match(workflow, /--apply-review-contract-bridge/u);
+  assert.match(workflow, /--verify-outreach-contract-bridge/u);
+  assert.match(workflow, /--apply-outreach-contract-bridge/u);
   assert.match(workflow, /fromdateiso8601/u);
   for (const name of [
     "prepare-production-sourcing-maintenance.yml",
@@ -117,4 +120,42 @@ test("release requires a fresh successful backup, restore evidence and maintenan
     assert.match(maintenance, /WORKERS_DRAINED/u);
     assert.doesNotMatch(maintenance, /db:hosted:provision/u);
   }
+});
+
+test("Outreach maintenance requires closed gates and the exact production boundary", async () => {
+  let calls = 0;
+  await verifyOutreachProductionMaintenance(environment, async (received) => {
+    assert.equal(received, environment);
+    calls++;
+  });
+  assert.equal(calls, 1);
+  for (const patch of [
+    { APP_ENV: "staging" },
+    { GITHUB_REF: "refs/heads/main" },
+    { SUPABASE_PROJECT_REF: "awlmdhtbmdygijyshhyp" },
+    { INNGEST_ENVIRONMENT: "staging" },
+    ...[
+      "SENDING_RELEASE_ENABLED",
+      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
+      "SND06_INACTIVE_CAMPAIGN_ENABLED",
+      "TRIAGE_REPLY_SEND_ENABLED",
+      "SLACK_CLIENT_APPROVAL_ENABLED",
+    ].map((name) => ({ [name]: "1" })),
+  ]) {
+    await assert.rejects(
+      verifyOutreachProductionMaintenance(
+        { ...environment, ...patch },
+        async () => {
+          assert.fail("refused boundary must not contact platforms");
+        },
+      ),
+      /outreach_production_maintenance_preflight_failed/u,
+    );
+  }
+  await assert.rejects(
+    verifyOutreachProductionMaintenance(environment, async () => {
+      throw new Error("maintenance_not_quiesced");
+    }),
+    /maintenance_not_quiesced/u,
+  );
 });

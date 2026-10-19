@@ -16,6 +16,7 @@ import type { MigrationFile } from "./migration-contract.js";
 import {
   connectHostedRuntime,
   hostedRuntimeProvisioningSql,
+  isReviewedOutreachContractBridge,
   runHostedDatabaseProvisioningCli,
   sslEnforcementIsEnabled,
   verifyHostedMigrationState,
@@ -3299,7 +3300,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
     ),
   ]);
 });
@@ -3754,7 +3755,7 @@ test("production Sourcing preview reads project and compatibility without changi
       _inventory: readonly MigrationFile[],
       ...flags: (boolean | undefined)[]
     ) => {
-      assert.deepEqual(flags, [false, false, false, false, true, false]);
+      assert.deepEqual(flags, [false, false, false, false, true, false, false]);
     },
     waitForSsl: async () => {
       assert.fail("preview must not change SSL");
@@ -3773,7 +3774,15 @@ test("production Sourcing preview reads project and compatibility without changi
       {
         ...dependencies,
         verifyReleaseCompatibility: async (_config, _inventory, ...flags) => {
-          assert.deepEqual(flags, [false, false, false, false, false, true]);
+          assert.deepEqual(flags, [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+          ]);
         },
       },
     ),
@@ -3910,4 +3919,276 @@ test("retired production submission bridge stays closed once the head moves past
   } finally {
     Object.defineProperties(Client.prototype, descriptors);
   }
+});
+
+test("Outreach bridge accepts only the reviewed source and resumable migration boundaries", () => {
+  for (const [head, floor] of [
+    ["20261017021311", "20261014222656"],
+    ["20261019032012", "20261019032012"],
+    ["20261019162524", "20261019032012"],
+    ["20261019172537", "20261019032012"],
+  ] as const) {
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261019172537",
+        "20261019032012",
+      ),
+      true,
+    );
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261019172538",
+        "20261019032012",
+      ),
+      false,
+    );
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261019172537",
+        "20261014222656",
+      ),
+      false,
+    );
+  }
+  for (const [head, floor] of [
+    [null, null],
+    ["20261017021311", "20261017021311"],
+    ["20261014222656", "20261014222656"],
+    ["20261019162524", "20261014222656"],
+    ["20261019172538", "20261019032012"],
+  ] as const) {
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261019172537",
+        "20261019032012",
+      ),
+      false,
+    );
+  }
+});
+
+test("Outreach compatibility requires the production project, ledger and exact transition before apply", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20261017021311";
+  let floor = "20261014222656";
+  let ledger = true;
+  let stateFunction = true;
+  const statements: string[] = [];
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        statements.push(sql);
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: ledger,
+                has_revision_table: true,
+                has_state_function: stateFunction,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              { current_revision: revision, minimum_runtime_revision: floor },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const verify = (
+    target: HostedDatabaseProvisioningConfig = production,
+    migrations = inventory,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      migrations,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+  try {
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    for (const [head, minimum] of [
+      ["20261017021311", "20261014222656"],
+      ["20261019032012", "20261019032012"],
+      ["20261019162524", "20261019032012"],
+      ["20261019172537", "20261019032012"],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      await verify();
+    }
+    assert.ok(statements.includes("begin transaction read only"));
+    assert.ok(statements.includes("set local role provena_migrator"));
+    assert.ok(statements.includes("rollback"));
+    assert.ok(
+      !statements.some((sql) =>
+        /\b(insert|update|delete|alter|create)\b/iu.test(sql),
+      ),
+    );
+    for (const [head, minimum] of [
+      ["20261017021311", "20261017021311"],
+      ["20261014222656", "20261014222656"],
+      ["20261019162524", "20261014222656"],
+      ["20261019172538", "20261019032012"],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      await assert.rejects(verify());
+    }
+    revision = "20261017021311";
+    floor = "20261014222656";
+    await assert.rejects(verify({ ...production, projectRef }));
+    await assert.rejects(verify({ ...production, environment: "staging" }));
+    await assert.rejects(
+      verify(
+        production,
+        inventory.filter(({ version }) => version !== MAX_SCHEMA_REVISION),
+      ),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        production,
+        inventory,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+      ),
+    );
+    ledger = false;
+    await assert.rejects(verify());
+    ledger = true;
+    stateFunction = false;
+    await assert.rejects(verify());
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
+test("Outreach CLI preview is read-only and apply provisions once after project and compatibility checks", async () => {
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => production,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      calls.push("provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (args: readonly string[]) => {
+      calls.push(
+        args.slice(0, 2).join(" ") +
+          (args.includes("--dry-run") ? " --dry-run" : ""),
+      );
+      if (args[0] === "projects")
+        return {
+          status: 0,
+          stdout: projectOutput({ id: production.projectRef }),
+        };
+      if (args[0] === "db" && args[1] === "push") return { status: 0 };
+      assert.equal(args[0], "ssl-enforcement");
+      assert.equal(args[1], "get");
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          currentConfig: { database: true },
+          appliedSuccessfully: true,
+        }),
+      };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      _config: HostedDatabaseProvisioningConfig,
+      _inventory: readonly MigrationFile[],
+      ...flags: (boolean | undefined)[]
+    ) => {
+      calls.push("compatibility");
+      assert.deepEqual(flags, [false, false, false, false, false, false, true]);
+    },
+    waitForSsl: async () => {
+      assert.fail("SSL is already enforced");
+    },
+  };
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--verify-outreach-contract-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, ["projects list", "compatibility"]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--apply-outreach-contract-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "db push",
+    "provision",
+  ]);
+  calls.length = 0;
+  for (const mode of [
+    "--verify-outreach-contract-bridge",
+    "--apply-outreach-contract-bridge",
+  ]) {
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(["staging", mode], dependencies),
+      2,
+    );
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--apply-outreach-contract-bridge"],
+      {
+        ...dependencies,
+        verifyReleaseCompatibility: async () => {
+          throw new Error("incompatible");
+        },
+      },
+    ),
+    1,
+  );
+  assert.deepEqual(calls, ["projects list"]);
 });

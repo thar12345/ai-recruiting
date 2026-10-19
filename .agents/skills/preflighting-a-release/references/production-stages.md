@@ -18,21 +18,21 @@ Source: `.github/workflows/deploy-production.yml`, one job named `release` in en
 - Permissions: `contents: read`, `actions: read`, `deployments: read`.
 - The release input is the file `infrastructure/vercel/production-release.json` at the pushed commit. It lives on the reviewed release PR and the release branch, not on `main`. It must be a JSON object with exactly one of these key sets:
   - `releaseSha`, `bootstrapFoundation`;
-  - `releaseSha`, `bootstrapFoundation`, `candidateReviewContractBridge` (boolean). Requires `bootstrapFoundation` false;
-  - the key `sourcingContractBridge` is accepted as a key but must be `false`. A `true` value is refused. That bridge is retired.
+  - `releaseSha`, `bootstrapFoundation`, `outreachContractBridge` (boolean). Requires `bootstrapFoundation` false;
+  - either retired key `sourcingContractBridge` or `candidateReviewContractBridge` is accepted by itself but must be `false`. A `true` value is refused.
 - `releaseSha` is 40 lowercase hex characters. `bootstrapFoundation` is a boolean. Strings, nulls and extra keys are refused.
 - `bootstrapFoundation: true` is for the first release only, while both canonical domains still resolve to the recorded bootstrap deployments. Every later request uses `false`.
 
 ## Which request field gates which step
 
-| Step                                                      | Runs when                                                                                                                                                             |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Verify exact candidate review maintenance boundary        | `candidateReviewContractBridge` is true                                                                                                                               |
-| Preflight serving web / workflow deployment compatibility | always. A non-ready serving deployment is accepted only if `bootstrapFoundation` or `candidateReviewContractBridge` is true, and only if it is the recorded bootstrap |
-| Provision hosted database                                 | always. Bridge true: runs the maintenance verifier, then `--apply-review-contract-bridge`. Otherwise plain `pnpm db:hosted:provision -- production`                   |
-| Wait for candidate review operator unarchive              | `candidateReviewContractBridge` is true                                                                                                                               |
-| Restore canonical deployments after failure               | failure, with both previous ids captured                                                                                                                              |
-| Verify recovered production service                       | failure, and the restore step succeeded                                                                                                                               |
+| Step                                                      | Runs when                                                                                                                                                      |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Verify exact Outreach maintenance boundary                | `outreachContractBridge` is true                                                                                                                               |
+| Preflight serving web / workflow deployment compatibility | always. A non-ready serving deployment is accepted only if `bootstrapFoundation` or `outreachContractBridge` is true, and only if it is the recorded bootstrap |
+| Provision hosted database                                 | always. Bridge true: runs the maintenance verifier, then `--apply-outreach-contract-bridge`. Otherwise plain `pnpm db:hosted:provision -- production`          |
+| Wait for candidate review operator unarchive              | `outreachContractBridge` is true                                                                                                                               |
+| Restore canonical deployments after failure               | failure, with both previous ids captured                                                                                                                       |
+| Verify recovered production service                       | failure, and the restore step succeeded                                                                                                                        |
 
 Every other step runs on every release. There is no empty-upgrade or staging-style bridge in production.
 
@@ -56,12 +56,12 @@ Every other step runs on every release. There is no empty-upgrade or staging-sty
 6. **Preflight production release configuration.** Same checks as staging against `production`. The Instantly pair is passed without the flag condition that staging uses.
 7. **Preflight production Inngest API.** `INNGEST_ENVIRONMENT` must be `production`. The app `provena-workflows` must already exist (HTTP 200). The function listing with `limit=59` must be one page (`hasMore` false). A registry larger than that limit fails this step.
 8. **Pull and Verify production web project settings, Read checked schema contract.** The same boundary and constants checks as staging, for `provena-web-production`.
-9. **Verify exact candidate review maintenance boundary.** Bridge only. Runs read-only. Requires:
+9. **Verify exact Outreach maintenance boundary.** Bridge only. Runs read-only. Requires:
    - `SOURCING_MAINTENANCE_BACKUP_RUN_ID` is a positive integer and `SOURCING_MAINTENANCE_RESTORE_EVIDENCE` matches a short safe pattern;
    - that run is `Snapshot production sourcing maintenance`, event `workflow_dispatch`, head branch `production-release`, head SHA equal to the pushed commit, `completed` with `success`, under 24 hours old;
    - exactly one artifact named `production-maintenance-<run id>-...`, not expired;
-   - `verifyCandidateReviewProductionMaintenance` in `scripts/infrastructure/verify-sourcing-production-maintenance.ts` passes: production, `review` profile, Inngest environment `production`, pinned head equal to the floor, and the Sending, Instantly, `snd06`, Triage reply and Slack gates all not `1`;
-   - `pnpm db:hosted:provision -- production --verify-review-contract-bridge` passes.
+   - `verifyOutreachProductionMaintenance` in `scripts/infrastructure/verify-sourcing-production-maintenance.ts` passes: production, `outreach` profile, Inngest environment `production`, exact head `20261019172537` and floor `20261019032012`, and the Sending, Instantly, `snd06`, Triage reply and Slack gates all not `1`;
+   - `pnpm db:hosted:provision -- production --verify-outreach-contract-bridge` passes.
 
    Pinned: "production applies exactly one provisioning path after its read-only maintenance preflight".
 
@@ -99,6 +99,6 @@ Every other step runs on every release. There is no empty-upgrade or staging-sty
 
 ## Where the docs and the YAML disagree
 
-- `infrastructure/vercel/PRODUCTION_RELEASE.md` describes the request file with `releaseSha` and `bootstrapFoundation` only. The YAML and test also admit `candidateReviewContractBridge`.
+- `infrastructure/vercel/PRODUCTION_RELEASE.md` describes the request file with `releaseSha` and `bootstrapFoundation` only. The YAML and test also admit `outreachContractBridge`.
 - Its Status paragraph records what was missing at its last verified date (for example release secrets and live backups). Re-check those facts against hosted state. Do not copy the paragraph forward as current.
 - It describes the web deploy gates, but the allowlist test is the exact list.

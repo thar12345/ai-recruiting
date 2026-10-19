@@ -24,6 +24,7 @@ test("review source pins the hosted October 8 contract without changing older pr
     "judgement",
     "focus",
     "submissions",
+    "outreach",
   ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];
@@ -160,5 +161,74 @@ test("Focus source pins both canonical runtimes after the failed production cuto
   assert.equal(
     stagingMaintenanceSourceFromLedger("20261014222656", "20261014222656"),
     "submissions",
+  );
+});
+
+test("Outreach source admits only its exact ledger, runtime windows and hosted targets", () => {
+  assert.deepEqual(stagingMaintenanceSources.outreach, {
+    head: "20261017021311",
+    floor: "20261014222656",
+    webMinimum: "20261017021311",
+    workerMinimum: "20261017021311",
+  });
+  for (const [environment, ref, project] of [
+    ["production", "refs/heads/production-release", "rnhlaavrhzcjalzhsomi"],
+    ["staging", "refs/heads/main", "awlmdhtbmdygijyshhyp"],
+  ]) {
+    assert.equal(
+      maintenanceEnvironmentMatches(environment, ref, "outreach", project),
+      true,
+    );
+    for (const worker of [false, true]) {
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          "outreach",
+          environment,
+          worker,
+          "20261017021311",
+          "20261017021311",
+        ),
+        true,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          "outreach",
+          environment,
+          worker,
+          "20261014222656",
+          "20261017021311",
+        ),
+        false,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          "outreach",
+          environment,
+          worker,
+          "20261017021311",
+          "20261019032012",
+        ),
+        false,
+      );
+    }
+    assert.equal(
+      maintenanceEnvironmentMatches(environment, ref, "outreach", "unexpected"),
+      false,
+    );
+    assert.equal(
+      maintenanceEnvironmentMatches(
+        environment,
+        "refs/heads/feature",
+        "outreach",
+        project,
+      ),
+      false,
+    );
+  }
+  assert.throws(() =>
+    stagingMaintenanceSourceFromLedger("20261017021311", "20261017021311"),
+  );
+  assert.throws(() =>
+    stagingMaintenanceSourceFromLedger("20261017021312", "20261014222656"),
   );
 });

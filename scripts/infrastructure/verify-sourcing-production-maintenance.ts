@@ -67,3 +67,33 @@ export async function verifyCandidateReviewProductionMaintenance(
     throw new Error("candidate_review_production_maintenance_preflight_failed");
   await verifyPlatform(environment);
 }
+
+/** Admit only the reviewed Outreach source and exact sending-readiness target. */
+export async function verifyOutreachProductionMaintenance(
+  environment: Environment,
+  verifyPlatform = verifyStagingMaintenance,
+): Promise<void> {
+  const target: string = MAX_SCHEMA_REVISION;
+  const floor: string = MINIMUM_RUNTIME_SCHEMA_REVISION;
+  if (
+    environment.APP_ENV !== "production" ||
+    !maintenanceEnvironmentMatches(
+      environment.APP_ENV,
+      environment.GITHUB_REF,
+      "outreach",
+      environment.SUPABASE_PROJECT_REF,
+    ) ||
+    environment.INNGEST_ENVIRONMENT !== "production" ||
+    target !== "20261019172537" ||
+    floor !== "20261019032012" ||
+    [
+      environment.SENDING_RELEASE_ENABLED,
+      environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,
+      environment.SND06_INACTIVE_CAMPAIGN_ENABLED,
+      environment.TRIAGE_REPLY_SEND_ENABLED,
+      environment.SLACK_CLIENT_APPROVAL_ENABLED,
+    ].some((value) => value === "1")
+  )
+    throw new Error("outreach_production_maintenance_preflight_failed");
+  await verifyPlatform(environment);
+}

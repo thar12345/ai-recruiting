@@ -66,6 +66,7 @@ interface HostedDatabaseProvisioningDependencies {
     slackContractBridge?: boolean,
     sourcingContractBridge?: boolean,
     reviewContractBridge?: boolean,
+    outreachContractBridge?: boolean,
   ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
@@ -463,6 +464,28 @@ export function isReviewedCandidateReviewContractBridge(
   );
 }
 
+export function isReviewedOutreachContractBridge(
+  currentRevision: string | null,
+  minimumRuntimeRevision: string | null,
+  targetRevision: string,
+  targetMinimumRuntimeRevision: string,
+): boolean {
+  if (
+    targetRevision !== "20261019172537" ||
+    targetMinimumRuntimeRevision !== "20261019032012"
+  )
+    return false;
+  return [
+    ["20261017021311", "20261014222656"],
+    ["20261019032012", "20261019032012"],
+    ["20261019162524", "20261019032012"],
+    ["20261019172537", "20261019032012"],
+  ].some(
+    ([revision, floor]) =>
+      currentRevision === revision && minimumRuntimeRevision === floor,
+  );
+}
+
 export async function verifyHostedReleaseCompatibility(
   config: HostedDatabaseProvisioningConfig,
   inventory: readonly MigrationFile[],
@@ -472,6 +495,7 @@ export async function verifyHostedReleaseCompatibility(
   slackContractBridge = false,
   sourcingContractBridge = false,
   reviewContractBridge = false,
+  outreachContractBridge = false,
 ): Promise<void> {
   if (
     (emptyStagingUpgrade ||
@@ -489,6 +513,7 @@ export async function verifyHostedReleaseCompatibility(
       slackContractBridge,
       sourcingContractBridge,
       reviewContractBridge,
+      outreachContractBridge,
     ].filter(Boolean).length > 1
   )
     fail();
@@ -524,6 +549,14 @@ export async function verifyHostedReleaseCompatibility(
       checkedFloor !== "20261014222656")
   )
     fail();
+  if (
+    outreachContractBridge &&
+    (config.environment !== "production" ||
+      config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
+      checkedHead !== "20261019172537" ||
+      checkedFloor !== "20261019032012")
+  )
+    fail();
   const versions = inventory.map(({ version }) => version);
   if (
     !versions.includes(MAX_SCHEMA_REVISION) ||
@@ -556,7 +589,8 @@ export async function verifyHostedReleaseCompatibility(
       (scopedSendingContractBridge ||
         slackContractBridge ||
         sourcingContractBridge ||
-        reviewContractBridge) &&
+        reviewContractBridge ||
+        outreachContractBridge) &&
       (!discovered.has_migration_ledger ||
         !discovered.has_revision_table ||
         !discovered.has_state_function)
@@ -636,6 +670,13 @@ export async function verifyHostedReleaseCompatibility(
               MAX_SCHEMA_REVISION,
               MINIMUM_RUNTIME_SCHEMA_REVISION,
             )) ||
+          (outreachContractBridge &&
+            !isReviewedOutreachContractBridge(
+              row.current_revision,
+              row.minimum_runtime_revision,
+              MAX_SCHEMA_REVISION,
+              MINIMUM_RUNTIME_SCHEMA_REVISION,
+            )) ||
           (slackContractBridge &&
             !isReviewedSlackContractBridge(
               row.current_revision,
@@ -682,6 +723,15 @@ export async function verifyHostedReleaseCompatibility(
             !(
               reviewContractBridge &&
               isReviewedCandidateReviewContractBridge(
+                row.current_revision,
+                row.minimum_runtime_revision,
+                MAX_SCHEMA_REVISION,
+                MINIMUM_RUNTIME_SCHEMA_REVISION,
+              )
+            ) &&
+            !(
+              outreachContractBridge &&
+              isReviewedOutreachContractBridge(
                 row.current_revision,
                 row.minimum_runtime_revision,
                 MAX_SCHEMA_REVISION,
@@ -1688,6 +1738,9 @@ export async function runHostedDatabaseProvisioningCli(
   const reviewContractBridge =
     mode === "--verify-review-contract-bridge" ||
     mode === "--apply-review-contract-bridge";
+  const outreachContractBridge =
+    mode === "--verify-outreach-contract-bridge" ||
+    mode === "--apply-outreach-contract-bridge";
   const stagingException =
     emptyStagingUpgrade ||
     stagingContractBridge ||
@@ -1702,13 +1755,15 @@ export async function runHostedDatabaseProvisioningCli(
       ) &&
       !(
         normalized.length === 2 &&
-        (sourcingContractBridge || reviewContractBridge) &&
+        (sourcingContractBridge ||
+          reviewContractBridge ||
+          outreachContractBridge) &&
         environmentName === "production"
       )) ||
     (environmentName !== "staging" && environmentName !== "production")
   ) {
     dependencies.stderr(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
     );
     return 2;
   }
@@ -1735,7 +1790,14 @@ export async function runHostedDatabaseProvisioningCli(
       slackContractBridge,
       sourcingContractBridge,
       reviewContractBridge,
+      outreachContractBridge,
     );
+    if (mode === "--verify-outreach-contract-bridge") {
+      dependencies.stdout(
+        "Production Outreach contract preflight passed; no database changes made.",
+      );
+      return 0;
+    }
     if (mode === "--verify-review-contract-bridge") {
       dependencies.stdout(
         "Production candidate review contract preflight passed; no database changes made.",

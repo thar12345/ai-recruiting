@@ -375,6 +375,7 @@ test("production snapshots confine the reviewed profiles to the named project an
     "review",
     "lineage",
     "judgement",
+    "outreach",
   ] as const) {
     const project = "rnhlaavrhzcjalzhsomi";
     const production = {

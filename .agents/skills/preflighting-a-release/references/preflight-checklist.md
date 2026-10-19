@@ -130,7 +130,7 @@ grep -n 'checkedHead !==\|checkedFloor !==' scripts/database/provision-hosted-da
 grep -n 'reviewedEmptyStagingUpgrades\|reviewedStagingContractBridges\|isReviewed' scripts/database/provision-hosted-database.ts
 ```
 
-Each staging bridge input, the matching `--verify-*` and `--apply-*` provisioner mode, and the production `candidateReviewContractBridge` key are pinned to one exact head and floor. Several also pin source readiness values and source deployment commits. Pass: a path exists for this head and floor, and its prerequisites hold (check 12). Fail: no path exists. The verdict is NO-GO and the next step is a reviewed bridge, which `raising-the-schema-floor` owns. Production has no empty-upgrade or staging-style bridge. Only the candidate review path is accepted, and the retired `sourcingContractBridge` key is refused.
+Each staging bridge input, the matching `--verify-*` and `--apply-*` provisioner mode, and the production `outreachContractBridge` key are pinned to one exact head and floor. Several also pin source readiness values and source deployment commits. Pass: a path exists for this head and floor, and its prerequisites hold (check 12). Fail: no path exists. The verdict is NO-GO and the next step is a reviewed bridge, which `raising-the-schema-floor` owns. Production has no empty-upgrade or staging-style bridge. Only the Outreach path is accepted. The retired `sourcingContractBridge` and `candidateReviewContractBridge` keys must be false.
 
 ## 6. Inngest registry inventory
 
@@ -204,7 +204,7 @@ Database login slot: `WEB_DATABASE_URL` and `WORKER_DATABASE_URL` must use the s
 
 ## 10. Backup recency
 
-The deploy workflows do not require a backup for an ordinary release. The only enforced backup is the candidate review bridge (check 12). This check is a policy risk read.
+The deploy workflows do not require a backup for an ordinary release. The only enforced backup is the Outreach bridge (check 12). This check is a policy risk read.
 
 ```sh
 gh api "repos/<owner>/<repo>/actions/workflows/backup-production.yml/runs?per_page=10" \
@@ -228,24 +228,44 @@ For production also list open PRs with base `production-release`. A second relea
 
 Only when a bridge or maintenance mode is selected. Each preparation workflow shares the release concurrency group of its environment, so it cannot overlap a release.
 
-| Mode                                       | Prerequisites the workflow checks                                                                                                                                                                                           |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Staging `staging_contract_bridge`          | Closed Auth (site URL, callback, Before User Created hook, every `external_*_enabled` false). Recorded bootstrap deployment ids present. Source readiness values pinned in the step.                                        |
-| Staging `scoped_sending_contract_bridge`   | The above, plus Inngest `INNGEST_ENVIRONMENT=staging` with the app archived, and `INSTANTLY_PROVIDER_EXECUTION_ENABLED`, `SENDING_RELEASE_ENABLED`, `SND06_INACTIVE_CAMPAIGN_ENABLED`, `TRIAGE_REPLY_SEND_ENABLED` not `1`. |
-| Staging `slack_contract_bridge`            | The scoped list, plus `SLACK_CLIENT_APPROVAL_ENABLED` not `1`.                                                                                                                                                              |
-| Staging `empty_staging_contract_upgrade`   | Closed Auth and an empty database, checked again inside the provisioner.                                                                                                                                                    |
-| Production `candidateReviewContractBridge` | `bootstrapFoundation: false`. Gates not `1`. Snapshot run, preparation run and the two variables below.                                                                                                                     |
+| Mode                                     | Prerequisites the workflow checks                                                                                                                                                                                           |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Staging `staging_contract_bridge`        | Closed Auth (site URL, callback, Before User Created hook, every `external_*_enabled` false). Recorded bootstrap deployment ids present. Source readiness values pinned in the step.                                        |
+| Staging `scoped_sending_contract_bridge` | The above, plus Inngest `INNGEST_ENVIRONMENT=staging` with the app archived, and `INSTANTLY_PROVIDER_EXECUTION_ENABLED`, `SENDING_RELEASE_ENABLED`, `SND06_INACTIVE_CAMPAIGN_ENABLED`, `TRIAGE_REPLY_SEND_ENABLED` not `1`. |
+| Staging `slack_contract_bridge`          | The scoped list, plus `SLACK_CLIENT_APPROVAL_ENABLED` not `1`.                                                                                                                                                              |
+| Staging `empty_staging_contract_upgrade` | Closed Auth and an empty database, checked again inside the provisioner.                                                                                                                                                    |
+| Production `outreachContractBridge`      | `bootstrapFoundation: false`. Gates not `1`. Snapshot run, preparation run and the two variables below.                                                                                                                     |
 
 For staging bridges, also see `prepare-staging-maintenance.yml` and `backup-staging-maintenance.yml`. They need the confirmed project ref, the exact current canonical deployment ids, evidence and an attestation that workers are drained. The "archived app" check does not prove running steps stopped, so ask for the operator's drain evidence.
 
-For the production candidate review bridge, the step "Verify exact candidate review maintenance boundary" requires:
+For the production Outreach bridge, the step "Verify exact Outreach maintenance boundary" requires:
 
 - variables `SOURCING_MAINTENANCE_BACKUP_RUN_ID` and `SOURCING_MAINTENANCE_RESTORE_EVIDENCE` on the `production` environment (check names only);
-- a `Snapshot production sourcing maintenance` run (`backup-production-sourcing-maintenance.yml`, profile `review`) that ran on `production-release` at the exact release-branch commit, succeeded, is under 24 hours old, and has exactly one unexpired artifact named `production-maintenance-<run-id>-...`;
+- a `Snapshot production sourcing maintenance` run (`backup-production-sourcing-maintenance.yml`, profile `outreach`) that ran on `production-release` at the exact release-branch commit, succeeded, is under 24 hours old, and has exactly one unexpired artifact named `production-maintenance-<run-id>-...`;
 - `prepare-production-sourcing-maintenance.yml` run from `production-release` for the same commit, which restores the recorded maintenance deployments. It also re-checks `CI` and `Database` for the release SHA and that the branch tree equals `main` apart from the request file;
 - the Inngest app archived at the start, and an operator unarchive within 120 seconds after the canonical workflow passes readiness (step "Wait for candidate review operator unarchive").
 
-My reading, not stated in a file: the snapshot can only match the release-branch commit after the request is pushed. So the first push run is expected to stop at the boundary step until the snapshot exists, and the operator then reruns it. Confirm this with the owner of the maintenance procedure. The written procedures that the docs once linked under `docs/plans/` are not in this tree, so ask the owner for the current one.
+The Outreach source profile pins ledger head `20261017021311`, floor
+`20261014222656` and both runtime windows to `20261017021311`. Preparation
+requires the serving source's Sending gate to be true, while the maintenance
+environment's positive gates must be closed. After preparation both canonical
+domains must serve the recorded database-independent maintenance deployments.
+Use `source_profile=outreach` for preparation and snapshot in each environment.
+Rehearse the exact target on staging through `slack_contract_bridge=true`; keep
+all other bridge inputs false. The existing historical input name is retained.
+Restore the encrypted snapshot in the isolated recovery container and retain
+sanitized restore evidence before production apply.
+
+The production request holds `releaseSha`, `bootstrapFoundation: false` and
+`outreachContractBridge: true`. It must receive the normal second-person review
+and satisfy release-branch protection. The snapshot must be from that exact
+release-branch commit, so the initial push cannot pass its snapshot check until
+preparation, snapshot and restore evidence are available. Rerun that same release
+only after those checks pass. The provisioner permits recovery at heads
+`20261019032012`, `20261019162524` and `20261019172537`, each with floor
+`20261019032012`. Any other head/floor is refused. Once migration starts, retain
+maintenance and recover forward; do not restore the old application onto the new
+floor. This bridge neither enables Sending nor records provider capability proof.
 
 Not release dependencies: `recovery-drills.yml` and `recovery-cleanup.yml` (restore drills against a dedicated recovery project), `bootstrap-production-member.yml` (first Member, after a release) and `scoped-sending-health.yml` (staging health read after a compatible deploy).
 
@@ -282,4 +302,4 @@ jq --null-input --arg release_sha "<sha>" \
   > infrastructure/vercel/production-release.json
 ```
 
-For the candidate review bridge the file holds exactly `releaseSha`, `bootstrapFoundation: false` and `candidateReviewContractBridge: true`. Any other key or type is refused. Commit only that file, open a PR targeting `production-release` using `.github/PULL_REQUEST_TEMPLATE.md`, and have a second person approve it. Merging it is what starts the release.
+For the Outreach bridge the file holds exactly `releaseSha`, `bootstrapFoundation: false` and `outreachContractBridge: true`. Any other key or type is refused. Commit only that file, open a PR targeting `production-release` using `.github/PULL_REQUEST_TEMPLATE.md`, and have a second person approve it. Merging it is what starts the release.
