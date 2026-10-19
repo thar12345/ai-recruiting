@@ -749,6 +749,7 @@
             "anyTitle": "Any title",
             "currentCompany": "Current company",
             "pastCompany": "Past company",
+            "anyCompany": "Any company",
             "industry": "Industry",
             "seniority": "Seniority",
             "function": "Function",
@@ -791,7 +792,8 @@
             "recently_changed_jobs": "Recently changed jobs",
             "open_to_work": "Open to work",
             "current_company": "Current company",
-            "past_company": "Past company"
+            "past_company": "Past company",
+            "any_company": "Any company"
           },
           "chipFormat": {
             "rangeBoth": "{min, number} – {max, number}",
@@ -861,6 +863,9 @@
             "safeNarrowing": "Safe narrowing"
           },
           "narrowing": {
+            "currentCompany": "Currently at {value}",
+            "pastCompany": "Previously at {value}",
+            "anyCompany": "Worked at {value}",
             "after": "Current role started after {date}",
             "before": "Current role started before {date}",
             "between": "Current role started after {after} and before {before}",

@@ -132,6 +132,83 @@ describe("toSourcingWorkspaceView", () => {
     expect(view.filterGroups[1]?.chips).toHaveLength(1);
   });
 
+  it("groups a derived company chip under anyCompany with the derived flag (PRO-460)", () => {
+    const companySpec = sourcingSearchSpecSchema.parse({
+      definitions: [],
+      filters: [
+        {
+          companyIds: null,
+          field: "any_title",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Business Development Representative"],
+        },
+        {
+          companyIds: [689494, 31337],
+          derived: { fromRequirementIds: ["ramp-or-rippling"] },
+          field: "any_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Ramp", "Rippling"],
+        },
+      ],
+      kind: "checklist",
+      notes: { answers: [], assumptions: [] },
+      ranking: [],
+      requirements: [
+        {
+          allowance: { max: null, min: null },
+          id: "ramp-or-rippling",
+          label: "Ramp or Rippling",
+          origin: "agent",
+          rule: {
+            kind: "group",
+            op: "or",
+            rules: [
+              {
+                companyIds: [689494],
+                kind: "employer",
+                quantifier: "any",
+                values: ["Ramp"],
+              },
+              {
+                companyIds: [31337],
+                kind: "employer",
+                quantifier: "any",
+                values: ["Rippling"],
+              },
+            ],
+          },
+        },
+      ],
+      schemaVersion: 1,
+      sort: "stable",
+    });
+    const base = snapshot();
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: Object.freeze({
+          ...base.currentVersion!,
+          spec: companySpec,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.filterGroups.map((group) => group.group)).toEqual([
+      "anyTitle",
+      "anyCompany",
+    ]);
+    const company = view.filterGroups[1]!;
+    expect(company.chips.map((chip) => [chip.key, chip.derived])).toEqual([
+      ["any_company|include|Ramp", true],
+      ["any_company|include|Rippling", true],
+    ]);
+  });
+
   it("carries the ranking, sort and version meta through", () => {
     const view = toSourcingWorkspaceView(snapshot(), roleId);
     expect(view.ranking).toHaveLength(2);

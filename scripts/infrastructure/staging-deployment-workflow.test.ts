@@ -824,7 +824,7 @@ test("Slack bridge is staging-only, gate-off, pinned, and uses the bootstrap rec
     'test "${TARGET_SCHEMA_HEAD}" = "20261019162524"',
     '.schemaRevision == "20261019162524"',
     '.runtimeMaximumSchemaRevision == "20261019162524"',
-    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261019032012"',
+    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261019064524"',
     'test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"',
     "pnpm db:hosted:provision -- staging --verify-slack-contract-bridge",
     '.schemaRevision == "20261004050000"',

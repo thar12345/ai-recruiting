@@ -139,8 +139,9 @@ function chipLabel(t: Translate, chip: SourcingChipView): string {
 }
 
 /**
- * S4 (PRO-304), T5 (PRO-312). A derived chip's own text. A
- * `years_of_experience` chip reads its stored ceiling and says people with no
+ * S4 (PRO-304), T5 (PRO-312), PRO-460. A derived chip's own text. A company
+ * chip (`current_company`, `past_company`, `any_company`) names one company
+ * and the scope it was matched in. A `years_of_experience` chip reads its stored ceiling and says people with no
  * recorded figure are kept. A `current_role_tenure_months` chip is computed
  * from its stored month bounds and today's date rather than shown as a raw
  * month range: "Current role started after Sep 2021" (a `max`
@@ -157,6 +158,15 @@ function describeSafeNarrowingChipText(
 ): string {
   if (chip.field === "years_of_experience") {
     return t("checklist.narrowing.experienceMax", { max: chip.max ?? 0 });
+  }
+  if (chip.field === "current_company") {
+    return t("checklist.narrowing.currentCompany", { value: chip.value ?? "" });
+  }
+  if (chip.field === "past_company") {
+    return t("checklist.narrowing.pastCompany", { value: chip.value ?? "" });
+  }
+  if (chip.field === "any_company") {
+    return t("checklist.narrowing.anyCompany", { value: chip.value ?? "" });
   }
   const monthsAgo = (months: number): Date => {
     const date = new Date();

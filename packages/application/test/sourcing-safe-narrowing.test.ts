@@ -269,15 +269,12 @@ describe("deriveSafeNarrowing -- fromRequirementIds", () => {
 
 describe("deriveSafeNarrowing -- idempotence", () => {
   it("returns the identical spec reference when nothing changed", () => {
+    // A requirement no derived key reads. A named employer is no longer one:
+    // it derives a company filter (PRO-460).
     const spec = checklistSpec([
       requirement({
-        id: "employer-only",
-        rule: {
-          kind: "employer",
-          quantifier: "any",
-          companyIds: [1],
-          values: ["Ramp"],
-        },
+        id: "promoted",
+        rule: { kind: "promotion_count", min: 1, max: null },
       }),
     ]);
     const once = deriveSafeNarrowing(spec);
@@ -699,5 +696,417 @@ describe("deriveSafeNarrowing -- the age ceiling arithmetic", () => {
     const spanMonths = 12 * (25 - 15) - 1;
     expect(spanMonths / 12).toBeGreaterThan(ticketCeiling - 1);
     expect(spanMonths / 12 + 1).toBeGreaterThan(ticketCeiling);
+  });
+});
+
+describe("deriveSafeNarrowing -- named companies (PRO-460)", () => {
+  type Quantifier = "any" | "current" | "past";
+
+  function employer(
+    quantifier: Quantifier,
+    companyIds: number[],
+    values: string[],
+  ): SourcingChecklistRule {
+    return { kind: "employer", quantifier, companyIds, values };
+  }
+
+  function definition(quantifier: Quantifier = "any"): SourcingChecklistRule {
+    return {
+      definitionId: "high-growth",
+      kind: "employer_definition",
+      minMonths: null,
+      quantifier,
+    };
+  }
+
+  function group(
+    op: "and" | "not" | "or",
+    ...rules: SourcingChecklistRule[]
+  ): SourcingChecklistRule {
+    return { kind: "group", op, rules };
+  }
+
+  function companyFilters(spec: SourcingChecklistSpec) {
+    return spec.filters.filter(
+      (filter) =>
+        filter.field === "current_company" ||
+        filter.field === "past_company" ||
+        filter.field === "any_company",
+    );
+  }
+
+  function derive(
+    ...requirements: SourcingChecklistRequirement[]
+  ): SourcingChecklistSpec {
+    return deriveSafeNarrowing(checklistSpec(requirements));
+  }
+
+  it('"Ramp": a required named employer filters on Ramp', () => {
+    const [filter, ...rest] = companyFilters(
+      derive(
+        requirement({
+          id: "worked-at-ramp",
+          rule: employer("any", [689494], ["Ramp"]),
+        }),
+      ),
+    );
+    expect(rest).toHaveLength(0);
+    expect(filter).toEqual({
+      companyIds: [689494],
+      derived: { fromRequirementIds: ["worked-at-ramp"] },
+      field: "any_company",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: ["Ramp"],
+    });
+  });
+
+  it('"Ramp or Rippling": an or of two named employers filters on both', () => {
+    const [filter, ...rest] = companyFilters(
+      derive(
+        requirement({
+          id: "ramp-or-rippling",
+          rule: group(
+            "or",
+            employer("any", [689494], ["Ramp"]),
+            employer("any", [31337], ["Rippling"]),
+          ),
+        }),
+      ),
+    );
+    expect(rest).toHaveLength(0);
+    expect(filter?.field).toBe("any_company");
+    expect(filter?.companyIds).toEqual([689494, 31337]);
+    expect(filter?.values).toEqual(["Ramp", "Rippling"]);
+    expect(filter?.derived?.fromRequirementIds).toEqual(["ramp-or-rippling"]);
+  });
+
+  it('"Ramp or other high-growth startups": an or holding a company class adds no company filter', () => {
+    const spec = checklistSpec([
+      requirement({
+        id: "ramp-or-growth",
+        rule: group(
+          "or",
+          employer("any", [689494], ["Ramp"]),
+          definition("any"),
+        ),
+      }),
+    ]);
+    expect(deriveSafeNarrowing(spec)).toBe(spec);
+  });
+
+  it('"High-growth startups": a lone employer definition adds no company filter', () => {
+    const spec = checklistSpec([
+      requirement({ id: "growth", rule: definition("any") }),
+    ]);
+    expect(deriveSafeNarrowing(spec)).toBe(spec);
+  });
+
+  it("a named employer beside a company class in an and still filters on the named one", () => {
+    const [filter] = companyFilters(
+      derive(
+        requirement({
+          id: "ramp-and-growth",
+          rule: group("and", employer("any", [1], ["Ramp"]), definition()),
+        }),
+      ),
+    );
+    expect(filter?.values).toEqual(["Ramp"]);
+  });
+
+  it("an and keeps each child's own key", () => {
+    const filters = companyFilters(
+      derive(
+        requirement({
+          id: "now-and-before",
+          rule: group(
+            "and",
+            employer("current", [1], ["Ramp"]),
+            employer("past", [2], ["Rippling"]),
+          ),
+        }),
+      ),
+    );
+    expect(filters.map((filter) => filter.field)).toEqual([
+      "current_company",
+      "past_company",
+    ]);
+  });
+
+  describe("the key follows the quantifier", () => {
+    it.each([
+      ["current", "current_company"],
+      ["past", "past_company"],
+      ["any", "any_company"],
+    ] as const)("%s -> %s", (quantifier, field) => {
+      const filters = companyFilters(
+        derive(
+          requirement({
+            id: "ramp",
+            rule: employer(quantifier, [1], ["Ramp"]),
+          }),
+        ),
+      );
+      expect(filters.map((filter) => filter.field)).toEqual([field]);
+    });
+
+    it.each([
+      ["current", "current", "current_company"],
+      ["past", "past", "past_company"],
+      ["current", "past", "any_company"],
+      ["past", "any", "any_company"],
+      ["current", "any", "any_company"],
+    ] as const)("an or of %s and %s employers -> %s", (left, right, field) => {
+      const filters = companyFilters(
+        derive(
+          requirement({
+            id: "either",
+            rule: group(
+              "or",
+              employer(left, [1], ["Ramp"]),
+              employer(right, [2], ["Rippling"]),
+            ),
+          }),
+        ),
+      );
+      expect(filters.map((filter) => filter.field)).toEqual([field]);
+      expect(filters[0]?.companyIds).toEqual([1, 2]);
+    });
+  });
+
+  it("an or of and groups unions every conjunct of every branch", () => {
+    const [filter] = companyFilters(
+      derive(
+        requirement({
+          id: "nested",
+          rule: group(
+            "or",
+            group("and", employer("current", [1], ["Ramp"])),
+            employer("past", [2], ["Rippling"]),
+          ),
+        }),
+      ),
+    );
+    expect(filter?.field).toBe("any_company");
+    expect(filter?.companyIds).toEqual([1, 2]);
+  });
+
+  it("a not group narrows nothing, whatever it contains", () => {
+    const spec = checklistSpec([
+      requirement({
+        id: "not-ramp",
+        rule: group("not", employer("any", [1], ["Ramp"])),
+      }),
+      requirement({
+        id: "ramp-or-not",
+        rule: group(
+          "or",
+          employer("any", [2], ["Rippling"]),
+          group("not", employer("any", [3], ["Brex"])),
+        ),
+      }),
+    ]);
+    expect(deriveSafeNarrowing(spec)).toBe(spec);
+  });
+
+  it("an or with a non-employer branch narrows nothing", () => {
+    const spec = checklistSpec([
+      requirement({
+        id: "ramp-or-tenure",
+        rule: group("or", employer("any", [1], ["Ramp"]), {
+          kind: "role_tenure_months",
+          min: 12,
+          max: 24,
+        }),
+      }),
+    ]);
+    expect(companyFilters(deriveSafeNarrowing(spec))).toEqual([]);
+  });
+
+  it("two required same-scope employers union their ids and names, naming both requirements", () => {
+    const [filter, ...rest] = companyFilters(
+      derive(
+        requirement({ id: "ramp", rule: employer("any", [1], ["Ramp"]) }),
+        requirement({
+          id: "rippling",
+          rule: employer("any", [2], ["Rippling"]),
+        }),
+      ),
+    );
+    expect(rest).toHaveLength(0);
+    expect(filter?.companyIds).toEqual([1, 2]);
+    expect(filter?.values).toEqual(["Ramp", "Rippling"]);
+    expect(filter?.derived?.fromRequirementIds).toEqual(["ramp", "rippling"]);
+  });
+
+  it("requirements on different scopes each get their own filter", () => {
+    const filters = companyFilters(
+      derive(
+        requirement({ id: "past", rule: employer("past", [1], ["Ramp"]) }),
+        requirement({
+          id: "now",
+          rule: employer("current", [2], ["Rippling"]),
+        }),
+      ),
+    );
+    expect(filters.map((filter) => filter.field)).toEqual([
+      "current_company",
+      "past_company",
+    ]);
+  });
+
+  it("deduplicates repeated ids and NFC-equal names across contributions", () => {
+    const composed = "Caf\u00e9";
+    const decomposed = "Cafe\u0301";
+    const [filter] = companyFilters(
+      derive(
+        requirement({
+          id: "first",
+          rule: employer("any", [1, 2], ["Ramp", composed]),
+        }),
+        requirement({
+          id: "second",
+          rule: employer("any", [2, 3], [decomposed, "Ramp"]),
+        }),
+      ),
+    );
+    expect(filter?.companyIds).toEqual([1, 2, 3]);
+    expect(filter?.values).toEqual(["Ramp", composed]);
+  });
+
+  it("keeps one name when two Crustdata ids share a canonical name", () => {
+    const [filter] = companyFilters(
+      derive(
+        requirement({
+          id: "ramps",
+          rule: employer("any", [689494, 8_000_001], ["Ramp", "Ramp"]),
+        }),
+      ),
+    );
+    expect(filter?.companyIds).toEqual([689494, 8_000_001]);
+    expect(filter?.values).toEqual(["Ramp"]);
+  });
+
+  it("drops a key whose union exceeds 50 ids and keeps the other keys", () => {
+    const manyIds = Array.from({ length: 30 }, (_, index) => index + 1);
+    const moreIds = Array.from({ length: 30 }, (_, index) => index + 100);
+    const spec = deriveSafeNarrowing(
+      checklistSpec([
+        requirement({
+          id: "a",
+          rule: employer(
+            "any",
+            manyIds,
+            manyIds.map((id) => `Company ${id}`),
+          ),
+        }),
+        requirement({
+          id: "b",
+          rule: employer(
+            "any",
+            moreIds,
+            moreIds.map((id) => `Company ${id}`),
+          ),
+        }),
+        requirement({ id: "c", rule: employer("current", [5], ["Ramp"]) }),
+      ]),
+    );
+    expect(companyFilters(spec).map((filter) => filter.field)).toEqual([
+      "current_company",
+    ]);
+  });
+
+  it("keeps a union of exactly 50 ids", () => {
+    const ids = Array.from({ length: 50 }, (_, index) => index + 1);
+    const [filter] = companyFilters(
+      derive(
+        requirement({
+          id: "fifty",
+          rule: employer(
+            "any",
+            ids,
+            ids.map((id) => `Company ${id}`),
+          ),
+        }),
+      ),
+    );
+    expect(filter?.companyIds).toHaveLength(50);
+  });
+
+  it("is idempotent: a second pass, whatever the filter order, recomputes the same filters", () => {
+    const once = derive(
+      requirement({ id: "ramp", rule: employer("past", [1], ["Ramp"]) }),
+    );
+    expect(deriveSafeNarrowing(once).filters).toEqual(once.filters);
+    const twice = deriveSafeNarrowing(
+      deriveSafeNarrowing({ ...once, filters: [...once.filters].reverse() }),
+    );
+    expect(companyFilters(twice)).toEqual(companyFilters(once));
+  });
+
+  it("removes the filter once the requirement is gone", () => {
+    const once = derive(
+      requirement({ id: "ramp", rule: employer("any", [1], ["Ramp"]) }),
+    );
+    expect(companyFilters(once)).toHaveLength(1);
+    const without = deriveSafeNarrowing({ ...once, requirements: [] });
+    expect(companyFilters(without)).toEqual([]);
+    expect(without.filters).toEqual(checklistSpec([]).filters);
+  });
+
+  it("follows an edit to the requirement's companies", () => {
+    const once = derive(
+      requirement({ id: "ramp", rule: employer("any", [1], ["Ramp"]) }),
+    );
+    const edited = deriveSafeNarrowing({
+      ...once,
+      requirements: [
+        requirement({ id: "ramp", rule: employer("any", [2], ["Rippling"]) }),
+      ],
+    });
+    expect(companyFilters(edited)[0]?.companyIds).toEqual([2]);
+  });
+
+  it("writes the company filters after the tenure and experience filters", () => {
+    const spec = derive(
+      requirement({ id: "ramp", rule: employer("any", [1], ["Ramp"]) }),
+      requirement({
+        id: "role-tenure",
+        rule: { kind: "role_tenure_months", min: 12, max: 24 },
+      }),
+      ageRequirement("age", 40),
+    );
+    expect(spec.filters.map((filter) => filter.field)).toEqual([
+      "current_title",
+      "current_role_tenure_months",
+      "years_of_experience",
+      "any_company",
+    ]);
+  });
+
+  it("leaves a spec with no named employer byte-identical to the tenure and experience output", () => {
+    const requirements = [
+      requirement({
+        id: "role-tenure",
+        rule: { kind: "role_tenure_months", min: 12, max: 24 },
+      }),
+      ageRequirement("age", 40),
+    ];
+    const spec = deriveSafeNarrowing(checklistSpec(requirements));
+    expect(spec.filters.map((filter) => filter.field)).toEqual([
+      "current_title",
+      "current_role_tenure_months",
+      "years_of_experience",
+    ]);
+    expect(companyFilters(spec)).toEqual([]);
+  });
+
+  it("stamps no origin on a derived company filter", () => {
+    const [filter] = companyFilters(
+      derive(requirement({ id: "ramp", rule: employer("any", [1], ["Ramp"]) })),
+    );
+    expect(filter).not.toHaveProperty("origin");
   });
 });
