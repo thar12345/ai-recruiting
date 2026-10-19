@@ -15,6 +15,7 @@ import {
   identityHash,
   provenaEffectSubjectNamespace,
 } from "@provena/domain";
+import { createInstantlySendingInfrastructure } from "@provena/integrations/outreach/instantly";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -314,6 +315,99 @@ describe("syncSendingInfrastructure", () => {
     });
     expect(store.connection?.status).toBe("connected");
     assertTelemetryClean();
+  });
+
+  it.each([firstEmail, secondEmail])(
+    "refreshes health and sender identity while %s returns 404",
+    async (missingEmail) => {
+      const healthyEmail =
+        missingEmail === firstEmail ? secondEmail : firstEmail;
+      const healthyId = missingEmail === firstEmail ? secondId : firstId;
+      const missingId = missingEmail === firstEmail ? firstId : secondId;
+      await provisioned(healthyId, healthyEmail);
+      const untouched = structuredClone(store.inboxes.get(missingId));
+      const identityWrite = vi.spyOn(store, "recordIdentityObservation");
+      const analyticsBodies: unknown[] = [];
+      const adapter = createInstantlySendingInfrastructure({
+        apiKey: "synthetic-instantly-key",
+        now: () => clock.now().getTime(),
+        telemetry: { record: vi.fn() },
+        fetchApi: async (input, init) => {
+          const url = new URL(
+            typeof input === "string"
+              ? input
+              : input instanceof URL
+                ? input.href
+                : input.url,
+          );
+          const path = decodeURIComponent(url.pathname);
+          if (path === `/api/v2/accounts/${missingEmail}`) {
+            return Response.json(
+              { message: "Account not found" },
+              { status: 404 },
+            );
+          }
+          if (path === `/api/v2/accounts/${healthyEmail}`) {
+            return Response.json({
+              email: healthyEmail,
+              first_name: "Sample",
+              last_name: "Mailbox",
+              daily_limit: 30,
+              status: 1,
+              setup_pending: false,
+              warmup_status: 1,
+              timestamp_warmup_start: hoursBefore(200).toISOString(),
+            });
+          }
+          if (path === "/api/v2/accounts/warmup-analytics") {
+            analyticsBodies.push(
+              typeof init?.body === "string" ? JSON.parse(init.body) : null,
+            );
+            return Response.json({
+              aggregate_data: { [healthyEmail]: { health_score: 100 } },
+            });
+          }
+          throw new Error("Unexpected provider request");
+        },
+      });
+
+      const result = await run({
+        provider: { ...adapter, probe: provider.probe },
+        observeOnly: true,
+      });
+
+      expect(result).toEqual(
+        counts({ listed: 2, observed: 1, skipped: 1, probed: 1 }),
+      );
+      expect(analyticsBodies).toEqual([{ emails: [healthyEmail] }]);
+      expect(store.inboxes.get(healthyId)).toMatchObject({
+        lastHealthSyncAt: start,
+        warmupHealthScore: 100,
+        warmupStatus: "ready",
+      });
+      expect(identityWrite).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          sendingInboxId: healthyId,
+          observedAt: start,
+        }),
+      );
+      await expect(identityWrite.mock.results[0]?.value).resolves.toBe(
+        "verified",
+      );
+      expect(store.inboxes.get(missingId)).toEqual(untouched);
+      expect(idempotency.records.size).toBe(0);
+      assertTelemetryClean();
+    },
+  );
+
+  it("skips analytics and preserves state when no mailbox is available", async () => {
+    const untouched = structuredClone(store.inboxes);
+    provider.script("readMailboxes", { outcome: "accepted", value: [] });
+
+    expect(await run()).toEqual(counts({ listed: 2, skipped: 2, probed: 1 }));
+    expect(providerCalls()).toEqual(["probe", "readMailboxes"]);
+    expect(store.inboxes).toEqual(untouched);
+    expect(idempotency.records.size).toBe(0);
   });
 
   it("stores warming, ready, and paused observations under the readiness gate", async () => {

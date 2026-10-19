@@ -104,6 +104,51 @@ describe("readMailboxes", () => {
     expect(harness.events).toHaveLength(1);
   });
 
+  it.each([0, 1, 2])(
+    "preserves available mailboxes when account %i returns 404",
+    async (missingIndex) => {
+      const emails = [EMAIL, SECOND_EMAIL, "pending@example.invalid"];
+      const missingEmail = emails[missingIndex];
+      const harness = createHarness((request) => {
+        const email = decodeURIComponent(
+          request.url.pathname.split("/").at(-1) ?? "",
+        );
+        return email === missingEmail
+          ? jsonResponse({ message: "Account not found" }, 404)
+          : jsonResponse(
+              fixtureWith("account-warming-documented.json", { email }),
+            );
+      });
+
+      const outcome = await harness.adapter.readMailboxes(
+        { emails },
+        context(),
+      );
+
+      expect(outcome.outcome).toBe("accepted");
+      expect(
+        outcome.outcome === "accepted" && outcome.value.map((row) => row.email),
+      ).toEqual(emails.filter((email) => email !== missingEmail));
+      expect(harness.requests).toHaveLength(3);
+      expect(harness.events).toHaveLength(1);
+      assertNoPersonalData("telemetry", harness.events);
+    },
+  );
+
+  it("returns no observations when every requested account returns 404", async () => {
+    const harness = createHarness(() =>
+      jsonResponse({ message: "Account not found" }, 404),
+    );
+
+    expect(
+      await harness.adapter.readMailboxes(
+        { emails: [EMAIL, SECOND_EMAIL] },
+        context(),
+      ),
+    ).toEqual({ outcome: "accepted", value: [] });
+    expect(harness.requests).toHaveLength(2);
+  });
+
   it("treats null and absent optional fields as unknown, not as values", async () => {
     const harness = createHarness(() =>
       jsonResponse(
