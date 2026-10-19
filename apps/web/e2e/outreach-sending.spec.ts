@@ -379,6 +379,14 @@ test.describe("outreach sending setup", () => {
           }),
         ).toBeVisible();
         await expect(
+          campaignMailbox.getByText(
+            sending.inbox.capRamping.replace("{to, number}", "30"),
+            {
+              exact: true,
+            },
+          ),
+        ).toBeVisible();
+        await expect(
           launchGate(page, sending.launch.gates.warmedInbox),
         ).toBeChecked();
         // PRD V1-OUT-28 and V1-OUT-16 are separate blocks owned by other slices.
