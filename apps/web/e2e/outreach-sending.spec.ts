@@ -409,6 +409,10 @@ test.describe("outreach sending setup", () => {
           contentType: "image/png",
           body: await summary.locator("..").screenshot(),
         });
+        await testInfo.attach("synthetic-ready-mailbox-ramp-desktop", {
+          contentType: "image/png",
+          body: await campaignMailbox.screenshot(),
+        });
         await page.setViewportSize({ height: 900, width: 390 });
         await expect(summary).toBeVisible();
         expect(
@@ -417,6 +421,10 @@ test.describe("outreach sending setup", () => {
         await testInfo.attach("synthetic-warm-up-eligibility-mobile", {
           contentType: "image/png",
           body: await summary.locator("..").screenshot(),
+        });
+        await testInfo.attach("synthetic-ready-mailbox-ramp-mobile", {
+          contentType: "image/png",
+          body: await campaignMailbox.screenshot(),
         });
       },
     );
