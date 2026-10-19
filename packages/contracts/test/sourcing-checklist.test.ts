@@ -12,6 +12,7 @@ import {
   sourcingChecklistEvidenceV6Schema,
   sourcingChecklistFundingStages,
   sourcingChecklistInferredGenders,
+  sourcingChecklistDerivedPoolFieldKeys,
   sourcingChecklistJudgementCriteria,
   sourcingChecklistPoolFieldKeys,
   sourcingChecklistRuleDepth,
@@ -374,6 +375,107 @@ describe("S4 (PRO-304): derived pool filters", () => {
         sourcingChecklistSpecSchema.safeParse(withExperience({ max: 61 }))
           .success,
       ).toBe(false);
+    });
+  });
+
+  describe("derived company filters (PRO-460)", () => {
+    function withCompany(overrides: Partial<Record<string, unknown>> = {}) {
+      const spec = sdrChecklistSpec();
+      spec.filters = [
+        ...spec.filters,
+        {
+          companyIds: [689494, 7],
+          derived: { fromRequirementIds: ["role-tenure"] },
+          field: "any_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Ramp"],
+          ...overrides,
+        } as unknown as (typeof spec.filters)[number],
+      ];
+      return spec;
+    }
+
+    it("lists the three company keys as derived-only and keeps them out of the model-facing pool fields", () => {
+      for (const key of ["current_company", "past_company", "any_company"]) {
+        expect(sourcingChecklistDerivedPoolFieldKeys).toContain(key);
+        expect(sourcingChecklistPoolFieldKeys).not.toContain(key);
+        expect(
+          sourcingChecklistSpecJsonSchema.$defs.checklistFilter.properties.field
+            .enum,
+        ).not.toContain(key);
+      }
+    });
+
+    it("accepts ids and names that are not one-to-one", () => {
+      for (const field of ["current_company", "past_company", "any_company"]) {
+        expect(
+          sourcingChecklistSpecSchema.safeParse(withCompany({ field })).success,
+        ).toBe(true);
+      }
+    });
+
+    it("accepts up to 50 ids and 50 names", () => {
+      const spec = withCompany({
+        companyIds: Array.from({ length: 50 }, (_, index) => index + 1),
+        values: Array.from({ length: 50 }, (_, index) => `Company ${index}`),
+      });
+      expect(sourcingChecklistSpecSchema.safeParse(spec).success).toBe(true);
+    });
+
+    it.each([
+      ["no ids", { companyIds: [] }],
+      ["null ids", { companyIds: null }],
+      ["duplicate ids", { companyIds: [5, 5] }],
+      [
+        "more than 50 ids",
+        { companyIds: Array.from({ length: 51 }, (_, index) => index + 1) },
+      ],
+      ["no names", { values: [] }],
+      ["null names", { values: null }],
+      ["duplicate names", { values: ["Ramp", "Ramp"] }],
+      [
+        "more than 50 names",
+        { values: Array.from({ length: 51 }, (_, index) => `C${index}`) },
+      ],
+      ["a pipe in a name", { values: ["Ra|mp"] }],
+      ["a min", { min: 1 }],
+      ["a max", { max: 1 }],
+      ["a radius", { radiusKm: 5 }],
+    ])("refuses a derived company filter with %s", (_name, overrides) => {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(withCompany(overrides)).success,
+      ).toBe(false);
+    });
+
+    it("refuses the same company filter without a derived stamp, with the pool-field message", () => {
+      const result = sourcingChecklistSpecSchema.safeParse(
+        withCompany({ derived: undefined, values: ["Ramp", "Other"] }),
+      );
+      expect(result.success).toBe(false);
+      expect(JSON.stringify(result.error?.issues)).toContain(
+        "a company gates the pool only through a derived filter",
+      );
+    });
+
+    it("refuses a derived company filter in exclude mode", () => {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(withCompany({ mode: "exclude" }))
+          .success,
+      ).toBe(false);
+    });
+
+    it("keeps the 25-value limit on every other filter", () => {
+      const spec = sdrChecklistSpec();
+      spec.filters = [
+        {
+          ...spec.filters[0]!,
+          values: Array.from({ length: 26 }, (_, index) => `Title ${index}`),
+        },
+      ];
+      expect(sourcingChecklistSpecSchema.safeParse(spec).success).toBe(false);
     });
   });
 

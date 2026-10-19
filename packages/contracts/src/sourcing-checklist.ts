@@ -14,7 +14,10 @@ import {
   type SourcingSearchCriterionWeight,
   type SourcingSearchFilter,
 } from "./sourcing-search-spec.ts";
-import type { SourcingFieldKey } from "./sourcing-field-catalog.ts";
+import {
+  sourcingFieldCatalogRow,
+  type SourcingFieldKey,
+} from "./sourcing-field-catalog.ts";
 import { sourcingProfileJudgementVerdicts } from "./sourcing-profile-judgement.ts";
 
 /**
@@ -31,6 +34,7 @@ import { sourcingProfileJudgementVerdicts } from "./sourcing-profile-judgement.t
  */
 
 const maximumChecklistFilters = 40;
+const maximumChecklistPoolFilterValues = 25;
 const maximumChecklistRankingCriteria = 12;
 const maximumChecklistRequirements = 12;
 const maximumRequirementIdLength = 64;
@@ -56,10 +60,11 @@ const maximumTotalJudgementCriteria = 12;
 /**
  * The closed recall-safe pool fields (plan §"Contracts"): text titles,
  * locations, `profile_updated_within`, and the closed seniority/function
- * enums. A company can never gate the pool -- that is what makes the pool
- * "recall-safe": a checklist requirement, not a filter, is how a named
- * employer narrows results, so a wrong or narrow company guess cannot hide a
- * true match the way a hard filter would.
+ * enums. These are the only fields the model or a Member may author. A
+ * company is never one of them: the model's guess at a company could hide a
+ * true match ("Ramp or other high-growth startups" must not filter on Ramp),
+ * so a company reaches the provider only through the derived keys below, which
+ * code adds when every acceptable company is a named employer.
  */
 export const sourcingChecklistPoolFieldKeys = Object.freeze([
   "current_title",
@@ -85,18 +90,27 @@ export const sourcingChecklistPoolFieldKeys = Object.freeze([
  * - `current_role_tenure_months` (S4, PRO-304): a widened bound on the
  *   person's *current* role start date, from a tenure requirement.
  * - `years_of_experience` (T5, PRO-312): a ceiling on career length, from an
- *   `estimated_age` maximum. It is a derived key only; the model-facing
- *   schema's pool-field enum is `sourcingChecklistPoolFieldKeys`, which never
- *   listed it.
+ *   `estimated_age` maximum.
+ * - `current_company`, `past_company`, `any_company` (PRO-460): the named
+ *   companies of an `employer` requirement, when every possible match must
+ *   pass it (required outright, or every branch of an `or` is a named
+ *   employer). The key follows the requirement's quantifier.
  *
- * Every bound is widened before it is sent, so the filter can only admit more
- * of the pool than the requirement alone would pass, never fewer (see that
- * module's own doc comment for the proofs). No other field may carry a
- * `derived` filter.
+ * These are derived keys only; the model-facing schema's pool-field enum is
+ * `sourcingChecklistPoolFieldKeys`, which never listed any of them.
+ *
+ * Every bound is widened before it is sent, and a company filter is a union
+ * over every acceptable company, so the filter can only admit more of the
+ * pool than the requirement alone would pass, never fewer (see that module's
+ * own doc comment for the proofs and their stated limits). No other field may
+ * carry a `derived` filter.
  */
 export const sourcingChecklistDerivedPoolFieldKeys = Object.freeze([
   "current_role_tenure_months",
   "years_of_experience",
+  "current_company",
+  "past_company",
+  "any_company",
 ] as const satisfies readonly SourcingFieldKey[]);
 
 /** `member` is reserved for a human edit; the model-facing JSON schema below
@@ -149,6 +163,92 @@ export type SourcingChecklistDerived = z.infer<
 >;
 
 /**
+ * PRO-460: a derived company filter is a union over every acceptable company,
+ * so its ids and names are not one-to-one: two Crustdata ids can share a
+ * canonical name, and the evaluator also admits a stint by name alone. The
+ * parallel-length rule an authored company filter obeys therefore does not
+ * apply; each array is validated on its own.
+ */
+function validateDerivedCompanyFilter(
+  filter: Readonly<{
+    companyIds: readonly number[] | null;
+    field: string;
+    max: number | null;
+    min: number | null;
+    mode: "exclude" | "include";
+    radiusKm: number | null;
+    values: readonly string[] | null;
+  }>,
+  context: z.RefinementCtx,
+): void {
+  const row = sourcingFieldCatalogRow(filter.field as SourcingFieldKey);
+  // Only a requirement's named companies are derived, and a requirement says
+  // who must have worked somewhere, never who must not.
+  if (filter.mode !== "include") {
+    context.addIssue({
+      code: "custom",
+      message: `A derived "${filter.field}" filter must use mode "include".`,
+      path: ["mode"],
+    });
+  }
+  for (const key of ["min", "max", "radiusKm"] as const) {
+    if (filter[key] !== null) {
+      context.addIssue({
+        code: "custom",
+        message: `Field "${filter.field}" does not use "${key}".`,
+        path: [key],
+      });
+    }
+  }
+  const maximum = row.bounds === null ? 0 : row.bounds.max;
+  if (filter.companyIds === null || filter.companyIds.length === 0) {
+    context.addIssue({
+      code: "custom",
+      message: `A derived "${filter.field}" filter requires "companyIds".`,
+      path: ["companyIds"],
+    });
+  } else {
+    if (filter.companyIds.length > maximum) {
+      context.addIssue({
+        code: "custom",
+        message: `Field "${filter.field}" accepts at most ${maximum} companies.`,
+        path: ["companyIds"],
+      });
+    }
+    if (new Set(filter.companyIds).size !== filter.companyIds.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Company ids must be unique.",
+        path: ["companyIds"],
+      });
+    }
+  }
+  if (filter.values === null || filter.values.length === 0) {
+    context.addIssue({
+      code: "custom",
+      message: `A derived "${filter.field}" filter requires "values".`,
+      path: ["values"],
+    });
+  } else {
+    if (filter.values.length > maximum) {
+      context.addIssue({
+        code: "custom",
+        message: `Field "${filter.field}" accepts at most ${maximum} values.`,
+        path: ["values"],
+      });
+    }
+    const normalized = filter.values.map((value) => value.normalize("NFC"));
+    if (new Set(normalized).size !== normalized.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Filter values must be unique.",
+        path: ["values"],
+      });
+    }
+  }
+}
+
+/**
  * S4 (PRO-304): `sourcingSearchFilterSchema` extended with an optional
  * `origin` (`sourcingChecklistOrigins`, above) and an optional,
  * nullable `derived`. Both are optional so every S1-S3 stored version, which
@@ -159,13 +259,39 @@ export type SourcingChecklistDerived = z.infer<
 export const sourcingChecklistFilterSchema = z
   .object({
     ...sourcingSearchFilterShape,
+    // Widened from the shared shape's 25 so a derived company filter can
+    // carry up to 50 names; every other filter keeps the 25 limit in the
+    // refinement below.
+    values: z
+      .array(wireLiteralSchema)
+      .max(maximumSourcingSearchCompanyIds)
+      .nullable(),
     derived: sourcingChecklistDerivedSchema.nullable().optional(),
     origin: z.enum(sourcingChecklistOrigins).optional(),
   })
   .strict()
   .superRefine((filter, context) => {
-    validateSourcingSearchFilterFields(filter, context);
     const isDerived = filter.derived !== null && filter.derived !== undefined;
+    if (
+      isDerived &&
+      sourcingFieldCatalogRow(filter.field).valueType === "company"
+    ) {
+      validateDerivedCompanyFilter(filter, context);
+    } else {
+      validateSourcingSearchFilterFields(filter, context);
+      if (
+        filter.values !== null &&
+        filter.values.length > maximumChecklistPoolFilterValues
+      ) {
+        context.addIssue({
+          code: "too_big",
+          inclusive: true,
+          maximum: maximumChecklistPoolFilterValues,
+          origin: "array",
+          path: ["values"],
+        });
+      }
+    }
     const allowedKeys = isDerived
       ? sourcingChecklistDerivedPoolFieldKeys
       : sourcingChecklistPoolFieldKeys;
@@ -174,7 +300,7 @@ export const sourcingChecklistFilterSchema = z
         code: "custom",
         message: isDerived
           ? `Field "${filter.field}" is not a derived-only checklist pool field.`
-          : `Field "${filter.field}" is not a recall-safe checklist pool field; a company is never a pool condition.`,
+          : `Field "${filter.field}" is not a recall-safe checklist pool field; a company gates the pool only through a derived filter.`,
         path: ["field"],
       });
     }

@@ -20,6 +20,11 @@ import {
   type SourcingPeoplePreviewPort,
 } from "../src/sourcing-people-preview-port.ts";
 import { unavailableSourcingResolve } from "../src/sourcing-resolve-port.ts";
+import { deriveSafeNarrowing } from "../src/sourcing-safe-narrowing.ts";
+import {
+  compileSourcingSearch,
+  sourcingCompiledFiltersEqual,
+} from "../src/sourcing-search-compiler.ts";
 import type { SourcingResolvePort } from "../src/sourcing-resolve-port.ts";
 import {
   sourcingSearchSpecSchema,
@@ -861,6 +866,74 @@ describe("preview_people (F9, PRO-259)", () => {
 
     expect(result.outcome).toBe("completed");
     expect(previewPeople).toHaveBeenCalledTimes(1);
+  });
+
+  it("compiles a checklist preview with its derived company filter, so the preview equals the saved spec's filters (PRO-460)", async () => {
+    const baseSpec: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      ...titleFilterSpec,
+      filters: [
+        {
+          companyIds: [101],
+          field: "past_company",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Ramp"],
+        },
+      ],
+    });
+    const checklist = {
+      definitions: [],
+      filters: titleFilterSpec.filters,
+      kind: "checklist",
+      notes: { answers: [], assumptions: [] },
+      ranking: [],
+      requirements: [
+        {
+          allowance: { max: null, min: null },
+          id: "worked-at-ramp",
+          label: "Worked at Ramp",
+          origin: "agent",
+          rule: {
+            companyIds: [101],
+            kind: "employer",
+            quantifier: "any",
+            values: ["Ramp"],
+          },
+        },
+      ],
+      schemaVersion: 1,
+      sort: "stable",
+    };
+    const previewPeople = vi.fn().mockResolvedValue({
+      creditsUsedMilli: 30,
+      dispatched: true,
+      outcome: "accepted",
+      profiles: [],
+      remarks: [],
+      totalCount: 0,
+      totalCountRelation: null,
+    });
+    const tools = executor({ baseSpec, preview: { previewPeople } });
+    await tools.toolSet.executeRound([previewCall(checklist)]);
+
+    expect(previewPeople).toHaveBeenCalledTimes(1);
+    const compiled = previewPeople.mock.calls[0]![0].compiled;
+    const derived = deriveSafeNarrowing(
+      sourcingSearchSpecSchema.parse(checklist) as never,
+    );
+    const expected = compileSourcingSearch(derived, {
+      asOfDateUtc: "2026-09-19",
+    });
+    expect(expected.ok).toBe(true);
+    if (!expected.ok) return;
+    expect(
+      sourcingCompiledFiltersEqual(compiled.filters, expected.value.filters),
+    ).toBe(true);
+    expect(JSON.stringify(compiled.filters)).toContain(
+      "experience.employment_details.company_id",
+    );
   });
 
   it("fills a draft's grounded companyIds with null values before validating, reaching the preview port instead of invalid_arguments", async () => {

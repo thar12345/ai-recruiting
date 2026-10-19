@@ -2249,3 +2249,241 @@ describe("precise schema diagnostics and the repair validator (S7, PRO-306)", ()
     });
   });
 });
+
+describe("derived company filters (PRO-460)", () => {
+  const employerRequirement = (
+    quantifier: "any" | "current" | "past",
+    rule: Record<string, unknown> | null = null,
+  ) => ({
+    allowance: { min: null, max: null },
+    id: "worked-at-ramp",
+    label: "Worked at Ramp",
+    origin: "agent" as const,
+    rule: rule ?? {
+      kind: "employer" as const,
+      quantifier,
+      companyIds: [101],
+      values: ["Ramp"],
+    },
+  });
+
+  const checklist = (requirements: unknown[]) => ({
+    kind: "checklist" as const,
+    schemaVersion: 1 as const,
+    filters: [
+      {
+        companyIds: null,
+        field: "any_title",
+        max: null,
+        min: null,
+        mode: "include" as const,
+        radiusKm: null,
+        values: ["Business Development Representative"],
+      },
+    ],
+    ranking: [],
+    sort: "stable" as const,
+    requirements,
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  });
+
+  const baseWithRamp = Object.freeze({
+    filters: [
+      {
+        companyIds: [101],
+        field: "current_company",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: ["Ramp"],
+      },
+    ],
+    ranking: [],
+    sort: "stable",
+  });
+
+  const deps = (preview = unavailableSourcingPeoplePreview) => ({
+    companyFacts: null,
+    explore: unavailableSourcingExploreValues,
+    findCompanies: unavailableSourcingFindCompanies,
+    preview,
+    resolve: unavailableSourcingResolve,
+  });
+
+  const rampBase = () =>
+    port({
+      claimSourcingChatTurn: vi.fn().mockResolvedValue({
+        claim: claim({ baseSpec: baseWithRamp }),
+        outcome: "claimed",
+      }),
+    });
+
+  it("persists the company filter derived from a named-employer requirement the model wrote without one", async () => {
+    const database = rampBase();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(checklist([employerRequirement("any")]))),
+      deps(),
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+    const saved = vi.mocked(database.completeSourcingChatTurn).mock.calls[0]![0]
+      .spec;
+    expect(saved).not.toBeNull();
+    const company = (
+      saved as { filters: readonly Record<string, unknown>[] }
+    ).filters.find((filter) => filter.field === "any_company");
+    expect(company).toEqual({
+      companyIds: [101],
+      derived: { fromRequirementIds: ["worked-at-ramp"] },
+      field: "any_company",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: ["Ramp"],
+    });
+    const compiled = compileSourcingSearch(saved, {
+      asOfDateUtc: "2026-09-25",
+    });
+    expect(compiled.ok).toBe(true);
+    if (compiled.ok) {
+      expect(JSON.stringify(compiled.value.filters)).toContain("all_of");
+    }
+  });
+
+  it("persists no company filter when the requirement also accepts a company class", async () => {
+    const database = rampBase();
+    const spec = {
+      ...checklist([
+        employerRequirement("any", {
+          kind: "group",
+          op: "or",
+          rules: [
+            {
+              kind: "employer",
+              quantifier: "any",
+              companyIds: [101],
+              values: ["Ramp"],
+            },
+            {
+              kind: "employer_definition",
+              quantifier: "any",
+              definitionId: "high-growth",
+              minMonths: null,
+            },
+          ],
+        }),
+      ]),
+      definitions: [
+        {
+          id: "high-growth",
+          kind: "company_class" as const,
+          name: "High-growth startup",
+          predicate: {
+            foundedAfter: null,
+            measured: "while_there" as const,
+            minHeadcountGrowthPctPerYear: 20,
+            minTotalRaisedUsd: 0,
+            notAcquired: true,
+            notPublic: true,
+            fundingStages: null,
+            minHeadcount: null,
+            maxHeadcount: null,
+            raisedWithinMonths: null,
+          },
+        },
+      ],
+    };
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(spec)),
+      deps(),
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    const saved = vi.mocked(database.completeSourcingChatTurn).mock.calls[0]![0]
+      .spec as { filters: readonly Record<string, unknown>[] };
+    expect(
+      saved.filters.filter((filter) =>
+        String(filter.field).endsWith("_company"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps the preview's samples when the preview itself derived the company filter", async () => {
+    const row = Object.freeze({
+      basic_profile: Object.freeze({
+        current_title: "Business Development Representative",
+        headline: "BDR",
+        location: "New York, NY",
+        name: "Synthetic Sample Person",
+      }),
+      crustdata_person_id: "crust-synthetic-preview-1",
+      education: Object.freeze({ schools: Object.freeze([]) }),
+      experience: Object.freeze({
+        employment_details: Object.freeze({ current: [], past: [] }),
+      }),
+      professional_network: Object.freeze({}),
+      social_handles: Object.freeze({
+        professional_network_identifier: Object.freeze({
+          profile_url: "https://www.linkedin.com/in/synthetic-sample-person",
+        }),
+      }),
+    });
+    const previewPeople = vi.fn().mockResolvedValue({
+      creditsUsedMilli: 30,
+      dispatched: true,
+      outcome: "accepted" as const,
+      profiles: [row],
+      remarks: [],
+      totalCount: 42,
+      totalCountRelation: null,
+    });
+    const spec = checklist([employerRequirement("any")]);
+    const previewing: SourcingChatAgentPort = Object.freeze({
+      respond: vi.fn(async (request) => {
+        if (request.tools !== null) {
+          await request.tools.executeRound([
+            {
+              callId: "preview-1",
+              name: "preview_people",
+              rawArguments: JSON.stringify({ sample: 5, spec }),
+            },
+          ]);
+        }
+        return drafted(spec);
+      }),
+    });
+    const database = rampBase();
+    await runSourcingChatTurn(
+      database,
+      previewing,
+      deps(Object.freeze({ provider: "crust" as const, previewPeople })),
+      ids.job,
+      clock,
+    );
+
+    expect(previewPeople).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.stringify(previewPeople.mock.calls[0]![0].compiled.filters),
+    ).toContain("experience.employment_details.company_id");
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preview: expect.objectContaining({
+          matchCount: 42,
+          samples: expect.arrayContaining([
+            expect.objectContaining({ fullName: "Synthetic Sample Person" }),
+          ]),
+        }),
+      }),
+    );
+  });
+});
