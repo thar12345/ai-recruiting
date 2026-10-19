@@ -1,20 +1,16 @@
 begin;
 
-select plan(9);
+select plan(8);
 
 select ok(exists (select 1 from app.schema_revisions
-  where revision = '20261019035514' and minimum_runtime_revision = '20261019035514'
+  where revision = '20261019032012' and minimum_runtime_revision = '20261019032012'
     and release_sha is null),
-  'the named employer narrowing prompt has its own runtime floor');
-
-select is((select id::text from app.ai_prompt_versions
-  where capability = 'sourcing_chat_turn' and activated_at is not null and retired_at is null),
-  'c7000000-0000-4000-8000-000000000022', 'the reviewed v22 prompt is active');
+  'the job-fit routing prompt has its own runtime floor');
 
 select ok(exists (select 1 from app.ai_prompt_versions
-  where id = 'c7000000-0000-4000-8000-000000000021' and capability = 'sourcing_chat_turn'
+  where id = 'c7000000-0000-4000-8000-000000000022' and capability = 'sourcing_chat_turn'
     and activated_at is not null and retired_at is not null),
-  'the reviewed v21 prompt was activated and is retired rather than deleted');
+  'the reviewed v22 prompt was activated and is retired rather than deleted');
 
 select is((select output_schema_json from app.ai_prompt_versions
   where id = 'c7000000-0000-4000-8000-000000000022'),
@@ -26,14 +22,13 @@ select isnt((select prompt_template from app.ai_prompt_versions where version_nu
   (select prompt_template from app.ai_prompt_versions where version_number = 21 and capability = 'sourcing_chat_turn'),
   'the prompt template differs from v21');
 
-select ok((select prompt_template like '%code narrows the pool to those companies, by id or by name%'
+select ok((select prompt_template like '%also add exactly one judgement requirement for it%'
   from app.ai_prompt_versions where version_number = 22 and capability = 'sourcing_chat_turn'),
-  'the pool paragraph says code narrows the pool by a named employer');
+  'the title-family paragraph adds one job-fit judgement requirement for a type-of-job search');
 
-select ok((select prompt_template not like '%never sent to the search provider%'
-    and prompt_template not like '%because neither does%'
+select ok((select prompt_template like '%it also routes to the job-fit judgement requirement the title-family paragraph describes%'
   from app.ai_prompt_versions where version_number = 22 and capability = 'sourcing_chat_turn'),
-  'the withdrawn claims that a requirement never reaches the provider and that no company condition narrows the pool are gone');
+  'the routing paragraph sends a type-of-job piece to the job-fit requirement');
 
 select is((select model_default || ':' || reasoning_effort from app.ai_prompt_versions
   where version_number = 22 and capability = 'sourcing_chat_turn'),

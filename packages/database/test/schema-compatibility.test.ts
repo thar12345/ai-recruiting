@@ -368,9 +368,14 @@ describe("schema compatibility", () => {
     // 20261014222656. This web build calls the door and this worker needs the
     // columns, so both minimums advance with the head.
     //
-    // 20261019035514 is sourcing chat prompt v22 (PRO-460): the template now
-    // says code narrows the pool by a named employer. Every sourcing chat
-    // prompt activation sets the runtime floor to its own revision, so the
+    // 20261019032012 is sourcing chat prompt v22 (PRO-461): the title-family and
+    // routing paragraphs add a job-fit judgement requirement for a type-of-job
+    // search. Every sourcing chat prompt activation sets the runtime floor to
+    // its own revision, so the head and every floor move here together.
+    //
+    // 20261019035514 is sourcing chat prompt v23 (PRO-460): the pool and requirements
+    // paragraphs say code narrows the pool by a named employer. Every sourcing
+    // chat prompt activation sets the runtime floor to its own revision, so the
     // head and every floor move here together.
     expect(MAX_SCHEMA_REVISION).toBe("20261019035514");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019035514");
