@@ -105,6 +105,44 @@ test.describe("private original HeyReach exports", () => {
     const historyDownload = page.waitForEvent("download");
     await reloadedHistory.click();
     expect(await readDownload(await historyDownload)).toBe(original);
+
+    await card
+      .getByRole("button", { name: exportCopy.past.regenerate, exact: true })
+      .click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    await expect(
+      sheet.getByText("Synthetic CSV Candidate", { exact: true }),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      page,
+      testInfo,
+      attachmentName: "regenerate-export-320-axe",
+    });
+    await testInfo.attach("regenerate-export-320", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+    await sheet
+      .getByRole("button", {
+        name: exportCopy.submit.replace("{count, number}", "1"),
+        exact: true,
+      })
+      .click();
+    const regenerated = sheet.getByRole("link", {
+      name: exportCopy.result.download,
+      exact: true,
+    });
+    await expect(regenerated).toBeVisible();
+    const regeneratedDownload = page.waitForEvent("download");
+    await regenerated.click();
+    expect(await readDownload(await regeneratedDownload)).toBe(original);
+    expect(original).toContain("Synthetic,CSV Candidate,");
+    await page.reload();
+    await card.getByRole("button", { name: members.exports }).click();
+    await expect(
+      card.getByRole("link", { name: /^Download the export of/u }),
+    ).toHaveCount(2);
   });
 
   test("inserts privately, refuses orphan reads and overwrite/delete, then serves exact committed bytes across replay and archive", async ({

@@ -32,7 +32,15 @@ A positive, spend-increasing provider effect needs all of the following:
 5. Authority records are written only by operators.
    `scripts/operators/sending-release-authority.ts` runs as the non-login role
    `provena_release_operator`. Ledgers are append-only and empty by default. A
-   migration creates no authority.
+   migration creates no authority. The production entry point is
+   `.github/workflows/production-sending-authority.yml`, a manual workflow on
+   main with a production target check. New authority requires successful CI and
+   Database runs for that commit and an available release lane. Revocation has
+   its own concurrency group and does not depend on those positive checks.
+   `scripts/operators/production-sending-authority.ts` validates bounded JSON,
+   requires an explicit evidence-review attestation, and matches the supplied
+   credential digest to the configured credential before recording evidence.
+   It delegates to the existing operator and cannot open runtime gates.
 
 Negative effects (pause, lead stop, reads, reconciliation) bypass admission and
 stay available after revocation. Fail closed therefore means no new spend or

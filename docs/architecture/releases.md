@@ -62,6 +62,16 @@ A disposable local `local:setup` and `db:test`
 run precedes hosted provisioning. Slack secrets reach web only when the Slack gate
 is exactly `1`.
 
+The production `outreachContractBridge` request selects one project-pinned
+maintenance transition. Its read-only preflight requires closed provider gates,
+archived workflow admission, canonical maintenance deployments, a fresh encrypted
+snapshot and restore evidence. The provisioner admits only the reviewed source,
+committed intermediate migration boundaries and exact target head/floor.
+It refuses later targets and retired production bridge requests. Provisioning
+rechecks maintenance immediately before applying once. The workflow requires
+operator unarchive after canonical worker readiness and before registry sync.
+Changing a bridge does not create sending authority or enable provider execution.
+
 Maintenance and operator workflows, all manual:
 
 | Workflow                                                                         | Purpose                                                                                                       |

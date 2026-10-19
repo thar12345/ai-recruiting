@@ -19,7 +19,8 @@ export function createCampaignSendingStateRepository(
       const query = parseCampaignSendingStateQuery(input);
       if (query === null) return unavailable;
       try {
-        const rows = await execute`select private.load_campaign_sending_state(
+        const rows =
+          await execute`select private.load_campaign_sending_state_v2(
           ${query.actorMemberId}::uuid,
           ${query.actorAuthUserId}::uuid,
           ${query.roleId}::uuid

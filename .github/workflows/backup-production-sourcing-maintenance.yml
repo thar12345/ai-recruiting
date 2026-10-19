@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_profile:
-        description: Exact reviewed source or completed submission contract
+        description: Exact reviewed maintenance source contract
         required: true
         default: sourcing
         type: choice
@@ -15,6 +15,7 @@ on:
           - judgement
           - focus
           - submissions
+          - outreach
       confirm_project_ref:
         description: Exact production Supabase project reference
         required: true

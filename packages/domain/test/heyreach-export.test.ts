@@ -17,7 +17,7 @@ const batchId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const idempotencyKey = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 describe("immutable export request identity", () => {
-  it("accepts only the three exact scopes", () => {
+  it("accepts only the four exact scopes", () => {
     expect(parseHeyReachExportScope({ kind: "campaign" })).toEqual({
       kind: "campaign",
     });
@@ -30,10 +30,18 @@ describe("immutable export request identity", () => {
     expect(
       parseHeyReachExportScope({ kind: "member", membershipId: batchId }),
     ).toEqual({ kind: "member", membershipId: batchId });
+    expect(
+      parseHeyReachExportScope({
+        kind: "export",
+        exportId: batchId.toUpperCase(),
+      }),
+    ).toEqual({ kind: "export", exportId: batchId });
     for (const scope of [
       null,
       [],
       { kind: "all" },
+      { kind: "export", exportId: "bad" },
+      { kind: "export", exportId: batchId, batchId },
       { kind: "campaign", batchId },
       { kind: "member", batchId },
       { kind: "batch", batchId: "" },
@@ -62,6 +70,7 @@ describe("immutable export request identity", () => {
     ).toBe(await checksumHeyReachExportRequestV1(request));
     for (const changed of [
       { ...request, roleId: batchId },
+      { ...request, scope: { kind: "export", exportId: batchId } as const },
       { ...request, scope: { kind: "campaign" } as const },
       { ...request, scope: { kind: "member", membershipId: batchId } as const },
     ])
@@ -213,4 +222,16 @@ describe("HeyReach export attachment name", () => {
       `heyreach-${"a".repeat(80)}-2026-09-07.csv`,
     );
   });
+});
+
+it("binds regeneration identity to the prior export", () => {
+  expect(
+    canonicalHeyReachExportRequestV1({
+      roleId,
+      idempotencyKey,
+      scope: { kind: "export", exportId: batchId },
+    }),
+  ).toBe(
+    `{"formatVersion":1,"roleId":"${roleId}","scope":{"exportId":"${batchId}","kind":"export"}}`,
+  );
 });

@@ -66,6 +66,8 @@ describe("normalizeSourcingSearchRow", () => {
     expect(result.accepted).toBe(true);
     if (!result.accepted) return;
     expect(result.row.fullName).toBe("Jane Doe");
+    expect(result.row.firstName).toBe("Jane");
+    expect(result.row.lastName).toBe("Doe");
     expect(result.row.providerPersonId).toBe("crust-123");
     expect(result.row.linkedinUrl).toBe("https://www.linkedin.com/in/jane-doe");
     expect(result.row.currentCompanyName).toBe("Ramp");

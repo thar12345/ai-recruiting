@@ -52,10 +52,23 @@ const loaded = {
   currentVersionId: id(7),
   launchedVersionId: id(7),
   observedAt: "2026-09-10T12:00:00.000Z",
+  sendingApprovalRecorded: true,
   providerCampaigns: [provider],
 };
 
 describe("campaign Sending state contract", () => {
+  it.each([undefined, null, "true", 1])(
+    "rejects unreadable approval %s",
+    (approval) => {
+      expect(
+        parseCampaignSendingState(
+          { ...loaded, sendingApprovalRecorded: approval },
+          query,
+        ).kind,
+      ).toBe("unavailable");
+    },
+  );
+
   it("parses exact launch, generation, serialization, window, and transition truth", () => {
     const result = parseCampaignSendingState(loaded, query);
     expect(result).toMatchObject({

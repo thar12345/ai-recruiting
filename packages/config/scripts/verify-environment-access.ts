@@ -87,9 +87,14 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
   "scripts/members/bootstrap.ts",
   "scripts/outreach/admit-staging-ready-pool.ts",
   "scripts/operators/sending-release-authority.ts",
+  "scripts/operators/production-sending-authority.ts",
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
+  [
+    "scripts/operators/production-sending-authority.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
   [
     "scripts/infrastructure/observe-release-health.test.ts",
     new Set(["execPath"]),
@@ -565,6 +570,15 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
       "STAGING_SUPABASE_PROJECT_REF",
       "SUPABASE_PROJECT_REF",
       "SUPABASE_REGION",
+    ]),
+  ],
+  [
+    "scripts/operators/production-sending-authority.ts",
+    new Set([
+      "PROVENA_SENDING_AUTHORITY_OPERATION",
+      "PROVENA_SENDING_AUTHORITY_REQUEST",
+      "PROVENA_SENDING_EVIDENCE_REVIEWED",
+      "INSTANTLY_API_KEY",
     ]),
   ],
   [

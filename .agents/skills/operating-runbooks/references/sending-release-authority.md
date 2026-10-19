@@ -15,7 +15,7 @@ A reviewed release needs capability evidence recorded, a release authorized, or 
 ## Preconditions
 
 - Run with the reviewed environment's owner `DIRECT_URL`. The transaction assumes `provena_release_operator`, a non-login, non-inheriting role whose only member is `postgres` with `SET` permitted. Never create, store or distribute a login for it.
-- Environment variables checked: `DIRECT_URL`; for hosted also `SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `PRODUCTION_SUPABASE_PROJECT_REF`, `SUPABASE_REGION=us-east-1`. Production additionally requires GitHub Actions `workflow_dispatch` on `main` in repository `provena-eng/provena-os` with `PROVENA_GITHUB_ENVIRONMENT=production`. No workflow in `.github/workflows/` runs this command against production, so a local shell fails closed there. Do not invent a workflow to get around it; escalate.
+- Environment variables checked: `DIRECT_URL`; for hosted also `SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `PRODUCTION_SUPABASE_PROJECT_REF`, `SUPABASE_REGION=us-east-1`. Production additionally requires GitHub Actions `workflow_dispatch` on `main` in repository `provena-eng/provena-os` with `PROVENA_GITHUB_ENVIRONMENT=production`. Use the reviewed `.github/workflows/production-sending-authority.yml` workflow; a local production shell fails closed. Positive operations require successful current-main CI and Database runs and the release-lane guard. Revocation uses a separate concurrency group and does not wait for those checks.
 - Inputs contain no provider credential, raw candidate data or recipient PII. The credential and evidence values are SHA-256 digests.
 - Local rehearsal is allowed unprompted: `--environment local` accepts only `127.0.0.1:54322`. The proof of the ledgers is `pnpm test:sending-release-authority-concurrency --confirm-disposable-local` and `pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local`.
 
@@ -43,6 +43,25 @@ Common: `--environment <local|staging|production>`, `--actor-member-id <uuid>`, 
    `pnpm sending-release:authority revoke --environment staging --authorization-id <authorization-id> --actor-member-id <uuid> --reason <reason> --idempotency-key <uuid> --correlation-id <uuid>`
    Outcome `revoked` or `replayed`, with `revocationId`. A committed revocation blocks future admissions. An effect already admitted or in flight is handled by the provider stop and readback procedures.
 5. Reuse the same `--idempotency-key` to retry a lost response. A replay returns the original id. Use a fresh key only for a genuinely new decision.
+
+## Production workflow inputs
+
+Select `record-capability`, `authorize` or `revoke` and confirm the production
+project reference. `request_json` is an exact JSON object with camelCase fields:
+
+- Common: `actorMemberId`, `correlationId`.
+- Record: `providerConnectionId`, `providerWorkspaceKey`, `providerCredentialDigest`,
+  `evidenceDigest`, `observedAt`, `validUntil`.
+- Authorize: `capabilityEvidenceId`, `reason`, `validFrom`, `validUntil`, `idempotencyKey`.
+- Revoke: `authorizationId`, `reason`, `idempotencyKey`.
+
+For recording, `reviewed_capability_evidence` must be true and the supplied
+credential digest must match the workflow's configured credential. Attest only
+when all seven capabilities have reviewed evidence for this connection. A scoped
+trial is not general-policy evidence. The workflow records facts; it does not
+perform provider verification, open gates or launch a campaign. Keep the verified
+proof behind `evidenceDigest` in the reviewed release record. Check every launched
+campaign sharing the connection before granting general authority.
 
 ## Verification
 

@@ -388,8 +388,12 @@ describe("schema compatibility", () => {
     // re-opened job's pages, so the stored ledger floor and the worker minimum
     // move to this revision. The web runtime calls none of them and keeps its
     // minimum.
-    expect(MAX_SCHEMA_REVISION).toBe("20261019064524");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019035514");
+    // Name repair and export regeneration are additive. Only the new web
+    // calls the name-blocker read; existing worker doors and return shapes stay valid.
+    // Sending approval adds a versioned web read. Existing interfaces remain
+    // available, so only the web minimum and checked head advance.
+    expect(MAX_SCHEMA_REVISION).toBe("20261019172537");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019172537");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019064524");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
   });

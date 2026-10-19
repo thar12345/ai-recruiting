@@ -13,6 +13,7 @@ import type { CampaignLaunchGate } from "@provena/domain";
 
 export type SendingErrorCode =
   | "conflict"
+  | "sending-approval-required"
   | "domain-already-ordered"
   | "domain-not-ready"
   | "local-part-taken"

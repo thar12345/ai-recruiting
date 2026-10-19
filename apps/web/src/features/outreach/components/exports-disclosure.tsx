@@ -83,6 +83,14 @@ export function ExportsDisclosure({ view }: { view: MembersView }) {
                     <DownloadIcon aria-hidden="true" data-icon="inline-start" />
                     {exportT("past.downloadLabel")}
                   </Button>
+                  {view.archived ? null : (
+                    <HeyReachExportSheet
+                      exports={view.exports}
+                      roleId={view.roleId}
+                      scope={{ kind: "export", exportId: item.id }}
+                      triggerLabel={exportT("past.regenerate")}
+                    />
+                  )}
                 </li>
               );
             })}

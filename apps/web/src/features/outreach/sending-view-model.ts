@@ -131,6 +131,7 @@ export type OutreachSendingView = Readonly<{
   proposedFirstName: string;
   proposedLastName: string;
   memberCounts: OutreachMemberCounts;
+  unusableRecipientNameCount: number;
   roleId: string;
   /**
    * The sum of the caps of the sendable inboxes this Role holds, or null when
@@ -359,6 +360,7 @@ export function toOutreachSendingView(
     proposedFirstName: setup.proposedSenderName?.firstName ?? "",
     proposedLastName: setup.proposedSenderName?.lastName ?? "",
     memberCounts: setup.memberCounts,
+    unusableRecipientNameCount: setup.unusableRecipientNameCount,
     roleId: setup.roleId,
     sendingCapacity: setup.sendingCapacity,
     state: setup.state,

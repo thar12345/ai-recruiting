@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import type {
@@ -237,7 +237,7 @@ export async function readCampaignSendingProgress(
     try {
       await owner.query("set local role provena_migrator");
       const result = await owner.query<{ value: unknown }>(
-        "select private.load_campaign_sending_state($1::uuid,$2::uuid,$3::uuid) as value",
+        "select private.load_campaign_sending_state_v2($1::uuid,$2::uuid,$3::uuid) as value",
         [query.actorMemberId, query.actorAuthUserId, query.roleId],
       );
       const state = parseCampaignSendingState(result.rows[0]?.value, query);
@@ -383,6 +383,94 @@ async function withOwnerClient<T>(
   } finally {
     await client.end().catch(() => undefined);
   }
+}
+
+/** Provider-free authority fixture; revocation preserves the append-only audit trail. */
+export async function withSyntheticSendingApproval<T>(
+  memberId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return withOwnerClient("provena_e2e_sending_approval", async (owner) => {
+    await owner.query("set role provena_migrator");
+    const previous = await owner.query<{
+      id: string;
+      config_json: string;
+      last_health_check_at: string | null;
+      last_error_code: string | null;
+    }>(
+      `select id,config_json::text,last_health_check_at::text,last_error_code
+       from app.provider_connections
+       where provider='instantly' and scope_type='global' and scope_key='global'`,
+    );
+    const connection = previous.rows[0];
+    if (!connection) throw new Error("Synthetic sending connection missing");
+    const connectionId = connection.id;
+    try {
+      await owner.query(
+        `update app.provider_connections set config_json = config_json ||
+         '{"workspace_id":"synthetic-browser-sending"}'::jsonb,
+         last_health_check_at=clock_timestamp(),last_error_code=null where id=$1`,
+        [connectionId],
+      );
+      await owner.query("set role provena_release_operator");
+      const evidence = await owner.query<{
+        value: { outcome: string; evidenceId: string };
+      }>(
+        `select private.record_sending_release_capability_evidence(
+         $1,'synthetic-browser-sending','sha256:'||repeat('a',64),
+         array['all_step_and_carry_over_counting','counter_reset_time_zone',
+         'reopen_unfinished_positions','same_day_counter_preservation',
+         'seven_zero_day_restart','stale_control_fencing','unattended_window_expiry'],
+         clock_timestamp(),clock_timestamp()+interval '1 hour',
+         $4,$2,$3) as value`,
+        [
+          connectionId,
+          memberId,
+          randomUUID(),
+          `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`,
+        ],
+      );
+      if (evidence.rows[0]?.value.outcome !== "recorded")
+        throw new Error("Synthetic evidence refused");
+      const authorization = await owner.query<{
+        value: { outcome: string; authorizationId: string };
+      }>(
+        `select private.authorize_sending_release($1,$2,'Synthetic browser approval',
+         clock_timestamp()-interval '1 minute',clock_timestamp()+interval '30 minutes',$3,$4) as value`,
+        [
+          evidence.rows[0].value.evidenceId,
+          memberId,
+          randomUUID(),
+          randomUUID(),
+        ],
+      );
+      const receipt = authorization.rows[0]?.value;
+      if (receipt?.outcome !== "authorized")
+        throw new Error("Synthetic approval refused");
+      try {
+        return await operation();
+      } finally {
+        const revoked = await owner.query<{ value: { outcome: string } }>(
+          `select private.revoke_sending_release_authorization($1,$2,'Synthetic browser cleanup',$3,$4) as value`,
+          [receipt.authorizationId, memberId, randomUUID(), randomUUID()],
+        );
+        if (revoked.rows[0]?.value.outcome !== "revoked")
+          throw new Error("Synthetic revocation refused");
+      }
+    } finally {
+      await owner.query("set role provena_migrator");
+      await owner.query(
+        `update app.provider_connections set config_json=$2::jsonb,
+         last_health_check_at=$3::timestamptz,last_error_code=$4 where id=$1`,
+        [
+          connectionId,
+          connection.config_json,
+          connection.last_health_check_at,
+          connection.last_error_code,
+        ],
+      );
+    }
+  });
 }
 
 async function syntheticGlobalSendingConnection(
@@ -647,6 +735,7 @@ export async function createOutreachFixture(
     researchCompanyBrain?: boolean;
     /** PUB-04. Synthetic published-state operands for the verified-email gate. */
     memberStatuses?: readonly CampaignMembershipStatus[];
+    candidateFullName?: string;
   }> = {},
 ): Promise<OutreachFixture> {
   if (options.memberStatuses !== undefined && state !== "published") {
@@ -1009,8 +1098,8 @@ export async function createOutreachFixture(
         const membershipId = randomUUID();
 
         await owner.query(
-          `insert into app.people (id, full_name) values ($1::uuid, 'Published Fixture Person')`,
-          [personId],
+          `insert into app.people (id, full_name) values ($1::uuid, $2::text)`,
+          [personId, options.candidateFullName ?? "Published Fixture Person"],
         );
         await owner.query(
           `insert into app.candidacies (

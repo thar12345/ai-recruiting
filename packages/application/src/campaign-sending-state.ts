@@ -120,6 +120,7 @@ export type CampaignSendingState = Readonly<{
   currentVersionId: string | null;
   launchedVersionId: string | null;
   observedAt: string;
+  sendingApprovalRecorded: boolean;
   providerCampaigns: readonly ProviderCampaignLaunchProgress[];
 }>;
 export type CampaignSendingStateRead =
@@ -423,11 +424,13 @@ export function parseCampaignSendingState(
       "currentVersionId",
       "launchedVersionId",
       "observedAt",
+      "sendingApprovalRecorded",
       "providerCampaigns",
     ]) ||
     item.outcome !== "loaded" ||
     item.roleId !== query.roleId ||
     !timestamp(item.observedAt) ||
+    typeof item.sendingApprovalRecorded !== "boolean" ||
     (item.campaignId !== null && !uuid(item.campaignId)) ||
     (item.currentVersionId !== null && !uuid(item.currentVersionId)) ||
     (item.launchedVersionId !== null && !uuid(item.launchedVersionId)) ||
@@ -460,6 +463,7 @@ export function parseCampaignSendingState(
       currentVersionId: item.currentVersionId as string | null,
       launchedVersionId: item.launchedVersionId as string | null,
       observedAt: item.observedAt,
+      sendingApprovalRecorded: item.sendingApprovalRecorded,
       providerCampaigns: Object.freeze(
         providers as ProviderCampaignLaunchProgress[],
       ),

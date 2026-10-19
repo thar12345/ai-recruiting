@@ -844,3 +844,4 @@ export {
   type SlackTranscriptInput,
   type SlackTranscriptLine,
 } from "./slack/transcript.ts";
+export { resolveCandidateNames } from "./candidate-names.ts";
