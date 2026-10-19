@@ -73,12 +73,13 @@ select is(private.load_campaign_sending_state_v2(pg_temp.approval_id(2),pg_temp.
 select ok(not(private.load_campaign_sending_state(pg_temp.approval_id(2),pg_temp.approval_id(1),pg_temp.approval_id(4)) ? 'sendingApprovalRecorded'),'existing projection remains unchanged for rolling deployment');
 reset role;
 create temporary table approval_results(name text primary key,value jsonb);
-grant select,insert on approval_results to provena_release_operator,provena_web;
+grant select,insert on approval_results to provena_migrator,provena_release_operator,provena_web;
 set local role provena_release_operator;
 insert into approval_results values('evidence',private.record_sending_release_capability_evidence(
  pg_temp.approval_id(6),'approval-workspace','sha256:'||repeat('a',64),
  array['all_step_and_carry_over_counting','counter_reset_time_zone','reopen_unfinished_positions','same_day_counter_preservation','seven_zero_day_restart','stale_control_fencing','unattended_window_expiry'],
  clock_timestamp(),clock_timestamp()+interval '2 days','sha256:'||repeat('b',64),pg_temp.approval_id(2),pg_temp.approval_id(101)));
+reset role;
 select is((select value->>'outcome' from approval_results where name='evidence'),'recorded','synthetic evidence is recorded through the operator');
 set local role provena_web;
 select is(private.load_campaign_sending_state_v2(pg_temp.approval_id(2),pg_temp.approval_id(1),pg_temp.approval_id(4))->>'sendingApprovalRecorded','false','evidence alone never grants sending approval');
@@ -86,6 +87,7 @@ set local role provena_release_operator;
 insert into approval_results values('authorization',private.authorize_sending_release(
  (select (value->>'evidenceId')::uuid from approval_results where name='evidence'),
  pg_temp.approval_id(2),'Synthetic approval read test',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 day',pg_temp.approval_id(102),pg_temp.approval_id(103)));
+reset role;
 select is((select value->>'outcome' from approval_results where name='authorization'),'authorized','synthetic authorization is recorded through the operator');
 set local role provena_web;
 select is(private.load_campaign_sending_state_v2(pg_temp.approval_id(2),pg_temp.approval_id(1),pg_temp.approval_id(4))->>'sendingApprovalRecorded','true','current general approval is visible');
@@ -106,18 +108,18 @@ insert into approval_results values('revoke',private.revoke_sending_release_auth
  pg_temp.approval_id(2),'Synthetic stop',pg_temp.approval_id(104),pg_temp.approval_id(105)));
 set local role provena_web;
 select is(private.load_campaign_sending_state_v2(pg_temp.approval_id(2),pg_temp.approval_id(1),pg_temp.approval_id(4))->>'sendingApprovalRecorded','false','revoked approval is immediately unavailable');
-reset role;
+set local role provena_migrator;
 -- Seed historical immutable facts directly; no sleep or clock mutation is needed.
 insert into app.sending_release_authorizations(id,provider_connection_id,provider_workspace_key,capability_evidence_id,authorized_by_member_id,generation,normalized_reason,idempotency_key,correlation_id,valid_from,valid_until,authorized_at)
 select pg_temp.approval_id(106),pg_temp.approval_id(6),'approval-workspace',(value->>'evidenceId')::uuid,pg_temp.approval_id(2),2,'Synthetic expired approval',pg_temp.approval_id(107),pg_temp.approval_id(108),now()-interval '2 days',now()-interval '1 day',now()-interval '2 days' from approval_results where name='evidence';
 set local role provena_web;
 select is(private.load_campaign_sending_state_v2(pg_temp.approval_id(2),pg_temp.approval_id(1),pg_temp.approval_id(4))->>'sendingApprovalRecorded','false','expired latest authorization does not restore an older generation');
-reset role;
+set local role provena_migrator;
 insert into app.scoped_sending_grants(id,campaign_id,sending_inbox_id,provider_campaign_id,provider_connection_id,source_version_id,source_generation,provider_workspace_key,provider_credential_sha256,payload_sha256,policy_snapshot,member_count,lifetime_liability_limit,valid_from,valid_until,approved_by_member_id,idempotency_key,request_sha256,correlation_id)
 values(pg_temp.approval_id(110),pg_temp.approval_id(10),pg_temp.approval_id(8),pg_temp.approval_id(16),pg_temp.approval_id(6),pg_temp.approval_id(11),2,'approval-workspace','sha256:'||repeat('a',64),repeat('b',64),'{}',1,3,now()-interval '1 minute',now()+interval '1 day',pg_temp.approval_id(2),pg_temp.approval_id(111),repeat('c',64),pg_temp.approval_id(112));
 set local role provena_web;
 select is(private.load_campaign_sending_state_v2(pg_temp.approval_id(2),pg_temp.approval_id(1),pg_temp.approval_id(4))->>'sendingApprovalRecorded','true','scoped approval remains distinct and visible without general evidence');
-reset role;
+set local role provena_migrator;
 insert into app.scoped_sending_grant_revocations(grant_id,revoked_by_member_id,reason,idempotency_key,correlation_id)
 values(pg_temp.approval_id(110),pg_temp.approval_id(2),'Synthetic scoped stop',pg_temp.approval_id(113),pg_temp.approval_id(114));
 set local role provena_web;

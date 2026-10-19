@@ -391,6 +391,7 @@ export async function withSyntheticSendingApproval<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
   return withOwnerClient("provena_e2e_sending_approval", async (owner) => {
+    await owner.query("set role provena_migrator");
     const connection = await owner.query<{ id: string }>(
       `update app.provider_connections set config_json = config_json ||
        '{"workspace_id":"synthetic-browser-sending"}'::jsonb,
