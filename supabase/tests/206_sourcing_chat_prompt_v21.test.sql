@@ -7,9 +7,10 @@ select ok(exists (select 1 from app.schema_revisions
     and release_sha is null),
   'the location routing prompt has its own runtime floor');
 
-select is((select id::text from app.ai_prompt_versions
-  where capability = 'sourcing_chat_turn' and activated_at is not null and retired_at is null),
-  'c7000000-0000-4000-8000-000000000021', 'the reviewed v21 prompt is active');
+select ok(exists (select 1 from app.ai_prompt_versions
+  where id = 'c7000000-0000-4000-8000-000000000021' and capability = 'sourcing_chat_turn'
+    and activated_at is not null and retired_at is not null),
+  'the reviewed v21 prompt was activated and is retired rather than deleted');
 
 select is((select output_schema_json from app.ai_prompt_versions
   where id = 'c7000000-0000-4000-8000-000000000021'),

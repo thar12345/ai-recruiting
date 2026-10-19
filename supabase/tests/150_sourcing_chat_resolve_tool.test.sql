@@ -458,9 +458,10 @@ select is(
   -- and activates the teaching v16; M1 (PRO-316) retires v16 and activates
   -- the schema-only v17; M4 (PRO-319) retires v17 and activates the teaching
   -- v18; M7 (PRO-322) retires v18 and activates v19; v20 corrects the
-  -- judgement signal schema; v21 routes a named place to a pool filter.
-  '21:openai:gpt-6-sol',
-  'the active prompt is version 21 on the reviewed provider and model'
+  -- judgement signal schema; v21 routes a named place to a pool filter; v22
+  -- lets code narrow the pool by a named employer.
+  '22:openai:gpt-6-sol',
+  'the active prompt is version 22 on the reviewed provider and model'
 );
 
 select ok(
