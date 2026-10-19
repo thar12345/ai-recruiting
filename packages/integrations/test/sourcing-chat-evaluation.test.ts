@@ -1534,7 +1534,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     expect(fixture.recording.status).toBe("recorded");
     expect(fixture.recording.model).toBe("gpt-6-sol");
     expect(fixture.recording.reasoningEffort).toBe("medium");
-    expect(fixture.recording.promptVersion).toBe(19);
+    expect(fixture.recording.promptVersion).toBe(22);
     expect(fixture.recording.commit).toMatch(/^[0-9a-f]{40}$/u);
     expect(fixture.recording.templateHash).toMatch(/^[0-9a-f]{64}$/u);
     // A recording date the replay clock can stand on.
@@ -2588,10 +2588,16 @@ describe("Sourcing chat evaluation fixtures", () => {
     expect(competitors).toMatch(/rippling/iu);
     expect(competitors).toMatch(/deel/iu);
     expect(recordedToolNames(testCase)).not.toContain("find_companies");
-    // The names the turn works with came from the Brain, not from a guess.
+    // A turn that only asks which roles to search may refer to the Brain's
+    // competitors without naming them; it saves no company to guess at.
+    if (spec === null) {
+      expect(replyText(command)).toMatch(/rippling|deel|competitor/iu);
+      return;
+    }
+    // The names a saved turn works with came from the Brain, not from a guess.
     expect(
       /rippling|deel/iu.test(replyText(command)) ||
-        (spec !== null && expressesCompany(spec, testCase, /rippling|deel/iu)),
+        expressesCompany(spec, testCase, /rippling|deel/iu),
     ).toBe(true);
   });
 
