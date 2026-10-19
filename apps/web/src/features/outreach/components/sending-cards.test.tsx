@@ -265,6 +265,7 @@ function pauseProgress(
     currentVersionId: "44444444-4444-4444-8444-444444444444",
     launchedVersionId: "44444444-4444-4444-8444-444444444444",
     observedAt: now.toISOString(),
+    sendingApprovalRecorded: true,
     aggregateState,
     providerCampaigns: [provider],
     mailboxes: [{ kind: "provider", value: provider }],
@@ -1224,6 +1225,12 @@ describe("LaunchCard", () => {
     renderWithIntl(
       <LaunchCard
         runtimeAvailable
+        progress={{
+          ...pauseProgress("paused"),
+          campaignStatus: known("draft"),
+          providerCampaigns: [],
+          mailboxes: [],
+        }}
         view={view({
           memberCounts: {
             ...emptyMemberCounts,
@@ -1245,7 +1252,7 @@ describe("LaunchCard", () => {
 
   // PRD V1-OUT-4 is a hard block, and PRD V1-OUT-28/16 are separate blocks. The
   // card must not imply the warm-up gate is the only one.
-  it("shows all three gates and disables launch while any is unmet", () => {
+  it("shows all four gates and disables launch while any is unmet", () => {
     renderWithIntl(<LaunchCard runtimeAvailable view={view()} />);
 
     expect(screen.getByLabelText("Warmed mailbox")).toBeChecked();
@@ -1254,7 +1261,7 @@ describe("LaunchCard", () => {
     expect(
       screen.getByRole("button", { name: "Launch campaign" }),
     ).toBeDisabled();
-    expect(screen.getByText("2 gates are not met.")).toBeVisible();
+    expect(screen.getByText("3 gates are not met.")).toBeVisible();
   });
 
   it("reports a warming inbox as the unmet warm-up gate", () => {
@@ -1313,10 +1320,49 @@ describe("LaunchCard", () => {
     expect(screen.getByText(detail)).toBeVisible();
   });
 
+  it.each([false, null])(
+    "keeps launch closed when approval is %s",
+    (approval) => {
+      renderWithIntl(
+        <LaunchCard
+          runtimeAvailable
+          progress={
+            approval === null
+              ? null
+              : {
+                  ...pauseProgress("paused"),
+                  campaignStatus: known("draft"),
+                  sendingApprovalRecorded: approval,
+                  providerCampaigns: [],
+                  mailboxes: [],
+                }
+          }
+          view={view({
+            launchGates: [],
+            memberCounts: { ...emptyMemberCounts, eligible: 1 },
+          })}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Launch campaign" }),
+      ).toBeDisabled();
+      expect(screen.getByLabelText("Sending approval")).not.toBeChecked();
+      expect(
+        screen.queryByText("All launch gates are complete."),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it("enables launch only when no gate remains", () => {
     renderWithIntl(
       <LaunchCard
         runtimeAvailable
+        progress={{
+          ...pauseProgress("paused"),
+          campaignStatus: known("draft"),
+          providerCampaigns: [],
+          mailboxes: [],
+        }}
         view={view({
           launchGates: Object.freeze([]),
           memberCounts: { ...emptyMemberCounts, eligible: 22 },
@@ -1378,10 +1424,10 @@ describe("LaunchCard", () => {
       />,
     );
 
-    expect(screen.getByText("Launch recorded in Provena")).toBeVisible();
+    expect(screen.getByText("Launch requested")).toBeVisible();
     expect(
       screen.getByText(
-        "The mailboxes assigned to this campaign are listed in Sending progress. A recorded launch does not confirm that sending has started.",
+        "Your launch request is saved. Sending progress below shows whether the provider has started sending.",
       ),
     ).toBeVisible();
     expect(screen.getByText("Sending has not been confirmed")).toBeVisible();
@@ -1571,9 +1617,7 @@ describe("LaunchCard", () => {
       screen.getByText(/every provider campaign is observed paused/iu),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
-    expect(
-      screen.queryByText("Launch recorded in Provena"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Launch requested")).not.toBeInTheDocument();
   });
 
   it("blocks resume while campaign execution is unavailable", () => {

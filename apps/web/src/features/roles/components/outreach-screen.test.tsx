@@ -153,6 +153,21 @@ describe("OutreachScreen", () => {
     renderScreen({
       campaignControlsRuntimeAvailable: true,
       sending: sending("published"),
+      campaignSending: {
+        status: "ready",
+        view: {
+          roleId: sending().view.roleId,
+          campaignId: sending().view.campaignId,
+          campaignStatus: { kind: "known", value: "draft" },
+          currentVersionId: null,
+          launchedVersionId: null,
+          observedAt: now.toISOString(),
+          sendingApprovalRecorded: true,
+          aggregateState: "not_launched",
+          providerCampaigns: [],
+          mailboxes: [],
+        },
+      },
     });
 
     expect(
@@ -234,6 +249,7 @@ describe("OutreachScreen", () => {
           campaignStatus: { kind: "known", value: "archived" },
           currentVersionId: null,
           launchedVersionId: null,
+          sendingApprovalRecorded: true,
           observedAt: now.toISOString(),
           aggregateState: "waiting_for_evidence",
           providerCampaigns: [],

@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   addRoleSendingMailbox: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
+  campaignReleaseRuntimeAvailable: vi.fn(() => false),
+  loadCampaignSendingState: vi.fn(),
   launchCampaign: vi.fn(),
   redirect: vi.fn(),
   requestSendingOrderCheck: vi.fn(),
@@ -17,6 +19,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+
+vi.mock("@/features/outreach/campaign-runtime-availability.server", () => ({
+  campaignReleaseRuntimeAvailable: mocks.campaignReleaseRuntimeAvailable,
+}));
 
 vi.mock("@provena/application", () => ({
   addRoleSendingMailbox: mocks.addRoleSendingMailbox,
@@ -65,7 +71,10 @@ const actorMemberId = "00000000-0000-4000-8000-000000000101";
 const actorAuthUserId = "00000000-0000-4000-8000-000000000201";
 const roleId = "00000000-0000-4000-8000-000000000301";
 const idempotencyKey = "00000000-0000-4000-8000-000000000401";
-const database = Object.freeze({ close: mocks.close });
+const database = Object.freeze({
+  close: mocks.close,
+  loadCampaignSendingState: mocks.loadCampaignSendingState,
+});
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
@@ -77,6 +86,8 @@ describe("the campaign launch action", () => {
     });
     mocks.createDatabase.mockReset();
     mocks.launchCampaign.mockReset();
+    mocks.loadCampaignSendingState.mockReset();
+    mocks.campaignReleaseRuntimeAvailable.mockReturnValue(false);
   });
 
   it("fails closed before opening the database while the release runtime is unavailable", async () => {
@@ -90,6 +101,70 @@ describe("the campaign launch action", () => {
     ).resolves.toEqual({ code: "unavailable", status: "error" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
     expect(mocks.launchCampaign).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      {
+        kind: "available",
+        value: {
+          campaignId: "00000000-0000-4000-8000-000000000501",
+          sendingApprovalRecorded: false,
+        },
+      },
+      "sending-approval-required",
+    ],
+    [
+      {
+        kind: "available",
+        value: { campaignId: roleId, sendingApprovalRecorded: true },
+      },
+      "not-found",
+    ],
+    [{ kind: "unavailable" }, "unavailable"],
+  ])(
+    "refuses a direct launch without matching readable approval",
+    async (readiness, code) => {
+      mocks.campaignReleaseRuntimeAvailable.mockReturnValue(true);
+      mocks.createDatabase.mockReturnValue(database);
+      mocks.loadCampaignSendingState.mockResolvedValue(readiness);
+      const form = new FormData();
+      form.set("campaignId", "00000000-0000-4000-8000-000000000501");
+      form.set("lockVersion", "0");
+      form.set("roleId", roleId);
+      await expect(
+        launchCampaignAction(idleSendingMutationState, form),
+      ).resolves.toEqual({ status: "error", code });
+      expect(mocks.loadCampaignSendingState).toHaveBeenCalledWith({
+        actorMemberId,
+        actorAuthUserId,
+        roleId,
+      });
+      expect(mocks.launchCampaign).not.toHaveBeenCalled();
+    },
+  );
+
+  it("passes a matching approved campaign to the existing launch command", async () => {
+    mocks.campaignReleaseRuntimeAvailable.mockReturnValue(true);
+    mocks.createDatabase.mockReturnValue(database);
+    const campaignId = "00000000-0000-4000-8000-000000000501";
+    mocks.loadCampaignSendingState.mockResolvedValue({
+      kind: "available",
+      value: { campaignId, sendingApprovalRecorded: true },
+    });
+    mocks.launchCampaign.mockResolvedValue({
+      ok: false,
+      error: { code: "not_found" },
+    });
+    const form = new FormData();
+    form.set("campaignId", campaignId);
+    form.set("lockVersion", "0");
+    form.set("roleId", roleId);
+    await launchCampaignAction(idleSendingMutationState, form);
+    expect(mocks.launchCampaign).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({ actorMemberId, actorAuthUserId, campaignId }),
+    );
   });
 });
 

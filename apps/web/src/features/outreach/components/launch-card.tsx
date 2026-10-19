@@ -77,6 +77,7 @@ const gateOrder = Object.freeze([
   "warmedInbox",
   "clientReview",
   "publishedMembers",
+  "sendingApproval",
 ] as const);
 
 function LaunchButton({ disabled }: Readonly<{ disabled: boolean }>) {
@@ -119,11 +120,13 @@ function LaunchFeedback({
       <Alert id={id} variant="destructive" role="alert" aria-live="assertive">
         <CircleAlertIcon aria-hidden="true" />
         <AlertDescription>
-          {state.code === "unavailable"
-            ? t("feedback.unavailable")
-            : state.code === "not-found"
-              ? t("launch.feedback.missing")
-              : t("launch.feedback.conflict")}
+          {state.code === "sending-approval-required"
+            ? t("launch.approvalRequiredDescription")
+            : state.code === "unavailable"
+              ? t("feedback.unavailable")
+              : state.code === "not-found"
+                ? t("launch.feedback.missing")
+                : t("launch.feedback.conflict")}
         </AlertDescription>
       </Alert>
     );
@@ -415,11 +418,18 @@ export function LaunchCard({
   const publishedMet = !view.launchGates.includes("published_members");
   const canSubmit =
     runtimeAvailable &&
+    progress?.sendingApprovalRecorded === true &&
     view.campaignId !== null &&
     view.campaignLockVersion !== null;
 
   function detailFor(gate: (typeof gateOrder)[number]): string {
     switch (gate) {
+      case "sendingApproval":
+        return progress === null
+          ? t("launch.gates.approvalUnavailable")
+          : progress.sendingApprovalRecorded
+            ? t("launch.gates.approvalRecorded")
+            : t("launch.gates.approvalMissing");
       case "warmedInbox":
         if (warmedInboxMet) {
           return t("launch.gates.inboxReady", {
@@ -474,12 +484,15 @@ export function LaunchCard({
   }
 
   function metFor(gate: (typeof gateOrder)[number]): boolean {
+    if (gate === "sendingApproval")
+      return progress?.sendingApprovalRecorded === true;
     if (gate === "warmedInbox") return warmedInboxMet;
     if (gate === "clientReview") return clientReviewMet;
     return publishedMet;
   }
 
   function labelFor(gate: (typeof gateOrder)[number]): string {
+    if (gate === "sendingApproval") return t("launch.gates.sendingApproval");
     if (gate === "warmedInbox") return t("launch.gates.warmedInbox");
     if (gate === "clientReview") return t("launch.gates.clientReview");
     return t("launch.gates.candidatesPublished");
@@ -532,6 +545,15 @@ export function LaunchCard({
             ))}
           </FieldGroup>
         </FieldSet>
+        {progress !== null && !progress.sendingApprovalRecorded ? (
+          <Alert variant="warning" role="alert">
+            <CircleAlertIcon aria-hidden="true" />
+            <AlertTitle>{t("launch.approvalRequiredTitle")}</AlertTitle>
+            <AlertDescription>
+              {t("launch.approvalRequiredDescription")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {view.unusableRecipientNameCount > 0 ? (
           <Alert variant="warning" role="alert">
             <CircleAlertIcon aria-hidden="true" />
@@ -583,9 +605,14 @@ export function LaunchCard({
         <p className="text-xs text-muted-foreground">
           {!runtimeAvailable
             ? t("launch.runtimeUnavailableFooter")
-            : view.launchGates.length === 0
+            : view.launchGates.length === 0 &&
+                progress?.sendingApprovalRecorded === true
               ? t("launch.readyFooter")
-              : t("launch.blockedFooter", { count: view.launchGates.length })}
+              : t("launch.blockedFooter", {
+                  count:
+                    view.launchGates.length +
+                    (progress?.sendingApprovalRecorded === true ? 0 : 1),
+                })}
         </p>
       </CardFooter>
     </Card>

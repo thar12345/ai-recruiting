@@ -37,7 +37,7 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/role-archive.spec.ts 'archives a Role after confirmation, frees its mailboxes and renders it archived' 'Role archive'
     ;;
   gates)
-    run_selected playwright.sending-release.config.ts e2e/campaign-release-admission.spec.ts 'admits an exact-1 browser launch only into PostgreSQL and the outbox|shows missing candidate names before launch without creating sending intent' 'Provider-free launch admission'
+    run_selected playwright.sending-release.config.ts e2e/campaign-release-admission.spec.ts 'admits an exact-1 browser launch only into PostgreSQL and the outbox|shows missing candidate names before launch without creating sending intent|blocks missing sending approval before launch and on a forced submission' 'Provider-free launch admission'
     run_selected playwright.triage.config.ts e2e/triage-inbox.spec.ts 'relabels with a note, tags an alternate address and classifies again' 'Persisted Triage action'
     ;;
   *) echo 'Expected production or gates' >&2; exit 2 ;;

@@ -196,6 +196,15 @@ for (const colorScheme of ["light", "dark"] as const) {
       { exact: true },
     );
     await expect(detail).toBeVisible();
+    await expect(
+      gates.getByRole("checkbox", {
+        name: launch.gates.sendingApproval,
+        exact: true,
+      }),
+    ).not.toBeChecked();
+    await expect(
+      gates.getByText(launch.gates.approvalMissing, { exact: true }),
+    ).toBeVisible();
 
     for (const width of [320, 768, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -233,7 +242,7 @@ for (const colorScheme of ["light", "dark"] as const) {
               }),
             { message: evidenceName },
           )
-          .toEqual({ badgeCount: 3, contained: true, clipped: 0 });
+          .toEqual({ badgeCount: 4, contained: true, clipped: 0 });
         await expect(detail).toBeInViewport();
         await testInfo.attach(evidenceName, {
           body: await gates.screenshot({

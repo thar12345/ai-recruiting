@@ -66,6 +66,7 @@ function view(): CampaignSendingStateView {
     currentVersionId: id(3),
     launchedVersionId: id(3),
     observedAt: "2026-09-10T12:00:00.000Z",
+    sendingApprovalRecorded: true,
     providerCampaigns: [provider],
     mailboxes: [{ kind: "provider", value: provider }],
     aggregateState: "not_sending",
@@ -73,6 +74,25 @@ function view(): CampaignSendingStateView {
 }
 
 describe("CampaignSendingProgress", () => {
+  it("explains why a recorded launch cannot admit new sending without approval", () => {
+    renderWithIntl(
+      <CampaignSendingProgress
+        runtimeAvailable
+        view={{
+          ...view(),
+          sendingApprovalRecorded: false,
+          aggregateState: "approval_required",
+        }}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Sending approval required",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "New sending work is blocked.",
+    );
+  });
+
   it("explains pending copy and sending configuration without exposing machine state labels", () => {
     const initial = view();
     const provider = {

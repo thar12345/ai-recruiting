@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -12,16 +12,11 @@ import {
 
 const sequence = englishMessages.Product.Outreach.sequence;
 
-/**
- * The card's own alerts.
- *
- * Next renders a permanent, permanently empty route announcer with
- * `role="alert"`, so an unqualified role lookup is a strict-mode violation
- * rather than a miss. Alerts that say something are the card's; the count that
- * follows still fails if the card renders two.
- */
-function statedAlert(page: Page): Locator {
-  return page.getByRole("alert").filter({ hasText: /\S/u });
+/** Scope to drafting failures; the Launch card has an independent approval alert. */
+function statedAlert(tab: Locator): Locator {
+  return tab.getByRole("alert").filter({
+    hasText: sequence.drafting.failureTitle,
+  });
 }
 
 /**
@@ -94,7 +89,7 @@ test.describe("drafting a Role's sequence", () => {
       await page.goto(`/roles/${fixture.roleId}/outreach`);
 
       const tab = await waitForLandmark(outreachTab(page));
-      const alert = statedAlert(page);
+      const alert = statedAlert(tab);
       await expect(alert).toHaveCount(1);
       await expect(alert).toBeVisible();
       await expect(alert).toContainText(sequence.drafting.failureTitle);
@@ -142,7 +137,8 @@ test.describe("drafting a Role's sequence", () => {
       status: "failed",
     });
     await page.goto(`/roles/${fixture.roleId}/outreach`);
-    await expect(statedAlert(page)).toHaveCount(1);
+    const tab = await waitForLandmark(outreachTab(page));
+    await expect(statedAlert(tab)).toHaveCount(1);
 
     await expectNoAccessibilityViolations({
       attachmentName: "campaign-drafting-failed-axe-results",
@@ -168,7 +164,8 @@ test.describe("drafting a Role's sequence", () => {
     });
     await page.goto(`/roles/${fixture.roleId}/outreach`);
 
-    const alert = statedAlert(page);
+    const tab = await waitForLandmark(outreachTab(page));
+    const alert = statedAlert(tab);
     await expect(alert).toHaveCount(1);
     await expect(
       alert.getByRole("button", { name: sequence.drafting.retry }),

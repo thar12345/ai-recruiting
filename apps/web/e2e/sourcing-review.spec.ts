@@ -570,6 +570,7 @@ test.describe("the Review step's Focus view", () => {
       detail.getByRole("heading", { level: 3, name: "Candidate 2" }),
     ).toBeVisible();
     await expect(page).toHaveURL(/[?&]candidate=/u);
+    const secondCandidateAddress = await address(page);
     await page.keyboard.press("k");
     await expect(candidateItem(page, "Candidate 1")).toHaveAttribute(
       "aria-current",
@@ -579,6 +580,7 @@ test.describe("the Review step's Focus view", () => {
     await expect(
       detail.getByRole("heading", { level: 3, name: "Candidate 1" }),
     ).toBeVisible();
+    await expect(page).not.toHaveURL(secondCandidateAddress);
 
     // A shortcut never fires with a modifier held.
     await page.keyboard.press("Shift+A");
@@ -640,9 +642,10 @@ test.describe("the Review step's Focus view", () => {
         reviewActions: approvalBefore.reviewActions + 1,
       });
 
-    // The address follows the decision only once the refreshed page carries
-    // it, so wait for that page before reading the address the dialog must keep.
+    // Counts are optimistic; the address waits for the save's response.
+    // Let that advance settle before reading the address the dialog must keep.
     await expectReviewProgress(page, { undecided: 2 });
+    await expect(page).toHaveURL(secondCandidateAddress);
 
     // R opens the rejection dialog, where the page's shortcuts are off: the
     // letters are typed into the field and do nothing on its buttons.
