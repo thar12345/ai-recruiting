@@ -1043,15 +1043,8 @@ export function createSourcingChatToolExecutor(config: {
       return toolResultText({ status: "spec_invalid", code: "invalid_spec" });
     }
 
-    // The saved version carries the derived pool filters (company, tenure,
-    // experience), so the preview compiles the same spec; otherwise its
-    // compiled filters would never equal the saved spec's and its samples
-    // would be discarded at save time.
-    const previewedSpec = isSourcingChecklistSpec(regrounded.data)
-      ? deriveSafeNarrowing(regrounded.data)
-      : regrounded.data;
     const asOfDateUtc = config.clock.now().toISOString().slice(0, 10);
-    const compiled = compileSourcingSearch(previewedSpec, { asOfDateUtc });
+    const compiled = compileSourcingSearch(regrounded.data, { asOfDateUtc });
     if (!compiled.ok) {
       return toolResultText({
         code: compiled.error.code,
