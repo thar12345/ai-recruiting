@@ -277,6 +277,326 @@
         "outcome": "scored",
         "rows": [{ "outcomes": ["missed"], "score": 0, "tier": 3 }]
       }
+    },
+    {
+      "id": "growth_engineer_not_gtm",
+      "requirement": {
+        "id": "does-gtm-work"
+      },
+      "criteria": [
+        {
+          "text": "Is their current job go-to-market work (selling, prospecting, acquiring customers, growth marketing)? A GTM, SDR, BDR or sales role with selling history counts. GTM strategy or ops analysis counts only partly. Engineering, product, data, consulting, finance, investing do not, even if titled Growth.",
+          "weight": "high"
+        }
+      ],
+      "profiles": [
+        {
+          "profileJson": {
+            "schemaVersion": 2,
+            "fullName": "Synthetic Person Five",
+            "linkedinUrl": "https://www.linkedin.com/in/synthetic-person-five",
+            "photoUrl": null,
+            "headline": "Software engineer, growth platform",
+            "currentTitle": "Senior Software Engineer, Product Growth",
+            "currentCompanyName": "Brightloop",
+            "location": "Chicago, United States",
+            "currentEmployment": [
+              {
+                "companyId": 910011,
+                "employerName": "Brightloop",
+                "title": "Senior Software Engineer, Product Growth",
+                "startDate": "2021-04",
+                "endDate": null
+              }
+            ],
+            "pastEmployment": [],
+            "schools": []
+          },
+          "signalScores": {
+            "criteria": [],
+            "facts": {
+              "tenure": {
+                "averageMonths": 40,
+                "currentMonths": 40,
+                "employers": 1
+              },
+              "trajectory": {
+                "label": "flat",
+                "promotions": 0,
+                "spanMonths": 40
+              }
+            },
+            "judgementPending": 1,
+            "schemaVersion": 1
+          }
+        }
+      ],
+      "recordedOutput": {
+        "profiles": [
+          {
+            "ref": "p1",
+            "reason": "An engineering career on a team named Growth.",
+            "assessments": [
+              {
+                "criterion": 0,
+                "verdict": "not",
+                "explanation": "The role builds product software and does not sell or acquire customers."
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scored",
+        "rows": [
+          {
+            "band": "hidden",
+            "outcomes": [],
+            "score": null,
+            "tier": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "strategy_consultant_not_gtm",
+      "requirement": {
+        "id": "does-gtm-work"
+      },
+      "criteria": [
+        {
+          "text": "Is their current job go-to-market work (selling, prospecting, acquiring customers, growth marketing)? A GTM, SDR, BDR or sales role with selling history counts. GTM strategy or ops analysis counts only partly. Engineering, product, data, consulting, finance, investing do not, even if titled Growth.",
+          "weight": "high"
+        }
+      ],
+      "profiles": [
+        {
+          "profileJson": {
+            "schemaVersion": 2,
+            "fullName": "Synthetic Person Six",
+            "linkedinUrl": "https://www.linkedin.com/in/synthetic-person-six",
+            "photoUrl": null,
+            "headline": "Consultant, strategy and growth",
+            "currentTitle": "Consultant, Strategy, Growth & Transformation",
+            "currentCompanyName": "Northbridge Advisory",
+            "location": "Chicago, United States",
+            "currentEmployment": [
+              {
+                "companyId": 910012,
+                "employerName": "Northbridge Advisory",
+                "title": "Consultant, Strategy, Growth & Transformation",
+                "startDate": "2020-09",
+                "endDate": null
+              }
+            ],
+            "pastEmployment": [],
+            "schools": []
+          },
+          "signalScores": {
+            "criteria": [],
+            "facts": {
+              "tenure": {
+                "averageMonths": 40,
+                "currentMonths": 40,
+                "employers": 1
+              },
+              "trajectory": {
+                "label": "flat",
+                "promotions": 0,
+                "spanMonths": 40
+              }
+            },
+            "judgementPending": 1,
+            "schemaVersion": 1
+          }
+        }
+      ],
+      "recordedOutput": {
+        "profiles": [
+          {
+            "ref": "p1",
+            "reason": "A management consulting career with no selling role.",
+            "assessments": [
+              {
+                "criterion": 0,
+                "verdict": "not",
+                "explanation": "Consulting engagements are not selling or customer acquisition."
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scored",
+        "rows": [
+          {
+            "band": "hidden",
+            "outcomes": [],
+            "score": null,
+            "tier": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "founding_sdr_met",
+      "requirement": {
+        "id": "does-gtm-work"
+      },
+      "criteria": [
+        {
+          "text": "Is their current job go-to-market work (selling, prospecting, acquiring customers, growth marketing)? A GTM, SDR, BDR or sales role with selling history counts. GTM strategy or ops analysis counts only partly. Engineering, product, data, consulting, finance, investing do not, even if titled Growth.",
+          "weight": "high"
+        }
+      ],
+      "profiles": [
+        {
+          "profileJson": {
+            "schemaVersion": 2,
+            "fullName": "Synthetic Person Seven",
+            "linkedinUrl": "https://www.linkedin.com/in/synthetic-person-seven",
+            "photoUrl": null,
+            "headline": "Founding SDR, outbound pipeline",
+            "currentTitle": "Founding Sales Development Representative",
+            "currentCompanyName": "Kestrel Labs",
+            "location": "Chicago, United States",
+            "currentEmployment": [
+              {
+                "companyId": 910013,
+                "employerName": "Kestrel Labs",
+                "title": "Founding Sales Development Representative",
+                "startDate": "2022-02",
+                "endDate": null
+              }
+            ],
+            "pastEmployment": [],
+            "schools": []
+          },
+          "signalScores": {
+            "criteria": [],
+            "facts": {
+              "tenure": {
+                "averageMonths": 40,
+                "currentMonths": 40,
+                "employers": 1
+              },
+              "trajectory": {
+                "label": "flat",
+                "promotions": 0,
+                "spanMonths": 40
+              }
+            },
+            "judgementPending": 1,
+            "schemaVersion": 1
+          }
+        }
+      ],
+      "recordedOutput": {
+        "profiles": [
+          {
+            "ref": "p1",
+            "reason": "Builds outbound pipeline as the first sales hire.",
+            "assessments": [
+              {
+                "criterion": 0,
+                "verdict": "met",
+                "explanation": "Prospecting and booking meetings is selling."
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scored",
+        "rows": [
+          {
+            "band": "match",
+            "outcomes": ["matched"],
+            "score": null,
+            "tier": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "gtm_ops_analyst_partly",
+      "requirement": {
+        "id": "does-gtm-work"
+      },
+      "criteria": [
+        {
+          "text": "Is their current job go-to-market work (selling, prospecting, acquiring customers, growth marketing)? A GTM, SDR, BDR or sales role with selling history counts. GTM strategy or ops analysis counts only partly. Engineering, product, data, consulting, finance, investing do not, even if titled Growth.",
+          "weight": "high"
+        }
+      ],
+      "profiles": [
+        {
+          "profileJson": {
+            "schemaVersion": 2,
+            "fullName": "Synthetic Person Eight",
+            "linkedinUrl": "https://www.linkedin.com/in/synthetic-person-eight",
+            "photoUrl": null,
+            "headline": "Go-to-market operations analyst",
+            "currentTitle": "Go-to-Market Operations Analyst",
+            "currentCompanyName": "Harborpoint",
+            "location": "Chicago, United States",
+            "currentEmployment": [
+              {
+                "companyId": 910014,
+                "employerName": "Harborpoint",
+                "title": "Go-to-Market Operations Analyst",
+                "startDate": "2021-11",
+                "endDate": null
+              }
+            ],
+            "pastEmployment": [],
+            "schools": []
+          },
+          "signalScores": {
+            "criteria": [],
+            "facts": {
+              "tenure": {
+                "averageMonths": 40,
+                "currentMonths": 40,
+                "employers": 1
+              },
+              "trajectory": {
+                "label": "flat",
+                "promotions": 0,
+                "spanMonths": 40
+              }
+            },
+            "judgementPending": 1,
+            "schemaVersion": 1
+          }
+        }
+      ],
+      "recordedOutput": {
+        "profiles": [
+          {
+            "ref": "p1",
+            "reason": "Operations work that directly supports the selling team.",
+            "assessments": [
+              {
+                "criterion": 0,
+                "verdict": "partly",
+                "explanation": "Pipeline reporting for the sales team is adjacent to selling, not selling itself."
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scored",
+        "rows": [
+          {
+            "band": "near_miss",
+            "outcomes": ["partial"],
+            "score": null,
+            "tier": 2
+          }
+        ]
+      }
     }
   ]
 }

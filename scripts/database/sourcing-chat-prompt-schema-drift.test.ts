@@ -13,7 +13,7 @@ import {
 
 /** The persisted provider schema and runtime contract must admit the same judgement preference. */
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261013221715_sourcing_chat_prompt_v21.sql",
+  "../../supabase/migrations/20261019032012_sourcing_chat_prompt_v22.sql",
   import.meta.url,
 );
 
@@ -25,12 +25,12 @@ async function readEmbeddedSchema(): Promise<unknown> {
     );
   assert.ok(
     match,
-    "prompt v21 migration must embed a $schema$-delimited schema",
+    "prompt v22 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v21's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v22's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -54,7 +54,7 @@ test("prompt v21's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v21's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v22's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -84,7 +84,7 @@ async function readMigration(name: string): Promise<string> {
 // Canary attempt 3 (2026-09-29): a checklist with an empty search pool passed
 // strict mode and failed zod. The stored schema holds the model to a non-empty
 // pool and to null rather than `[]` wherever a nullable array is used.
-test("prompt v21's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
+test("prompt v22's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
   const embedded = (await readEmbeddedSchema()) as EnvelopeSchema & {
     readonly $defs: unknown;
   };
@@ -139,67 +139,111 @@ async function readParagraphs(name: string): Promise<readonly string[]> {
 }
 
 const v19File = "20261007000000_sourcing_chat_prompt_v19.sql";
-const previousFile = "20261013194934_sourcing_chat_prompt_v20.sql";
-const currentFile = "20261013221715_sourcing_chat_prompt_v21.sql";
+const previousFile = "20261013221715_sourcing_chat_prompt_v21.sql";
+const currentFile = "20261019032012_sourcing_chat_prompt_v22.sql";
 
-test("prompt v21 keeps v20's schema byte for byte", async () => {
+test("prompt v22 keeps v21's schema byte for byte", async () => {
   const previous = schemaPattern.exec(await readMigration(previousFile));
   const current = schemaPattern.exec(await readMigration(currentFile));
   assert.ok(previous && current);
   assert.deepEqual(JSON.parse(current[1]!), JSON.parse(previous[1]!));
 });
 
-test("prompt v21's template has v20's paragraph count", async () => {
-  const v20 = await readParagraphs(previousFile);
-  const v21 = await readParagraphs(currentFile);
-  assert.equal(v20.length, 20);
+test("prompt v22's template has v21's paragraph count", async () => {
+  const v21 = await readParagraphs(previousFile);
+  const v22 = await readParagraphs(currentFile);
   assert.equal(v21.length, 20);
+  assert.equal(v22.length, 20);
 });
 
-// A live turn routed "New York City metro" to a judgement requirement with no
-// location pool filter, so the search pool was the whole dataset. v21 changes
-// only the routing paragraph: a named place is always a pool filter.
-test("prompt v21 changes only the routing paragraph from v20", async () => {
-  const v20 = await readParagraphs(previousFile);
-  const v21 = await readParagraphs(currentFile);
-  const routingIndex = 14;
-  for (const [index, paragraph] of v21.entries()) {
-    if (index === routingIndex) continue;
-    assert.equal(paragraph, v20[index], `paragraph ${index} must match v20`);
+// PRO-461: a search for a type of job matched people whose title or team name
+// only contained the keyword, because the judge was never asked whether the
+// job fits. v22 changes only the title-family and routing paragraphs: a
+// type-of-job search carries one job-fit judgement requirement.
+test("prompt v22 changes only the title-family and routing paragraphs from v21", async () => {
+  const v21 = await readParagraphs(previousFile);
+  const v22 = await readParagraphs(currentFile);
+  const changedIndexes = [3, 14];
+  for (const [index, paragraph] of v22.entries()) {
+    if (changedIndexes.includes(index)) continue;
+    assert.equal(paragraph, v21[index], `paragraph ${index} must match v21`);
   }
-  const routing = v21[routingIndex]!;
+  const titleFamily = v22[3]!;
+  assert.ok(titleFamily.startsWith("A request naming a family of titles"));
+  assert.ok(titleFamily.startsWith(v21[3]!), "v22 only appends to paragraph 3");
+  assert.notEqual(titleFamily, v21[3]);
+  for (const required of [
+    "also add exactly one judgement requirement for it",
+    "never inside an and/or/not group",
+    'origin "agent"',
+    "yes/no question a person reading the profile could answer",
+    "it states three things: what counts, with the evidence that shows it (a title for that job backed by a history of doing it)",
+    "adjacent work that counts only partly",
+    "what does not count, even if the person's title or team carries the keyword",
+    "counts only partly. Engineering, product, data, consulting, finance, investing do not, even if titled Growth.",
+    "Keep the text under 300 characters",
+    "twelve judgement criteria",
+    "this requirement never widens, replaces or narrows a title row",
+    "Add it only on a turn that sets or changes a job-type title family",
+    "carry it over unchanged on every later turn",
+    "never re-add one the recruiter removed",
+    "AI-judged",
+  ]) {
+    assert.ok(
+      titleFamily.includes(required),
+      `v22's title-family paragraph needs ${required}`,
+    );
+  }
+  const routing = v22[14]!;
   assert.ok(
     routing.startsWith(
       "Split the newest message into pieces and route each one:",
     ),
   );
-  assert.notEqual(routing, v20[routingIndex]);
+  assert.notEqual(routing, v21[14]);
   for (const required of [
     "is always a pool filter on person_city, person_region or person_country",
     "never a judgement requirement or preference in its stead",
+    "it also routes to the job-fit judgement requirement the title-family paragraph describes",
+    "a piece that is only a seniority, a place or a recency does not",
   ]) {
     assert.ok(
       routing.includes(required),
-      `v21's routing paragraph needs ${required}`,
+      `v22's routing paragraph needs ${required}`,
+    );
+  }
+});
+
+test("prompt v22's example job-fit requirement fits the judgement text limit and carries no production wording", async () => {
+  const template = (await readParagraphs(currentFile)).join("\n\n");
+  const example = /"(Is their current job go-to-market work[^"]*)"/u.exec(
+    template,
+  );
+  assert.ok(example, "the template needs its example job-fit question");
+  assert.ok(example[1]!.length <= 300);
+  for (const forbidden of ["Meta", "AI Glasses"]) {
+    assert.ok(
+      !template.includes(forbidden),
+      `v22 must not contain ${forbidden}`,
     );
   }
 });
 
 const genderPattern = /gender|\bmale\b|female/iu;
 
-test("prompt v21 keeps inferred gender in exactly one removable paragraph", async () => {
-  const v21 = await readParagraphs(currentFile);
-  const matching = v21
+test("prompt v22 keeps inferred gender in exactly one removable paragraph", async () => {
+  const v22 = await readParagraphs(currentFile);
+  const matching = v22
     .map((paragraph, index) => ({ index, paragraph }))
     .filter(({ paragraph }) => genderPattern.test(paragraph));
   assert.equal(matching.length, 1);
   assert.equal(matching[0]!.index, 5);
   assert.ok(matching[0]!.paragraph.startsWith("Inferred gender."));
-  const without = v21.filter((_, index) => index !== 5).join("\n\n");
+  const without = v22.filter((_, index) => index !== 5).join("\n\n");
   assert.equal(genderPattern.test(without), false);
 });
 
-test("prompt v21 keeps web search for public facts and off the message's own wording", async () => {
+test("prompt v22 keeps web search for public facts and off the message's own wording", async () => {
   const paragraphs = await readParagraphs(currentFile);
   const search = paragraphs[13]!;
   for (const required of [
@@ -212,7 +256,7 @@ test("prompt v21 keeps web search for public facts and off the message's own wor
   ]) {
     assert.ok(
       search.includes(required),
-      `v21's search paragraph needs ${required}`,
+      `v22's search paragraph needs ${required}`,
     );
   }
   const template = paragraphs.join("\n\n");
@@ -232,7 +276,7 @@ test("prompt v21 keeps web search for public facts and off the message's own wor
     '"Under 30"',
     "or none recorded",
   ]) {
-    assert.ok(template.includes(required), `v21 must contain ${required}`);
+    assert.ok(template.includes(required), `v22 must contain ${required}`);
   }
   // The corpus sentence's own misspelling is never the template's example, so
   // the corpus case tests the rule and not recall of the example.
@@ -245,7 +289,7 @@ test("prompt v21 keeps web search for public facts and off the message's own wor
   ]) {
     assert.ok(
       !template.includes(forbidden),
-      `v21 must not contain ${forbidden}`,
+      `v22 must not contain ${forbidden}`,
     );
   }
 });
@@ -254,7 +298,7 @@ test("prompt v21 keeps web search for public facts and off the message's own wor
 // array written as `type: ["array", "null"]` inside the recursive rule
 // definition (`400 invalid_json_schema`). The stored schema must never carry
 // that form anywhere in the checklist branch or its hoisted definitions.
-test("prompt v21's embedded schema writes no nullable array as a type array", async () => {
+test("prompt v22's embedded schema writes no nullable array as a type array", async () => {
   const embedded = await readEmbeddedSchema();
   const offenders: string[] = [];
   const walk = (node: unknown, path: string): void => {

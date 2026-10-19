@@ -367,10 +367,15 @@ describe("schema compatibility", () => {
     // selects only the old columns, so the stored ledger floor stays at
     // 20261014222656. This web build calls the door and this worker needs the
     // columns, so both minimums advance with the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261017021311");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261017021311");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261017021311");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261014222656");
+    //
+    // 20261019032012 is sourcing chat prompt v22 (PRO-461): the title-family and
+    // routing paragraphs add a job-fit judgement requirement for a type-of-job
+    // search. Every sourcing chat prompt activation sets the runtime floor to
+    // its own revision, so the head and every floor move here together.
+    expect(MAX_SCHEMA_REVISION).toBe("20261019032012");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019032012");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019032012");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019032012");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
