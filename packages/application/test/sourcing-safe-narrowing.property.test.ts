@@ -372,3 +372,301 @@ describe("deriveSafeNarrowing -- the experience ceiling against T2's evaluator",
     ).toBe("hidden");
   });
 });
+
+// PRO-460. A derived company filter is only recall-safe if no row the
+// evaluator bands Match has failed the filter's own provider predicate: a
+// company id or a case-insensitive company name on a stint in the
+// requirement's scope. This runs the real evaluator over generated people and
+// named-employer requirements.
+//
+// Documented exception: a Near-miss whose employer requirement is
+// `unverified` because the history was truncated can fail the predicate, and
+// the provider filter can then exclude it. The last test pins that the
+// generator reaches this case, so the exception stays visible rather than
+// silently unproven.
+
+type CompanyTarget = Readonly<{ id: number; name: string }>;
+const companies: readonly CompanyTarget[] = [
+  { id: 11, name: "Ramp" },
+  { id: 12, name: "Rippling" },
+  { id: 13, name: "Brex" },
+  { id: 14, name: "Deel" },
+];
+
+function generateCompanyProfile(random: Random): unknown {
+  const entry = (open: boolean) => {
+    const target = pick(random, companies);
+    const nameDraw = random();
+    return {
+      companyId: random() < 0.3 ? null : target.id,
+      employerName:
+        nameDraw < 0.1
+          ? null
+          : nameDraw < 0.4
+            ? target.name.toUpperCase()
+            : target.name,
+      endDate: open ? null : month(2024, 6),
+      startDate: month(2018 + int(random, 0, 4), int(random, 1, 12)),
+      title: "Engineer",
+    };
+  };
+  const truncation = pick(random, [false, true, undefined] as const);
+  return {
+    ...(truncation === undefined
+      ? {}
+      : { collectionEvidence: { employmentTruncated: truncation } }),
+    currentEmployment: Array.from({ length: int(random, 0, 2) }, () =>
+      entry(true),
+    ),
+    pastEmployment: Array.from({ length: int(random, 0, 3) }, () =>
+      entry(false),
+    ),
+    schools: [],
+  };
+}
+
+type CompanyRule = Readonly<Record<string, unknown>>;
+
+function employerRule(
+  random: Random,
+  quantifier = pick(random, ["any", "current", "past"] as const),
+): CompanyRule {
+  const picked = companies.filter(() => random() < 0.35);
+  const targets = picked.length === 0 ? [pick(random, companies)] : picked;
+  return {
+    companyIds: targets.map((target) => target.id),
+    kind: "employer",
+    quantifier,
+    values: targets.map((target) => target.name),
+  };
+}
+
+function generateCompanySpec(random: Random): SourcingChecklistSpec {
+  const draw = random();
+  const tenure = { kind: "role_tenure_months", max: 600, min: null };
+  const rule: CompanyRule =
+    draw < 0.3
+      ? employerRule(random)
+      : draw < 0.5
+        ? {
+            kind: "group",
+            op: "or",
+            rules: [employerRule(random), employerRule(random)],
+          }
+        : draw < 0.7
+          ? { kind: "group", op: "and", rules: [employerRule(random), tenure] }
+          : draw < 0.85
+            ? {
+                kind: "group",
+                op: "and",
+                rules: [
+                  employerRule(random, "current"),
+                  employerRule(random, "past"),
+                ],
+              }
+            : {
+                kind: "group",
+                op: "or",
+                rules: [employerRule(random), tenure],
+              };
+  return sourcingSearchSpecSchema.parse({
+    definitions: [],
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        origin: "agent",
+        radiusKm: null,
+        values: ["Engineer"],
+      },
+    ],
+    kind: "checklist",
+    notes: { answers: [], assumptions: [] },
+    ranking: [],
+    requirements: [
+      {
+        allowance: { max: null, min: null },
+        id: "employer",
+        label: "Employer",
+        origin: "agent",
+        rule,
+      },
+      // A second requirement lets a person with a verified employer still
+      // land in Near-miss: this one is unverified without a current role.
+      ...(random() < 0.4
+        ? [
+            {
+              allowance: { max: null, min: null },
+              id: "recent-start",
+              label: "Started in the last year",
+              origin: "agent",
+              rule: { kind: "role_tenure_months", max: 12, min: null },
+            },
+          ]
+        : []),
+    ],
+    schemaVersion: 1,
+    sort: "stable",
+  }) as SourcingChecklistSpec;
+}
+
+function satisfiesCompanyFilter(
+  profileJson: unknown,
+  filter: SourcingChecklistSpec["filters"][number],
+): boolean {
+  const profile = profileJson as {
+    currentEmployment: readonly {
+      companyId: number | null;
+      employerName: string | null;
+    }[];
+    pastEmployment: readonly {
+      companyId: number | null;
+      employerName: string | null;
+    }[];
+  };
+  const scope =
+    filter.field === "current_company"
+      ? profile.currentEmployment
+      : filter.field === "past_company"
+        ? profile.pastEmployment
+        : [...profile.currentEmployment, ...profile.pastEmployment];
+  const ids = new Set(filter.companyIds ?? []);
+  const names = new Set((filter.values ?? []).map((v) => v.toLowerCase()));
+  return scope.some(
+    (stint) =>
+      (stint.companyId !== null && ids.has(stint.companyId)) ||
+      (stint.employerName !== null &&
+        names.has(stint.employerName.toLowerCase())),
+  );
+}
+
+describe("deriveSafeNarrowing -- the company filters against the evaluator (PRO-460)", () => {
+  it("never cuts a Match, nor a Near-miss whose employer requirement was verified", () => {
+    let rows = 0;
+    let derivedRows = 0;
+    let asserted = 0;
+    let assertedNearMiss = 0;
+    const keys = new Set<string>();
+
+    for (const seed of seeds) {
+      const random = mulberry32(seed);
+      for (let index = 0; index < profilesPerSeed; index += 1) {
+        const profileJson = generateCompanyProfile(random);
+        const spec = generateCompanySpec(random);
+        rows += 1;
+        const filters = deriveSafeNarrowing(spec).filters.filter(
+          (candidate) =>
+            candidate.field === "current_company" ||
+            candidate.field === "past_company" ||
+            candidate.field === "any_company",
+        );
+        if (filters.length > 0) derivedRows += 1;
+        for (const filter of filters) keys.add(filter.field);
+
+        const [result] = evaluateSourcingChecklist(
+          spec,
+          [{ profileJson, providerRank: 1 }],
+          { asOfDateUtc },
+        );
+        const employerStatus = result!.checklistEvidence.requirements.find(
+          (entry) => entry.id === "employer",
+        )?.status;
+        if (result!.band === "match") {
+          for (const filter of filters) {
+            asserted += 1;
+            expect(
+              satisfiesCompanyFilter(profileJson, filter),
+              `seed ${String(seed)}, profile ${String(index)}, ${filter.field}`,
+            ).toBe(true);
+          }
+        } else if (
+          result!.band === "near_miss" &&
+          employerStatus !== "unverified"
+        ) {
+          for (const filter of filters) {
+            assertedNearMiss += 1;
+            expect(
+              satisfiesCompanyFilter(profileJson, filter),
+              `seed ${String(seed)}, profile ${String(index)}, ${filter.field}`,
+            ).toBe(true);
+          }
+        }
+      }
+    }
+
+    // Vacuity guards: a generator that stops reaching the assertion must fail.
+    expect(rows).toBe(seeds.length * profilesPerSeed);
+    expect(derivedRows).toBeGreaterThanOrEqual(rows * 0.4);
+    expect(asserted).toBeGreaterThanOrEqual(200);
+    expect(assertedNearMiss).toBeGreaterThanOrEqual(20);
+    expect([...keys].sort()).toEqual([
+      "any_company",
+      "current_company",
+      "past_company",
+    ]);
+  });
+
+  it("can cut a truncated-history Near-miss whose employer requirement is unverified (the stated limit)", () => {
+    const spec = sourcingSearchSpecSchema.parse({
+      definitions: [],
+      filters: [
+        {
+          companyIds: null,
+          field: "current_title",
+          max: null,
+          min: null,
+          mode: "include",
+          origin: "agent",
+          radiusKm: null,
+          values: ["Engineer"],
+        },
+      ],
+      kind: "checklist",
+      notes: { answers: [], assumptions: [] },
+      ranking: [],
+      requirements: [
+        {
+          allowance: { max: null, min: null },
+          id: "employer",
+          label: "Employer",
+          origin: "agent",
+          rule: {
+            companyIds: [11],
+            kind: "employer",
+            quantifier: "any",
+            values: ["Ramp"],
+          },
+        },
+      ],
+      schemaVersion: 1,
+      sort: "stable",
+    }) as SourcingChecklistSpec;
+    const profileJson = {
+      collectionEvidence: { employmentTruncated: true },
+      currentEmployment: [
+        {
+          companyId: 99,
+          employerName: "Elsewhere",
+          endDate: null,
+          startDate: month(2022, 1),
+          title: "Engineer",
+        },
+      ],
+      pastEmployment: [],
+      schools: [],
+    };
+    const [result] = evaluateSourcingChecklist(
+      spec,
+      [{ profileJson, providerRank: 1 }],
+      { asOfDateUtc },
+    );
+    expect(result!.band).toBe("near_miss");
+    const [filter] = deriveSafeNarrowing(spec).filters.filter(
+      (candidate) => candidate.field === "any_company",
+    );
+    expect(satisfiesCompanyFilter(profileJson, filter!)).toBe(false);
+  });
+});

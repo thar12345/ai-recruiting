@@ -371,7 +371,12 @@ describe("schema compatibility", () => {
     // 20261019032012 is sourcing chat prompt v22 (PRO-461): the title-family and
     // routing paragraphs add a job-fit judgement requirement for a type-of-job
     // search. Every sourcing chat prompt activation sets the runtime floor to
-    // its own revision, so the head and every floor moved together there.
+    // its own revision, so the head and every floor move here together.
+    //
+    // 20261019035514 is sourcing chat prompt v23 (PRO-460): the pool and requirements
+    // paragraphs say code narrows the pool by a named employer. Every sourcing
+    // chat prompt activation sets the runtime floor to its own revision, so the
+    // head and every floor move here together.
     //
     // 20261019064524 resumes a paused sourcing scan after judgement
     // (PRO-449). It replaces three worker-called doors with the same
@@ -384,7 +389,7 @@ describe("schema compatibility", () => {
     // move to this revision. The web runtime calls none of them and keeps its
     // minimum.
     expect(MAX_SCHEMA_REVISION).toBe("20261019064524");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019032012");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019035514");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019064524");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
   });

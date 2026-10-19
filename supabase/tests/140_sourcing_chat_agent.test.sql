@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(35);
+select plan(36);
 
 select ok(
   exists (
@@ -121,6 +121,13 @@ select is(
   'the v21 prompt is retired rather than deleted'
 );
 
+select is(
+  (select count(*) from app.ai_prompt_versions where capability = 'sourcing_chat_turn'
+    and version_number = 22 and retired_at is not null),
+  1::bigint,
+  'the v22 prompt is retired rather than deleted'
+);
+
 -- Prompt v1 retired, v2 activated exactly once, then retired by F7's v3
 -- (20260919120000)
 -- ---------------------------------------------------------------------------
@@ -154,9 +161,10 @@ select is(
   -- the schema-only v17; M4 (PRO-319) retires v17 and activates the teaching
   -- v18; M7 (PRO-322) retires v18 and activates v19; v20 corrects the
   -- judgement signal schema; v21 routes a named place to a pool filter;
-  -- v22 adds a job-fit judgement requirement for a type-of-job search.
-  '22:openai:gpt-6-sol',
-  'the active prompt is version 22 on the reviewed provider and model'
+  -- v22 adds a job-fit judgement requirement for a type-of-job search; v23
+  -- lets code narrow the pool by a named employer.
+  '23:openai:gpt-6-sol',
+  'the active prompt is version 23 on the reviewed provider and model'
 );
 
 select ok(
