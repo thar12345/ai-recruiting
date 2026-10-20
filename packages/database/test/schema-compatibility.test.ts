@@ -394,7 +394,9 @@ describe("schema compatibility", () => {
     // available, so only the web minimum and checked head advance.
     // Explicit non-expiring approval changes no runtime door signature or shape.
     // Existing web/worker builds accept it; only the checked head advances.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020042521");
+    // Physical-send deduplication preserves the recording door and accepts older
+    // callback arguments; no runtime floor change is needed.
+    expect(MAX_SCHEMA_REVISION).toBe("20261020145001");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019172537");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019064524");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");

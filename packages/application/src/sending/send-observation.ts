@@ -236,15 +236,16 @@ export function createSendConfirmationHandler(
         candidates: snapshot.candidates,
         enrollment: snapshot.enrollment,
         fact: {
-          externalMessageId: context.envelope.providerEmailId,
+          // Webhook email_id identifies the provider resource, not the
+          // email-server Message-ID supplied by outbound history. The durable
+          // observation already retains that resource identity for deduplication.
+          externalMessageId: null,
           mailboxAddress: context.envelope.mailboxAddress,
           occurredAt: context.envelope.occurredAt,
           providerStepOrdinal: context.envelope.stepOrdinal,
           resourceCreatedAt: null,
-          // The observed `email_sent` payload carries no message identifier and
-          // no body — only `reply_received` carries one. So a webhook send is
-          // provisional with content explicitly unavailable, rather than an
-          // empty message a reader would show as the copy that was sent.
+          // A send callback does not prove which serialized copy was delivered.
+          // History supplies that evidence before an execution is completed.
           sentBodyText: null,
         },
         observationId: context.observationId,
