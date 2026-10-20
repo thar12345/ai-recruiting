@@ -116,6 +116,7 @@ export type SourcingAnalysisActionErrorCode =
   | "role-brain-not-approved"
   | "role-locked"
   | "strategy-empty"
+  | "strategy-not-checklist"
   | "turn-in-flight"
   | "unavailable";
 

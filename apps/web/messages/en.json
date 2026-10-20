@@ -1105,6 +1105,7 @@
             "threadArchived": "This chat is archived, so its strategy cannot be analyzed. Restore it first.",
             "brainNotApproved": "The Role Brain must be approved before the strategy can be analyzed.",
             "emptyStrategy": "Describe who you want in the chat first. There is no strategy to analyze yet.",
+            "notChecklist": "This strategy was made before checklists, so it cannot be analyzed. Describe the search again in the chat to build a checklist.",
             "turnActive": "The sourcing agent is still working in this chat. Analyze when it finishes."
           },
           "feedback": {
@@ -1114,6 +1115,7 @@
             "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be analyzed.",
             "roleLocked": "This Role is archived, so its strategy cannot be analyzed.",
             "strategyEmpty": "There is no strategy to analyze yet.",
+            "strategyNotChecklist": "This strategy was made before checklists, so it cannot be analyzed.",
             "turnInFlight": "The sourcing agent is already working in this chat.",
             "unavailable": "The analysis could not be started. Try again."
           },

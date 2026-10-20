@@ -707,6 +707,41 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
   const secondTurnId = "66666666-6666-4666-8666-666666666662";
   const earlierVersionId = "77777777-7777-4777-8777-777777777771";
   const appliedVersionId = "77777777-7777-4777-8777-777777777772";
+  const checklistSpec = sourcingSearchSpecSchema.parse({
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: ["Growth"],
+      },
+    ],
+    ranking: [],
+    sort: "stable",
+    requirements: [],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  });
+
+  /** A chat whose strategy is a checklist, the only kind that can be analyzed. */
+  function analysisSnapshot(
+    overrides: Partial<SourcingWorkspaceSnapshot> = {},
+  ): SourcingWorkspaceSnapshot {
+    const base = snapshot();
+    return snapshot({
+      currentVersion:
+        base.currentVersion === null
+          ? null
+          : Object.freeze({ ...base.currentVersion, spec: checklistSpec }),
+      ...overrides,
+    });
+  }
+
   const emptyChange = {
     addValues: null,
     definition: null,
@@ -782,7 +817,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
 
   it("carries each turn's kind", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({
+      analysisSnapshot({
         turns: [turnSnapshot({ id: firstTurnId }), analysisTurn(secondTurnId)],
       }),
       roleId,
@@ -795,7 +830,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
 
   it("has no analysis until one exists", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({ turns: [turnSnapshot({ id: firstTurnId })] }),
+      analysisSnapshot({ turns: [turnSnapshot({ id: firstTurnId })] }),
       roleId,
     );
     expect(view.analysis).toBeNull();
@@ -806,7 +841,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
     "reads running while the analysis is %s, and still allows Analyze to reopen it",
     (status) => {
       const view = toSourcingWorkspaceView(
-        snapshot({
+        analysisSnapshot({
           turns: [
             analysisTurn(firstTurnId, {
               analysis: null,
@@ -830,7 +865,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
 
   it("blocks Analyze while a message turn is running", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({ turns: [turnSnapshot({ status: "processing" })] }),
+      analysisSnapshot({ turns: [turnSnapshot({ status: "processing" })] }),
       roleId,
     );
     expect(view.analyzeBlockedReason).toBe("turn_active");
@@ -838,7 +873,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
 
   it("reads a finished analysis with its verdict, facts and suggestion cards", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({ turns: [analysisTurn(firstTurnId)] }),
+      analysisSnapshot({ turns: [analysisTurn(firstTurnId)] }),
       roleId,
     );
     expect(view.analysis).toMatchObject({
@@ -883,11 +918,11 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
 
   it("is current when it assessed the current version, and outdated when a later version replaced it", () => {
     const current = toSourcingWorkspaceView(
-      snapshot({ turns: [analysisTurn(firstTurnId)] }),
+      analysisSnapshot({ turns: [analysisTurn(firstTurnId)] }),
       roleId,
     );
     const outdated = toSourcingWorkspaceView(
-      snapshot({
+      analysisSnapshot({
         turns: [analysisTurn(firstTurnId, { baseVersionId: earlierVersionId })],
       }),
       roleId,
@@ -898,7 +933,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
 
   it("stays current when the current version is one of its own applied suggestions", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({
+      analysisSnapshot({
         turns: [
           analysisTurn(firstTurnId, {
             analysis: record([
@@ -928,7 +963,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
 
   it("is outdated when the current version came from somewhere other than its suggestions", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({
+      analysisSnapshot({
         turns: [
           analysisTurn(firstTurnId, {
             analysis: record([
@@ -949,7 +984,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
 
   it("counts only applied suggestions, not dismissed ones", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({
+      analysisSnapshot({
         turns: [
           analysisTurn(firstTurnId, {
             analysis: record([
@@ -974,9 +1009,26 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
     ]);
   });
 
+  it("reads the analysis however many messages came after it", () => {
+    const messages = Array.from({ length: 20 }, (_, index) =>
+      turnSnapshot({
+        id: `66666666-6666-4666-8666-66666666${String(index + 10).padStart(4, "0")}`,
+      }),
+    );
+    const view = toSourcingWorkspaceView(
+      analysisSnapshot({ turns: [analysisTurn(firstTurnId), ...messages] }),
+      roleId,
+    );
+    expect(view.analysis?.turnId).toBe(firstTurnId);
+    expect(view.analysis?.status).toBe("ready");
+    expect(view.turns.filter((turn) => turn.kind === "message")).toHaveLength(
+      20,
+    );
+  });
+
   it("judges the newest analysis, not an older one", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({
+      analysisSnapshot({
         turns: [
           analysisTurn(firstTurnId, { baseVersionId: earlierVersionId }),
           analysisTurn(secondTurnId),
@@ -992,7 +1044,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
     "reads failed with its error code when the analysis ended %s",
     (status) => {
       const view = toSourcingWorkspaceView(
-        snapshot({
+        analysisSnapshot({
           turns: [
             analysisTurn(firstTurnId, {
               agentReply: null,
@@ -1024,7 +1076,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
       },
     };
     const view = toSourcingWorkspaceView(
-      snapshot({
+      analysisSnapshot({
         turns: [
           analysisTurn(firstTurnId, {
             analysis: record([
@@ -1101,9 +1153,19 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
     ]);
   });
 
+  it("blocks Analyze for a strategy from before checklists, ahead of a running turn", () => {
+    const legacy = toSourcingWorkspaceView(snapshot(), roleId);
+    const withTurn = toSourcingWorkspaceView(
+      snapshot({ turns: [turnSnapshot({ status: "processing" })] }),
+      roleId,
+    );
+    expect(legacy.analyzeBlockedReason).toBe("not_checklist");
+    expect(withTurn.analyzeBlockedReason).toBe("not_checklist");
+  });
+
   it("blocks Analyze for a chat with no saved strategy", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({ currentVersion: null, currentVersionId: null }),
+      analysisSnapshot({ currentVersion: null, currentVersionId: null }),
       roleId,
     );
     expect(view.analyzeBlockedReason).toBe("empty_strategy");
@@ -1111,7 +1173,7 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
 
   it("blocks Analyze until the Role Brain is approved, ahead of the other reasons", () => {
     const view = toSourcingWorkspaceView(
-      snapshot({
+      analysisSnapshot({
         currentVersion: null,
         currentVersionId: null,
         roleBrainApproved: false,

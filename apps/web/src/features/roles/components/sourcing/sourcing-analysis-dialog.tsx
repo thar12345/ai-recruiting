@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   CheckIcon,
@@ -372,20 +372,24 @@ function SuggestionCard({
   t: Translate;
   threadId: string;
 }>) {
+  // Which action ran last decides whose refusal the card shows: a refused
+  // Apply stops being the card's news once a Dismiss or Undo succeeds, and the
+  // other way round.
+  const [lastAction, setLastAction] = useState<"apply" | "status" | null>(null);
   const [applyState, applyAction, applyPending] = useActionState<
     SourcingAnalysisSuggestionActionState,
     FormData
-  >(
-    applySourcingAnalysisSuggestionAction,
-    idleSourcingAnalysisSuggestionActionState,
-  );
+  >((previousState, formData) => {
+    setLastAction("apply");
+    return applySourcingAnalysisSuggestionAction(previousState, formData);
+  }, idleSourcingAnalysisSuggestionActionState);
   const [statusState, statusAction, statusPending] = useActionState<
     SourcingAnalysisSuggestionActionState,
     FormData
-  >(
-    setSourcingAnalysisSuggestionStatusAction,
-    idleSourcingAnalysisSuggestionActionState,
-  );
+  >((previousState, formData) => {
+    setLastAction("status");
+    return setSourcingAnalysisSuggestionStatusAction(previousState, formData);
+  }, idleSourcingAnalysisSuggestionActionState);
   const pending = applyPending || statusPending;
   useSourcingPollHold(pending);
   useEffect(() => {
@@ -394,7 +398,6 @@ function SuggestionCard({
 
   // The newest action's own success shows at once; the page read that follows
   // it carries the same status, so the two agree from then on.
-  const newest = statusState.status === "success" ? statusState : applyState;
   const status: SourcingAnalysisSuggestionView["status"] =
     applyState.status === "success"
       ? "applied"
@@ -407,14 +410,13 @@ function SuggestionCard({
     applyState.status === "success" && applyState.result === "applied"
       ? applyState.versionNumber
       : suggestion.appliedVersionNumber;
-  const error =
-    newest.status === "error"
-      ? newest
-      : applyState.status === "error"
-        ? applyState
-        : statusState.status === "error"
-          ? statusState
-          : null;
+  const lastState =
+    lastAction === "apply"
+      ? applyState
+      : lastAction === "status"
+        ? statusState
+        : null;
+  const error = lastState?.status === "error" ? lastState : null;
   const otherBusy = busyId !== null && busyId !== suggestion.id;
   const errorId = `${suggestion.id}-error`;
 
@@ -599,6 +601,7 @@ export function SourcingAnalysisDialog({
   analyzeAction,
   analyzePending,
   busyId,
+  finalFocus,
   onBusy,
   onOpenChange,
   open,
@@ -610,6 +613,8 @@ export function SourcingAnalysisDialog({
   analyzeAction: (formData: FormData) => void;
   analyzePending: boolean;
   busyId: string | null;
+  /** The Analyze button, which takes focus back when the dialog closes. */
+  finalFocus: React.RefObject<HTMLElement | null>;
   onBusy: (id: string | null) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -627,6 +632,7 @@ export function SourcingAnalysisDialog({
           "max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none",
         )}
         closeLabel={t("analysis.dialog.closeLabel")}
+        finalFocus={finalFocus}
       >
         <DialogHeader className="border-b px-6 py-4 pr-14">
           <DialogTitle>{t("analysis.dialog.title")}</DialogTitle>

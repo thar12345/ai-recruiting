@@ -903,6 +903,7 @@ export async function sendSourcingMessageAction(
       // A message turn is never refused for an empty strategy; only an
       // analysis is. Fails closed like the two above.
       case "sourcing_chat_turn_strategy_empty":
+      case "sourcing_chat_turn_strategy_not_checklist":
         return chatState({ code: "invalid-request", status: "error" });
     }
   }
@@ -985,6 +986,11 @@ export async function analyzeSourcingStrategyAction(
         return analysisState({ code: "role-locked", status: "error" });
       case "sourcing_chat_turn_strategy_empty":
         return analysisState({ code: "strategy-empty", status: "error" });
+      case "sourcing_chat_turn_strategy_not_checklist":
+        return analysisState({
+          code: "strategy-not-checklist",
+          status: "error",
+        });
       case "sourcing_chat_turn_role_not_found":
       case "sourcing_chat_turn_thread_not_found":
       case "sourcing_chat_turn_thread_archived":
@@ -1304,6 +1310,7 @@ export async function answerSourcingChatQuestionsAction(
       // Only an analysis is refused for an empty strategy; an answer always
       // follows a turn that asked, so this cannot occur. Fails closed.
       case "sourcing_chat_turn_strategy_empty":
+      case "sourcing_chat_turn_strategy_not_checklist":
         return chatAnswerState({ code: "invalid-request", status: "error" });
     }
   }

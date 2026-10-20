@@ -681,6 +681,7 @@ describe("analyzeSourcingStrategyAction", () => {
     ["role_brain_not_approved", "role-brain-not-approved"],
     ["role_locked", "role-locked"],
     ["strategy_empty", "strategy-empty"],
+    ["strategy_not_checklist", "strategy-not-checklist"],
     ["role_not_found", "not-found"],
     ["thread_not_found", "not-found"],
     ["thread_archived", "not-found"],

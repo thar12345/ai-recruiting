@@ -210,7 +210,7 @@ export type SourcingApprovalBlockedReason =
  * request door's own refusals, so a disabled button and a refused request
  * agree. */
 export type SourcingAnalyzeBlockedReason =
-  "brain_not_approved" | "empty_strategy" | "turn_active";
+  "brain_not_approved" | "empty_strategy" | "not_checklist" | "turn_active";
 
 /**
  * PRO-467. One line of the change box on a suggestion card: what the change
@@ -1032,9 +1032,11 @@ export function toSourcingWorkspaceView(
       ? ("brain_not_approved" as const)
       : snapshot.currentVersion === null
         ? ("empty_strategy" as const)
-        : turns.some((turn) => turn.isActive && turn.kind === "message")
-          ? ("turn_active" as const)
-          : null,
+        : !isChecklist
+          ? ("not_checklist" as const)
+          : turns.some((turn) => turn.isActive && turn.kind === "message")
+            ? ("turn_active" as const)
+            : null,
     approval: toApprovalView(snapshot),
     approveBlockedReason: !snapshot.roleBrainApproved
       ? ("brain_not_approved" as const)

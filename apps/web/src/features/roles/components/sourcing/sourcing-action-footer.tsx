@@ -176,14 +176,15 @@ const analysisErrorKeys = {
   "role-brain-not-approved": "roleBrainNotApproved",
   "role-locked": "roleLocked",
   "strategy-empty": "strategyEmpty",
+  "strategy-not-checklist": "strategyNotChecklist",
   "turn-in-flight": "turnInFlight",
   unavailable: "unavailable",
 } as const satisfies Record<SourcingAnalysisActionErrorCode, string>;
 
 /**
  * A refusal from asking for an analysis. A queued analysis has no alert of
- * its own: its caption beside the button and its reply in the chat say what
- * happened.
+ * its own: the dialog it opens shows it running and then its result, and the
+ * caption beside the button says where it stands.
  */
 function AnalysisFeedback({
   id,
@@ -219,6 +220,8 @@ function analyzeBlockedText(
       return t("analysis.blocked.brainNotApproved");
     case "empty_strategy":
       return t("analysis.blocked.emptyStrategy");
+    case "not_checklist":
+      return t("analysis.blocked.notChecklist");
     case "turn_active":
       return t("analysis.blocked.turnActive");
   }
@@ -941,6 +944,7 @@ export function SourcingActionFooter({
   // submitting directly whenever the re-projected estimate exceeds the cap.
   const [creditCapDialogOpen, setCreditCapDialogOpen] = useState(false);
   const runButtonRef = useRef<HTMLButtonElement>(null);
+  const analyzeButtonRef = useRef<HTMLButtonElement>(null);
   const reviewLinkRef = useRef<HTMLAnchorElement>(null);
   const roleActive =
     activation.status === "ready" &&
@@ -1277,6 +1281,7 @@ export function SourcingActionFooter({
             aria-describedby={analyzeNoteId}
             className={touchTarget}
             disabled={analyzeDisabled}
+            ref={analyzeButtonRef}
             onClick={(event) => {
               setAnalysisDialogOpen(true);
               if (analyzeReopens) event.preventDefault();
@@ -1538,6 +1543,7 @@ export function SourcingActionFooter({
           analyzeAction={analyzeFormAction}
           analyzePending={isAnalyzePending}
           busyId={suggestionBusyId}
+          finalFocus={analyzeButtonRef}
           onBusy={setSuggestionBusyId}
           onOpenChange={setAnalysisDialogOpen}
           open={analysisDialogOpen}

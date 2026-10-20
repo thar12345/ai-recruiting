@@ -2353,6 +2353,10 @@ describe("SourcingActionFooter Analyze (PRO-467)", () => {
       "The Role Brain must be approved before the strategy can be analyzed.",
     ],
     [
+      "not_checklist",
+      "This strategy was made before checklists, so it cannot be analyzed. Describe the search again in the chat to build a checklist.",
+    ],
+    [
       "turn_active",
       "The sourcing agent is still working in this chat. Analyze when it finishes.",
     ],

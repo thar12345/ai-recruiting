@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useRef, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SourcingAnalysisSuggestionActionState } from "@/features/roles/sourcing-action-state";
@@ -59,6 +60,7 @@ function renderDialog(
       analyzeAction={analyzeAction}
       analyzePending={false}
       busyId={null}
+      finalFocus={{ current: null }}
       onBusy={onBusy}
       onOpenChange={onOpenChange}
       open
@@ -521,6 +523,45 @@ describe("SourcingAnalysisDialog (PRO-467)", () => {
       },
     );
 
+    it("clears a refused Apply once a Dismiss succeeds, and shows a refused Apply that comes after one", async () => {
+      applySourcingAnalysisSuggestionAction.mockResolvedValueOnce({
+        code: "stale",
+        status: "error",
+      });
+      renderDialog(analysisView({ suggestions: twoSuggestions() }));
+      const card = () => suggestionCards()[0]!;
+
+      fireEvent.click(
+        within(card()).getByRole("button", { name: "Apply", exact: true }),
+      );
+      expect(await within(card()).findByRole("alert")).toHaveTextContent(
+        "no longer fits",
+      );
+
+      fireEvent.click(within(card()).getByRole("button", { name: "Dismiss" }));
+      await within(card()).findByText("Dismissed");
+      expect(within(card()).queryByRole("alert")).toBeNull();
+
+      fireEvent.click(within(card()).getByRole("button", { name: "Undo" }));
+      await waitFor(() =>
+        expect(
+          within(card()).getByRole("button", { name: "Apply" }),
+        ).toBeVisible(),
+      );
+      expect(within(card()).queryByRole("alert")).toBeNull();
+
+      applySourcingAnalysisSuggestionAction.mockResolvedValueOnce({
+        code: "conflict",
+        status: "error",
+      });
+      fireEvent.click(
+        within(card()).getByRole("button", { name: "Apply", exact: true }),
+      );
+      expect(await within(card()).findByRole("alert")).toHaveTextContent(
+        "changed at the same time",
+      );
+    });
+
     it("holds the status poll and reports itself busy while a card's action is pending", async () => {
       let release: (
         state: SourcingAnalysisSuggestionActionState,
@@ -560,6 +601,60 @@ describe("SourcingAnalysisDialog (PRO-467)", () => {
       expect(
         within(cards[0]!).getByRole("button", { name: "Dismiss" }),
       ).toBeDisabled();
+    });
+  });
+
+  describe("keyboard and focus", () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      const analyzeRef = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button onClick={() => setOpen(true)} ref={analyzeRef} type="button">
+            Analyze
+          </button>
+          <SourcingAnalysisDialog
+            analysis={analysisView()}
+            analyzeAction={vi.fn()}
+            analyzePending={false}
+            busyId={null}
+            finalFocus={analyzeRef}
+            onBusy={vi.fn()}
+            onOpenChange={setOpen}
+            open={open}
+            roleId={roleId}
+            roleTitle="Founding Go-To-Market Hire"
+            threadId={threadId}
+          />
+        </>
+      );
+    }
+
+    it.each([
+      [
+        "Escape",
+        async () =>
+          fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }),
+      ],
+      [
+        "Done",
+        async () =>
+          fireEvent.click(screen.getByRole("button", { name: "Done" })),
+      ],
+    ])("closes on %s and returns focus to Analyze", async (_name, close) => {
+      renderWithIntl(<Harness />);
+      const analyze = screen.getByRole("button", { name: "Analyze" });
+      fireEvent.click(analyze);
+      expect(
+        await screen.findByRole("dialog", { name: "Strategy analysis" }),
+      ).toBeVisible();
+
+      await close();
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      await waitFor(() => expect(analyze).toHaveFocus());
     });
   });
 });
