@@ -11,6 +11,10 @@ import type {
 import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import {
+  analysisSuggestionView,
+  analysisView,
+} from "@/test/sourcing-analysis-view";
 
 const mocks = vi.hoisted(() => ({
   search: "thread=99999999-9999-4999-8999-999999999999",
@@ -55,11 +59,18 @@ const analyzeSourcingStrategyAction = vi.fn<
   ) => Promise<SourcingAnalysisActionState>
 >(async () => ({ status: "sent" }));
 
+const applySourcingAnalysisSuggestionAction = vi.fn();
+const setSourcingAnalysisSuggestionStatusAction = vi.fn();
+
 vi.mock("@/features/roles/sourcing-actions", () => ({
   analyzeSourcingStrategyAction: (
     previous: SourcingAnalysisActionState,
     formData: FormData,
   ) => analyzeSourcingStrategyAction(previous, formData),
+  applySourcingAnalysisSuggestionAction: (...args: unknown[]) =>
+    applySourcingAnalysisSuggestionAction(...args),
+  setSourcingAnalysisSuggestionStatusAction: (...args: unknown[]) =>
+    setSourcingAnalysisSuggestionStatusAction(...args),
   activateRoleForSourcingAction: (
     previous: SourcingActivationActionState,
     formData: FormData,
@@ -85,7 +96,7 @@ const versionId = "22222222-2222-4222-8222-222222222222";
 
 const baseView: SourcingWorkspaceView = Object.freeze({
   ...soleThreadView,
-  analysis: "none" as const,
+  analysis: null,
   analyzeBlockedReason: null,
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
@@ -154,6 +165,7 @@ describe("SourcingActionFooter", () => {
   it("activates an eligible draft with its viewed fence and does not request a search", async () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={draftActivation}
         archived={false}
@@ -194,6 +206,7 @@ describe("SourcingActionFooter", () => {
     try {
       renderWithIntl(
         <SourcingActionFooter
+          roleTitle="Founding Go-To-Market Hire"
           reviewCount={0}
           activation={{
             status: "ready",
@@ -229,6 +242,7 @@ describe("SourcingActionFooter", () => {
   it("hides activation once the Role is Active", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -248,6 +262,7 @@ describe("SourcingActionFooter", () => {
   it("states the Company's reason without a button when an Active Role's Company is inactive", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={{
           status: "ready",
@@ -288,6 +303,7 @@ describe("SourcingActionFooter", () => {
   it("shows the missing prerequisite and closes activation and Run", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={{
           status: "ready",
@@ -317,6 +333,7 @@ describe("SourcingActionFooter", () => {
   it("closes both positive controls when the activation read is unavailable", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={{ status: "unavailable" }}
         archived={false}
@@ -331,6 +348,7 @@ describe("SourcingActionFooter", () => {
   it("offers Approve strategy and says it is not approved yet", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -350,6 +368,7 @@ describe("SourcingActionFooter", () => {
   it("labels Approve for a checklist version and keeps it the only filled button", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -371,6 +390,7 @@ describe("SourcingActionFooter", () => {
   it("names the checklist, not the strategy, as what Run waits for", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -392,6 +412,7 @@ describe("SourcingActionFooter", () => {
     });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -412,6 +433,7 @@ describe("SourcingActionFooter", () => {
   it("disables Approve and names the Role Brain reason", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -434,6 +456,7 @@ describe("SourcingActionFooter", () => {
   it("disables Approve and names the empty-strategy reason", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -451,6 +474,7 @@ describe("SourcingActionFooter", () => {
   it("disables Approve and Run on an archived Role", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived
@@ -471,6 +495,7 @@ describe("SourcingActionFooter", () => {
   it("offers Undo approval, shows who approved it and enables Run, once approved", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -501,6 +526,7 @@ describe("SourcingActionFooter", () => {
     });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -525,6 +551,7 @@ describe("SourcingActionFooter", () => {
   it("disables Undo and names the reason while a search is active", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -556,6 +583,7 @@ describe("SourcingActionFooter", () => {
   it("says a stale version was approved but this one is not", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -583,6 +611,7 @@ describe("SourcingActionFooter", () => {
     });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -604,6 +633,7 @@ describe("SourcingActionFooter", () => {
     const view = baseView;
     const { rerender } = renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -624,6 +654,7 @@ describe("SourcingActionFooter", () => {
 
     rerender(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -646,6 +677,7 @@ describe("SourcingActionFooter", () => {
   it("keeps the newest run in the status line when a tuning edit withdraws the approval", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -670,6 +702,7 @@ describe("SourcingActionFooter", () => {
   it("describes a blocked Approve by the caption beside it while the status line reports the run", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -690,6 +723,7 @@ describe("SourcingActionFooter", () => {
   it("keeps the approval's attribution beside Undo while the status line reports the run", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -803,6 +837,7 @@ describe("SourcingActionFooter Run", () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -820,6 +855,7 @@ describe("SourcingActionFooter Run", () => {
   it("disables Run and names the not-approved reason", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -835,6 +871,7 @@ describe("SourcingActionFooter Run", () => {
   it("disables Run on an archived Role even when approved", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived
@@ -848,6 +885,7 @@ describe("SourcingActionFooter Run", () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "queued" });
     const { rerender } = renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -862,6 +900,7 @@ describe("SourcingActionFooter Run", () => {
 
     rerender(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -886,6 +925,7 @@ describe("SourcingActionFooter Run", () => {
     });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -902,6 +942,7 @@ describe("SourcingActionFooter Run", () => {
   it("shows a running status and disables Run while a search is active", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -959,6 +1000,7 @@ describe("SourcingActionFooter Run", () => {
   it("reports a completed run's counts and offers Run again", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1022,6 +1064,7 @@ describe("SourcingActionFooter Run", () => {
   it("makes Review the primary action while candidates await a decision", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={3}
         activation={activeActivation}
         archived={false}
@@ -1049,6 +1092,7 @@ describe("SourcingActionFooter Run", () => {
   it("reads a single waiting candidate in the singular", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={1}
         activation={activeActivation}
         archived={false}
@@ -1063,6 +1107,7 @@ describe("SourcingActionFooter Run", () => {
   it("names a failed run's provider-timeout reason", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1118,6 +1163,7 @@ describe("SourcingActionFooter Run", () => {
   it("directs a failed scoring run to retry its saved results", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1174,6 +1220,7 @@ describe("SourcingActionFooter Run", () => {
   it("falls back to the generic failure reason for an unrecognised code", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1229,6 +1276,7 @@ describe("SourcingActionFooter Run", () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1246,6 +1294,7 @@ describe("SourcingActionFooter Run", () => {
   it("shows scan progress for a running checklist scan", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1302,6 +1351,7 @@ describe("SourcingActionFooter Run", () => {
   it("reports a completed checklist scan's counts, credits and stop reason", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1359,6 +1409,7 @@ describe("SourcingActionFooter Run", () => {
   it("splits credits into people and company spend once a company-facts definition has been priced (PRO-302 S3)", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1416,6 +1467,7 @@ describe("SourcingActionFooter Run", () => {
   it("names an unknown credit spend rather than a fabricated zero", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1473,6 +1525,7 @@ describe("SourcingActionFooter Run", () => {
   it("shows the footer's own estimate line, re-projected for the selected count", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1500,6 +1553,7 @@ describe("SourcingActionFooter Run", () => {
   it("labels the legacy batch-size select on screen", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1515,6 +1569,7 @@ describe("SourcingActionFooter Run", () => {
   it("opens the credit-cap confirmation instead of submitting when the projection exceeds the cap", async () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1547,6 +1602,7 @@ describe("SourcingActionFooter Run", () => {
   it("closes the credit-cap confirmation and returns focus on Cancel", async () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1577,6 +1633,7 @@ describe("SourcingActionFooter Run", () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1600,6 +1657,7 @@ describe("SourcingActionFooter Run", () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1627,6 +1685,7 @@ describe("SourcingActionFooter Run", () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1694,6 +1753,7 @@ describe("SourcingActionFooter Find N more (S5a, PRO-303)", () => {
   it("offers the selector and button once findMore is available", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1713,6 +1773,7 @@ describe("SourcingActionFooter Find N more (S5a, PRO-303)", () => {
     findMoreSourcingMatchesAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1747,6 +1808,7 @@ describe("SourcingActionFooter Find N more (S5a, PRO-303)", () => {
     findMoreSourcingMatchesAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1770,6 +1832,7 @@ describe("SourcingActionFooter Find N more (S5a, PRO-303)", () => {
   it("leaves Find more out entirely when it is unavailable", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1799,6 +1862,7 @@ describe("SourcingActionFooter Find N more (S5a, PRO-303)", () => {
   it("labels the Find more select on screen", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1818,6 +1882,7 @@ describe("SourcingActionFooter Find N more (S5a, PRO-303)", () => {
   it("shows the rescore status line for a rescore lineage member", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1844,6 +1909,7 @@ describe("SourcingActionFooter Find N more (S5a, PRO-303)", () => {
   it("shows the continuation status line for a completed continuation", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1872,6 +1938,7 @@ describe("SourcingActionFooter judgement scoring (S6, PRO-305)", () => {
   it("reads plain scoring for an evaluating checklist run with nothing awaiting the judge", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1891,6 +1958,7 @@ describe("SourcingActionFooter judgement scoring (S6, PRO-305)", () => {
   it("names how many survivors the AI is still checking and that counts are provisional", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1914,6 +1982,7 @@ describe("SourcingActionFooter judgement scoring (S6, PRO-305)", () => {
   it("reads scoring, not re-checking, for a rescore that reached the judge", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1959,6 +2028,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
   it("names the chat whose search is running, links to it and disables Run", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1982,6 +2052,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
   it("reads an untitled chat as New chat", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -1998,6 +2069,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
   it("disables Find more with the same reason and still lets this chat's approval be undone", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -2031,6 +2103,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
     findMoreSourcingMatchesAction.mockClear();
     const { unmount } = renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -2048,6 +2121,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
 
     const second = renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -2063,6 +2137,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
 
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -2085,6 +2160,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
   it("reads an archived chat as read-only with its own reason, not the Role's", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -2107,6 +2183,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
   it("points an unapproved chat at the approved one when activating", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={{
           status: "ready",
@@ -2143,6 +2220,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
   it("stays quiet about other chats once this one is ready, and for an active Role", () => {
     const { unmount } = renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={draftActivation}
         archived={false}
@@ -2161,6 +2239,7 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
 
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         reviewCount={0}
         activation={activeActivation}
         archived={false}
@@ -2185,6 +2264,7 @@ describe("SourcingActionFooter Analyze (PRO-467)", () => {
   ) {
     return renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         activation={activeActivation}
         archived={archived}
         reviewCount={0}
@@ -2193,20 +2273,21 @@ describe("SourcingActionFooter Analyze (PRO-467)", () => {
     );
   }
 
+  const analyzeButton = () => screen.getByRole("button", { name: "Analyze" });
+
   it("offers an optional Analyze beside Approve whether or not anything is approved", () => {
     renderFooter();
 
-    const analyze = screen.getByRole("button", { name: "Analyze strategy" });
-    expect(analyze).toBeEnabled();
-    expect(analyze).toHaveAttribute("type", "submit");
-    expect(analyze.closest("form")).not.toBe(
+    expect(analyzeButton()).toBeEnabled();
+    expect(analyzeButton()).toHaveAttribute("type", "submit");
+    expect(analyzeButton().closest("form")).not.toBe(
       screen.getByRole("button", { name: "Approve strategy" }).closest("form"),
     );
     expect(
       screen.getByRole("button", { name: "Approve strategy" }),
     ).toBeEnabled();
-    expect(analyze).toHaveAccessibleDescription(
-      "Optional. Get an AI review of this strategy before you approve it.",
+    expect(analyzeButton()).toHaveAccessibleDescription(
+      "Optional. Checks the strategy before you approve it.",
     );
   });
 
@@ -2220,26 +2301,31 @@ describe("SourcingActionFooter Analyze (PRO-467)", () => {
       },
     });
 
-    expect(
-      screen.getByRole("button", { name: "Analyze strategy" }),
-    ).toBeEnabled();
+    expect(analyzeButton()).toBeEnabled();
     expect(screen.getByRole("button", { name: "Undo approval" })).toBeEnabled();
   });
 
-  it("posts the chat and a fresh idempotency key for every press, and no strategy", async () => {
+  it("posts the chat and a fresh idempotency key for every press, and opens the dialog while it is queued", async () => {
     analyzeSourcingStrategyAction.mockClear();
+    let release: () => void = () => undefined;
+    analyzeSourcingStrategyAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ status: "sent" });
+        }),
+    );
     renderFooter();
 
-    fireEvent.click(screen.getByRole("button", { name: "Analyze strategy" }));
+    fireEvent.click(analyzeButton());
     await waitFor(() =>
       expect(analyzeSourcingStrategyAction).toHaveBeenCalledOnce(),
     );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Analyze strategy" }),
-      ).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Analyze strategy" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Strategy analysis" }),
+    ).toHaveTextContent("Analyzing your strategy");
+    release();
+    await waitFor(() => expect(analyzeButton()).toBeEnabled());
+    fireEvent.click(analyzeButton());
     await waitFor(() =>
       expect(analyzeSourcingStrategyAction).toHaveBeenCalledTimes(2),
     );
@@ -2270,92 +2356,178 @@ describe("SourcingActionFooter Analyze (PRO-467)", () => {
       "turn_active",
       "The sourcing agent is still working in this chat. Analyze when it finishes.",
     ],
-  ] as const)("is disabled with its reason when %s", (reason, text) => {
-    renderFooter({ ...baseView, analyzeBlockedReason: reason });
+  ] as const)(
+    "disables Analyze with the %s reason and leaves Approve alone",
+    (analyzeBlockedReason, text) => {
+      renderFooter({ ...baseView, analyzeBlockedReason });
 
-    const analyze = screen.getByRole("button", { name: "Analyze strategy" });
-    expect(analyze).toBeDisabled();
-    expect(analyze).toHaveAccessibleDescription(text);
-  });
+      expect(analyzeButton()).toBeDisabled();
+      expect(analyzeButton()).toHaveAccessibleDescription(text);
+    },
+  );
 
-  it("is disabled for an archived Role and for an archived chat, with the matching reason", () => {
+  it("disables Analyze for an archived Role or chat, with its own reason", () => {
     const { unmount } = renderFooter(baseView, true);
-    expect(
-      screen.getByRole("button", { name: "Analyze strategy" }),
-    ).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "Analyze strategy" }),
-    ).toHaveAccessibleDescription(
+    expect(analyzeButton()).toBeDisabled();
+    expect(analyzeButton()).toHaveAccessibleDescription(
       "This Role is archived, so its strategy cannot be analyzed.",
     );
     unmount();
 
     renderFooter({ ...baseView, threadArchived: true });
-    expect(
-      screen.getByRole("button", { name: "Analyze strategy" }),
-    ).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "Analyze strategy" }),
-    ).toHaveAccessibleDescription(
+    expect(analyzeButton()).toBeDisabled();
+    expect(analyzeButton()).toHaveAccessibleDescription(
       "This chat is archived, so its strategy cannot be analyzed. Restore it first.",
     );
   });
 
-  it("says it is analyzing while an analysis runs, and leaves Approve alone", () => {
+  it("says it is analyzing while an analysis runs, and a press reopens the dialog without asking again", () => {
+    analyzeSourcingStrategyAction.mockClear();
     renderFooter({
       ...baseView,
-      analysis: "running",
-      analyzeBlockedReason: "turn_active",
+      analysis: analysisView({
+        progressLabel: "estimating",
+        status: "running",
+        suggestions: [],
+        summary: null,
+        verdict: null,
+      }),
+      analyzeBlockedReason: null,
       hasActiveTurn: true,
     });
 
-    const analyze = screen.getByRole("button", { name: "Analyze strategy" });
-    expect(analyze).toBeDisabled();
-    expect(analyze).toHaveAccessibleDescription("Analyzing…");
+    expect(analyzeButton()).toBeEnabled();
+    expect(analyzeButton()).toHaveAccessibleDescription("Analyzing…");
     expect(
       screen.getByRole("button", { name: "Approve strategy" }),
     ).toBeEnabled();
+
+    fireEvent.click(analyzeButton());
+
+    expect(
+      screen.getByRole("dialog", { name: "Strategy analysis" }),
+    ).toHaveTextContent("Analyzing your strategy");
+    expect(analyzeSourcingStrategyAction).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["ready", "Analysis ready in the chat for version 2."],
-    ["stale", "The analysis in the chat is for an earlier version."],
-    ["failed", "The last analysis didn't finish. Analyze again to retry."],
-  ] as const)(
-    "reports a %s analysis and keeps Analyze available",
-    (analysis, text) => {
-      renderFooter({ ...baseView, analysis });
+    [
+      "a current analysis with suggestions",
+      analysisView({
+        suggestions: [
+          analysisSuggestionView(),
+          analysisSuggestionView({
+            id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+            ordinal: 2,
+          }),
+        ],
+      }),
+      "Analysis ready: 2 suggestions",
+    ],
+    [
+      "a current analysis with one suggestion",
+      analysisView(),
+      "Analysis ready: 1 suggestion",
+    ],
+    [
+      "a current analysis that suggests nothing",
+      analysisView({ suggestions: [], verdict: "about_right" }),
+      "Analysis ready: no changes suggested",
+    ],
+    [
+      "a partly applied analysis",
+      analysisView({
+        suggestions: [
+          analysisSuggestionView({
+            appliedVersionNumber: 2,
+            status: "applied",
+          }),
+          analysisSuggestionView({
+            id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+            ordinal: 2,
+          }),
+        ],
+      }),
+      "1 of 2 suggestions applied",
+    ],
+    [
+      "an analysis of an earlier version",
+      analysisView({ isCurrent: false }),
+      "Analysis is for version 1. Analyze again for the current checklist.",
+    ],
+    [
+      "a failed analysis",
+      analysisView({
+        errorCode: "provider_timeout",
+        status: "failed",
+        suggestions: [],
+        summary: null,
+        verdict: null,
+      }),
+      "The last analysis didn't finish. Open it to try again.",
+    ],
+  ] as const)("captions %s", (_name, analysis, text) => {
+    renderFooter({ ...baseView, analysis });
 
-      const analyze = screen.getByRole("button", { name: "Analyze strategy" });
-      expect(analyze).toBeEnabled();
-      expect(analyze).toHaveAccessibleDescription(text);
-    },
-  );
+    expect(analyzeButton()).toBeEnabled();
+    expect(analyzeButton()).toHaveAccessibleDescription(text);
+  });
+
+  it("reopens a current analysis in the dialog instead of asking again", () => {
+    analyzeSourcingStrategyAction.mockClear();
+    renderFooter({ ...baseView, analysis: analysisView() });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(analyzeButton());
+
+    const dialog = screen.getByRole("dialog", { name: "Strategy analysis" });
+    expect(dialog).toHaveTextContent("Founding Go-To-Market Hire");
+    expect(dialog).toHaveTextContent("Verdict: too broad");
+    expect(analyzeSourcingStrategyAction).not.toHaveBeenCalled();
+  });
+
+  it("asks again when the analysis is of an earlier version", async () => {
+    analyzeSourcingStrategyAction.mockClear();
+    renderFooter({
+      ...baseView,
+      analysis: analysisView({ isCurrent: false }),
+    });
+
+    fireEvent.click(analyzeButton());
+
+    await waitFor(() =>
+      expect(analyzeSourcingStrategyAction).toHaveBeenCalledOnce(),
+    );
+  });
 
   it.each([
     ["turn-in-flight", "The sourcing agent is already working in this chat."],
     ["strategy-empty", "There is no strategy to analyze yet."],
     ["unavailable", "The analysis could not be started. Try again."],
-  ] as const)("shows the %s refusal as an alert", async (code, text) => {
-    analyzeSourcingStrategyAction.mockResolvedValueOnce({
-      code,
-      status: "error",
-    });
-    renderFooter();
+  ] as const)(
+    "shows the %s refusal as an alert and closes the dialog",
+    async (code, text) => {
+      analyzeSourcingStrategyAction.mockResolvedValueOnce({
+        code,
+        status: "error",
+      });
+      renderFooter();
 
-    fireEvent.click(screen.getByRole("button", { name: "Analyze strategy" }));
+      fireEvent.click(analyzeButton());
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("That didn't go through");
-    expect(alert).toHaveTextContent(text);
-  });
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("That didn't go through");
+      expect(alert).toHaveTextContent(text);
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+    },
+  );
 
   it("never carries the primary fill, so Approve, Run or Review stays the one primary", () => {
     renderFooter();
 
-    expect(
-      screen.getByRole("button", { name: "Analyze strategy" }),
-    ).not.toHaveClass("bg-primary");
+    expect(analyzeButton()).not.toHaveClass("bg-primary");
   });
 });
 
@@ -2442,7 +2614,7 @@ describe("SourcingActionFooter one primary per state", () => {
       activation: activeActivation,
       view: {
         ...baseView,
-        analysis: "none",
+        analysis: null,
         analyzeBlockedReason: "empty_strategy",
         approval: { kind: "unavailable" },
         approveBlockedReason: "empty_strategy",
@@ -2577,6 +2749,7 @@ describe("SourcingActionFooter one primary per state", () => {
   it.each(rows)("fills exactly one control, or none, for $name", (row) => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         activation={row.activation}
         archived={row.archived ?? false}
         reviewCount={row.reviewCount ?? 0}
@@ -2593,6 +2766,7 @@ describe("SourcingActionFooter one primary per state", () => {
     (row) => {
       renderWithIntl(
         <SourcingActionFooter
+          roleTitle="Founding Go-To-Market Hire"
           activation={row.activation}
           archived={row.archived ?? false}
           reviewCount={row.reviewCount ?? 0}
@@ -2613,6 +2787,7 @@ describe("SourcingActionFooter one primary per state", () => {
   it("renders no Activate or time zone control, and no activation heading, for an Active Role", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         activation={activeActivation}
         archived={false}
         reviewCount={0}
@@ -2628,6 +2803,7 @@ describe("SourcingActionFooter one primary per state", () => {
   it("shows the time zone field and Activate for a draft Role", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         activation={draftActivation}
         archived={false}
         reviewCount={0}
@@ -2646,6 +2822,7 @@ describe("SourcingActionFooter one primary per state", () => {
     activateRoleForSourcingAction.mockResolvedValueOnce({ status: "success" });
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         activation={draftActivation}
         archived={false}
         reviewCount={0}
@@ -2664,6 +2841,7 @@ describe("SourcingActionFooter one primary per state", () => {
   it("keeps every touch target at least 44px tall below lg", () => {
     renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         activation={draftActivation}
         archived={false}
         reviewCount={0}
@@ -2696,6 +2874,7 @@ describe("SourcingActionFooter one primary per state", () => {
     activateRoleForSourcingAction.mockResolvedValueOnce({ status: "success" });
     const { rerender } = renderWithIntl(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         activation={draftActivation}
         archived={false}
         reviewCount={0}
@@ -2710,6 +2889,7 @@ describe("SourcingActionFooter one primary per state", () => {
     );
     rerender(
       <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
         activation={activeActivation}
         archived={false}
         reviewCount={0}

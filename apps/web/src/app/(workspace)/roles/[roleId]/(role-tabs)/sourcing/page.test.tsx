@@ -48,7 +48,7 @@ const readySourcing = {
   status: "ready",
   view: {
     ...soleThreadView,
-    analysis: "none",
+    analysis: null,
     analyzeBlockedReason: "empty_strategy",
     approval: { kind: "unavailable" },
     approveBlockedReason: "empty_strategy",

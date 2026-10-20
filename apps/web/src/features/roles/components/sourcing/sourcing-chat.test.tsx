@@ -49,7 +49,7 @@ function baseView(
 ): SourcingWorkspaceView {
   return Object.freeze({
     ...soleThreadView,
-    analysis: "none" as const,
+    analysis: null,
     analyzeBlockedReason: "empty_strategy" as const,
     approval: Object.freeze({ kind: "unavailable" as const }),
     approveBlockedReason: "empty_strategy" as const,
@@ -130,38 +130,41 @@ describe("SourcingChat analysis turns (PRO-467)", () => {
     sendSourcingMessageAction.mockClear();
   });
 
-  it("words the request from its own copy and never shows the stored sentence", () => {
+  it("shows nothing of an analysis in the transcript, finished or failed", () => {
     renderWithIntl(
       <SourcingChat
         archived={false}
-        view={baseView({ turns: [analysisTurn()] })}
+        view={baseView({
+          turns: [
+            analysisTurn({ id: "analysis-turn-1" }),
+            analysisTurn({
+              agentReply: null,
+              errorCode: "provider_timeout",
+              id: "analysis-turn-2",
+              status: "failed",
+            }),
+          ],
+        })}
       />,
     );
 
-    expect(screen.getByText("Analyze this strategy")).toBeInTheDocument();
     expect(
       screen.queryByText("Analyze the current sourcing strategy."),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/The title filter alone is too broad\./u),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("The sourcing agent took too long to answer."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Describe who you want, and the agent will set up a search strategy.",
+      ),
+    ).toBeInTheDocument();
   });
 
-  it("labels the reply as an analysis and keeps its line breaks", () => {
-    renderWithIntl(
-      <SourcingChat
-        archived={false}
-        view={baseView({ turns: [analysisTurn()] })}
-      />,
-    );
-
-    const label = screen.getByText("Analysis");
-    expect(label).toBeVisible();
-    const reply = screen.getByText(/The title filter alone is too broad\./u);
-    expect(reply).toHaveClass("whitespace-pre-line");
-    expect(reply).toHaveTextContent(
-      "1. Add a requirement for go-to-market work.",
-    );
-  });
-
-  it("labels an ordinary reply as the sourcing agent, not an analysis", () => {
+  it("keeps the ordinary turns around an analysis", () => {
     renderWithIntl(
       <SourcingChat
         archived={false}
@@ -173,25 +176,28 @@ describe("SourcingChat analysis turns (PRO-467)", () => {
               kind: "message",
               memberMessage: "Find founding AEs",
             }),
+            analysisTurn({ id: "analysis-turn-1" }),
           ],
         })}
       />,
     );
 
-    expect(screen.queryByText("Analysis")).not.toBeInTheDocument();
     expect(screen.getByText("Find founding AEs")).toBeInTheDocument();
+    expect(screen.getByText("I added a title filter.")).toBeInTheDocument();
+    expect(screen.queryByText("Analysis")).not.toBeInTheDocument();
   });
 
-  it("offers no Resend for a failed analysis", () => {
+  it("closes the composer with its own caption and shows no thinking bubble while an analysis runs", () => {
     renderWithIntl(
       <SourcingChat
         archived={false}
         view={baseView({
+          hasActiveTurn: true,
           turns: [
             analysisTurn({
               agentReply: null,
-              errorCode: "provider_timeout",
-              status: "failed",
+              isActive: true,
+              status: "processing",
             }),
           ],
         })}
@@ -199,15 +205,16 @@ describe("SourcingChat analysis turns (PRO-467)", () => {
     );
 
     expect(
-      screen.getByText("The sourcing agent took too long to answer."),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Resend" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("textbox", { name: "Message the sourcing agent" }),
+    ).toBeDisabled();
+    expect(screen.getByText("Analysis running…")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting to start/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Drafting filters/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Estimating pool/u)).not.toBeInTheDocument();
   });
 
-  it("shows an analysis-specific thinking label, and keeps the lookup labels", () => {
-    const { rerender } = renderWithIntl(
+  it("does not claim the analysis is running when a message turn is", () => {
+    renderWithIntl(
       <SourcingChat
         archived={false}
         view={baseView({
@@ -215,34 +222,32 @@ describe("SourcingChat analysis turns (PRO-467)", () => {
           turns: [
             analysisTurn({
               agentReply: null,
+              id: "message-turn-1",
               isActive: true,
+              kind: "message",
               status: "processing",
             }),
           ],
         })}
       />,
     );
-    expect(screen.getByText("Analyzing the strategy…")).toBeInTheDocument();
 
-    rerender(
+    expect(screen.queryByText("Analysis running…")).not.toBeInTheDocument();
+    expect(screen.getByText(/Drafting filters/u)).toBeInTheDocument();
+  });
+
+  it("reopens the composer once the analysis has finished", () => {
+    renderWithIntl(
       <SourcingChat
         archived={false}
-        view={baseView({
-          hasActiveTurn: true,
-          turns: [
-            analysisTurn({
-              agentReply: null,
-              isActive: true,
-              progressLabel: "estimating",
-              status: "processing",
-            }),
-          ],
-        })}
+        view={baseView({ turns: [analysisTurn()] })}
       />,
     );
+
     expect(
-      screen.getByText("Estimating pool size and cost…"),
-    ).toBeInTheDocument();
+      screen.getByRole("textbox", { name: "Message the sourcing agent" }),
+    ).toBeEnabled();
+    expect(screen.queryByText("Analysis running…")).not.toBeInTheDocument();
   });
 });
 

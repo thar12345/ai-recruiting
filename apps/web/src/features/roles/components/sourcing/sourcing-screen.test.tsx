@@ -85,7 +85,7 @@ function ready(isChecklist: boolean): SourcingWorkspaceData {
     status: "ready",
     view: {
       ...soleThreadView,
-      analysis: "none",
+      analysis: null,
       analyzeBlockedReason: "empty_strategy",
       approval: { kind: "unavailable" },
       approveBlockedReason: "empty_strategy",
@@ -118,6 +118,7 @@ function renderScreen(
 ) {
   return renderWithIntl(
     <SourcingScreen
+      roleTitle="Founding Go-To-Market Hire"
       activation={{ status: "unavailable" }}
       archived={false}
       calibrationSection={step === "review" ? <p>calibration</p> : null}
@@ -163,6 +164,7 @@ describe("SourcingScreen", () => {
     });
     renderWithIntl(
       <SourcingScreen
+        roleTitle="Founding Go-To-Market Hire"
         activation={{ status: "unavailable" }}
         archived={false}
         calibrationSection={null}
@@ -227,6 +229,7 @@ describe("SourcingScreen", () => {
     if (base.status !== "ready") throw new Error("fixture");
     renderWithIntl(
       <SourcingScreen
+        roleTitle="Founding Go-To-Market Hire"
         activation={{ status: "unavailable" }}
         archived={false}
         calibrationSection={null}

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   activateRoleForSourcing: vi.fn(),
+  applySourcingAnalysisSuggestion: vi.fn(),
   archiveSourcingChatThread: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   saveSourcingChecklistTuning: vi.fn(),
   saveSourcingStrategyEdit: vi.fn(),
   scheduleCommittedOutboxWake: vi.fn(),
+  setSourcingAnalysisSuggestionStatus: vi.fn(),
   setSourcingStrategyApproval: vi.fn(),
 }));
 
@@ -56,6 +58,7 @@ import {
   activateRoleForSourcingAction,
   analyzeSourcingStrategyAction,
   answerSourcingChatQuestionsAction,
+  applySourcingAnalysisSuggestionAction,
   archiveSourcingChatThreadAction,
   createSourcingChatThreadAction,
   findMoreSourcingMatchesAction,
@@ -66,12 +69,14 @@ import {
   requestSourcingRunRescoreAction,
   saveSourcingChecklistTuningAction,
   sendSourcingMessageAction,
+  setSourcingAnalysisSuggestionStatusAction,
   setSourcingStrategyApprovalAction,
 } from "./sourcing-actions";
 import {
   idleSourcingActivationActionState,
   idleSourcingActionState,
   idleSourcingAnalysisActionState,
+  idleSourcingAnalysisSuggestionActionState,
   idleSourcingApprovalActionState,
   idleSourcingChatActionState,
   idleSourcingChatAnswerActionState,
@@ -188,6 +193,7 @@ function setUpDatabase() {
     Object.freeze({
       close: mocks.close,
       activateRoleForSourcing: mocks.activateRoleForSourcing,
+      applySourcingAnalysisSuggestion: mocks.applySourcingAnalysisSuggestion,
       archiveSourcingChatThread: mocks.archiveSourcingChatThread,
       createSourcingChatThread: mocks.createSourcingChatThread,
       loadSourcingWorkspace: mocks.loadSourcingWorkspace,
@@ -198,6 +204,8 @@ function setUpDatabase() {
       restoreSourcingChatThread: mocks.restoreSourcingChatThread,
       saveSourcingChecklistTuning: mocks.saveSourcingChecklistTuning,
       saveSourcingStrategyEdit: mocks.saveSourcingStrategyEdit,
+      setSourcingAnalysisSuggestionStatus:
+        mocks.setSourcingAnalysisSuggestionStatus,
       setSourcingStrategyApproval: mocks.setSourcingStrategyApproval,
     }),
   );
@@ -685,6 +693,320 @@ describe("analyzeSourcingStrategyAction", () => {
     );
     expect(result).toEqual({ code, status: "error" });
     expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+});
+
+const suggestionId = "00000000-0000-4000-8000-000000000901";
+const analysisTurnId = "00000000-0000-4000-8000-000000000902";
+
+function suggestionForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    roleId,
+    suggestionId,
+    threadId: strategyId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+/** A workspace whose newest turn is a finished analysis with one suggestion. */
+function analysedWorkspace(suggestion: Readonly<Record<string, unknown>>) {
+  return Object.freeze({
+    ...loadedWorkspace(),
+    turns: Object.freeze([
+      Object.freeze({
+        agentReply: null,
+        analysis: Object.freeze({
+          facts: Object.freeze({
+            droppedSuggestionCount: 0,
+            poolSize: null,
+            quantified: false,
+            requirementCount: 0,
+            sampleSize: null,
+            samplePassCount: null,
+            totalCountRelation: null,
+          }),
+          suggestions: Object.freeze([
+            Object.freeze({
+              appliedVersionId: null,
+              appliedVersionNumber: null,
+              change: Object.freeze({
+                addValues: Object.freeze(["Growth Marketing"]),
+                definition: null,
+                filterField: "current_title",
+                filterMode: "exclude",
+                preference: null,
+                removePreferenceSignal: null,
+                removePreferenceText: null,
+                removeRequirementId: null,
+                removeValues: null,
+                requirement: null,
+              }),
+              grounded: Object.freeze([]),
+              id: suggestionId,
+              impact: "narrows",
+              kind: "change_pool_filter",
+              ordinal: 1,
+              status: "pending",
+              title: "Exclude growth marketers",
+              why: "They do not sell.",
+              ...suggestion,
+            }),
+          ]),
+          summary: "Too broad.",
+          verdict: "too_broad",
+        }),
+        answers: null,
+        assumptions: Object.freeze([]),
+        baseVersionId: versionId,
+        baseVersionNumber: 1,
+        completedAt: new Date("2026-09-17T00:05:00.000Z"),
+        createdAt: new Date("2026-09-17T00:00:00.000Z"),
+        errorCode: null,
+        estimate: null,
+        id: analysisTurnId,
+        kind: "analysis",
+        memberMessage: "",
+        preview: null,
+        progressDetail: null,
+        progressLabel: "drafting_filters",
+        questions: null,
+        resultVersionId: null,
+        status: "succeeded",
+        webSources: Object.freeze([]),
+      }),
+    ]),
+  });
+}
+
+describe("applySourcingAnalysisSuggestionAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("reports an already applied suggestion's version without saving anything", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      analysedWorkspace({
+        appliedVersionId: versionId,
+        appliedVersionNumber: 2,
+        status: "applied",
+      }),
+    );
+
+    const result = await applySourcingAnalysisSuggestionAction(
+      idleSourcingAnalysisSuggestionActionState,
+      suggestionForm(),
+    );
+
+    expect(result).toEqual({
+      result: "applied",
+      status: "success",
+      versionNumber: 2,
+    });
+    expect(mocks.applySourcingAnalysisSuggestion).not.toHaveBeenCalled();
+    expect(mocks.saveSourcingStrategyEdit).not.toHaveBeenCalled();
+    expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
+      { actorAuthUserId, actorMemberId },
+      roleId,
+      strategyId,
+    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["an unexpected extra field", { extra: "value" }],
+    ["a client-chosen idempotency key", { idempotencyKey }],
+    ["a malformed role id", { roleId: "not-a-uuid" }],
+    ["a malformed suggestion id", { suggestionId: "one" }],
+    ["a missing chat", { threadId: "" }],
+  ] as const)(
+    "reports invalid-request on %s without opening the database",
+    async (_name, overrides) => {
+      const result = await applySourcingAnalysisSuggestionAction(
+        idleSourcingAnalysisSuggestionActionState,
+        suggestionForm(overrides),
+      );
+
+      expect(result).toEqual({ code: "invalid-request", status: "error" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reports a dismissed suggestion without applying it", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      analysedWorkspace({ status: "dismissed" }),
+    );
+
+    const result = await applySourcingAnalysisSuggestionAction(
+      idleSourcingAnalysisSuggestionActionState,
+      suggestionForm(),
+    );
+
+    expect(result).toEqual({ code: "dismissed", status: "error" });
+    expect(mocks.saveSourcingStrategyEdit).not.toHaveBeenCalled();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("reports a suggestion that is not in this chat's analysis", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      analysedWorkspace({ id: "00000000-0000-4000-8000-000000000999" }),
+    );
+
+    const result = await applySourcingAnalysisSuggestionAction(
+      idleSourcingAnalysisSuggestionActionState,
+      suggestionForm(),
+    );
+
+    expect(result).toEqual({ code: "not-found", status: "error" });
+    expect(mocks.saveSourcingStrategyEdit).not.toHaveBeenCalled();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await applySourcingAnalysisSuggestionAction(
+      idleSourcingAnalysisSuggestionActionState,
+      suggestionForm(),
+    );
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+    expect(mocks.saveSourcingStrategyEdit).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.loadSourcingWorkspace.mockRejectedValue(new Error("boom"));
+
+    const result = await applySourcingAnalysisSuggestionAction(
+      idleSourcingAnalysisSuggestionActionState,
+      suggestionForm(),
+    );
+
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("setSourcingAnalysisSuggestionStatusAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it.each([
+    ["dismissed", "dismissed"],
+    ["pending", "restored"],
+  ] as const)(
+    "sets a suggestion %s and reports %s",
+    async (status, expected) => {
+      mocks.setSourcingAnalysisSuggestionStatus.mockResolvedValue({
+        outcome: "updated",
+        status,
+        suggestionId,
+      });
+
+      const result = await setSourcingAnalysisSuggestionStatusAction(
+        idleSourcingAnalysisSuggestionActionState,
+        suggestionForm({ status }),
+      );
+
+      expect(result).toEqual({ result: expected, status: "success" });
+      expect(mocks.setSourcingAnalysisSuggestionStatus).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorAuthUserId,
+          actorMemberId,
+          roleId,
+          status,
+          strategyId,
+          suggestionId,
+        }),
+      );
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["an unexpected extra field", { extra: "value", status: "dismissed" }],
+    ["a status a Member may not set", { status: "applied" }],
+    ["a missing status", {}],
+    ["a malformed suggestion id", { status: "dismissed", suggestionId: "x" }],
+  ] as const)(
+    "reports invalid-request on %s without opening the database",
+    async (_name, overrides) => {
+      const result = await setSourcingAnalysisSuggestionStatusAction(
+        idleSourcingAnalysisSuggestionActionState,
+        suggestionForm(overrides),
+      );
+
+      expect(result).toEqual({ code: "invalid-request", status: "error" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("will not dismiss a suggestion that was already applied", async () => {
+    mocks.setSourcingAnalysisSuggestionStatus.mockResolvedValue({
+      outcome: "suggestion_applied",
+    });
+
+    const result = await setSourcingAnalysisSuggestionStatusAction(
+      idleSourcingAnalysisSuggestionActionState,
+      suggestionForm({ status: "dismissed" }),
+    );
+
+    expect(result).toEqual({ code: "applied", status: "error" });
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["suggestion_not_found", "not-found"],
+    ["role_not_found", "not-found"],
+    ["thread_not_found", "not-found"],
+    ["role_locked", "role-locked"],
+  ] as const)("maps the outcome %s to %s", async (outcome, code) => {
+    mocks.setSourcingAnalysisSuggestionStatus.mockResolvedValue({ outcome });
+
+    const result = await setSourcingAnalysisSuggestionStatusAction(
+      idleSourcingAnalysisSuggestionActionState,
+      suggestionForm({ status: "dismissed" }),
+    );
+
+    expect(result).toEqual({ code, status: "error" });
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.setSourcingAnalysisSuggestionStatus.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await setSourcingAnalysisSuggestionStatusAction(
+      idleSourcingAnalysisSuggestionActionState,
+      suggestionForm({ status: "dismissed" }),
+    );
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.setSourcingAnalysisSuggestionStatus.mockRejectedValue(
+      new Error("boom"),
+    );
+
+    const result = await setSourcingAnalysisSuggestionStatusAction(
+      idleSourcingAnalysisSuggestionActionState,
+      suggestionForm({ status: "dismissed" }),
+    );
+
+    expect(result).toEqual({ code: "unavailable", status: "error" });
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });

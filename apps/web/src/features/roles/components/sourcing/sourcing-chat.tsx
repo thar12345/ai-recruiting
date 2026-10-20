@@ -109,25 +109,17 @@ function MemberBubble({ message, t }: { message: string; t: Translate }) {
 }
 
 function AgentBubble({
-  analysis = false,
   children,
   t,
   variant = "default",
 }: {
-  /** PRO-467. The reply to an analysis is labelled as one, so it reads as a
-   * review of the strategy rather than a change to it. */
-  analysis?: boolean;
   children: React.ReactNode;
   t: Translate;
   variant?: "default" | "error";
 }) {
   return (
     <li className="flex flex-col items-start gap-1">
-      <span
-        className={analysis ? "type-caption text-muted-foreground" : "sr-only"}
-      >
-        {analysis ? t("chat.analysisLabel") : t("chat.agentLabel")}
-      </span>
+      <span className="sr-only">{t("chat.agentLabel")}</span>
       <div
         className={cn(
           "max-w-[85%] rounded-2xl rounded-bl-sm border px-3 py-2 type-body",
@@ -568,23 +560,12 @@ function TurnBubbles({
   threadId: string;
   turn: SourcingChatTurnView;
 }) {
-  // PRO-467. An analysis turn's stored message is a fixed sentence, never the
-  // Member's words, so the chat words the request from its own copy and a
-  // failed one is retried through Analyze, not Resend.
-  const isAnalysis = turn.kind === "analysis";
   return (
     <>
-      <MemberBubble
-        message={isAnalysis ? t("chat.analysisRequested") : turn.memberMessage}
-        t={t}
-      />
+      <MemberBubble message={turn.memberMessage} t={t} />
       {turn.status === "succeeded" && turn.agentReply !== null ? (
-        <AgentBubble analysis={isAnalysis} t={t}>
-          {isAnalysis ? (
-            <p className="whitespace-pre-line">{turn.agentReply}</p>
-          ) : (
-            <p>{turn.agentReply}</p>
-          )}
+        <AgentBubble t={t}>
+          <p>{turn.agentReply}</p>
           <AssumptionsList assumptions={turn.assumptions} t={t} />
           <WebSourcesList sources={turn.webSources} t={t} />
           {turn.preview === null ? null : (
@@ -617,17 +598,15 @@ function TurnBubbles({
             />
             <div className="flex flex-col items-start gap-2">
               <span>{errorText(t, turn.errorCode ?? "")}</span>
-              {isAnalysis ? null : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={resendDisabled || resendPending}
-                  onClick={() => onResend(turn.memberMessage)}
-                >
-                  {resendPending ? t("chat.resending") : t("chat.resend")}
-                </Button>
-              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={resendDisabled || resendPending}
+                onClick={() => onResend(turn.memberMessage)}
+              >
+                {resendPending ? t("chat.resending") : t("chat.resend")}
+              </Button>
             </div>
           </div>
         </AgentBubble>
@@ -730,7 +709,14 @@ export function SourcingChat({
     }
   };
 
-  const activeTurn = view.turns.find((turn) => turn.isActive) ?? null;
+  // PRO-467. An analysis is not conversation: it never appears in the
+  // transcript, and while it runs the composer is closed instead of showing a
+  // thinking bubble for a reply that will never be written here.
+  const messageTurns = view.turns.filter((turn) => turn.kind === "message");
+  const analysisRunning = view.turns.some(
+    (turn) => turn.isActive && turn.kind === "analysis",
+  );
+  const activeTurn = messageTurns.find((turn) => turn.isActive) ?? null;
   const sendFeedback =
     state.status === "error" ? t(sendErrorKeys[state.code]) : null;
   const disabledReason = roleArchived
@@ -739,7 +725,9 @@ export function SourcingChat({
       ? t("chat.notEditableThreadArchived")
       : !view.brainApproved
         ? t("chat.notEditableBrainNotApproved")
-        : null;
+        : analysisRunning
+          ? t("chat.notEditableAnalysisRunning")
+          : null;
 
   return (
     <Card className="gap-0 py-0">
@@ -760,15 +748,15 @@ export function SourcingChat({
         className="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto p-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset lg:max-h-[70vh]"
         tabIndex={0}
       >
-        {view.turns.length === 0 && pendingMessage === null ? (
+        {messageTurns.length === 0 && pendingMessage === null ? (
           <p className="m-auto max-w-sm text-center type-body text-muted-foreground">
             {t("chat.emptyState")}
           </p>
         ) : (
           <ul className="flex flex-col gap-3">
-            {view.turns.map((turn, index) => {
-              const nextTurn = view.turns[index + 1] ?? null;
-              const isNewestTurn = index === view.turns.length - 1;
+            {messageTurns.map((turn, index) => {
+              const nextTurn = messageTurns[index + 1] ?? null;
+              const isNewestTurn = index === messageTurns.length - 1;
               return (
                 <TurnBubbles
                   key={turn.id}
@@ -802,27 +790,23 @@ export function SourcingChat({
             {pendingMessage !== null || activeTurn !== null ? (
               <ThinkingBubble
                 label={
-                  activeTurn?.kind === "analysis" &&
-                  (activeTurn.progressLabel === "drafting_filters" ||
-                    activeTurn.progressLabel === "queued")
-                    ? t("chat.thinking.analyzing")
-                    : activeTurn?.progressLabel === "looking_up"
-                      ? activeTurn.progressDetail !== null
-                        ? t("chat.thinking.lookingUp", {
-                            names: activeTurn.progressDetail,
-                          })
-                        : t("chat.thinking.lookingUpGeneric")
-                      : activeTurn?.progressLabel === "exploring_values"
-                        ? t("chat.thinking.exploringValues")
-                        : activeTurn?.progressLabel === "finding_companies"
-                          ? t("chat.thinking.findingCompanies")
-                          : activeTurn?.progressLabel === "estimating"
-                            ? t("chat.thinking.estimating")
-                            : activeTurn?.progressLabel === "previewing_people"
-                              ? t("chat.thinking.previewingPeople")
-                              : activeTurn?.progressLabel === "drafting_filters"
-                                ? t("chat.thinking.draftingFilters")
-                                : t("chat.thinking.queued")
+                  activeTurn?.progressLabel === "looking_up"
+                    ? activeTurn.progressDetail !== null
+                      ? t("chat.thinking.lookingUp", {
+                          names: activeTurn.progressDetail,
+                        })
+                      : t("chat.thinking.lookingUpGeneric")
+                    : activeTurn?.progressLabel === "exploring_values"
+                      ? t("chat.thinking.exploringValues")
+                      : activeTurn?.progressLabel === "finding_companies"
+                        ? t("chat.thinking.findingCompanies")
+                        : activeTurn?.progressLabel === "estimating"
+                          ? t("chat.thinking.estimating")
+                          : activeTurn?.progressLabel === "previewing_people"
+                            ? t("chat.thinking.previewingPeople")
+                            : activeTurn?.progressLabel === "drafting_filters"
+                              ? t("chat.thinking.draftingFilters")
+                              : t("chat.thinking.queued")
                 }
                 t={t}
               />

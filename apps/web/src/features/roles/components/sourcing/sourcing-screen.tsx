@@ -44,6 +44,7 @@ export function SourcingScreen({
   pinStep,
   reviewCount,
   resultsSection,
+  roleTitle,
   step,
 }: {
   activation: SourcingActivationData;
@@ -55,6 +56,8 @@ export function SourcingScreen({
   pinStep: boolean;
   reviewCount: number;
   resultsSection: ReactNode;
+  /** The Role's title, named in the analysis dialog's subtitle. */
+  roleTitle: string;
   step: SourcingStep;
 }) {
   const t = useTranslations("Product.Role.sourcing");
@@ -68,6 +71,7 @@ export function SourcingScreen({
       activation={activation}
       archived={archived}
       reviewCount={reviewCount}
+      roleTitle={roleTitle}
       view={data.view}
     />
   );

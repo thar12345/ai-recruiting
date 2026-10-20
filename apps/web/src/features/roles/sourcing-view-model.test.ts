@@ -5,7 +5,11 @@ import type {
   SourcingChatTurnSnapshot,
   SourcingWorkspaceSnapshot,
 } from "@provena/application";
-import { sourcingSearchSpecSchema } from "@provena/contracts";
+import {
+  sourcingSearchSpecSchema,
+  type SourcingStrategyAnalysisRecord,
+  type SourcingStrategyAnalysisRecordSuggestion,
+} from "@provena/contracts";
 
 import {
   toSourcingChecklistDefinitionsView,
@@ -628,9 +632,11 @@ function turnSnapshot(
 ): SourcingChatTurnSnapshot {
   return Object.freeze({
     agentReply: "I set up a search for founding AEs.",
+    analysis: null,
     answers: null,
     assumptions: [],
     baseVersionId: null,
+    baseVersionNumber: null,
     completedAt: new Date("2026-09-18T00:05:00.000Z"),
     createdAt: new Date("2026-09-18T00:00:00.000Z"),
     estimate: null,
@@ -700,13 +706,73 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
   const firstTurnId = "66666666-6666-4666-8666-666666666661";
   const secondTurnId = "66666666-6666-4666-8666-666666666662";
   const earlierVersionId = "77777777-7777-4777-8777-777777777771";
+  const appliedVersionId = "77777777-7777-4777-8777-777777777772";
+  const emptyChange = {
+    addValues: null,
+    definition: null,
+    filterField: null,
+    filterMode: null,
+    preference: null,
+    removePreferenceSignal: null,
+    removePreferenceText: null,
+    removeRequirementId: null,
+    removeValues: null,
+    requirement: null,
+  } as const;
+
+  function suggestion(
+    overrides: Partial<SourcingStrategyAnalysisRecordSuggestion> = {},
+  ): SourcingStrategyAnalysisRecordSuggestion {
+    return {
+      appliedVersionId: null,
+      appliedVersionNumber: null,
+      change: {
+        ...emptyChange,
+        addValues: ["Growth Marketing"],
+        filterField: "current_title",
+        filterMode: "exclude",
+      },
+      grounded: [],
+      id: "88888888-8888-4888-8888-888888888881",
+      impact: "narrows",
+      kind: "change_pool_filter",
+      ordinal: 1,
+      status: "pending",
+      title: "Exclude growth marketers",
+      why: "They are not sellers.",
+      ...overrides,
+    };
+  }
+
+  function record(
+    suggestions: readonly SourcingStrategyAnalysisRecordSuggestion[] = [
+      suggestion(),
+    ],
+  ): SourcingStrategyAnalysisRecord {
+    return {
+      facts: {
+        droppedSuggestionCount: 0,
+        poolSize: 1_000,
+        quantified: true,
+        requirementCount: 0,
+        sampleSize: 100,
+        samplePassCount: 90,
+        totalCountRelation: null,
+      },
+      suggestions: [...suggestions],
+      summary: "Too many people match.",
+      verdict: "too_broad",
+    };
+  }
 
   function analysisTurn(
     id: string,
     overrides: Partial<SourcingChatTurnSnapshot> = {},
   ): SourcingChatTurnSnapshot {
     return turnSnapshot({
+      analysis: record(),
       baseVersionId: versionId,
+      baseVersionNumber: 2,
       id,
       kind: "analysis",
       resultVersionId: null,
@@ -727,28 +793,42 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
     ]);
   });
 
-  it("reads none until an analysis exists", () => {
+  it("has no analysis until one exists", () => {
     const view = toSourcingWorkspaceView(
       snapshot({ turns: [turnSnapshot({ id: firstTurnId })] }),
       roleId,
     );
-    expect(view.analysis).toBe("none");
+    expect(view.analysis).toBeNull();
     expect(view.analyzeBlockedReason).toBeNull();
   });
 
   it.each(["pending", "processing"] as const)(
-    "reads running while the analysis is %s and blocks a second one",
+    "reads running while the analysis is %s, and still allows Analyze to reopen it",
     (status) => {
       const view = toSourcingWorkspaceView(
-        snapshot({ turns: [analysisTurn(firstTurnId, { status })] }),
+        snapshot({
+          turns: [
+            analysisTurn(firstTurnId, {
+              analysis: null,
+              progressLabel: "estimating",
+              status,
+            }),
+          ],
+        }),
         roleId,
       );
-      expect(view.analysis).toBe("running");
-      expect(view.analyzeBlockedReason).toBe("turn_active");
+      expect(view.analysis).toMatchObject({
+        baseVersionNumber: 2,
+        progressLabel: "estimating",
+        status: "running",
+        suggestions: [],
+        verdict: null,
+      });
+      expect(view.analyzeBlockedReason).toBeNull();
     },
   );
 
-  it("blocks Analyze while a message turn is running too", () => {
+  it("blocks Analyze while a message turn is running", () => {
     const view = toSourcingWorkspaceView(
       snapshot({ turns: [turnSnapshot({ status: "processing" })] }),
       roleId,
@@ -756,23 +836,142 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
     expect(view.analyzeBlockedReason).toBe("turn_active");
   });
 
-  it("reads ready when the newest analysis assessed the current version", () => {
+  it("reads a finished analysis with its verdict, facts and suggestion cards", () => {
     const view = toSourcingWorkspaceView(
       snapshot({ turns: [analysisTurn(firstTurnId)] }),
       roleId,
     );
-    expect(view.analysis).toBe("ready");
+    expect(view.analysis).toMatchObject({
+      appliedCount: 0,
+      baseVersionNumber: 2,
+      errorCode: null,
+      isCurrent: true,
+      status: "ready",
+      summary: "Too many people match.",
+      turnId: firstTurnId,
+      verdict: "too_broad",
+    });
+    expect(view.analysis?.facts).toMatchObject({
+      poolSize: 1_000,
+      samplePassCount: 90,
+    });
+    expect(view.analysis?.suggestions).toEqual([
+      {
+        appliedVersionNumber: null,
+        changeLines: [
+          {
+            field: "current_title",
+            judged: false,
+            label: "exclude",
+            mode: "exclude",
+            signal: null,
+            subject: "pool",
+            text: "Growth Marketing",
+          },
+        ],
+        id: "88888888-8888-4888-8888-888888888881",
+        impact: "narrows",
+        kind: "change_pool_filter",
+        ordinal: 1,
+        status: "pending",
+        title: "Exclude growth marketers",
+        why: "They are not sellers.",
+      },
+    ]);
     expect(view.analyzeBlockedReason).toBeNull();
   });
 
-  it("reads stale once a later version replaced the one it assessed", () => {
-    const view = toSourcingWorkspaceView(
+  it("is current when it assessed the current version, and outdated when a later version replaced it", () => {
+    const current = toSourcingWorkspaceView(
+      snapshot({ turns: [analysisTurn(firstTurnId)] }),
+      roleId,
+    );
+    const outdated = toSourcingWorkspaceView(
       snapshot({
         turns: [analysisTurn(firstTurnId, { baseVersionId: earlierVersionId })],
       }),
       roleId,
     );
-    expect(view.analysis).toBe("stale");
+    expect(current.analysis?.isCurrent).toBe(true);
+    expect(outdated.analysis?.isCurrent).toBe(false);
+  });
+
+  it("stays current when the current version is one of its own applied suggestions", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          analysisTurn(firstTurnId, {
+            analysis: record([
+              suggestion({
+                appliedVersionId: versionId,
+                appliedVersionNumber: 2,
+                status: "applied",
+              }),
+            ]),
+            baseVersionId: earlierVersionId,
+            baseVersionNumber: 1,
+          }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.analysis).toMatchObject({
+      appliedCount: 1,
+      baseVersionNumber: 1,
+      isCurrent: true,
+    });
+    expect(view.analysis?.suggestions[0]).toMatchObject({
+      appliedVersionNumber: 2,
+      status: "applied",
+    });
+  });
+
+  it("is outdated when the current version came from somewhere other than its suggestions", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          analysisTurn(firstTurnId, {
+            analysis: record([
+              suggestion({
+                appliedVersionId,
+                appliedVersionNumber: 2,
+                status: "applied",
+              }),
+            ]),
+            baseVersionId: earlierVersionId,
+          }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.analysis?.isCurrent).toBe(false);
+  });
+
+  it("counts only applied suggestions, not dismissed ones", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          analysisTurn(firstTurnId, {
+            analysis: record([
+              suggestion({ status: "dismissed" }),
+              suggestion({
+                appliedVersionId: versionId,
+                appliedVersionNumber: 2,
+                id: "88888888-8888-4888-8888-888888888882",
+                ordinal: 2,
+                status: "applied",
+              }),
+            ]),
+          }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.analysis?.appliedCount).toBe(1);
+    expect(view.analysis?.suggestions.map((entry) => entry.status)).toEqual([
+      "dismissed",
+      "applied",
+    ]);
   });
 
   it("judges the newest analysis, not an older one", () => {
@@ -785,34 +984,121 @@ describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
       }),
       roleId,
     );
-    expect(view.analysis).toBe("ready");
+    expect(view.analysis?.turnId).toBe(secondTurnId);
+    expect(view.analysis?.isCurrent).toBe(true);
   });
 
   it.each(["failed", "dead_lettered"] as const)(
-    "reads failed when the analysis ended %s and nothing came after it",
+    "reads failed with its error code when the analysis ended %s",
     (status) => {
       const view = toSourcingWorkspaceView(
         snapshot({
-          turns: [analysisTurn(firstTurnId, { agentReply: null, status })],
+          turns: [
+            analysisTurn(firstTurnId, {
+              agentReply: null,
+              analysis: null,
+              errorCode: "provider_timeout",
+              status,
+            }),
+          ],
         }),
         roleId,
       );
-      expect(view.analysis).toBe("failed");
+      expect(view.analysis).toMatchObject({
+        errorCode: "provider_timeout",
+        status: "failed",
+      });
       expect(view.analyzeBlockedReason).toBeNull();
     },
   );
 
-  it("forgets a failed analysis once the chat has moved on", () => {
+  it("describes each kind of change by what it adds, excludes or removes", () => {
+    const requirement = {
+      allowance: { max: null, min: null },
+      id: "req_fit",
+      label: "Current work is outbound selling",
+      origin: "member" as const,
+      rule: {
+        kind: "judgement" as const,
+        text: "Currently sells software",
+      },
+    };
     const view = toSourcingWorkspaceView(
       snapshot({
         turns: [
-          analysisTurn(firstTurnId, { agentReply: null, status: "failed" }),
-          turnSnapshot({ id: secondTurnId }),
+          analysisTurn(firstTurnId, {
+            analysis: record([
+              suggestion({
+                change: { ...emptyChange, requirement },
+                id: "88888888-8888-4888-8888-888888888883",
+                kind: "add_requirement",
+                ordinal: 1,
+              }),
+              suggestion({
+                change: { ...emptyChange, removeRequirementId: "req_gone" },
+                id: "88888888-8888-4888-8888-888888888884",
+                kind: "remove_requirement",
+                ordinal: 2,
+              }),
+              suggestion({
+                change: {
+                  ...emptyChange,
+                  filterField: "current_title",
+                  filterMode: "include",
+                  removeValues: ["Growth"],
+                },
+                id: "88888888-8888-4888-8888-888888888885",
+                impact: "widens",
+                ordinal: 3,
+              }),
+              suggestion({
+                change: {
+                  ...emptyChange,
+                  removePreferenceSignal: "promoted_into_current_role",
+                },
+                id: "88888888-8888-4888-8888-888888888886",
+                impact: "order_only",
+                kind: "remove_preference",
+                ordinal: 4,
+              }),
+            ]),
+          }),
         ],
       }),
       roleId,
     );
-    expect(view.analysis).toBe("none");
+    const lines = view.analysis?.suggestions.map((entry) => entry.changeLines);
+    expect(lines?.[0]).toEqual([
+      expect.objectContaining({
+        judged: true,
+        label: "add",
+        subject: "requirement",
+        text: "Current work is outbound selling",
+      }),
+    ]);
+    expect(lines?.[1]).toEqual([
+      expect.objectContaining({
+        label: "remove",
+        subject: "requirement",
+        text: "req_gone",
+      }),
+    ]);
+    expect(lines?.[2]).toEqual([
+      expect.objectContaining({
+        field: "current_title",
+        label: "remove",
+        mode: "include",
+        subject: "pool",
+        text: "Growth",
+      }),
+    ]);
+    expect(lines?.[3]).toEqual([
+      expect.objectContaining({
+        label: "remove",
+        signal: "promoted_into_current_role",
+        subject: "preference",
+      }),
+    ]);
   });
 
   it("blocks Analyze for a chat with no saved strategy", () => {

@@ -73,6 +73,7 @@ import {
 } from "@/features/roles/sourcing-action-state";
 import { sourcingStepHref } from "@/features/roles/sourcing-step-view-model";
 import type {
+  SourcingAnalysisView,
   SourcingAnalyzeBlockedReason,
   SourcingApprovalBlockedReason,
   SourcingChatEstimateProjectionView,
@@ -87,6 +88,7 @@ import {
   useSuggestedTimeZone,
 } from "@/features/roles/components/sourcing/role-time-zone-field";
 import { cn } from "@/lib/utils";
+import { SourcingAnalysisDialog } from "./sourcing-analysis-dialog";
 import { useSourcingPollHold } from "./sourcing-status-poller";
 
 // `useTranslations` is generic over the namespace it is called with; without
@@ -220,6 +222,25 @@ function analyzeBlockedText(
     case "turn_active":
       return t("analysis.blocked.turnActive");
   }
+}
+
+/** The analysis a press of Analyze is about to create, shown in the dialog
+ * until the route carries the queued turn, so a finished analysis of an
+ * earlier checklist never stands in for the one being made. */
+function queuedAnalysisView(view: SourcingWorkspaceView): SourcingAnalysisView {
+  return {
+    appliedCount: 0,
+    baseVersionNumber: view.versionMeta?.versionNumber ?? null,
+    errorCode: null,
+    facts: null,
+    isCurrent: true,
+    progressLabel: "queued",
+    status: "running",
+    suggestions: [],
+    summary: null,
+    turnId: "queued",
+    verdict: null,
+  };
 }
 
 const runErrorKeys = {
@@ -819,11 +840,13 @@ export function SourcingActionFooter({
   activation,
   archived: roleArchived,
   reviewCount,
+  roleTitle,
   view,
 }: Readonly<{
   activation: SourcingActivationData;
   archived: boolean;
   reviewCount: number;
+  roleTitle: string;
   view: SourcingWorkspaceView;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
@@ -861,11 +884,16 @@ export function SourcingActionFooter({
 
   // PRO-467. The key is minted per submission, following the chat's send: a
   // key shared across presses would replay a finished analysis instead of
-  // asking for a new one.
+  // asking for a new one. A refusal closes the dialog that opened with the
+  // press, so the footer's alert is the only thing on screen.
+  const [analysisDialogOpen, setAnalysisDialogOpen] = useState(false);
+  const [suggestionBusyId, setSuggestionBusyId] = useState<string | null>(null);
   const [analyzeState, analyzeFormAction, isAnalyzePending] = useActionState(
-    (previousState: SourcingAnalysisActionState, formData: FormData) => {
+    async (previousState: SourcingAnalysisActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
-      return analyzeSourcingStrategyAction(previousState, formData);
+      const next = await analyzeSourcingStrategyAction(previousState, formData);
+      if (next.status === "error") setAnalysisDialogOpen(false);
+      return next;
     },
     idleSourcingAnalysisActionState,
   );
@@ -1098,22 +1126,42 @@ export function SourcingActionFooter({
     view.latestRun === null ? t("footer.runSearch") : t("run.runAgain");
 
   // Analyze is optional and never gates Approve: it is blocked only by what
-  // the request door would refuse, and its caption says where the newest
-  // analysis stands.
+  // the request door would refuse. A running, failed or current analysis
+  // reopens its dialog instead of asking for another one; only an analysis
+  // of an earlier checklist is replaced by a new one.
+  const analysis = view.analysis;
   const analyzeBlockedReason = readOnlyReason ?? view.analyzeBlockedReason;
-  const analyzeRunning = isAnalyzePending || view.analysis === "running";
-  const analyzeDisabled = isAnalyzePending || analyzeBlockedReason !== null;
+  const analyzeRunning =
+    isAnalyzePending || (analysis !== null && analysis.status === "running");
+  const analyzeReopens =
+    !isAnalyzePending &&
+    analysis !== null &&
+    (analysis.status !== "ready" || analysis.isCurrent);
+  const analyzeDisabled =
+    isAnalyzePending || (analyzeBlockedReason !== null && !analyzeReopens);
+  const dialogAnalysis: SourcingAnalysisView | null = isAnalyzePending
+    ? queuedAnalysisView(view)
+    : analysis;
   const analyzeCaption = analyzeRunning
     ? t("footer.analyzing")
-    : analyzeBlockedReason !== null
-      ? analyzeBlockedText(t, analyzeBlockedReason)
-      : view.analysis === "ready" && view.versionMeta !== null
-        ? t("footer.analysisReady", { version: view.versionMeta.versionNumber })
-        : view.analysis === "stale"
-          ? t("footer.analysisStale")
-          : view.analysis === "failed"
-            ? t("footer.analysisFailed")
-            : t("footer.analyzeHint");
+    : analysis === null
+      ? analyzeBlockedReason !== null
+        ? analyzeBlockedText(t, analyzeBlockedReason)
+        : t("footer.analyzeHint")
+      : analysis.status === "failed"
+        ? t("footer.analysisFailed")
+        : !analysis.isCurrent
+          ? analysis.baseVersionNumber === null
+            ? t("footer.analyzeHint")
+            : t("footer.analysisOutdated", {
+                version: analysis.baseVersionNumber,
+              })
+          : analysis.appliedCount > 0
+            ? t("footer.analysisApplied", {
+                applied: analysis.appliedCount,
+                total: analysis.suggestions.length,
+              })
+            : t("footer.analysisReady", { count: analysis.suggestions.length });
 
   const reviewHref = sourcingStepHref(view.roleId, search, "review") as Route;
   const reviewPrimaryLink =
@@ -1228,6 +1276,10 @@ export function SourcingActionFooter({
             aria-describedby={analyzeNoteId}
             className={touchTarget}
             disabled={analyzeDisabled}
+            onClick={(event) => {
+              setAnalysisDialogOpen(true);
+              if (analyzeReopens) event.preventDefault();
+            }}
             type="submit"
             variant="outline"
           >
@@ -1478,6 +1530,21 @@ export function SourcingActionFooter({
       />
       <RunRequestFeedback id={runErrorId} state={runState} t={t} />
       <RunRequestFeedback id={findMoreErrorId} state={findMoreState} t={t} />
+
+      {view.threadId === null || dialogAnalysis === null ? null : (
+        <SourcingAnalysisDialog
+          analysis={dialogAnalysis}
+          analyzeAction={analyzeFormAction}
+          analyzePending={isAnalyzePending}
+          busyId={suggestionBusyId}
+          onBusy={setSuggestionBusyId}
+          onOpenChange={setAnalysisDialogOpen}
+          open={analysisDialogOpen}
+          roleId={view.roleId}
+          roleTitle={roleTitle}
+          threadId={view.threadId}
+        />
+      )}
 
       <Dialog
         onOpenChange={setFindMoreCreditCapDialogOpen}

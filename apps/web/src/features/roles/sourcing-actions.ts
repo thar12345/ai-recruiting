@@ -5,6 +5,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  applySourcingAnalysisSuggestion,
   archiveSourcingChatThread,
   compileSourcingSearch,
   activateRoleForSourcing,
@@ -18,6 +19,7 @@ import {
   requestSourcingRunRescore,
   restoreSourcingChatThread,
   saveSourcingChecklistTuning,
+  setSourcingAnalysisSuggestionStatus,
   setSourcingStrategyApproval,
   type SourcingChecklistTuningEdit,
 } from "@provena/application";
@@ -43,6 +45,7 @@ import type {
   SourcingActionState,
   SourcingActivationActionState,
   SourcingAnalysisActionState,
+  SourcingAnalysisSuggestionActionState,
   SourcingApprovalActionState,
   SourcingChatActionState,
   SourcingChatAnswerActionState,
@@ -934,7 +937,8 @@ function analysisState(
  * else: the analysis is a sourcing chat turn of kind `analysis`, so the words
  * of the turn are fixed in the database and no version is ever written. It
  * hands off exactly like `sendSourcingMessageAction` -- the persisted turn is
- * woken through the outbox and the chat's poller shows the reply.
+ * woken through the outbox -- but it is not conversation: the Sourcing tab's
+ * poller follows it and the analysis dialog shows its progress and result.
  */
 export async function analyzeSourcingStrategyAction(
   _previousState: SourcingAnalysisActionState,
@@ -1001,6 +1005,172 @@ export async function analyzeSourcingStrategyAction(
   });
   refresh();
   return analysisState({ status: "sent" });
+}
+
+const analysisSuggestionInputSchema = z
+  .object({
+    roleId: z.uuid(),
+    suggestionId: z.uuid(),
+    threadId: z.uuid(),
+  })
+  .strict();
+
+function suggestionState(
+  value: Exclude<SourcingAnalysisSuggestionActionState, { status: "idle" }>,
+): SourcingAnalysisSuggestionActionState {
+  return Object.freeze(value);
+}
+
+type SuggestionWorkspaceErrorCode =
+  | "sourcing_analysis_suggestion_applied"
+  | "sourcing_analysis_suggestion_dismissed"
+  | "sourcing_analysis_suggestion_not_found"
+  | "sourcing_analysis_suggestion_stale"
+  | "sourcing_workspace_conflict"
+  | "sourcing_workspace_forbidden"
+  | "sourcing_workspace_invalid_spec"
+  | "sourcing_workspace_role_brain_not_approved"
+  | "sourcing_workspace_role_locked"
+  | "sourcing_workspace_role_not_found"
+  | "sourcing_workspace_thread_archived"
+  | "sourcing_workspace_thread_not_found";
+
+/** One place maps a refusal of either suggestion command, so the two cannot
+ * disagree about what a Member is told. */
+function suggestionRefusal(
+  code: SuggestionWorkspaceErrorCode,
+): SourcingAnalysisSuggestionActionState {
+  switch (code) {
+    case "sourcing_workspace_forbidden":
+      return redirect("/not-authorized");
+    case "sourcing_analysis_suggestion_stale":
+      // The checklist moved since the analysis: refresh so the Member sees
+      // the version that is actually current.
+      refresh();
+      return suggestionState({ code: "stale", status: "error" });
+    case "sourcing_workspace_conflict":
+    case "sourcing_workspace_thread_archived":
+      refresh();
+      return suggestionState({ code: "conflict", status: "error" });
+    case "sourcing_analysis_suggestion_dismissed":
+      refresh();
+      return suggestionState({ code: "dismissed", status: "error" });
+    case "sourcing_analysis_suggestion_applied":
+      refresh();
+      return suggestionState({ code: "applied", status: "error" });
+    case "sourcing_analysis_suggestion_not_found":
+    case "sourcing_workspace_role_not_found":
+    case "sourcing_workspace_thread_not_found":
+      return suggestionState({ code: "not-found", status: "error" });
+    case "sourcing_workspace_role_locked":
+      return suggestionState({ code: "role-locked", status: "error" });
+    case "sourcing_workspace_role_brain_not_approved":
+      return suggestionState({
+        code: "role-brain-not-approved",
+        status: "error",
+      });
+    case "sourcing_workspace_invalid_spec":
+      return suggestionState({ code: "invalid-request", status: "error" });
+  }
+}
+
+/**
+ * PRO-467. Apply one suggestion of an analysis to the chat's strategy.
+ *
+ * The browser names the Role, the chat and the suggestion and nothing else:
+ * `applySourcingAnalysisSuggestion` re-reads the workspace, re-derives the
+ * change onto the version that is current now, validates it as a chat turn's
+ * spec is validated, and saves it as a new version through the edit door.
+ * Applying to an approved strategy withdraws the approval, as any edit does.
+ */
+export async function applySourcingAnalysisSuggestionAction(
+  _previousState: SourcingAnalysisSuggestionActionState,
+  formData: FormData,
+): Promise<SourcingAnalysisSuggestionActionState> {
+  const actor = await requireActiveMember();
+  const input = analysisSuggestionInputSchema.safeParse(
+    exactFormData(formData, new Set(["roleId", "suggestionId", "threadId"])),
+  );
+  if (!input.success) {
+    return suggestionState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    applySourcingAnalysisSuggestion(
+      database,
+      { now: () => new Date() },
+      {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        correlationId: randomUUID(),
+        roleId: input.data.roleId,
+        strategyId: input.data.threadId,
+        suggestionId: input.data.suggestionId,
+      },
+    ),
+  );
+  if (result === null) {
+    return suggestionState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) return suggestionRefusal(result.error.code);
+
+  refresh();
+  return suggestionState({
+    result: "applied",
+    status: "success",
+    versionNumber: result.versionNumber,
+  });
+}
+
+const analysisSuggestionStatusInputSchema = z
+  .object({
+    roleId: z.uuid(),
+    status: z.enum(["dismissed", "pending"]),
+    suggestionId: z.uuid(),
+    threadId: z.uuid(),
+  })
+  .strict();
+
+/**
+ * PRO-467. Dismiss one suggestion of an analysis, or undo a dismissal. A
+ * dismissed suggestion changes nothing in the strategy; it only stops asking.
+ */
+export async function setSourcingAnalysisSuggestionStatusAction(
+  _previousState: SourcingAnalysisSuggestionActionState,
+  formData: FormData,
+): Promise<SourcingAnalysisSuggestionActionState> {
+  const actor = await requireActiveMember();
+  const input = analysisSuggestionStatusInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set(["roleId", "status", "suggestionId", "threadId"]),
+    ),
+  );
+  if (!input.success) {
+    return suggestionState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    setSourcingAnalysisSuggestionStatus(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      roleId: input.data.roleId,
+      status: input.data.status,
+      strategyId: input.data.threadId,
+      suggestionId: input.data.suggestionId,
+    }),
+  );
+  if (result === null) {
+    return suggestionState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) return suggestionRefusal(result.error.code);
+
+  refresh();
+  return suggestionState({
+    result: result.status === "dismissed" ? "dismissed" : "restored",
+    status: "success",
+  });
 }
 
 const maximumAnswersJsonLength = 2_000;

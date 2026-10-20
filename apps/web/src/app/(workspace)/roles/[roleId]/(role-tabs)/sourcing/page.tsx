@@ -209,6 +209,7 @@ async function SourcingSection({
           </Suspense>
         ) : null
       }
+      roleTitle={workspace.view.title}
       step={step}
     />
   );
