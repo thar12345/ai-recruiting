@@ -33,9 +33,9 @@ export interface ReviewedPromptExpectation {
 }
 
 /**
- * These prompts are deliberately seeded inactive. Local operators activate an
- * exact reviewed version through topology, schema, identity and content-hash
- * checks. Selecting one capability leaves every other prompt unchanged.
+ * Local lifecycle commands pin exact reviewed versions through topology,
+ * schema, identity and content-hash checks. A prompt already activated by a
+ * migration is reported as active; selecting one leaves every other unchanged.
  */
 export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
   Object.freeze([

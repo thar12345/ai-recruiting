@@ -29,7 +29,8 @@
 -- - a submission leaving `awaiting_delivery`: delivery is not built, so Submit
 --   succeeding again after the first submission settles cannot be reached; the
 --   refusal while it is in flight is asserted;
--- - a `candidate_reply` job: its prompt is inactive here; suite 144 drafts one.
+-- - a `candidate_reply` job: these threads have no original sending mailbox;
+--   suite 144 supplies one and drafts a reply.
 begin;
 select plan(90);
 grant provena_web, provena_worker to postgres with inherit false, set true;
@@ -583,8 +584,11 @@ select ok(
   'a lost-response retry replays the job; another Member with the same key conflicts');
 select is(pg_temp.dv('rq-1-in-progress', 'outcome'), 'draft_in_progress',
   'one live drafting job per candidacy and kind: a second request is refused');
-select is(pg_temp.dv('rq-reply-kind', 'outcome'), 'prompt_unavailable',
-  'a reply draft is refused while its prompt is inactive, so no candidate_reply job exists');
+select ok(
+  pg_temp.dv('rq-reply-kind', 'outcome') = 'not_found'
+  and private.triage_thread_reply_mailbox(pg_temp.k('c2')) is null
+  and not exists(select 1 from app.message_draft_jobs where kind = 'candidate_reply'),
+  'a reply draft without its original sending mailbox is refused and writes no job');
 select is(pg_temp.dv('rq-bad-kind', 'outcome') || ',' || pg_temp.dv('rq-complaint-without-draft', 'outcome'),
   'invalid_request,invalid_request',
   'an unknown draft kind and a complaint without a previous draft are invalid');

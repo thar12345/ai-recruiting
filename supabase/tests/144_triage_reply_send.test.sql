@@ -29,8 +29,7 @@
 --   observations);
 -- - a second thread on one candidacy (a provider race; suite 141 builds it the
 --   same way);
--- - an elapsed lease and a send queued a day ago (time passing) and the reply prompt's activation (a
---   later, separate seed, as suites 135 and 141 activate theirs).
+-- - an elapsed lease and a send queued a day ago (time passing).
 begin;
 select plan(160);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
@@ -47,7 +46,7 @@ insert into auth.users(id) values (pg_temp.tid(1)), (pg_temp.tid(2)), (pg_temp.t
 set local role provena_migrator;
 
 -- ---------------------------------------------------------------------------
--- The reply draft prompt is seeded inactive
+-- The reviewed reply draft prompt is active after migrations
 -- ---------------------------------------------------------------------------
 
 select is(
@@ -55,9 +54,9 @@ select is(
    where id = 'b7000000-0000-4000-8000-000000000003'
      and capability = 'triage_reply_draft' and version_number = 1
      and provider = 'openai' and model_default = 'gpt-5.6-luna'
-     and activated_at is null and retired_at is null),
+     and activated_at is not null and retired_at is null),
   1,
-  'triage_reply_draft v1 is seeded exactly once and inactive');
+  'triage_reply_draft v1 is active exactly once after migrations');
 select is(
   (select output_schema_json from app.ai_prompt_versions
    where capability = 'triage_reply_draft' and version_number = 1),
@@ -545,6 +544,10 @@ select pg_temp.keep_thread('cu1', pg_temp.conv(pg_temp.m('u1')));
 -- Reply drafting
 -- ---------------------------------------------------------------------------
 
+savepoint unavailable_reply_prompt;
+update app.ai_prompt_versions set retired_at = now()
+where capability = 'triage_reply_draft' and version_number = 1;
+
 set local role provena_web;
 insert into tr select 'dr-inactive', to_jsonb(r) from private.request_message_draft(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.k('c1'), pg_temp.tid(5001), pg_temp.tid(900), 'candidate_reply', null, null, null, null) as r;
@@ -553,10 +556,9 @@ set local role provena_migrator;
 select ok(
   pg_temp.dv('dr-inactive', 'outcome') = 'prompt_unavailable'
   and not exists(select 1 from app.message_draft_jobs where kind = 'candidate_reply'),
-  'with the reply prompt inactive a reply draft is refused and writes no job');
+  'without an active reply prompt a reply draft is refused and writes no job');
 
-update app.ai_prompt_versions set activated_at = now()
-where capability = 'triage_reply_draft' and version_number = 1;
+rollback to savepoint unavailable_reply_prompt;
 
 set local role provena_web;
 insert into tr select 'dr-1', to_jsonb(r) from private.request_message_draft(pg_temp.tid(11), pg_temp.tid(1),

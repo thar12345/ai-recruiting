@@ -359,7 +359,6 @@ export function ReplyComposer({
       loadSequence.current += 1;
       switch (state.status) {
         case "drafting":
-          setComposer((current) => ({ ...current, mode: "draft" }));
           setDraftView((current) => ({
             draft: current?.draft ?? null,
             jobSourceReplyMessageId: answerableRef.current,
@@ -512,6 +511,8 @@ export function ReplyComposer({
   const sendDisabled = pending || waiting || !sanitized.ok || sendOff !== null;
 
   function writeItMyself() {
+    // An outstanding read must not start a draft after the Member opts out.
+    loadSequence.current += 1;
     setComposer({ base: null, mode: "hand", text: "" });
     setRegenerateOpen(false);
     setRequestFailure(null);

@@ -394,7 +394,9 @@ describe("schema compatibility", () => {
     // available, so only the web minimum and checked head advance.
     // Explicit non-expiring approval changes no runtime door signature or shape.
     // Existing web/worker builds accept it; only the checked head advances.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020042521");
+    // Activating the existing triage reply prompt changes no runtime contract.
+    // All floors stay unchanged.
+    expect(MAX_SCHEMA_REVISION).toBe("20261020142140");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019172537");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019064524");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
