@@ -9,10 +9,11 @@ import {
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
+  type CompleteSourcingChatTurnCommand,
   type RequestSourcingChatTurnCommand,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
-  type SourcingChatEnvelopeValidator,
+  type SourcingChatAnalysisValidator,
   type SourcingChatTurnClaim,
   type SourcingChatTurnPort,
   type SourcingExploreValuesPort,
@@ -2522,7 +2523,56 @@ describe("running an analysis turn (PRO-467)", () => {
     totalCount: 18000,
     totalCountRelation: "exact",
   });
-  const analysisReply =
+  const noChange = {
+    addValues: null,
+    definition: null,
+    filterField: null,
+    filterMode: null,
+    preference: null,
+    removePreferenceSignal: null,
+    removePreferenceText: null,
+    removeRequirementId: null,
+    removeValues: null,
+    requirement: null,
+  };
+  const addSelling = Object.freeze({
+    change: {
+      ...noChange,
+      requirement: {
+        allowance: { min: null, max: null },
+        id: "sells-for-a-living",
+        label: "Current work is selling",
+        origin: "agent",
+        rule: {
+          ...nullFlatKeys,
+          kind: "judgement",
+          text: "Is their current job selling?",
+        },
+      },
+    },
+    impact: "narrows" as const,
+    kind: "add_requirement" as const,
+    title: "Check that their current work is selling",
+    why: "A title word does not show the work.",
+  });
+  const addTitles = Object.freeze({
+    change: {
+      ...noChange,
+      addValues: ["Account Executive"],
+      filterField: "current_title" as const,
+      filterMode: "include" as const,
+    },
+    impact: "widens" as const,
+    kind: "change_pool_filter" as const,
+    title: "Add sales titles",
+    why: "Sellers are not all titled with the word.",
+  });
+  const duplicateTitle = Object.freeze({
+    ...addTitles,
+    change: { ...addTitles.change, addValues: ["Growth"] },
+    title: "Add a title the pool already has",
+  });
+  const analysisSummary =
     "The title filter alone sweeps in people who only carry the word.";
 
   function analysisClaim(
@@ -2533,6 +2583,7 @@ describe("running an analysis turn (PRO-467)", () => {
       baseVersionId: ids.version,
       kind: "analysis",
       memberMessage: "Analyze the current sourcing strategy.",
+      schemaVersion: 1,
       strategyId: ids.strategy,
       ...overrides,
     });
@@ -2559,19 +2610,19 @@ describe("running an analysis turn (PRO-467)", () => {
   }
 
   function analysisOutcome(
-    overrides: Partial<{ questions: unknown; spec: unknown }> = {},
+    suggestions: readonly unknown[] = [addSelling],
   ): SourcingChatAgentOutcome {
     return Object.freeze({
-      assumptions: [],
+      analysis: {
+        suggestions: [...suggestions],
+        summary: analysisSummary,
+        verdict: "too_broad" as const,
+      },
       costMinor: 0,
       inputTokenCount: 10,
-      outcome: "drafted" as const,
+      outcome: "analyzed" as const,
       outputTokenCount: 20,
-      questions: null,
-      reply: analysisReply,
-      spec: null,
-      ...overrides,
-    });
+    }) as SourcingChatAgentOutcome;
   }
 
   const noTools = Object.freeze({
@@ -2587,9 +2638,16 @@ describe("running an analysis turn (PRO-467)", () => {
     return { respond } satisfies SourcingChatAgentPort;
   }
 
-  it("completes with no spec, no questions and no estimate, and tells the agent it is an analysis", async () => {
+  function completedWith(
+    database: ReturnType<typeof analysisPort>,
+  ): CompleteSourcingChatTurnCommand {
+    return vi.mocked(database.completeSourcingChatTurn).mock
+      .calls[0]![0] as CompleteSourcingChatTurnCommand;
+  }
+
+  it("completes with the assessment, no spec and no question bundle", async () => {
     const database = analysisPort();
-    const analyst = recordingAgent(analysisOutcome());
+    const analyst = recordingAgent(analysisOutcome([addSelling, addTitles]));
     const result = await runSourcingChatTurn(
       database,
       analyst,
@@ -2601,25 +2659,84 @@ describe("running an analysis turn (PRO-467)", () => {
     expect(result.outcome).toBe("unchanged");
     expect(result.resultVersionId).toBeNull();
     expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
-    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentReply: analysisReply,
-        criteriaDisplayText: null,
-        estimate: null,
-        filtersDisplayText: null,
-        preview: null,
-        questions: null,
-        spec: null,
-        webSources: [],
-      }),
+    const completed = completedWith(database);
+    expect(completed).toMatchObject({
+      agentReply: analysisSummary,
+      assumptions: [],
+      criteriaDisplayText: null,
+      estimate: null,
+      filtersDisplayText: null,
+      preview: null,
+      questions: null,
+      spec: null,
+      webSources: [],
+    });
+    expect(completed.analysis).toMatchObject({
+      facts: {
+        droppedSuggestionCount: 0,
+        poolSize: null,
+        quantified: false,
+        requirementCount: 1,
+      },
+      summary: analysisSummary,
+      verdict: "too_broad",
+    });
+    expect(
+      completed.analysis!.suggestions.map((suggestion) => [
+        suggestion.ordinal,
+        suggestion.kind,
+      ]),
+    ).toEqual([
+      [1, "add_requirement"],
+      [2, "change_pool_filter"],
+    ]);
+    expect(analyst.respond.mock.calls[0]![0]).toMatchObject({
+      baseEstimate: null,
+      memberMessage: "Analyze the current sourcing strategy.",
+      schemaVersion: 1,
+      turnKind: "analysis",
+    });
+  });
+
+  it("stores a requirement in its strict shape, not the model's flat one", async () => {
+    const database = analysisPort();
+    await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome()),
+      noTools,
+      ids.job,
+      clock,
     );
-    expect(analyst.respond.mock.calls[0]![0]).toEqual(
-      expect.objectContaining({
-        baseEstimate: null,
-        memberMessage: "Analyze the current sourcing strategy.",
-        turnKind: "analysis",
-      }),
+    const stored = completedWith(database).analysis!.suggestions[0]!;
+    expect(stored.change.requirement?.rule).toEqual({
+      kind: "judgement",
+      text: "Is their current job selling?",
+    });
+  });
+
+  it("measures the facts from the stored estimate of the base", async () => {
+    const database = analysisPort({
+      baseEstimate: storedEstimate,
+      baseVersionEstimated: true,
+    });
+    await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome()),
+      noTools,
+      ids.job,
+      clock,
     );
+    expect(completedWith(database).analysis!.facts).toEqual({
+      droppedSuggestionCount: 0,
+      poolSize: 18000,
+      quantified: true,
+      requirementCount: 1,
+      sampleSize: 100,
+      samplePassCount: 4,
+      totalCountRelation: "exact",
+    });
+    // The stored estimate is reused, never persisted a second time.
+    expect(completedWith(database).estimate).toBeNull();
   });
 
   it("hands the agent the stored estimate of the base spec, and nothing it cannot parse", async () => {
@@ -2652,7 +2769,136 @@ describe("running an analysis turn (PRO-467)", () => {
     expect(malformed.respond.mock.calls[0]![0].baseEstimate).toBeNull();
   });
 
-  it("tells a message turn it is a message", async () => {
+  it("drops a suggestion that does not apply to the analyzed spec and counts it", async () => {
+    const database = analysisPort();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([duplicateTitle, addSelling])),
+      noTools,
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("unchanged");
+    const completed = completedWith(database);
+    expect(completed.analysis!.facts.droppedSuggestionCount).toBe(1);
+    expect(
+      completed.analysis!.suggestions.map((suggestion) => [
+        suggestion.ordinal,
+        suggestion.kind,
+      ]),
+    ).toEqual([[1, "add_requirement"]]);
+  });
+
+  it("still completes when every suggestion is dropped", async () => {
+    const database = analysisPort();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([duplicateTitle])),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(result.outcome).toBe("unchanged");
+    expect(completedWith(database).analysis).toMatchObject({
+      facts: { droppedSuggestionCount: 1 },
+      suggestions: [],
+    });
+  });
+
+  it("completes an analysis with no suggestion at all", async () => {
+    const database = analysisPort();
+    await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([])),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(completedWith(database).analysis).toMatchObject({
+      facts: { droppedSuggestionCount: 0 },
+      suggestions: [],
+    });
+  });
+
+  it("drops a suggestion that fails the schema, as it would reject a chat spec", async () => {
+    const database = analysisPort();
+    const badRequirement = {
+      ...addSelling,
+      change: {
+        ...addSelling.change,
+        requirement: {
+          ...addSelling.change.requirement,
+          id: "Not A Slug",
+        },
+      },
+    };
+    await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([badRequirement, addSelling])),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(completedWith(database).analysis!.facts.droppedSuggestionCount).toBe(
+      1,
+    );
+  });
+
+  it("refuses a spec-shaped answer to an analysis terminally, writing nothing", async () => {
+    const database = analysisPort();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(validSpec)),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(result.outcome).toBe("failed");
+    expect(result.errorCode).toBe("sourcing_chat_output_invalid");
+    expect(result.failureReason).toBe("envelope_schema_invalid");
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "sourcing_chat_output_invalid",
+        errorDetail: { reason: "envelope_schema_invalid" },
+        retryable: false,
+      }),
+    );
+  });
+
+  it("refuses an analysis-shaped answer to a message terminally", async () => {
+    const database = port();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome()),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(result.outcome).toBe("failed");
+    expect(result.failureReason).toBe("envelope_schema_invalid");
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("gives the agent a repair validator that names the suggestions that do not apply", async () => {
+    const analyst = recordingAgent(analysisOutcome());
+    await runSourcingChatTurn(analysisPort(), analyst, noTools, ids.job, clock);
+    const validate: SourcingChatAnalysisValidator =
+      analyst.respond.mock.calls[0]![0].validateAnalysis;
+    const analysis = (suggestions: readonly unknown[]) => ({
+      suggestions: [...suggestions] as never,
+      summary: analysisSummary,
+      verdict: "too_broad" as const,
+    });
+    expect(validate(analysis([addSelling, addTitles]))).toBeNull();
+    const issues = validate(analysis([addSelling, duplicateTitle]));
+    expect(issues?.map((issue) => [issue.code, issue.path])).toEqual([
+      ["filter_value_exists", "suggestions.1.change"],
+    ]);
+  });
+
+  it("tells a message turn it is a message and gives it no analysis validator behaviour to rely on", async () => {
     const analyst = recordingAgent(drafted(null));
     await runSourcingChatTurn(
       port({
@@ -2733,80 +2979,16 @@ describe("running an analysis turn (PRO-467)", () => {
 
     expect(result.outcome).toBe("unchanged");
     expect(previewPeople).toHaveBeenCalledTimes(1);
-    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        estimate: expect.objectContaining({ sampleSize: expect.any(Number) }),
-        questions: null,
-        spec: null,
-      }),
+    const completed = completedWith(database);
+    expect(completed.estimate).toEqual(
+      expect.objectContaining({ sampleSize: expect.any(Number) }),
     );
-  });
-
-  it("fails terminally, writing no version, when the analysis returns a spec", async () => {
-    const database = analysisPort();
-    const result = await runSourcingChatTurn(
-      database,
-      agent(analysisOutcome({ spec: validSpec })),
-      noTools,
-      ids.job,
-      clock,
+    expect(completed.questions).toBeNull();
+    expect(completed.spec).toBeNull();
+    // The facts measure the sample this very turn paid for.
+    expect(completed.analysis!.facts.quantified).toBe(true);
+    expect(completed.analysis!.facts.poolSize).toBe(
+      completed.estimate!.totalCount,
     );
-    expect(result.outcome).toBe("failed");
-    expect(result.errorCode).toBe("sourcing_chat_output_invalid");
-    expect(result.failureReason).toBe("analysis_returned_spec");
-    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
-    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        errorCode: "sourcing_chat_output_invalid",
-        errorDetail: { reason: "analysis_returned_spec" },
-        retryable: false,
-      }),
-    );
-  });
-
-  it("fails terminally when the analysis asks questions", async () => {
-    const database = analysisPort();
-    const result = await runSourcingChatTurn(
-      database,
-      agent(
-        analysisOutcome({
-          questions: [
-            {
-              defaultOptionId: "a",
-              id: "which",
-              options: [
-                { id: "a", label: "A" },
-                { id: "b", label: "B" },
-              ],
-              prompt: "Which one?",
-            },
-          ],
-        }),
-      ),
-      noTools,
-      ids.job,
-      clock,
-    );
-    expect(result.outcome).toBe("failed");
-    expect(result.failureReason).toBe("analysis_returned_questions");
-    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
-  });
-
-  it("gives the agent a repair validator that refuses a spec or questions on an analysis", async () => {
-    const analyst = recordingAgent(analysisOutcome());
-    await runSourcingChatTurn(analysisPort(), analyst, noTools, ids.job, clock);
-    const validate: SourcingChatEnvelopeValidator =
-      analyst.respond.mock.calls[0]![0].validateEnvelope;
-    expect(validate({ questions: null, spec: null })).toBeNull();
-    expect(
-      validate({ questions: null, spec: validSpec })?.map(
-        (issue) => issue.code,
-      ),
-    ).toEqual(["analysis_returned_spec"]);
-    expect(
-      validate({ questions: [{}], spec: validSpec })?.map(
-        (issue) => issue.code,
-      ),
-    ).toEqual(["analysis_returned_spec", "analysis_returned_questions"]);
   });
 });
