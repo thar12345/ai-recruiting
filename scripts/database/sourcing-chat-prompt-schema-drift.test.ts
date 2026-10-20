@@ -354,6 +354,7 @@ test("prompt v24's analysis paragraph is bounded, names its tools and defers to 
     "return spec as null and questions as null",
     "assumptions as an empty list",
     "under 4,000 characters",
+    "no markdown (no asterisks, bold, headings or bullet marks)",
     "too broad, too niche or about right",
     "currentSpecEstimate",
     "call it once with the current spec exactly as given",
