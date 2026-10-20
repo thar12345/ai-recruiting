@@ -107,10 +107,10 @@ export interface SendingFactStore {
    * therefore ABSENT until `settleAttribution` writes it from the provider's own
    * outbound history, rather than being present and possibly wrong.
    *
-   * The same payload carries no message id, no subject and no body: `email_id`
-   * appears only on `reply_received`. So content is unresolved on every
-   * webhook-path send, not merely on some, and every one of them writes
-   * `body_text = ''` against a linked observation marking content unavailable.
+   * A send webhook may identify the provider email resource. That identity
+   * remains on its observation; it is not the email-server Message-ID supplied
+   * by outbound history. Webhook confirmation has no trusted subject or body
+   * and writes `body_text = ''` with content explicitly unavailable.
    *
    * The outbound `app.messages` row it writes MUST carry the link back to the
    * observation this send came from. `app.messages.body_text` is `not null`, and

@@ -19,6 +19,7 @@
 export const provenPgCatalogNames: readonly string[] = [
   '"C"',
   '"unicode"',
+  "abs",
   "acldefault",
   "aclexplode",
   "array_agg",
