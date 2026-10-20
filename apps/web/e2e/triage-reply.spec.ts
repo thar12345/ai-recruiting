@@ -34,9 +34,8 @@ import {
  * through it the way `send-triage-reply-v1` would after the provider answered
  * — accepted, refused or lost. That is this suite's fake reply-send port.
  *
- * Without the seeded `triage_reply_draft` prompt active, a draft request
- * answers "not configured", so the stories that are not about drafting write
- * the reply by hand.
+ * The reply prompt must already be active after migrations. Stories that are
+ * not about drafting choose Write it myself while the fake worker is idle.
  */
 
 const triage = englishMessages.Product.Triage;
@@ -127,16 +126,12 @@ async function openComposer(
   return composer;
 }
 
-/** With the reply prompt inactive the draft fails; write it by hand. */
+/** Choose manual composition while the provider-free draft job is pending. */
 async function writeByHand(composer: Locator, text: string): Promise<void> {
-  await expect(
-    composer.getByText(
-      message(replyCopy.failed, {
-        reason: triage.banners.failedReason.not_configured,
-      }),
-      { exact: true },
-    ),
-  ).toBeVisible({ timeout: draftPollTimeout });
+  await expect(bodyField(composer)).toHaveAttribute(
+    "placeholder",
+    replyCopy.drafting,
+  );
   await composer
     .getByRole("button", { exact: true, name: replyCopy.writeItMyself })
     .first()
@@ -541,14 +536,10 @@ test.describe("Triage reply", () => {
       await page.setViewportSize(viewport);
       const region = await openThread(page, interested);
       const composer = await openComposer(region, interested);
-      await expect(
-        composer.getByText(
-          message(replyCopy.failed, {
-            reason: triage.banners.failedReason.not_configured,
-          }),
-          { exact: true },
-        ),
-      ).toBeVisible({ timeout: draftPollTimeout });
+      await expect(bodyField(composer)).toHaveAttribute(
+        "placeholder",
+        replyCopy.drafting,
+      );
       await audit(page, testInfo, `triage-reply-${viewport.width}-axe`);
     }
   });

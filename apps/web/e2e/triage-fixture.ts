@@ -39,7 +39,7 @@ import {
 
 /** The reviewed `triage_submission_note` v3 seed remains active. */
 const submissionNotePromptId = "b7000000-0000-4000-8000-000000000005";
-/** The `triage_reply_draft` prompt is seeded inactive. */
+/** The reviewed reply prompt is activated by the checked migration chain. */
 const replyDraftPromptId = "b7000000-0000-4000-8000-000000000003";
 
 export type TriageFixtureThread = Readonly<{
@@ -1032,11 +1032,25 @@ export function withSubmissionNotePromptActive<T>(
   return withPromptActive(submissionNotePromptId, operation);
 }
 
-/** A Reply draft needs the seeded `triage_reply_draft` prompt. */
-export function withReplyDraftPromptActive<T>(
+/** Check deployment readiness without repairing the prompt's lifecycle. */
+export async function withReplyDraftPromptActive<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
-  return withPromptActive(replyDraftPromptId, operation);
+  await withMigrator(async (owner) => {
+    const result = only(
+      (
+        await owner.query<{ active: boolean }>(
+          `select activated_at is not null and retired_at is null as active
+             from app.ai_prompt_versions where id = $1::uuid`,
+          [replyDraftPromptId],
+        )
+      ).rows,
+      "reply prompt",
+    );
+    if (!result.active)
+      throw new Error("The migrated reply prompt is inactive");
+  });
+  return operation();
 }
 
 /**
