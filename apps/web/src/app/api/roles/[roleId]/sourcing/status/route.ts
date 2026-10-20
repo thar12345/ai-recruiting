@@ -1,6 +1,9 @@
 import "server-only";
 
-import { loadSourcingStatus } from "@provena/application";
+import {
+  loadLinkedInImportStatus,
+  loadSourcingStatus,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { z } from "zod";
@@ -66,9 +69,27 @@ export async function GET(
     );
     if (result.outcome === "actor_forbidden") return refusal(403);
     if (result.outcome !== "loaded") return refusal(404);
+    const imports = await loadLinkedInImportStatus(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId: params.data.roleId,
+    });
+    if (!imports.ok) {
+      return refusal(imports.error.code === "forbidden" ? 403 : 404);
+    }
 
     const { status } = result;
     const body: SourcingStatusResponse = sourcingStatusResponseSchema.parse({
+      activeImport:
+        imports.active === null
+          ? null
+          : {
+              id: imports.active.importId,
+              rowCount: imports.active.rowCount,
+              runId: imports.active.runId,
+              settledRowCount: imports.active.settledRowCount,
+              status: imports.active.runStatus,
+            },
       activeRun: status.activeRun,
       otherThreadTurnActive: status.otherThreadTurnActive,
       run:

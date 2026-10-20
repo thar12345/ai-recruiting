@@ -23,8 +23,14 @@ const ids = {
 
 const safeDatabaseError = "The runtime database is unavailable.";
 
-function repository(rows: unknown) {
-  const execute = vi.fn().mockResolvedValue(rows);
+const noRunSources = [{ outcome: "loaded", sourcesJson: [] }];
+
+/** Answers the run sources read (the results page's second query) separately
+ * from every other door, which answers `rows`. */
+function repository(rows: unknown, runSources: unknown = noRunSources) {
+  const execute = vi.fn<SourcingRunQueryExecutor>(async (strings) =>
+    strings.join("").includes("load_sourcing_run_sources") ? runSources : rows,
+  );
   return {
     execute,
     port: createSourcingRunRepository(
@@ -465,9 +471,116 @@ describe("loadSourcingRunResultsPage", () => {
         },
       ],
     });
-    expect(execute).toHaveBeenCalledOnce();
+    // The results door, then the run sources read; nothing else.
+    expect(execute).toHaveBeenCalledTimes(2);
     expect(execute.mock.calls[0]).toContain("name:ramp");
+    expect(execute.mock.calls[1]?.[0].join("?")).toContain(
+      "private.load_sourcing_run_sources(",
+    );
+    expect(execute.mock.calls[1]?.slice(1)).toEqual([
+      ids.member,
+      ids.authUser,
+      ids.role,
+      [ids.run],
+    ]);
   });
+
+  it("reads a search run as a search run when the sources read names it", async () => {
+    const { port } = repository(envelope(), [
+      {
+        outcome: "loaded",
+        sourcesJson: [
+          { requestedByName: null, runId: ids.run, source: "crust_search" },
+        ],
+      },
+    ]);
+    await expect(
+      port.loadSourcingRunResultsPage(command),
+    ).resolves.toMatchObject({
+      run: { requestedByName: null, source: "crust_search" },
+    });
+  });
+
+  it("maps an import run's source and who requested it from the sources read", async () => {
+    const { port } = repository(envelope(), [
+      {
+        outcome: "loaded",
+        sourcesJson: [
+          {
+            requestedByName: "Synthetic Operator",
+            runId: ids.run,
+            source: "linkedin_url_import",
+          },
+        ],
+      },
+    ]);
+    await expect(
+      port.loadSourcingRunResultsPage(command),
+    ).resolves.toMatchObject({
+      outcome: "loaded",
+      run: {
+        id: ids.run,
+        requestedByName: "Synthetic Operator",
+        source: "linkedin_url_import",
+      },
+    });
+  });
+
+  it("keeps the results door's own run keys: a key it does not know is refused", async () => {
+    const { port } = repository(
+      envelope({ runJson: { ...run, source: "linkedin_url_import" } }),
+    );
+    await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow();
+  });
+
+  it.each([
+    ["a refusal", [{ outcome: "actor_forbidden", sourcesJson: null }]],
+    [
+      "an unknown source",
+      [
+        {
+          outcome: "loaded",
+          sourcesJson: [
+            { requestedByName: null, runId: ids.run, source: "csv_upload" },
+          ],
+        },
+      ],
+    ],
+    [
+      "an extra key",
+      [
+        {
+          outcome: "loaded",
+          sourcesJson: [
+            {
+              extra: 1,
+              requestedByName: null,
+              runId: ids.run,
+              source: "crust_search",
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      "an empty requester name",
+      [
+        {
+          outcome: "loaded",
+          sourcesJson: [
+            { requestedByName: "", runId: ids.run, source: "crust_search" },
+          ],
+        },
+      ],
+    ],
+    ["no row", []],
+  ])(
+    "refuses the page when the sources read answers %s",
+    async (_name, answer) => {
+      const { port } = repository(envelope(), answer);
+      await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow();
+    },
+  );
 
   describe("the overlap facet", () => {
     const duplicate = {

@@ -664,6 +664,12 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
    * drop once judging resolves them. Always 0 for a "legacy" run or a run
    * with no judgement criteria. */
   pendingJudgementCount: number;
+  /** PRO-462: who requested the run, for the "Manual LinkedIn import"
+   * provenance line. Null only if the Member row can no longer be read. */
+  requestedByName: string | null;
+  /** PRO-462: a LinkedIn import run is reviewed exactly like a search run
+   * but is labelled by its source. */
+  source: "crust_search" | "linkedin_url_import";
 }>;
 
 export type SourcingResultsPagination = Readonly<{
