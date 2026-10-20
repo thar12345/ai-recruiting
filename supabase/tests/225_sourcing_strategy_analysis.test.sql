@@ -6,7 +6,7 @@
 -- analysis, and the apply and dismiss doors.
 begin;
 
-select plan(153);
+select plan(161);
 
 grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
@@ -1196,6 +1196,44 @@ select claimed.*
 from later_request as created
 cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
 
+-- A message request hashes exactly what it hashed before analyses existed, so
+-- a retry that straddles the deploy still replays.
+select is(
+  (
+    select record_row.request_hash
+    from app.idempotency_records as record_row
+    where record_row.scope = 'sourcing_chat_turn:00000000-0000-4000-8000-000000022231'
+      and record_row.idempotency_key = 'analysis-later-message'
+  ),
+  pg_catalog.encode(
+    extensions.digest(
+      pg_catalog.convert_to(
+        pg_catalog.jsonb_build_object(
+          'roleId', '00000000-0000-4000-8000-000000022231'::uuid,
+          'strategyId', '00000000-0000-4000-8000-000000022261'::uuid,
+          'message', 'Make it about sales growth'::text,
+          'roleBrainVersionId', (
+            select brain_row.current_version_id
+            from app.role_brains as brain_row
+            where brain_row.role_id = '00000000-0000-4000-8000-000000022231'
+          ),
+          'companyBrainVersionId', (
+            select company_brain_row.current_version_id
+            from app.company_brains as company_brain_row
+            join app.roles as role_row on role_row.company_id = company_brain_row.company_id
+            where role_row.id = '00000000-0000-4000-8000-000000022231'
+          ),
+          'promptVersionId', (select claimed.prompt_version_id from later_claim as claimed limit 1)
+        )::text,
+        'UTF8'
+      ),
+      'sha256'
+    ),
+    'hex'
+  ),
+  'a message request hash has no kind member'
+);
+
 select is(
   (select claimed.turn_kind || ':' || claimed.schema_version::text || ':' || claimed.base_version_estimated::text
     from later_claim as claimed limit 1),
@@ -1506,6 +1544,151 @@ select throws_ok(
   null,
   'an applied version must belong to the suggestion''s own thread'
 );
+
+-- ---------------------------------------------------------------------------
+-- The chat window counts messages only, and the newest analysis rides along
+-- ---------------------------------------------------------------------------
+
+savepoint turn_window;
+
+do $window$
+declare
+  position integer;
+  requested record;
+  claimed record;
+begin
+  for position in 1..22 loop
+    select created.* into requested
+    from private.request_sourcing_chat_turn(
+      '00000000-0000-4000-8000-000000022211',
+      '00000000-0000-4000-8000-000000022201',
+      '00000000-0000-4000-8000-000000022231',
+      'Window message ' || position::text,
+      'window-message-' || position::text,
+      pg_catalog.gen_random_uuid(),
+      null, null,
+      '00000000-0000-4000-8000-000000022261',
+      'message'
+    ) as created;
+    select turn_claim.* into claimed
+    from private.claim_sourcing_chat_turn(requested.job_id) as turn_claim;
+    perform private.complete_sourcing_chat_turn(
+      requested.job_id, claimed.ai_run_id, claimed.claim_token,
+      null::jsonb, 'Window reply', null::text, null::text, '[]'::jsonb,
+      '{}'::jsonb, 1, 1, 0, null::jsonb, '[]'::jsonb, null::jsonb, null::jsonb
+    );
+    update app.sourcing_chat_turns
+    set created_at = pg_catalog.transaction_timestamp()
+      + (position::text || ' seconds')::interval
+    where id = requested.turn_id;
+  end loop;
+end
+$window$;
+
+create temporary table window_read on commit drop as
+select loaded.turns_json
+from private.load_sourcing_workspace(
+  '00000000-0000-4000-8000-000000022211',
+  '00000000-0000-4000-8000-000000022201',
+  '00000000-0000-4000-8000-000000022231',
+  '00000000-0000-4000-8000-000000022261'
+) as loaded;
+
+select is(
+  (select pg_catalog.count(*)::integer
+    from window_read as read_row
+    cross join lateral pg_catalog.jsonb_array_elements(read_row.turns_json) as turn_row(value)
+    where turn_row.value ->> 'kind' = 'message'),
+  20,
+  'the window carries the twenty newest message turns'
+);
+
+select is(
+  (select turn_row.value ->> 'memberMessage'
+    from window_read as read_row
+    cross join lateral pg_catalog.jsonb_array_elements(read_row.turns_json)
+      with ordinality as turn_row(value, item_position)
+    where turn_row.value ->> 'kind' = 'message'
+    order by turn_row.item_position
+    limit 1),
+  'Window message 3',
+  'the oldest message in the window is the twentieth newest, whatever analyses were requested since'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer
+    from window_read as read_row
+    cross join lateral pg_catalog.jsonb_array_elements(read_row.turns_json) as turn_row(value)
+    where turn_row.value ->> 'kind' = 'analysis'),
+  1,
+  'exactly one analysis rides along'
+);
+
+select is(
+  (select turn_row.value ->> 'id'
+    from window_read as read_row
+    cross join lateral pg_catalog.jsonb_array_elements(read_row.turns_json) as turn_row(value)
+    where turn_row.value ->> 'kind' = 'analysis'),
+  (select newest_row.id::text
+    from app.sourcing_chat_turns as newest_row
+    where newest_row.strategy_id = '00000000-0000-4000-8000-000000022261'
+      and newest_row.kind = 'analysis'
+    order by newest_row.created_at desc, newest_row.id desc
+    limit 1),
+  'the analysis that rides along is the thread''s newest, though twenty-two messages are newer'
+);
+
+-- A strategy from before checklists cannot take a suggestion, so asking for an
+-- analysis of one is refused before any model call is queued.
+insert into app.strategies (id, role_id, thread_number)
+values ('00000000-0000-4000-8000-000000022266', '00000000-0000-4000-8000-000000022231', 5);
+
+insert into app.strategy_versions (
+  id, strategy_id, version_number, source, role_brain_version_id,
+  filters_json, filters_display_text, criteria_display_text, change_reason,
+  created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000022276',
+  '00000000-0000-4000-8000-000000022266', 1,
+  'human_edit'::app.strategy_version_source,
+  '00000000-0000-4000-8000-000000022251',
+  '{"filters":[{"placeholder":true}],"ranking":[],"sort":"stable"}'::jsonb,
+  'Title includes Growth', 'No preferences yet', 'Synthetic legacy fixture.',
+  '00000000-0000-4000-8000-000000022211'
+);
+
+update app.strategies
+set current_version_id = '00000000-0000-4000-8000-000000022276'
+where id = '00000000-0000-4000-8000-000000022266';
+
+select is(
+  (
+    select outcome
+    from private.request_sourcing_chat_turn(
+      '00000000-0000-4000-8000-000000022211',
+      '00000000-0000-4000-8000-000000022201',
+      '00000000-0000-4000-8000-000000022231',
+      '',
+      'analysis-legacy',
+      pg_catalog.gen_random_uuid(),
+      null, null,
+      '00000000-0000-4000-8000-000000022266',
+      'analysis'
+    )
+  ),
+  'strategy_not_checklist',
+  'an analysis of a strategy from before checklists is refused'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sourcing_chat_turns
+    where strategy_id = '00000000-0000-4000-8000-000000022266'),
+  0,
+  'the refused analysis queued nothing'
+);
+
+rollback to savepoint turn_window;
 
 -- ---------------------------------------------------------------------------
 -- Apply, as the web runtime
@@ -1931,6 +2114,17 @@ select is(
   )),
   'role_brain_not_approved',
   'an apply needs an approved Role Brain'
+);
+
+select is(
+  (select outcome from private.set_sourcing_analysis_suggestion_status(
+    '00000000-0000-4000-8000-000000022211', '00000000-0000-4000-8000-000000022201',
+    '00000000-0000-4000-8000-000000022231', '00000000-0000-4000-8000-000000022261',
+    (select id from suggestion_ids where ordinal = 3), 'dismissed',
+    '00000000-0000-4000-8000-0000000222ca'
+  )),
+  'role_brain_not_approved',
+  'a dismissal needs an approved Role Brain too'
 );
 
 reset role;

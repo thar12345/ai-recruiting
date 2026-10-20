@@ -1095,6 +1095,7 @@ describe("dismissing and restoring a suggestion", () => {
     ["thread_archived", "sourcing_workspace_thread_archived"],
     ["thread_not_found", "sourcing_workspace_thread_not_found"],
     ["invalid_request", "sourcing_workspace_invalid_spec"],
+    ["role_brain_not_approved", "sourcing_workspace_role_brain_not_approved"],
   ] as const)("maps the %s refusal", async (outcome, code) => {
     const port = analysisPort(
       loaded([]),

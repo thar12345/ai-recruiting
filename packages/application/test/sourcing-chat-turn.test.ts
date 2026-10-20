@@ -231,6 +231,7 @@ describe("requesting a sourcing chat turn", () => {
     ["idempotency_conflict", "sourcing_chat_turn_conflict"],
     ["prompt_unavailable", "sourcing_chat_turn_unavailable"],
     ["strategy_empty", "sourcing_chat_turn_strategy_empty"],
+    ["strategy_not_checklist", "sourcing_chat_turn_strategy_not_checklist"],
   ] as const)("maps door outcome %s to %s", async (outcome, code) => {
     const database = port({
       requestSourcingChatTurn: vi.fn().mockResolvedValue({ outcome }),

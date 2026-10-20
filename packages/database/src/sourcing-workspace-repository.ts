@@ -281,6 +281,7 @@ const analysisStatusKeys = Object.freeze([
 const analysisStatusOutcomes = Object.freeze([
   "actor_forbidden",
   "invalid_request",
+  "role_brain_not_approved",
   "role_locked",
   "role_not_found",
   "suggestion_applied",

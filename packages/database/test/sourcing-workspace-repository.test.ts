@@ -1031,18 +1031,17 @@ describe("the strategy analysis doors (PRO-467)", () => {
     ).toBe("suggestion_applied");
   });
 
-  it("maps a scope refusal of the status door with no suggestion", async () => {
-    const { port } = repository([
-      { outcome: "suggestion_not_found", status: null, suggestionId: null },
-    ]);
-    expect(
-      await port.setSourcingAnalysisSuggestionStatus(statusCommand),
-    ).toEqual({
-      outcome: "suggestion_not_found",
-      status: null,
-      suggestionId: null,
-    });
-  });
+  it.each(["suggestion_not_found", "role_brain_not_approved"])(
+    "maps the %s refusal of the status door with no suggestion",
+    async (outcome) => {
+      const { port } = repository([
+        { outcome, status: null, suggestionId: null },
+      ]);
+      expect(
+        await port.setSourcingAnalysisSuggestionStatus(statusCommand),
+      ).toEqual({ outcome, status: null, suggestionId: null });
+    },
+  );
 
   it("refuses a status the door does not take before sending anything", async () => {
     const { execute, port } = repository([]);

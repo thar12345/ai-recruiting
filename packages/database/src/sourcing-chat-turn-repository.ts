@@ -141,6 +141,7 @@ const requestRefusals: ReadonlySet<string> = new Set([
   "role_locked",
   "role_not_found",
   "strategy_empty",
+  "strategy_not_checklist",
   "thread_archived",
   "thread_not_found",
   "thread_required",

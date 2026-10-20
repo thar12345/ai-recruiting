@@ -417,6 +417,21 @@ begin
     return;
   end if;
 
+  -- Only a checklist strategy can take a suggestion. A strategy from before
+  -- checklists would have every suggestion dropped after a paid model call, so
+  -- the request is refused up front.
+  if p_kind = 'analysis' and not exists (
+    select 1
+    from app.strategy_versions as current_version_row
+    where current_version_row.id = strategy_record.current_version_id
+      and current_version_row.filters_json ->> 'kind' = 'checklist'
+  ) then
+    return query select 'strategy_not_checklist'::text, null::uuid,
+      null::uuid, null::uuid, null::uuid, strategy_record.id, role_record.id,
+      company_record.id, false;
+    return;
+  end if;
+
   -- Carried when present; a Company still being researched is not a refusal
   -- here the way it is for campaign copy, because neither this door nor the
   -- agent it feeds requires it before answering.
@@ -563,14 +578,23 @@ begin
   request_hash := pg_catalog.encode(
     extensions.digest(
       pg_catalog.convert_to(
-        pg_catalog.jsonb_build_object(
-          'roleId', role_record.id,
-          'strategyId', strategy_record.id,
-          'message', case when p_kind = 'analysis' then null else p_message end,
-          'kind', p_kind,
-          'roleBrainVersionId', role_brain_version_id,
-          'companyBrainVersionId', company_brain_version_id,
-          'promptVersionId', prompt_record.id
+        (
+          pg_catalog.jsonb_build_object(
+            'roleId', role_record.id,
+            'strategyId', strategy_record.id,
+            'message', case when p_kind = 'analysis' then null else p_message end,
+            'roleBrainVersionId', role_brain_version_id,
+            'companyBrainVersionId', company_brain_version_id,
+            'promptVersionId', prompt_record.id
+          )
+          -- A message turn keeps the hash it had before analyses existed, so
+          -- a retry that straddles the deploy still replays; only an analysis
+          -- adds its kind.
+          || case
+            when p_kind = 'analysis'
+              then pg_catalog.jsonb_build_object('kind', p_kind)
+            else '{}'::pg_catalog.jsonb
+          end
         )::text,
         'UTF8'
       ),
@@ -1793,6 +1817,19 @@ begin
     return;
   end if;
 
+  -- Fails closed like the apply door: a Role whose Brain is not approved has
+  -- no analysis to review, so a card cannot be changed either. After the scope checks, as in the apply door, so a suggestion of another Role is still not found.
+  if not exists (
+    select 1
+    from app.role_brains as brain_row
+    where brain_row.role_id = p_role_id
+      and brain_row.current_version_id is not null
+      and brain_row.latest_approved_version_id = brain_row.current_version_id
+  ) then
+    return query select 'role_brain_not_approved'::text, null::uuid, null::text;
+    return;
+  end if;
+
   if suggestion_record.status = 'applied' then
     return query select 'suggestion_applied'::text, suggestion_record.id,
       suggestion_record.status;
@@ -1996,11 +2033,31 @@ begin
     '[]'::jsonb
   ) into turns
   from (
-    select newest_turn.*
-    from app.sourcing_chat_turns as newest_turn
-    where newest_turn.strategy_id = strategy_record.id
-    order by newest_turn.created_at desc, newest_turn.id desc
-    limit 20
+    -- The chat window counts messages only, so an analysis never pushes a
+    -- message out of the visible history. The thread's newest analysis rides
+    -- along whatever its age, so the footer and dialog never depend on the
+    -- window.
+    select recent_turn.*
+    from app.sourcing_chat_turns as recent_turn
+    where recent_turn.strategy_id = strategy_record.id
+      and (
+        recent_turn.id in (
+          select message_turn.id
+          from app.sourcing_chat_turns as message_turn
+          where message_turn.strategy_id = strategy_record.id
+            and message_turn.kind = 'message'
+          order by message_turn.created_at desc, message_turn.id desc
+          limit 20
+        )
+        or recent_turn.id = (
+          select analysis_turn.id
+          from app.sourcing_chat_turns as analysis_turn
+          where analysis_turn.strategy_id = strategy_record.id
+            and analysis_turn.kind = 'analysis'
+          order by analysis_turn.created_at desc, analysis_turn.id desc
+          limit 1
+        )
+      )
   ) as turn_row
   left join app.strategy_versions as base_version_row
     on base_version_row.id = turn_row.base_version_id;
@@ -2294,7 +2351,7 @@ grant execute on function
 to provena_worker;
 
 comment on function private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text) is
-  'PRO-467. The thread-scoped turn door with a kind. message behaves as the 9-argument form always has. analysis requires a blank message and no answers, refuses strategy_empty on a thread with no version, pins the active sourcing_strategy_analysis prompt (prompt_unavailable without one) and records the run under that capability, stores a fixed server-authored sentence as the message, pins the current version as the base, never names the thread and otherwise takes every check a message takes (active Member pair, Role and thread scope, approved Role Brain, idempotency, one open turn per thread). An analysis is not conversation: it never makes a pending question bundle stale.';
+  'PRO-467. The thread-scoped turn door with a kind. message behaves as the 9-argument form always has. analysis requires a blank message and no answers, refuses strategy_empty on a thread with no version and strategy_not_checklist on one whose current version is not a checklist, pins the active sourcing_strategy_analysis prompt (prompt_unavailable without one) and records the run under that capability, stores a fixed server-authored sentence as the message, pins the current version as the base, never names the thread and otherwise takes every check a message takes (active Member pair, Role and thread scope, approved Role Brain, idempotency, one open turn per thread). An analysis is not conversation: it never makes a pending question bundle stale.';
 comment on function private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid) is
   'Rolling-compatibility wrapper (PRO-467): requests a message turn through the 10-argument door.';
 comment on function private.claim_sourcing_chat_turn(uuid) is
@@ -2306,7 +2363,7 @@ comment on function private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb,
 comment on function private.apply_sourcing_analysis_suggestion(uuid, uuid, uuid, uuid, uuid, bigint, uuid, jsonb, text, text, text, uuid) is
   'PRO-467. Active-Member door. Applies one pending suggestion of this thread and Role as one human_edit version through save_sourcing_strategy_edit in the same transaction, on the thread''s compare-and-swap operands, and marks the suggestion applied with that version. Approval withdraws as it does for any edit. Refuses actor_forbidden, role_not_found, role_locked, thread_not_found, thread_archived, suggestion_not_found (another thread''s or Role''s id), suggestion_dismissed, and passes through the edit door''s role_brain_not_approved, conflict and invalid_request. A second press answers already_applied with the saved version. Idempotency is the suggestion''s own id. Audited without the content.';
 comment on function private.set_sourcing_analysis_suggestion_status(uuid, uuid, uuid, uuid, uuid, text, uuid) is
-  'PRO-467. Active-Member door. Dismisses a pending suggestion or restores a dismissed one (p_status dismissed or pending); an applied suggestion is refused as suggestion_applied because it is a saved version. Same scope refusals as apply_sourcing_analysis_suggestion. Setting the status a suggestion already has changes nothing. Audited without the content.';
+  'PRO-467. Active-Member door. Dismisses a pending suggestion or restores a dismissed one (p_status dismissed or pending); an applied suggestion is refused as suggestion_applied because it is a saved version. Same scope refusals as apply_sourcing_analysis_suggestion, and role_brain_not_approved when the Role Brain is not approved. Setting the status a suggestion already has changes nothing. Audited without the content.';
 comment on function private.load_sourcing_workspace(uuid, uuid, uuid, uuid) is
   'PRO-326. Active-Member read scoped to one thread: its strategy, its twenty newest turns (each with its kind and the number of its base version, and for a succeeded analysis its verdict and suggestions, PRO-467), its newest run (with findMore) and its newest estimate. A null thread reads the Role''s open thread with the most recent activity, else the highest numbered, else none; an id that is not this Role''s is thread_not_found. Also returns threads_json (every open and archived thread: id, number, title, lock version, approved, active-turn flag, last activity) and active_run_json (the Role''s one active search and the thread that owns it), and run_active is Role-wide.';
 

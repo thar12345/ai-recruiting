@@ -660,6 +660,7 @@ export type SetSourcingAnalysisSuggestionStatusPortResult = Readonly<{
   outcome:
     | "actor_forbidden"
     | "invalid_request"
+    | "role_brain_not_approved"
     | "role_locked"
     | "role_not_found"
     | "suggestion_applied"
@@ -887,7 +888,8 @@ export type SetSourcingAnalysisSuggestionStatusResult =
       error:
         | SourcingAnalysisSuggestionApplied
         | SourcingAnalysisSuggestionScopeError
-        | SourcingWorkspaceInvalidSpec;
+        | SourcingWorkspaceInvalidSpec
+        | SourcingWorkspaceRoleBrainNotApproved;
       ok: false;
     }>;
 
@@ -926,6 +928,8 @@ export async function setSourcingAnalysisSuggestionStatus(
       return Object.freeze({ error: workspaceThreadArchived, ok: false });
     case "thread_not_found":
       return Object.freeze({ error: workspaceThreadNotFound, ok: false });
+    case "role_brain_not_approved":
+      return Object.freeze({ error: workspaceRoleBrainNotApproved, ok: false });
     case "invalid_request":
       return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }

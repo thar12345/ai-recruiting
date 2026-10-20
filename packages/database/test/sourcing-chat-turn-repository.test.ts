@@ -171,25 +171,28 @@ describe("requesting a sourcing chat turn", () => {
     expect(execute.mock.calls[0]).toContain("analysis");
   });
 
-  it("maps an empty strategy refusal", async () => {
-    const { port } = repository([
-      {
-        aiRunId: null,
-        companyId: null,
-        jobId: null,
-        outboxEventId: null,
-        outcome: "strategy_empty",
-        roleId: null,
-        strategyId: null,
-        turnId: null,
-        wasReplayed: false,
-      },
-    ]);
-    const result = await port.requestSourcingChatTurn(
-      Object.freeze({ ...command, kind: "analysis" as const, message: "" }),
-    );
-    expect(result).toEqual({ outcome: "strategy_empty" });
-  });
+  it.each(["strategy_empty", "strategy_not_checklist"])(
+    "maps the %s refusal of an analysis",
+    async (outcome) => {
+      const { port } = repository([
+        {
+          aiRunId: null,
+          companyId: null,
+          jobId: null,
+          outboxEventId: null,
+          outcome,
+          roleId: null,
+          strategyId: null,
+          turnId: null,
+          wasReplayed: false,
+        },
+      ]);
+      const result = await port.requestSourcingChatTurn(
+        Object.freeze({ ...command, kind: "analysis" as const, message: "" }),
+      );
+      expect(result).toEqual({ outcome });
+    },
+  );
 
   it("refuses an analysis that carries words before sending anything", async () => {
     const { execute, port } = repository([]);

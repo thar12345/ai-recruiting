@@ -323,6 +323,7 @@ export type RequestSourcingChatTurnPortResult =
         | "role_locked"
         | "role_not_found"
         | "strategy_empty"
+        | "strategy_not_checklist"
         | "thread_archived"
         | "thread_not_found"
         | "thread_required"
@@ -599,6 +600,7 @@ export type RequestSourcingChatTurnResult =
           | "sourcing_chat_turn_question_stale"
           | "sourcing_chat_turn_role_not_found"
           | "sourcing_chat_turn_strategy_empty"
+          | "sourcing_chat_turn_strategy_not_checklist"
           | "sourcing_chat_turn_thread_archived"
           | "sourcing_chat_turn_thread_not_found"
           | "sourcing_chat_turn_unavailable"
@@ -646,6 +648,10 @@ const requestErrors = {
   },
   strategy_empty: {
     code: "sourcing_chat_turn_strategy_empty",
+    kind: "conflict",
+  },
+  strategy_not_checklist: {
+    code: "sourcing_chat_turn_strategy_not_checklist",
     kind: "conflict",
   },
   thread_archived: {

@@ -42,7 +42,8 @@ the chat transcript.
   `private.request_sourcing_chat_turn` with kind `analysis`. The browser sends
   the thread and an idempotency key. The door stores a fixed server sentence in
   `member_message`, pins the current version as `base_version_id` and refuses a
-  thread with no version.
+  thread with no version or whose current version is not a checklist, because a
+  strategy from before checklists cannot take a suggestion.
 - Prompt: the claim pins capability `sourcing_strategy_analysis` and envelope
   schema version 1. A message turn keeps `sourcing_chat_turn` and its own
   envelope version. The claim returns `turn_kind` and the stored estimate of the
@@ -109,6 +110,11 @@ Apply is `private.apply_sourcing_analysis_suggestion`.
   current version is one of its own applied versions. The Sourcing tab reopens a
   current analysis instead of asking again. An older one is replaced by a new
   analysis.
+- `private.load_sourcing_workspace` returns the twenty newest message turns of a
+  thread and, whatever its age, the thread's newest analysis, so an analysis never
+  pushes a message out of the visible history and the footer and dialog never
+  depend on the window.
+- Apply, Dismiss and Undo all refuse a Role whose Brain is not approved.
 - The web surface is `apps/web/src/features/roles/components/sourcing/sourcing-analysis-dialog.tsx`.
   The chat composer reads "Analysis running" while an analysis is active and the
   transcript shows only message turns.
