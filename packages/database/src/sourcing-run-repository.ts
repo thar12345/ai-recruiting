@@ -32,6 +32,7 @@ import type {
 } from "@provena/application";
 
 import { upgradeChecklistEvidenceToV6 } from "./sourcing-checklist-evidence-upgrade.ts";
+import { readSourcingRunSources } from "./sourcing-run-sources.ts";
 
 /**
  * Adapts the guarded sourcing-run doors in `private` to the application
@@ -1056,6 +1057,8 @@ function mapResultsPage(
       nearMissCount: run.nearMissCount as number,
       hiddenCount: run.hiddenCount as number,
       pendingJudgementCount: run.pendingJudgementCount as number,
+      requestedByName: null,
+      source: "crust_search" as const,
     }),
   });
 }
@@ -1857,7 +1860,27 @@ export function createSourcingRunRepository(
             ${identifiers[3]}::pg_catalog.uuid,
             ${command.review ?? "all"}::pg_catalog.text
           )`;
-        return mapResultsPage(rows, command.pageSize, identifiers[4] ?? null);
+        const page = mapResultsPage(
+          rows,
+          command.pageSize,
+          identifiers[4] ?? null,
+        );
+        if (page.outcome !== "loaded") return page;
+        // The run summary's source and requester come from their own read, so
+        // the results door keeps the shape an older web build decodes.
+        const sources = await readSourcingRunSources(execute, {
+          actorAuthUserId: command.actorAuthUserId,
+          actorMemberId: command.actorMemberId,
+          roleId: command.roleId,
+          runIds: [page.run.id],
+        });
+        const known = sources.get(page.run.id.toLowerCase());
+        return known === undefined
+          ? page
+          : Object.freeze({
+              ...page,
+              run: Object.freeze({ ...page.run, ...known }),
+            });
       } catch {
         throw createError();
       }

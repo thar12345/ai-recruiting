@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 60 and
+      .data.functionCount == 62 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=60" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=62" && \
     jq --exit-status '
-      (.data | length) == 60 and
+      (.data | length) == 62 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -118,6 +118,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "generate-role-brain-diff-v1-failure",
     "generate-role-brain-v1",
     "generate-role-brain-v1-failure",
+    "import-linkedin-profiles-v1",
+    "import-linkedin-profiles-v1-failure",
     "infrastructure-canary",
     "invite-slack-channel-member-v1",
     "invite-slack-channel-member-v1-failure",
@@ -180,6 +182,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["generate-role-brain-diff-v1-failure", 1],
     ["generate-role-brain-v1", 1],
     ["generate-role-brain-v1-failure", 1],
+    ["import-linkedin-profiles-v1", 1],
+    ["import-linkedin-profiles-v1-failure", 1],
     ["infrastructure-canary", 0],
     ["invite-slack-channel-member-v1", 1],
     ["invite-slack-channel-member-v1-failure", 1],

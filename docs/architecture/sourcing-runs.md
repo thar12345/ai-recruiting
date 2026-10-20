@@ -20,6 +20,7 @@ under a Role row lock across threads.
 | --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                     |
 | `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
+| `import-linkedin-profiles-v1`           | `apps/workflows/src/inngest/import-linkedin-profiles.ts`          | Crash retries only. One per Role.    | One step per URL. A `waiting` pacing gate sleeps, within a bounded horizon, then the import dead-letters with `provider_rate_limited`.       |
 | `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. One per Role.       | Judgement batches, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.       |
 | `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                    |
 | `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.  |
@@ -152,6 +153,54 @@ Tables `app.company_facts` (key `provider_company_id`),
 - Each pause appends the next numbered `evaluate-sourcing-run-v1` job for the
   run, and each resume appends the next numbered scan job under the original
   idempotency key. `sourcing_runs.job_run_id` always names the newest scan job.
+
+## LinkedIn imports
+
+A Member can import named profiles into a Role instead of searching. The request
+door `request_linkedin_import` is called by `requestLinkedInImport` in
+`packages/application/src/linkedin-import.ts`. It accepts at most
+`linkedInImportMaximumRows` canonical URLs (`packages/contracts/src/linkedin-import.ts`)
+and refuses a second import while one is in flight for the Role (`import_active`).
+It writes one `app.imports` row of type `linkedin_urls`, one `app.import_rows`
+row per URL, a job run, a `linkedin_url_import` sourcing run with
+`source_import_id` and an outbox row. The run is pinned to the chat's approved
+checklist version. It needs no active search and does not block one.
+
+`runLinkedInImportRow` handles one URL per Inngest step:
+
+- `claim_linkedin_import_row` leases the row and decides before any paid call. A
+  person who already holds a Candidacy on the Role settles `already_in_role`. A
+  matching Company suppression settles `suppressed`. Neither is fetched, and no
+  decision, lock version or state of an existing Candidacy changes.
+- The fetch is one Crust person enrich through the provider-effect fence and the
+  shared Crust pacing gate, so a retried step never bills a URL twice. The
+  profile passes the same normalizer as a search row. A profile that reports a
+  different address than the one requested fails `profile_mismatch`.
+- The row is evaluated with the pinned checklist and persisted through
+  `private.persist_sourcing_run_chunk`, which owns identity, duplicate and
+  suppression admission. A Hidden band is floored to Near miss, because the
+  Member asked for this person. The evidence is stored as evaluated.
+- `settle_linkedin_import_row` records `imported`, `failed` with a closed error
+  code, or `ambiguous` when a paid call's outcome is unknown. An ambiguous row is
+  never retried automatically.
+- The stop claim past the last row calls `complete_linkedin_import`, which
+  completes the run with stop reason `import_complete` and re-ranks it. A version
+  with judgement criteria goes to `evaluating`, and `evaluate-sourcing-run-v1`
+  resolves the rows with the same Hidden floor (`runKind` `checklist_import`).
+
+A row's result is not stored on the row. `load_linkedin_imports` joins
+`app.sourcing_run_results.provider_rank` to `app.import_rows.row_number`. Retry
+failed in the web app submits only the failed URLs as a new import with a new
+idempotency key. Persisted people enter the Review step like a searched run and
+are labelled by source. An import never approves, publishes or sends. Approval is
+the Member's separate decision.
+
+A run's `source` and requester name are not keys of the existing results, review
+and unfinished-run reads, whose key sets an older web build checks exactly. The
+web-only door `private.load_sourcing_run_sources` returns them for up to 50 runs
+of one Role, and `readSourcingRunSources` in `packages/database/src` merges them
+into the run summaries. The ledger floor is therefore unchanged, and only the
+head and the two runtime minimums move with this feature.
 
 ## Continuation and rescore
 
@@ -331,7 +380,7 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
 
 ## Known gaps
 
-- `person-enrich.ts` and `company-facts.ts` in `packages/integrations/src/crust/`
-  are exported and composed nowhere in `apps/`.
+- `company-facts.ts` in `packages/integrations/src/crust/` is exported and
+  composed nowhere in `apps/`.
 - Crust sourcing has no execution flag beyond `CRUSTDATA_API_KEY`. Spend control
   relies on database gates and credit caps.

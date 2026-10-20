@@ -166,6 +166,26 @@ export type SourcingScanRequestedEnvelope = z.infer<
 >;
 
 /**
+ * PRO-462. `private.request_linkedin_import` is the producer. `recordId` is
+ * the pending `import-linkedin-profiles-v1` job run id. The URLs, the pinned
+ * checklist version and every profile stay off this envelope: the worker
+ * reloads each import row from PostgreSQL inside its own claim.
+ */
+export const linkedinImportRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+export type LinkedinImportRequestedEnvelope = z.infer<
+  typeof linkedinImportRequestedEnvelopeSchema
+>;
+
+/**
  * S5a (PRO-303). `private.request_sourcing_checklist_rescore` -- called only
  * from `save_sourcing_checklist_tuning`'s own transaction -- is the sole
  * producer. `recordId` is the pending `rescore-sourcing-run-v1` job run id;
@@ -559,6 +579,11 @@ const outboxEventRegistrySource = {
   "provena/enrollment.stop.requested.v1": Object.freeze({
     lane: "interactive",
     schema: enrollmentControlRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/linkedin-import.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: linkedinImportRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [messageDraftGenerateRequestedEventName]: Object.freeze({

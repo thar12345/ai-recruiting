@@ -27,6 +27,7 @@ const jobId = "66666666-6666-4666-8666-666666666666";
 const newJobId = "77777777-7777-4777-8777-777777777777";
 
 const idle: SourcingStatusResponse = {
+  activeImport: null,
   activeRun: null,
   otherThreadTurnActive: false,
   run: null,
@@ -50,6 +51,17 @@ const turnRunning: SourcingStatusResponse = {
     progressLabel: "queued",
     status: "pending",
     updatedAt: "2026-10-14T12:00:00.000Z",
+  },
+};
+const importId = "88888888-8888-4888-8888-888888888888";
+const importing: SourcingStatusResponse = {
+  ...idle,
+  activeImport: {
+    id: importId,
+    rowCount: 4,
+    runId: activeRunId,
+    settledRowCount: 1,
+    status: "running",
   },
 };
 const evaluating: SourcingStatusResponse = {
@@ -90,6 +102,8 @@ function answer(body: unknown, status = 200) {
 }
 
 type Props = {
+  /** The page shows the Role's LinkedIn import running. */
+  activeImport?: { id: string; status: string } | null;
   activeRun?: { id: string; status: string } | null;
   currentVersionId?: string | null;
   otherChatBusy?: boolean;
@@ -107,6 +121,7 @@ function Poller({
 }: Props & { children?: ReactNode }) {
   return (
     <SourcingStatusPoller
+      activeImport={null}
       activeRun={runActive ? { id: activeRunId, status: "running" } : null}
       currentVersionId={null}
       otherChatBusy={false}
@@ -396,6 +411,74 @@ describe("SourcingStatusPoller", () => {
       await advance(2_000);
 
       expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("while an import is active", () => {
+    const shown = { id: importId, status: "running" } as const;
+
+    it("polls for an import alone, with no search or turn in flight", async () => {
+      fetchMock.mockResolvedValue(answer(importing));
+      render(<Poller activeImport={shown} />);
+
+      await advance(2_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await advance(10_000);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it("refreshes once when its progress moves, and never while it stands still", async () => {
+      fetchMock.mockResolvedValueOnce(answer(importing)).mockResolvedValue(
+        answer({
+          ...importing,
+          activeImport: { ...importing.activeImport!, settledRowCount: 3 },
+        }),
+      );
+      render(<Poller activeImport={shown} />);
+
+      await advance(2_000);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(10_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("refreshes once when the import has finished", async () => {
+      fetchMock.mockResolvedValue(answer(idle));
+      const view = render(<Poller activeImport={shown} />);
+
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+      view.rerender(<Poller activeImport={null} />);
+      await advance(10_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("refreshes once when the import moves on to evaluating", async () => {
+      fetchMock.mockResolvedValue(
+        answer({
+          ...importing,
+          activeImport: { ...importing.activeImport!, status: "evaluating" },
+        }),
+      );
+      render(<Poller activeImport={shown} />);
+
+      await advance(2_000);
+
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("refreshes when an import began that the page has not seen", async () => {
+      fetchMock.mockResolvedValue(answer(importing));
+      render(<Poller runActive />);
+
+      await advance(2_000);
+
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
     });
   });
 

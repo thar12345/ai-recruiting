@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 60;
+export const workflowRuntimeFunctionCount = 62;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -119,6 +119,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["generate-role-brain-diff-v1-failure", 1],
     ["generate-role-brain-v1", 1],
     ["generate-role-brain-v1-failure", 1],
+    ["import-linkedin-profiles-v1", 1],
+    ["import-linkedin-profiles-v1-failure", 1],
     ["infrastructure-canary", 0],
     ["invite-slack-channel-member-v1", 1],
     ["invite-slack-channel-member-v1-failure", 1],

@@ -15,3 +15,7 @@ b98890a918d10d0fe581b987b3420a24a4e9fc61:docs/plans/contact-enrichment/architect
 8cfc6fdf37aea96287e1729be8052f771d125a14:packages/contracts/src/sourcing-company-field-catalog.ts:generic-api-key:185
 # Reviewed injected synthetic Slack fixture token; no provider transport is used.
 956b5810dde022020c96a4a9235e3eab6a574001:apps/web/src/app/api/slack/events/fixture-replay.test.ts:generic-api-key:60
+# Reviewed exact-key list of a database row reader (the "linkedinUrl" key), not a credential.
+84c9cd2d10673a9145cf628a0265905038302eb8:packages/database/src/linkedin-import-repository.ts:linkedin-client-id:74
+# Same reviewed key-list finding, at the squash-merge commit of #881.
+ef28877368d64f5c6d99adf2e1360a32f1877aee:packages/database/src/linkedin-import-repository.ts:linkedin-client-id:74
