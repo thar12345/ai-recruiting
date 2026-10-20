@@ -50,6 +50,7 @@ function repository(rows: unknown) {
 const claimedRowBase = {
   aiRunId: ids.aiRun,
   answersJson: null,
+  baseEstimate: null,
   baseSpec: null,
   baseVersionEstimated: false,
   baseVersionId: null,
@@ -71,6 +72,7 @@ const claimedRowBase = {
   schemaVersion: 5,
   strategyId: null,
   turnId: ids.turn,
+  turnKind: "message",
 };
 
 describe("requesting a sourcing chat turn", () => {
@@ -125,6 +127,89 @@ describe("requesting a sourcing chat turn", () => {
     const { execute, port } = repository([]);
     const result = await port.requestSourcingChatTurn(
       Object.freeze({ ...command, message: "   " }),
+    );
+    expect(result).toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("sends a message request as the message kind", async () => {
+    const { execute, port } = repository([
+      {
+        aiRunId: ids.aiRun,
+        companyId: ids.company,
+        jobId: ids.job,
+        outboxEventId: ids.outbox,
+        outcome: "created",
+        roleId: ids.role,
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+        wasReplayed: false,
+      },
+    ]);
+    await port.requestSourcingChatTurn(command);
+    expect(execute.mock.calls[0]).toContain("message");
+  });
+
+  it("sends an analysis request as the analysis kind with no words", async () => {
+    const { execute, port } = repository([
+      {
+        aiRunId: ids.aiRun,
+        companyId: ids.company,
+        jobId: ids.job,
+        outboxEventId: ids.outbox,
+        outcome: "created",
+        roleId: ids.role,
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+        wasReplayed: false,
+      },
+    ]);
+    const result = await port.requestSourcingChatTurn(
+      Object.freeze({ ...command, kind: "analysis" as const, message: "" }),
+    );
+    expect(result.outcome).toBe("created");
+    expect(execute.mock.calls[0]).toContain("analysis");
+  });
+
+  it("maps an empty strategy refusal", async () => {
+    const { port } = repository([
+      {
+        aiRunId: null,
+        companyId: null,
+        jobId: null,
+        outboxEventId: null,
+        outcome: "strategy_empty",
+        roleId: null,
+        strategyId: null,
+        turnId: null,
+        wasReplayed: false,
+      },
+    ]);
+    const result = await port.requestSourcingChatTurn(
+      Object.freeze({ ...command, kind: "analysis" as const, message: "" }),
+    );
+    expect(result).toEqual({ outcome: "strategy_empty" });
+  });
+
+  it("refuses an analysis that carries words before sending anything", async () => {
+    const { execute, port } = repository([]);
+    const result = await port.requestSourcingChatTurn(
+      Object.freeze({ ...command, kind: "analysis" as const }),
+    );
+    expect(result).toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses an analysis that answers a question bundle before sending anything", async () => {
+    const { execute, port } = repository([]);
+    const result = await port.requestSourcingChatTurn(
+      Object.freeze({
+        ...command,
+        answers: [{ optionId: "a", questionId: "q" }],
+        kind: "analysis" as const,
+        message: "",
+        questionTurnId: ids.turn,
+      }),
     );
     expect(result).toEqual({ outcome: "invalid_request" });
     expect(execute).not.toHaveBeenCalled();
@@ -185,10 +270,12 @@ describe("claiming a sourcing chat turn", () => {
         recentTurnsJson: [
           {
             agentReply: "I set up a starting search.",
+            kind: "message",
             memberMessage: "Find founding AEs",
           },
           {
             agentReply: "I narrowed it to New York.",
+            kind: "message",
             memberMessage: "Make it New York only",
           },
         ],
@@ -205,16 +292,99 @@ describe("claiming a sourcing chat turn", () => {
       {
         agentReply: "I set up a starting search.",
         answers: null,
+        kind: "message",
         memberMessage: "Find founding AEs",
         questions: null,
       },
       {
         agentReply: "I narrowed it to New York.",
         answers: null,
+        kind: "message",
         memberMessage: "Make it New York only",
         questions: null,
       },
     ]);
+  });
+
+  it("maps an analysis claim with its stored base estimate", async () => {
+    const baseEstimate = { matchCount: 4, sampleSize: 100, totalCount: 18_000 };
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        baseEstimate,
+        recentTurnsJson: [
+          {
+            agentReply: "The title filter alone is broad.",
+            kind: "analysis",
+            memberMessage: "Analyze the current sourcing strategy.",
+          },
+        ],
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+        turnKind: "analysis",
+      },
+    ]);
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome !== "claimed") return;
+    expect(result.claim.kind).toBe("analysis");
+    expect(result.claim.baseEstimate).toEqual(baseEstimate);
+    expect(result.claim.recentTurns[0]?.kind).toBe("analysis");
+  });
+
+  it("maps a claim with no stored estimate to a null base estimate", async () => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome !== "claimed") return;
+    expect(result.claim.kind).toBe("message");
+    expect(result.claim.baseEstimate).toBeNull();
+  });
+
+  it.each([
+    ["an unknown turn kind", { turnKind: "summary" }],
+    ["a base estimate that is not an object", { baseEstimate: "4 matches" }],
+    ["a missing turn kind", { turnKind: undefined }],
+  ])("fails closed on %s", async (_name, override) => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        ...override,
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    await expect(port.claimSourcingChatTurn(ids.job)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it("fails closed on a recent turn with no kind", async () => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        recentTurnsJson: [{ agentReply: "Done.", memberMessage: "Hello" }],
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    await expect(port.claimSourcingChatTurn(ids.job)).rejects.toThrow(
+      safeDatabaseError,
+    );
   });
 
   it("claims with no source lines as a single all-null row", async () => {

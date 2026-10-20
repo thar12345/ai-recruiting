@@ -60,6 +60,7 @@ import {
 import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 import type {
   SourcingChatTurnSnapshot,
+  SourcingChatTurnKind,
   SourcingChatTurnStatus,
 } from "./sourcing-chat-turn.ts";
 
@@ -302,6 +303,8 @@ export type SourcingWorkspacePortTurn = Readonly<{
   estimate: unknown;
   errorCode: string | null;
   id: string;
+  /** PRO-467. Narrowed to `message` or `analysis` when the snapshot is built. */
+  kind: string;
   memberMessage: string;
   /** F9 (PRO-259). Opaque jsonb the loader handed back, still to be parsed
    * against `sourcingChatTurnPreviewSchema`. Null for a turn nothing kept a
@@ -766,6 +769,13 @@ function readTurnStatus(value: string): SourcingChatTurnStatus {
   return value as SourcingChatTurnStatus;
 }
 
+function readTurnKind(value: string): SourcingChatTurnKind {
+  if (value !== "message" && value !== "analysis") {
+    throw new Error(`Unknown sourcing chat turn kind: ${value}`);
+  }
+  return value;
+}
+
 function readRunStatus(value: string): SourcingRunStatus {
   if (!(sourcingRunStatuses as readonly string[]).includes(value)) {
     throw new Error(`Unknown sourcing run status: ${value}`);
@@ -932,6 +942,7 @@ function toTurnSnapshot(
     estimate: toEstimateSnapshot(turn.estimate),
     errorCode: turn.errorCode,
     id: turn.id,
+    kind: readTurnKind(turn.kind),
     memberMessage: turn.memberMessage,
     preview: toPreviewSnapshot(turn.preview),
     progressDetail: turn.progressDetail,

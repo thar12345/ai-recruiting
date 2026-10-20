@@ -17,6 +17,7 @@
 import {
   isSourcingChecklistSpec,
   sourcingChatQuestionsSchema,
+  sourcingChatTurnEstimateSchema,
   sourcingChecklistSpecSchema,
   sourcingSearchLegacySpecSchema,
   sourcingSearchSpecSchema,
@@ -143,6 +144,10 @@ export const sourcingChatTurnFailureReasons = [
   // naming no option).
   "questions_with_spec",
   "questions_invalid",
+  // PRO-467: an analysis turn assesses the current strategy and changes
+  // nothing, so a spec or a question bundle on it is refused terminally.
+  "analysis_returned_spec",
+  "analysis_returned_questions",
 ] as const;
 
 export type SourcingChatTurnFailureReason =
@@ -287,6 +292,15 @@ export const sourcingChatTurnStatuses = [
 
 export type SourcingChatTurnStatus = (typeof sourcingChatTurnStatuses)[number];
 
+/**
+ * PRO-467. A `message` turn answers what the Member typed and may append a
+ * strategy version. An `analysis` turn assesses the thread's current version
+ * and never appends one: it ends with no spec and no question bundle.
+ */
+export const sourcingChatTurnKinds = ["message", "analysis"] as const;
+
+export type SourcingChatTurnKind = (typeof sourcingChatTurnKinds)[number];
+
 export const sourcingChatTurnProgressLabels = [
   "queued",
   "drafting_filters",
@@ -309,8 +323,13 @@ export type RequestSourcingChatTurnCommand = SourcingChatTurnActor &
     answers?: readonly SourcingChatAnswer[] | null;
     correlationId: string;
     idempotencyKey: string;
+    /** PRO-467. Defaults to `message`. An `analysis` carries a blank message
+     * and no answers: the database stores a fixed server-authored sentence
+     * in its place, so the browser supplies none of the turn's words. */
+    kind?: SourcingChatTurnKind;
     /** What the Member typed, reloaded in the claim rather than carried in
-     * the event. May be blank only when `questionTurnId`/`answers` are set. */
+     * the event. May be blank only when `questionTurnId`/`answers` are set,
+     * or for an `analysis`. */
     message: string;
     /** S4 (PRO-304). The Role's own newest turn, whose question bundle
      * `answers` responds to -- refused as `question_turn_stale` unless it is
@@ -347,6 +366,7 @@ export type RequestSourcingChatTurnPortResult =
         | "role_brain_not_approved"
         | "role_locked"
         | "role_not_found"
+        | "strategy_empty"
         | "thread_archived"
         | "thread_not_found"
         | "thread_required"
@@ -366,6 +386,9 @@ export type SourcingChatRecentTurn = Readonly<{
   agentReply: string;
   /** S4 (PRO-304). This turn's own answers to an earlier bundle, or null. */
   answers: readonly SourcingChatResolvedAnswer[] | null;
+  /** PRO-467. An `analysis` turn's member message is a fixed sentence, not
+   * the Member's words. */
+  kind: SourcingChatTurnKind;
   memberMessage: string;
   /** S4 (PRO-304). The bundle this turn itself asked, or null. */
   questions: readonly SourcingChatQuestion[] | null;
@@ -378,6 +401,10 @@ export type SourcingChatTurnClaim = Readonly<{
   answers: readonly SourcingChatResolvedAnswer[] | null;
   /** Null for the Role's first turn, when no strategy root exists yet. */
   baseSpec: unknown;
+  /** PRO-467. The newest stored estimate of exactly this base version, found
+   * by the same predicate as `baseVersionEstimated`, or null. Raw jsonb: it is
+   * parsed against `sourcingChatTurnEstimateSchema` before the model sees it. */
+  baseEstimate: unknown;
   baseVersionId: string | null;
   /** S4 (PRO-304). Whether the exact base version this turn now stands on
    * has already been estimated by an earlier turn -- gates the
@@ -387,6 +414,9 @@ export type SourcingChatTurnClaim = Readonly<{
   companyId: string;
   companyName: string;
   jobId: string;
+  /** PRO-467. Whether this turn answers a message or only analyzes the
+   * current strategy. */
+  kind: SourcingChatTurnKind;
   memberMessage: string;
   model: string;
   outputSchema: unknown;
@@ -430,7 +460,9 @@ export type CompleteSourcingChatTurnCommand = Readonly<{
   preview: SourcingChatTurnPreview | null;
   /** S4 (PRO-304). Non-null only when the last successful `estimate_checklist`
    * call's compiled filters still equal the final saved spec's own, mirroring
-   * `preview`'s own rule -- and never together with a null `spec`. */
+   * `preview`'s own rule -- and never together with a null `spec`, except on
+   * an `analysis` turn (PRO-467), where it is the estimate of the unchanged
+   * base spec the turn assessed. */
   estimate: SourcingChatTurnEstimate | null;
   /** S4 (PRO-304). A bundle of up to three questions this turn's agent asked
    * instead of guessing, or null -- requires a null `spec`, never together
@@ -560,6 +592,9 @@ export type SourcingChatTurnSnapshot = Readonly<{
   createdAt: Date;
   errorCode: string | null;
   id: string;
+  /** PRO-467. An `analysis` turn never has a result version or a question
+   * bundle; its member message is a fixed sentence the UI never shows. */
+  kind: SourcingChatTurnKind;
   memberMessage: string;
   progressLabel: string;
   /** The looking_up label's bounded, sanitized query-name detail; null except
@@ -592,6 +627,7 @@ export type RequestSourcingChatTurnResult =
           | "sourcing_chat_turn_forbidden"
           | "sourcing_chat_turn_question_stale"
           | "sourcing_chat_turn_role_not_found"
+          | "sourcing_chat_turn_strategy_empty"
           | "sourcing_chat_turn_thread_archived"
           | "sourcing_chat_turn_thread_not_found"
           | "sourcing_chat_turn_unavailable"
@@ -637,6 +673,10 @@ const requestErrors = {
     code: "sourcing_chat_turn_role_not_found",
     kind: "not_found",
   },
+  strategy_empty: {
+    code: "sourcing_chat_turn_strategy_empty",
+    kind: "conflict",
+  },
   thread_archived: {
     code: "sourcing_chat_turn_thread_archived",
     kind: "conflict",
@@ -673,6 +713,14 @@ function validRequest(command: RequestSourcingChatTurnCommand): boolean {
     (answers !== null && (answers.length < 1 || answers.length > 3))
   ) {
     return false;
+  }
+  if ((command.kind ?? "message") === "analysis") {
+    return (
+      questionTurnId === null &&
+      answers === null &&
+      command.message.trim().length === 0 &&
+      identifiers.every((value) => uuidPattern.test(value))
+    );
   }
   const messageRequired = questionTurnId === null;
   return (
@@ -758,6 +806,9 @@ export type SourcingChatAgentRequest = Readonly<{
   /** S4 (PRO-304). This turn's own answers to an earlier bundle, or null for
    * an ordinary message. */
   answers: readonly SourcingChatResolvedAnswer[] | null;
+  /** PRO-467. The stored estimate of the base spec when one exists and
+   * parses, else null. Offered to the model on an analysis turn only. */
+  baseEstimate: SourcingChatTurnEstimate | null;
   baseSpec: unknown;
   companyName: string;
   memberMessage: string;
@@ -774,6 +825,9 @@ export type SourcingChatAgentRequest = Readonly<{
   /** Null exactly when the resolve port is unavailable -- the tool-free path,
    * byte-identical to F4's request body. */
   tools: SourcingChatToolSet | null;
+  /** PRO-467. A trusted, server-set fact about the turn, never taken from a
+   * message. */
+  turnKind: SourcingChatTurnKind;
   /** S7 (PRO-306). Lets a tool-loop adapter ask the model for one bounded
    * repair of an answer `runSourcingChatTurn` would reject. Absent or null
    * means no repair is ever attempted. */
@@ -1130,6 +1184,38 @@ function checkAgentQuestions(
 }
 
 /**
+ * PRO-467. An analysis changes nothing, so its envelope must carry neither a
+ * spec nor a question bundle. Pure, so the adapter's repair round and the
+ * turn's own terminal check apply the same rule.
+ */
+function analysisEnvelopeIssues(
+  envelope: Readonly<{ questions: unknown; spec: unknown }>,
+): readonly SourcingChatRepairIssue[] | null {
+  const issues: SourcingChatRepairIssue[] = [];
+  if (envelope.spec !== null && envelope.spec !== undefined) {
+    issues.push(
+      Object.freeze({
+        code: "analysis_returned_spec",
+        message:
+          "An analysis turn changes nothing: set spec to null and put the assessment in reply.",
+        path: "spec",
+      }),
+    );
+  }
+  if (envelope.questions !== null && envelope.questions !== undefined) {
+    issues.push(
+      Object.freeze({
+        code: "analysis_returned_questions",
+        message:
+          "An analysis turn asks nothing: set questions to null and put the assessment in reply.",
+        path: "questions",
+      }),
+    );
+  }
+  return issues.length === 0 ? null : Object.freeze(issues);
+}
+
+/**
  * Run one attempt to answer a chat turn.
  *
  * Every exit records its reason on the turn row before returning, so a
@@ -1156,6 +1242,13 @@ export async function runSourcingChatTurn(
 
   const { claim } = claimed;
   const basePreviousSpec = parsedBaseSpec(claim.baseSpec);
+  const isAnalysis = claim.kind === "analysis";
+  const parsedBaseEstimate = sourcingChatTurnEstimateSchema.safeParse(
+    claim.baseEstimate,
+  );
+  const baseEstimate = parsedBaseEstimate.success
+    ? parsedBaseEstimate.data
+    : null;
 
   // Null exactly when every tool port is unavailable (owner decision 4): the
   // tool-free path, byte-identical to F4's request body and behaviour.
@@ -1166,6 +1259,7 @@ export async function runSourcingChatTurn(
     tools.findCompanies === unavailableSourcingFindCompanies
       ? null
       : createSourcingChatToolExecutor({
+          analysis: isAnalysis,
           baseSpec: basePreviousSpec,
           baseVersionEstimated: claim.baseVersionEstimated,
           claim: { claimToken: claim.claimToken, jobId: claim.jobId },
@@ -1213,6 +1307,7 @@ export async function runSourcingChatTurn(
   try {
     answered = await agent.respond({
       answers: claim.answers,
+      baseEstimate,
       baseSpec: claim.baseSpec,
       companyName: claim.companyName,
       memberMessage: claim.memberMessage,
@@ -1225,7 +1320,9 @@ export async function runSourcingChatTurn(
       schemaVersion: claim.schemaVersion,
       sources: claim.sources,
       tools: executor?.toolSet ?? null,
+      turnKind: claim.kind,
       validateEnvelope: (envelope) => {
+        if (isAnalysis) return analysisEnvelopeIssues(envelope);
         const checkedQuestions = checkAgentQuestions(
           envelope.spec,
           envelope.questions,
@@ -1301,6 +1398,60 @@ export async function runSourcingChatTurn(
     spec: answered.spec,
   });
   repairRoundUsed = answered.repairRoundUsed ?? false;
+
+  // PRO-467: an analysis assesses the current strategy and changes nothing.
+  // A spec or a question bundle on it is refused terminally, never silently
+  // dropped, and no version is written. The only thing it may persist beyond
+  // its reply is the estimate of the unchanged base: the tool executor
+  // dispatches an estimate on an analysis turn only for that exact spec.
+  if (isAnalysis) {
+    const spec = answered.spec;
+    if (spec !== null && spec !== undefined) {
+      return terminalFailure(
+        "sourcing_chat_output_invalid",
+        Object.freeze({ reason: "analysis_returned_spec" as const }),
+        rawEnvelopeOutput,
+      );
+    }
+    if (answered.questions !== null && answered.questions !== undefined) {
+      return terminalFailure(
+        "sourcing_chat_output_invalid",
+        Object.freeze({ reason: "analysis_returned_questions" as const }),
+        rawEnvelopeOutput,
+      );
+    }
+    const completedAnalysis = await port.completeSourcingChatTurn({
+      agentReply: answered.reply,
+      aiRunId: claim.aiRunId,
+      assumptions: answered.assumptions,
+      claimToken: claim.claimToken,
+      costMinor: answered.costMinor,
+      criteriaDisplayText: null,
+      estimate: executor?.lastEstimate()?.estimate ?? null,
+      filtersDisplayText: null,
+      inputTokenCount: answered.inputTokenCount,
+      jobId,
+      output: Object.freeze({
+        assumptions: answered.assumptions,
+        questions: null,
+        reply: answered.reply,
+        spec: null,
+      }),
+      outputTokenCount: answered.outputTokenCount,
+      preview: null,
+      questions: null,
+      spec: null,
+      webSources: executor?.webSources() ?? [],
+    });
+    return completedRunResult(
+      completedAnalysis,
+      jobId,
+      claim.turnId,
+      toolCallCount(),
+      repairRoundUsed,
+    );
+  }
+
   const checkedQuestions = checkAgentQuestions(
     answered.spec,
     answered.questions,

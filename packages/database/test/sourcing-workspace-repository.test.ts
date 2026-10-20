@@ -62,6 +62,7 @@ const storedTurn = Object.freeze({
   estimate: null,
   errorCode: null,
   id: "33333333-3333-4333-8333-333333333333",
+  kind: "message",
   memberMessage: "Find founding AEs",
   preview: null,
   progressDetail: null,
@@ -271,6 +272,7 @@ describe("reading a stored strategy", () => {
           estimate: null,
           errorCode: null,
           id: "33333333-3333-4333-8333-333333333333",
+          kind: "message",
           memberMessage: "Find founding AEs",
           preview: null,
           progressDetail: null,
@@ -350,6 +352,45 @@ describe("reading a stored strategy", () => {
     const result = await port.loadSourcingWorkspace(actor, "not-a-uuid", null);
     expect(result).toEqual({ outcome: "role_not_found" });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("maps an analysis turn's kind", async () => {
+    const { port } = repository([
+      Object.freeze({
+        ...loadedRow,
+        turns: Object.freeze([
+          Object.freeze({
+            ...storedTurn,
+            baseVersionId: versionId,
+            kind: "analysis",
+            resultVersionId: null,
+          }),
+        ]),
+      }),
+    ]);
+    const result = await port.loadSourcingWorkspace(actor, roleId, null);
+    expect(result.outcome).toBe("loaded");
+    if (result.outcome !== "loaded") return;
+    expect(result.turns[0]).toMatchObject({
+      baseVersionId: versionId,
+      kind: "analysis",
+      resultVersionId: null,
+    });
+  });
+
+  it("wraps a turn row with no kind as the caller's runtime error", async () => {
+    const withoutKind = Object.fromEntries(
+      Object.entries(storedTurn).filter(([key]) => key !== "kind"),
+    );
+    const { port } = repository([
+      Object.freeze({
+        ...loadedRow,
+        turns: Object.freeze([Object.freeze(withoutKind)]),
+      }),
+    ]);
+    await expect(
+      port.loadSourcingWorkspace(actor, roleId, null),
+    ).rejects.toThrow(safeDatabaseError);
   });
 
   it("wraps a malformed row as the caller's runtime error", async () => {

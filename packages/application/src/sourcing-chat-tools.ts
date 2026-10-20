@@ -828,7 +828,25 @@ function toStoredPreviewSample(
   });
 }
 
+/**
+ * PRO-467. A spec without its `notes`, which record what the agent assumed
+ * and answered and never change who a search finds. An analysis turn compares
+ * the spec the model sends to the stored base through this, so a model that
+ * copies the strategy faithfully but rewrites a note is still estimating the
+ * current strategy rather than a different one.
+ */
+function withoutNotes(spec: SourcingChecklistSpec): unknown {
+  return Object.fromEntries(
+    Object.entries(spec).filter(([key]) => key !== "notes"),
+  );
+}
+
 export function createSourcingChatToolExecutor(config: {
+  /** PRO-467. True on an analysis turn: the executor offers only `resolve`,
+   * `explore_values` and `estimate_checklist`, and `estimate_checklist` tests
+   * the stored base spec and no other, so an estimate it persists is always
+   * the base's own. */
+  readonly analysis?: boolean;
   /** The turn's own base spec, parsed once by the caller -- null for a
    * Role's first turn. Used only to widen the `preview_people` grounding
    * guard's known-company-id set the same way the final-spec check does. */
@@ -1185,12 +1203,22 @@ export function createSourcingChatToolExecutor(config: {
       });
     }
 
-    if (
-      config.baseVersionEstimated &&
-      config.baseSpec !== null &&
-      isSourcingChecklistSpec(config.baseSpec) &&
-      deepEqualJsonValue(narrowedSpec, config.baseSpec)
-    ) {
+    const baseSpec = config.baseSpec;
+    const isBase =
+      baseSpec !== null &&
+      isSourcingChecklistSpec(baseSpec) &&
+      (config.analysis === true
+        ? deepEqualJsonValue(withoutNotes(narrowedSpec), withoutNotes(baseSpec))
+        : deepEqualJsonValue(narrowedSpec, baseSpec));
+
+    // An analysis estimates the strategy the Member is about to approve and
+    // nothing else; a hypothetical spec would spend credits on a sample that
+    // is never stored against any version.
+    if (config.analysis === true && !isBase) {
+      return toolResultText({ status: "not_current_strategy" });
+    }
+
+    if (config.baseVersionEstimated && isBase) {
       return toolResultText({ status: "unchanged" });
     }
 
@@ -1542,6 +1570,18 @@ export function createSourcingChatToolExecutor(config: {
       }
       toolCallCount += 1;
 
+      if (
+        config.analysis === true &&
+        (call.name === previewPeopleToolName ||
+          call.name === findCompaniesToolName)
+      ) {
+        outputs.push({
+          callId: call.callId,
+          output: toolResultText({ status: "unavailable" }),
+        });
+        continue;
+      }
+
       if (call.name === previewPeopleToolName) {
         const output = await previewOneCall(call.rawArguments);
         if (output === null) {
@@ -1665,7 +1705,10 @@ export function createSourcingChatToolExecutor(config: {
       }),
     );
   }
-  if (config.preview !== unavailableSourcingPeoplePreview) {
+  if (
+    config.analysis !== true &&
+    config.preview !== unavailableSourcingPeoplePreview
+  ) {
     definitions.push(
       Object.freeze({
         description:
@@ -1693,7 +1736,10 @@ export function createSourcingChatToolExecutor(config: {
       }),
     );
   }
-  if (config.findCompanies !== unavailableSourcingFindCompanies) {
+  if (
+    config.analysis !== true &&
+    config.findCompanies !== unavailableSourcingFindCompanies
+  ) {
     definitions.push(
       Object.freeze({
         description:
@@ -1732,7 +1778,7 @@ export function createSourcingChatToolExecutor(config: {
   // name nothing can confirm is useless, and this keeps "no Crust key ->
   // byte-identical tool-free body" true when neither is configured.
   const hostedWebSearch: SourcingChatHostedWebSearchTool | null =
-    config.resolve === unavailableSourcingResolve
+    config.analysis === true || config.resolve === unavailableSourcingResolve
       ? null
       : Object.freeze({
           remainingCalls: () =>

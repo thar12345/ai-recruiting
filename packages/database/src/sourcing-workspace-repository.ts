@@ -161,6 +161,7 @@ const turnKeys = Object.freeze([
   "status",
   "progressLabel",
   "progressDetail",
+  "kind",
   "memberMessage",
   "agentReply",
   "assumptions",
@@ -430,6 +431,7 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
     estimate: value.estimate,
     errorCode: readNullableText(value.errorCode, maximumSourceLength),
     id: readUuid(value.id),
+    kind: readText(value.kind, maximumSourceLength),
     memberMessage: readText(value.memberMessage, maximumDisplayTextLength),
     // Opaque jsonb (or null): the application layer parses it against
     // `sourcingChatTurnPreviewSchema`, a business contract this adapter has
