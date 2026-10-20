@@ -13,7 +13,7 @@ import {
 
 /** The persisted provider schema and runtime contract must admit the same judgement preference. */
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261020031022_sourcing_chat_prompt_v24.sql",
+  "../../supabase/migrations/20261020073706_sourcing_chat_prompt_v24.sql",
   import.meta.url,
 );
 
@@ -142,7 +142,7 @@ const v19File = "20261007000000_sourcing_chat_prompt_v19.sql";
 const v21File = "20261013221715_sourcing_chat_prompt_v21.sql";
 const v22File = "20261019032012_sourcing_chat_prompt_v22.sql";
 const v23File = "20261019035514_sourcing_chat_prompt_v23.sql";
-const currentFile = "20261020031022_sourcing_chat_prompt_v24.sql";
+const currentFile = "20261020073706_sourcing_chat_prompt_v24.sql";
 
 test("prompt v22 keeps v21's schema byte for byte", async () => {
   const previous = schemaPattern.exec(await readMigration(v21File));

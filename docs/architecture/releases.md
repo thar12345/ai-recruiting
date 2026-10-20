@@ -72,6 +72,22 @@ rechecks maintenance immediately before applying once. The workflow requires
 operator unarchive after canonical worker readiness and before registry sync.
 Changing a bridge does not create sending authority or enable provider execution.
 
+Outreach maintenance also accepts an immutable `release-candidate/<source-sha>`
+through explicit dispatch. Preparation, snapshot and deployment require the exact
+current main commit with successful CI and Database runs. The shared source check
+is `scripts/infrastructure/verify-production-maintenance-source.sh`.
+The deployment input `outreach_contract_bridge` is mutually exclusive with a
+release batch and retains staging proof and all maintenance checks. Snapshot proof
+must match the dispatch branch and commit. This path uses the existing candidate
+environment policy; it does not grant production access to main or enable automatic
+maintenance transitions.
+
+The explicit `restore_outreach_gates` operation performs an ordinary compatible
+redeployment after the same candidate has a successful production release. It is
+mutually exclusive with the bridge and batch paths and repeats the current-main,
+CI, Database, staging and release-lane checks. The ordinary serving-runtime
+compatibility gate applies; this operation cannot select a schema bridge.
+
 Maintenance and operator workflows, all manual:
 
 | Workflow                                                                         | Purpose                                                                                                       |

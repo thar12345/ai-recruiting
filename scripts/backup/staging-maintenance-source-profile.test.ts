@@ -8,6 +8,68 @@ import {
   stagingMaintenanceSources,
 } from "./staging-maintenance-source-profile.js";
 
+test("Outreach production maintenance accepts only an exact immutable candidate", () => {
+  const sha = "a".repeat(40);
+  const ref = `refs/heads/release-candidate/${sha}`;
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      ref,
+      "outreach",
+      "rnhlaavrhzcjalzhsomi",
+      sha,
+    ),
+    true,
+  );
+  for (const [candidateRef, version] of [
+    [ref, undefined],
+    [ref, "b".repeat(40)],
+    ["refs/heads/release-candidate/main", sha],
+    ["refs/heads/main", sha],
+  ]) {
+    assert.equal(
+      maintenanceEnvironmentMatches(
+        "production",
+        candidateRef,
+        "outreach",
+        "rnhlaavrhzcjalzhsomi",
+        version,
+      ),
+      false,
+    );
+  }
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      ref,
+      "review",
+      "rnhlaavrhzcjalzhsomi",
+      sha,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      ref,
+      "outreach",
+      "awlmdhtbmdygijyshhyp",
+      sha,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "staging",
+      ref,
+      "outreach",
+      "awlmdhtbmdygijyshhyp",
+      sha,
+    ),
+    false,
+  );
+});
+
 test("review source pins the hosted October 8 contract without changing older profiles", () => {
   assert.deepEqual(stagingMaintenanceSources.review, {
     head: "20261008010000",

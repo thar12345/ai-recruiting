@@ -2251,16 +2251,22 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261019172537",
   }),
   Object.freeze({
-    filename: "20261020030733_sourcing_chat_turn_analysis_kind.sql",
-    name: "sourcing_chat_turn_analysis_kind",
+    filename: "20261020042521_support_non_expiring_sending_approval.sql",
+    name: "support_non_expiring_sending_approval",
     statements: Object.freeze(["select 327"]),
-    version: "20261020030733",
+    version: "20261020042521",
   }),
   Object.freeze({
-    filename: "20261020031022_sourcing_chat_prompt_v24.sql",
-    name: "sourcing_chat_prompt_v24",
+    filename: "20261020073701_sourcing_chat_turn_analysis_kind.sql",
+    name: "sourcing_chat_turn_analysis_kind",
     statements: Object.freeze(["select 328"]),
-    version: "20261020031022",
+    version: "20261020073701",
+  }),
+  Object.freeze({
+    filename: "20261020073706_sourcing_chat_prompt_v24.sql",
+    name: "sourcing_chat_prompt_v24",
+    statements: Object.freeze(["select 329"]),
+    version: "20261020073706",
   }),
 ]);
 
@@ -2951,8 +2957,9 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261019064524", "20261019064524"],
       ["20261019162524", "20261019064524"],
       ["20261019172537", "20261019064524"],
-      ["20261020030733", "20261020030733"],
-      ["20261020031022", "20261020031022"],
+      ["20261020042521", "20261019064524"],
+      ["20261020073701", "20261020073701"],
+      ["20261020073706", "20261020073706"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3957,15 +3964,13 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
     ["20261019064524", "20261019064524"],
     ["20261019162524", "20261019064524"],
     ["20261019172537", "20261019064524"],
-    ["20261020030733", "20261020030733"],
-    ["20261020031022", "20261020031022"],
   ] as const) {
     assert.equal(
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261020031022",
-        "20261020031022",
+        "20261019172537",
+        "20261019064524",
       ),
       true,
     );
@@ -3973,17 +3978,8 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261020031023",
-        "20261020031022",
-      ),
-      false,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(
-        head,
-        floor,
-        "20261020031022",
-        "20261014222656",
+        "20261019172538",
+        "20261019064524",
       ),
       false,
     );
@@ -3992,7 +3988,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
         head,
         floor,
         "20261019172537",
-        "20261019064524",
+        "20261014222656",
       ),
       false,
     );
@@ -4006,21 +4002,20 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
     ["20261019172537", "20261019032012"],
     ["20261019064524", "20261019035514"],
     ["20261019172538", "20261019064524"],
-    ["20261020030733", "20261019064524"],
   ] as const) {
     assert.equal(
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261020031022",
-        "20261020031022",
+        "20261019172537",
+        "20261019064524",
       ),
       false,
     );
   }
 });
 
-test("Outreach compatibility requires the production project, ledger and exact transition before apply", async () => {
+test("retired Outreach compatibility refuses the later checked head before database access", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261017021311";
   let floor = "20261014222656";
@@ -4078,6 +4073,7 @@ test("Outreach compatibility requires the production project, ledger and exact t
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
     );
+    statements.length = 0;
     for (const [head, minimum] of [
       ["20261017021311", "20261014222656"],
       ["20261019032012", "20261019032012"],
@@ -4085,16 +4081,12 @@ test("Outreach compatibility requires the production project, ledger and exact t
       ["20261019064524", "20261019064524"],
       ["20261019162524", "20261019064524"],
       ["20261019172537", "20261019064524"],
-      ["20261020030733", "20261020030733"],
-      ["20261020031022", "20261020031022"],
     ] as const) {
       revision = head;
       floor = minimum;
-      await verify();
+      await assert.rejects(verify());
     }
-    assert.ok(statements.includes("begin transaction read only"));
-    assert.ok(statements.includes("set local role provena_migrator"));
-    assert.ok(statements.includes("rollback"));
+    assert.deepEqual(statements, []);
     assert.ok(
       !statements.some((sql) =>
         /\b(insert|update|delete|alter|create)\b/iu.test(sql),
@@ -4108,7 +4100,6 @@ test("Outreach compatibility requires the production project, ledger and exact t
       ["20261019172537", "20261019032012"],
       ["20261019064524", "20261019035514"],
       ["20261019172538", "20261019064524"],
-      ["20261020030733", "20261019064524"],
     ] as const) {
       revision = head;
       floor = minimum;

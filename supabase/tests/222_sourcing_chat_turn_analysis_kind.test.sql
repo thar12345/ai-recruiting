@@ -18,8 +18,8 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20261020030733'
-      and revision.minimum_runtime_revision = '20261020030733'
+    where revision.revision = '20261020073701'
+      and revision.minimum_runtime_revision = '20261020073701'
       and revision.release_sha is null
   ),
   'the analysis kind revision pins the runtime floor to itself'

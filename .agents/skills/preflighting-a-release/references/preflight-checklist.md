@@ -263,9 +263,8 @@ release-branch commit, so the initial push cannot pass its snapshot check until
 preparation, snapshot and restore evidence are available. Rerun that same release
 only after those checks pass. The provisioner permits recovery at heads
 `20261019032012` with its matching floor, `20261019035514` with its matching
-floor, `20261019064524`, `20261019162524` and `20261019172537` with floor
-`20261019064524`, and `20261020030733` and `20261020031022` with their matching
-floors. Any other head/floor is refused. Once migration starts, retain
+floor, and `20261019064524`, `20261019162524` and `20261019172537` with floor
+`20261019064524`. Any other head/floor is refused. Once migration starts, retain
 maintenance and recover forward; do not restore the old application onto the new
 floor. This bridge neither enables Sending nor records provider capability proof.
 

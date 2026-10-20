@@ -48,7 +48,7 @@ after capture is in [triage.md](triage.md).
    on for web (`campaign-runtime-availability.server.ts`). It also requires
    recorded sending approval from the active-Member-scoped
    `private.load_campaign_sending_state_v2` projection before persisting intent.
-   The projection reports unexpired, unrevoked general or scoped approval for a
+   The projection reports current, unrevoked general or scoped approval for a
    healthy connection. It does not replace credential-bound worker admission.
    Missing or unreadable approval disables Launch and direct submission fails
    closed. Sending progress distinguishes a launch request from provider facts.

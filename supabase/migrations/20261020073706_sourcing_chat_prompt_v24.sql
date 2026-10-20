@@ -168,7 +168,7 @@ end
 $prompt_v24$;
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261020031022', '20261020031022', null);
+values ('20261020073706', '20261020073706', null);
 
 reset search_path;
 reset role;

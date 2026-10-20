@@ -58,6 +58,7 @@ export function validateStagingSnapshotRequest(
       env.GITHUB_REF,
       profile,
       request.projectRef,
+      env.APP_VERSION,
     ) ||
     !/^[a-f0-9]{40}$/.test(env.APP_VERSION ?? "") ||
     !/^[a-z0-9]{20}$/.test(request.projectRef) ||

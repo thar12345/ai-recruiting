@@ -7,8 +7,8 @@ import { verifiedPostgresConnection } from "@provena/database/transport-security
 const failureMessage = "Sending release authority operation failed.";
 const usageMessage = [
   "Usage:",
-  "  pnpm sending-release:authority record-capability --environment <local|staging|production> --provider-connection-id <uuid> --provider-workspace-key <key> --provider-credential-digest <sha256:hex> --evidence-digest <sha256:hex> --observed-at <timestamp> --valid-until <timestamp> --actor-member-id <uuid> --correlation-id <uuid>",
-  "  pnpm sending-release:authority authorize --environment <local|staging|production> --capability-evidence-id <uuid> --actor-member-id <uuid> --reason <reason> --valid-from <timestamp> --valid-until <timestamp> --idempotency-key <uuid> --correlation-id <uuid>",
+  "  pnpm sending-release:authority record-capability --environment <local|staging|production> --provider-connection-id <uuid> --provider-workspace-key <key> --provider-credential-digest <sha256:hex> --evidence-digest <sha256:hex> --observed-at <timestamp> --valid-until <timestamp|never> --actor-member-id <uuid> --correlation-id <uuid>",
+  "  pnpm sending-release:authority authorize --environment <local|staging|production> --capability-evidence-id <uuid> --actor-member-id <uuid> --reason <reason> --valid-from <timestamp> --valid-until <timestamp|never> --idempotency-key <uuid> --correlation-id <uuid>",
   "  pnpm sending-release:authority revoke --environment <local|staging|production> --authorization-id <uuid> --actor-member-id <uuid> --reason <reason> --idempotency-key <uuid> --correlation-id <uuid>",
 ].join("\n");
 const repository = "provena-eng/provena-os";
@@ -48,7 +48,7 @@ export type SendingReleaseAuthorityArguments =
       providerConnectionId: string;
       providerCredentialDigest: string;
       providerWorkspaceKey: string;
-      validUntil: string;
+      validUntil: string | null;
     }>
   | Readonly<{
       actorMemberId: string;
@@ -59,7 +59,7 @@ export type SendingReleaseAuthorityArguments =
       operation: "authorize";
       reason: string;
       validFrom: string;
-      validUntil: string;
+      validUntil: string | null;
     }>
   | Readonly<{
       actorMemberId: string;
@@ -377,7 +377,7 @@ export function parseSendingReleaseAuthorityArguments(
       evidenceDigest === undefined ||
       !digestPattern.test(evidenceDigest) ||
       !validTimestamp(observedAt) ||
-      !validTimestamp(validUntil)
+      (validUntil !== "never" && !validTimestamp(validUntil))
     ) {
       return undefined;
     }
@@ -391,7 +391,7 @@ export function parseSendingReleaseAuthorityArguments(
       providerConnectionId,
       providerCredentialDigest,
       providerWorkspaceKey,
-      validUntil,
+      validUntil: validUntil === "never" ? null : validUntil,
     };
   }
   if (operation === "authorize") {
@@ -423,7 +423,7 @@ export function parseSendingReleaseAuthorityArguments(
       !validUuid(idempotencyKey) ||
       !validReason(reason) ||
       !validTimestamp(validFrom) ||
-      !validTimestamp(validUntil)
+      (validUntil !== "never" && !validTimestamp(validUntil))
     ) {
       return undefined;
     }
@@ -436,7 +436,7 @@ export function parseSendingReleaseAuthorityArguments(
       operation,
       reason,
       validFrom,
-      validUntil,
+      validUntil: validUntil === "never" ? null : validUntil,
     };
   }
   if (operation === "revoke") {

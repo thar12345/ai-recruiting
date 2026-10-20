@@ -373,8 +373,8 @@ function isReviewedSlackContractBridge(
   toMinimum: string,
 ): boolean {
   if (
-    toCurrent !== "20261020031022" ||
-    toMinimum !== "20261020031022" ||
+    toCurrent !== "20261020073706" ||
+    toMinimum !== "20261020073706" ||
     fromCurrent === null ||
     fromMinimum === null ||
     fromCurrent < "20261001030000" ||
@@ -441,8 +441,9 @@ function isReviewedSlackContractBridge(
     ["20261019064524", "20261019064524"],
     ["20261019162524", "20261019064524"],
     ["20261019172537", "20261019064524"],
-    ["20261020030733", "20261020030733"],
-    ["20261020031022", "20261020031022"],
+    ["20261020042521", "20261019064524"],
+    ["20261020073701", "20261020073701"],
+    ["20261020073706", "20261020073706"],
   ] as const;
   return boundaries.some(
     ([revision, minimum]) =>
@@ -475,8 +476,8 @@ export function isReviewedOutreachContractBridge(
   targetMinimumRuntimeRevision: string,
 ): boolean {
   if (
-    targetRevision !== "20261020031022" ||
-    targetMinimumRuntimeRevision !== "20261020031022"
+    targetRevision !== "20261019172537" ||
+    targetMinimumRuntimeRevision !== "20261019064524"
   )
     return false;
   return [
@@ -486,8 +487,6 @@ export function isReviewedOutreachContractBridge(
     ["20261019064524", "20261019064524"],
     ["20261019162524", "20261019064524"],
     ["20261019172537", "20261019064524"],
-    ["20261020030733", "20261020030733"],
-    ["20261020031022", "20261020031022"],
   ].some(
     ([revision, floor]) =>
       currentRevision === revision && minimumRuntimeRevision === floor,
@@ -538,7 +537,7 @@ export async function verifyHostedReleaseCompatibility(
     fail();
   if (
     slackContractBridge &&
-    (checkedHead !== "20261020031022" || checkedFloor !== "20261020031022")
+    (checkedHead !== "20261020073706" || checkedFloor !== "20261020073706")
   )
     fail();
   if (
@@ -561,8 +560,8 @@ export async function verifyHostedReleaseCompatibility(
     outreachContractBridge &&
     (config.environment !== "production" ||
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261020031022" ||
-      checkedFloor !== "20261020031022")
+      checkedHead !== "20261019172537" ||
+      checkedFloor !== "20261019064524")
   )
     fail();
   const versions = inventory.map(({ version }) => version);

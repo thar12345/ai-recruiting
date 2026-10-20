@@ -23,21 +23,30 @@ A reviewed release needs capability evidence recorded, a release authorized, or 
 
 Common: `--environment <local|staging|production>`, `--actor-member-id <uuid>`, `--correlation-id <uuid>`. UUIDs are versions 1 to 5. Digests are `sha256:` followed by 64 lowercase hex characters. Timestamps are ISO 8601 with `Z` or a numeric offset. Reasons are 1 to 500 characters with no leading or trailing space.
 
-| Operation           | Flags beyond the common three                                                                                                                                                                                                              |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `record-capability` | `--provider-connection-id <uuid>`, `--provider-workspace-key <key, 1 to 200 chars>`, `--provider-credential-digest <digest>`, `--evidence-digest <digest>`, `--observed-at <timestamp>`, `--valid-until <timestamp>` (nine flags in total) |
-| `authorize`         | `--capability-evidence-id <uuid>`, `--reason <text>`, `--valid-from <timestamp>`, `--valid-until <timestamp>`, `--idempotency-key <uuid>` (eight in total)                                                                                 |
-| `revoke`            | `--authorization-id <uuid>`, `--reason <text>`, `--idempotency-key <uuid>` (six in total)                                                                                                                                                  |
+| Operation           | Flags beyond the common three                                                                                                                                                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `record-capability` | `--provider-connection-id <uuid>`, `--provider-workspace-key <key, 1 to 200 chars>`, `--provider-credential-digest <digest>`, `--evidence-digest <digest>`, `--observed-at <timestamp>`, `--valid-until <timestamp-or-never>` (nine flags in total) |
+| `authorize`         | `--capability-evidence-id <uuid>`, `--reason <text>`, `--valid-from <timestamp>`, `--valid-until <timestamp-or-never>`, `--idempotency-key <uuid>` (eight in total)                                                                                 |
+| `revoke`            | `--authorization-id <uuid>`, `--reason <text>`, `--idempotency-key <uuid>` (six in total)                                                                                                                                                           |
 
 `record-capability` records the fixed required capability set in the script (counting, reset time zone, reopen of unfinished positions, same-day counter preservation, seven-zero-day restart, stale-control fencing, unattended-window expiry). Edit the set only with a reviewed code change.
+
+Use the literal `never` for explicitly approved non-expiring evidence or authorization.
+The flag remains mandatory; omitted, blank, `null`, and `infinity` values are rejected.
+For the production JSON request, use `"validUntil": "never"`, not JSON null.
+Non-expiring authorization requires non-expiring evidence. Finite evidence and
+authorization keep their ninety-day and thirty-day limits, respectively. Existing
+records retain their expiry; record a new reviewed evidence decision and a new
+authorization rather than modifying an immutable ledger row. Revocation and
+credential/workspace binding still apply to non-expiring approval.
 
 ## Steps
 
 1. Check the preflight in `guardrails.md` (target verification). Ask for approval with the exact command. Example shape, placeholders only: (approval: EXPLICIT for staging and production)
-   `pnpm sending-release:authority record-capability --environment staging --provider-connection-id <uuid> --provider-workspace-key <workspace-key> --provider-credential-digest <sha256:hex> --evidence-digest <sha256:hex> --observed-at <timestamp> --valid-until <timestamp> --actor-member-id <uuid> --correlation-id <uuid>`
+   `pnpm sending-release:authority record-capability --environment staging --provider-connection-id <uuid> --provider-workspace-key <workspace-key> --provider-credential-digest <sha256:hex> --evidence-digest <sha256:hex> --observed-at <timestamp> --valid-until <timestamp-or-never> --actor-member-id <uuid> --correlation-id <uuid>`
 2. Success prints one JSON line: operation, outcome (`recorded` or `replayed`) and `evidenceId`. Keep the id. Do not query the ledgers through the owner connection. (approval: none)
 3. Authorize against that evidence: (approval: EXPLICIT)
-   `pnpm sending-release:authority authorize --environment staging --capability-evidence-id <evidence-id> --actor-member-id <uuid> --reason <reason> --valid-from <timestamp> --valid-until <timestamp> --idempotency-key <uuid> --correlation-id <uuid>`
+   `pnpm sending-release:authority authorize --environment staging --capability-evidence-id <evidence-id> --actor-member-id <uuid> --reason <reason> --valid-from <timestamp> --valid-until <timestamp-or-never> --idempotency-key <uuid> --correlation-id <uuid>`
    Outcome `authorized` or `replayed`, with `authorizationId`. Authorization alone opens no gate. The runtime gates and a bounded real send remain separately approved.
 4. Revoke to stop future admissions: (approval: EXPLICIT)
    `pnpm sending-release:authority revoke --environment staging --authorization-id <authorization-id> --actor-member-id <uuid> --reason <reason> --idempotency-key <uuid> --correlation-id <uuid>`

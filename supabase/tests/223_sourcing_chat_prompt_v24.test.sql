@@ -3,7 +3,7 @@ begin;
 select plan(11);
 
 select ok(exists (select 1 from app.schema_revisions
-  where revision = '20261020031022' and minimum_runtime_revision = '20261020031022'
+  where revision = '20261020073706' and minimum_runtime_revision = '20261020073706'
     and release_sha is null),
   'the analysis turn prompt has its own runtime floor');
 

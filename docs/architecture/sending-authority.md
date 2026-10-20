@@ -48,6 +48,17 @@ A positive, spend-increasing provider effect needs all of the following:
    credential digest to the configured credential before recording evidence.
    It delegates to the existing operator and cannot open runtime gates.
 
+General evidence and authorization can have a finite expiry or an explicit
+non-expiring lifetime. The operator requires a timestamp or the literal `never`;
+missing values are rejected. Non-expiring authorization requires non-expiring
+evidence. Finite records retain their existing duration limits and are never
+extended by a migration. A null `valid_until` represents the explicit non-expiring
+choice in `supabase/migrations/20261020042521_support_non_expiring_sending_approval.sql`.
+Revocation, provider binding, fresh connection health and every campaign check
+still apply. The highest authorization generation is selected before validity
+checks, so revoking it never restores an older approval. Scoped grants retain
+their fixed expiry.
+
 The same workflow's `verify-credential` operation retains the source, target,
 CI, Database and release-lane checks. It runs
 `scripts/operators/production-sending-credential.ts`, which makes one bounded

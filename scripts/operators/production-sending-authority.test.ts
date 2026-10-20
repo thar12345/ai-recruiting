@@ -98,6 +98,30 @@ test("strict requests select only the existing production authority operations",
   );
 });
 
+test("production requests require explicit never and reject omitted or null expiry", () => {
+  for (const [operation, request] of [
+    ["record-capability", evidence],
+    ["authorize", authorization],
+  ] as const) {
+    assert.deepEqual(
+      parseProductionSendingAuthorityRequest(
+        operation,
+        JSON.stringify({ ...request, validUntil: "never" }),
+      ),
+      { ...request, operation, environment: "production", validUntil: null },
+    );
+    for (const validUntil of [null, undefined, "", "null", "infinity"]) {
+      assert.equal(
+        parseProductionSendingAuthorityRequest(
+          operation,
+          JSON.stringify({ ...request, validUntil }),
+        ),
+        null,
+      );
+    }
+  }
+});
+
 function harness() {
   const calls: SendingReleaseAuthorityArguments[] = [];
   const output: string[] = [];

@@ -60,7 +60,7 @@ Every other step runs on every release. There is no empty-upgrade or staging-sty
    - `SOURCING_MAINTENANCE_BACKUP_RUN_ID` is a positive integer and `SOURCING_MAINTENANCE_RESTORE_EVIDENCE` matches a short safe pattern;
    - that run is `Snapshot production sourcing maintenance`, event `workflow_dispatch`, head branch `production-release`, head SHA equal to the pushed commit, `completed` with `success`, under 24 hours old;
    - exactly one artifact named `production-maintenance-<run id>-...`, not expired;
-   - `verifyOutreachProductionMaintenance` in `scripts/infrastructure/verify-sourcing-production-maintenance.ts` passes: production, `outreach` profile, Inngest environment `production`, exact head `20261020031022` and floor `20261020031022`, and the Sending, Instantly, `snd06`, Triage reply and Slack gates all not `1`;
+   - `verifyOutreachProductionMaintenance` in `scripts/infrastructure/verify-sourcing-production-maintenance.ts` passes: production, `outreach` profile, Inngest environment `production`, exact head `20261019172537` and floor `20261019064524`, and the Sending, Instantly, `snd06`, Triage reply and Slack gates all not `1`;
    - `pnpm db:hosted:provision -- production --verify-outreach-contract-bridge` passes.
 
    Pinned: "production applies exactly one provisioning path after its read-only maintenance preflight".
