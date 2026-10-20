@@ -589,6 +589,7 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
       "GITHUB_EVENT_NAME",
       "GITHUB_REF",
       "GITHUB_REPOSITORY",
+      "GITHUB_SHA",
       "PRODUCTION_SUPABASE_PROJECT_REF",
       "PROVENA_GITHUB_ENVIRONMENT",
       "STAGING_SUPABASE_PROJECT_REF",

@@ -213,13 +213,50 @@ test("validates direct owner targets and protects production invocation", () => 
       DIRECT_URL: productionHostedUrl,
       GITHUB_ACTIONS: "true",
       GITHUB_EVENT_NAME: "workflow_dispatch",
-      GITHUB_REF: "refs/heads/main",
+      GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
+      GITHUB_SHA: "a".repeat(40),
       GITHUB_REPOSITORY: "provena-eng/provena-os",
       PROVENA_GITHUB_ENVIRONMENT: "production",
       SUPABASE_PROJECT_REF: productionProjectRef,
     }),
     { directUrl: productionHostedUrl, environment: "production" },
   );
+});
+
+test("production rejects mutable, malformed and mismatched candidate sources", () => {
+  const source = "a".repeat(40);
+  const invocation = {
+    ...hostedProjectConfiguration,
+    DIRECT_URL: productionHostedUrl,
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: `refs/heads/release-candidate/${source}`,
+    GITHUB_SHA: source,
+    GITHUB_REPOSITORY: "provena-eng/provena-os",
+    PROVENA_GITHUB_ENVIRONMENT: "production",
+    SUPABASE_PROJECT_REF: productionProjectRef,
+  };
+  for (const invalid of [
+    { GITHUB_REF: "refs/heads/main" },
+    { GITHUB_REF: "refs/heads/release-candidate/reviewed" },
+    { GITHUB_REF: `refs/tags/release-candidate/${source}` },
+    { GITHUB_REF: `refs/heads/release-candidate/${"b".repeat(40)}` },
+    { GITHUB_SHA: undefined },
+    { GITHUB_SHA: "" },
+    { GITHUB_SHA: "a".repeat(39) },
+    { GITHUB_SHA: "A".repeat(40) },
+    { GITHUB_ACTIONS: "false" },
+    { GITHUB_EVENT_NAME: "push" },
+    { GITHUB_REPOSITORY: "other/repository" },
+    { PROVENA_GITHUB_ENVIRONMENT: "staging" },
+  ]) {
+    assert.throws(() =>
+      loadSendingReleaseAuthorityConfig("production", {
+        ...invocation,
+        ...invalid,
+      }),
+    );
+  }
 });
 
 test("uses reviewed TLS connection projection without exposing its URL", () => {
