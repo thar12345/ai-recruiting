@@ -161,7 +161,7 @@ const everyChangeKey = Object.freeze(
 
 function refineSuggestionChange(
   suggestion: Readonly<{
-    change: SourcingStrategyAnalysisChange;
+    change: Readonly<Record<ChangeKey, unknown>>;
     kind: SourcingStrategyAnalysisSuggestionKind;
   }>,
   context: z.RefinementCtx,
@@ -229,6 +229,34 @@ export type SourcingStrategyAnalysisModelSuggestion = z.infer<
   typeof sourcingStrategyAnalysisModelSuggestionSchema
 >;
 
+const rawNode = z.record(z.string(), z.unknown());
+
+/**
+ * What the adapter checks of a suggestion before the application has seen the
+ * strategy it is for: the envelope and which members are set, but not the
+ * shape of a requirement, definition or preference. The model-facing JSON
+ * schema writes a rule as one flat predicate with every sibling key nullable,
+ * and a company-backed rule may name a company by id alone; both are put right
+ * by the application, which knows the companies this turn grounded, before
+ * `sourcingStrategyAnalysisModelSuggestionSchema` judges the whole suggestion.
+ */
+export const sourcingStrategyAnalysisRawSuggestionSchema = z
+  .object({
+    ...suggestionShape,
+    change: sourcingStrategyAnalysisChangeSchema
+      .extend({
+        definition: rawNode.nullable(),
+        preference: rawNode.nullable(),
+        requirement: rawNode.nullable(),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine(refineSuggestionChange);
+export type SourcingStrategyAnalysisRawSuggestion = z.infer<
+  typeof sourcingStrategyAnalysisRawSuggestionSchema
+>;
+
 /**
  * The model's whole answer. A strategy that needs no change returns zero
  * suggestions; five is the most a Member is asked to review at once.
@@ -248,6 +276,25 @@ export const sourcingStrategyAnalysisOutputSchema = z
   .strict();
 export type SourcingStrategyAnalysisOutput = z.infer<
   typeof sourcingStrategyAnalysisOutputSchema
+>;
+
+/** The answer as the adapter accepts it: the same envelope, with each
+ * suggestion's requirement, definition and preference still unparsed. */
+export const sourcingStrategyAnalysisRawOutputSchema = z
+  .object({
+    suggestions: z
+      .array(sourcingStrategyAnalysisRawSuggestionSchema)
+      .max(maximumSourcingStrategyAnalysisSuggestions),
+    summary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumSourcingStrategyAnalysisSummaryLength),
+    verdict: z.enum(sourcingStrategyAnalysisVerdicts),
+  })
+  .strict();
+export type SourcingStrategyAnalysisRawOutput = z.infer<
+  typeof sourcingStrategyAnalysisRawOutputSchema
 >;
 
 /**
@@ -320,6 +367,51 @@ export const sourcingStrategyAnalysisStoredSuggestionSchema = z
   .superRefine(refineSuggestionChange);
 export type SourcingStrategyAnalysisStoredSuggestion = z.infer<
   typeof sourcingStrategyAnalysisStoredSuggestionSchema
+>;
+
+/**
+ * A completed analysis as the workspace read returns it: the stored verdict
+ * and facts, and each suggestion with its code-assigned id, its status and,
+ * once applied, the version it was saved as.
+ */
+export const sourcingStrategyAnalysisRecordSuggestionSchema = z
+  .object({
+    ...suggestionShape,
+    appliedVersionId: z.string().min(1).nullable(),
+    appliedVersionNumber: z.number().int().min(1).nullable(),
+    grounded: z
+      .array(sourcingStrategyAnalysisGroundedCompanySchema)
+      .max(maximumGroundedCompanies),
+    id: z.string().min(1),
+    ordinal: z
+      .number()
+      .int()
+      .min(1)
+      .max(maximumSourcingStrategyAnalysisSuggestions),
+    status: z.enum(sourcingStrategyAnalysisSuggestionStatuses),
+  })
+  .strict()
+  .superRefine(refineSuggestionChange);
+export type SourcingStrategyAnalysisRecordSuggestion = z.infer<
+  typeof sourcingStrategyAnalysisRecordSuggestionSchema
+>;
+
+export const sourcingStrategyAnalysisRecordSchema = z
+  .object({
+    facts: sourcingStrategyAnalysisFactsSchema,
+    suggestions: z
+      .array(sourcingStrategyAnalysisRecordSuggestionSchema)
+      .max(maximumSourcingStrategyAnalysisSuggestions),
+    summary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumSourcingStrategyAnalysisSummaryLength),
+    verdict: z.enum(sourcingStrategyAnalysisVerdicts),
+  })
+  .strict();
+export type SourcingStrategyAnalysisRecord = z.infer<
+  typeof sourcingStrategyAnalysisRecordSchema
 >;
 
 // ---------------------------------------------------------------------------

@@ -5,6 +5,8 @@ import {
   sourcingStrategyAnalysisOutputJsonSchema,
   sourcingStrategyAnalysisOutputSchema,
   sourcingStrategyAnalysisPoolFieldKeys,
+  sourcingStrategyAnalysisRawOutputSchema,
+  sourcingStrategyAnalysisRecordSchema,
   sourcingStrategyAnalysisStoredSuggestionSchema,
   sourcingStrategyAnalysisSuggestionKinds,
 } from "../src/index.js";
@@ -179,6 +181,126 @@ describe("sourcingStrategyAnalysisOutputSchema", () => {
           }),
         ]),
       ).success,
+    ).toBe(false);
+  });
+});
+
+describe("sourcingStrategyAnalysisRawOutputSchema", () => {
+  const flatRule = {
+    companyIds: null,
+    definitionId: null,
+    kind: "judgement",
+    max: null,
+    min: null,
+    minMonths: null,
+    quantifier: null,
+    scope: null,
+    text: "Is their current job selling?",
+    value: null,
+    values: null,
+  };
+
+  it("accepts the model's flat requirement that the strict schema refuses", () => {
+    const flat = suggestion("add_requirement", {
+      requirement: { ...jobFitRequirement, rule: flatRule },
+    });
+    expect(
+      sourcingStrategyAnalysisRawOutputSchema.safeParse(output([flat])).success,
+    ).toBe(true);
+    expect(
+      sourcingStrategyAnalysisOutputSchema.safeParse(output([flat])).success,
+    ).toBe(false);
+  });
+
+  it("still refuses a suggestion that sets the wrong members for its kind", () => {
+    expect(
+      sourcingStrategyAnalysisRawOutputSchema.safeParse(
+        output([suggestion("add_requirement", {})]),
+      ).success,
+    ).toBe(false);
+    expect(
+      sourcingStrategyAnalysisRawOutputSchema.safeParse(
+        output([
+          suggestion("remove_requirement", {
+            removeRequirementId: "old-one",
+            requirement: { ...jobFitRequirement, rule: flatRule },
+          }),
+        ]),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("refuses an unknown key and more than five suggestions", () => {
+    expect(
+      sourcingStrategyAnalysisRawOutputSchema.safeParse({
+        ...output([]),
+        spec: {},
+      }).success,
+    ).toBe(false);
+    const six = Array.from({ length: 6 }, () =>
+      suggestion("remove_requirement", { removeRequirementId: "x" }),
+    );
+    expect(
+      sourcingStrategyAnalysisRawOutputSchema.safeParse(output(six)).success,
+    ).toBe(false);
+  });
+});
+
+describe("sourcingStrategyAnalysisRecordSchema", () => {
+  const facts = {
+    droppedSuggestionCount: 0,
+    poolSize: 18000,
+    quantified: true,
+    requirementCount: 0,
+    sampleSize: 100,
+    samplePassCount: 4,
+    totalCountRelation: "exact",
+  };
+  const stored = {
+    ...suggestion("add_requirement", { requirement: jobFitRequirement }),
+    appliedVersionId: null,
+    appliedVersionNumber: null,
+    grounded: [],
+    id: "b3a1b0a0-0000-4000-8000-000000000001",
+    ordinal: 1,
+    status: "pending",
+  };
+
+  it("accepts a stored analysis with its suggestions and statuses", () => {
+    const parsed = sourcingStrategyAnalysisRecordSchema.safeParse({
+      facts,
+      suggestions: [
+        stored,
+        {
+          ...stored,
+          appliedVersionId: "b3a1b0a0-0000-4000-8000-000000000002",
+          appliedVersionNumber: 2,
+          id: "b3a1b0a0-0000-4000-8000-000000000003",
+          ordinal: 2,
+          status: "applied",
+        },
+      ],
+      summary: "The search is broad.",
+      verdict: "too_broad",
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it.each([
+    ["an unknown status", { ...stored, status: "ignored" }],
+    ["an unknown kind", { ...stored, kind: "rewrite" }],
+    [
+      "a change that does not fit the kind",
+      { ...stored, kind: "remove_requirement" },
+    ],
+  ])("refuses %s", (_name, bad) => {
+    expect(
+      sourcingStrategyAnalysisRecordSchema.safeParse({
+        facts,
+        suggestions: [bad],
+        summary: "x",
+        verdict: "too_broad",
+      }).success,
     ).toBe(false);
   });
 });
