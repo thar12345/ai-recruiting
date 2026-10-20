@@ -662,6 +662,7 @@ export {
   deriveInstantlyDeliveryKey,
   type InstantlyDeliveryIdentityFields,
 } from "./sending/webhook-identity.ts";
+export { sendingBodiesMatch } from "./sending/body-match.ts";
 export {
   decideConversationThreadBinding,
   evaluateReplyAttribution,

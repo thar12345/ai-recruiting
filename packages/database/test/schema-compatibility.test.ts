@@ -408,9 +408,12 @@ describe("schema compatibility", () => {
     // the new request door can create one.
     // Physical-send deduplication preserves the recording door and accepts older
     // callback arguments; the LinkedIn import runtime minimums remain required.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020164250");
+    // Outbound HTML comparison requires the matching protected settlement
+    // functions. Only the worker minimum advances; older runtimes remain valid
+    // against the additive database revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261020164441");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261020145703");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020145703");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020164441");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(

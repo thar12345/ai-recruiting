@@ -703,12 +703,12 @@ describe("settling a provisional send from outbound history", () => {
     expect(fake.calls.settlements).toEqual([]);
   });
 
-  it("does not consume page evidence from an externally bound but unsettled observation", async () => {
+  it("does not consume page evidence that disagrees with the bound message identity", async () => {
     const { run } = settle({
       provisional: [
         {
           ...provisionalSend,
-          boundExternalMessageId: historyRecord.externalMessageId,
+          boundExternalMessageId: "different-bound-message",
         },
       ],
     });
