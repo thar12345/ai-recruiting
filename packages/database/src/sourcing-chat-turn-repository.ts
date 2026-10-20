@@ -319,20 +319,24 @@ function readRecentTurns(value: unknown): readonly SourcingChatRecentTurn[] {
       if (
         !isRecord(entry) ||
         typeof entry.memberMessage !== "string" ||
-        typeof entry.agentReply !== "string" ||
-        (entry.kind !== "message" && entry.kind !== "analysis")
+        typeof entry.agentReply !== "string"
       ) {
         throw new Error("Invalid sourcing chat turn claim result.");
       }
       return Object.freeze({
         agentReply: entry.agentReply,
         answers: readResolvedAnswers(entry.answers ?? null),
-        kind: entry.kind,
         memberMessage: entry.memberMessage,
         questions: readQuestions(entry.questions),
       });
     }),
   );
+}
+
+/** The envelope version the claim pins: a message answers in the sourcing chat
+ * envelope (5), an analysis in its own (1). Any other pairing is refused. */
+function envelopeVersionOf(turnKind: unknown): number {
+  return turnKind === "analysis" ? 1 : 5;
 }
 
 function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
@@ -393,7 +397,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     typeof first.promptTemplate !== "string" ||
     first.promptTemplate === "" ||
     !isRecord(first.outputSchema) ||
-    first.schemaVersion !== 5 ||
+    first.schemaVersion !== envelopeVersionOf(first.turnKind) ||
     typeof first.roleTitle !== "string" ||
     typeof first.companyName !== "string" ||
     typeof first.baseVersionEstimated !== "boolean" ||
@@ -422,7 +426,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
       row.memberMessage !== first.memberMessage ||
       row.turnKind !== first.turnKind ||
       row.reasoningEffort !== first.reasoningEffort ||
-      row.schemaVersion !== 5
+      row.schemaVersion !== first.schemaVersion
     ) {
       throw new Error("Invalid sourcing chat turn claim result.");
     }
@@ -468,7 +472,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     recentTurns,
     roleId,
     roleTitle: first.roleTitle,
-    schemaVersion: 5,
+    schemaVersion: envelopeVersionOf(first.turnKind),
     sources: Object.freeze(sources),
     strategyId,
     turnId,
@@ -762,7 +766,8 @@ export function createSourcingChatTurnRepository(
             ${command.preview === null ? null : JSON.stringify(command.preview)}::pg_catalog.jsonb,
             ${JSON.stringify(command.webSources)}::pg_catalog.jsonb,
             ${command.questions === null ? null : JSON.stringify(command.questions)}::pg_catalog.jsonb,
-            ${command.estimate === null ? null : JSON.stringify(command.estimate)}::pg_catalog.jsonb
+            ${command.estimate === null ? null : JSON.stringify(command.estimate)}::pg_catalog.jsonb,
+            ${command.analysis === null ? null : JSON.stringify(command.analysis)}::pg_catalog.jsonb
           )
         `;
         return mapComplete(rows);

@@ -53,6 +53,7 @@ const storedVersion = Object.freeze({
 });
 
 const storedTurn = Object.freeze({
+  analysis: null,
   agentReply: "I added a title filter.",
   answers: null,
   assumptions: Object.freeze(["Assumed Ramp means the company Ramp."]),
@@ -269,6 +270,7 @@ describe("reading a stored strategy", () => {
           baseVersionId: null,
           completedAt: new Date("2026-09-18T00:05:00.000Z"),
           createdAt: new Date("2026-09-18T00:00:00.000Z"),
+          analysis: null,
           estimate: null,
           errorCode: null,
           id: "33333333-3333-4333-8333-333333333333",
@@ -877,5 +879,189 @@ describe("opening, renaming, archiving and restoring a thread", () => {
     await expect(port.restoreSourcingChatThread(threadCommand)).rejects.toThrow(
       safeDatabaseError,
     );
+  });
+});
+
+describe("the strategy analysis doors (PRO-467)", () => {
+  const suggestionId = "99999999-9999-4999-8999-999999999999";
+  const applyCommand = Object.freeze({
+    ...actor,
+    changeReason: "Applied analysis suggestion 1: Check selling",
+    correlationId,
+    criteriaDisplayText: "Requirements: Current work is selling",
+    expectedCurrentVersionId: versionId,
+    expectedLockVersion: 1n,
+    filtersDisplayText: "Current title includes Growth",
+    roleId,
+    spec,
+    strategyId,
+    suggestionId,
+  });
+  const statusCommand = Object.freeze({
+    ...actor,
+    correlationId,
+    roleId,
+    status: "dismissed" as const,
+    strategyId,
+    suggestionId,
+  });
+
+  it("reads a succeeded analysis opaquely and leaves its parsing to the application", async () => {
+    const analysis = Object.freeze({ suggestions: [], verdict: "about_right" });
+    const { port } = repository([
+      Object.freeze({
+        ...loadedRow,
+        turns: Object.freeze([
+          Object.freeze({ ...storedTurn, analysis, kind: "analysis" }),
+        ]),
+      }),
+    ]);
+    const result = await port.loadSourcingWorkspace(actor, roleId, null);
+    expect(result.outcome).toBe("loaded");
+    if (result.outcome !== "loaded") return;
+    expect(result.turns[0]?.analysis).toEqual(analysis);
+  });
+
+  it("wraps a turn row with no analysis key as the caller's runtime error", async () => {
+    const withoutAnalysis = Object.fromEntries(
+      Object.entries(storedTurn).filter(([key]) => key !== "analysis"),
+    );
+    const { port } = repository([
+      Object.freeze({
+        ...loadedRow,
+        turns: Object.freeze([Object.freeze(withoutAnalysis)]),
+      }),
+    ]);
+    await expect(
+      port.loadSourcingWorkspace(actor, roleId, null),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("applies a suggestion through its door with the compare-and-swap operands", async () => {
+    const { execute, port } = repository([savedRow]);
+    const result = await port.applySourcingAnalysisSuggestion(applyCommand);
+    expect(result).toEqual({
+      lockVersion: 2n,
+      outcome: "saved",
+      strategyId,
+      versionId,
+      versionNumber: 2,
+    });
+    const callArguments = execute.mock.calls[0]!;
+    expect(callArguments).toContain(suggestionId);
+    expect(callArguments).toContain(versionId);
+    expect(callArguments).toContain(1n);
+    expect(callArguments).toContain(JSON.stringify(spec));
+  });
+
+  it.each([
+    "already_applied",
+    "conflict",
+    "role_brain_not_approved",
+    "suggestion_dismissed",
+    "suggestion_not_found",
+    "thread_archived",
+  ])("maps the %s refusal of an apply", async (outcome) => {
+    const { port } = repository([
+      {
+        lockVersion: null,
+        outcome,
+        strategyId: null,
+        versionId: null,
+        versionNumber: null,
+      },
+    ]);
+    const result = await port.applySourcingAnalysisSuggestion(applyCommand);
+    expect(result.outcome).toBe(outcome);
+    expect(result.versionId).toBeNull();
+  });
+
+  it("refuses an apply it cannot describe before sending anything", async () => {
+    const { execute, port } = repository([]);
+    await expect(
+      port.applySourcingAnalysisSuggestion(
+        Object.freeze({ ...applyCommand, suggestionId: "not-a-uuid" }),
+      ),
+    ).rejects.toThrow(safeDatabaseError);
+    await expect(
+      port.applySourcingAnalysisSuggestion(
+        Object.freeze({ ...applyCommand, changeReason: " " }),
+      ),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("wraps an unrecognised apply outcome as the caller's runtime error", async () => {
+    const { port } = repository([
+      {
+        lockVersion: null,
+        outcome: "elsewhere",
+        strategyId: null,
+        versionId: null,
+        versionNumber: null,
+      },
+    ]);
+    await expect(
+      port.applySourcingAnalysisSuggestion(applyCommand),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("dismisses and restores through the status door", async () => {
+    const dismissed = repository([
+      { outcome: "updated", status: "dismissed", suggestionId },
+    ]);
+    expect(
+      await dismissed.port.setSourcingAnalysisSuggestionStatus(statusCommand),
+    ).toEqual({ outcome: "updated", status: "dismissed", suggestionId });
+    expect(dismissed.execute.mock.calls[0]).toContain("dismissed");
+
+    const refused = repository([
+      { outcome: "suggestion_applied", status: "applied", suggestionId },
+    ]);
+    expect(
+      (
+        await refused.port.setSourcingAnalysisSuggestionStatus(
+          Object.freeze({ ...statusCommand, status: "pending" as const }),
+        )
+      ).outcome,
+    ).toBe("suggestion_applied");
+  });
+
+  it("maps a scope refusal of the status door with no suggestion", async () => {
+    const { port } = repository([
+      { outcome: "suggestion_not_found", status: null, suggestionId: null },
+    ]);
+    expect(
+      await port.setSourcingAnalysisSuggestionStatus(statusCommand),
+    ).toEqual({
+      outcome: "suggestion_not_found",
+      status: null,
+      suggestionId: null,
+    });
+  });
+
+  it("refuses a status the door does not take before sending anything", async () => {
+    const { execute, port } = repository([]);
+    await expect(
+      port.setSourcingAnalysisSuggestionStatus(
+        Object.freeze({
+          ...statusCommand,
+          status: "applied" as unknown as "dismissed",
+        }),
+      ),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("wraps an unrecognised status outcome or status as the caller's runtime error", async () => {
+    for (const row of [
+      { outcome: "elsewhere", status: null, suggestionId: null },
+      { outcome: "updated", status: "maybe", suggestionId },
+    ]) {
+      const { port } = repository([row]);
+      await expect(
+        port.setSourcingAnalysisSuggestionStatus(statusCommand),
+      ).rejects.toThrow(safeDatabaseError);
+    }
   });
 });

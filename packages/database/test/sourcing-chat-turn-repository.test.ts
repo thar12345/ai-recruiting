@@ -270,12 +270,10 @@ describe("claiming a sourcing chat turn", () => {
         recentTurnsJson: [
           {
             agentReply: "I set up a starting search.",
-            kind: "message",
             memberMessage: "Find founding AEs",
           },
           {
             agentReply: "I narrowed it to New York.",
-            kind: "message",
             memberMessage: "Make it New York only",
           },
         ],
@@ -292,14 +290,12 @@ describe("claiming a sourcing chat turn", () => {
       {
         agentReply: "I set up a starting search.",
         answers: null,
-        kind: "message",
         memberMessage: "Find founding AEs",
         questions: null,
       },
       {
         agentReply: "I narrowed it to New York.",
         answers: null,
-        kind: "message",
         memberMessage: "Make it New York only",
         questions: null,
       },
@@ -312,13 +308,7 @@ describe("claiming a sourcing chat turn", () => {
       {
         ...claimedRowBase,
         baseEstimate,
-        recentTurnsJson: [
-          {
-            agentReply: "The title filter alone is broad.",
-            kind: "analysis",
-            memberMessage: "Analyze the current sourcing strategy.",
-          },
-        ],
+        schemaVersion: 1,
         sourceKind: null,
         sourceOrdinal: null,
         sourceSection: null,
@@ -330,8 +320,8 @@ describe("claiming a sourcing chat turn", () => {
     expect(result.outcome).toBe("claimed");
     if (result.outcome !== "claimed") return;
     expect(result.claim.kind).toBe("analysis");
+    expect(result.claim.schemaVersion).toBe(1);
     expect(result.claim.baseEstimate).toEqual(baseEstimate);
-    expect(result.claim.recentTurns[0]?.kind).toBe("analysis");
   });
 
   it("maps a claim with no stored estimate to a null base estimate", async () => {
@@ -355,27 +345,16 @@ describe("claiming a sourcing chat turn", () => {
     ["an unknown turn kind", { turnKind: "summary" }],
     ["a base estimate that is not an object", { baseEstimate: "4 matches" }],
     ["a missing turn kind", { turnKind: undefined }],
+    [
+      "an analysis claim on the message envelope version",
+      { turnKind: "analysis" },
+    ],
+    ["a message claim on the analysis envelope version", { schemaVersion: 1 }],
   ])("fails closed on %s", async (_name, override) => {
     const { port } = repository([
       {
         ...claimedRowBase,
         ...override,
-        sourceKind: null,
-        sourceOrdinal: null,
-        sourceSection: null,
-        sourceText: null,
-      },
-    ]);
-    await expect(port.claimSourcingChatTurn(ids.job)).rejects.toThrow(
-      safeDatabaseError,
-    );
-  });
-
-  it("fails closed on a recent turn with no kind", async () => {
-    const { port } = repository([
-      {
-        ...claimedRowBase,
-        recentTurnsJson: [{ agentReply: "Done.", memberMessage: "Hello" }],
         sourceKind: null,
         sourceOrdinal: null,
         sourceSection: null,
@@ -439,6 +418,7 @@ describe("completing a sourcing chat turn", () => {
   const completeCommand = Object.freeze({
     agentReply: "I added a title filter.",
     aiRunId: ids.aiRun,
+    analysis: null,
     assumptions: Object.freeze(["Assumed Ramp means the company Ramp."]),
     claimToken: ids.claim,
     costMinor: 0,
@@ -513,6 +493,47 @@ describe("completing a sourcing chat turn", () => {
         { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
       ]),
     );
+  });
+
+  it("sends no analysis for a message and the stored payload for an analysis (PRO-467)", async () => {
+    const { execute, port } = repository([
+      {
+        outcome: "unchanged",
+        resultVersionId: null,
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+        versionNumber: 1,
+      },
+    ]);
+    await port.completeSourcingChatTurn(completeCommand);
+    // After the estimate (16) the seventeenth positional argument is the
+    // analysis payload.
+    expect(execute.mock.calls[0]![17]).toBeNull();
+
+    const analysis = Object.freeze({
+      facts: Object.freeze({
+        droppedSuggestionCount: 0,
+        poolSize: null,
+        quantified: false,
+        requirementCount: 0,
+        sampleSize: null,
+        samplePassCount: null,
+        totalCountRelation: null,
+      }),
+      suggestions: Object.freeze([]),
+      summary: "The search is about right.",
+      verdict: "about_right" as const,
+    });
+    await port.completeSourcingChatTurn(
+      Object.freeze({
+        ...completeCommand,
+        analysis,
+        criteriaDisplayText: null,
+        filtersDisplayText: null,
+        spec: null,
+      }),
+    );
+    expect(execute.mock.calls[1]![17]).toBe(JSON.stringify(analysis));
   });
 
   it("maps a completed result", async () => {

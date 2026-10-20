@@ -1,4 +1,6 @@
 import type {
+  ApplySourcingAnalysisSuggestionPortCommand,
+  ApplySourcingAnalysisSuggestionPortResult,
   ArchiveSourcingChatThreadPortCommand,
   ArchiveSourcingChatThreadPortResult,
   CreateSourcingChatThreadPortCommand,
@@ -12,8 +14,11 @@ import type {
   SaveSourcingChecklistTuningPortResult,
   SaveSourcingStrategyEditPortCommand,
   SaveSourcingStrategyEditPortResult,
+  SetSourcingAnalysisSuggestionStatusPortCommand,
+  SetSourcingAnalysisSuggestionStatusPortResult,
   SetSourcingStrategyApprovalPortCommand,
   SetSourcingStrategyApprovalPortResult,
+  SourcingAnalysisPort,
   SourcingWorkspaceActor,
   SourcingWorkspacePort,
   SourcingWorkspacePortActiveRun,
@@ -175,6 +180,7 @@ const turnKeys = Object.freeze([
   "resultVersionId",
   "createdAt",
   "completedAt",
+  "analysis",
 ] as const);
 
 const maximumAssumptionCount = 8;
@@ -245,6 +251,49 @@ const checklistTuningSaveOutcomes = Object.freeze([
   "thread_archived",
   "thread_not_found",
   "thread_required",
+] as const);
+
+const applyAnalysisKeys = saveKeys;
+
+const applyAnalysisOutcomes = Object.freeze([
+  "actor_forbidden",
+  "already_applied",
+  "conflict",
+  "invalid_request",
+  "replayed",
+  "role_brain_not_approved",
+  "role_locked",
+  "role_not_found",
+  "saved",
+  "suggestion_dismissed",
+  "suggestion_not_found",
+  "thread_archived",
+  "thread_not_found",
+] as const);
+
+const analysisStatusKeys = Object.freeze([
+  "outcome",
+  "suggestionId",
+  "status",
+] as const);
+
+const analysisStatusOutcomes = Object.freeze([
+  "actor_forbidden",
+  "invalid_request",
+  "role_locked",
+  "role_not_found",
+  "suggestion_applied",
+  "suggestion_not_found",
+  "thread_archived",
+  "thread_not_found",
+  "unchanged",
+  "updated",
+] as const);
+
+const analysisSuggestionStatuses = Object.freeze([
+  "applied",
+  "dismissed",
+  "pending",
 ] as const);
 
 const approvalSaveKeys = Object.freeze([
@@ -417,6 +466,9 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
   if (!isRecord(value) || !hasExactKeys(value, turnKeys)) fail();
   return Object.freeze({
     agentReply: readNullableText(value.agentReply, maximumDisplayTextLength),
+    // PRO-467. Opaque jsonb (or null): the application layer parses it
+    // against `sourcingStrategyAnalysisRecordSchema`, exactly like `preview`.
+    analysis: value.analysis,
     // S4 (PRO-304). Opaque jsonb (or null): the application layer parses it
     // against its own locally-owned resolved-answer shape, exactly like
     // `preview`.
@@ -640,8 +692,127 @@ function mapActiveRun(value: unknown): SourcingWorkspacePortActiveRun | null {
 export function createSourcingWorkspaceRepository(
   execute: SourcingWorkspaceQueryExecutor,
   createError: SourcingWorkspaceErrorFactory,
-): SourcingWorkspacePort {
+): SourcingWorkspacePort & SourcingAnalysisPort {
   return Object.freeze({
+    applySourcingAnalysisSuggestion: async (
+      command: ApplySourcingAnalysisSuggestionPortCommand,
+    ): Promise<ApplySourcingAnalysisSuggestionPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const strategyId = normalizeUuidInput(command.strategyId);
+        const suggestionId = normalizeUuidInput(command.suggestionId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        const expectedCurrentVersionId = normalizeUuidInput(
+          command.expectedCurrentVersionId,
+        );
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          strategyId === null ||
+          suggestionId === null ||
+          correlationId === null ||
+          expectedCurrentVersionId === null ||
+          command.filtersDisplayText.trim() === "" ||
+          command.criteriaDisplayText.trim() === "" ||
+          command.changeReason.trim() === "" ||
+          command.changeReason.length > maximumChangeReasonLength
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            applied.outcome,
+            applied.strategy_id as "strategyId",
+            applied.version_id as "versionId",
+            applied.version_number as "versionNumber",
+            applied.lock_version as "lockVersion"
+          from private.apply_sourcing_analysis_suggestion(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${strategyId}::pg_catalog.uuid,
+            ${suggestionId}::pg_catalog.uuid,
+            ${command.expectedLockVersion}::pg_catalog.int8,
+            ${expectedCurrentVersionId}::pg_catalog.uuid,
+            ${JSON.stringify(command.spec)}::pg_catalog.jsonb,
+            ${command.filtersDisplayText}::pg_catalog.text,
+            ${command.criteriaDisplayText}::pg_catalog.text,
+            ${command.changeReason}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as applied
+        `;
+        const row = readSingleRow(rows, applyAnalysisKeys);
+        return Object.freeze({
+          lockVersion: readNullableBigInt(row.lockVersion),
+          outcome: readMember(row.outcome, applyAnalysisOutcomes),
+          strategyId: readNullableUuid(row.strategyId),
+          versionId: readNullableUuid(row.versionId),
+          versionNumber: readNullableInteger(
+            row.versionNumber,
+            1,
+            maximumVersionNumber,
+          ),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    setSourcingAnalysisSuggestionStatus: async (
+      command: SetSourcingAnalysisSuggestionStatusPortCommand,
+    ): Promise<SetSourcingAnalysisSuggestionStatusPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const strategyId = normalizeUuidInput(command.strategyId);
+        const suggestionId = normalizeUuidInput(command.suggestionId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          strategyId === null ||
+          suggestionId === null ||
+          correlationId === null ||
+          (command.status !== "dismissed" && command.status !== "pending")
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            updated.outcome,
+            updated.suggestion_id as "suggestionId",
+            updated.status
+          from private.set_sourcing_analysis_suggestion_status(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${strategyId}::pg_catalog.uuid,
+            ${suggestionId}::pg_catalog.uuid,
+            ${command.status}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as updated
+        `;
+        const row = readSingleRow(rows, analysisStatusKeys);
+        return Object.freeze({
+          outcome: readMember(row.outcome, analysisStatusOutcomes),
+          status:
+            row.status === null
+              ? null
+              : readMember(row.status, analysisSuggestionStatuses),
+          suggestionId: readNullableUuid(row.suggestionId),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
     loadSourcingWorkspace: async (
       actor: SourcingWorkspaceActor,
       roleId: string,
