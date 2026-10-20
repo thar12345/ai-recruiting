@@ -392,7 +392,9 @@ describe("schema compatibility", () => {
     // calls the name-blocker read; existing worker doors and return shapes stay valid.
     // Sending approval adds a versioned web read. Existing interfaces remain
     // available, so only the web minimum and checked head advance.
-    expect(MAX_SCHEMA_REVISION).toBe("20261019172537");
+    // Explicit non-expiring approval changes no runtime door signature or shape.
+    // Existing web/worker builds accept it; only the checked head advances.
+    expect(MAX_SCHEMA_REVISION).toBe("20261020042521");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019172537");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019064524");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");

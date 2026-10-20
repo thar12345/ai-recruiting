@@ -130,23 +130,25 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("Outreach maintenance requires closed gates and the exact production boundary", async () => {
+test("retired Outreach maintenance refuses the later checked head before platform access", async () => {
   let calls = 0;
-  await verifyOutreachProductionMaintenance(environment, async (received) => {
-    assert.equal(received, environment);
-    calls++;
-  });
-  assert.equal(calls, 1);
+  await assert.rejects(
+    verifyOutreachProductionMaintenance(environment, async () => {
+      calls++;
+    }),
+  );
+  assert.equal(calls, 0);
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  await verifyOutreachProductionMaintenance(candidate, async (received) => {
-    assert.equal(received, candidate);
-    calls++;
-  });
-  assert.equal(calls, 2);
+  await assert.rejects(
+    verifyOutreachProductionMaintenance(candidate, async () => {
+      calls++;
+    }),
+  );
+  assert.equal(calls, 0);
   await assert.rejects(
     verifyOutreachProductionMaintenance(
       { ...candidate, APP_VERSION: "b".repeat(40) },
@@ -180,8 +182,8 @@ test("Outreach maintenance requires closed gates and the exact production bounda
   }
   await assert.rejects(
     verifyOutreachProductionMaintenance(environment, async () => {
-      throw new Error("maintenance_not_quiesced");
+      assert.fail("retired bridge must not contact platforms");
     }),
-    /maintenance_not_quiesced/u,
+    /outreach_production_maintenance_preflight_failed/u,
   );
 });

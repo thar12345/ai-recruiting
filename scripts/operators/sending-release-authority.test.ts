@@ -90,7 +90,7 @@ function flagsFor(arguments_: SendingReleaseAuthorityArguments): string[] {
       "--observed-at",
       arguments_.observedAt,
       "--valid-until",
-      arguments_.validUntil,
+      arguments_.validUntil ?? "never",
       "--actor-member-id",
       arguments_.actorMemberId,
       "--correlation-id",
@@ -111,7 +111,7 @@ function flagsFor(arguments_: SendingReleaseAuthorityArguments): string[] {
       "--valid-from",
       arguments_.validFrom,
       "--valid-until",
-      arguments_.validUntil,
+      arguments_.validUntil ?? "never",
       "--idempotency-key",
       arguments_.idempotencyKey,
       "--correlation-id",
@@ -150,6 +150,35 @@ test("parses all three strict, explicit operator operations", () => {
     parseSendingReleaseAuthorityArguments(["--", ...flagsFor(recordArguments)]),
     recordArguments,
   );
+});
+
+test("requires explicit never for non-expiring evidence and authorization", () => {
+  for (const arguments_ of [recordArguments, authorizeArguments]) {
+    const flags = flagsFor(arguments_);
+    const expiryIndex = flags.indexOf("--valid-until") + 1;
+    const permanent = [...flags];
+    permanent[expiryIndex] = "never";
+    assert.deepEqual(parseSendingReleaseAuthorityArguments(permanent), {
+      ...arguments_,
+      validUntil: null,
+    });
+    for (const invalid of ["", "null", "undefined", "infinity", "NEVER"]) {
+      const invalidFlags = [...flags];
+      invalidFlags[expiryIndex] = invalid;
+      assert.equal(
+        parseSendingReleaseAuthorityArguments(invalidFlags),
+        undefined,
+      );
+    }
+    assert.equal(
+      parseSendingReleaseAuthorityArguments(
+        flags.filter(
+          (_value, index) => index !== expiryIndex && index !== expiryIndex - 1,
+        ),
+      ),
+      undefined,
+    );
+  }
 });
 
 test("rejects missing selectors, malformed evidence, duplicate flags, and private positional input", () => {
@@ -284,6 +313,8 @@ test("calls each protected function with parameterized inputs and a migrator tra
     recordArguments,
     authorizeArguments,
     revokeArguments,
+    { ...recordArguments, validUntil: null },
+    { ...authorizeArguments, validUntil: null },
   ]) {
     const resultId =
       arguments_.operation === "record-capability"
@@ -345,6 +376,14 @@ test("calls each protected function with parameterized inputs and a migrator tra
     );
     assert.equal(calls.at(-1)?.statement, "commit");
     const protectedCall = calls.at(-2);
+    if (arguments_.operation !== "revoke") {
+      assert.equal(
+        protectedCall?.parameters?.[
+          arguments_.operation === "record-capability" ? 5 : 4
+        ],
+        arguments_.validUntil,
+      );
+    }
     assert.match(
       protectedCall?.statement ?? "",
       new RegExp(

@@ -2250,6 +2250,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 326"]),
     version: "20261019172537",
   }),
+  Object.freeze({
+    filename: "20261020042521_support_non_expiring_sending_approval.sql",
+    name: "support_non_expiring_sending_approval",
+    statements: Object.freeze(["select 327"]),
+    version: "20261020042521",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2939,6 +2945,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261019064524", "20261019064524"],
       ["20261019162524", "20261019064524"],
       ["20261019172537", "20261019064524"],
+      ["20261020042521", "20261019064524"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3994,7 +4001,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("Outreach compatibility requires the production project, ledger and exact transition before apply", async () => {
+test("retired Outreach compatibility refuses the later checked head before database access", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261017021311";
   let floor = "20261014222656";
@@ -4052,6 +4059,7 @@ test("Outreach compatibility requires the production project, ledger and exact t
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
     );
+    statements.length = 0;
     for (const [head, minimum] of [
       ["20261017021311", "20261014222656"],
       ["20261019032012", "20261019032012"],
@@ -4062,11 +4070,9 @@ test("Outreach compatibility requires the production project, ledger and exact t
     ] as const) {
       revision = head;
       floor = minimum;
-      await verify();
+      await assert.rejects(verify());
     }
-    assert.ok(statements.includes("begin transaction read only"));
-    assert.ok(statements.includes("set local role provena_migrator"));
-    assert.ok(statements.includes("rollback"));
+    assert.deepEqual(statements, []);
     assert.ok(
       !statements.some((sql) =>
         /\b(insert|update|delete|alter|create)\b/iu.test(sql),
