@@ -1032,6 +1032,71 @@ export async function readNewestSourcingChatTurnJob(
   );
 }
 
+/** PRO-467. What an analysis must leave alone on a chat: its pointers, lock
+ * and version count. */
+export type SourcingStrategyFootprint = Readonly<{
+  currentVersionId: string | null;
+  latestApprovedVersionId: string | null;
+  lockVersion: string;
+  versionCount: number;
+}>;
+
+export async function readSourcingStrategyFootprint(
+  strategyId: string,
+): Promise<SourcingStrategyFootprint> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_strategy_footprint",
+    async (owner) => {
+      const found = await owner.query<SourcingStrategyFootprint>(
+        `select strategy_row.current_version_id as "currentVersionId",
+           strategy_row.latest_approved_version_id as "latestApprovedVersionId",
+           strategy_row.lock_version::text as "lockVersion",
+           (select count(*)::integer from app.strategy_versions as version_row
+             where version_row.strategy_id = strategy_row.id) as "versionCount"
+         from app.strategies as strategy_row
+         where strategy_row.id = $1::uuid`,
+        [strategyId],
+      );
+      const row = found.rows[0];
+      if (row === undefined) {
+        fail(new Error(`Strategy ${strategyId} does not exist`));
+      }
+      return Object.freeze(row);
+    },
+  );
+}
+
+/** PRO-467. The kind, status and stored sentence of every turn of a Role,
+ * oldest first. */
+export async function readSourcingChatTurnKinds(roleId: string): Promise<
+  readonly Readonly<{
+    kind: string;
+    memberMessage: string;
+    resultVersionId: string | null;
+    status: string;
+  }>[]
+> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_chat_turn_kinds",
+    async (owner) => {
+      const found = await owner.query<{
+        kind: string;
+        memberMessage: string;
+        resultVersionId: string | null;
+        status: string;
+      }>(
+        `select kind, member_message as "memberMessage",
+           result_version_id as "resultVersionId", status
+         from app.sourcing_chat_turns
+         where role_id = $1::uuid
+         order by created_at, id`,
+        [roleId],
+      );
+      return Object.freeze(found.rows.map((row) => Object.freeze(row)));
+    },
+  );
+}
+
 /**
  * S1 (PRO-300). Whether a Candidacy exists for this Role and full name --
  * `sourcing-checklist.spec.ts` uses this to prove a Hidden row never opens
