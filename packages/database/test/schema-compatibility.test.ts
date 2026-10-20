@@ -394,6 +394,8 @@ describe("schema compatibility", () => {
     // available, so only the web minimum and checked head advance.
     // Explicit non-expiring approval changes no runtime door signature or shape.
     // Existing web/worker builds accept it; only the checked head advances.
+    // Activating the existing triage reply prompt changes no runtime contract.
+    // All floors stay unchanged.
     // Physical-send deduplication preserves the recording door and accepts older
     // callback arguments; no runtime floor change is needed.
     expect(MAX_SCHEMA_REVISION).toBe("20261020145001");
