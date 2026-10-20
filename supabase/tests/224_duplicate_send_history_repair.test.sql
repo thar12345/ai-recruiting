@@ -1,6 +1,6 @@
 -- Retained provider HTML resolves a sequence slot without weakening identity or copy checks.
 begin;
-select plan(34);
+select plan(35);
 grant usage on schema extensions to provena_release_operator;
 grant provena_web, provena_worker, provena_backup, provena_release_operator to postgres with inherit false, set true;
 
@@ -238,6 +238,31 @@ begin
   return result;
 end $function$;
 select is(pg_temp.repair_unproven_count(),'refused','matching CAS is insufficient without a ledger proof');
+create function pg_temp.repair_after_attribution() returns text language plpgsql as $function$
+declare result text; args repair_args; settled text; acknowledged text;
+begin
+  select * into args from repair_args;
+  begin
+    select outcome into settled from private.settle_sending_observation_attribution(args.canonical_observation_id,
+      pg_temp.s24(123),pg_temp.s24(101),args.canonical_message_id,'legacy-rfc',E'<p>Hello\r\n  Ada</p>',
+      'Hello Ada',clock_timestamp(),'0_0_0');
+    select outcome into acknowledged from private.acknowledge_sending_outbound_evidence(pg_temp.s24(51),
+      'legacy-resource','legacy-rfc',pg_temp.s24(91)::text,'sender@example.test','ada@example.test','0_0_0',
+      'Hello Ada',E'<p>Hello\r\n  Ada</p>','2026-09-10T12:00:00Z','2026-09-10T12:00:05Z',
+      'attributed',array[args.canonical_observation_id],null,clock_timestamp());
+    if settled <> 'settled' or acknowledged <> 'acknowledged' then
+      raise exception 'canonical attribution fixture failed';
+    end if;
+    select private.correct_duplicate_physical_send_history(pg_temp.s24(11),pg_temp.s24(1),
+      args.duplicate_observation_id,args.canonical_observation_id,args.duplicate_message_id,
+      args.canonical_message_id,args.ledger_id,2,pg_temp.s24(119))->>'outcome' into result;
+    raise exception using errcode='P0001',message='rollback synthetic attribution';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'rollback synthetic attribution' then raise; end if;
+  end;
+  return result;
+end $function$;
+select is(pg_temp.repair_after_attribution(),'corrected','repair also works after ordinary reconciliation has attributed the canonical send');
 set local role provena_release_operator;
 select is((private.correct_duplicate_physical_send_history(pg_temp.s24(11),pg_temp.s24(1),
   duplicate_observation_id,pg_temp.s24(999),duplicate_message_id,canonical_message_id,ledger_id,2,pg_temp.s24(119)))->>'outcome',
