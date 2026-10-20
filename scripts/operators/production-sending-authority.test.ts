@@ -185,6 +185,24 @@ test("recording evidence requires reviewed proof and the exact configured creden
   assert.ok(!h.output.join("").includes(evidence.providerCredentialDigest));
 });
 
+test("evidence binding uses the same trimmed credential as the worker configuration", async () => {
+  const h = harness();
+  assert.equal(
+    await runProductionSendingAuthority(
+      {
+        operation: "record-capability",
+        requestJson: JSON.stringify(evidence),
+        reviewedEvidence: "true",
+        instantlyApiKey: `  ${apiKey}\n`,
+      },
+      h.dependencies,
+    ),
+    0,
+  );
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0]?.operation, "record-capability");
+});
+
 test("authorization and revocation do not require a working provider credential or create evidence", async () => {
   for (const [operation, request] of [
     ["authorize", authorization],

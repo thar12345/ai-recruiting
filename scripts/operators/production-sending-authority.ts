@@ -110,7 +110,7 @@ export async function runProductionSendingAuthority(
       )
         throw new Error(failure);
       stage = "credential-binding";
-      const actual = `sha256:${createHash("sha256").update(input.instantlyApiKey).digest("hex")}`;
+      const actual = `sha256:${createHash("sha256").update(input.instantlyApiKey.trim()).digest("hex")}`;
       if (
         !timingSafeEqual(
           Buffer.from(actual),
@@ -132,7 +132,7 @@ export async function runProductionSendingAuthority(
   }
 }
 
-function readEnvironment() {
+export function readEnvironment() {
   return {
     PROVENA_SENDING_AUTHORITY_OPERATION:
       process.env.PROVENA_SENDING_AUTHORITY_OPERATION,

@@ -48,6 +48,15 @@ A positive, spend-increasing provider effect needs all of the following:
    credential digest to the configured credential before recording evidence.
    It delegates to the existing operator and cannot open runtime gates.
 
+The same workflow's `verify-credential` operation retains the source, target,
+CI, Database and release-lane checks. It runs
+`scripts/operators/production-sending-credential.ts`, which makes one bounded
+`GET /api/v2/workspaces/current` and requires the expected workspace. Its
+GitHub artifact contains the workspace key, credential SHA-256 and observation
+time, with one-day retention; it never contains the credential. The probe
+makes no database writes, records no capability evidence and grants no sending
+authority.
+
 Negative effects (pause, lead stop, reads, reconciliation) bypass admission and
 stay available after revocation. Fail closed therefore means no new spend or
 contact without fresh proof, while stops always proceed.

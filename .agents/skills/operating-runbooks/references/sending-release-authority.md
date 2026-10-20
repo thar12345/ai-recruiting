@@ -49,26 +49,44 @@ Common: `--environment <local|staging|production>`, `--actor-member-id <uuid>`, 
 Select an immutable `release-candidate/<full-source-sha>` branch containing the
 reviewed workflow. The branch must point to that exact merged commit; do not move
 an existing candidate or broaden the production environment branch policy. Then
-select `record-capability`, `authorize` or `revoke` and confirm the production
+select `verify-credential`, `record-capability`, `authorize` or `revoke` and confirm the production
 project reference. `request_json` is an exact JSON object with camelCase fields:
 
-- Common: `actorMemberId`, `correlationId`.
+- Verify credential: only `providerWorkspaceKey`, a UUID.
+- Common to the three ledger operations: `actorMemberId`, `correlationId`.
 - Record: `providerConnectionId`, `providerWorkspaceKey`, `providerCredentialDigest`,
   `evidenceDigest`, `observedAt`, `validUntil`.
 - Authorize: `capabilityEvidenceId`, `reason`, `validFrom`, `validUntil`, `idempotencyKey`.
 - Revoke: `authorizationId`, `reason`, `idempotencyKey`.
 
+`verify-credential` uses the protected workflow's configured Instantly key for a
+single bounded GET of the current workspace. It refuses a workspace mismatch and
+retains `production-sending-credential-binding` as a one-day workflow artifact.
+The receipt contains `schemaVersion`, `providerWorkspaceKey`,
+`providerCredentialDigest` and `observedAt`; the credential and provider response
+are never retained or printed. Keep the receipt private and review the successful
+run and source commit before using its digest. This is identity evidence only:
+it performs no database operation, creates no capability evidence or authorization,
+and sends no email. It does not prove that tests run with another credential ran
+with the production credential, even if both belong to the same workspace. Keep
+that distinction in the reviewed capability evidence. It uses the same source,
+target, successful-main and release-lane checks as the positive ledger operations.
+
 For recording, `reviewed_capability_evidence` must be true and the supplied
 credential digest must match the workflow's configured credential. Attest only
 when all seven capabilities have reviewed evidence for this connection. A scoped
-trial is not general-policy evidence. The workflow records facts; it does not
-perform provider verification, open gates or launch a campaign. Keep the verified
+trial is not general-policy evidence. Recording facts does not perform sending
+verification, open gates or launch a campaign. Keep the verified
 proof behind `evidenceDigest` in the reviewed release record. Check every launched
 campaign sharing the connection before granting general authority.
 
 ## Verification
 
-Each invocation printed one JSON line with the expected outcome and id. Workflows `/api/ready` still reports the gate booleans as intended. An admission attempt after revocation fails closed (covered locally by the effect-admission concurrency test).
+Each ledger invocation prints one JSON line with the expected outcome and id.
+Credential verification prints only the operation and `verified` outcome; the
+binding is in its private artifact. Workflows `/api/ready` still reports the gate
+booleans as intended. An admission attempt after revocation fails closed (covered
+locally by the effect-admission concurrency test).
 
 ## Rollback
 

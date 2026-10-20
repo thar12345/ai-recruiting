@@ -4,10 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Record reviewed evidence, authorize a bounded window, or revoke authorization
+        description: Verify credential identity, record reviewed evidence, authorize a bounded window, or revoke authorization
         required: true
         type: choice
         options:
+          - verify-credential
           - record-capability
           - authorize
           - revoke
@@ -111,7 +112,29 @@ jobs:
           RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
         run: |
           node scripts/infrastructure/release-batches-cli.ts manual "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" "${RELEASE_BATCHES_ENABLED}"
+      - name: Verify production credential identity
+        if: inputs.operation == 'verify-credential'
+        env:
+          PROVENA_SENDING_AUTHORITY_OPERATION: ${{ inputs.operation }}
+          PROVENA_SENDING_AUTHORITY_REQUEST: ${{ inputs.request_json }}
+          PROVENA_GITHUB_ENVIRONMENT: production
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
+        run: node --conditions=react-server --import tsx scripts/operators/production-sending-credential.ts "${RUNNER_TEMP}/production-sending-credential-binding.json"
+      - name: Retain credential identity receipt without the credential
+        if: inputs.operation == 'verify-credential'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: production-sending-credential-binding
+          path: ${{ runner.temp }}/production-sending-credential-binding.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Apply the reviewed authority operation
+        if: inputs.operation != 'verify-credential'
         env:
           PROVENA_SENDING_AUTHORITY_OPERATION: ${{ inputs.operation }}
           PROVENA_SENDING_AUTHORITY_REQUEST: ${{ inputs.request_json }}

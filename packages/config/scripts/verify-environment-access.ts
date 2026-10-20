@@ -92,6 +92,10 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/operators/production-sending-credential.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/operators/production-sending-authority.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
