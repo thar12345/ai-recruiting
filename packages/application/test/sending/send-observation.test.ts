@@ -231,9 +231,7 @@ describe("the send handler", () => {
     );
   });
 
-  it("attributes a send that does carry a message id", async () => {
-    // The positive half: proves the null above comes from the absent id rather
-    // than from the handler never attributing at all.
+  it("keeps a webhook resource id separate from the email-server Message-ID", async () => {
     const fake = store();
     await createSendConfirmationHandler({ store: fake.port }).applyMatched(
       context({
@@ -241,7 +239,7 @@ describe("the send handler", () => {
       }),
     );
     expect(fake.calls.sends[0]).toMatchObject({
-      externalMessageId: "provider-message-1",
+      externalMessageId: null,
     });
   });
 

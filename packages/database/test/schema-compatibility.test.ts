@@ -406,7 +406,9 @@ describe("schema compatibility", () => {
     // admit an import run without changing a shape an older build decodes, and
     // an older build never sees an import run because only a build that calls
     // the new request door can create one.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020145703");
+    // Physical-send deduplication preserves the recording door and accepts older
+    // callback arguments; the LinkedIn import runtime minimums remain required.
+    expect(MAX_SCHEMA_REVISION).toBe("20261020164250");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261020145703");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020145703");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
