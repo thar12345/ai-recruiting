@@ -6,7 +6,7 @@
 -- analysis, and the apply and dismiss doors.
 begin;
 
-select plan(152);
+select plan(153);
 
 grant provena_web to postgres with inherit false, set true;
 grant provena_worker to postgres with inherit false, set true;
@@ -1134,6 +1134,12 @@ select is(
   (select turn ->> 'kind' from loaded_analysis),
   'analysis',
   'the workspace read carries each turn''s kind'
+);
+
+select is(
+  (select turn ->> 'baseVersionNumber' from loaded_analysis),
+  '1',
+  'the workspace read carries the number of the version a turn was based on'
 );
 
 select is(

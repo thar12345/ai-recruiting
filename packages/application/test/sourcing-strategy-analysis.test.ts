@@ -770,6 +770,7 @@ function loaded(
         answers: null,
         assumptions: Object.freeze([]),
         baseVersionId: versionOne,
+        baseVersionNumber: 1,
         completedAt: new Date("2026-10-20T00:01:00.000Z"),
         createdAt: new Date("2026-10-20T00:00:00.000Z"),
         errorCode: null,

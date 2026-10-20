@@ -556,6 +556,8 @@ export type SourcingChatTurnSnapshot = Readonly<{
   /** At most eight; empty on a turn the agent never answered. */
   assumptions: readonly string[];
   baseVersionId: string | null;
+  /** PRO-467. The number of the version this turn stood on. */
+  baseVersionNumber: number | null;
   completedAt: Date | null;
   createdAt: Date;
   errorCode: string | null;

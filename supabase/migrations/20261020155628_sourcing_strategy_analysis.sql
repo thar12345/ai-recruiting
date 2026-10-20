@@ -1953,6 +1953,7 @@ begin
         'estimate', turn_row.estimate_json,
         'errorCode', turn_row.error_code,
         'baseVersionId', turn_row.base_version_id,
+        'baseVersionNumber', base_version_row.version_number,
         'resultVersionId', turn_row.result_version_id,
         'createdAt', turn_row.created_at,
         'completedAt', turn_row.completed_at,
@@ -2000,7 +2001,9 @@ begin
     where newest_turn.strategy_id = strategy_record.id
     order by newest_turn.created_at desc, newest_turn.id desc
     limit 20
-  ) as turn_row;
+  ) as turn_row
+  left join app.strategy_versions as base_version_row
+    on base_version_row.id = turn_row.base_version_id;
 
   -- The Role's one active search, wherever it lives. The Run card of every
   -- thread is blocked by it; only the thread that owns it is busy.
@@ -2305,7 +2308,7 @@ comment on function private.apply_sourcing_analysis_suggestion(uuid, uuid, uuid,
 comment on function private.set_sourcing_analysis_suggestion_status(uuid, uuid, uuid, uuid, uuid, text, uuid) is
   'PRO-467. Active-Member door. Dismisses a pending suggestion or restores a dismissed one (p_status dismissed or pending); an applied suggestion is refused as suggestion_applied because it is a saved version. Same scope refusals as apply_sourcing_analysis_suggestion. Setting the status a suggestion already has changes nothing. Audited without the content.';
 comment on function private.load_sourcing_workspace(uuid, uuid, uuid, uuid) is
-  'PRO-326. Active-Member read scoped to one thread: its strategy, its twenty newest turns (each with its kind, and for a succeeded analysis its verdict and suggestions, PRO-467), its newest run (with findMore) and its newest estimate. A null thread reads the Role''s open thread with the most recent activity, else the highest numbered, else none; an id that is not this Role''s is thread_not_found. Also returns threads_json (every open and archived thread: id, number, title, lock version, approved, active-turn flag, last activity) and active_run_json (the Role''s one active search and the thread that owns it), and run_active is Role-wide.';
+  'PRO-326. Active-Member read scoped to one thread: its strategy, its twenty newest turns (each with its kind and the number of its base version, and for a succeeded analysis its verdict and suggestions, PRO-467), its newest run (with findMore) and its newest estimate. A null thread reads the Role''s open thread with the most recent activity, else the highest numbered, else none; an id that is not this Role''s is thread_not_found. Also returns threads_json (every open and archived thread: id, number, title, lock version, approved, active-turn flag, last activity) and active_run_json (the Role''s one active search and the thread that owns it), and run_active is Role-wide.';
 
 do $check$
 begin

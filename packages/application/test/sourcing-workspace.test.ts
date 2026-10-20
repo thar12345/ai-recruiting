@@ -236,6 +236,7 @@ describe("loading a succeeded analysis turn (PRO-467)", () => {
       answers: null,
       assumptions: Object.freeze([]),
       baseVersionId: versionId,
+      baseVersionNumber: 1,
       completedAt: new Date("2026-10-20T00:01:00.000Z"),
       createdAt: new Date("2026-10-20T00:00:00.000Z"),
       errorCode: null,

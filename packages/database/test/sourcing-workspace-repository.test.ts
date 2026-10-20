@@ -58,6 +58,7 @@ const storedTurn = Object.freeze({
   answers: null,
   assumptions: Object.freeze(["Assumed Ramp means the company Ramp."]),
   baseVersionId: null,
+  baseVersionNumber: null,
   completedAt: "2026-09-18T00:05:00.000Z",
   createdAt: "2026-09-18T00:00:00.000Z",
   estimate: null,
@@ -268,6 +269,7 @@ describe("reading a stored strategy", () => {
           answers: null,
           assumptions: ["Assumed Ramp means the company Ramp."],
           baseVersionId: null,
+          baseVersionNumber: null,
           completedAt: new Date("2026-09-18T00:05:00.000Z"),
           createdAt: new Date("2026-09-18T00:00:00.000Z"),
           analysis: null,
@@ -364,6 +366,7 @@ describe("reading a stored strategy", () => {
           Object.freeze({
             ...storedTurn,
             baseVersionId: versionId,
+            baseVersionNumber: 2,
             kind: "analysis",
             resultVersionId: null,
           }),
@@ -375,6 +378,7 @@ describe("reading a stored strategy", () => {
     if (result.outcome !== "loaded") return;
     expect(result.turns[0]).toMatchObject({
       baseVersionId: versionId,
+      baseVersionNumber: 2,
       kind: "analysis",
       resultVersionId: null,
     });

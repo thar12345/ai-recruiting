@@ -301,6 +301,8 @@ export type SourcingWorkspacePortTurn = Readonly<{
   /** Already an array of strings; the database function bounds it to eight. */
   assumptions: readonly string[];
   baseVersionId: string | null;
+  /** PRO-467. The number of the base version, null when the turn has none. */
+  baseVersionNumber: number | null;
   completedAt: Date | null;
   createdAt: Date;
   /** S4 (PRO-304). Opaque jsonb the loader handed back, still to be parsed
@@ -951,6 +953,7 @@ function toTurnSnapshot(
     answers: toAnswersSnapshot(turn.answers),
     assumptions: turn.assumptions,
     baseVersionId: turn.baseVersionId,
+    baseVersionNumber: turn.baseVersionNumber,
     completedAt: turn.completedAt,
     createdAt: turn.createdAt,
     estimate: toEstimateSnapshot(turn.estimate),

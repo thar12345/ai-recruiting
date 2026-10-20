@@ -177,6 +177,7 @@ const turnKeys = Object.freeze([
   "estimate",
   "errorCode",
   "baseVersionId",
+  "baseVersionNumber",
   "resultVersionId",
   "createdAt",
   "completedAt",
@@ -475,6 +476,11 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
     answers: value.answers,
     assumptions: readAssumptions(value.assumptions),
     baseVersionId: readNullableUuid(value.baseVersionId),
+    baseVersionNumber: readNullableInteger(
+      value.baseVersionNumber,
+      1,
+      maximumVersionNumber,
+    ),
     completedAt:
       value.completedAt === null ? null : readIsoDate(value.completedAt),
     createdAt: readIsoDate(value.createdAt),
