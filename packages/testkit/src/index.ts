@@ -16,6 +16,11 @@ export {
   type SourcingRunSearchFakeScenario,
 } from "./sourcing-run-fakes.ts";
 export {
+  FakeCrustPersonEnrich,
+  linkedInEnrichFakeProfile,
+  type LinkedInProfileEnrichFakeScenario,
+} from "./sourcing-person-enrich-fakes.ts";
+export {
   fakeResolvedCompanies,
   FakeSourcingResolve,
 } from "./sourcing-resolve-fakes.ts";

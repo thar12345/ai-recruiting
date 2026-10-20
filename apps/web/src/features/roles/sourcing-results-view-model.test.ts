@@ -414,6 +414,8 @@ const pageResult: SourcingRunResultsPageResult & Readonly<{ ok: true }> = {
     nearMissCount: 0,
     hiddenCount: 0,
     pendingJudgementCount: 0,
+    requestedByName: null,
+    source: "crust_search" as const,
   },
 };
 

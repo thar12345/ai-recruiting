@@ -164,7 +164,7 @@ uuid>`, for example `v1|instantly_leads_add|<batch id>`. Orders use
 - Historical duplicate sends are corrected only through
   `private.correct_duplicate_physical_send_history`, granted to
   `provena_release_operator`. The door is defined in
-  `supabase/migrations/20261020151736_correct_duplicate_physical_send_history.sql`.
+  `supabase/migrations/20261020164531_correct_duplicate_physical_send_history.sql`.
   It requires an active Member identity, a webhook and history pair for the
   same provider email and scope, retained outbound evidence, and a matching
   expected ledger count proved by delivery facts. It removes one ledger debit

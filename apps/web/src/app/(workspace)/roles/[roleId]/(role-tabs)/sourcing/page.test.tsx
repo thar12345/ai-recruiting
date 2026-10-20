@@ -15,8 +15,13 @@ import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibrat
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import {
   CalibrationCardSkeleton,
+  LinkedInImportCardSkeleton,
   SourcingResultsSkeleton,
 } from "@/features/roles/components/sourcing/sourcing-skeleton";
+import type {
+  LinkedInImportsData,
+  LinkedInImportStatusData,
+} from "@/features/roles/linkedin-import-data";
 
 const roleId = "10000000-0000-4000-8000-000000000001";
 
@@ -96,6 +101,12 @@ const mocks = vi.hoisted(() => ({
   loadSourcingCalibrationData: vi.fn<
     (roleId: string, runId: string | null) => Promise<SourcingCalibrationData>
   >(async () => ({ status: "hidden" })),
+  loadLinkedInImportsData: vi.fn<
+    (roleId: string) => Promise<LinkedInImportsData>
+  >(async () => ({ imports: [], status: "ready" })),
+  loadLinkedInImportStatusData: vi.fn<
+    (roleId: string) => Promise<LinkedInImportStatusData>
+  >(async () => ({ active: null, status: "ready" })),
   loadSourcingReviewActor: vi.fn(async () => ({
     displayName: "Synthetic Operator",
     memberId: "member-id",
@@ -119,6 +130,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/features/roles/candidate-review-runs-data", () => ({
   loadCandidateReviewRunsData: mocks.loadCandidateReviewRunsData,
+}));
+vi.mock("@/features/roles/linkedin-import-data", () => ({
+  loadLinkedInImportsData: mocks.loadLinkedInImportsData,
+  loadLinkedInImportStatusData: mocks.loadLinkedInImportStatusData,
+}));
+vi.mock("@/features/roles/components/sourcing/linkedin-import-card", () => ({
+  LinkedInImportCard: () => null,
 }));
 vi.mock("@/features/roles/role-workspace-data", () => ({
   loadRoleWorkspaceData: mocks.loadRoleWorkspaceData,
@@ -145,6 +163,7 @@ vi.mock("@/features/roles/components/sourcing/sourcing-screen", () => ({
 }));
 vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
   CalibrationCardSkeleton: () => null,
+  LinkedInImportCardSkeleton: () => null,
   SourcingResultsSkeleton: () => null,
   SourcingSkeleton: () => null,
 }));
@@ -323,6 +342,85 @@ describe("Role Sourcing route", () => {
     expect(screen.props.resultsSection.key).toBeNull();
   });
 
+  it("passes an independent, Suspense-wrapped Imports section on the Review step and none on Set up", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValue(readySourcing);
+    mocks.loadLinkedInImportsData.mockClear();
+    const review = (await renderSection({ step: "review" })) as ReactElement<{
+      importsSection: ReactElement<{
+        children: ReactElement;
+        fallback: ReactElement;
+      }>;
+    }>;
+    expect(review.props.importsSection.props.fallback.type).toBe(
+      LinkedInImportCardSkeleton,
+    );
+    expect(review.props.importsSection.props.children.props).toEqual({
+      data: expect.any(Promise),
+      importActive: false,
+      roleId,
+    });
+    expect(mocks.loadLinkedInImportsData).toHaveBeenCalledOnce();
+    expect(mocks.loadLinkedInImportsData).toHaveBeenCalledWith(roleId);
+
+    mocks.loadLinkedInImportsData.mockClear();
+    const setup = (await renderSection({ step: "setup" })) as ReactElement<{
+      importsSection: unknown;
+    }>;
+    expect(setup.props.importsSection).toBeNull();
+    expect(mocks.loadLinkedInImportsData).not.toHaveBeenCalled();
+    mocks.loadRoleWorkspaceData.mockReset();
+    mocks.loadSourcingWorkspaceData.mockReset();
+  });
+
+  it("tells the screen, the results and the Imports card about an import in flight", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValue(readySourcing);
+    mocks.loadLinkedInImportStatusData.mockResolvedValueOnce({
+      active: {
+        importId: "50000000-0000-4000-8000-000000000001",
+        rowCount: 4,
+        runId: "50000000-0000-4000-8000-000000000002",
+        runStatus: "running",
+        settledRowCount: 1,
+      },
+      status: "ready",
+    });
+    const screen = (await renderSection({ step: "review" })) as ReactElement<{
+      activeImport: unknown;
+      importsSection: ReactElement<{ children: ReactElement }>;
+      resultsSection: ReactElement<{ children: ReactElement }>;
+    }>;
+    expect(screen.props.activeImport).toEqual({
+      id: "50000000-0000-4000-8000-000000000001",
+      status: "running",
+    });
+    expect(screen.props.importsSection.props.children.props).toMatchObject({
+      importActive: true,
+    });
+    expect(screen.props.resultsSection.props.children.props).toMatchObject({
+      importActive: true,
+    });
+    mocks.loadRoleWorkspaceData.mockReset();
+    mocks.loadSourcingWorkspaceData.mockReset();
+  });
+
+  it("reads an unreadable import status as no import in flight", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    mocks.loadLinkedInImportStatusData.mockResolvedValueOnce({
+      status: "unavailable",
+    });
+    const screen = (await renderSection({ step: "review" })) as ReactElement<{
+      activeImport: unknown;
+      resultsSection: ReactElement<{ children: ReactElement }>;
+    }>;
+    expect(screen.props.activeImport).toBeNull();
+    expect(screen.props.resultsSection.props.children.props).toMatchObject({
+      importActive: false,
+    });
+  });
+
   it("starts the Review actor read once with the results read", async () => {
     mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
     mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
@@ -486,6 +584,7 @@ describe("Role Sourcing route", () => {
         strategyId: chatA,
         threadTitle: null,
         threadNumber: 1,
+        source: "crust_search",
         ...overrides,
       };
     }
@@ -780,6 +879,7 @@ describe("Role Sourcing route", () => {
             strategyId: chatA,
             threadTitle: null,
             threadNumber: 1,
+            source: "crust_search" as const,
           },
         ],
         hasMore: false,

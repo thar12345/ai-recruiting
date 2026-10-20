@@ -186,6 +186,9 @@ export type CandidateReviewRunSummary = Readonly<{
   /** Null until the thread's first message (or a rename) names it. */
   threadTitle: string | null;
   threadNumber: number;
+  /** PRO-462: a run requested by a LinkedIn import is reviewed like a search
+   * run but is named by its source. */
+  source: "crust_search" | "linkedin_url_import";
 }>;
 export type LoadUnfinishedCandidateReviewRunsCommand = CandidateReviewActor &
   Readonly<{

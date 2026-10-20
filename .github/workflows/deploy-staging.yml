@@ -555,7 +555,7 @@ jobs:
           if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            test "${TARGET_SCHEMA_HEAD}" = "20261020151736"
+            test "${TARGET_SCHEMA_HEAD}" = "20261020164531"
             test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261019064524"
             test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"
             test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
@@ -655,10 +655,10 @@ jobs:
                 expected_sha="${GITHUB_SHA}"
                 jq --exit-status --arg minimum "${target_minimum}" '
                   .status == "ready" and
-                  .schemaRevision == "20261020151736" and
+                  .schemaRevision == "20261020164531" and
                   .minimumRuntimeSchemaRevision == "20261019064524" and
                   .runtimeMinimumSchemaRevision == $minimum and
-                  .runtimeMaximumSchemaRevision == "20261020151736" and
+                  .runtimeMaximumSchemaRevision == "20261020164531" and
                   .sendingReleaseEnabled == false and
                   .slackClientApprovalEnabled == false
                 ' "${source_file}" > /dev/null
@@ -1765,7 +1765,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 60 and
+            .function_count == 62 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1957,7 +1957,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 60 and
+              .function_count == 62 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2027,7 +2027,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 60 and
+                .data.functionCount == 62 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -2053,9 +2053,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=60" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=62" && \
               jq --exit-status '
-                (.data | length) == 60 and
+                (.data | length) == 62 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -2092,6 +2092,8 @@ jobs:
               "generate-role-brain-diff-v1-failure",
               "generate-role-brain-v1",
               "generate-role-brain-v1-failure",
+              "import-linkedin-profiles-v1",
+              "import-linkedin-profiles-v1-failure",
               "infrastructure-canary",
               "invite-slack-channel-member-v1",
               "invite-slack-channel-member-v1-failure",
@@ -2154,6 +2156,8 @@ jobs:
               ["generate-role-brain-diff-v1-failure", 1],
               ["generate-role-brain-v1", 1],
               ["generate-role-brain-v1-failure", 1],
+              ["import-linkedin-profiles-v1", 1],
+              ["import-linkedin-profiles-v1-failure", 1],
               ["infrastructure-canary", 0],
               ["invite-slack-channel-member-v1", 1],
               ["invite-slack-channel-member-v1-failure", 1],

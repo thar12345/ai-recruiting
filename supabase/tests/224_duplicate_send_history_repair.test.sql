@@ -322,7 +322,7 @@ select is((select outcome from private.acknowledge_sending_outbound_evidence(pg_
 select ok((select consumed_at is not null from app.send_execution_reservations where sequence_step_execution_id=pg_temp.s24(123)),
   'normal reconciliation consumes the actual sent slot');
 select is((select status from app.sequence_step_executions where id=pg_temp.s24(124)),'scheduled','follow-up remains scheduled');
-select is((select minimum_runtime_revision from app.schema_revisions where revision='20261020151736'),
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261020164531'),
   '20261019064524','operator repair leaves existing runtime compatibility intact');
 select * from finish();
 rollback;

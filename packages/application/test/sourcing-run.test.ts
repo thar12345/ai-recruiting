@@ -424,6 +424,8 @@ describe("loadSourcingRunResultsPage", () => {
         nearMissCount: 0,
         hiddenCount: 0,
         pendingJudgementCount: 0,
+        requestedByName: null,
+        source: "crust_search",
       },
     };
     const port = fakePort({

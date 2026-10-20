@@ -260,6 +260,11 @@ export type SourcingResultsRunView = Readonly<{
   /** S6 (PRO-305, D16): rows still awaiting the AI judge; the run's band
    * counts include them as provisional until this reaches zero. */
   pendingJudgementCount: number;
+  /** PRO-462: who requested the run, for an import run's provenance line. */
+  requestedByName: string | null;
+  /** PRO-462: a run requested by a LinkedIn import is reviewed like a search
+   * run but is labelled by its source. */
+  source: "crust_search" | "linkedin_url_import";
 }>;
 
 export type SourcingResultsPaginationView = Readonly<{
@@ -381,6 +386,8 @@ export function toSourcingResultsView(
       nearMissCount: result.run.nearMissCount,
       hiddenCount: result.run.hiddenCount,
       pendingJudgementCount: result.run.pendingJudgementCount,
+      requestedByName: result.run.requestedByName,
+      source: result.run.source,
     }),
   });
 }

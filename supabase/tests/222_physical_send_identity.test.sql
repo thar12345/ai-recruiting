@@ -211,7 +211,7 @@ select ok(pg_catalog.has_function_privilege('provena_worker',
 select ok(not pg_catalog.has_function_privilege('provena_web',
   'private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)','EXECUTE'),
   'web cannot record a send');
-select is((select minimum_runtime_revision from app.schema_revisions where revision='20261020145001'),
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261020164250'),
   '20261019064524','existing worker arguments remain rolling compatible');
 select is(pg_temp.confirm(pg_temp.webhook('email-resource-1','2026-09-10T12:00:03Z',repeat('2',64),
   'other-sender@example.test','ada@example.test')),'observation_mismatch',

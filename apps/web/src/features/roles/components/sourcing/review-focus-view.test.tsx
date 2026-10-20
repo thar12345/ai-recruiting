@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/features/roles/sourcing-actions", () => ({
   requestSourcingRunRescoreAction: vi.fn(),
 }));
+vi.mock("@/features/roles/linkedin-import-actions", () => ({
+  importLinkedInProfilesAction: vi.fn(),
+}));
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
   approveCandidateFromResultsAction: mocks.approve,
   rejectCandidateFromResultsAction: mocks.reject,
@@ -267,6 +270,7 @@ describe("the Focus view's keyboard shortcuts", () => {
       );
       const ui = (rows: readonly SourcingResultsRowView[]) => (
         <SourcingStatusPoller
+          activeImport={null}
           activeRun={null}
           currentVersionId={null}
           otherChatBusy={false}

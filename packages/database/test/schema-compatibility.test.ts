@@ -396,15 +396,25 @@ describe("schema compatibility", () => {
     // Existing web/worker builds accept it; only the checked head advances.
     // Activating the existing triage reply prompt changes no runtime contract.
     // All floors stay unchanged.
+    //
+    // 20261020145703 adds the LinkedIn import doors (PRO-462). The web build
+    // calls the request and read doors and the worker calls the row claim,
+    // settle, complete and dead-letter doors, so both runtime minimums advance
+    // with the head. No existing read answers a new key, no door is dropped
+    // or re-signed, and the stored ledger floor stays 20261019064524: the
+    // review, rescore, approval and judgement doors are widened in place to
+    // admit an import run without changing a shape an older build decodes, and
+    // an older build never sees an import run because only a build that calls
+    // the new request door can create one.
     // Physical-send deduplication preserves the recording door and accepts older
-    // callback arguments; no runtime floor change is needed.
+    // callback arguments; the LinkedIn import runtime minimums remain required.
     // Outbound HTML comparison requires the matching protected settlement
     // functions. Only the worker minimum advances; older runtimes remain valid
     // against the additive database revision.
     // The operator correction is additive; only the checked head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020151736");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019172537");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020150244");
+    expect(MAX_SCHEMA_REVISION).toBe("20261020164531");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261020145703");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020164441");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(

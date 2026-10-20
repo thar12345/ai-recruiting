@@ -250,7 +250,7 @@ select ok(not pg_catalog.has_function_privilege('provena_worker','private.sendin
   'normalization stays behind protected worker doors');
 select ok(not pg_catalog.has_function_privilege('provena_web','private.normalized_sending_html(text)','EXECUTE'),
   'web cannot call the private helper');
-select is((select minimum_runtime_revision from app.schema_revisions where revision='20261020150244'),
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261020164441'),
   '20261019064524','existing runtimes remain compatible');
 select * from finish();
 rollback;

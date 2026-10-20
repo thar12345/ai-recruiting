@@ -124,4 +124,39 @@ describe("resolveSourcingChecklistJudgement", () => {
     expect(resolved.preferenceAssessments).toEqual([]);
     expect(resolved.tier).toBeNull();
   });
+
+  it("floors a Hidden verdict at Near miss for an import, keeping every verdict as judged", () => {
+    const resolved = resolveSourcingChecklistJudgement({
+      assessments: assessments("not"),
+      codeEvidence,
+      hiddenFloor: true,
+      signalScores,
+    });
+    expect(resolved.band).toBe("near_miss");
+    expect(resolved.tier).toBe(2);
+    expect(
+      resolved.checklistEvidence.requirements.map(
+        (requirement) => requirement.status,
+      ),
+    ).toEqual(["pass", "fail"]);
+    expect(resolved.requirementAssessments).toEqual([
+      {
+        explanation: "Requirement sentence.",
+        outcome: "missed",
+        scoreContribution: 0,
+        strategyCriterionId: "11111111-1111-4111-8111-111111111111",
+      },
+    ]);
+    expect(resolved.preferenceAssessments).toHaveLength(1);
+  });
+
+  it("leaves a band that was not Hidden alone when the floor is on", () => {
+    const resolved = resolveSourcingChecklistJudgement({
+      assessments: assessments("met"),
+      codeEvidence,
+      hiddenFloor: true,
+      signalScores,
+    });
+    expect(resolved.band).toBe("match");
+  });
 });
