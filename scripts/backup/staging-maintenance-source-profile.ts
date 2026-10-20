@@ -104,6 +104,7 @@ export function maintenanceEnvironmentMatches(
   ref: string | undefined,
   profile: StagingMaintenanceSourceProfile,
   projectRef: string | undefined,
+  sourceSha?: string,
 ): boolean {
   return (
     (environment === "staging" &&
@@ -117,7 +118,10 @@ export function maintenanceEnvironmentMatches(
         profile !== "outreach") ||
         projectRef === "awlmdhtbmdygijyshhyp")) ||
     (environment === "production" &&
-      ref === "refs/heads/production-release" &&
+      (ref === "refs/heads/production-release" ||
+        (profile === "outreach" &&
+          /^[a-f0-9]{40}$/.test(sourceSha ?? "") &&
+          ref === `refs/heads/release-candidate/${sourceSha}`)) &&
       (profile === "sourcing" ||
         profile === "review" ||
         profile === "lineage" ||

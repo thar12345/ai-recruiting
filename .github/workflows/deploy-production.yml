@@ -4,9 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       release_batch:
-        description: Internal release batch deployment ID
-        required: true
+        description: Internal release batch deployment ID (empty for explicit Outreach maintenance)
+        required: false
         type: string
+      outreach_contract_bridge:
+        description: Apply the reviewed Outreach maintenance bridge from an exact release candidate
+        required: true
+        default: false
+        type: boolean
+      restore_outreach_gates:
+        description: Redeploy a successfully released candidate with the restored runtime gate settings
+        required: true
+        default: false
+        type: boolean
   push:
     branches:
       - production-release
@@ -51,11 +61,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           RELEASE_BATCH: ${{ inputs.release_batch }}
+          OUTREACH_CONTRACT_BRIDGE: ${{ inputs.outreach_contract_bridge }}
+          RESTORE_OUTREACH_GATES: ${{ inputs.restore_outreach_gates }}
           RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
           RELEASE_BRANCH_BEFORE: ${{ github.event.before }}
           STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${OUTREACH_CONTRACT_BRIDGE}" != "true" && "${RESTORE_OUTREACH_GATES}" != "true" ]]; then
+            test "${OUTREACH_CONTRACT_BRIDGE}" = "false"
+            test "${RESTORE_OUTREACH_GATES}" = "false"
             test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
             [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
             [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
@@ -67,53 +81,75 @@ jobs:
             exit 0
           fi
           node scripts/infrastructure/release-batches-cli.ts manual "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" "${RELEASE_BATCHES_ENABLED}"
-          test "${GITHUB_EVENT_NAME}" = "push"
-          test "${GITHUB_REF}" = "refs/heads/production-release"
-          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
-          [[ "${RELEASE_BRANCH_BEFORE}" =~ ^[0-9a-f]{40}$ ]]
-          test "${RELEASE_BRANCH_BEFORE}" != "0000000000000000000000000000000000000000"
-          git merge-base --is-ancestor "${RELEASE_BRANCH_BEFORE}" "${GITHUB_SHA}"
-          request_file="infrastructure/vercel/production-release.json"
-          test "$(git diff --name-only "${RELEASE_BRANCH_BEFORE}" "${GITHUB_SHA}" -- "${request_file}")" = "${request_file}"
-          jq --exit-status '
-            type == "object" and
-            ((keys | sort) == ["bootstrapFoundation", "releaseSha"] or
-              ((keys | sort) == ["bootstrapFoundation", "releaseSha", "sourcingContractBridge"] and
-                (.sourcingContractBridge | type == "boolean")) or
-              ((keys | sort) == ["bootstrapFoundation", "candidateReviewContractBridge", "releaseSha"] and
-                (.candidateReviewContractBridge | type == "boolean")) or
-              ((keys | sort) == ["bootstrapFoundation", "outreachContractBridge", "releaseSha"] and
-                (.outreachContractBridge | type == "boolean"))) and
-            (.releaseSha | type == "string" and test("^[0-9a-f]{40}$")) and
-            (.bootstrapFoundation | type == "boolean")
-          ' "${request_file}" > /dev/null
-          release_sha="$(jq --exit-status --raw-output '.releaseSha' "${request_file}")"
-          bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation | tostring' "${request_file}")"
-          test "$(jq --raw-output '.sourcingContractBridge // false | tostring' "${request_file}")" = "false"
-          test "$(jq --raw-output '.candidateReviewContractBridge // false | tostring' "${request_file}")" = "false"
-          sourcing_contract_bridge="$(jq --raw-output '.outreachContractBridge // false | tostring' "${request_file}")"
-          if [[ "${sourcing_contract_bridge}" == "true" ]]; then test "${bootstrap_foundation}" = "false"; fi
-          RELEASE_SHA="${release_sha}"
-          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
-
-          release_ref_file="${RUNNER_TEMP}/production-release-ref.json"
-          main_ref_file="${RUNNER_TEMP}/production-main-ref.json"
-          for branch in production-release main; do
-            case "${branch}" in
-              production-release) ref_file="${release_ref_file}" ;;
-              main) ref_file="${main_ref_file}" ;;
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            case "${OUTREACH_CONTRACT_BRIDGE}:${RESTORE_OUTREACH_GATES}" in
+              true:false|false:true) ;;
+              *) exit 1 ;;
             esac
-            curl --fail-with-body --silent --show-error --location \
-              --header "Accept: application/vnd.github+json" \
-              --header "Authorization: Bearer ${GH_TOKEN}" \
-              --header "X-GitHub-Api-Version: 2022-11-28" \
-              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/git/ref/heads/${branch}" \
-              --output "${ref_file}"
-          done
-          jq --exit-status --arg sha "${GITHUB_SHA}" '.object.sha == $sha' \
-            "${release_ref_file}" > /dev/null
-          jq --exit-status --arg sha "${RELEASE_SHA}" '.object.sha == $sha' \
-            "${main_ref_file}" > /dev/null
+            test -z "${RELEASE_BATCH}"
+            test "${GITHUB_REF}" = "refs/heads/release-candidate/${GITHUB_SHA}"
+            SOURCE_PROFILE=outreach bash scripts/infrastructure/verify-production-maintenance-source.sh
+            release_sha="${GITHUB_SHA}"
+            RELEASE_SHA="${GITHUB_SHA}"
+            bootstrap_foundation=false
+            sourcing_contract_bridge="${OUTREACH_CONTRACT_BRIDGE}"
+            if [[ "${RESTORE_OUTREACH_GATES}" == "true" ]]; then
+              gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-production.yml/runs?head_sha=${GITHUB_SHA}&event=workflow_dispatch&status=success&per_page=100" | jq --exit-status --arg sha "${GITHUB_SHA}" --arg branch "${GITHUB_REF#refs/heads/}" '
+                any(.workflow_runs[];
+                  .head_sha == $sha and .head_branch == $branch and
+                  .name == "Deploy production" and .event == "workflow_dispatch" and
+                  .status == "completed" and .conclusion == "success")
+              ' > /dev/null
+            fi
+          else
+            test "${GITHUB_EVENT_NAME}" = "push"
+            test "${GITHUB_REF}" = "refs/heads/production-release"
+            test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+            [[ "${RELEASE_BRANCH_BEFORE}" =~ ^[0-9a-f]{40}$ ]]
+            test "${RELEASE_BRANCH_BEFORE}" != "0000000000000000000000000000000000000000"
+            git merge-base --is-ancestor "${RELEASE_BRANCH_BEFORE}" "${GITHUB_SHA}"
+            request_file="infrastructure/vercel/production-release.json"
+            test "$(git diff --name-only "${RELEASE_BRANCH_BEFORE}" "${GITHUB_SHA}" -- "${request_file}")" = "${request_file}"
+            jq --exit-status '
+              type == "object" and
+              ((keys | sort) == ["bootstrapFoundation", "releaseSha"] or
+                ((keys | sort) == ["bootstrapFoundation", "releaseSha", "sourcingContractBridge"] and
+                  (.sourcingContractBridge | type == "boolean")) or
+                ((keys | sort) == ["bootstrapFoundation", "candidateReviewContractBridge", "releaseSha"] and
+                  (.candidateReviewContractBridge | type == "boolean")) or
+                ((keys | sort) == ["bootstrapFoundation", "outreachContractBridge", "releaseSha"] and
+                  (.outreachContractBridge | type == "boolean"))) and
+              (.releaseSha | type == "string" and test("^[0-9a-f]{40}$")) and
+              (.bootstrapFoundation | type == "boolean")
+            ' "${request_file}" > /dev/null
+            release_sha="$(jq --exit-status --raw-output '.releaseSha' "${request_file}")"
+            bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation | tostring' "${request_file}")"
+            test "$(jq --raw-output '.sourcingContractBridge // false | tostring' "${request_file}")" = "false"
+            test "$(jq --raw-output '.candidateReviewContractBridge // false | tostring' "${request_file}")" = "false"
+            sourcing_contract_bridge="$(jq --raw-output '.outreachContractBridge // false | tostring' "${request_file}")"
+            if [[ "${sourcing_contract_bridge}" == "true" ]]; then test "${bootstrap_foundation}" = "false"; fi
+            RELEASE_SHA="${release_sha}"
+            [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+
+            release_ref_file="${RUNNER_TEMP}/production-release-ref.json"
+            main_ref_file="${RUNNER_TEMP}/production-main-ref.json"
+            for branch in production-release main; do
+              case "${branch}" in
+                production-release) ref_file="${release_ref_file}" ;;
+                main) ref_file="${main_ref_file}" ;;
+              esac
+              curl --fail-with-body --silent --show-error --location \
+                --header "Accept: application/vnd.github+json" \
+                --header "Authorization: Bearer ${GH_TOKEN}" \
+                --header "X-GitHub-Api-Version: 2022-11-28" \
+                "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/git/ref/heads/${branch}" \
+                --output "${ref_file}"
+            done
+            jq --exit-status --arg sha "${GITHUB_SHA}" '.object.sha == $sha' \
+              "${release_ref_file}" > /dev/null
+            jq --exit-status --arg sha "${RELEASE_SHA}" '.object.sha == $sha' \
+              "${main_ref_file}" > /dev/null
+          fi
           [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
           [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
           test "${PRODUCTION_SUPABASE_PROJECT_REF}" != "${STAGING_SUPABASE_PROJECT_REF}"
@@ -465,8 +501,8 @@ jobs:
         run: |
           [[ "${BACKUP_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
           [[ "${RESTORE_EVIDENCE}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$ ]]
-          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}" | jq --exit-status --arg sha "${GITHUB_SHA}" '
-            .head_sha == $sha and .head_branch == "production-release" and
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}" | jq --exit-status --arg sha "${GITHUB_SHA}" --arg branch "${GITHUB_REF#refs/heads/}" '
+            .head_sha == $sha and .head_branch == $branch and
             .name == "Snapshot production sourcing maintenance" and
             .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success" and
             (now - (.created_at | fromdateiso8601)) < 86400

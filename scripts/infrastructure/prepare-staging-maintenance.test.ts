@@ -503,6 +503,38 @@ test("prepares every reviewed source on both hosted environments", async () => {
   }
 });
 
+test("an exact Outreach candidate prepares production through the same platform checks", async () => {
+  const project = "rnhlaavrhzcjalzhsomi";
+  const surface = {
+    ...env,
+    APP_ENV: "production",
+    APP_VERSION: "a".repeat(40),
+    INNGEST_ENVIRONMENT: "production",
+    GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
+    SUPABASE_PROJECT_REF: project,
+    DIRECT_URL: `postgresql://postgres:synthetic@db.${project}.supabase.co:5432/postgres`,
+  };
+  const f = fixture("", "outreach", surface);
+  await prepareStagingMaintenance(
+    { ...request, projectRef: project, sourceProfile: "outreach" },
+    surface,
+    f.ports,
+  );
+  assert.deepEqual(f.canonical, {
+    web: "dpl_bootweb",
+    worker: "dpl_bootworker",
+  });
+  const mismatched = fixture("", "outreach", surface);
+  await assert.rejects(
+    prepareStagingMaintenance(
+      { ...request, projectRef: project, sourceProfile: "outreach" },
+      { ...surface, APP_VERSION: "b".repeat(40) },
+      mismatched.ports,
+    ),
+  );
+  assert.deepEqual(mismatched.posts, []);
+});
+
 test("refuses a submissions source whose sending release is open on both hosted environments", async () => {
   for (const production of [false, true]) {
     const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;

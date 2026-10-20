@@ -82,6 +82,7 @@ export async function verifyOutreachProductionMaintenance(
       environment.GITHUB_REF,
       "outreach",
       environment.SUPABASE_PROJECT_REF,
+      environment.APP_VERSION,
     ) ||
     environment.INNGEST_ENVIRONMENT !== "production" ||
     target !== "20261019172537" ||

@@ -115,11 +115,19 @@ test("release requires a fresh successful backup, restore evidence and maintenan
       "utf8",
     );
     assert.match(maintenance, /environment: production/u);
-    assert.match(maintenance, /refs\/heads\/production-release/u);
-    assert.match(maintenance, /git diff --exit-code/u);
+    assert.match(
+      maintenance,
+      /bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
+    );
     assert.match(maintenance, /WORKERS_DRAINED/u);
     assert.doesNotMatch(maintenance, /db:hosted:provision/u);
   }
+  const admission = readFileSync(
+    new URL("./verify-production-maintenance-source.sh", import.meta.url),
+    "utf8",
+  );
+  assert.match(admission, /refs\/heads\/production-release/u);
+  assert.match(admission, /git diff --exit-code/u);
 });
 
 test("Outreach maintenance requires closed gates and the exact production boundary", async () => {
@@ -129,6 +137,24 @@ test("Outreach maintenance requires closed gates and the exact production bounda
     calls++;
   });
   assert.equal(calls, 1);
+  const candidate = {
+    ...environment,
+    APP_VERSION: "a".repeat(40),
+    GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
+  };
+  await verifyOutreachProductionMaintenance(candidate, async (received) => {
+    assert.equal(received, candidate);
+    calls++;
+  });
+  assert.equal(calls, 2);
+  await assert.rejects(
+    verifyOutreachProductionMaintenance(
+      { ...candidate, APP_VERSION: "b".repeat(40) },
+      async () => {
+        assert.fail("mismatched candidate must not contact platforms");
+      },
+    ),
+  );
   for (const patch of [
     { APP_ENV: "staging" },
     { GITHUB_REF: "refs/heads/main" },
