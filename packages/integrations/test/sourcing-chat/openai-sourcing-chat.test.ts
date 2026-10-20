@@ -399,7 +399,7 @@ describe("OpenAI sourcing chat adapter", () => {
       });
     });
 
-    it("refuses a suggestion that sets the wrong members for its kind", async () => {
+    it("hands a suggestion that sets the wrong members for its kind to the application, with the others", async () => {
       const sender = {
         create: vi.fn().mockResolvedValue(
           analysisResponse({
@@ -409,6 +409,7 @@ describe("OpenAI sourcing chat adapter", () => {
                 ...analysisOutput.suggestions[0],
                 kind: "add_requirement",
               },
+              analysisOutput.suggestions[0],
             ],
           }),
         ),
@@ -419,7 +420,10 @@ describe("OpenAI sourcing chat adapter", () => {
           analysisRequest,
         );
 
-      expect(result.outcome).toBe("failed");
+      expect(result.outcome).toBe("analyzed");
+      expect(
+        result.outcome === "analyzed" ? result.analysis.suggestions : [],
+      ).toHaveLength(2);
     });
 
     it("leaves a requirement's flat shape for the application to put right", async () => {

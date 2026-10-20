@@ -60,16 +60,18 @@ the chat transcript.
   per-kind check says which must be set
   (`packages/contracts/src/sourcing-strategy-analysis.ts`). The strict JSON
   schema reuses the checklist spec definitions.
-- Validation: the adapter parses a lenient raw shape, because the model sends a
-  requirement with null sibling keys and may name a company by id alone.
+- Validation: the adapter parses a lenient envelope, so only an invalid envelope
+  fails the analysis. Each suggestion is judged on its own, because the model
+  sends a requirement with null sibling keys and may name a company by id alone.
   `checkSourcingAnalysisSuggestions` in
   `packages/application/src/sourcing-strategy-analysis.ts` normalizes each
-  change, fills grounded company names, patches it onto the analyzed spec and
-  runs `checkSourcingSpecForSave` in `packages/application/src/sourcing-spec-check.ts`.
+  change, applies the per-kind member rules and the bounds, fills grounded
+  company names, patches the change onto the analyzed spec and runs
+  `checkSourcingSpecForSave` in `packages/application/src/sourcing-spec-check.ts`.
   That check is the schema parse, grounding, regrounding, `deriveSafeNarrowing`
   and `compileSourcingSearch` that a message turn's spec also passes. One repair
-  round names the suggestions that fail. Those still failing are dropped and
-  counted in `facts.droppedSuggestionCount`.
+  round names each failing suggestion and why. Those still failing are dropped
+  and counted in `facts.droppedSuggestionCount`.
 - Facts: the pool size, the sample size and pass count, the requirement count and
   whether a sample exists come from the stored estimate and the spec
   (`buildSourcingAnalysisFacts`). The model does not write them.

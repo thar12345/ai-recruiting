@@ -2845,6 +2845,67 @@ describe("running an analysis turn (PRO-467)", () => {
     );
   });
 
+  it("drops a suggestion that sets the wrong members for its kind, keeps the others and still completes", async () => {
+    const database = analysisPort();
+    const wrongMembers = {
+      ...addSelling,
+      change: { ...addSelling.change, filterField: "current_title" },
+    };
+    const noValues = {
+      ...addTitles,
+      change: { ...addTitles.change, addValues: null },
+    };
+    const result = await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([wrongMembers, noValues, addSelling])),
+      noTools,
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("unchanged");
+    const completed = completedWith(database);
+    expect(completed.analysis!.facts.droppedSuggestionCount).toBe(2);
+    expect(
+      completed.analysis!.suggestions.map((suggestion) => [
+        suggestion.ordinal,
+        suggestion.kind,
+      ]),
+    ).toEqual([[1, "add_requirement"]]);
+  });
+
+  it("names the members a suggestion got wrong in the repair issues, by index", async () => {
+    const analyst = recordingAgent(analysisOutcome());
+    await runSourcingChatTurn(analysisPort(), analyst, noTools, ids.job, clock);
+    const validate: SourcingChatAnalysisValidator =
+      analyst.respond.mock.calls[0]![0].validateAnalysis;
+    const issues = validate({
+      suggestions: [
+        addSelling,
+        {
+          ...addSelling,
+          change: { ...addSelling.change, filterField: "current_title" },
+        },
+        { ...addTitles, change: { ...addTitles.change, addValues: null } },
+      ] as never,
+      summary: analysisSummary,
+      verdict: "too_broad",
+    });
+
+    expect(
+      issues?.map((issue) => issue.path.split(".").slice(0, 2).join(".")),
+    ).toEqual(expect.arrayContaining(["suggestions.1", "suggestions.2"]));
+    expect(
+      issues?.some((issue) => issue.path.startsWith("suggestions.0")),
+    ).toBe(false);
+    expect(issues?.map((issue) => issue.message).join(" ")).toMatch(
+      /must leave "filterField" null/u,
+    );
+    expect(issues?.map((issue) => issue.message).join(" ")).toMatch(
+      /addValues" or "removeValues/u,
+    );
+  });
+
   it("refuses a spec-shaped answer to an analysis terminally, writing nothing", async () => {
     const database = analysisPort();
     const result = await runSourcingChatTurn(

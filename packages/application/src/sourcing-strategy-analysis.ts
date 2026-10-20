@@ -416,6 +416,10 @@ export type SourcingAnalysisSuggestionCheck =
       ok: false;
     }>;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /**
  * Puts a raw suggestion into the shape `sourcingStrategyAnalysisModelSuggestionSchema`
  * judges: the flat predicate keys a rule does not use are dropped, and a company
@@ -427,11 +431,14 @@ function normalizedRawSuggestion(
   spec: SourcingSearchSpec | null,
   grounded: ReadonlyMap<number, string>,
 ): unknown {
+  // A requirement or preference that is not an object cannot be put right and
+  // is left for the strict parse below to refuse, with its own repair issue.
+  const rule = (value: unknown): readonly unknown[] =>
+    isRecord(value) ? [value] : [];
   const carrier = {
     filters: [],
-    ranking: raw.change.preference === null ? [] : [raw.change.preference],
-    requirements:
-      raw.change.requirement === null ? [] : [raw.change.requirement],
+    ranking: rule(raw.change.preference),
+    requirements: rule(raw.change.requirement),
   };
   const filled = fillGroundedSourcingSpecCompanyNames(
     normalizeSourcingChecklistPredicateShape(carrier),
@@ -442,8 +449,12 @@ function normalizedRawSuggestion(
     ...raw,
     change: {
       ...raw.change,
-      preference: filled.ranking[0] ?? null,
-      requirement: filled.requirements[0] ?? null,
+      preference: isRecord(raw.change.preference)
+        ? (filled.ranking[0] ?? null)
+        : (raw.change.preference ?? null),
+      requirement: isRecord(raw.change.requirement)
+        ? (filled.requirements[0] ?? null)
+        : (raw.change.requirement ?? null),
     },
   };
 }

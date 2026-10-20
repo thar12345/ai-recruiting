@@ -233,26 +233,27 @@ const rawNode = z.record(z.string(), z.unknown());
 
 /**
  * What the adapter checks of a suggestion before the application has seen the
- * strategy it is for: the envelope and which members are set, but not the
- * shape of a requirement, definition or preference. The model-facing JSON
- * schema writes a rule as one flat predicate with every sibling key nullable,
- * and a company-backed rule may name a company by id alone; both are put right
- * by the application, which knows the companies this turn grounded, before
- * `sourcingStrategyAnalysisModelSuggestionSchema` judges the whole suggestion.
+ * strategy it is for: that it is an object with a kind, an impact, a title, a
+ * reason and a change, and nothing about their content. Which members a kind
+ * may set, what a member may hold, the length of a title and the shape of a
+ * requirement, definition or preference are all judged per
+ * suggestion by `sourcingStrategyAnalysisModelSuggestionSchema` after the
+ * application has put the rule right, so one malformed suggestion becomes a
+ * repair issue for that suggestion instead of failing the whole answer. The
+ * model-facing JSON schema writes a rule as one flat predicate with every
+ * sibling key nullable, and a company-backed rule may name a company by id
+ * alone; the application, which knows the companies this turn grounded, puts
+ * both right.
  */
 export const sourcingStrategyAnalysisRawSuggestionSchema = z
   .object({
-    ...suggestionShape,
-    change: sourcingStrategyAnalysisChangeSchema
-      .extend({
-        definition: rawNode.nullable(),
-        preference: rawNode.nullable(),
-        requirement: rawNode.nullable(),
-      })
-      .strict(),
+    change: rawNode,
+    impact: z.enum(sourcingStrategyAnalysisImpacts),
+    kind: z.enum(sourcingStrategyAnalysisSuggestionKinds),
+    title: z.string(),
+    why: z.string(),
   })
-  .strict()
-  .superRefine(refineSuggestionChange);
+  .strict();
 export type SourcingStrategyAnalysisRawSuggestion = z.infer<
   typeof sourcingStrategyAnalysisRawSuggestionSchema
 >;

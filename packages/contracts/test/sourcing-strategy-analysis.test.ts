@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   sourcingChecklistSpecJsonSchema,
   sourcingStrategyAnalysisOutputJsonSchema,
+  sourcingStrategyAnalysisModelSuggestionSchema,
   sourcingStrategyAnalysisOutputSchema,
   sourcingStrategyAnalysisPoolFieldKeys,
   sourcingStrategyAnalysisRawOutputSchema,
@@ -212,20 +213,43 @@ describe("sourcingStrategyAnalysisRawOutputSchema", () => {
     ).toBe(false);
   });
 
-  it("still refuses a suggestion that sets the wrong members for its kind", () => {
+  it("lets a suggestion with the wrong members for its kind through, for the per-suggestion check to judge", () => {
+    const wrongMembers = output([
+      suggestion("add_requirement", {}),
+      suggestion("remove_requirement", {
+        removeRequirementId: "old-one",
+        requirement: { ...jobFitRequirement, rule: flatRule },
+      }),
+    ]);
+
     expect(
-      sourcingStrategyAnalysisRawOutputSchema.safeParse(
-        output([suggestion("add_requirement", {})]),
-      ).success,
-    ).toBe(false);
+      sourcingStrategyAnalysisRawOutputSchema.safeParse(wrongMembers).success,
+    ).toBe(true);
+    for (const wrong of wrongMembers.suggestions) {
+      expect(
+        sourcingStrategyAnalysisModelSuggestionSchema.safeParse(wrong).success,
+      ).toBe(false);
+    }
+  });
+
+  it("lets a suggestion with an out-of-range member or an over-long title through the envelope", () => {
+    const loose = output([
+      {
+        ...suggestion("change_pool_filter", {
+          addValues: ["x"],
+          filterField: "not_a_field",
+          filterMode: "include",
+        }),
+        title: "t".repeat(500),
+      },
+    ]);
+
     expect(
-      sourcingStrategyAnalysisRawOutputSchema.safeParse(
-        output([
-          suggestion("remove_requirement", {
-            removeRequirementId: "old-one",
-            requirement: { ...jobFitRequirement, rule: flatRule },
-          }),
-        ]),
+      sourcingStrategyAnalysisRawOutputSchema.safeParse(loose).success,
+    ).toBe(true);
+    expect(
+      sourcingStrategyAnalysisModelSuggestionSchema.safeParse(
+        loose.suggestions[0],
       ).success,
     ).toBe(false);
   });
