@@ -62,6 +62,7 @@ async function main(): Promise<void> {
       "raceMatchedObservation",
       "raceUnmatchedObservation",
       "sendRaceObservation",
+      "sendRaceExecution",
       "sendRaceUnmatchedObservation",
       "bounceRaceObservation",
       "bounceRaceUnmatchedObservation",
@@ -709,7 +710,7 @@ async function main(): Promise<void> {
     await completionRace("final-send-candidacy");
 
     // Reverse the schedule: let the send own its ancestor/enrollment locks,
-    // stop it just before message insertion, then start the actual reply.
+    // stop it at physical-email deduplication, then start the actual reply.
     const completionOwnerPid = (
       await owner.query<{ pid: number }>("select pg_backend_pid() as pid")
     ).rows[0]?.pid;
@@ -730,7 +731,7 @@ async function main(): Promise<void> {
     await owner.query("begin");
     await owner.query(
       `select pg_advisory_xact_lock(hashtextextended(
-        'sending-external-message:'||$1::text||':email:'||$2::text,0))`,
+        'sending-physical-email:'||$1::text||':'||$2::text,0))`,
       [connectionId, completionObservations[1]],
     );
     await workerA.query("begin");
@@ -986,6 +987,7 @@ async function main(): Promise<void> {
       externalThreadId,
       firstLabel,
       firstQuery,
+      firstOutcome = "recorded",
       secondObservationId,
       occurredAt,
     }: {
@@ -993,6 +995,7 @@ async function main(): Promise<void> {
       externalThreadId: string;
       firstLabel: string;
       firstQuery: string;
+      firstOutcome?: "recorded" | "settled";
       secondObservationId: string | undefined;
       occurredAt: Date;
     }) => {
@@ -1089,7 +1092,7 @@ async function main(): Promise<void> {
         );
         throw firstResult.error;
       }
-      assert.equal(firstResult.result?.rows[0]?.outcome, "recorded");
+      assert.equal(firstResult.result?.rows[0]?.outcome, firstOutcome);
       await workerA.query("commit");
 
       const secondResult = await second;
@@ -1124,7 +1127,8 @@ async function main(): Promise<void> {
       `insert into app.sequence_step_executions(
        id,sequence_enrollment_id,campaign_version_id,provider_connection_id,
        channel,candidacy_id,campaign_step_id,status,scheduled_for,attempt_number)
-       values($1,$2,$3,$4,'email',$5,$6,'scheduled',$7,1)`,
+       values($1,$2,$3,$4,'email',$5,$6,'scheduled',$7,1),
+         ($8,$2,$3,$4,'email',$5,$6,'scheduled',$7,2)`,
       [
         reply.bounceRaceExecution,
         reply.enrollment,
@@ -1133,6 +1137,7 @@ async function main(): Promise<void> {
         reply.candidacy,
         reply.stepA,
         bounceRaceOccurredAt,
+        reply.sendRaceExecution,
       ],
     );
     await owner.query(
@@ -1179,14 +1184,35 @@ async function main(): Promise<void> {
     );
     await owner.query("commit");
 
+    // Confirmation retains provider resource identity in its observation. Only
+    // verified outbound attribution writes the email-server Message-ID.
+    await owner.query("set role provena_worker");
+    const sendRaceConfirmation = await owner.query<{
+      outcome: string;
+      message_id: string;
+    }>(
+      `select outcome,message_id from private.record_send_confirmed(
+        $1,$2,null,null,null,$3,null,$4)`,
+      [
+        reply.enrollment,
+        reply.sendRaceObservation,
+        sendRaceOccurredAt,
+        correlationId,
+      ],
+    );
+    assert.equal(sendRaceConfirmation.rows[0]?.outcome, "recorded");
+    const sendRaceMessageId = sendRaceConfirmation.rows[0]?.message_id;
+    assert.ok(sendRaceMessageId !== undefined);
+    await owner.query("reset role");
+
     await runExternalMessageWriterRace({
       externalMessageId: sendRaceExternalMessageId,
       externalThreadId: sendRaceExternalThreadId,
-      firstLabel: "send confirmation",
-      firstQuery: `select outcome from private.record_send_confirmed(
-        '${reply.enrollment}','${reply.sendRaceObservation}',
-        '${sendRaceExternalMessageId}','Cross-writer send','Cross-writer',
-        '${sendRaceOccurredAt.toISOString()}',null,'${correlationId}')`,
+      firstLabel: "outbound attribution",
+      firstOutcome: "settled",
+      firstQuery: `select outcome from private.settle_sending_observation_attribution(
+        '${reply.sendRaceObservation}','${reply.sendRaceExecution}','${reply.version}',
+        '${sendRaceMessageId}','${sendRaceExternalMessageId}','Cross-writer send','Cross-writer',now())`,
       secondObservationId: reply.sendRaceUnmatchedObservation,
       occurredAt: sendRaceOccurredAt,
     });
