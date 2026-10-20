@@ -30,6 +30,7 @@ Schedules are in each function definition.
 | `respond-sourcing-chat-v1` F           | `sourcing-chat.turn.requested.v1`      | One AI chat turn with tools.                        |
 | `execute-sourcing-run-v1` F            | `sourcing-run.requested.v1`            | Single-shot paid people search, retries 0.          |
 | `execute-sourcing-scan-v1` F           | `sourcing-scan.requested.v1`           | Checklist scan, one step per provider page.         |
+| `import-linkedin-profiles-v1` F        | `linkedin-import.requested.v1`         | Import named LinkedIn profiles, one step per URL.   |
 | `evaluate-sourcing-run-v1` F           | `sourcing-run.evaluation.requested.v1` | AI judgement of survivors in batches.               |
 | `rescore-sourcing-run-v1` F            | `sourcing-run.rescore.requested.v1`    | Re-evaluate a parent run from stored data.          |
 | `redact-filtered-profile-snapshots-v1` | cron                                   | Redact profile JSON referenced only by hidden rows. |

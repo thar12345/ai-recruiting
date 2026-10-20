@@ -38,9 +38,11 @@ import type { SourcingStep } from "@/features/roles/sourcing-step-view-model";
  */
 export function SourcingScreen({
   activation,
+  activeImport = null,
   archived,
   calibrationSection,
   data,
+  importsSection = null,
   pinStep,
   reviewCount,
   resultsSection,
@@ -48,11 +50,17 @@ export function SourcingScreen({
   step,
 }: {
   activation: SourcingActivationData;
+  /** PRO-462. The Role's LinkedIn import in flight, which keeps the poller
+   * running until its URLs have settled. */
+  activeImport?: Readonly<{ id: string; status: string }> | null;
   archived: boolean;
   /** PRO-351. The Calibration card, loaded and failing on its own. Null on
    * the Set up step, which never reads it. */
   calibrationSection: ReactNode;
   data: SourcingWorkspaceData;
+  /** PRO-462. The Imports card, loaded and failing on its own. Null on the Set
+   * up step, which never reads it. */
+  importsSection?: ReactNode;
   pinStep: boolean;
   reviewCount: number;
   resultsSection: ReactNode;
@@ -117,6 +125,7 @@ export function SourcingScreen({
       className="flex min-w-0 flex-col gap-4"
     >
       <SourcingStatusPoller
+        activeImport={activeImport}
         activeRun={
           data.view.activeRun === null
             ? null
@@ -154,6 +163,7 @@ export function SourcingScreen({
           ) : (
             <div className="flex min-w-0 flex-col gap-4">
               {resultsSection}
+              {importsSection}
               {calibrationSection}
             </div>
           )}

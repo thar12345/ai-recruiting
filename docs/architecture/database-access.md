@@ -16,7 +16,7 @@ them.
 | `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                                                 |
 | `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                       |
 | `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                           |
-| `provena_release_operator` | Non-login. May execute only the sending-release authority functions. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`.                         |
+| `provena_release_operator` | Non-login. May execute granted sending-authority and send-history-correction doors. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`.          |
 | `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012220000_training_dataset_reader.sql`. |
 
 Each runtime connects through its own login role that inherits one group:

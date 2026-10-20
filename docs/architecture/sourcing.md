@@ -58,6 +58,18 @@ describes the removed engine.
     An approved Candidacy joins the Role's Ready pool. The publish gate then hands
     it to [outreach-and-sending.md](outreach-and-sending.md).
 
+A Member can also name profiles directly. `importLinkedInProfilesAction` in
+`apps/web/src/features/roles/linkedin-import-actions.ts` parses pasted URLs with
+`parseLinkedInImportUrls` (`packages/domain/src/linkedin-import.ts`), re-reads the
+chat's approved version and calls `request_linkedin_import`. The door writes an
+`app.imports` row, one `app.import_rows` row per URL, a job run, a
+`linkedin_url_import` sourcing run pinned to the approved checklist and an outbox
+row for `provena/linkedin-import.requested.v1`. An import runs independently of
+an active search, but only one import may be in flight per Role. The worker
+fetches each profile once, evaluates it against the checklist and persists it
+through the same door a scan page uses, so identity, duplicate and suppression
+handling stay in one place. See [sourcing-runs.md](sourcing-runs.md#linkedin-imports).
+
 ## The checklist model
 
 A version spec is `sourcingSearchSpecSchema`, a union of the legacy spec and the
@@ -128,6 +140,7 @@ The stored prompt states the same split. Prompt versioning is in
 | Find companies   | Crust company search                       | Ids and names only if saved in the spec                                                                                                                            | Rows                             |
 | Scan page        | Crust person search                        | `people`, `person_identifiers`, `person_profile_snapshots`, `sourcing_run_results`, `sourcing_run_pages`, `candidate_evaluations`, `candidacies` for eligible rows | Raw response                     |
 | Company facts    | Crust company search by id, company enrich | `company_facts`, `company_headcount_history`, `company_funding_rounds`                                                                                             | None                             |
+| Import profile   | Crust person enrich by LinkedIn URL        | `imports`, `import_rows`, and the scan page tables for the one run, except `sourcing_run_pages`                                                                    | Raw response                     |
 | Judgement        | OpenAI                                     | `candidate_evaluations`, `criterion_evaluations`, `ai_runs`, batch rows                                                                                            | Model text that fails validation |
 
 Contact enrichment is not part of sourcing. See
@@ -137,13 +150,13 @@ Contact enrichment is not part of sourcing. See
 
 Under `apps/web/src/features/roles/`:
 
-| Kind        | Files                                                                                                                                          |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                                                    |
-| Loaders     | `sourcing-data.ts`, `sourcing-results-data.ts`, `sourcing-activation-data.ts`, `candidate-review-runs-data.ts`, `sourcing-calibration-data.ts` |
-| Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`                                                      |
-| View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`, `sourcing-calibration-view-model.ts`               |
-| Components  | `components/sourcing/`                                                                                                                         |
+| Kind        | Files                                                                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                                                                               |
+| Loaders     | `sourcing-data.ts`, `sourcing-results-data.ts`, `sourcing-activation-data.ts`, `candidate-review-runs-data.ts`, `sourcing-calibration-data.ts`, `linkedin-import-data.ts` |
+| Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`, `linkedin-import-actions.ts`                                                   |
+| View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`, `sourcing-calibration-view-model.ts`, `linkedin-import-view-model.ts`         |
+| Components  | `components/sourcing/`                                                                                                                                                    |
 
 Repositories are `packages/database/src/sourcing-*-repository.ts` and
 `role-sourcing-activation-repository.ts`.
@@ -245,6 +258,9 @@ A Focus page carries no profile in its rows. The Cards view does.
   use the provider-effect fence. Judge batches are idempotent and bounded.
   Rescore makes no provider calls.
 - One active run per Role. Decisions on a superseded run are refused.
+- An import never approves, publishes or sends. It reuses an existing person and
+  Candidacy without changing a decision, and a suppression match stops the URL
+  before any fetch.
 - Web actions call `requireActiveMember` and validate exact fields. Doors recheck
   Member, Role, Company and Role Brain status. Question-bundle answers are rebuilt
   in SQL from stored options, so the browser cannot spoof them.
@@ -263,5 +279,4 @@ A Focus page carries no profile in its rows. The Cards view does.
 
 ## Known gaps
 
-- `createCrustPersonEnrich` in `packages/integrations/src/crust/person-enrich.ts`
-  is exported and has no production consumer.
+None recorded.

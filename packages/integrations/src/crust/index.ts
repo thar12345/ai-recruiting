@@ -48,8 +48,15 @@ export {
   crustPersonEnrichUrl,
   parseCrustPersonEnrichRequest,
   parseCrustPersonEnrichResponse,
+  unavailableCrustPersonEnrich,
+  type CrustPersonEnrichCallContext,
+  type CrustPersonEnrichErrorCode,
   type CrustPersonEnrichMatch,
+  type CrustPersonEnrichMetadata,
   type CrustPersonEnrichOptions,
+  type CrustPersonEnrichOutcome,
+  type CrustPersonEnrichPort,
+  type CrustPersonEnrichReceipt,
   type CrustPersonEnrichWireRequest,
 } from "./person-enrich.ts";
 export {

@@ -455,7 +455,15 @@ export function planOutboundAttribution(
     }>;
   }>,
 ): OutboundAttributionPlan {
-  if (input.boundExternalMessageId !== null) {
+  // Settlement and durable acknowledgement are separate transactions. A
+  // retry may revalidate the same identity, but can never replace a bound one.
+  if (
+    input.boundExternalMessageId !== null &&
+    !input.candidates.some(
+      (candidate) =>
+        candidate.externalMessageId === input.boundExternalMessageId,
+    )
+  ) {
     return Object.freeze({
       decision: "refuse",
       reasonCode: "observation_already_bound",
@@ -512,6 +520,15 @@ export function planOutboundAttribution(
     return Object.freeze({
       decision: "refuse",
       reasonCode: "evidence_not_found",
+    });
+  }
+  if (
+    input.boundExternalMessageId !== null &&
+    only.externalMessageId !== input.boundExternalMessageId
+  ) {
+    return Object.freeze({
+      decision: "refuse",
+      reasonCode: "observation_already_bound",
     });
   }
   return Object.freeze({

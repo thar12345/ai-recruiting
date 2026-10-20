@@ -42,6 +42,7 @@ describe("outbox event registry", () => {
       "provena/company-brain.generate.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
+      "provena/linkedin-import.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
@@ -68,6 +69,29 @@ describe("outbox event registry", () => {
       "provena/triage-reply.send.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
+  });
+
+  it("routes LinkedIn imports through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(
+      validateOutboxEvent("provena/linkedin-import.requested.v1", 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      "provena/linkedin-import.requested.v1",
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, urls: ["https://www.linkedin.com/in/someone"] },
+    ]) {
+      expect(
+        validateOutboxEvent("provena/linkedin-import.requested.v1", 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
   });
 
   it("routes campaign copy drafting through the generic lane on identifiers alone", () => {
@@ -386,6 +410,7 @@ describe("outbox event registry", () => {
       "provena/campaign-copy.draft.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
+      "provena/linkedin-import.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
@@ -435,6 +460,7 @@ describe("outbox event registry", () => {
       "provena/company-brain.generate.requested.v1": true,
       "provena/enrollment.resume.requested.v1": true,
       "provena/enrollment.stop.requested.v1": true,
+      "provena/linkedin-import.requested.v1": true,
       "provena/message-draft.generate.requested.v1": true,
       "provena/outbox.scan.requested.v1": true,
       "provena/provider-campaign.launch.requested.v1": true,

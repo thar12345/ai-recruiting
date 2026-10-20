@@ -9,8 +9,8 @@ select ok(
   exists (
     select 1
     from app.schema_revisions
-    where revision = '20261020155632'
-      and minimum_runtime_revision = '20261020155632'
+    where revision = '20261020191233'
+      and minimum_runtime_revision = '20261020191233'
       and release_sha is null
   ),
   'the analysis prompt revision pins the runtime floor to itself'

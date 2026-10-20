@@ -175,7 +175,9 @@ export type BeginSourcingJudgementBatchPortResult =
        * it did not load. */
       reasoningEffort: "high" | "low" | "medium" | "minimal" | null;
       rows: readonly SourcingJudgementBatchRow[];
-      runKind: "checklist" | "legacy";
+      /** PRO-462: `checklist_import` is a LinkedIn import run, which resolves
+       * like a checklist run except that no person is ever hidden. */
+      runKind: "checklist" | "checklist_import" | "legacy";
     }>;
 
 type SourcingJudgementRowAssessment = Readonly<{
@@ -393,10 +395,11 @@ export async function runSourcingJudgementBatch(
         });
       });
 
-      if (runKind === "checklist") {
+      if (runKind === "checklist" || runKind === "checklist_import") {
         const resolution = resolveSourcingChecklistJudgement({
           assessments: assessmentInputs,
           codeEvidence: row.codeChecklistEvidence!,
+          hiddenFloor: runKind === "checklist_import",
           signalScores: row.signalScoresJson,
         });
         commandRows.push(

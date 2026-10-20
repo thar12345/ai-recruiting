@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadLinkedInImportStatus: vi.fn(),
   loadSourcingStatus: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
@@ -85,10 +86,15 @@ describe("sourcing status route", () => {
     mocks.requireActiveMember.mockResolvedValue(actor);
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
+      loadLinkedInImportStatus: mocks.loadLinkedInImportStatus,
       loadSourcingStatus: mocks.loadSourcingStatus,
     });
     mocks.close.mockResolvedValue(undefined);
     mocks.loadSourcingStatus.mockResolvedValue(loaded);
+    mocks.loadLinkedInImportStatus.mockResolvedValue({
+      active: null,
+      outcome: "loaded",
+    });
   });
 
   it("runs on the Node.js runtime", () => {
@@ -103,6 +109,7 @@ describe("sourcing status route", () => {
     expect(response.headers.get("content-type")).toContain("application/json");
     const body: unknown = await response.json();
     expect(sourcingStatusResponseSchema.parse(body)).toEqual({
+      activeImport: null,
       activeRun: { id: id(6), status: "running" },
       otherThreadTurnActive: true,
       run: {
@@ -169,6 +176,7 @@ describe("sourcing status route", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
+      activeImport: null,
       activeRun: null,
       otherThreadTurnActive: false,
       run: null,
@@ -240,6 +248,49 @@ describe("sourcing status route", () => {
       expect(response.headers.get("cache-control")).toBe("private, no-store");
     },
   );
+
+  it("answers the Role's import in flight beside the search", async () => {
+    mocks.loadLinkedInImportStatus.mockResolvedValue({
+      active: {
+        importId: id(10),
+        rowCount: 4,
+        runId: id(11),
+        runStatus: "running",
+        settledRowCount: 1,
+      },
+      outcome: "loaded",
+    });
+
+    const response = await get();
+
+    expect(response.status).toBe(200);
+    const body = sourcingStatusResponseSchema.parse(await response.json());
+    expect(body.activeImport).toEqual({
+      id: id(10),
+      rowCount: 4,
+      runId: id(11),
+      settledRowCount: 1,
+      status: "running",
+    });
+    expect(mocks.loadLinkedInImportStatus).toHaveBeenCalledWith({
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId,
+    });
+  });
+
+  it.each([
+    ["actor_forbidden", 403],
+    ["role_not_found", 404],
+  ])("answers %s of the import read as %i", async (outcome, status) => {
+    mocks.loadLinkedInImportStatus.mockResolvedValue({ outcome });
+
+    const response = await get();
+
+    expect(response.status).toBe(status);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
 
   it("answers 503 when the read throws, and still closes the database", async () => {
     mocks.loadSourcingStatus.mockRejectedValue(new Error("connection reset"));

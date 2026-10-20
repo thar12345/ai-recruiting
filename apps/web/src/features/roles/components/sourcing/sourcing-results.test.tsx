@@ -31,6 +31,9 @@ vi.mock("./sourcing-status-poller", () => ({
 vi.mock("@/features/roles/sourcing-actions", () => ({
   requestSourcingRunRescoreAction: mocks.requestSourcingRunRescoreAction,
 }));
+vi.mock("@/features/roles/linkedin-import-actions", () => ({
+  importLinkedInProfilesAction: vi.fn(),
+}));
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
   approveCandidateFromResultsAction: mocks.approve,
   rejectCandidateFromResultsAction: mocks.reject,
@@ -91,6 +94,7 @@ const otherRun: CandidateReviewRunSummary = {
   strategyId: otherChat,
   threadTitle: "Fintech ICs",
   threadNumber: 2,
+  source: "crust_search",
 };
 const otherRunsLoaded: CandidateReviewRunsData = {
   status: "ready",
@@ -102,12 +106,14 @@ function render(
   state = query,
   reviewRuns: CandidateReviewRunsData = noOtherRuns,
   candidateId: string | null = null,
+  importActive = false,
 ) {
   return renderWithIntl(
     <SourcingResults
       actor={decisionActor}
       candidateId={candidateId}
       data={dataValue}
+      importActive={importActive}
       reviewRuns={reviewRuns}
       roleId={roleId}
       query={state}
@@ -2293,6 +2299,71 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     ).toBeInTheDocument();
   });
 
+  it("labels an import run by its source, who ran it and when", () => {
+    render(
+      data(
+        {
+          rows: [checklistRow],
+          run: {
+            ...checklistRun,
+            requestedByName: "Pat Operator",
+            source: "linkedin_url_import",
+          },
+        },
+        requirementLabels,
+      ),
+    );
+    expect(
+      screen.getByText(
+        /^Import 2 · Manual LinkedIn import by Pat Operator on .+ · 2 matches · 1 near misses$/u,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/hidden/u)).not.toBeInTheDocument();
+  });
+
+  it("labels an import run without a name when the Member who ran it has none", () => {
+    render(
+      data(
+        {
+          rows: [checklistRow],
+          run: {
+            ...checklistRun,
+            requestedByName: null,
+            source: "linkedin_url_import",
+          },
+        },
+        requirementLabels,
+      ),
+    );
+    expect(
+      screen.getByText(
+        /^Import 2 · Manual LinkedIn import on .+ · 2 matches · 1 near misses$/u,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("offers Import LinkedIn profiles in the Review header for the chat in view", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+    );
+    expect(
+      screen.getByRole("button", { name: "Import LinkedIn profiles" }),
+    ).toBeEnabled();
+  });
+
+  it("disables Import LinkedIn profiles while an import is running", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+      query,
+      noOtherRuns,
+      null,
+      true,
+    );
+    expect(
+      screen.getByRole("button", { name: "Import LinkedIn profiles" }),
+    ).toBeDisabled();
+  });
+
   it("shows Score in the list and the requirements against the checklist in the detail pane", () => {
     render(
       data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
@@ -2475,6 +2546,8 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             run: {
               ...judgedRun,
               pendingJudgementCount: 1,
+              requestedByName: null,
+              source: "crust_search" as const,
               status: "evaluating",
             },
           },

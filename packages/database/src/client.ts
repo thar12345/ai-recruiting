@@ -39,6 +39,9 @@ import type {
   RetryEnrichmentBatchPort,
   CampaignCopyDraftPort,
   CandidateReviewPort,
+  LinkedInImportReadPort,
+  LinkedInImportRequestPort,
+  LinkedInImportRunPort,
   SourcingReviewFacetsPort,
   SourcingStatusPort,
   CandidateStagePort,
@@ -179,6 +182,7 @@ import {
   type SourcingProfileRedactionStore,
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
+import { createLinkedInImportRepository } from "./linkedin-import-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
 import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
@@ -359,6 +363,9 @@ export interface Database
     SourcingChecklistRescorePort,
     SourcingRunPort,
     SourcingRunScanPort,
+    LinkedInImportRequestPort,
+    LinkedInImportReadPort,
+    Omit<LinkedInImportRunPort, "persistSourcingRunChunk">,
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingReviewFacetsPort,
@@ -787,6 +794,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingRun = createSourcingRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInImport = createLinkedInImportRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3656,6 +3667,64 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.deadLetterSourcingScan(...arguments_);
+    },
+    requestLinkedInImport: async (
+      ...arguments_: Parameters<
+        LinkedInImportRequestPort["requestLinkedInImport"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInImport.requestLinkedInImport(...arguments_);
+    },
+    loadLinkedInImports: async (
+      ...arguments_: Parameters<LinkedInImportReadPort["loadLinkedInImports"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInImport.loadLinkedInImports(...arguments_);
+    },
+    loadLinkedInImportStatus: async (
+      ...arguments_: Parameters<
+        LinkedInImportReadPort["loadLinkedInImportStatus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInImport.loadLinkedInImportStatus(...arguments_);
+    },
+    claimLinkedInImportRow: async (
+      ...arguments_: Parameters<LinkedInImportRunPort["claimLinkedInImportRow"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return linkedInImport.claimLinkedInImportRow(...arguments_);
+    },
+    settleLinkedInImportRow: async (
+      ...arguments_: Parameters<
+        LinkedInImportRunPort["settleLinkedInImportRow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return linkedInImport.settleLinkedInImportRow(...arguments_);
+    },
+    completeLinkedInImport: async (
+      ...arguments_: Parameters<LinkedInImportRunPort["completeLinkedInImport"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return linkedInImport.completeLinkedInImport(...arguments_);
+    },
+    deadLetterLinkedInImport: async (
+      ...arguments_: Parameters<
+        LinkedInImportRunPort["deadLetterLinkedInImport"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return linkedInImport.deadLetterLinkedInImport(...arguments_);
     },
     claimSourcingChecklistRescore: async (
       ...arguments_: Parameters<

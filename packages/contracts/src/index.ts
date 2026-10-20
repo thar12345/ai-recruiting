@@ -94,6 +94,8 @@ export {
   type SourcingRunRescoreRequestedEnvelope,
   sourcingScanRequestedEnvelopeSchema,
   type SourcingScanRequestedEnvelope,
+  linkedinImportRequestedEnvelopeSchema,
+  type LinkedinImportRequestedEnvelope,
   messageDraftGenerateRequestedEnvelopeSchema,
   messageDraftGenerateRequestedEventName,
   triageClassificationRunRequestedEnvelopeSchema,
@@ -567,3 +569,14 @@ export {
   type SourcingProfileJudgementOutput,
   type SourcingProfileJudgementVerdict,
 } from "./sourcing-profile-judgement.ts";
+
+export {
+  linkedInImportMaximumRows,
+  linkedInImportRequestOutcomes,
+  linkedInImportRowErrorCodes,
+  linkedInImportRowOutcomes,
+  type LinkedInImportRequestOutcome,
+  type LinkedInImportRowErrorCode,
+  type LinkedInImportRowFailureCode,
+  type LinkedInImportRowOutcome,
+} from "./linkedin-import.ts";

@@ -231,9 +231,7 @@ describe("the send handler", () => {
     );
   });
 
-  it("attributes a send that does carry a message id", async () => {
-    // The positive half: proves the null above comes from the absent id rather
-    // than from the handler never attributing at all.
+  it("keeps a webhook resource id separate from the email-server Message-ID", async () => {
     const fake = store();
     await createSendConfirmationHandler({ store: fake.port }).applyMatched(
       context({
@@ -241,7 +239,7 @@ describe("the send handler", () => {
       }),
     );
     expect(fake.calls.sends[0]).toMatchObject({
-      externalMessageId: "provider-message-1",
+      externalMessageId: null,
     });
   });
 
@@ -705,12 +703,12 @@ describe("settling a provisional send from outbound history", () => {
     expect(fake.calls.settlements).toEqual([]);
   });
 
-  it("does not consume page evidence from an externally bound but unsettled observation", async () => {
+  it("does not consume page evidence that disagrees with the bound message identity", async () => {
     const { run } = settle({
       provisional: [
         {
           ...provisionalSend,
-          boundExternalMessageId: historyRecord.externalMessageId,
+          boundExternalMessageId: "different-bound-message",
         },
       ],
     });

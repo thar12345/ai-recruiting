@@ -14,17 +14,17 @@ Newer vocabularies are `text` with a named check constraint.
 
 ### Identity, access and tenancy
 
-| Table                                                                                      | Purpose and key foreign keys                                                     | Status                                     |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------ |
-| `members`                                                                                  | Staff allowlist. `auth_user_id -> auth.users`.                                   | **status** active, revoked                 |
-| `external_actors`                                                                          | Slack users and similar. `provider_connection_id`.                               | none                                       |
-| `companies`                                                                                | Client companies. `slug`, `primary_domain`, `time_zone`.                         | **status** active, archived                |
-| `company_data_use_policies`                                                                | Append-only training-use policy. `company_id`, `recorded_by_member_id`.          | **training_use** allowed, denied, unknown  |
-| `company_logos`                                                                            | At most one uploaded raster logo per Company. `company_id` primary key.          | `lock_version`                             |
-| `roles`                                                                                    | A hiring Role. `company_id`, `assigned_member_id`, `current_job_description_id`. | **status** draft, active, paused, archived |
-| `role_requests`                                                                            | Slack-noticed role requests.                                                     | **status** noticed, converted, dismissed   |
-| `job_description_versions`, `intake_transcripts`, `transcript_lines`, `role_target_events` | Append-only Role inputs. `role_id`.                                              | `fetch_status` on JD versions              |
-| `file_artifacts`, `imports`, `exports`                                                     | File and CSV bookkeeping. `company_id`, `role_id`.                               | `status`                                   |
+| Table                                                                                      | Purpose and key foreign keys                                                                    | Status                                     |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `members`                                                                                  | Staff allowlist. `auth_user_id -> auth.users`.                                                  | **status** active, revoked                 |
+| `external_actors`                                                                          | Slack users and similar. `provider_connection_id`.                                              | none                                       |
+| `companies`                                                                                | Client companies. `slug`, `primary_domain`, `time_zone`.                                        | **status** active, archived                |
+| `company_data_use_policies`                                                                | Append-only training-use policy. `company_id`, `recorded_by_member_id`.                         | **training_use** allowed, denied, unknown  |
+| `company_logos`                                                                            | At most one uploaded raster logo per Company. `company_id` primary key.                         | `lock_version`                             |
+| `roles`                                                                                    | A hiring Role. `company_id`, `assigned_member_id`, `current_job_description_id`.                | **status** draft, active, paused, archived |
+| `role_requests`                                                                            | Slack-noticed role requests.                                                                    | **status** noticed, converted, dismissed   |
+| `job_description_versions`, `intake_transcripts`, `transcript_lines`, `role_target_events` | Append-only Role inputs. `role_id`.                                                             | `fetch_status` on JD versions              |
+| `file_artifacts`, `imports`, `exports`                                                     | File and CSV bookkeeping. `company_id`, `role_id`. `import_rows` hold a LinkedIn import's URLs. | `status`                                   |
 
 ### Company Brain and Role Brain
 
@@ -86,6 +86,7 @@ Newer vocabularies are `text` with a named check constraint.
 | `company_sending_domains` -> `sending_domains` -> `sending_inboxes`                                     | Company domain, Role setup and exclusive mailboxes.                 | domain **status**; inbox **warmup_status**          |
 | `sending_policy`, `sending_warmup_policy`                                                               | Singleton policy rows.                                              | none                                                |
 | `mailbox_send_ledger`, `send_release_batches`, `send_execution_reservations`                            | Day plan and immutable release batches.                             | batch **state** prepared to settled                 |
+| `sending_history_corrections`                                                                           | Immutable correction: observation/message pairs, ledger and actor.  | none                                                |
 | `provider_campaigns`, `provider_campaign_transitions`, `provider_campaign_control_requests`             | Provider-side campaign state and ordered controls.                  | `launch_state`, `desired_state`, `observed_state`   |
 | `sending_release_*`, `scoped_sending_*`                                                                 | Release authority and scoped acceptance ledgers.                    | grants and receipts                                 |
 

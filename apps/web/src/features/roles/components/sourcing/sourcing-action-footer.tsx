@@ -312,6 +312,7 @@ const stopReasonKeys = {
   pool_exhausted: "poolExhausted",
   credit_cap: "creditCap",
   page_cap: "pageCap",
+  import_complete: "importComplete",
   failed: "failed",
 } as const;
 

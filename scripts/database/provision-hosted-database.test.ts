@@ -2263,16 +2263,40 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261020142140",
   }),
   Object.freeze({
-    filename: "20261020155628_sourcing_strategy_analysis.sql",
-    name: "sourcing_strategy_analysis",
+    filename: "20261020145703_linkedin_profile_imports.sql",
+    name: "linkedin_profile_imports",
     statements: Object.freeze(["select 329"]),
-    version: "20261020155628",
+    version: "20261020145703",
   }),
   Object.freeze({
-    filename: "20261020155632_sourcing_strategy_analysis_prompt_v1.sql",
-    name: "sourcing_strategy_analysis_prompt_v1",
+    filename: "20261020164250_deduplicate_provider_send_observations.sql",
+    name: "deduplicate_provider_send_observations",
     statements: Object.freeze(["select 330"]),
-    version: "20261020155632",
+    version: "20261020164250",
+  }),
+  Object.freeze({
+    filename: "20261020164441_restore_sent_sequence_attribution.sql",
+    name: "restore_sent_sequence_attribution",
+    statements: Object.freeze(["select 331"]),
+    version: "20261020164441",
+  }),
+  Object.freeze({
+    filename: "20261020164531_correct_duplicate_physical_send_history.sql",
+    name: "correct_duplicate_physical_send_history",
+    statements: Object.freeze(["select 332"]),
+    version: "20261020164531",
+  }),
+  Object.freeze({
+    filename: "20261020191228_sourcing_strategy_analysis.sql",
+    name: "sourcing_strategy_analysis",
+    statements: Object.freeze(["select 333"]),
+    version: "20261020191228",
+  }),
+  Object.freeze({
+    filename: "20261020191233_sourcing_strategy_analysis_prompt_v1.sql",
+    name: "sourcing_strategy_analysis_prompt_v1",
+    statements: Object.freeze(["select 334"]),
+    version: "20261020191233",
   }),
 ]);
 
@@ -2965,8 +2989,12 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261019172537", "20261019064524"],
       ["20261020042521", "20261019064524"],
       ["20261020142140", "20261019064524"],
-      ["20261020155628", "20261020155628"],
-      ["20261020155632", "20261020155632"],
+      ["20261020145703", "20261019064524"],
+      ["20261020164250", "20261019064524"],
+      ["20261020164441", "20261019064524"],
+      ["20261020164531", "20261019064524"],
+      ["20261020191228", "20261020191228"],
+      ["20261020191233", "20261020191233"],
     ]) {
       revision = head!;
       floor = minimum!;

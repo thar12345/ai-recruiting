@@ -155,6 +155,8 @@ export type ReviewRunPickerItemView = Readonly<{
   undecidedCount: number;
   approvedCount: number;
   rejectedCount: number;
+  /** PRO-462: an import run is labelled as one in the picker. */
+  source: CandidateReviewRunSummary["source"];
 }>;
 
 export function toReviewRunPickerView(
@@ -172,6 +174,7 @@ export function toReviewRunPickerView(
         undecidedCount: undecidedCount(run),
         approvedCount: run.approvedCount,
         rejectedCount: run.rejectedCount,
+        source: run.source,
       }),
     ),
   );

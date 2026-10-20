@@ -1,5 +1,6 @@
 import {
   planOutboundAttribution,
+  sendingBodiesMatch,
   type OutboundEvidenceRecord,
 } from "@provena/domain";
 
@@ -544,11 +545,12 @@ async function settleOutboundAttributionPass(
       });
       continue;
     }
+    const sentBody = matchedEvidence.bodyText;
     const attributionCandidates = observation.attributionCandidates.filter(
       (candidate) =>
         candidate.providerStep === matchedEvidence.providerStep &&
         candidate.subject === matchedEvidence.subject &&
-        candidate.bodyText === matchedEvidence.bodyText,
+        sendingBodiesMatch(candidate.bodyText, sentBody),
     );
     if (attributionCandidates.length !== 1) {
       settlements.push(

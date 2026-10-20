@@ -14,6 +14,8 @@ import type {
   LoadUnfinishedCandidateReviewRunsCommand,
 } from "@provena/application";
 
+import { readSourcingRunSources } from "./sourcing-run-sources.ts";
+
 export type CandidateReviewQueryExecutor = (
   query: TemplateStringsArray,
   ...values: readonly unknown[]
@@ -364,12 +366,32 @@ export function createCandidateReviewRepository(
               strategyId: value.strategyId as string,
               threadTitle: value.threadTitle as string | null,
               threadNumber: value.threadNumber as number,
+              source: "crust_search" as const,
             }),
           );
         }
+        // Each run's source comes from its own read, so the unfinished-runs
+        // door keeps the shape an older web build decodes.
+        const sources =
+          runs.length === 0
+            ? new Map()
+            : await readSourcingRunSources(execute, {
+                actorAuthUserId: command.actorAuthUserId,
+                actorMemberId: command.actorMemberId,
+                roleId: command.roleId,
+                runIds: runs.map((run) => run.runId),
+              });
         return Object.freeze({
           outcome: "loaded" as const,
-          runs: Object.freeze(runs),
+          runs: Object.freeze(
+            runs.map((run) =>
+              Object.freeze({
+                ...run,
+                source:
+                  sources.get(run.runId.toLowerCase())?.source ?? run.source,
+              }),
+            ),
+          ),
           hasMore: first.hasMore,
         });
       } catch {

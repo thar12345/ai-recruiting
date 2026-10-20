@@ -45,6 +45,7 @@ function summary(
     strategyId: chatA,
     threadTitle: "Account executives",
     threadNumber: 1,
+    source: "crust_search",
     ...overrides,
   };
 }
@@ -419,6 +420,7 @@ describe("toReviewRunPickerView", () => {
         strategyId: chatA,
         threadTitle: null,
         threadNumber: 7,
+        source: "crust_search",
         completedAt: "2026-10-08T09:30:00.000Z",
         undecidedCount: 3,
         approvedCount: 4,
@@ -430,6 +432,7 @@ describe("toReviewRunPickerView", () => {
         strategyId: chatB,
         threadTitle: "Account executives",
         threadNumber: 1,
+        source: "crust_search",
         completedAt: "2026-10-08T09:30:00.000Z",
         undecidedCount: 0,
         approvedCount: 0,

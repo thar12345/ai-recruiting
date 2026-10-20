@@ -485,6 +485,14 @@ export {
   type WebhookProcessingDecision,
 } from "./webhook-inbox.ts";
 export {
+  linkedInImportMaximumUrls,
+  parseLinkedInImportUrls,
+  type LinkedInImportAcceptedUrl,
+  type LinkedInImportRejectedUrl,
+  type LinkedInImportRejectionReason,
+  type ParsedLinkedInImportUrls,
+} from "./linkedin-import.ts";
+export {
   evaluateManualSuppressionIntent,
   evaluateSuppressionMatch,
   evaluateSuppressionRevocation,
@@ -654,6 +662,7 @@ export {
   deriveInstantlyDeliveryKey,
   type InstantlyDeliveryIdentityFields,
 } from "./sending/webhook-identity.ts";
+export { sendingBodiesMatch } from "./sending/body-match.ts";
 export {
   decideConversationThreadBinding,
   evaluateReplyAttribution,

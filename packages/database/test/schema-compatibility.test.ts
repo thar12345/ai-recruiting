@@ -397,18 +397,34 @@ describe("schema compatibility", () => {
     // Activating the existing triage reply prompt changes no runtime contract.
     // All floors stay unchanged.
     //
-    // 20261020155628 adds the analysis kind of sourcing chat turn and the strategy
+    // 20261020145703 adds the LinkedIn import doors (PRO-462). The web build
+    // calls the request and read doors and the worker calls the row claim,
+    // settle, complete and dead-letter doors, so both runtime minimums advance
+    // with the head. No existing read answers a new key, no door is dropped
+    // or re-signed, and the stored ledger floor stays 20261019064524: the
+    // review, rescore, approval and judgement doors are widened in place to
+    // admit an import run without changing a shape an older build decodes, and
+    // an older build never sees an import run because only a build that calls
+    // the new request door can create one.
+    // Physical-send deduplication preserves the recording door and accepts older
+    // callback arguments; the LinkedIn import runtime minimums remain required.
+    // Outbound HTML comparison requires the matching protected settlement
+    // functions. Only the worker minimum advances; older runtimes remain valid
+    // against the additive database revision.
+    // The operator correction is additive; only the checked head moves.
+    //
+    // 20261020191228 adds the analysis kind of sourcing chat turn and the strategy
     // analysis suggestions (PRO-467). The web workspace read gives every turn
     // object kind and analysis keys that the previous web decoder, which checks
     // turn keys exactly, would reject, and the worker claim returns the turn
     // kind and the stored base estimate the previous worker never read and
     // completes through a 17-argument door. The head and every floor move to
-    // 20261020155632, the analysis prompt v1 activation, whose request door pins the
+    // 20261020191233, the analysis prompt v1 activation, whose request door pins the
     // new capability and so needs both runtimes to know it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020155632");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261020155632");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020155632");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261020155632");
+    expect(MAX_SCHEMA_REVISION).toBe("20261020191233");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261020191233");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020191233");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261020191233");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
