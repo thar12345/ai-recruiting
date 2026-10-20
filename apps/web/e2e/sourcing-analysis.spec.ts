@@ -455,9 +455,7 @@ test.describe("analyzing a sourcing strategy before approving it", () => {
       }),
     ).toBeEnabled();
     await expect(analyzeButton(page)).toHaveAccessibleDescription(
-      sourcing.footer.analysisApplied
-        .replace("{applied, number}", "2")
-        .replace("{total, number}", "3"),
+      "2 of 3 suggestions applied",
     );
     await expect(
       page.getByText(

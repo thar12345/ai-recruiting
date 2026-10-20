@@ -664,7 +664,7 @@ export function SourcingAnalysisDialog({
             {t("analysis.dialog.footerNote")}
           </p>
           <Button
-            className={touchTarget}
+            className={cn(touchTarget, "ml-auto")}
             onClick={() => onOpenChange(false)}
             variant="outline"
           >

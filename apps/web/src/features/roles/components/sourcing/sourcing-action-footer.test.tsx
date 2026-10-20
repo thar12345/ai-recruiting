@@ -2451,6 +2451,18 @@ describe("SourcingActionFooter Analyze (PRO-467)", () => {
       "1 of 2 suggestions applied",
     ],
     [
+      "a fully applied analysis of one suggestion",
+      analysisView({
+        suggestions: [
+          analysisSuggestionView({
+            appliedVersionNumber: 2,
+            status: "applied",
+          }),
+        ],
+      }),
+      "1 of 1 suggestion applied",
+    ],
+    [
       "an analysis of an earlier version",
       analysisView({ isCurrent: false }),
       "Analysis is for version 1. Analyze again for the current checklist.",
