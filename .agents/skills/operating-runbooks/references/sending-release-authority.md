@@ -81,4 +81,4 @@ Operation, outcome, the generated id, correlation id, environment, the approver,
 ## Drift notes
 
 - changed: the old doc named ticket-style labels (SND-20A, SND-20B) for these ledgers. Use the command and file names above.
-- failure output is always `Sending release authority operation failed.` (exit 1) or the usage text (exit 2).
+- The general CLI prints `Sending release authority operation failed.` (exit 1) or usage text (exit 2). The production wrapper prints `Production sending authority operation failed. stage=<stage>` (exit 1). Its stage is one of `request-validation`, `evidence-review`, `credential-presence`, `credential-binding`, `runtime-config`, `database-operation` or `receipt-output`; request fields, configuration values and caught errors are never printed.

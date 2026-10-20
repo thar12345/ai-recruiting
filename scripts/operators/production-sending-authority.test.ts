@@ -138,12 +138,15 @@ function harness() {
 }
 
 test("recording evidence requires reviewed proof and the exact configured credential", async () => {
-  for (const input of [
-    { reviewedEvidence: "false", instantlyApiKey: apiKey },
-    { reviewedEvidence: "true", instantlyApiKey: "wrong-key" },
-    { reviewedEvidence: "true" },
-    { reviewedEvidence: "true", instantlyApiKey: "" },
-  ]) {
+  for (const [stage, input] of [
+    ["evidence-review", { reviewedEvidence: "false", instantlyApiKey: apiKey }],
+    [
+      "credential-binding",
+      { reviewedEvidence: "true", instantlyApiKey: "wrong-key" },
+    ],
+    ["credential-presence", { reviewedEvidence: "true" }],
+    ["credential-presence", { reviewedEvidence: "true", instantlyApiKey: "" }],
+  ] as const) {
     const h = harness();
     assert.equal(
       await runProductionSendingAuthority(
@@ -160,7 +163,7 @@ test("recording evidence requires reviewed proof and the exact configured creden
     assert.equal(h.calls.length, 0);
     assert.deepEqual(h.output, []);
     assert.deepEqual(h.errors, [
-      "Production sending authority operation failed.\n",
+      `Production sending authority operation failed. stage=${stage}\n`,
     ]);
   }
   const h = harness();
@@ -201,7 +204,10 @@ test("authorization and revocation do not require a working provider credential 
 });
 
 test("target refusal and database failure remain sanitized", async () => {
-  for (const boundary of ["loadConfig", "execute"] as const) {
+  for (const [boundary, stage] of [
+    ["loadConfig", "runtime-config"],
+    ["execute", "database-operation"],
+  ] as const) {
     const h = harness();
     const deps = {
       ...h.dependencies,
@@ -217,7 +223,7 @@ test("target refusal and database failure remain sanitized", async () => {
       1,
     );
     assert.deepEqual(h.errors, [
-      "Production sending authority operation failed.\n",
+      `Production sending authority operation failed. stage=${stage}\n`,
     ]);
     assert.deepEqual(h.output, []);
   }
@@ -319,4 +325,21 @@ test("source preflight refuses unmerged commits and branch or checkout drift bef
     { GITHUB_REPOSITORY: "other/repository" },
   ])
     assert.notEqual(check(invalid), 0);
+});
+
+test("invalid requests report only their fixed failure stage", async () => {
+  const h = harness();
+  assert.equal(
+    await runProductionSendingAuthority(
+      { operation: "authorize", requestJson: "private invalid request" },
+      h.dependencies,
+    ),
+    1,
+  );
+  assert.equal(h.loads(), 0);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.output, []);
+  assert.deepEqual(h.errors, [
+    "Production sending authority operation failed. stage=request-validation\n",
+  ]);
 });

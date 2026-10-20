@@ -86,6 +86,14 @@ export async function runProductionSendingAuthority(
     },
   },
 ): Promise<number> {
+  let stage:
+    | "request-validation"
+    | "evidence-review"
+    | "credential-presence"
+    | "credential-binding"
+    | "runtime-config"
+    | "database-operation"
+    | "receipt-output" = "request-validation";
   try {
     const request = parseProductionSendingAuthorityRequest(
       input.operation,
@@ -93,12 +101,15 @@ export async function runProductionSendingAuthority(
     );
     if (request === null) throw new Error(failure);
     if (request.operation === "record-capability") {
+      stage = "evidence-review";
+      if (input.reviewedEvidence !== "true") throw new Error(failure);
+      stage = "credential-presence";
       if (
-        input.reviewedEvidence !== "true" ||
         input.instantlyApiKey === undefined ||
         input.instantlyApiKey.trim() === ""
       )
         throw new Error(failure);
+      stage = "credential-binding";
       const actual = `sha256:${createHash("sha256").update(input.instantlyApiKey).digest("hex")}`;
       if (
         !timingSafeEqual(
@@ -108,14 +119,15 @@ export async function runProductionSendingAuthority(
       )
         throw new Error(failure);
     }
-    const result = await dependencies.execute(
-      dependencies.loadConfig(),
-      request,
-    );
+    stage = "runtime-config";
+    const config = dependencies.loadConfig();
+    stage = "database-operation";
+    const result = await dependencies.execute(config, request);
+    stage = "receipt-output";
     dependencies.stdout(`${JSON.stringify(result)}\n`);
     return 0;
   } catch {
-    dependencies.stderr(`${failure}\n`);
+    dependencies.stderr(`${failure} stage=${stage}\n`);
     return 1;
   }
 }
