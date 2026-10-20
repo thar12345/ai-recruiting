@@ -14,7 +14,8 @@ declare
 begin
   if pg_catalog.length(p_body) > 100000 then return null; end if;
   trimmed := pg_catalog.btrim(p_body, E' \t\n\f\r');
-  if pg_catalog.left(trimmed, 3) <> '<p>' or pg_catalog.right(trimmed, 4) <> '</p>' then
+  if (pg_catalog.left(trimmed, 3) <> '<p>' and pg_catalog.left(trimmed, 4) <> '<ul>')
+    or (pg_catalog.right(trimmed, 4) <> '</p>' and pg_catalog.right(trimmed, 5) <> '</ul>') then
     return null;
   end if;
   for fragment in
@@ -22,7 +23,7 @@ begin
   loop
     original := original || fragment;
     if pg_catalog.left(fragment, 1) = '<' then
-      if fragment !~ '^(</?p>|<br />|<a href="[^"<>]*">|</a>)$' then return null; end if;
+      if fragment !~ '^(</?(p|ul|li)>|<br />|<a href="[^"<>]*">|</a>)$' then return null; end if;
       normalized := normalized || fragment;
     else
       if fragment ~ '[<>]' then return null; end if;
