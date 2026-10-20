@@ -396,10 +396,19 @@ describe("schema compatibility", () => {
     // Existing web/worker builds accept it; only the checked head advances.
     // Activating the existing triage reply prompt changes no runtime contract.
     // All floors stay unchanged.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020142140");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019172537");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019064524");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
+    //
+    // 20261020155628 adds the analysis kind of sourcing chat turn and the strategy
+    // analysis suggestions (PRO-467). The web workspace read gives every turn
+    // object kind and analysis keys that the previous web decoder, which checks
+    // turn keys exactly, would reject, and the worker claim returns the turn
+    // kind and the stored base estimate the previous worker never read and
+    // completes through a 17-argument door. The head and every floor move to
+    // 20261020155632, the analysis prompt v1 activation, whose request door pins the
+    // new capability and so needs both runtimes to know it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261020155632");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261020155632");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020155632");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261020155632");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

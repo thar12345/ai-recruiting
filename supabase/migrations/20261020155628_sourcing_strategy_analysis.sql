@@ -8,27 +8,38 @@ set search_path = '';
 -- ---------------------------------------------------------------------------
 -- PRO-467: an optional AI analysis of a sourcing strategy before approval.
 --
--- An analysis is a sourcing chat turn of kind 'analysis'. It is requested,
--- queued, claimed and completed through the same doors as a message turn, so
--- the persisted-intent, one-turn-per-thread, fenced-claim and
--- identifiers-only-outbox rules are not re-implemented. What differs is that
--- an analysis assesses the thread's current version and never changes it: it
--- completes with no spec and no question bundle, appends no version, and
--- leaves current_version_id, latest_approved_version_id and lock_version
--- alone, so it can neither withdraw nor grant an approval.
+-- An analysis is a sourcing chat turn of kind 'analysis'. It reuses the turn
+-- as its job, claim, lease and estimate carrier, so the persisted-intent,
+-- one-turn-per-thread, fenced-claim and identifiers-only-outbox rules are not
+-- re-implemented, but it is not part of the conversation: it carries no words
+-- of the Member's, is never offered to a later chat turn as history, and does
+-- not make a pending question bundle stale. It assesses the thread's current
+-- version and never changes it: it completes with no spec and no question
+-- bundle, appends no version, and leaves current_version_id,
+-- latest_approved_version_id and lock_version alone, so it can neither
+-- withdraw nor grant an approval.
+--
+-- What it produces is a verdict (analysis_json) and up to five suggestions,
+-- each a change expressed as data (app.sourcing_strategy_analysis_suggestions)
+-- that the Member applies one at a time through
+-- apply_sourcing_analysis_suggestion, which saves it as an ordinary
+-- human_edit version through the same door a manual edit uses. Nothing is
+-- applied by the analysis itself.
 --
 -- It may carry the estimate of its unchanged base (the 100-person sample), the
 -- one case where a null-spec turn persists an estimate. That estimate counts
 -- as the base version having been estimated, through the same predicate a
 -- message turn's estimate uses, so a later turn does not pay for it again.
 --
--- The read door that the Sourcing tab uses gains a key on every turn object
--- and the claim gains columns the previous worker did not read, so the runtime
--- floor moves to this revision.
+-- The read door the Sourcing tab uses gains a key on every turn object and the
+-- claim gains columns the previous worker did not read, so the runtime floor
+-- moves to this revision. The analysis prompt row is seeded by the next
+-- migration.
 -- ---------------------------------------------------------------------------
 
 alter table app.sourcing_chat_turns
   add column kind text not null default 'message',
+  add column analysis_json jsonb,
   add constraint sourcing_chat_turns_kind_check check (
     kind in ('message', 'analysis')
   ),
@@ -40,14 +51,198 @@ alter table app.sourcing_chat_turns
       and preview_json is null
       and result_version_id is null
     )
+  ),
+  add constraint sourcing_chat_turns_analysis_json_check check (
+    analysis_json is null
+    or (
+      kind = 'analysis'
+      and pg_catalog.jsonb_typeof(analysis_json) = 'object'
+    )
   );
 
 comment on column app.sourcing_chat_turns.kind is
-  'PRO-467. message is a Member message (or an answer to a question bundle) that may append a version. analysis assesses the thread''s current version and never appends one: no answers, no questions, no preview and no result version. member_message holds a fixed server-authored sentence for an analysis, not the Member''s words.';
+  'PRO-467. message is a Member message (or an answer to a question bundle) that may append a version. analysis assesses the thread''s current version and never appends one: no answers, no questions, no preview and no result version. member_message holds a fixed server-authored sentence for an analysis, not the Member''s words, and an analysis is never shown in the chat transcript.';
+comment on column app.sourcing_chat_turns.analysis_json is
+  'PRO-467. The completed analysis''s verdict, summary and code-computed facts. Null for a message turn and for an analysis that has not succeeded. Its suggestions are rows of app.sourcing_strategy_analysis_suggestions.';
+
+create table app.sourcing_strategy_analysis_suggestions (
+  id uuid not null default pg_catalog.gen_random_uuid(),
+  turn_id uuid not null,
+  strategy_id uuid not null,
+  role_id uuid not null,
+  ordinal integer not null,
+  kind text not null,
+  title text not null,
+  why text not null,
+  impact text not null,
+  change_json jsonb not null,
+  grounded_json jsonb not null default '[]'::jsonb,
+  status text not null default 'pending',
+  applied_version_id uuid,
+  applied_at timestamptz,
+  dismissed_at timestamptz,
+  created_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  constraint sourcing_strategy_analysis_suggestions_pkey primary key (id),
+  constraint sourcing_strategy_analysis_suggestions_turn_ordinal_key
+    unique (turn_id, ordinal),
+  constraint sourcing_strategy_analysis_suggestions_turn_fkey
+    foreign key (turn_id) references app.sourcing_chat_turns (id)
+    on delete restrict,
+  constraint sourcing_strategy_analysis_suggestions_strategy_fkey
+    foreign key (strategy_id) references app.strategies (id)
+    on delete restrict,
+  constraint sourcing_strategy_analysis_suggestions_role_fkey
+    foreign key (role_id) references app.roles (id)
+    on delete restrict,
+  constraint sourcing_strategy_analysis_suggestions_applied_version_fkey
+    foreign key (applied_version_id, strategy_id)
+    references app.strategy_versions (id, strategy_id)
+    on delete restrict,
+  constraint sourcing_strategy_analysis_suggestions_ordinal_check
+    check (ordinal between 1 and 5),
+  constraint sourcing_strategy_analysis_suggestions_kind_check check (
+    kind in (
+      'add_requirement', 'remove_requirement', 'change_pool_filter',
+      'add_preference', 'remove_preference'
+    )
+  ),
+  constraint sourcing_strategy_analysis_suggestions_title_check
+    check (pg_catalog.length(pg_catalog.btrim(title)) between 1 and 120),
+  constraint sourcing_strategy_analysis_suggestions_why_check
+    check (pg_catalog.length(pg_catalog.btrim(why)) between 1 and 500),
+  constraint sourcing_strategy_analysis_suggestions_impact_check
+    check (impact in ('narrows', 'widens', 'order_only')),
+  constraint sourcing_strategy_analysis_suggestions_change_check check (
+    pg_catalog.jsonb_typeof(change_json) = 'object'
+    and pg_catalog.jsonb_typeof(grounded_json) = 'array'
+  ),
+  constraint sourcing_strategy_analysis_suggestions_status_check
+    check (status in ('pending', 'applied', 'dismissed')),
+  constraint sourcing_strategy_analysis_suggestions_applied_check check (
+    (
+      status = 'applied'
+      and applied_version_id is not null
+      and applied_at is not null
+    )
+    or (
+      status <> 'applied'
+      and applied_version_id is null
+      and applied_at is null
+    )
+  ),
+  constraint sourcing_strategy_analysis_suggestions_dismissed_check
+    check ((status = 'dismissed') = (dismissed_at is not null))
+);
+
+comment on table app.sourcing_strategy_analysis_suggestions is
+  'PRO-467. One suggested change from a completed strategy analysis, expressed as data (change_json) that is applied onto whichever version is current when the Member presses Apply, never as a replacement spec. Written once with its turn by complete_sourcing_chat_turn; afterwards only apply_sourcing_analysis_suggestion (pending to applied, once) and set_sourcing_analysis_suggestion_status (pending and dismissed, both ways) change status. The change holds strategy criteria only, no candidate data.';
+comment on column app.sourcing_strategy_analysis_suggestions.grounded_json is
+  'The provider companies the analysis turn resolved, as company id and name pairs, so an Apply can ground the company ids a change carries without another lookup.';
+
+do $tables$
+declare table_name text;
+begin
+  foreach table_name in array array['sourcing_strategy_analysis_suggestions'] loop
+    execute pg_catalog.format(
+      'alter table app.%I enable row level security', table_name
+    );
+    execute pg_catalog.format(
+      'revoke all on app.%I from public, anon, authenticated, service_role, authenticator, supabase_auth_admin, provena_web, provena_worker, provena_release_operator, provena_backup',
+      table_name
+    );
+    execute pg_catalog.format(
+      'grant select on app.%I to provena_backup', table_name
+    );
+    execute pg_catalog.format(
+      'create policy backup_select on app.%I for select to provena_backup using (true)',
+      table_name
+    );
+  end loop;
+end
+$tables$;
 
 -- ---------------------------------------------------------------------------
--- request_sourcing_chat_turn: the 10-argument door takes the turn kind; the
--- 9-argument signature stays as a wrapper that requests a message.
+-- The analysis payload a completion carries is re-checked here rather than
+-- trusted from the worker, exactly like preview_json and the web sources.
+-- ---------------------------------------------------------------------------
+
+create function private.sourcing_analysis_payload_is_valid(p_analysis jsonb)
+returns boolean
+language plpgsql
+immutable
+set search_path = ''
+as $function$
+declare
+  suggestion_row record;
+begin
+  if p_analysis is null
+    or pg_catalog.jsonb_typeof(p_analysis) <> 'object'
+    or (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(p_analysis)) <> 4
+    or not (p_analysis ?& array['verdict', 'summary', 'facts', 'suggestions'])
+  then
+    return false;
+  end if;
+
+  if pg_catalog.jsonb_typeof(p_analysis -> 'verdict') <> 'string'
+    or (p_analysis ->> 'verdict') not in ('too_broad', 'too_niche', 'about_right')
+    or pg_catalog.jsonb_typeof(p_analysis -> 'summary') <> 'string'
+    or pg_catalog.length(pg_catalog.btrim(p_analysis ->> 'summary')) not between 1 and 1200
+    or pg_catalog.jsonb_typeof(p_analysis -> 'facts') <> 'object'
+    or pg_catalog.octet_length(pg_catalog.convert_to((p_analysis -> 'facts')::text, 'UTF8')) > 2000
+    or pg_catalog.jsonb_typeof(p_analysis -> 'suggestions') <> 'array'
+    or pg_catalog.jsonb_array_length(p_analysis -> 'suggestions') > 5
+  then
+    return false;
+  end if;
+
+  for suggestion_row in
+    select element_row.value, element_row.item_position
+    from pg_catalog.jsonb_array_elements(p_analysis -> 'suggestions')
+      with ordinality as element_row(value, item_position)
+  loop
+    if pg_catalog.jsonb_typeof(suggestion_row.value) <> 'object'
+      or (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(suggestion_row.value)) <> 7
+      or not (suggestion_row.value ?& array[
+        'ordinal', 'kind', 'title', 'why', 'impact', 'change', 'grounded'
+      ])
+      or pg_catalog.jsonb_typeof(suggestion_row.value -> 'ordinal') <> 'number'
+      or (suggestion_row.value ->> 'ordinal') <> suggestion_row.item_position::text
+      or pg_catalog.jsonb_typeof(suggestion_row.value -> 'kind') <> 'string'
+      or (suggestion_row.value ->> 'kind') not in (
+        'add_requirement', 'remove_requirement', 'change_pool_filter',
+        'add_preference', 'remove_preference'
+      )
+      or pg_catalog.jsonb_typeof(suggestion_row.value -> 'title') <> 'string'
+      or pg_catalog.length(pg_catalog.btrim(suggestion_row.value ->> 'title')) not between 1 and 120
+      or pg_catalog.jsonb_typeof(suggestion_row.value -> 'why') <> 'string'
+      or pg_catalog.length(pg_catalog.btrim(suggestion_row.value ->> 'why')) not between 1 and 500
+      or pg_catalog.jsonb_typeof(suggestion_row.value -> 'impact') <> 'string'
+      or (suggestion_row.value ->> 'impact') not in ('narrows', 'widens', 'order_only')
+      or pg_catalog.jsonb_typeof(suggestion_row.value -> 'change') <> 'object'
+      or pg_catalog.octet_length(pg_catalog.convert_to((suggestion_row.value -> 'change')::text, 'UTF8')) > 20000
+      or pg_catalog.jsonb_typeof(suggestion_row.value -> 'grounded') <> 'array'
+      or pg_catalog.jsonb_array_length(suggestion_row.value -> 'grounded') > 50
+    then
+      return false;
+    end if;
+  end loop;
+
+  return true;
+end
+$function$;
+
+comment on function private.sourcing_analysis_payload_is_valid(jsonb) is
+  'PRO-467. Internal, no runtime grant. Whether a completion''s analysis payload has exactly the stored shape: a verdict, a summary, a facts object and at most five suggestions numbered 1..n, each with exactly its seven keys and bounded text. The application validates the content; this keeps a row the table checks would refuse from becoming a raw constraint violation.';
+
+revoke all privileges on function private.sourcing_analysis_payload_is_valid(jsonb)
+from public, anon, authenticated, service_role, authenticator,
+  supabase_auth_admin, provena_web, provena_worker, provena_backup;
+
+-- ---------------------------------------------------------------------------
+-- request_sourcing_chat_turn: the 10-argument door takes the turn kind and
+-- pins the analysis prompt for an analysis; the 9-argument signature stays as
+-- a wrapper that requests a message.
 -- ---------------------------------------------------------------------------
 
 create function private.request_sourcing_chat_turn(p_actor_member_id uuid, p_actor_auth_user_id uuid, p_role_id uuid, p_message text, p_idempotency_key text, p_correlation_id uuid, p_question_turn_id uuid, p_answers jsonb, p_strategy_id uuid, p_kind text)
@@ -245,9 +440,12 @@ begin
       and turn_row.strategy_id = strategy_record.id
     for share;
 
+    -- PRO-467: an analysis is not part of the conversation, so it never makes
+    -- a pending question bundle stale.
     select newest_row.id into newest_turn_id
     from app.sourcing_chat_turns as newest_row
     where newest_row.strategy_id = strategy_record.id
+      and newest_row.kind = 'message'
     order by newest_row.created_at desc, newest_row.id desc
     limit 1;
 
@@ -347,7 +545,10 @@ begin
 
   select prompt_row.* into prompt_record
   from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'sourcing_chat_turn'
+  where prompt_row.capability = case
+      when p_kind = 'analysis' then 'sourcing_strategy_analysis'
+      else 'sourcing_chat_turn'
+    end
     and prompt_row.activated_at is not null
     and prompt_row.retired_at is null
   for share;
@@ -449,7 +650,7 @@ begin
     idempotency_key, input_manifest_json
   ) values (
     new_ai_run_id,
-    'sourcing_chat_turn',
+    prompt_record.capability,
     prompt_record.id,
     prompt_record.provider,
     prompt_record.model_default,
@@ -461,7 +662,7 @@ begin
       'roleBrainVersionId', role_brain_version_id,
       'companyBrainVersionId', company_brain_version_id,
       'promptVersionId', prompt_record.id,
-      'schemaVersion', 5,
+      'schemaVersion', case when p_kind = 'analysis' then 1 else 5 end,
       'turnKind', p_kind
     )
   );
@@ -647,8 +848,9 @@ as $function$
 $function$;
 
 -- ---------------------------------------------------------------------------
--- claim_sourcing_chat_turn: gains turn_kind and base_estimate_json, and each
--- recent turn gains its kind.
+-- claim_sourcing_chat_turn: gains turn_kind and base_estimate_json, hands an
+-- analysis its own envelope version, and never offers an analysis to a later
+-- turn as history.
 -- ---------------------------------------------------------------------------
 
 drop function private.claim_sourcing_chat_turn(uuid);
@@ -822,7 +1024,7 @@ begin
     prompt_row.prompt_template,
     prompt_row.output_schema_json,
     prompt_row.reasoning_effort,
-    5,
+    case when turn_record.kind = 'analysis' then 1 else 5 end,
     recent_turns_row.recent_turns_json,
     turn_record.answers_json,
     is_base_estimated,
@@ -845,8 +1047,7 @@ begin
           'memberMessage', recent_row.member_message,
           'agentReply', recent_row.agent_reply,
           'questions', recent_row.questions_json,
-          'answers', recent_row.answers_json,
-          'kind', recent_row.kind
+          'answers', recent_row.answers_json
         )
         order by recent_row.created_at, recent_row.id
       ),
@@ -855,10 +1056,11 @@ begin
     from (
       select older_turn.member_message, older_turn.agent_reply,
         older_turn.questions_json, older_turn.answers_json,
-        older_turn.kind, older_turn.created_at, older_turn.id
+        older_turn.created_at, older_turn.id
       from app.sourcing_chat_turns as older_turn
       where older_turn.strategy_id = turn_record.strategy_id
         and older_turn.status = 'succeeded'
+        and older_turn.kind = 'message'
         and (older_turn.created_at, older_turn.id)
           < (turn_record.created_at, turn_record.id)
       order by older_turn.created_at desc, older_turn.id desc
@@ -896,11 +1098,11 @@ grant execute on function private.claim_sourcing_chat_turn(uuid)
 to provena_worker;
 
 -- ---------------------------------------------------------------------------
--- complete_sourcing_chat_turn: same signature. An analysis is refused a spec
--- or a question bundle and may carry an estimate with no spec.
+-- complete_sourcing_chat_turn: the 17-argument signature adds the analysis
+-- payload, and the 16-argument signature stays as a wrapper for a message.
 -- ---------------------------------------------------------------------------
 
-create or replace function private.complete_sourcing_chat_turn(p_job_id uuid, p_ai_run_id uuid, p_claim_token uuid, p_spec jsonb, p_agent_reply text, p_filters_display_text text, p_criteria_display_text text, p_assumptions jsonb, p_output_json jsonb, p_input_token_count integer, p_output_token_count integer, p_cost_minor integer, p_preview jsonb, p_web_sources jsonb, p_questions jsonb, p_estimate jsonb)
+create function private.complete_sourcing_chat_turn(p_job_id uuid, p_ai_run_id uuid, p_claim_token uuid, p_spec jsonb, p_agent_reply text, p_filters_display_text text, p_criteria_display_text text, p_assumptions jsonb, p_output_json jsonb, p_input_token_count integer, p_output_token_count integer, p_cost_minor integer, p_preview jsonb, p_web_sources jsonb, p_questions jsonb, p_estimate jsonb, p_analysis jsonb)
  RETURNS TABLE(outcome text, turn_id uuid, strategy_id uuid, result_version_id uuid, version_number integer)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -919,7 +1121,7 @@ declare
 begin
   -- PRO-467: the turn's kind is read before the input checks so an analysis
   -- is refused a spec or a question bundle the same way a malformed argument
-  -- is, and may carry an estimate with no spec.
+  -- is, must carry its assessment, and may carry an estimate with no spec.
   select kind_row.kind into turn_kind
   from app.sourcing_chat_turns as kind_row
   where kind_row.job_run_id = p_job_id;
@@ -988,6 +1190,10 @@ begin
     -- asks a question and may carry the estimate of its unchanged base.
     or (p_spec is not null and p_questions is not null)
     or (turn_kind = 'analysis' and (p_spec is not null or p_questions is not null))
+    or (turn_kind = 'analysis' and p_analysis is null)
+    or (p_analysis is not null and turn_kind is distinct from 'analysis')
+    or (p_analysis is not null
+      and not private.sourcing_analysis_payload_is_valid(p_analysis))
     or (p_questions is not null and (
       pg_catalog.jsonb_typeof(p_questions) <> 'array'
       or pg_catalog.jsonb_array_length(p_questions) < 1
@@ -1103,7 +1309,7 @@ begin
     set status = 'succeeded'::app.work_status,
       completed_at = pg_catalog.transaction_timestamp(),
       output_json = p_output_json,
-      output_schema_version = 5,
+      output_schema_version = case when turn_kind = 'analysis' then 1 else 5 end,
       input_token_count = p_input_token_count,
       output_token_count = p_output_token_count,
       total_token_count = p_input_token_count + p_output_token_count,
@@ -1125,10 +1331,40 @@ begin
       web_sources_json = p_web_sources,
       questions_json = p_questions,
       estimate_json = p_estimate,
+      analysis_json = case
+        when p_analysis is null then null
+        else pg_catalog.jsonb_build_object(
+          'verdict', p_analysis -> 'verdict',
+          'summary', p_analysis -> 'summary',
+          'facts', p_analysis -> 'facts'
+        )
+      end,
       completed_at = pg_catalog.transaction_timestamp(),
       lock_version = turn_row.lock_version + 1,
       updated_at = pg_catalog.transaction_timestamp()
     where turn_row.id = turn_record.id;
+
+    -- Rows are written with the turn that produced them, never by a later
+    -- call, so a Member never sees a verdict whose suggestions are missing.
+    if p_analysis is not null then
+      insert into app.sourcing_strategy_analysis_suggestions (
+        turn_id, strategy_id, role_id, ordinal, kind, title, why, impact,
+        change_json, grounded_json
+      )
+      select
+        turn_record.id,
+        turn_record.strategy_id,
+        turn_record.role_id,
+        (suggestion_row.value ->> 'ordinal')::integer,
+        suggestion_row.value ->> 'kind',
+        suggestion_row.value ->> 'title',
+        suggestion_row.value ->> 'why',
+        suggestion_row.value ->> 'impact',
+        suggestion_row.value -> 'change',
+        suggestion_row.value -> 'grounded'
+      from pg_catalog.jsonb_array_elements(p_analysis -> 'suggestions')
+        as suggestion_row(value);
+    end if;
 
     return query select 'unchanged'::text, turn_record.id,
       strategy_record.id, null::uuid,
@@ -1238,8 +1474,371 @@ begin
 end
 $function$;
 
+create or replace function private.complete_sourcing_chat_turn(
+  p_job_id uuid,
+  p_ai_run_id uuid,
+  p_claim_token uuid,
+  p_spec jsonb,
+  p_agent_reply text,
+  p_filters_display_text text,
+  p_criteria_display_text text,
+  p_assumptions jsonb,
+  p_output_json jsonb,
+  p_input_token_count integer,
+  p_output_token_count integer,
+  p_cost_minor integer,
+  p_preview jsonb,
+  p_web_sources jsonb,
+  p_questions jsonb,
+  p_estimate jsonb
+)
+returns table (
+  outcome text,
+  turn_id uuid,
+  strategy_id uuid,
+  result_version_id uuid,
+  version_number integer
+)
+language sql
+volatile
+security definer
+set search_path = ''
+as $function$
+  select * from private.complete_sourcing_chat_turn(
+    p_job_id, p_ai_run_id, p_claim_token, p_spec, p_agent_reply,
+    p_filters_display_text, p_criteria_display_text, p_assumptions,
+    p_output_json, p_input_token_count, p_output_token_count, p_cost_minor,
+    p_preview, p_web_sources, p_questions, p_estimate, null
+  );
+$function$;
+
 -- ---------------------------------------------------------------------------
--- load_sourcing_workspace: each turn object gains kind.
+-- apply_sourcing_analysis_suggestion: one suggestion becomes one ordinary
+-- human_edit version, through save_sourcing_strategy_edit in the same
+-- transaction. The application re-derives the spec from the suggestion's
+-- change onto the version that is current when the Member presses Apply and
+-- validates it; this door fences who may apply, that the suggestion belongs
+-- to this thread and Role and is still pending, and that the version it was
+-- derived from is still current. Its idempotency key is the suggestion's own
+-- id: a suggestion is applied at most once, so a second press is answered
+-- with the version the first one saved.
+-- ---------------------------------------------------------------------------
+
+create function private.apply_sourcing_analysis_suggestion(
+  p_actor_member_id uuid,
+  p_actor_auth_user_id uuid,
+  p_role_id uuid,
+  p_strategy_id uuid,
+  p_suggestion_id uuid,
+  p_expected_lock_version bigint,
+  p_expected_current_version_id uuid,
+  p_spec jsonb,
+  p_filters_display_text text,
+  p_criteria_display_text text,
+  p_change_reason text,
+  p_correlation_id uuid
+)
+returns table (
+  outcome text,
+  strategy_id uuid,
+  version_id uuid,
+  version_number integer,
+  lock_version bigint
+)
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+declare
+  role_record app.roles%rowtype;
+  strategy_record app.strategies%rowtype;
+  suggestion_record app.sourcing_strategy_analysis_suggestions%rowtype;
+  saved_row record;
+begin
+  if not exists (
+    select 1
+    from app.members as actor_member
+    where actor_member.id = p_actor_member_id
+      and actor_member.auth_user_id = p_actor_auth_user_id
+      and actor_member.status = 'active'::app.member_status
+  ) then
+    return query select 'actor_forbidden'::text, null::uuid, null::uuid,
+      null::integer, null::bigint;
+    return;
+  end if;
+
+  if p_role_id is null
+    or p_strategy_id is null
+    or p_suggestion_id is null
+    or p_correlation_id is null
+  then
+    return query select 'invalid_request'::text, null::uuid, null::uuid,
+      null::integer, null::bigint;
+    return;
+  end if;
+
+  select role_row.* into role_record
+  from app.roles as role_row
+  join app.companies as company_row
+    on company_row.id = role_row.company_id
+  where role_row.id = p_role_id
+    and company_row.status = 'active'::app.company_status;
+
+  if role_record.id is null then
+    return query select 'role_not_found'::text, null::uuid, null::uuid,
+      null::integer, null::bigint;
+    return;
+  end if;
+
+  if role_record.status = 'archived'::app.role_status then
+    return query select 'role_locked'::text, null::uuid, null::uuid,
+      null::integer, null::bigint;
+    return;
+  end if;
+
+  select strategy_row.* into strategy_record
+  from app.strategies as strategy_row
+  where strategy_row.id = p_strategy_id
+    and strategy_row.role_id = p_role_id;
+
+  if strategy_record.id is null then
+    return query select 'thread_not_found'::text, null::uuid, null::uuid,
+      null::integer, null::bigint;
+    return;
+  end if;
+
+  if strategy_record.archived_at is not null then
+    return query select 'thread_archived'::text, strategy_record.id,
+      null::uuid, null::integer, null::bigint;
+    return;
+  end if;
+
+  -- The suggestion must belong to exactly this thread and Role: an id from
+  -- another thread or Role is not found, never applied here.
+  select suggestion_row.* into suggestion_record
+  from app.sourcing_strategy_analysis_suggestions as suggestion_row
+  where suggestion_row.id = p_suggestion_id
+    and suggestion_row.strategy_id = p_strategy_id
+    and suggestion_row.role_id = p_role_id
+  for update;
+
+  if suggestion_record.id is null then
+    return query select 'suggestion_not_found'::text, strategy_record.id,
+      null::uuid, null::integer, null::bigint;
+    return;
+  end if;
+
+  if suggestion_record.status = 'applied' then
+    return query
+    select 'already_applied'::text, strategy_record.id,
+      suggestion_record.applied_version_id,
+      (select version_row.version_number
+        from app.strategy_versions as version_row
+        where version_row.id = suggestion_record.applied_version_id),
+      strategy_record.lock_version;
+    return;
+  end if;
+
+  if suggestion_record.status = 'dismissed' then
+    return query select 'suggestion_dismissed'::text, strategy_record.id,
+      null::uuid, null::integer, null::bigint;
+    return;
+  end if;
+
+  select saved.* into saved_row
+  from private.save_sourcing_strategy_edit(
+    p_actor_member_id, p_actor_auth_user_id, p_role_id,
+    p_expected_lock_version, p_expected_current_version_id, p_spec,
+    p_filters_display_text, p_criteria_display_text, p_change_reason,
+    'sourcing.analysis_suggestion:' || suggestion_record.id::text,
+    p_correlation_id, p_strategy_id
+  ) as saved;
+
+  if saved_row.outcome is distinct from 'saved' then
+    return query select saved_row.outcome::text, saved_row.strategy_id,
+      saved_row.version_id, saved_row.version_number, saved_row.lock_version;
+    return;
+  end if;
+
+  update app.sourcing_strategy_analysis_suggestions as suggestion_row
+  set status = 'applied',
+    applied_version_id = saved_row.version_id,
+    applied_at = pg_catalog.transaction_timestamp(),
+    updated_at = pg_catalog.transaction_timestamp()
+  where suggestion_row.id = suggestion_record.id;
+
+  -- What the strategy filters for is client-confidential; the audit records
+  -- that a suggestion of a kind produced a version and never its content.
+  insert into app.audit_events (
+    action, resource_type, resource_id, actor_kind, member_id,
+    correlation_id, before_json, after_json, occurred_at
+  ) values (
+    'sourcing.analysis_suggestion_applied',
+    'sourcing_strategy_analysis_suggestion',
+    suggestion_record.id,
+    'member'::app.actor_kind,
+    p_actor_member_id,
+    p_correlation_id,
+    pg_catalog.jsonb_build_object(
+      'currentVersionId', p_expected_current_version_id
+    ),
+    pg_catalog.jsonb_build_object(
+      'strategyId', strategy_record.id,
+      'kind', suggestion_record.kind,
+      'ordinal', suggestion_record.ordinal,
+      'versionId', saved_row.version_id,
+      'versionNumber', saved_row.version_number
+    ),
+    pg_catalog.transaction_timestamp()
+  );
+
+  return query select 'saved'::text, saved_row.strategy_id,
+    saved_row.version_id, saved_row.version_number, saved_row.lock_version;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- set_sourcing_analysis_suggestion_status: dismiss a pending suggestion, or
+-- undo a dismissal. An applied suggestion is a saved version and is refused.
+-- ---------------------------------------------------------------------------
+
+create function private.set_sourcing_analysis_suggestion_status(
+  p_actor_member_id uuid,
+  p_actor_auth_user_id uuid,
+  p_role_id uuid,
+  p_strategy_id uuid,
+  p_suggestion_id uuid,
+  p_status text,
+  p_correlation_id uuid
+)
+returns table (
+  outcome text,
+  suggestion_id uuid,
+  status text
+)
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+declare
+  role_record app.roles%rowtype;
+  strategy_record app.strategies%rowtype;
+  suggestion_record app.sourcing_strategy_analysis_suggestions%rowtype;
+begin
+  if not exists (
+    select 1
+    from app.members as actor_member
+    where actor_member.id = p_actor_member_id
+      and actor_member.auth_user_id = p_actor_auth_user_id
+      and actor_member.status = 'active'::app.member_status
+  ) then
+    return query select 'actor_forbidden'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  if p_role_id is null
+    or p_strategy_id is null
+    or p_suggestion_id is null
+    or p_correlation_id is null
+    or p_status is null
+    or p_status not in ('pending', 'dismissed')
+  then
+    return query select 'invalid_request'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  select role_row.* into role_record
+  from app.roles as role_row
+  join app.companies as company_row
+    on company_row.id = role_row.company_id
+  where role_row.id = p_role_id
+    and company_row.status = 'active'::app.company_status;
+
+  if role_record.id is null then
+    return query select 'role_not_found'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  if role_record.status = 'archived'::app.role_status then
+    return query select 'role_locked'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  select strategy_row.* into strategy_record
+  from app.strategies as strategy_row
+  where strategy_row.id = p_strategy_id
+    and strategy_row.role_id = p_role_id;
+
+  if strategy_record.id is null then
+    return query select 'thread_not_found'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  if strategy_record.archived_at is not null then
+    return query select 'thread_archived'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  select suggestion_row.* into suggestion_record
+  from app.sourcing_strategy_analysis_suggestions as suggestion_row
+  where suggestion_row.id = p_suggestion_id
+    and suggestion_row.strategy_id = p_strategy_id
+    and suggestion_row.role_id = p_role_id
+  for update;
+
+  if suggestion_record.id is null then
+    return query select 'suggestion_not_found'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  if suggestion_record.status = 'applied' then
+    return query select 'suggestion_applied'::text, suggestion_record.id,
+      suggestion_record.status;
+    return;
+  end if;
+
+  if suggestion_record.status = p_status then
+    return query select 'unchanged'::text, suggestion_record.id,
+      suggestion_record.status;
+    return;
+  end if;
+
+  update app.sourcing_strategy_analysis_suggestions as suggestion_row
+  set status = p_status,
+    dismissed_at = case
+      when p_status = 'dismissed' then pg_catalog.transaction_timestamp()
+      else null
+    end,
+    updated_at = pg_catalog.transaction_timestamp()
+  where suggestion_row.id = suggestion_record.id;
+
+  insert into app.audit_events (
+    action, resource_type, resource_id, actor_kind, member_id,
+    correlation_id, before_json, after_json, occurred_at
+  ) values (
+    case
+      when p_status = 'dismissed'
+        then 'sourcing.analysis_suggestion_dismissed'
+      else 'sourcing.analysis_suggestion_restored'
+    end,
+    'sourcing_strategy_analysis_suggestion',
+    suggestion_record.id,
+    'member'::app.actor_kind,
+    p_actor_member_id,
+    p_correlation_id,
+    pg_catalog.jsonb_build_object('status', suggestion_record.status),
+    pg_catalog.jsonb_build_object('status', p_status),
+    pg_catalog.transaction_timestamp()
+  );
+
+  return query select 'updated'::text, suggestion_record.id, p_status;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- load_sourcing_workspace: each turn object gains kind and analysis.
 -- ---------------------------------------------------------------------------
 
 create or replace function private.load_sourcing_workspace(p_actor_member_id uuid, p_actor_auth_user_id uuid, p_role_id uuid, p_strategy_id uuid)
@@ -1356,7 +1955,40 @@ begin
         'baseVersionId', turn_row.base_version_id,
         'resultVersionId', turn_row.result_version_id,
         'createdAt', turn_row.created_at,
-        'completedAt', turn_row.completed_at
+        'completedAt', turn_row.completed_at,
+        'analysis', case
+          when turn_row.kind = 'analysis'
+            and turn_row.status = 'succeeded'
+            and turn_row.analysis_json is not null
+          then turn_row.analysis_json || pg_catalog.jsonb_build_object(
+            'suggestions', (
+              select coalesce(
+                pg_catalog.jsonb_agg(
+                  pg_catalog.jsonb_build_object(
+                    'id', suggestion_row.id,
+                    'ordinal', suggestion_row.ordinal,
+                    'kind', suggestion_row.kind,
+                    'title', suggestion_row.title,
+                    'why', suggestion_row.why,
+                    'impact', suggestion_row.impact,
+                    'change', suggestion_row.change_json,
+                    'grounded', suggestion_row.grounded_json,
+                    'status', suggestion_row.status,
+                    'appliedVersionId', suggestion_row.applied_version_id,
+                    'appliedVersionNumber', applied_row.version_number
+                  )
+                  order by suggestion_row.ordinal
+                ),
+                '[]'::jsonb
+              )
+              from app.sourcing_strategy_analysis_suggestions as suggestion_row
+              left join app.strategy_versions as applied_row
+                on applied_row.id = suggestion_row.applied_version_id
+              where suggestion_row.turn_id = turn_row.id
+            )
+          )
+          else null
+        end
       )
       order by turn_row.created_at, turn_row.id
     ),
@@ -1634,25 +2266,46 @@ begin
 end
 $function$;
 
+-- ---------------------------------------------------------------------------
+-- Grants. The request, apply, status and load doors are web-only; the claim
+-- and both completion signatures are worker-only. The 9- and 16-argument
+-- signatures were replaced in place, so their grants stand.
+-- ---------------------------------------------------------------------------
+
 revoke all privileges on function
-  private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text)
+  private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text),
+  private.apply_sourcing_analysis_suggestion(uuid, uuid, uuid, uuid, uuid, bigint, uuid, jsonb, text, text, text, uuid),
+  private.set_sourcing_analysis_suggestion_status(uuid, uuid, uuid, uuid, uuid, text, uuid),
+  private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb)
 from public, anon, authenticated, service_role, authenticator,
   supabase_auth_admin, provena_web, provena_worker, provena_backup;
 
 grant execute on function
-  private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text)
+  private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text),
+  private.apply_sourcing_analysis_suggestion(uuid, uuid, uuid, uuid, uuid, bigint, uuid, jsonb, text, text, text, uuid),
+  private.set_sourcing_analysis_suggestion_status(uuid, uuid, uuid, uuid, uuid, text, uuid)
 to provena_web;
 
+grant execute on function
+  private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb)
+to provena_worker;
+
 comment on function private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text) is
-  'PRO-467. The thread-scoped turn door with a kind. message behaves as the 9-argument form always has. analysis requires a blank message and no answers, refuses strategy_empty on a thread with no version, stores a fixed server-authored sentence as the message, pins the current version as the base, never names the thread and otherwise takes every check a message takes (active Member pair, Role and thread scope, approved Role Brain, idempotency, one open turn per thread).';
+  'PRO-467. The thread-scoped turn door with a kind. message behaves as the 9-argument form always has. analysis requires a blank message and no answers, refuses strategy_empty on a thread with no version, pins the active sourcing_strategy_analysis prompt (prompt_unavailable without one) and records the run under that capability, stores a fixed server-authored sentence as the message, pins the current version as the base, never names the thread and otherwise takes every check a message takes (active Member pair, Role and thread scope, approved Role Brain, idempotency, one open turn per thread). An analysis is not conversation: it never makes a pending question bundle stale.';
 comment on function private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid) is
   'Rolling-compatibility wrapper (PRO-467): requests a message turn through the 10-argument door.';
 comment on function private.claim_sourcing_chat_turn(uuid) is
-  'Worker-only. Leases a chat turn''s job for 180 seconds under an exact claim token and returns the Role and Company Brain lines, the base spec and up to ten earlier succeeded turns of the turn''s own thread, each with its kind. PRO-467: also returns turn_kind and base_estimate_json, the newest stored estimate of exactly this base version found by the same predicate as base_version_estimated.';
+  'Worker-only. Leases a chat turn''s job for 180 seconds under an exact claim token and returns the Role and Company Brain lines, the base spec and up to ten earlier succeeded message turns of the turn''s own thread (an analysis is never history). PRO-467: also returns turn_kind, base_estimate_json (the newest stored estimate of exactly this base version, found by the same predicate as base_version_estimated) and schema_version 1 for an analysis, 5 for a message.';
+comment on function private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb) is
+  'Worker-only. Completes a leased chat turn against the thread it was requested on (PRO-326): locks that thread''s row, fails as sourcing_chat_base_stale when its current pointer moved since the turn''s base, appends at most one prompt_generated version, and creates no strategy root. PRO-467: an analysis turn must carry p_analysis and is refused a spec or a question bundle (22023), never appends a version, stores its verdict as analysis_json with one suggestion row per suggestion in the same transaction, and may persist the estimate of its unchanged base. p_analysis on a message turn is refused (22023).';
 comment on function private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb) is
-  'Worker-only. Completes a leased chat turn against the thread it was requested on (PRO-326): locks that thread''s row, fails as sourcing_chat_base_stale when its current pointer moved since the turn''s base, appends at most one prompt_generated version, and creates no strategy root. PRO-467: an analysis turn is refused a spec or a question bundle (22023), never appends a version, and may persist the estimate of its unchanged base.';
+  'Rolling-compatibility wrapper (PRO-467): completes through the 17-argument door with no analysis, so it completes a message turn and refuses an analysis turn (22023).';
+comment on function private.apply_sourcing_analysis_suggestion(uuid, uuid, uuid, uuid, uuid, bigint, uuid, jsonb, text, text, text, uuid) is
+  'PRO-467. Active-Member door. Applies one pending suggestion of this thread and Role as one human_edit version through save_sourcing_strategy_edit in the same transaction, on the thread''s compare-and-swap operands, and marks the suggestion applied with that version. Approval withdraws as it does for any edit. Refuses actor_forbidden, role_not_found, role_locked, thread_not_found, thread_archived, suggestion_not_found (another thread''s or Role''s id), suggestion_dismissed, and passes through the edit door''s role_brain_not_approved, conflict and invalid_request. A second press answers already_applied with the saved version. Idempotency is the suggestion''s own id. Audited without the content.';
+comment on function private.set_sourcing_analysis_suggestion_status(uuid, uuid, uuid, uuid, uuid, text, uuid) is
+  'PRO-467. Active-Member door. Dismisses a pending suggestion or restores a dismissed one (p_status dismissed or pending); an applied suggestion is refused as suggestion_applied because it is a saved version. Same scope refusals as apply_sourcing_analysis_suggestion. Setting the status a suggestion already has changes nothing. Audited without the content.';
 comment on function private.load_sourcing_workspace(uuid, uuid, uuid, uuid) is
-  'PRO-326. Active-Member read scoped to one thread: its strategy, its twenty newest turns (each with its kind, PRO-467), its newest run (with findMore) and its newest estimate. A null thread reads the Role''s open thread with the most recent activity, else the highest numbered, else none; an id that is not this Role''s is thread_not_found. Also returns threads_json (every open and archived thread: id, number, title, lock version, approved, active-turn flag, last activity) and active_run_json (the Role''s one active search and the thread that owns it), and run_active is Role-wide.';
+  'PRO-326. Active-Member read scoped to one thread: its strategy, its twenty newest turns (each with its kind, and for a succeeded analysis its verdict and suggestions, PRO-467), its newest run (with findMore) and its newest estimate. A null thread reads the Role''s open thread with the most recent activity, else the highest numbered, else none; an id that is not this Role''s is thread_not_found. Also returns threads_json (every open and archived thread: id, number, title, lock version, approved, active-turn flag, last activity) and active_run_json (the Role''s one active search and the thread that owns it), and run_active is Role-wide.';
 
 do $check$
 begin
@@ -1662,30 +2315,38 @@ begin
       'private.request_sourcing_chat_turn(uuid,uuid,uuid,text,text,uuid,uuid,jsonb,uuid)') is null
     or pg_catalog.to_regprocedure('private.claim_sourcing_chat_turn(uuid)') is null
     or pg_catalog.to_regprocedure(
+      'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb,jsonb,jsonb,jsonb)') is null
+    or pg_catalog.to_regprocedure(
       'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb,jsonb,jsonb)') is null
+    or pg_catalog.to_regprocedure(
+      'private.apply_sourcing_analysis_suggestion(uuid,uuid,uuid,uuid,uuid,bigint,uuid,jsonb,text,text,text,uuid)') is null
+    or pg_catalog.to_regprocedure(
+      'private.set_sourcing_analysis_suggestion_status(uuid,uuid,uuid,uuid,uuid,text,uuid)') is null
     or pg_catalog.to_regprocedure(
       'private.load_sourcing_workspace(uuid,uuid,uuid,uuid)') is null
   then
     raise exception using errcode = '55000',
-      message = 'The analysis kind doors were not all created.';
+      message = 'The strategy analysis doors were not all created.';
   end if;
 
-  if not exists (
-    select 1
-    from pg_catalog.pg_attribute as attribute_row
-    where attribute_row.attrelid = 'app.sourcing_chat_turns'::pg_catalog.regclass
-      and attribute_row.attname = 'kind'
-      and attribute_row.attnotnull
-      and not attribute_row.attisdropped
-  ) then
+  if pg_catalog.to_regclass('app.sourcing_strategy_analysis_suggestions') is null
+    or not exists (
+      select 1
+      from pg_catalog.pg_attribute as attribute_row
+      where attribute_row.attrelid = 'app.sourcing_chat_turns'::pg_catalog.regclass
+        and attribute_row.attname in ('kind', 'analysis_json')
+        and not attribute_row.attisdropped
+      having pg_catalog.count(*) = 2
+    )
+  then
     raise exception using errcode = '55000',
-      message = 'The sourcing chat turn kind column was not created.';
+      message = 'The strategy analysis columns or table were not created.';
   end if;
 end
 $check$;
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261020073701', '20261020073701', null);
+values ('20261020155628', '20261020155628', null);
 
 reset search_path;
 reset role;

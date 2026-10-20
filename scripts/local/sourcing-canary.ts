@@ -259,7 +259,6 @@ function turnClaim(
   return Object.freeze({
     aiRunId: randomUUID(),
     answers: conversation.answers,
-    baseEstimate: null,
     baseSpec: conversation.baseSpec,
     baseVersionEstimated: false,
     baseVersionId: conversation.baseSpec === null ? null : randomUUID(),
@@ -267,7 +266,6 @@ function turnClaim(
     companyId: randomUUID(),
     companyName: fixture.companyName,
     jobId,
-    kind: "message",
     memberMessage: conversation.message ?? fixture.message,
     model: prompt.model,
     outputSchema: prompt.outputSchema,
@@ -998,7 +996,6 @@ function answeredConversation(
         Object.freeze({
           agentReply: bundle.agentReply,
           answers: null,
-          kind: "message",
           memberMessage: bundle.message,
           questions: bundle.questions,
         }),
@@ -1084,7 +1081,6 @@ async function invokeEstimateFollowUpCase(
         Object.freeze({
           agentReply: firstReply,
           answers: null,
-          kind: "message",
           memberMessage: fixture.message,
           questions: null,
         }),

@@ -166,6 +166,7 @@ values
   ('sourcing_run_results'),
   ('sourcing_runs'),
   ('sourcing_sample_labels'),
+  ('sourcing_strategy_analysis_suggestions'),
   ('strategies'),
   ('strategy_approvals'),
   ('strategy_criteria'),

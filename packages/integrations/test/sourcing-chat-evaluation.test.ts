@@ -404,7 +404,6 @@ function claimFor(testCase: EvaluationCase): SourcingChatTurnClaim {
   return Object.freeze({
     aiRunId: ids.aiRun,
     answers: null,
-    baseEstimate: null,
     baseSpec: testCase.currentSpec,
     baseVersionEstimated: false,
     baseVersionId: testCase.currentSpec === null ? null : ids.version,
@@ -412,7 +411,6 @@ function claimFor(testCase: EvaluationCase): SourcingChatTurnClaim {
     companyId: ids.company,
     companyName: testCase.companyName,
     jobId: ids.job,
-    kind: "message",
     memberMessage: testCase.newMessage,
     // The model and effort the recording ran on. Neither changes what the
     // replay sender answers; they make the request the adapter builds the one
@@ -425,12 +423,7 @@ function claimFor(testCase: EvaluationCase): SourcingChatTurnClaim {
     reasoningEffort: fixtureRecording.reasoningEffort ?? "medium",
     recentTurns: Object.freeze(
       testCase.recentTurns.map((turn) =>
-        Object.freeze({
-          ...turn,
-          answers: null,
-          kind: "message" as const,
-          questions: null,
-        }),
+        Object.freeze({ ...turn, answers: null, questions: null }),
       ),
     ),
     roleId: ids.role,

@@ -40,9 +40,9 @@ select is(
   -- M7 (PRO-322) retires v18 and activates v19; v20 corrects the judgement
   -- signal schema; v21 routes a named place to a pool filter; v22 adds a
   -- job-fit judgement requirement for a type-of-job search; v23 lets code
-  -- narrow the pool by a named employer; v24 adds the analysis turn.
-  '24',
-  'prompt v24 is the sole active sourcing chat turn prompt'
+  -- narrow the pool by a named employer.
+  '23',
+  'prompt v23 is the sole active sourcing chat turn prompt'
 );
 
 -- ---------------------------------------------------------------------------
@@ -261,8 +261,7 @@ select is(
       'memberMessage', 'Find founding account executives',
       'agentReply', 'Startup or enterprise headcount?',
       'questions', '[{"id":"employer-type","prompt":"Startup or enterprise?","options":[{"id":"startup","label":"Startup"},{"id":"enterprise","label":"Enterprise"}],"defaultOptionId":"startup"}]'::jsonb,
-      'answers', null::jsonb,
-      'kind', 'message'
+      'answers', null::jsonb
     )
   ),
   'the recent-turn memory carries the first turn''s own question bundle'
