@@ -115,6 +115,7 @@ interface EnvironmentVariables {
   readonly GITHUB_EVENT_NAME?: string | undefined;
   readonly GITHUB_REF?: string | undefined;
   readonly GITHUB_REPOSITORY?: string | undefined;
+  readonly GITHUB_SHA?: string | undefined;
   readonly PRODUCTION_SUPABASE_PROJECT_REF?: string | undefined;
   readonly PROVENA_GITHUB_ENVIRONMENT?: string | undefined;
   readonly STAGING_SUPABASE_PROJECT_REF?: string | undefined;
@@ -129,6 +130,7 @@ export function readEnvironment(): EnvironmentVariables {
     GITHUB_EVENT_NAME: process.env.GITHUB_EVENT_NAME,
     GITHUB_REF: process.env.GITHUB_REF,
     GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY,
+    GITHUB_SHA: process.env.GITHUB_SHA,
     PRODUCTION_SUPABASE_PROJECT_REF:
       process.env.PRODUCTION_SUPABASE_PROJECT_REF,
     PROVENA_GITHUB_ENVIRONMENT: process.env.PROVENA_GITHUB_ENVIRONMENT,
@@ -237,7 +239,10 @@ function approvedProductionInvocation(environment: EnvironmentVariables) {
   return (
     environment.GITHUB_ACTIONS === "true" &&
     environment.GITHUB_EVENT_NAME === "workflow_dispatch" &&
-    environment.GITHUB_REF === "refs/heads/main" &&
+    environment.GITHUB_SHA !== undefined &&
+    /^[a-f0-9]{40}$/u.test(environment.GITHUB_SHA) &&
+    environment.GITHUB_REF ===
+      `refs/heads/release-candidate/${environment.GITHUB_SHA}` &&
     environment.GITHUB_REPOSITORY === repository &&
     environment.PROVENA_GITHUB_ENVIRONMENT === "production"
   );

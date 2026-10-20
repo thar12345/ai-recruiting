@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import {
   parseProductionSendingAuthorityRequest,
@@ -231,7 +232,11 @@ test("the protected workflow separates new authority from emergency revocation a
     "utf8",
   );
   assert.match(workflow, /environment: production/);
-  assert.match(workflow, /test "\$GITHUB_REF" = refs\/heads\/main/);
+  assert.match(workflow, /needs: verify-source/);
+  assert.match(workflow, /fetch-depth: 0/);
+  assert.match(workflow, /git merge-base --is-ancestor/);
+  assert.match(workflow, /refs\/heads\/release-candidate\/\$\{GITHUB_SHA\}/);
+  assert.doesNotMatch(workflow, /test "\$GITHUB_REF" = refs\/heads\/main/);
   assert.match(
     workflow,
     /test "\$CONFIRM_PRODUCTION_PROJECT_REF" = "\$PRODUCTION_SUPABASE_PROJECT_REF"/,
@@ -260,4 +265,58 @@ test("the protected workflow separates new authority from emergency revocation a
     workflow,
     /SENDING_RELEASE_ENABLED:|INSTANTLY_PROVIDER_EXECUTION_ENABLED:/,
   );
+});
+
+test("source preflight refuses unmerged commits and branch or checkout drift before production access", () => {
+  const workflow = readFileSync(
+    new URL(
+      "../../.github/workflows/production-sending-authority.yml",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const preflight = workflow.split("  manage:\n")[0];
+  assert.ok(preflight);
+  assert.doesNotMatch(preflight, /environment:|secrets[.]/);
+  const script = preflight.split("        run: |\n")[1];
+  assert.ok(script);
+  const source = "a".repeat(40);
+  const invocation = {
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REPOSITORY: "provena-eng/provena-os",
+    GITHUB_SHA: source,
+    GITHUB_REF: `refs/heads/release-candidate/${source}`,
+    TEST_CHECKOUT_SHA: source,
+    TEST_MERGED: "0",
+  };
+  function check(overrides: Partial<typeof invocation>) {
+    return spawnSync(
+      "bash",
+      [
+        "-euc",
+        `
+      git() {
+        case "$1" in
+          rev-parse) printf '%s' "$TEST_CHECKOUT_SHA" ;;
+          merge-base) test "$2" = --is-ancestor; test "$3" = "$GITHUB_SHA"; test "$4" = refs/remotes/origin/main; return "$TEST_MERGED" ;;
+          *) return 1 ;;
+        esac
+      }
+      ${script}
+    `,
+      ],
+      { env: { ...invocation, ...overrides }, encoding: "utf8" },
+    ).status;
+  }
+  assert.equal(check({}), 0);
+  for (const invalid of [
+    { GITHUB_REF: "refs/heads/main" },
+    { GITHUB_REF: `refs/heads/release-candidate/${"b".repeat(40)}` },
+    { GITHUB_SHA: "malformed" },
+    { TEST_CHECKOUT_SHA: "b".repeat(40) },
+    { TEST_MERGED: "1" },
+    { GITHUB_EVENT_NAME: "push" },
+    { GITHUB_REPOSITORY: "other/repository" },
+  ])
+    assert.notEqual(check(invalid), 0);
 });

@@ -36,7 +36,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable merged source
+        run: |
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = provena-eng/provena-os
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$GITHUB_REF" = "refs/heads/release-candidate/${GITHUB_SHA}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
   manage:
+    needs: verify-source
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production
@@ -56,7 +74,7 @@ jobs:
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
         run: |
-          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF" = "refs/heads/release-candidate/${GITHUB_SHA}"
           test "$GITHUB_REPOSITORY" = provena-eng/provena-os
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           [[ "$PRODUCTION_SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]]

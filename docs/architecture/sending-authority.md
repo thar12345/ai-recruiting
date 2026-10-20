@@ -34,9 +34,15 @@ A positive, spend-increasing provider effect needs all of the following:
    `provena_release_operator`. Ledgers are append-only and empty by default. A
    migration creates no authority. The production entry point is
    `.github/workflows/production-sending-authority.yml`, a manual workflow on
-   main with a production target check. New authority requires successful CI and
-   Database runs for that commit and an available release lane. Revocation has
-   its own concurrency group and does not depend on those positive checks.
+   `release-candidate/<full-source-sha>`. A source preflight without production
+   environment access requires the branch suffix, workflow SHA and checkout
+   commit to match an exact 40-character lowercase hexadecimal SHA merged into
+   main. Only then does the protected production job validate its target.
+   New authority also requires successful CI and Database main-push runs for
+   that exact commit and the release-lane guard. Revocation has its own
+   concurrency group and skips those positive checks, while retaining source
+   and target validation. The operator runtime rejects main and candidate refs
+   that do not match `GITHUB_SHA`.
    `scripts/operators/production-sending-authority.ts` validates bounded JSON,
    requires an explicit evidence-review attestation, and matches the supplied
    credential digest to the configured credential before recording evidence.
