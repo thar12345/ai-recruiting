@@ -288,6 +288,8 @@ function databaseHandle(
       versionId: null,
       versionNumber: null,
     }),
+    applySourcingAnalysisSuggestion: vi.fn(),
+    setSourcingAnalysisSuggestionStatus: vi.fn(),
     setSourcingStrategyApproval: vi.fn().mockResolvedValue({
       latestApprovedVersionId: null,
       lockVersion: null,
