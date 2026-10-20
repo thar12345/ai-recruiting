@@ -379,6 +379,14 @@ test.describe("outreach sending setup", () => {
           }),
         ).toBeVisible();
         await expect(
+          campaignMailbox.getByText(
+            sending.inbox.capRamping.replace("{to, number}", "30"),
+            {
+              exact: true,
+            },
+          ),
+        ).toBeVisible();
+        await expect(
           launchGate(page, sending.launch.gates.warmedInbox),
         ).toBeChecked();
         // PRD V1-OUT-28 and V1-OUT-16 are separate blocks owned by other slices.
@@ -401,6 +409,10 @@ test.describe("outreach sending setup", () => {
           contentType: "image/png",
           body: await summary.locator("..").screenshot(),
         });
+        await testInfo.attach("synthetic-ready-mailbox-ramp-desktop", {
+          contentType: "image/png",
+          body: await campaignMailbox.screenshot(),
+        });
         await page.setViewportSize({ height: 900, width: 390 });
         await expect(summary).toBeVisible();
         expect(
@@ -409,6 +421,10 @@ test.describe("outreach sending setup", () => {
         await testInfo.attach("synthetic-warm-up-eligibility-mobile", {
           contentType: "image/png",
           body: await summary.locator("..").screenshot(),
+        });
+        await testInfo.attach("synthetic-ready-mailbox-ramp-mobile", {
+          contentType: "image/png",
+          body: await campaignMailbox.screenshot(),
         });
       },
     );

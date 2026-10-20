@@ -1074,7 +1074,9 @@ describe("SendingSetupCard", () => {
     const { unmount } = renderWithIntl(
       <SendingSetupCard
         view={view({
-          inboxes: Object.freeze([inbox({ providerReportedDailyCap: 30 })]),
+          inboxes: Object.freeze([
+            inbox({ providerReportedDailyCap: 30, slowRampEnabled: false }),
+          ]),
         })}
       />,
     );
@@ -1088,7 +1090,9 @@ describe("SendingSetupCard", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
-          inboxes: Object.freeze([inbox({ providerReportedDailyCap: 15 })]),
+          inboxes: Object.freeze([
+            inbox({ providerReportedDailyCap: 15, slowRampEnabled: false }),
+          ]),
         })}
       />,
     );
@@ -1098,6 +1102,29 @@ describe("SendingSetupCard", () => {
 
     expect(screen.getByText("15 per day")).toBeVisible();
     expect(screen.queryByText(/provider reports/iu)).toBeNull();
+  });
+
+  it("shows a provider ramp even after the mailbox has finished warming", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox({
+              sendable: true,
+              warmupStatus: "ready",
+              slowRampEnabled: true,
+              providerReportedDailyCap: 15,
+            }),
+          ]),
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle sending setup details" }),
+    );
+
+    expect(screen.getByText("Ramping toward 15 per day")).toBeVisible();
+    expect(screen.queryByText("15 per day")).not.toBeInTheDocument();
   });
 
   // The wireframe collapses the setup card once an inbox is warmed, and opens

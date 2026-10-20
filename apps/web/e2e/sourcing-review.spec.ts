@@ -30,6 +30,7 @@ import {
   openReviewStep,
   rejectedStatus,
   reviewCandidateList,
+  sourcingWorkspace,
   switchReviewView,
   undecidedEligibleStatus,
 } from "./sourcing-review-locators";
@@ -1284,7 +1285,9 @@ test.describe("the Review step's Focus view at phone width", () => {
 
     await expect(reviewCandidateList(page)).toBeVisible();
     await expect(candidateDetail(page)).toBeHidden();
-    await expect(page.getByText(review.selectPrompt)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(review.selectPrompt),
+    ).toBeVisible();
     await noHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-review-focus-list-390-axe",

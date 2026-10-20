@@ -1290,6 +1290,52 @@ export function scoreSourcingFixtureRows(
   );
 }
 
+type SourcingFixturePageClaim = Readonly<{
+  claimToken: string | null;
+  nextEligibleAt: Date | null;
+  outcome: string;
+  pageId: string | null;
+  stopReason: string | null;
+}>;
+
+async function claimSourcingFixturePage(
+  worker: Client,
+  jobId: string,
+  ordinal: number,
+): Promise<SourcingFixturePageClaim | undefined> {
+  for (let wait = 0; wait <= 5; wait += 1) {
+    const claimed = await worker.query<SourcingFixturePageClaim>(
+      `select outcome, page_id as "pageId", claim_token as "claimToken",
+         stop_reason as "stopReason", next_eligible_at as "nextEligibleAt"
+       from private.claim_sourcing_run_page($1::uuid, $2::integer)
+       limit 1`,
+      [jobId, ordinal],
+    );
+    const claim = claimed.rows[0];
+    if (claim?.outcome !== "waiting") return claim;
+    if (
+      wait === 5 ||
+      !(claim.nextEligibleAt instanceof Date) ||
+      !Number.isFinite(claim.nextEligibleAt.getTime())
+    ) {
+      fail(new Error("Sourcing fixture rate admission remained unavailable."));
+    }
+    // Match the worker's bounded wait policy without clearing shared rate
+    // state. A fresh transaction is required after the database's deadline.
+    await worker.query("rollback");
+    await worker.query(
+      `select pg_catalog.pg_sleep(greatest(0,
+         extract(epoch from ($1::timestamptz-pg_catalog.clock_timestamp()))
+       ))`,
+      [claim.nextEligibleAt.toISOString()],
+    );
+    await worker.query("begin");
+  }
+  return fail(
+    new Error("Sourcing fixture rate admission remained unavailable."),
+  );
+}
+
 /**
  * F6. Claim the newest run the real Run button just queued, persist its
  * result rows and complete it through the exact worker-only doors
@@ -1348,17 +1394,7 @@ export async function settleQueuedSourcingRun(
       let claimToken: string;
       let pageId: string | null = null;
       if (isChecklist) {
-        const paged = await worker.query<{
-          claimToken: string | null;
-          outcome: string;
-          pageId: string | null;
-        }>(
-          `select outcome, page_id as "pageId", claim_token as "claimToken"
-           from private.claim_sourcing_run_page($1::uuid, 1)
-           limit 1`,
-          [jobId],
-        );
-        const claim = paged.rows[0];
+        const claim = await claimSourcingFixturePage(worker, jobId, 1);
         if (
           claim === undefined ||
           claim.outcome !== "page" ||
@@ -1536,19 +1572,7 @@ export async function settleSourcingScanPage(
           "provena_e2e_sourcing_scan_page_lookup",
           (owner) => newestSourcingRunJob(owner, roleId),
         );
-        const claimed = await worker.query<{
-          claimToken: string | null;
-          outcome: string;
-          pageId: string | null;
-          stopReason: string | null;
-        }>(
-          `select outcome, page_id as "pageId", claim_token as "claimToken",
-             stop_reason as "stopReason"
-           from private.claim_sourcing_run_page($1::uuid, $2::integer)
-           limit 1`,
-          [jobId, ordinal],
-        );
-        const claim = claimed.rows[0];
+        const claim = await claimSourcingFixturePage(worker, jobId, ordinal);
         if (claim === undefined) {
           fail(
             new Error(`Could not claim sourcing scan page ${String(ordinal)}`),

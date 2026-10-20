@@ -128,6 +128,14 @@ in `packages/domain/src/sending/day-policy.ts`, with `calendar.ts`. Provider
 evidence can only tighten limits. A missing historical day fails closed and is
 never treated as a measured zero.
 
+Mailbox setup disables Instantly's slow ramp; Provena owns the ramp above.
+`packages/application/src/sync-sending-infrastructure.ts` also aligns configured
+mailboxes whose provider observation reports slow ramp enabled, through the
+durable `instantly_mailbox_disable_slow_ramp` effect keyed by inbox.
+The effect patches only that setting. An ambiguous outcome is confirmed only
+by readback showing `false`. Stored observations come from provider reads,
+not the patch response. Observe-only sync performs no configuration.
+
 ## Runtime gates
 
 All parse as the exact string `1`. The workflows readiness route reports them.

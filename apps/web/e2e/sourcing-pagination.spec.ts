@@ -164,7 +164,9 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
     page.getByRole("status").filter({ hasText: "1–25 of 124 candidates" }),
   ).toBeVisible();
   await expect(
-    page.getByText("124 of 124 candidates fully scored"),
+    (await sourcingWorkspace(page)).getByText(
+      "124 of 124 candidates fully scored",
+    ),
   ).toBeVisible();
   await expectReviewProgress(page, { undecided: 124, ready: 0 });
   await expect(
@@ -225,7 +227,9 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   ).toBeVisible();
   await expect(visible).toHaveCount(53);
   await expect(
-    page.getByText("124 of 124 candidates fully scored"),
+    (await sourcingWorkspace(page)).getByText(
+      "124 of 124 candidates fully scored",
+    ),
   ).toBeVisible();
   await choose(page, sourcing.results.filters.tier, "Tier 3");
   await choose(
