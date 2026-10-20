@@ -29,6 +29,41 @@ flow around it is in [sourcing.md](sourcing.md). The adapter pattern is in
 - Each round replays the user item and prior reasoning with
   `include: ["reasoning.encrypted_content"]`, because the request is stateless.
 
+## Analysis turns
+
+An analysis is a turn of kind `analysis`, requested by `analyzeSourcingStrategyAction`
+in `apps/web/src/features/roles/sourcing-actions.ts` through the same door as a
+message. It assesses the thread's current version before the Member approves it:
+whether the search is too broad or too niche, which title rows match a word and
+not the work, and which requirement changes to try.
+
+- The Member's browser sends the thread and an idempotency key. The door stores
+  a fixed server sentence in `member_message`, pins the current version as
+  `base_version_id` and refuses a thread with no version (`strategy_empty`).
+  The chat words the request from its own copy and never shows the sentence.
+- The claim returns `turn_kind`, the stored estimate of exactly this base version
+  (`base_estimate_json`) and each earlier turn's kind. The adapter sends
+  `turnKind` beside `untrustedRequest`, and the estimate as `currentSpecEstimate`
+  without credit figures.
+- Tools: `resolve`, `explore_values` and `estimate_checklist`. `preview_people`,
+  `find_companies` and hosted `web_search` are not offered
+  (`packages/application/src/sourcing-chat-tools.ts`). On an analysis,
+  `estimate_checklist` tests only the stored base spec, ignoring `notes`, and
+  refuses any other spec as `not_current_strategy`. It is refused too when the
+  base already has a stored estimate.
+- Output: `spec` and `questions` must be null and the assessment is the reply,
+  up to the reply bound. A spec or a bundle is a repair issue
+  (`analysis_returned_spec`, `analysis_returned_questions`). If it persists the
+  turn ends `sourcing_chat_output_invalid` and nothing is written.
+- Completion never appends a version and never changes `current_version_id`,
+  `latest_approved_version_id` or `lock_version`, so an analysis neither
+  withdraws nor grants an approval. The table check `sourcing_chat_turns_analysis_check`
+  keeps answers, questions, preview and a result version null.
+- The one estimate an analysis may keep is the base spec's. It is stored on the
+  turn with `unchanged`. The same predicate that marks the base as estimated
+  for a message turn counts it, so a later turn does not buy the sample again.
+- A failed analysis offers no Resend. The Member presses Analyze again.
+
 ## Tools
 
 Contracts and caps: `packages/contracts/src/sourcing-chat-tools.ts`. Executor,
@@ -75,13 +110,13 @@ Cap values live in `packages/contracts/src/sourcing-chat-tools.ts`.
 
 ## Tables
 
-| Table                               | Role                                                                            |
-| ----------------------------------- | ------------------------------------------------------------------------------- |
-| `app.sourcing_chat_turns`           | Message, status, base and result versions, preview, estimate, sources, credits. |
-| `app.strategies`                    | Thread. One active turn per thread.                                             |
-| `app.strategy_versions`             | Immutable specs written by completed turns.                                     |
-| `app.ai_runs`, `app.ai_run_sources` | Prompt pin, token counts, source versions.                                      |
-| `app.crust_token_rate_gate`         | Singleton pacing gate.                                                          |
+| Table                               | Role                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------- |
+| `app.sourcing_chat_turns`           | Kind, message, status, base and result versions, preview, estimate, sources, credits. |
+| `app.strategies`                    | Thread. One active turn per thread.                                                   |
+| `app.strategy_versions`             | Immutable specs written by completed turns.                                           |
+| `app.ai_runs`, `app.ai_run_sources` | Prompt pin, token counts, source versions.                                            |
+| `app.crust_token_rate_gate`         | Singleton pacing gate.                                                                |
 
 A turn stuck past its lease is dead-lettered lazily by the next request.
 Question-bundle answers are rebuilt in SQL from stored options by the door

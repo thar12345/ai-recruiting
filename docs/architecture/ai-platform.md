@@ -160,7 +160,9 @@ Live and local, owner-approved only, never in CI. The procedure is the
 What reaches the model:
 
 - Sourcing chat: role title, company name, Brain lines, current spec, recent
-  turns, the new message and wrapped tool results.
+  turns with their kinds, the new message and wrapped tool results. An analysis
+  turn also carries the turn kind and the stored sample counts for the current
+  spec, and its stored message is a fixed sentence, not Member text.
 - Judgement: criterion text and identity-stripped profiles by opaque ref.
 - Role Brain and diff: transcript lines.
 - Company Brain: company name and domain only.
