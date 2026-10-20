@@ -16,8 +16,10 @@ import {
   ArrowRightIcon,
   CheckIcon,
   CircleAlertIcon,
+  LoaderCircleIcon,
   PlayIcon,
   PowerIcon,
+  SparklesIcon,
   Undo2Icon,
 } from "lucide-react";
 
@@ -53,20 +55,25 @@ import {
 
 import {
   activateRoleForSourcingAction,
+  analyzeSourcingStrategyAction,
   findMoreSourcingMatchesAction,
   runSourcingSearchAction,
   setSourcingStrategyApprovalAction,
 } from "@/features/roles/sourcing-actions";
 import {
   idleSourcingActivationActionState,
+  idleSourcingAnalysisActionState,
   idleSourcingApprovalActionState,
   idleSourcingRunActionState,
+  type SourcingAnalysisActionErrorCode,
+  type SourcingAnalysisActionState,
   type SourcingApprovalActionState,
   type SourcingActivationActionState,
   type SourcingRunActionState,
 } from "@/features/roles/sourcing-action-state";
 import { sourcingStepHref } from "@/features/roles/sourcing-step-view-model";
 import type {
+  SourcingAnalyzeBlockedReason,
   SourcingApprovalBlockedReason,
   SourcingChatEstimateProjectionView,
   SourcingRunBlockedReason,
@@ -159,6 +166,60 @@ function ApprovalFeedback({
       </AlertDescription>
     </Alert>
   );
+}
+
+const analysisErrorKeys = {
+  "invalid-request": "invalidRequest",
+  "not-found": "notFound",
+  "role-brain-not-approved": "roleBrainNotApproved",
+  "role-locked": "roleLocked",
+  "strategy-empty": "strategyEmpty",
+  "turn-in-flight": "turnInFlight",
+  unavailable: "unavailable",
+} as const satisfies Record<SourcingAnalysisActionErrorCode, string>;
+
+/**
+ * A refusal from asking for an analysis. A queued analysis has no alert of
+ * its own: its caption beside the button and its reply in the chat say what
+ * happened.
+ */
+function AnalysisFeedback({
+  id,
+  state,
+  t,
+}: Readonly<{
+  id: string;
+  state: SourcingAnalysisActionState;
+  t: Translate;
+}>) {
+  if (state.status !== "error") return null;
+  return (
+    <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertTitle>{t("analysis.feedback.refusedTitle")}</AlertTitle>
+      <AlertDescription>
+        {t(`analysis.feedback.${analysisErrorKeys[state.code]}`)}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function analyzeBlockedText(
+  t: Translate,
+  reason: "archived" | "thread_archived" | SourcingAnalyzeBlockedReason,
+): string {
+  switch (reason) {
+    case "archived":
+      return t("analysis.blocked.archived");
+    case "thread_archived":
+      return t("analysis.blocked.threadArchived");
+    case "brain_not_approved":
+      return t("analysis.blocked.brainNotApproved");
+    case "empty_strategy":
+      return t("analysis.blocked.emptyStrategy");
+    case "turn_active":
+      return t("analysis.blocked.turnActive");
+  }
 }
 
 const runErrorKeys = {
@@ -785,6 +846,8 @@ export function SourcingActionFooter({
   const activationErrorId = useId();
   const undoReasonId = useId();
   const approvalNoteId = useId();
+  const analyzeNoteId = useId();
+  const analyzeErrorId = useId();
   const otherThreadRunId = useId();
   const runReasonId = useId();
   const runErrorId = useId();
@@ -794,6 +857,17 @@ export function SourcingActionFooter({
   const [approvalState, approvalFormAction, isApprovalPending] = useActionState(
     setSourcingStrategyApprovalAction,
     idleSourcingApprovalActionState,
+  );
+
+  // PRO-467. The key is minted per submission, following the chat's send: a
+  // key shared across presses would replay a finished analysis instead of
+  // asking for a new one.
+  const [analyzeState, analyzeFormAction, isAnalyzePending] = useActionState(
+    (previousState: SourcingAnalysisActionState, formData: FormData) => {
+      formData.set("idempotencyKey", crypto.randomUUID());
+      return analyzeSourcingStrategyAction(previousState, formData);
+    },
+    idleSourcingAnalysisActionState,
   );
 
   const activationRequestKey = useRef<{ fence: string; key: string } | null>(
@@ -869,6 +943,7 @@ export function SourcingActionFooter({
   );
   useSourcingPollHold(
     isApprovalPending ||
+      isAnalyzePending ||
       isActivationPending ||
       isRunPending ||
       isFindMorePending,
@@ -1022,6 +1097,24 @@ export function SourcingActionFooter({
   const runLabel =
     view.latestRun === null ? t("footer.runSearch") : t("run.runAgain");
 
+  // Analyze is optional and never gates Approve: it is blocked only by what
+  // the request door would refuse, and its caption says where the newest
+  // analysis stands.
+  const analyzeBlockedReason = readOnlyReason ?? view.analyzeBlockedReason;
+  const analyzeRunning = isAnalyzePending || view.analysis === "running";
+  const analyzeDisabled = isAnalyzePending || analyzeBlockedReason !== null;
+  const analyzeCaption = analyzeRunning
+    ? t("footer.analyzing")
+    : analyzeBlockedReason !== null
+      ? analyzeBlockedText(t, analyzeBlockedReason)
+      : view.analysis === "ready" && view.versionMeta !== null
+        ? t("footer.analysisReady", { version: view.versionMeta.versionNumber })
+        : view.analysis === "stale"
+          ? t("footer.analysisStale")
+          : view.analysis === "failed"
+            ? t("footer.analysisFailed")
+            : t("footer.analyzeHint");
+
   const reviewHref = sourcingStepHref(view.roleId, search, "review") as Route;
   const reviewPrimaryLink =
     primary === "review" ? (
@@ -1064,58 +1157,100 @@ export function SourcingActionFooter({
         {viewCandidatesLink}
       </div>
 
-      <form
-        action={approvalFormAction}
-        aria-busy={isApprovalPending}
-        {...(approvalState.status === "error"
-          ? { "aria-describedby": approvalErrorId }
-          : {})}
-        className="flex flex-wrap items-center gap-2"
-      >
-        <input name="roleId" type="hidden" value={view.roleId} />
-        <input name="threadId" type="hidden" value={view.threadId ?? ""} />
-        <input
-          name="versionId"
-          type="hidden"
-          value={view.currentVersionId ?? ""}
-        />
-        <input
-          name="lockVersion"
-          type="hidden"
-          value={view.lockVersion ?? ""}
-        />
-        <input
-          name="approved"
-          type="hidden"
-          value={isApproved ? "false" : "true"}
-        />
-        <Button
-          {...(approvalDescribedBy === undefined
-            ? {}
-            : { "aria-describedby": approvalDescribedBy })}
-          className={touchTarget}
-          disabled={approvalDisabled}
-          type="submit"
-          variant={approvalVariant}
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+        <form
+          action={approvalFormAction}
+          aria-busy={isApprovalPending}
+          {...(approvalState.status === "error"
+            ? { "aria-describedby": approvalErrorId }
+            : {})}
+          className="flex flex-wrap items-center gap-2"
         >
-          {isApproved ? (
-            <Undo2Icon aria-hidden="true" data-icon="inline-start" />
-          ) : (
-            <CheckIcon aria-hidden="true" data-icon="inline-start" />
+          <input name="roleId" type="hidden" value={view.roleId} />
+          <input name="threadId" type="hidden" value={view.threadId ?? ""} />
+          <input
+            name="versionId"
+            type="hidden"
+            value={view.currentVersionId ?? ""}
+          />
+          <input
+            name="lockVersion"
+            type="hidden"
+            value={view.lockVersion ?? ""}
+          />
+          <input
+            name="approved"
+            type="hidden"
+            value={isApproved ? "false" : "true"}
+          />
+          <Button
+            {...(approvalDescribedBy === undefined
+              ? {}
+              : { "aria-describedby": approvalDescribedBy })}
+            className={touchTarget}
+            disabled={approvalDisabled}
+            type="submit"
+            variant={approvalVariant}
+          >
+            {isApproved ? (
+              <Undo2Icon aria-hidden="true" data-icon="inline-start" />
+            ) : (
+              <CheckIcon aria-hidden="true" data-icon="inline-start" />
+            )}
+            {isApproved ? t("approval.undo") : approveLabel}
+          </Button>
+          {statusShowsApproval ? null : (
+            <p
+              className="type-caption text-muted-foreground"
+              id={approvalNoteId}
+            >
+              {approvalText}
+            </p>
           )}
-          {isApproved ? t("approval.undo") : approveLabel}
-        </Button>
-        {statusShowsApproval ? null : (
-          <p className="type-caption text-muted-foreground" id={approvalNoteId}>
-            {approvalText}
+          {secondaryReasonText === null ? null : (
+            <p className="type-caption text-muted-foreground" id={undoReasonId}>
+              {secondaryReasonText}
+            </p>
+          )}
+        </form>
+
+        <form
+          action={analyzeFormAction}
+          aria-busy={isAnalyzePending}
+          {...(analyzeState.status === "error"
+            ? { "aria-describedby": analyzeErrorId }
+            : {})}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input name="roleId" type="hidden" value={view.roleId} />
+          <input name="threadId" type="hidden" value={view.threadId ?? ""} />
+          <Button
+            aria-describedby={analyzeNoteId}
+            className={touchTarget}
+            disabled={analyzeDisabled}
+            type="submit"
+            variant="outline"
+          >
+            {analyzeRunning ? (
+              <LoaderCircleIcon
+                aria-hidden="true"
+                className="animate-spin motion-reduce:animate-none"
+                data-icon="inline-start"
+              />
+            ) : (
+              <SparklesIcon aria-hidden="true" data-icon="inline-start" />
+            )}
+            {t("footer.analyze")}
+          </Button>
+          <p
+            aria-live="polite"
+            className="type-caption text-muted-foreground"
+            id={analyzeNoteId}
+          >
+            {analyzeCaption}
           </p>
-        )}
-        {secondaryReasonText === null ? null : (
-          <p className="type-caption text-muted-foreground" id={undoReasonId}>
-            {secondaryReasonText}
-          </p>
-        )}
-      </form>
+        </form>
+      </div>
 
       {roleActive ? null : (
         <SourcingActivationRow
@@ -1335,6 +1470,7 @@ export function SourcingActionFooter({
       ) : null}
 
       <ApprovalFeedback id={approvalErrorId} state={approvalState} t={t} />
+      <AnalysisFeedback id={analyzeErrorId} state={analyzeState} t={t} />
       <ActivationFeedback
         id={activationErrorId}
         state={activationState}

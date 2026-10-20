@@ -85,6 +85,8 @@ function ready(isChecklist: boolean): SourcingWorkspaceData {
     status: "ready",
     view: {
       ...soleThreadView,
+      analysis: "none",
+      analyzeBlockedReason: "empty_strategy",
       approval: { kind: "unavailable" },
       approveBlockedReason: "empty_strategy",
       brainApproved: true,

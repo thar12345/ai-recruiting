@@ -201,6 +201,23 @@ export type SourcingApprovalView =
 export type SourcingApprovalBlockedReason =
   "brain_not_approved" | "empty_strategy";
 
+/** PRO-467. Why Analyze is disabled, apart from `archived` and
+ * `thread_archived`, which the footer combines in. The reasons are the
+ * request door's own refusals, so a disabled button and a refused request
+ * agree. */
+export type SourcingAnalyzeBlockedReason =
+  "brain_not_approved" | "empty_strategy" | "turn_active";
+
+/**
+ * PRO-467. Where the chat's newest analysis stands. `ready` and `stale` both
+ * mean a reply exists; `stale` means the strategy has changed since, so the
+ * reply describes an earlier version. `failed` is reported only while nothing
+ * has been said in the chat since, so a retry through Analyze is the next
+ * step.
+ */
+export type SourcingAnalysisStatus =
+  "failed" | "none" | "ready" | "running" | "stale";
+
 /** Why Undo is disabled: a search is running against this Role's strategy. */
 export type SourcingUndoBlockedReason = "run_active";
 
@@ -406,6 +423,9 @@ export type SourcingChatTurnView = Readonly<{
   id: string;
   /** Pending or processing: the composer stays closed until this settles. */
   isActive: boolean;
+  /** PRO-467. An `analysis` turn assesses the strategy and changes nothing;
+   * its stored `memberMessage` is a fixed sentence the chat never shows. */
+  kind: SourcingChatTurnSnapshot["kind"];
   memberMessage: string;
   /** F9 (PRO-259). Non-null only when a preview_people call this turn was
    * kept -- its compiled filters matched the final saved spec's own. */
@@ -426,6 +446,11 @@ export type SourcingWorkspaceView = Readonly<{
   /** PRO-327. The Role's one active search wherever it lives; null when none. */
   activeRun: SourcingActiveRunView | null;
   approval: SourcingApprovalView;
+  /** PRO-467. The newest analysis in this chat. */
+  analysis: SourcingAnalysisStatus;
+  /** PRO-467. Null when Analyze is enabled (the footer adds the archived
+   * reasons). */
+  analyzeBlockedReason: SourcingAnalyzeBlockedReason | null;
   /** Null when the current version, if any, may be approved as is. */
   approveBlockedReason: SourcingApprovalBlockedReason | null;
   brainApproved: boolean;
@@ -672,6 +697,7 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
     errorCode: turn.errorCode,
     id: turn.id,
     isActive,
+    kind: turn.kind,
     memberMessage: turn.memberMessage,
     preview: toPreviewView(turn.preview),
     progressDetail: turn.progressDetail,
@@ -712,6 +738,22 @@ function toApprovalView(
     approvedVersionNumber: snapshot.approval.versionNumber,
     kind: "stale",
   });
+}
+
+function toAnalysisStatus(
+  snapshot: SourcingWorkspaceSnapshot,
+): SourcingAnalysisStatus {
+  const analysis = snapshot.turns.findLast((turn) => turn.kind === "analysis");
+  if (analysis === undefined) return "none";
+  if (analysis.status === "pending" || analysis.status === "processing") {
+    return "running";
+  }
+  if (analysis.status === "succeeded") {
+    return analysis.baseVersionId === snapshot.currentVersionId
+      ? "ready"
+      : "stale";
+  }
+  return snapshot.turns.at(-1)?.id === analysis.id ? "failed" : "none";
 }
 
 function toThreadView(
@@ -773,6 +815,14 @@ export function toSourcingWorkspaceView(
 
   return Object.freeze({
     activeRun,
+    analysis: toAnalysisStatus(snapshot),
+    analyzeBlockedReason: !snapshot.roleBrainApproved
+      ? ("brain_not_approved" as const)
+      : snapshot.currentVersion === null
+        ? ("empty_strategy" as const)
+        : turns.some((turn) => turn.isActive)
+          ? ("turn_active" as const)
+          : null,
     approval: toApprovalView(snapshot),
     approveBlockedReason: !snapshot.roleBrainApproved
       ? ("brain_not_approved" as const)

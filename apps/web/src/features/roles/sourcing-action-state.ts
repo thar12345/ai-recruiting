@@ -103,6 +103,31 @@ export const idleSourcingChatActionState = Object.freeze({
 } as const satisfies SourcingChatActionState);
 
 /**
+ * PRO-467. What asking for an analysis of the current strategy tells the
+ * Member who asked. Like `sent` on a chat message it carries nothing: the
+ * analysis is a persisted turn the chat's own poller picks up, and the reply
+ * appears in the chat. `strategy-empty` is the refusal unique to an analysis:
+ * a chat with no saved strategy has nothing to assess.
+ */
+export type SourcingAnalysisActionErrorCode =
+  | "invalid-request"
+  | "not-found"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "strategy-empty"
+  | "turn-in-flight"
+  | "unavailable";
+
+export type SourcingAnalysisActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingAnalysisActionErrorCode; status: "error" }>
+  | Readonly<{ status: "sent" }>;
+
+export const idleSourcingAnalysisActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingAnalysisActionState);
+
+/**
  * S4 (PRO-304). What answering a bundled clarifying question tells the
  * Member who answered it. `question-turn-stale` and `answers-invalid` are the
  * two refusals unique to `private.request_sourcing_chat_turn`'s answering

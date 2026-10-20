@@ -42,6 +42,7 @@ import { z } from "zod";
 import type {
   SourcingActionState,
   SourcingActivationActionState,
+  SourcingAnalysisActionState,
   SourcingApprovalActionState,
   SourcingChatActionState,
   SourcingChatAnswerActionState,
@@ -896,6 +897,9 @@ export async function sendSourcingMessageAction(
       // to the `ok: true` branch below.
       case "sourcing_chat_turn_answers_invalid":
       case "sourcing_chat_turn_question_stale":
+      // A message turn is never refused for an empty strategy; only an
+      // analysis is. Fails closed like the two above.
+      case "sourcing_chat_turn_strategy_empty":
         return chatState({ code: "invalid-request", status: "error" });
     }
   }
@@ -906,6 +910,97 @@ export async function sendSourcingMessageAction(
   });
   refresh();
   return chatState({ status: "sent" });
+}
+
+const analyzeInputSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    roleId: z.uuid(),
+    threadId: z.uuid(),
+  })
+  .strict();
+
+function analysisState(
+  value: Exclude<SourcingAnalysisActionState, { status: "idle" }>,
+): SourcingAnalysisActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * PRO-467. Ask for an AI analysis of the chat's current strategy before the
+ * Member approves it.
+ *
+ * The browser names the chat and a per-submission idempotency key and nothing
+ * else: the analysis is a sourcing chat turn of kind `analysis`, so the words
+ * of the turn are fixed in the database and no version is ever written. It
+ * hands off exactly like `sendSourcingMessageAction` -- the persisted turn is
+ * woken through the outbox and the chat's poller shows the reply.
+ */
+export async function analyzeSourcingStrategyAction(
+  _previousState: SourcingAnalysisActionState,
+  formData: FormData,
+): Promise<SourcingAnalysisActionState> {
+  const actor = await requireActiveMember();
+  const input = analyzeInputSchema.safeParse(
+    exactFormData(formData, new Set(["idempotencyKey", "roleId", "threadId"])),
+  );
+  if (!input.success) {
+    return analysisState({ code: "invalid-request", status: "error" });
+  }
+
+  const correlationId = randomUUID();
+  const result = await executeSourcingCommand((database) =>
+    requestSourcingChatTurn(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId,
+      idempotencyKey: input.data.idempotencyKey,
+      kind: "analysis",
+      message: "",
+      roleId: input.data.roleId,
+      strategyId: input.data.threadId,
+    }),
+  );
+  if (result === null) {
+    return analysisState({ code: "unavailable", status: "error" });
+  }
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_chat_turn_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_chat_turn_conflict":
+        return analysisState({ code: "turn-in-flight", status: "error" });
+      case "role_brain_not_approved":
+        return analysisState({
+          code: "role-brain-not-approved",
+          status: "error",
+        });
+      case "role_locked":
+        return analysisState({ code: "role-locked", status: "error" });
+      case "sourcing_chat_turn_strategy_empty":
+        return analysisState({ code: "strategy-empty", status: "error" });
+      case "sourcing_chat_turn_role_not_found":
+      case "sourcing_chat_turn_thread_not_found":
+      case "sourcing_chat_turn_thread_archived":
+        return analysisState({ code: "not-found", status: "error" });
+      case "sourcing_chat_turn_unavailable":
+        return analysisState({ code: "unavailable", status: "error" });
+      // An analysis posts neither a question turn nor answers, so these two
+      // cannot occur; they fail closed rather than fall through to success.
+      case "sourcing_chat_turn_answers_invalid":
+      case "sourcing_chat_turn_question_stale":
+        return analysisState({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  scheduleCommittedOutboxWake({
+    correlationId,
+    outboxEventId: result.turn.outboxEventId,
+  });
+  refresh();
+  return analysisState({ status: "sent" });
 }
 
 const maximumAnswersJsonLength = 2_000;
@@ -1036,6 +1131,10 @@ export async function answerSourcingChatQuestionsAction(
         });
       case "sourcing_chat_turn_answers_invalid":
         return chatAnswerState({ code: "answers-invalid", status: "error" });
+      // Only an analysis is refused for an empty strategy; an answer always
+      // follows a turn that asked, so this cannot occur. Fails closed.
+      case "sourcing_chat_turn_strategy_empty":
+        return chatAnswerState({ code: "invalid-request", status: "error" });
     }
   }
 

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type {
   SourcingActivationActionState,
+  SourcingAnalysisActionState,
   SourcingApprovalActionState,
   SourcingRunActionState,
 } from "@/features/roles/sourcing-action-state";
@@ -47,7 +48,18 @@ const activateRoleForSourcingAction = vi.fn<
   ) => Promise<SourcingActivationActionState>
 >(async () => ({ status: "idle" }));
 
+const analyzeSourcingStrategyAction = vi.fn<
+  (
+    previous: SourcingAnalysisActionState,
+    formData: FormData,
+  ) => Promise<SourcingAnalysisActionState>
+>(async () => ({ status: "sent" }));
+
 vi.mock("@/features/roles/sourcing-actions", () => ({
+  analyzeSourcingStrategyAction: (
+    previous: SourcingAnalysisActionState,
+    formData: FormData,
+  ) => analyzeSourcingStrategyAction(previous, formData),
   activateRoleForSourcingAction: (
     previous: SourcingActivationActionState,
     formData: FormData,
@@ -73,6 +85,8 @@ const versionId = "22222222-2222-4222-8222-222222222222";
 
 const baseView: SourcingWorkspaceView = Object.freeze({
   ...soleThreadView,
+  analysis: "none" as const,
+  analyzeBlockedReason: null,
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,
@@ -2164,6 +2178,187 @@ describe("SourcingActionFooter chats (PRO-327)", () => {
   });
 });
 
+describe("SourcingActionFooter Analyze (PRO-467)", () => {
+  function renderFooter(
+    view: SourcingWorkspaceView = baseView,
+    archived = false,
+  ) {
+    return renderWithIntl(
+      <SourcingActionFooter
+        activation={activeActivation}
+        archived={archived}
+        reviewCount={0}
+        view={view}
+      />,
+    );
+  }
+
+  it("offers an optional Analyze beside Approve whether or not anything is approved", () => {
+    renderFooter();
+
+    const analyze = screen.getByRole("button", { name: "Analyze strategy" });
+    expect(analyze).toBeEnabled();
+    expect(analyze).toHaveAttribute("type", "submit");
+    expect(analyze.closest("form")).not.toBe(
+      screen.getByRole("button", { name: "Approve strategy" }).closest("form"),
+    );
+    expect(
+      screen.getByRole("button", { name: "Approve strategy" }),
+    ).toBeEnabled();
+    expect(analyze).toHaveAccessibleDescription(
+      "Optional. Get an AI review of this strategy before you approve it.",
+    );
+  });
+
+  it("is still offered once the strategy is approved", () => {
+    renderFooter({
+      ...baseView,
+      approval: {
+        at: "2026-09-18T09:00:00.000Z",
+        byName: "Sam Whitfield",
+        kind: "approved",
+      },
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Analyze strategy" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Undo approval" })).toBeEnabled();
+  });
+
+  it("posts the chat and a fresh idempotency key for every press, and no strategy", async () => {
+    analyzeSourcingStrategyAction.mockClear();
+    renderFooter();
+
+    fireEvent.click(screen.getByRole("button", { name: "Analyze strategy" }));
+    await waitFor(() =>
+      expect(analyzeSourcingStrategyAction).toHaveBeenCalledOnce(),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Analyze strategy" }),
+      ).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Analyze strategy" }));
+    await waitFor(() =>
+      expect(analyzeSourcingStrategyAction).toHaveBeenCalledTimes(2),
+    );
+
+    const [, first] = analyzeSourcingStrategyAction.mock.calls[0]!;
+    const [, second] = analyzeSourcingStrategyAction.mock.calls[1]!;
+    expect([...first.keys()].sort()).toEqual([
+      "idempotencyKey",
+      "roleId",
+      "threadId",
+    ]);
+    expect(first.get("roleId")).toBe(roleId);
+    expect(first.get("threadId")).toBe(soleThreadViewId);
+    expect(first.get("idempotencyKey")).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(second.get("idempotencyKey")).not.toBe(first.get("idempotencyKey"));
+  });
+
+  it.each([
+    [
+      "empty_strategy",
+      "Describe who you want in the chat first. There is no strategy to analyze yet.",
+    ],
+    [
+      "brain_not_approved",
+      "The Role Brain must be approved before the strategy can be analyzed.",
+    ],
+    [
+      "turn_active",
+      "The sourcing agent is still working in this chat. Analyze when it finishes.",
+    ],
+  ] as const)("is disabled with its reason when %s", (reason, text) => {
+    renderFooter({ ...baseView, analyzeBlockedReason: reason });
+
+    const analyze = screen.getByRole("button", { name: "Analyze strategy" });
+    expect(analyze).toBeDisabled();
+    expect(analyze).toHaveAccessibleDescription(text);
+  });
+
+  it("is disabled for an archived Role and for an archived chat, with the matching reason", () => {
+    const { unmount } = renderFooter(baseView, true);
+    expect(
+      screen.getByRole("button", { name: "Analyze strategy" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Analyze strategy" }),
+    ).toHaveAccessibleDescription(
+      "This Role is archived, so its strategy cannot be analyzed.",
+    );
+    unmount();
+
+    renderFooter({ ...baseView, threadArchived: true });
+    expect(
+      screen.getByRole("button", { name: "Analyze strategy" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Analyze strategy" }),
+    ).toHaveAccessibleDescription(
+      "This chat is archived, so its strategy cannot be analyzed. Restore it first.",
+    );
+  });
+
+  it("says it is analyzing while an analysis runs, and leaves Approve alone", () => {
+    renderFooter({
+      ...baseView,
+      analysis: "running",
+      analyzeBlockedReason: "turn_active",
+      hasActiveTurn: true,
+    });
+
+    const analyze = screen.getByRole("button", { name: "Analyze strategy" });
+    expect(analyze).toBeDisabled();
+    expect(analyze).toHaveAccessibleDescription("Analyzing…");
+    expect(
+      screen.getByRole("button", { name: "Approve strategy" }),
+    ).toBeEnabled();
+  });
+
+  it.each([
+    ["ready", "Analysis ready in the chat for version 2."],
+    ["stale", "The analysis in the chat is for an earlier version."],
+    ["failed", "The last analysis didn't finish. Analyze again to retry."],
+  ] as const)(
+    "reports a %s analysis and keeps Analyze available",
+    (analysis, text) => {
+      renderFooter({ ...baseView, analysis });
+
+      const analyze = screen.getByRole("button", { name: "Analyze strategy" });
+      expect(analyze).toBeEnabled();
+      expect(analyze).toHaveAccessibleDescription(text);
+    },
+  );
+
+  it.each([
+    ["turn-in-flight", "The sourcing agent is already working in this chat."],
+    ["strategy-empty", "There is no strategy to analyze yet."],
+    ["unavailable", "The analysis could not be started. Try again."],
+  ] as const)("shows the %s refusal as an alert", async (code, text) => {
+    analyzeSourcingStrategyAction.mockResolvedValueOnce({
+      code,
+      status: "error",
+    });
+    renderFooter();
+
+    fireEvent.click(screen.getByRole("button", { name: "Analyze strategy" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("That didn't go through");
+    expect(alert).toHaveTextContent(text);
+  });
+
+  it("never carries the primary fill, so Approve, Run or Review stays the one primary", () => {
+    renderFooter();
+
+    expect(
+      screen.getByRole("button", { name: "Analyze strategy" }),
+    ).not.toHaveClass("bg-primary");
+  });
+});
+
 describe("primaryAction", () => {
   const idle = {
     activateShown: false,
@@ -2247,6 +2442,8 @@ describe("SourcingActionFooter one primary per state", () => {
       activation: activeActivation,
       view: {
         ...baseView,
+        analysis: "none",
+        analyzeBlockedReason: "empty_strategy",
         approval: { kind: "unavailable" },
         approveBlockedReason: "empty_strategy",
         currentVersionId: null,

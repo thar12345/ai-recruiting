@@ -669,7 +669,8 @@
             "exploringValues": "Checking what the data calls this…",
             "findingCompanies": "Finding companies that fit…",
             "estimating": "Estimating pool size and cost…",
-            "previewingPeople": "Checking who matches…"
+            "previewingPeople": "Checking who matches…",
+            "analyzing": "Analyzing the strategy…"
           },
           "preview": {
             "label": "Sample matches",
@@ -697,6 +698,8 @@
             "label": "Sources",
             "linkLabel": "Opens {title} in a new tab"
           },
+          "analysisRequested": "Analyze this strategy",
+          "analysisLabel": "Analysis",
           "resend": "Resend",
           "resending": "Resending…",
           "notEditableArchived": "This Role is archived, so chat is unavailable.",
@@ -1089,7 +1092,32 @@
           "approveChecklist": "Approve checklist",
           "runSearch": "Run search",
           "reviewCandidates": "Review {count, plural, one {# candidate} other {# candidates}}",
-          "viewCandidates": "View candidates"
+          "viewCandidates": "View candidates",
+          "analyze": "Analyze strategy",
+          "analyzing": "Analyzing…",
+          "analyzeHint": "Optional. Get an AI review of this strategy before you approve it.",
+          "analysisReady": "Analysis ready in the chat for version {version, number}.",
+          "analysisStale": "The analysis in the chat is for an earlier version.",
+          "analysisFailed": "The last analysis didn't finish. Analyze again to retry."
+        },
+        "analysis": {
+          "blocked": {
+            "archived": "This Role is archived, so its strategy cannot be analyzed.",
+            "threadArchived": "This chat is archived, so its strategy cannot be analyzed. Restore it first.",
+            "brainNotApproved": "The Role Brain must be approved before the strategy can be analyzed.",
+            "emptyStrategy": "Describe who you want in the chat first. There is no strategy to analyze yet.",
+            "turnActive": "The sourcing agent is still working in this chat. Analyze when it finishes."
+          },
+          "feedback": {
+            "refusedTitle": "That didn't go through",
+            "invalidRequest": "That request could not be understood.",
+            "notFound": "This chat could no longer be found.",
+            "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be analyzed.",
+            "roleLocked": "This Role is archived, so its strategy cannot be analyzed.",
+            "strategyEmpty": "There is no strategy to analyze yet.",
+            "turnInFlight": "The sourcing agent is already working in this chat.",
+            "unavailable": "The analysis could not be started. Try again."
+          }
         },
         "run": {
           "runAgain": "Run again",

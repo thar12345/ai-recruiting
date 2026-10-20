@@ -636,6 +636,7 @@ function turnSnapshot(
     estimate: null,
     errorCode: null,
     id: "55555555-5555-4555-8555-555555555555",
+    kind: "message",
     memberMessage: "Find founding AEs",
     preview: null,
     progressDetail: null,
@@ -692,6 +693,146 @@ describe("toSourcingWorkspaceView turns (F9, PRO-259)", () => {
       roleId,
     );
     expect(view.turns[0]?.preview).toBeNull();
+  });
+});
+
+describe("toSourcingWorkspaceView analysis (PRO-467)", () => {
+  const firstTurnId = "66666666-6666-4666-8666-666666666661";
+  const secondTurnId = "66666666-6666-4666-8666-666666666662";
+  const earlierVersionId = "77777777-7777-4777-8777-777777777771";
+
+  function analysisTurn(
+    id: string,
+    overrides: Partial<SourcingChatTurnSnapshot> = {},
+  ): SourcingChatTurnSnapshot {
+    return turnSnapshot({
+      baseVersionId: versionId,
+      id,
+      kind: "analysis",
+      resultVersionId: null,
+      ...overrides,
+    });
+  }
+
+  it("carries each turn's kind", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [turnSnapshot({ id: firstTurnId }), analysisTurn(secondTurnId)],
+      }),
+      roleId,
+    );
+    expect(view.turns.map((turn) => turn.kind)).toEqual([
+      "message",
+      "analysis",
+    ]);
+  });
+
+  it("reads none until an analysis exists", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ turns: [turnSnapshot({ id: firstTurnId })] }),
+      roleId,
+    );
+    expect(view.analysis).toBe("none");
+    expect(view.analyzeBlockedReason).toBeNull();
+  });
+
+  it.each(["pending", "processing"] as const)(
+    "reads running while the analysis is %s and blocks a second one",
+    (status) => {
+      const view = toSourcingWorkspaceView(
+        snapshot({ turns: [analysisTurn(firstTurnId, { status })] }),
+        roleId,
+      );
+      expect(view.analysis).toBe("running");
+      expect(view.analyzeBlockedReason).toBe("turn_active");
+    },
+  );
+
+  it("blocks Analyze while a message turn is running too", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ turns: [turnSnapshot({ status: "processing" })] }),
+      roleId,
+    );
+    expect(view.analyzeBlockedReason).toBe("turn_active");
+  });
+
+  it("reads ready when the newest analysis assessed the current version", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ turns: [analysisTurn(firstTurnId)] }),
+      roleId,
+    );
+    expect(view.analysis).toBe("ready");
+    expect(view.analyzeBlockedReason).toBeNull();
+  });
+
+  it("reads stale once a later version replaced the one it assessed", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [analysisTurn(firstTurnId, { baseVersionId: earlierVersionId })],
+      }),
+      roleId,
+    );
+    expect(view.analysis).toBe("stale");
+  });
+
+  it("judges the newest analysis, not an older one", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          analysisTurn(firstTurnId, { baseVersionId: earlierVersionId }),
+          analysisTurn(secondTurnId),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.analysis).toBe("ready");
+  });
+
+  it.each(["failed", "dead_lettered"] as const)(
+    "reads failed when the analysis ended %s and nothing came after it",
+    (status) => {
+      const view = toSourcingWorkspaceView(
+        snapshot({
+          turns: [analysisTurn(firstTurnId, { agentReply: null, status })],
+        }),
+        roleId,
+      );
+      expect(view.analysis).toBe("failed");
+      expect(view.analyzeBlockedReason).toBeNull();
+    },
+  );
+
+  it("forgets a failed analysis once the chat has moved on", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          analysisTurn(firstTurnId, { agentReply: null, status: "failed" }),
+          turnSnapshot({ id: secondTurnId }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.analysis).toBe("none");
+  });
+
+  it("blocks Analyze for a chat with no saved strategy", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ currentVersion: null, currentVersionId: null }),
+      roleId,
+    );
+    expect(view.analyzeBlockedReason).toBe("empty_strategy");
+  });
+
+  it("blocks Analyze until the Role Brain is approved, ahead of the other reasons", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: null,
+        currentVersionId: null,
+        roleBrainApproved: false,
+      }),
+      roleId,
+    );
+    expect(view.analyzeBlockedReason).toBe("brain_not_approved");
   });
 });
 

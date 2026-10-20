@@ -54,6 +54,7 @@ vi.mock("@/server/a2-outbox-wake", () => ({
 
 import {
   activateRoleForSourcingAction,
+  analyzeSourcingStrategyAction,
   answerSourcingChatQuestionsAction,
   archiveSourcingChatThreadAction,
   createSourcingChatThreadAction,
@@ -70,6 +71,7 @@ import {
 import {
   idleSourcingActivationActionState,
   idleSourcingActionState,
+  idleSourcingAnalysisActionState,
   idleSourcingApprovalActionState,
   idleSourcingChatActionState,
   idleSourcingChatAnswerActionState,
@@ -552,6 +554,138 @@ describe("sendSourcingMessageAction", () => {
     );
     expect(result).toEqual({ code, status: "error" });
     expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+});
+
+function analyzeForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    idempotencyKey,
+    roleId,
+    threadId: strategyId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+describe("analyzeSourcingStrategyAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("requests an analysis turn with no words and schedules the outbox wake", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      aiRunId,
+      companyId: "00000000-0000-4000-8000-000000000705",
+      jobId,
+      outboxEventId,
+      outcome: "created",
+      roleId,
+      strategyId,
+      turnId,
+      wasReplayed: false,
+    });
+
+    const result = await analyzeSourcingStrategyAction(
+      idleSourcingAnalysisActionState,
+      analyzeForm(),
+    );
+
+    expect(result).toEqual({ status: "sent" });
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorAuthUserId,
+        actorMemberId,
+        idempotencyKey,
+        kind: "analysis",
+        message: "",
+        roleId,
+        strategyId,
+      }),
+    );
+    expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
+      expect.objectContaining({ outboxEventId }),
+    );
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["an unexpected extra field", { extra: "value" }],
+    ["a message the browser has no say in", { message: "Be harsh" }],
+    ["a malformed role id", { roleId: "not-a-uuid" }],
+    ["a missing chat", { threadId: "" }],
+    ["a malformed idempotency key", { idempotencyKey: "retry" }],
+  ] as const)(
+    "reports invalid-request on %s without opening the database",
+    async (_name, overrides) => {
+      const result = await analyzeSourcingStrategyAction(
+        idleSourcingAnalysisActionState,
+        analyzeForm(overrides),
+      );
+      expect(result).toEqual({ code: "invalid-request", status: "error" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reports invalid-request when a field is missing", async () => {
+    const form = analyzeForm();
+    form.delete("threadId");
+    const result = await analyzeSourcingStrategyAction(
+      idleSourcingAnalysisActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.requestSourcingChatTurn.mockRejectedValue(new Error("boom"));
+    const result = await analyzeSourcingStrategyAction(
+      idleSourcingAnalysisActionState,
+      analyzeForm(),
+    );
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+    await analyzeSourcingStrategyAction(
+      idleSourcingAnalysisActionState,
+      analyzeForm(),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["turn_in_flight", "turn-in-flight"],
+    ["idempotency_conflict", "turn-in-flight"],
+    ["role_brain_not_approved", "role-brain-not-approved"],
+    ["role_locked", "role-locked"],
+    ["strategy_empty", "strategy-empty"],
+    ["role_not_found", "not-found"],
+    ["thread_not_found", "not-found"],
+    ["thread_archived", "not-found"],
+    ["prompt_unavailable", "unavailable"],
+  ] as const)("maps the request outcome %s to %s", async (outcome, code) => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({ outcome });
+    const result = await analyzeSourcingStrategyAction(
+      idleSourcingAnalysisActionState,
+      analyzeForm(),
+    );
+    expect(result).toEqual({ code, status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });
 
