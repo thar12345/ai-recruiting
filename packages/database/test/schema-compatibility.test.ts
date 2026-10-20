@@ -401,7 +401,8 @@ describe("schema compatibility", () => {
     // Outbound HTML comparison requires the matching protected settlement
     // functions. Only the worker minimum advances; older runtimes remain valid
     // against the additive database revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020150244");
+    // The operator correction is additive; only the checked head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261020151736");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019172537");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020150244");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");

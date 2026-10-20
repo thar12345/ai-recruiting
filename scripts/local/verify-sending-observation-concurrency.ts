@@ -3,6 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 
+import { verifyHistoryRepairRace } from "./sending-history-repair-concurrency.ts";
+
 const databasePortArgument = "--database-port=";
 const failureMessage = "SND-12 observation concurrency verification failed.";
 
@@ -511,8 +513,15 @@ async function main(): Promise<void> {
     assert.equal(state.rows[0]?.loser_external_message_id, null);
     assert.equal(state.rows[0]?.loser_execution_id, null);
     await verifyPhysicalSendRace(owner, first, second, id, fixture);
+    await verifyHistoryRepairRace(
+      owner,
+      first,
+      second,
+      id,
+      fixture.connectionId,
+    );
     console.log(
-      "SND-12 observation concurrency verification passed: duplicate evidence converged; conflicting attribution stayed provisional; two reports of one physical email blocked then converged to one delivery.",
+      "SND-12 observation concurrency verification passed: duplicate evidence converged; conflicting attribution stayed provisional; two reports of one physical email blocked then converged to one delivery; concurrent historical repairs debit once.",
     );
   } catch (cause) {
     await first.query("rollback").catch(() => undefined);

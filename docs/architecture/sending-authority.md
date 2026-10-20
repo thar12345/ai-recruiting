@@ -161,6 +161,19 @@ uuid>`, for example `v1|instantly_leads_add|<batch id>`. Orders use
 - `reconcile-sending-v1` is the polling backstop. It ensures webhooks, reads
   history, and recovers controls, campaigns, leads, reply handoffs and Triage
   reply sends.
+- Historical duplicate sends are corrected only through
+  `private.correct_duplicate_physical_send_history`, granted to
+  `provena_release_operator`. The door is defined in
+  `supabase/migrations/20261020151736_correct_duplicate_physical_send_history.sql`.
+  It requires an active Member identity, a webhook and history pair for the
+  same provider email and scope, retained outbound evidence, and a matching
+  expected ledger count proved by delivery facts. It removes one ledger debit
+  and writes an immutable `sending_history_corrections` receipt plus an audit
+  event. An identical request replays the receipt. Original observations,
+  messages and delivery events remain intact. Send reduction, attribution,
+  Triage thread reads and draft grounding exclude the corrected duplicate.
+  Neither migration nor workers invoke this correction automatically. It
+  creates no send intent or outbox event.
 - Reply bodies are stored as inert text in `app.messages.body_text` by
   `record_reply_content`. HTML conversion is
   `packages/integrations/src/outreach/reply-content.ts`.

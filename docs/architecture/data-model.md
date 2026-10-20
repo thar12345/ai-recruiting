@@ -85,6 +85,7 @@ Newer vocabularies are `text` with a named check constraint.
 | `company_sending_domains` -> `sending_domains` -> `sending_inboxes`                                     | Company domain, Role setup and exclusive mailboxes.                 | domain **status**; inbox **warmup_status**          |
 | `sending_policy`, `sending_warmup_policy`                                                               | Singleton policy rows.                                              | none                                                |
 | `mailbox_send_ledger`, `send_release_batches`, `send_execution_reservations`                            | Day plan and immutable release batches.                             | batch **state** prepared to settled                 |
+| `sending_history_corrections`                                                                           | Immutable correction: observation/message pairs, ledger and actor.  | none                                                |
 | `provider_campaigns`, `provider_campaign_transitions`, `provider_campaign_control_requests`             | Provider-side campaign state and ordered controls.                  | `launch_state`, `desired_state`, `observed_state`   |
 | `sending_release_*`, `scoped_sending_*`                                                                 | Release authority and scoped acceptance ledgers.                    | grants and receipts                                 |
 
