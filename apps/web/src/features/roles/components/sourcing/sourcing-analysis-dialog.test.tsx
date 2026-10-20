@@ -531,9 +531,7 @@ describe("SourcingAnalysisDialog (PRO-467)", () => {
       renderDialog(analysisView({ suggestions: twoSuggestions() }));
       const card = () => suggestionCards()[0]!;
 
-      fireEvent.click(
-        within(card()).getByRole("button", { name: "Apply", exact: true }),
-      );
+      fireEvent.click(within(card()).getByRole("button", { name: /^Apply/u }));
       expect(await within(card()).findByRole("alert")).toHaveTextContent(
         "no longer fits",
       );
@@ -554,9 +552,7 @@ describe("SourcingAnalysisDialog (PRO-467)", () => {
         code: "conflict",
         status: "error",
       });
-      fireEvent.click(
-        within(card()).getByRole("button", { name: "Apply", exact: true }),
-      );
+      fireEvent.click(within(card()).getByRole("button", { name: /^Apply/u }));
       expect(await within(card()).findByRole("alert")).toHaveTextContent(
         "changed at the same time",
       );
