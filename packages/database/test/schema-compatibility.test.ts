@@ -392,10 +392,19 @@ describe("schema compatibility", () => {
     // calls the name-blocker read; existing worker doors and return shapes stay valid.
     // Sending approval adds a versioned web read. Existing interfaces remain
     // available, so only the web minimum and checked head advance.
-    expect(MAX_SCHEMA_REVISION).toBe("20261019172537");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261019172537");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261019064524");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
+    //
+    // 20261020030733 adds the analysis kind of sourcing chat turn (PRO-467).
+    // The web workspace read gives every turn object a kind key that the
+    // previous web decoder, which checks turn keys exactly, would reject, and
+    // the worker claim returns the turn kind and the stored base estimate the
+    // previous worker never read.
+    // 20261020031022 is sourcing chat prompt v24 (PRO-467): the analysis turn
+    // paragraph. Every sourcing chat prompt activation sets the runtime floor
+    // to its own revision, so the head and every floor move here together.
+    expect(MAX_SCHEMA_REVISION).toBe("20261020031022");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261020031022");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020031022");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261020031022");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

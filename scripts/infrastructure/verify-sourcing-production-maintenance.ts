@@ -84,8 +84,8 @@ export async function verifyOutreachProductionMaintenance(
       environment.SUPABASE_PROJECT_REF,
     ) ||
     environment.INNGEST_ENVIRONMENT !== "production" ||
-    target !== "20261019172537" ||
-    floor !== "20261019064524" ||
+    target !== "20261020031022" ||
+    floor !== "20261020031022" ||
     [
       environment.SENDING_RELEASE_ENABLED,
       environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,

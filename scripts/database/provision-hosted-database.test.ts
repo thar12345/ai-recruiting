@@ -2250,6 +2250,18 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 326"]),
     version: "20261019172537",
   }),
+  Object.freeze({
+    filename: "20261020030733_sourcing_chat_turn_analysis_kind.sql",
+    name: "sourcing_chat_turn_analysis_kind",
+    statements: Object.freeze(["select 327"]),
+    version: "20261020030733",
+  }),
+  Object.freeze({
+    filename: "20261020031022_sourcing_chat_prompt_v24.sql",
+    name: "sourcing_chat_prompt_v24",
+    statements: Object.freeze(["select 328"]),
+    version: "20261020031022",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2939,6 +2951,8 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261019064524", "20261019064524"],
       ["20261019162524", "20261019064524"],
       ["20261019172537", "20261019064524"],
+      ["20261020030733", "20261020030733"],
+      ["20261020031022", "20261020031022"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3943,13 +3957,15 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
     ["20261019064524", "20261019064524"],
     ["20261019162524", "20261019064524"],
     ["20261019172537", "20261019064524"],
+    ["20261020030733", "20261020030733"],
+    ["20261020031022", "20261020031022"],
   ] as const) {
     assert.equal(
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261019172537",
-        "20261019064524",
+        "20261020031022",
+        "20261020031022",
       ),
       true,
     );
@@ -3957,8 +3973,17 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261019172538",
-        "20261019064524",
+        "20261020031023",
+        "20261020031022",
+      ),
+      false,
+    );
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261020031022",
+        "20261014222656",
       ),
       false,
     );
@@ -3967,7 +3992,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
         head,
         floor,
         "20261019172537",
-        "20261014222656",
+        "20261019064524",
       ),
       false,
     );
@@ -3981,13 +4006,14 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
     ["20261019172537", "20261019032012"],
     ["20261019064524", "20261019035514"],
     ["20261019172538", "20261019064524"],
+    ["20261020030733", "20261019064524"],
   ] as const) {
     assert.equal(
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261019172537",
-        "20261019064524",
+        "20261020031022",
+        "20261020031022",
       ),
       false,
     );
@@ -4059,6 +4085,8 @@ test("Outreach compatibility requires the production project, ledger and exact t
       ["20261019064524", "20261019064524"],
       ["20261019162524", "20261019064524"],
       ["20261019172537", "20261019064524"],
+      ["20261020030733", "20261020030733"],
+      ["20261020031022", "20261020031022"],
     ] as const) {
       revision = head;
       floor = minimum;
@@ -4080,6 +4108,7 @@ test("Outreach compatibility requires the production project, ledger and exact t
       ["20261019172537", "20261019032012"],
       ["20261019064524", "20261019035514"],
       ["20261019172538", "20261019064524"],
+      ["20261020030733", "20261019064524"],
     ] as const) {
       revision = head;
       floor = minimum;
