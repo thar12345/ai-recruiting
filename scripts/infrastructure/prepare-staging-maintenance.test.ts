@@ -208,7 +208,9 @@ function fixture(
                   ? runtime === "worker" || production
                     ? "20261012204221"
                     : "20261012231252"
-                  : sourceFloor,
+                  : profile === "outreach"
+                    ? sourceHead
+                    : sourceFloor,
             runtimeMaximumSchemaRevision:
               profile === "focus" && production ? "20261012220000" : sourceHead,
             sendingReleaseEnabled:
@@ -472,6 +474,7 @@ test("prepares every reviewed source on both hosted environments", async () => {
     "judgement",
     "focus",
     "submissions",
+    "outreach",
   ] as const) {
     for (const production of [false, true]) {
       const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;

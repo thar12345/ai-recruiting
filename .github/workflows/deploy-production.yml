@@ -81,14 +81,17 @@ jobs:
               ((keys | sort) == ["bootstrapFoundation", "releaseSha", "sourcingContractBridge"] and
                 (.sourcingContractBridge | type == "boolean")) or
               ((keys | sort) == ["bootstrapFoundation", "candidateReviewContractBridge", "releaseSha"] and
-                (.candidateReviewContractBridge | type == "boolean"))) and
+                (.candidateReviewContractBridge | type == "boolean")) or
+              ((keys | sort) == ["bootstrapFoundation", "outreachContractBridge", "releaseSha"] and
+                (.outreachContractBridge | type == "boolean"))) and
             (.releaseSha | type == "string" and test("^[0-9a-f]{40}$")) and
             (.bootstrapFoundation | type == "boolean")
           ' "${request_file}" > /dev/null
           release_sha="$(jq --exit-status --raw-output '.releaseSha' "${request_file}")"
           bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation | tostring' "${request_file}")"
           test "$(jq --raw-output '.sourcingContractBridge // false | tostring' "${request_file}")" = "false"
-          sourcing_contract_bridge="$(jq --raw-output '.candidateReviewContractBridge // false | tostring' "${request_file}")"
+          test "$(jq --raw-output '.candidateReviewContractBridge // false | tostring' "${request_file}")" = "false"
+          sourcing_contract_bridge="$(jq --raw-output '.outreachContractBridge // false | tostring' "${request_file}")"
           if [[ "${sourcing_contract_bridge}" == "true" ]]; then test "${bootstrap_foundation}" = "false"; fi
           RELEASE_SHA="${release_sha}"
           [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
@@ -430,7 +433,7 @@ jobs:
           echo "web_runtime_minimum=$(jq --raw-output '.webRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
           echo "worker_runtime_minimum=$(jq --raw-output '.workerRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
 
-      - name: Verify exact candidate review maintenance boundary
+      - name: Verify exact Outreach maintenance boundary
         if: ${{ steps.authorize.outputs.sourcing_contract_bridge == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -473,10 +476,10 @@ jobs:
           ' > /dev/null
           node --import tsx -e '
             const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
-            const {verifyCandidateReviewProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
-            void verifyCandidateReviewProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("candidate_review_production_maintenance_preflight_failed");});
+            const {verifyOutreachProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+            void verifyOutreachProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("outreach_production_maintenance_preflight_failed");});
           '
-          pnpm db:hosted:provision -- production --verify-review-contract-bridge
+          pnpm db:hosted:provision -- production --verify-outreach-contract-bridge
 
       - name: Build production web candidate
         env:
@@ -997,10 +1000,10 @@ jobs:
           if [[ "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]; then
             node --import tsx -e '
               const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
-              const {verifyCandidateReviewProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
-              void verifyCandidateReviewProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("candidate_review_production_maintenance_preflight_failed");});
+              const {verifyOutreachProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+              void verifyOutreachProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("outreach_production_maintenance_preflight_failed");});
             '
-            pnpm db:hosted:provision -- production --apply-review-contract-bridge
+            pnpm db:hosted:provision -- production --apply-outreach-contract-bridge
           else
             pnpm db:hosted:provision -- production
           fi

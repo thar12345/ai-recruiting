@@ -42,6 +42,12 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261014222656",
     workerMinimum: "20261014222656",
   },
+  outreach: {
+    head: "20261017021311",
+    floor: "20261014222656",
+    webMinimum: "20261017021311",
+    workerMinimum: "20261017021311",
+  },
   slack: {
     head: "20261004050000",
     floor: "20261004050000",
@@ -64,7 +70,8 @@ export function stagingMaintenanceSourceProfile(
     value === "lineage" ||
     value === "judgement" ||
     value === "focus" ||
-    value === "submissions"
+    value === "submissions" ||
+    value === "outreach"
   )
     return value;
   throw new Error("staging_maintenance_source_profile_invalid");
@@ -83,6 +90,7 @@ export function stagingMaintenanceSourceFromLedger(
     "judgement",
     "focus",
     "submissions",
+    "outreach",
   ] as const) {
     const source = stagingMaintenanceSources[profile];
     if (head === source.head && floor === source.floor) return profile;
@@ -105,7 +113,8 @@ export function maintenanceEnvironmentMatches(
         profile !== "lineage" &&
         profile !== "judgement" &&
         profile !== "focus" &&
-        profile !== "submissions") ||
+        profile !== "submissions" &&
+        profile !== "outreach") ||
         projectRef === "awlmdhtbmdygijyshhyp")) ||
     (environment === "production" &&
       ref === "refs/heads/production-release" &&
@@ -114,7 +123,8 @@ export function maintenanceEnvironmentMatches(
         profile === "lineage" ||
         profile === "judgement" ||
         profile === "focus" ||
-        profile === "submissions") &&
+        profile === "submissions" ||
+        profile === "outreach") &&
       projectRef === "rnhlaavrhzcjalzhsomi")
   );
 }

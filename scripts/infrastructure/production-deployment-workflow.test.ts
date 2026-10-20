@@ -422,28 +422,48 @@ test("request validation admits both bootstrap modes and refuses malformed reque
         `${releaseSha}\n${bootstrapFoundation}\nfalse\n`,
       );
     }
-    for (const candidateReviewContractBridge of [true, false]) {
+    for (const outreachContractBridge of [true, false]) {
       const result = execute({
         releaseSha,
         bootstrapFoundation: false,
-        candidateReviewContractBridge,
+        outreachContractBridge,
       });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(
         result.stdout,
-        `${releaseSha}\nfalse\n${candidateReviewContractBridge}\n`,
+        `${releaseSha}\nfalse\n${outreachContractBridge}\n`,
       );
     }
-    assert.equal(
-      execute({
-        releaseSha,
-        bootstrapFoundation: false,
-        sourcingContractBridge: false,
-      }).status,
-      0,
-    );
+    for (const retiredKey of [
+      "sourcingContractBridge",
+      "candidateReviewContractBridge",
+    ]) {
+      assert.equal(
+        execute({ releaseSha, bootstrapFoundation: false, [retiredKey]: false })
+          .status,
+        0,
+      );
+    }
     for (const request of [
       { releaseSha, bootstrapFoundation: false, sourcingContractBridge: true },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        candidateReviewContractBridge: true,
+      },
+      { releaseSha, bootstrapFoundation: true, outreachContractBridge: true },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        outreachContractBridge: "true",
+      },
+      { releaseSha, bootstrapFoundation: false, outreachContractBridge: null },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        outreachContractBridge: true,
+        candidateReviewContractBridge: false,
+      },
       {
         releaseSha,
         bootstrapFoundation: true,
@@ -1509,18 +1529,18 @@ test("rollback admits supported web readiness formats and refuses invalid eviden
 
 test("production applies exactly one provisioning path after its read-only maintenance preflight", () => {
   const preview = step(
-    "Verify exact candidate review maintenance boundary",
+    "Verify exact Outreach maintenance boundary",
     "Build production web candidate",
   );
-  assert.match(preview, /--verify-review-contract-bridge/u);
-  assert.doesNotMatch(preview, /--apply-review-contract-bridge/u);
+  assert.match(preview, /--verify-outreach-contract-bridge/u);
+  assert.doesNotMatch(preview, /--apply-outreach-contract-bridge/u);
   const apply = step(
     "Provision hosted database",
     "Recheck serving web deployment after migration",
   );
   assert.match(
     apply,
-    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyCandidateReviewProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-review-contract-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
+    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyOutreachProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-outreach-contract-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
   );
 });
 
