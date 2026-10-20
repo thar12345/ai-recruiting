@@ -375,17 +375,41 @@ function chatInput(request: SourcingChatAgentRequest): string {
     ...(findCompaniesOffered
       ? { companyFieldCatalog: renderSourcingCompanyFieldCatalogPrompt() }
       : {}),
+    // PRO-467. Set by the server from the stored turn, never from a message,
+    // so it sits beside `untrustedRequest` the way `companyFieldCatalog` does.
+    turnKind: request.turnKind,
     untrustedRequest: {
       roleTitle: request.roleTitle,
       companyName: request.companyName,
       roleBrain,
       companyBrain,
       currentSpec: request.baseSpec,
+      // PRO-467. Only an analysis reads the stored estimate: the pool size
+      // and pass counts, without the credit figures or the scan count, which
+      // are accounting the model has no use for.
+      ...(request.turnKind === "analysis"
+        ? {
+            currentSpecEstimate:
+              request.baseEstimate === null
+                ? null
+                : {
+                    companyFacts: request.baseEstimate.companyFacts,
+                    matchCount: request.baseEstimate.matchCount,
+                    nearMissCount: request.baseEstimate.nearMissCount,
+                    requirementPassCounts:
+                      request.baseEstimate.requirementPassCounts,
+                    sampleSize: request.baseEstimate.sampleSize,
+                    totalCount: request.baseEstimate.totalCount,
+                    totalCountRelation: request.baseEstimate.totalCountRelation,
+                  },
+          }
+        : {}),
       recentTurns: request.recentTurns.map((turn) => ({
         agentReply: turn.agentReply,
         // S4 (PRO-304). Present only on a turn that asked or answered a
         // question bundle; a plain message carries neither.
         answers: turn.answers,
+        kind: turn.kind,
         memberMessage: turn.memberMessage,
         questions: turn.questions,
       })),

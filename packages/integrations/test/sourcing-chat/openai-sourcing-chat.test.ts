@@ -31,6 +31,7 @@ const recentTurns = Object.freeze([
   Object.freeze({
     agentReply: "I set up a starting search.",
     answers: null,
+    kind: "message" as const,
     memberMessage: "Find founding AEs",
     questions: null,
   }),
@@ -38,6 +39,7 @@ const recentTurns = Object.freeze([
 
 const request = Object.freeze({
   answers: null,
+  baseEstimate: null,
   baseSpec: null,
   companyName: "Warp",
   memberMessage: "senior engineers in NY",
@@ -51,6 +53,7 @@ const request = Object.freeze({
   schemaVersion: 2,
   sources,
   tools: null,
+  turnKind: "message" as const,
 });
 
 const validSpec = Object.freeze({
@@ -197,7 +200,9 @@ describe("OpenAI sourcing chat adapter", () => {
       "newMessage",
       "answers",
     ]);
+    expect(Object.keys(parsedInput)).toEqual(["turnKind", "untrustedRequest"]);
     expect(parsedInput).toEqual({
+      turnKind: "message",
       untrustedRequest: {
         roleTitle: "Staff Platform Engineer",
         companyName: "Warp",
@@ -220,6 +225,7 @@ describe("OpenAI sourcing chat adapter", () => {
           {
             agentReply: "I set up a starting search.",
             answers: null,
+            kind: "message",
             memberMessage: "Find founding AEs",
             questions: null,
           },
@@ -227,6 +233,121 @@ describe("OpenAI sourcing chat adapter", () => {
         newMessage: "senior engineers in NY",
         answers: null,
       },
+    });
+  });
+
+  describe("an analysis turn (PRO-467)", () => {
+    const storedEstimate = Object.freeze({
+      companyCreditsMilli: 0,
+      companyFacts: Object.freeze({
+        cached: 1,
+        fetched: 2,
+        needed: 4,
+        unfetched: 1,
+      }),
+      matchCount: 4,
+      nearMissCount: 9,
+      peopleCreditsMilli: 3_000,
+      projection: null,
+      requirementPassCounts: [],
+      sampleSize: 100,
+      scannedCount: 100,
+      totalCount: 18_000,
+      totalCountRelation: "exact" as const,
+    });
+
+    it("sends the trusted turn kind beside the untrusted request, never inside it", async () => {
+      const sender = { create: vi.fn().mockResolvedValue(response()) };
+
+      await createOpenAISourcingChatAgentFromSender(sender).respond({
+        ...request,
+        baseSpec: validSpec,
+        turnKind: "analysis",
+      });
+
+      const parsedInput = JSON.parse(sender.create.mock.calls[0]![0].input);
+      expect(parsedInput.turnKind).toBe("analysis");
+      expect(parsedInput.untrustedRequest).not.toHaveProperty("turnKind");
+    });
+
+    it("quotes the stored estimate without its credit accounting", async () => {
+      const sender = { create: vi.fn().mockResolvedValue(response()) };
+
+      await createOpenAISourcingChatAgentFromSender(sender).respond({
+        ...request,
+        baseEstimate: storedEstimate,
+        baseSpec: validSpec,
+        turnKind: "analysis",
+      });
+
+      const untrusted = JSON.parse(
+        sender.create.mock.calls[0]![0].input,
+      ).untrustedRequest;
+      expect(untrusted.currentSpecEstimate).toEqual({
+        companyFacts: { cached: 1, fetched: 2, needed: 4, unfetched: 1 },
+        matchCount: 4,
+        nearMissCount: 9,
+        requirementPassCounts: [],
+        sampleSize: 100,
+        totalCount: 18_000,
+        totalCountRelation: "exact",
+      });
+    });
+
+    it("says there is no estimate when none is stored", async () => {
+      const sender = { create: vi.fn().mockResolvedValue(response()) };
+
+      await createOpenAISourcingChatAgentFromSender(sender).respond({
+        ...request,
+        baseSpec: validSpec,
+        turnKind: "analysis",
+      });
+
+      const untrusted = JSON.parse(
+        sender.create.mock.calls[0]![0].input,
+      ).untrustedRequest;
+      expect(untrusted).toHaveProperty("currentSpecEstimate", null);
+    });
+
+    it("keeps the stored estimate out of an ordinary message turn", async () => {
+      const sender = { create: vi.fn().mockResolvedValue(response()) };
+
+      await createOpenAISourcingChatAgentFromSender(sender).respond({
+        ...request,
+        baseEstimate: storedEstimate,
+        baseSpec: validSpec,
+      });
+
+      const untrusted = JSON.parse(
+        sender.create.mock.calls[0]![0].input,
+      ).untrustedRequest;
+      expect(untrusted).not.toHaveProperty("currentSpecEstimate");
+    });
+
+    it("tags each earlier turn with its kind", async () => {
+      const sender = { create: vi.fn().mockResolvedValue(response()) };
+
+      await createOpenAISourcingChatAgentFromSender(sender).respond({
+        ...request,
+        recentTurns: [
+          ...recentTurns,
+          {
+            agentReply: "The title filter is broad.",
+            answers: null,
+            kind: "analysis" as const,
+            memberMessage: "Analyze the current sourcing strategy.",
+            questions: null,
+          },
+        ],
+        turnKind: "analysis",
+      });
+
+      const untrusted = JSON.parse(
+        sender.create.mock.calls[0]![0].input,
+      ).untrustedRequest;
+      expect(
+        untrusted.recentTurns.map((turn: { kind: string }) => turn.kind),
+      ).toEqual(["message", "analysis"]);
     });
   });
 

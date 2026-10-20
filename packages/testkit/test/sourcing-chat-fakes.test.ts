@@ -6,6 +6,7 @@ import { FakeSourcingChatAgent } from "../src/index.js";
 
 const request = Object.freeze({
   answers: null,
+  baseEstimate: null,
   baseSpec: null,
   companyName: "Warp",
   memberMessage: "Find founding account executives",
@@ -18,6 +19,7 @@ const request = Object.freeze({
   schemaVersion: 2,
   sources: Object.freeze([]),
   tools: null,
+  turnKind: "message" as const,
 });
 
 /** A minimal `{definitions, executeRound}` pair the "resolves" and

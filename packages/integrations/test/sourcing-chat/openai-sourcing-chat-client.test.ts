@@ -33,6 +33,7 @@ describe("OpenAI sourcing chat agent client", () => {
     const agent = createOpenAISourcingChatAgent("synthetic-not-a-key");
     await agent.respond({
       answers: null,
+      baseEstimate: null,
       baseSpec: null,
       companyName: "Warp",
       memberMessage: "senior engineers in NY",
@@ -46,6 +47,7 @@ describe("OpenAI sourcing chat agent client", () => {
       schemaVersion: 2,
       sources: [],
       tools: null,
+      turnKind: "message",
     });
 
     expect(openAi.construct).toHaveBeenCalledExactlyOnceWith({
