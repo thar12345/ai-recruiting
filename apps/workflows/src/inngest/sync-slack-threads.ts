@@ -17,11 +17,11 @@ export function createSyncSlackThreads(
       concurrency: 1,
       triggers: [cron(slackThreadSyncSchedule)],
     },
-    async ({ event, step }) => {
+    async ({ runId, step }) => {
       if (!ports.enabled) return { outcome: "disabled" as const };
-      // The same event ID identifies every retry; only opaque IDs and counts persist.
-      const sweepId = event.id;
-      if (!sweepId) throw new Error("slack_sync_event_id_missing");
+      // Cron deliveries can omit event.id; the run ID stays stable across retries.
+      const sweepId = runId;
+      if (!sweepId) throw new Error("slack_sync_run_id_missing");
       return step.run("sync-slack-threads", async () => {
         let result;
         try {

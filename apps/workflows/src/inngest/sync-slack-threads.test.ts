@@ -1,8 +1,11 @@
 // @vitest-environment node
+import { InngestTestEngine, mockCtx } from "@inngest/test";
+import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import {
   syncSlackThreads,
+  type SlackDecisionCardPorts,
   type SlackThreadMessage,
 } from "@provena/application";
 import { testUuid } from "@provena/testkit";
@@ -11,6 +14,10 @@ import {
   threadRootTs,
 } from "../../testkit/slack-thread-fixture";
 import { submissionFixtureStart } from "../test/slack-submission-fixture";
+import {
+  createSyncSlackThreads,
+  slackThreadSyncSchedule,
+} from "./sync-slack-threads";
 const input = {
   sweepId: "synthetic-sweep",
   correlationId: testUuid(0x1150),
@@ -26,6 +33,175 @@ const message = (n: number): SlackThreadMessage => ({
   threadTs: threadRootTs,
   files: [],
 });
+
+function scheduledWorker(ports: SlackDecisionCardPorts) {
+  const fn = createSyncSlackThreads(
+    new Inngest({ id: "synthetic-slack-sync", isDev: true }),
+    ports,
+  );
+  const event = {
+    name: "inngest/scheduled.timer",
+    data: { cron: slackThreadSyncSchedule },
+    ts: submissionFixtureStart.getTime(),
+  };
+  return {
+    fn,
+    run: (runId: string, attempt = 0) =>
+      new InngestTestEngine({
+        function: fn,
+        events: [event],
+        // The test engine injects an event ID that hosted cron deliveries omit.
+        transformCtx: (ctx) => ({
+          ...mockCtx(ctx),
+          event,
+          events: [event],
+          runId,
+          attempt,
+        }),
+      }).execute(),
+  };
+}
+
+describe("scheduled Slack thread sync", () => {
+  it("declares a serialized ten-minute sweep with bounded retries", () => {
+    expect(scheduledWorker(slackThreadRig().ports).fn.opts).toMatchObject({
+      id: "sync-slack-threads-v1",
+      retries: 5,
+      concurrency: 1,
+      triggers: [{ cron: "*/10 * * * *" }],
+    });
+  });
+
+  it("captures missed replies when the cron event has no ID", async () => {
+    const r = slackThreadRig();
+    r.store.decision = null;
+    r.store.actors.set("U0CLIENT", {
+      teamId: "T0CLIENT",
+      displayName: "Synthetic Client",
+    });
+    const listThreadReplies = vi.fn(async () => ({
+      ok: true as const,
+      value: { messages: [message(1)], nextCursor: null },
+    }));
+    const worker = scheduledWorker({
+      ...r.ports,
+      slack: { ...r.slack, listThreadReplies },
+    });
+
+    const result = await worker.run("synthetic-sync-run-a");
+
+    expect(result.ctx.event.id).toBeUndefined();
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      outcome: "completed",
+      threads: 1,
+      messages: 1,
+      updated: 0,
+      retryAfterSeconds: 0,
+    });
+    expect(r.store.messages.size).toBe(1);
+    expect(listThreadReplies).toHaveBeenCalledOnce();
+  });
+
+  it("reuses completed reads on a retry but reads new history on the next run", async () => {
+    const r = slackThreadRig();
+    r.store.decision = null;
+    const listThreadReplies = vi.fn(async () => ({
+      ok: true as const,
+      value: { messages: [], nextCursor: null },
+    }));
+    const worker = scheduledWorker({
+      ...r.ports,
+      slack: { ...r.slack, listThreadReplies },
+    });
+
+    expect((await worker.run("synthetic-sync-run-a")).error).toBeUndefined();
+    expect((await worker.run("synthetic-sync-run-a", 1)).error).toBeUndefined();
+    expect(listThreadReplies).toHaveBeenCalledOnce();
+    expect(r.ledger.records.size).toBe(1);
+
+    expect((await worker.run("synthetic-sync-run-b")).error).toBeUndefined();
+    expect(listThreadReplies).toHaveBeenCalledTimes(2);
+    expect(r.ledger.records.size).toBe(2);
+  });
+
+  it("recovers a rate-limited run with the same effect identity", async () => {
+    const r = slackThreadRig();
+    r.store.decision = null;
+    const listThreadReplies = vi
+      .fn<SlackDecisionCardPorts["slack"]["listThreadReplies"]>()
+      .mockResolvedValueOnce({
+        ok: false,
+        error: "ratelimited",
+        retryAfterSeconds: 120,
+      })
+      .mockResolvedValue({
+        ok: true,
+        value: { messages: [], nextCursor: null },
+      });
+    const claim = vi.spyOn(r.ledger, "claim");
+    const worker = scheduledWorker({
+      ...r.ports,
+      slack: { ...r.slack, listThreadReplies },
+    });
+
+    const first = await worker.run("synthetic-sync-run-a");
+    expect(first.error).toMatchObject({
+      name: "RetryAfterError",
+      message: "slack_thread_sync_retry",
+    });
+    r.advance();
+    const retried = await worker.run("synthetic-sync-run-a", 1);
+
+    expect(retried.error).toBeUndefined();
+    expect(retried.result).toMatchObject({ outcome: "completed", threads: 1 });
+    expect(listThreadReplies).toHaveBeenCalledTimes(2);
+    expect(claim.mock.calls[1]?.[0].idempotencyKey).toBe(
+      claim.mock.calls[0]?.[0].idempotencyKey,
+    );
+    expect(r.ledger.records.size).toBe(1);
+  });
+
+  it("does no work while disabled, even without a run ID", async () => {
+    const r = slackThreadRig();
+    const list = vi.spyOn(r.store, "listSlackSubmissionThreads");
+    const result = await scheduledWorker({
+      ...r.ports,
+      enabled: false,
+    }).run("");
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ outcome: "disabled" });
+    expect(list).not.toHaveBeenCalled();
+    expect(r.slack.calls).toEqual([]);
+  });
+
+  it("refuses a missing run ID before any database or provider work", async () => {
+    const r = slackThreadRig();
+    const list = vi.spyOn(r.store, "listSlackSubmissionThreads");
+    const result = await scheduledWorker(r.ports).run("");
+
+    expect(result.error).toMatchObject({
+      message: "slack_sync_run_id_missing",
+    });
+    expect(list).not.toHaveBeenCalled();
+    expect(r.slack.calls).toEqual([]);
+  });
+
+  it("keeps a database failure retryable without exposing its detail", async () => {
+    const r = slackThreadRig();
+    vi.spyOn(r.store, "listSlackSubmissionThreads").mockRejectedValue(
+      new Error("synthetic database detail"),
+    );
+    const result = await scheduledWorker(r.ports).run("synthetic-sync-run-a");
+
+    expect(result.error).toMatchObject({ message: "slack_thread_sync_failed" });
+    expect(JSON.stringify(result.error)).not.toContain(
+      "synthetic database detail",
+    );
+  });
+});
+
 describe("Slack thread catch-up", () => {
   it("stores three missed replies once, reads pending history from the root and drops root/unrelated/older messages", async () => {
     const r = slackThreadRig();
