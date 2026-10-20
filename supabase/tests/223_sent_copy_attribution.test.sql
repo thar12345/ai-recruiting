@@ -1,6 +1,6 @@
 -- Retained provider HTML resolves a sequence slot without weakening identity or copy checks.
 begin;
-select plan(27);
+select plan(29);
 grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.s23(n integer) returns uuid language sql immutable as $fn$
@@ -228,6 +228,10 @@ select is((select status from app.sequence_step_executions where id=pg_temp.s23(
 
 select ok(private.sending_bodies_match('<p>Hello Ada</p>',E' \r\n<p>Hello\tAda</p>\n'),
   'only HTML whitespace differences normalize');
+select ok(private.sending_bodies_match('<ul><li>A B</li></ul><p>Closing words</p>',
+  E'<ul><li>A\r\n B</li></ul><p>Closing\twords</p>'),'serializer list bodies normalize text whitespace');
+select ok(not private.sending_bodies_match('<ul><li>A B</li></ul>',
+  '<ul><li>A</li><li>B</li></ul>'),'list boundaries remain significant');
 select ok(not private.sending_bodies_match('<p>Hello Ada</p>','<p>HelloAda</p>'),
   'normalization does not join words');
 select ok(not private.sending_bodies_match('<p>Hello Ada</p>','<p>Hello<br />Ada</p>'),
@@ -240,7 +244,7 @@ select ok(not private.sending_bodies_match(E'Hello\nAda','Hello Ada'),
   'plain text line breaks are significant');
 select ok(not private.sending_bodies_match('<p style="white-space:pre">A B</p>',
   '<p style="white-space:pre">A  B</p>'),'unsupported markup requires exact equality');
-select ok(not private.sending_bodies_match('<p>Hello Ada</p>',E'<p>Hello\vAda</p>'),
+select ok(not private.sending_bodies_match('<p>Hello Ada</p>','<p>Hello'||pg_catalog.chr(11)||'Ada</p>'),
   'non-HTML whitespace is not normalized');
 select ok(not pg_catalog.has_function_privilege('provena_worker','private.sending_bodies_match(text,text)','EXECUTE'),
   'normalization stays behind protected worker doors');

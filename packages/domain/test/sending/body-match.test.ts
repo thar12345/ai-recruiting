@@ -10,6 +10,10 @@ describe("sent campaign body matching", () => {
       '<p>See <a href="https://example.test/a">the role</a>.</p>',
       '<p>See <a href="https://example.test/a">the\r\n role</a>.</p>',
     ],
+    [
+      "<ul><li>A B</li></ul><p>Closing words</p>",
+      "<ul><li>A\r\n B</li></ul><p>Closing\twords</p>",
+    ],
     ["Plain text\nwith a line break", "Plain text\nwith a line break"],
   ])("accepts only equivalent copy: %j", (expected, actual) => {
     expect(sendingBodiesMatch(expected, actual)).toBe(true);
@@ -17,6 +21,8 @@ describe("sent campaign body matching", () => {
   });
 
   it.each([
+    ["<ul><li>A B</li></ul>", "<ul><li>A</li><li>B</li></ul>"],
+    ["<ul><li>A B</li></ul>", "<p>A B</p>"],
     ["<p>Hello Ada</p>", "<p>HelloAda</p>"],
     ["<p>Hello Ada</p>", "<p>Hello Bea</p>"],
     ["<p>Hello Ada</p>", "<p>Hello<br />Ada</p>"],
