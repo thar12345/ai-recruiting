@@ -43,6 +43,9 @@ import { useSourcingPollHold } from "./sourcing-status-poller";
 
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
 
+/** Every control is at least 44px tall on a phone, and compact again from `sm`. */
+const touchTarget = "min-h-11 sm:min-h-0";
+
 const suggestionErrorKeys = {
   applied: "applied",
   conflict: "conflict",
@@ -227,7 +230,12 @@ function FailedState({
       <form action={analyzeAction}>
         <input name="roleId" type="hidden" value={roleId} />
         <input name="threadId" type="hidden" value={threadId} />
-        <Button disabled={analyzePending} type="submit" variant="outline">
+        <Button
+          className={touchTarget}
+          disabled={analyzePending}
+          type="submit"
+          variant="outline"
+        >
           <SparklesIcon aria-hidden="true" data-icon="inline-start" />
           {analyzePending
             ? t("analysis.failed.tryingAgain")
@@ -446,6 +454,7 @@ function SuggestionCard({
               <input name="suggestionId" type="hidden" value={suggestion.id} />
               <Button
                 {...(error === null ? {} : { "aria-describedby": errorId })}
+                className={touchTarget}
                 disabled={pending || otherBusy}
                 type="submit"
               >
@@ -461,6 +470,7 @@ function SuggestionCard({
               <input name="suggestionId" type="hidden" value={suggestion.id} />
               <input name="status" type="hidden" value="dismissed" />
               <Button
+                className={touchTarget}
                 disabled={pending || otherBusy}
                 type="submit"
                 variant="outline"
@@ -494,6 +504,7 @@ function SuggestionCard({
               <input name="suggestionId" type="hidden" value={suggestion.id} />
               <input name="status" type="hidden" value="pending" />
               <Button
+                className={touchTarget}
                 disabled={pending || otherBusy}
                 size="sm"
                 type="submit"
@@ -652,7 +663,11 @@ export function SourcingAnalysisDialog({
           <p className="max-w-md type-caption text-muted-foreground">
             {t("analysis.dialog.footerNote")}
           </p>
-          <Button onClick={() => onOpenChange(false)} variant="outline">
+          <Button
+            className={touchTarget}
+            onClick={() => onOpenChange(false)}
+            variant="outline"
+          >
             {t("analysis.dialog.done")}
           </Button>
         </DialogFooter>
