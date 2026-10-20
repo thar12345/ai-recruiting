@@ -45,7 +45,8 @@ describes the removed engine.
    `strategies.current_version_id`. A null spec appends nothing.
 7. **Edit, tune, analyze, approve.** See [Strategy versions](#strategy-versions-and-approval).
    Analyze is optional and runs before approval as an `analysis` turn that writes
-   no version. See [sourcing-chat.md](sourcing-chat.md#analysis-turns).
+   no version and shows its suggestions in a dialog. Each applied suggestion
+   saves its own version. See [sourcing-chat.md](sourcing-chat.md#analysis-turns).
 8. **Activate the Role** once, from draft to active, with an approved version, an
    approved Role Brain and a reviewed time zone (`activateRoleForSourcingAction`,
    `packages/application/src/role-sourcing-activation.ts`).
@@ -107,9 +108,11 @@ The stored prompt states the same split. Prompt versioning is in
   row. Any newer version withdraws approval, because the two pointers no longer
   match.
 - An analysis (`analyzeSourcingStrategyAction`) is a chat turn of kind
-  `analysis`. It never appends a version, never moves a pointer and never
-  changes approval. It may run on an approved version, and the Member can approve
-  with or without one.
+  `analysis`. The turn itself appends no version, moves no pointer and changes no
+  approval, and the Member can approve with or without one. Applying one of its
+  suggestions (`applySourcingAnalysisSuggestionAction`) saves a `human_edit`
+  version through the same door as a chip removal, so it withdraws an approval
+  as any newer version does.
 - A run needs an approved and current version. Tuning is refused while a run is
   active. A rescore pins a new, unapproved version, so it can be reviewed but not
   spent.
