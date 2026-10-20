@@ -586,38 +586,59 @@ describe("candidate rejection database boundary", () => {
 });
 
 describe("unfinished candidate review runs database boundary", () => {
+  const unfinishedRow = {
+    runId: ids.runId,
+    runNumber: 2,
+    completedAt: "2026-09-21T12:34:56.123Z",
+    storedCount: 60,
+    pendingCount: 55,
+    skippedCount: 1,
+    approvedCount: 2,
+    rejectedCount: 1,
+    unavailableCount: 1,
+    entryPass: "pending",
+    entryResultId: ids.resultId,
+    strategyId: ids.runId,
+    threadTitle: "Fintech SDRs",
+    threadNumber: 1,
+  };
+  const command = {
+    actorMemberId: ids.actorMemberId,
+    actorAuthUserId: ids.actorAuthUserId,
+    roleId: ids.roleId,
+    beforeRunNumber: null,
+    limit: 10,
+  };
+  /** The unfinished-runs door, then the run sources read that names each
+   * run's source. */
+  function unfinished(
+    rows: unknown,
+    sources: unknown = [{ outcome: "loaded", sourcesJson: [] }],
+  ) {
+    const harness = repository(rows);
+    harness.execute.mockResolvedValueOnce(rows).mockResolvedValueOnce(sources);
+    return harness;
+  }
+
   it("decodes a bounded page of unfinished runs and its more flag", async () => {
     const completedAt = "2026-09-21T12:34:56.123Z";
-    const { port } = repository([
-      {
-        outcome: "loaded",
-        hasMore: true,
-        rowJson: {
-          runId: ids.runId,
-          runNumber: 2,
-          completedAt,
-          storedCount: 60,
-          pendingCount: 55,
-          skippedCount: 1,
-          approvedCount: 2,
-          rejectedCount: 1,
-          unavailableCount: 1,
-          entryPass: "pending",
-          entryResultId: ids.resultId,
-          strategyId: ids.runId,
-          threadTitle: "Fintech SDRs",
-          threadNumber: 1,
+    const { port, execute } = unfinished(
+      [{ outcome: "loaded", hasMore: true, rowJson: unfinishedRow }],
+      [
+        {
+          outcome: "loaded",
+          sourcesJson: [
+            {
+              requestedByName: "Synthetic Operator",
+              runId: ids.runId,
+              source: "linkedin_url_import",
+            },
+          ],
         },
-      },
-    ]);
+      ],
+    );
     await expect(
-      port.loadUnfinishedCandidateReviewRuns({
-        actorMemberId: ids.actorMemberId,
-        actorAuthUserId: ids.actorAuthUserId,
-        roleId: ids.roleId,
-        beforeRunNumber: null,
-        limit: 10,
-      }),
+      port.loadUnfinishedCandidateReviewRuns(command),
     ).resolves.toMatchObject({
       outcome: "loaded",
       hasMore: true,
@@ -628,10 +649,79 @@ describe("unfinished candidate review runs database boundary", () => {
           strategyId: ids.runId,
           threadTitle: "Fintech SDRs",
           threadNumber: 1,
+          source: "linkedin_url_import",
         },
       ],
     });
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[1]?.[0].join("?")).toContain(
+      "private.load_sourcing_run_sources(",
+    );
+    expect(execute.mock.calls[1]?.slice(1)).toEqual([
+      ids.actorMemberId,
+      ids.actorAuthUserId,
+      ids.roleId,
+      [ids.runId],
+    ]);
   });
+
+  it("reads a run the sources read does not name as a search run", async () => {
+    const { port } = unfinished([
+      { outcome: "loaded", hasMore: false, rowJson: unfinishedRow },
+    ]);
+    await expect(
+      port.loadUnfinishedCandidateReviewRuns(command),
+    ).resolves.toMatchObject({ runs: [{ source: "crust_search" }] });
+  });
+
+  it("asks no sources question when there is no unfinished run", async () => {
+    const { port, execute } = unfinished([
+      { outcome: "loaded", hasMore: false, rowJson: null },
+    ]);
+    await expect(
+      port.loadUnfinishedCandidateReviewRuns(command),
+    ).resolves.toMatchObject({ outcome: "loaded", runs: [] });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("ignores a key the unfinished-runs door does not define", async () => {
+    const { port } = unfinished([
+      {
+        outcome: "loaded",
+        hasMore: false,
+        rowJson: { ...unfinishedRow, source: "linkedin_url_import" },
+      },
+    ]);
+    await expect(
+      port.loadUnfinishedCandidateReviewRuns(command),
+    ).resolves.toMatchObject({ runs: [{ source: "crust_search" }] });
+  });
+
+  it.each([
+    ["a refusal", [{ outcome: "role_not_found", sourcesJson: null }]],
+    [
+      "an unknown source",
+      [
+        {
+          outcome: "loaded",
+          sourcesJson: [
+            { requestedByName: null, runId: ids.runId, source: "csv_upload" },
+          ],
+        },
+      ],
+    ],
+  ])(
+    "refuses the page when the sources read answers %s",
+    async (_name, answer) => {
+      const { port } = unfinished(
+        [{ outcome: "loaded", hasMore: false, rowJson: unfinishedRow }],
+        answer,
+      );
+      await expect(
+        port.loadUnfinishedCandidateReviewRuns(command),
+      ).rejects.toThrow();
+    },
+  );
 });
 
 describe("candidate approval with a version 1 context", () => {

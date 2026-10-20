@@ -110,6 +110,31 @@ export function CalibrationCardSkeleton() {
   );
 }
 
+/** PRO-462. The LinkedIn imports card's Suspense fallback: its heading and
+ * description are fixed copy, so only the body waits. */
+export function LinkedInImportCardSkeleton() {
+  const t = useTranslations("Product.Role.sourcing.linkedinImport.card");
+
+  return (
+    <section aria-busy="true" aria-label={t("title")} className="min-w-0">
+      <Card className="min-w-0">
+        <CardHeader>
+          <CardTitle className="type-section-title">
+            <h2>{t("title")}</h2>
+          </CardTitle>
+          <CardDescription>{t("description")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Skeleton
+            aria-hidden="true"
+            className="min-h-24 w-full motion-reduce:animate-none"
+          />
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
 /** The detail pane's place for a profile that is still being read. It holds
  * a fixed height, so the decision controls below it do not move when the
  * profile arrives. It is only the picture: the pane's own live region says

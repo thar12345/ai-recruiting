@@ -281,7 +281,9 @@ function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
     typeof row.model !== "string" ||
     row.outputSchemaJson === null ||
     row.outputSchemaJson === undefined ||
-    (row.runKind !== "checklist" && row.runKind !== "legacy") ||
+    (row.runKind !== "checklist" &&
+      row.runKind !== "checklist_import" &&
+      row.runKind !== "legacy") ||
     (row.reasoningEffort !== null &&
       (typeof row.reasoningEffort !== "string" ||
         !reasoningEfforts.has(row.reasoningEffort)))

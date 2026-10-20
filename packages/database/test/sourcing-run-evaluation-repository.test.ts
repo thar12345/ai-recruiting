@@ -127,6 +127,37 @@ describe("sourcing evaluation repository", () => {
     );
   });
 
+  it("maps an import run's batch as its own run kind and refuses an unknown kind", async () => {
+    const claimed = (runKind: string) => ({
+      aiRunId: ids.aiRun,
+      attemptNumber: 1,
+      claimToken: ids.claim,
+      criteriaJson: [],
+      model: "gpt-5.6-luna",
+      outcome: "claimed",
+      outputSchemaJson: {},
+      promptTemplate: "Stored prompt",
+      reasoningEffort: null,
+      rowsJson: [],
+      runKind,
+    });
+
+    await expect(
+      repository([
+        claimed("checklist_import"),
+      ]).port.beginSourcingJudgementBatch({ batchIndex: 0, jobId: ids.job }),
+    ).resolves.toMatchObject({
+      outcome: "claimed",
+      runKind: "checklist_import",
+    });
+    await expect(
+      repository([claimed("import")]).port.beginSourcingJudgementBatch({
+        batchIndex: 0,
+        jobId: ids.job,
+      }),
+    ).rejects.toThrow();
+  });
+
   // S6 (PRO-305): a checklist run's claimed batch carries each criterion's
   // role/requirementId and each row's staged code evidence and provisional
   // band/score.

@@ -101,12 +101,15 @@ export const sourcingRunMinimumCreditCapMilli = 1_000 as const;
 export const sourcingRunMaximumCreditCapMilli = 1_000_000 as const;
 
 /** Why a checklist scan stopped issuing pages. `failed` covers a provider
- * failure or an ambiguous page -- `sourcing_runs.failure_code` names it. */
+ * failure or an ambiguous page -- `sourcing_runs.failure_code` names it.
+ * PRO-462: `import_complete` ends a LinkedIn import run, which has no pages --
+ * it stops when every one of its URLs has settled. */
 export const sourcingScanStopReasons = [
   "target_reached",
   "pool_exhausted",
   "credit_cap",
   "page_cap",
+  "import_complete",
   "failed",
 ] as const;
 

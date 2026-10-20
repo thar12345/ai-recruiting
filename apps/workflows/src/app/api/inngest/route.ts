@@ -46,10 +46,12 @@ import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
 import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
+import { createImportLinkedInProfiles } from "../../../inngest/import-linkedin-profiles";
 import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
+import { createLinkedInProfileEnrich } from "../../../lib/linkedin-profile-enrich";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
@@ -176,6 +178,7 @@ function createHandlers(config: WorkflowsConfig) {
       ? unavailableSourcingProfileJudge
       : createOpenAISourcingProfileJudge(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
+  const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
   const sourcingCompanyFactsProvider = createSourcingCompanyFacts(config);
   // S3 (PRO-302): `ensureCompanyFacts`'s own in-process admission wait needs
   // a real timer, not an Inngest step -- it runs inside one `step.run` and
@@ -429,6 +432,12 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           sourcingRunSearch,
+          sourcingCompanyFacts,
+        ),
+        createImportLinkedInProfiles(
+          client,
+          database,
+          linkedInProfileEnrich,
           sourcingCompanyFacts,
         ),
         createEvaluateSourcingRun(client, database, sourcingProfileJudge),

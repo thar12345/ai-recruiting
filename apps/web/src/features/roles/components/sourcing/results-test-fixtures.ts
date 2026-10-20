@@ -81,6 +81,8 @@ export const run = Object.freeze({
   nearMissCount: 0,
   hiddenCount: 0,
   pendingJudgementCount: 0,
+  requestedByName: null,
+  source: "crust_search" as const,
 });
 export function data(
   overrides: Partial<

@@ -29,6 +29,9 @@ vi.mock("./sourcing-status-poller", () => ({
 vi.mock("@/features/roles/sourcing-actions", () => ({
   requestSourcingRunRescoreAction: vi.fn(),
 }));
+vi.mock("@/features/roles/linkedin-import-actions", () => ({
+  importLinkedInProfilesAction: vi.fn(),
+}));
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
   approveCandidateFromResultsAction: vi.fn(),
   rejectCandidateFromResultsAction: vi.fn(),

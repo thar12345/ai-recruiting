@@ -5,6 +5,7 @@ import { SourcingResults } from "@/features/roles/components/sourcing/sourcing-r
 import { SourcingScreen } from "@/features/roles/components/sourcing/sourcing-screen";
 import {
   CalibrationCardSkeleton,
+  LinkedInImportCardSkeleton,
   SourcingResultsSkeleton,
   SourcingSkeleton,
 } from "@/features/roles/components/sourcing/sourcing-skeleton";
@@ -44,6 +45,13 @@ import {
   type CandidateReviewRunsData,
 } from "@/features/roles/candidate-review-runs-data";
 import { CalibrationCard } from "@/features/roles/components/sourcing/calibration-card";
+import { LinkedInImportCard } from "@/features/roles/components/sourcing/linkedin-import-card";
+import {
+  loadLinkedInImportsData,
+  loadLinkedInImportStatusData,
+  type LinkedInImportsData,
+  type LinkedInImportStatusData,
+} from "@/features/roles/linkedin-import-data";
 import {
   loadSourcingCalibrationData,
   type SourcingCalibrationData,
@@ -69,6 +77,7 @@ type SourcingPageQuery = SourcingResultsPageQuery &
 type ReviewReads = Readonly<{
   actor: Promise<SourcingReviewActor>;
   calibration: Promise<SourcingCalibrationData>;
+  imports: Promise<LinkedInImportsData>;
   results: Promise<SourcingResultsData>;
 }>;
 
@@ -114,15 +123,35 @@ async function CalibrationSection({
   return <CalibrationCard data={await data} roleId={roleId} />;
 }
 
+async function LinkedInImportsSection({
+  data,
+  importActive,
+  roleId,
+}: {
+  data: Promise<LinkedInImportsData>;
+  importActive: boolean;
+  roleId: string;
+}) {
+  return (
+    <LinkedInImportCard
+      data={await data}
+      importActive={importActive}
+      roleId={roleId}
+    />
+  );
+}
+
 async function SourcingResultsSection({
   actor: actorRead,
   data,
+  importActive,
   page,
   reviewRuns,
   roleId,
 }: {
   actor: Promise<SourcingReviewActor>;
   data: Promise<SourcingResultsData>;
+  importActive: boolean;
   page: SourcingPageQuery;
   reviewRuns: CandidateReviewRunsData;
   roleId: string;
@@ -133,6 +162,7 @@ async function SourcingResultsSection({
       actor={actor}
       candidateId={page.candidateId}
       data={results}
+      importActive={importActive}
       reviewRuns={reviewRuns}
       roleId={roleId}
       query={page}
@@ -143,6 +173,7 @@ async function SourcingResultsSection({
 
 async function SourcingSection({
   activation: activationRead,
+  importStatus: importStatusRead,
   page,
   reviewReads,
   reviewRuns: reviewRunsRead,
@@ -152,6 +183,7 @@ async function SourcingSection({
   workspace: workspaceRead,
 }: {
   activation: Promise<SourcingActivationData>;
+  importStatus: Promise<LinkedInImportStatusData>;
   page: SourcingPageQuery;
   reviewReads: Promise<ReviewReads | null>;
   reviewRuns: Promise<CandidateReviewRunsData>;
@@ -160,12 +192,14 @@ async function SourcingSection({
   sourcing: Promise<SourcingWorkspaceData>;
   workspace: Promise<RoleWorkspaceDataState>;
 }) {
-  const [workspace, sourcing, activation, reviewRuns] = await Promise.all([
-    workspaceRead,
-    sourcingRead,
-    activationRead,
-    reviewRunsRead,
-  ]);
+  const [workspace, sourcing, activation, reviewRuns, importStatus] =
+    await Promise.all([
+      workspaceRead,
+      sourcingRead,
+      activationRead,
+      reviewRunsRead,
+      importStatusRead,
+    ]);
 
   if (workspace.status === "not_found" || sourcing.status === "not_found") {
     notFound();
@@ -181,12 +215,33 @@ async function SourcingSection({
     reviewSummaryForThread(reviewRuns, viewedThreadId, page.runId)
       ?.undecidedCount ?? 0;
   const reads = step === "review" ? await reviewReads : null;
+  // An unreadable status is read as no import in flight: the Imports card
+  // still draws its own read, and the next poll corrects the page.
+  const activeImport =
+    importStatus.status === "ready" ? importStatus.active : null;
+  const importActive = activeImport !== null;
 
   return (
     <SourcingScreen
       archived={workspace.view.status === "archived"}
       activation={activation}
+      activeImport={
+        activeImport === null
+          ? null
+          : { id: activeImport.importId, status: activeImport.runStatus }
+      }
       data={sourcing}
+      importsSection={
+        reads !== null ? (
+          <Suspense fallback={<LinkedInImportCardSkeleton />}>
+            <LinkedInImportsSection
+              data={reads.imports}
+              importActive={importActive}
+              roleId={roleId}
+            />
+          </Suspense>
+        ) : null
+      }
       pinStep={page.step === null && runParam.kind === "absent"}
       reviewCount={reviewCount}
       resultsSection={
@@ -195,6 +250,7 @@ async function SourcingSection({
             <SourcingResultsSection
               actor={reads.actor}
               data={reads.results}
+              importActive={importActive}
               page={page}
               reviewRuns={reviewRuns}
               roleId={roleId}
@@ -279,10 +335,12 @@ export default async function RoleSourcingPage(
   const reviewRuns = started(
     loadCandidateReviewRunsData(roleId, beforeReviewRun),
   );
+  const importStatus = started(loadLinkedInImportStatusData(roleId));
   const startReviewReads = (): ReviewReads =>
     Object.freeze({
       actor: started(loadSourcingReviewActor()),
       calibration: started(loadSourcingCalibrationData(roleId, page.runId)),
+      imports: started(loadLinkedInImportsData(roleId)),
       results: started(loadSourcingResultsData(roleId, threadId, page)),
     });
   const knownStep =
@@ -307,6 +365,7 @@ export default async function RoleSourcingPage(
       <Suspense fallback={<SourcingSkeleton step={page.step} />}>
         <SourcingSection
           activation={activation}
+          importStatus={importStatus}
           page={page}
           reviewReads={reviewReads}
           reviewRuns={reviewRuns}

@@ -15,6 +15,10 @@ export {
   type SourcingReviewFacetsQueryExecutor,
 } from "./sourcing-review-facets-repository.ts";
 export {
+  createLinkedInImportRepository,
+  type LinkedInImportQueryExecutor,
+} from "./linkedin-import-repository.ts";
+export {
   createSourcingStatusRepository,
   type SourcingStatusQueryExecutor,
 } from "./sourcing-status-repository.ts";
