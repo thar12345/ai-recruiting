@@ -442,8 +442,14 @@ describe("schema compatibility", () => {
     // from the composer, so its minimum follows the head: against a database
     // without it the Stop button would fail at a Member's click, so readiness
     // fails first.
-    expect(MAX_SCHEMA_REVISION).toBe("20261021153236");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021153236");
+    //
+    // 20261021162623 adds private.stop_sourcing_run (PRO-454), a web-only door,
+    // and patches three reads to leave a cancelled run out. It is additive in
+    // the same way, so the stored ledger floor and the worker minimum stay, and
+    // the web minimum follows the head because the Sourcing footer calls the
+    // door.
+    expect(MAX_SCHEMA_REVISION).toBe("20261021162623");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021162623");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042258");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
   });

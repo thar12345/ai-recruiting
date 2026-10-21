@@ -1244,6 +1244,17 @@
           "scoringJudgement": "Scoring candidates… {pendingCount, number} still being checked by AI. Match counts are provisional and can drop.",
           "completed": "Found {netNewCount, number} new out of {returnedCount, number} returned.",
           "cancelled": "This search was cancelled.",
+          "stop": "Stop search",
+          "stopping": "Stopping…",
+          "stopped": "Search stopped. Credits already spent are kept.",
+          "stopError": {
+            "alreadyFinished": "The search had already finished, so nothing was stopped.",
+            "invalidRequest": "That search couldn't be stopped.",
+            "notFound": "This search could no longer be found.",
+            "notStoppable": "This search can't be stopped.",
+            "roleLocked": "This Role is archived, so its search can't be stopped.",
+            "unavailable": "The search could not be stopped. Try again."
+          },
           "failed": {
             "configurationUnavailable": "The search isn't configured right now.",
             "providerAuthenticationFailed": "The search provider refused this connection.",

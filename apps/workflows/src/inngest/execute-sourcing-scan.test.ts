@@ -340,6 +340,53 @@ describe("execute-sourcing-scan-v1", () => {
     expect(search.requests).toHaveLength(0);
   });
 
+  it("stops scanning after the page in flight when the run is stopped between pages", async () => {
+    vi.mocked(db.claimSourcingScanPage)
+      .mockResolvedValueOnce({
+        claimToken: ids.claim,
+        companyId: ids.company,
+        cursorIn: null,
+        jobId: ids.job,
+        outcome: "page",
+        pageId: ids.page1,
+        pageOrdinal: 1,
+        pageSize: 100,
+        roleId: ids.role,
+        runId: ids.run,
+        poolAsOfDate: null,
+        remainingCreditMilli: 30_000,
+        specJson: spec,
+      })
+      .mockResolvedValueOnce({ outcome: "already_settled" });
+    const search = new FakeSourcingRunSearch("accepted");
+    const engine = workflow(db, search);
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ outcome: "already_settled" });
+    expect(search.requests).toHaveLength(1);
+    expect(db.claimSourcingScanPage).toHaveBeenCalledTimes(2);
+    expect(db.completeSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("ends without another provider call when the run is stopped during the page", async () => {
+    vi.mocked(db.settleSourcingScanPage).mockResolvedValue({
+      hiddenCount: null,
+      matchCount: null,
+      nearMissCount: null,
+      outcome: "stale",
+      scannedCount: null,
+    });
+    const search = new FakeSourcingRunSearch("accepted");
+    const engine = workflow(db, search);
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ outcome: "busy" });
+    expect(search.requests).toHaveLength(1);
+    expect(db.claimSourcingScanPage).toHaveBeenCalledOnce();
+  });
+
   it("ends on a page marked ambiguous by the resume matrix, never calling search", async () => {
     vi.mocked(db.claimSourcingScanPage).mockResolvedValue({
       outcome: "ambiguous",

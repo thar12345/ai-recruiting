@@ -227,7 +227,8 @@ and `text[]`, not as their enums: a function that names an enum in its
 signature blocks the drop-and-recreate swap of that enum in a later migration.
 
 A sourcing run has at most one active run per Role, enforced by
-`sourcing_runs_one_active_crust_idx`. A failed run must carry a failure code,
+`sourcing_runs_one_active_crust_idx`, which a `cancelled` run leaves free.
+`private.stop_sourcing_run` is the only door that writes `cancelled`. A failed run must carry a failure code,
 enforced by `sourcing_runs_failure_code_status_check`.
 
 Provider effect states live in `packages/domain/src/provider-effect.ts`:
@@ -345,7 +346,7 @@ Protection layers:
 
 - No door writes `roles.status` to `paused`, and no door leaves `archived`.
   pgTAP tests update roles directly.
-- No door writes `sourcing_runs.status` to `partially_completed` or `cancelled`.
+- No door writes `sourcing_runs.status` to `partially_completed`.
 - The doc string on `isSuppressionReason` in
   `packages/domain/src/company-suppression.ts` says six reasons. The list holds
   seven, including `bounce` and `unsubscribe`, which the database check refuses.

@@ -2026,6 +2026,7 @@ export {
   runSourcingRun,
   sourcingRunFailFunctionCodes,
   sourcingScanStopReasons,
+  stopSourcingRun,
   type ClaimSourcingRunPortResult,
   type CompleteSourcingRunPortResult,
   type LoadSourcingRunResultsPagePortResult,
@@ -2056,6 +2057,9 @@ export {
   type SourcingSignalScores,
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
+  type StopSourcingRunCommand,
+  type StopSourcingRunPortResult,
+  type StopSourcingRunResult,
 } from "./sourcing-run.ts";
 export {
   normalizeSourcingSearchRow,

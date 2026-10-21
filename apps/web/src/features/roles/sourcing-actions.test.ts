@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   setSourcingAnalysisSuggestionStatus: vi.fn(),
   setSourcingStrategyApproval: vi.fn(),
   stopSourcingChatTurn: vi.fn(),
+  stopSourcingRun: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -73,6 +74,7 @@ import {
   setSourcingAnalysisSuggestionStatusAction,
   setSourcingStrategyApprovalAction,
   stopSourcingMessageAction,
+  stopSourcingRunAction,
 } from "./sourcing-actions";
 import {
   idleSourcingActivationActionState,
@@ -86,6 +88,7 @@ import {
   idleSourcingChecklistTuningActionState,
   idleSourcingRunActionState,
   idleSourcingRescoreActionState,
+  idleSourcingRunStopActionState,
   idleSourcingThreadActionState,
 } from "./sourcing-action-state";
 
@@ -211,6 +214,7 @@ function setUpDatabase() {
         mocks.setSourcingAnalysisSuggestionStatus,
       setSourcingStrategyApproval: mocks.setSourcingStrategyApproval,
       stopSourcingChatTurn: mocks.stopSourcingChatTurn,
+      stopSourcingRun: mocks.stopSourcingRun,
     }),
   );
 }
@@ -722,6 +726,145 @@ describe("stopSourcingMessageAction (PRO-454)", () => {
     const result = await stopSourcingMessageAction(
       idleSourcingChatStopActionState,
       stopMessageForm(),
+    );
+
+    expect(result).toEqual({ code, status: "error" });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+});
+
+const stoppedRunId = "00000000-0000-4000-8000-000000000802";
+
+function stopRunForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    roleId,
+    runId: stoppedRunId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+describe("stopSourcingRunAction (PRO-454)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it.each(["stopped", "already_stopped"] as const)(
+    "answers %s the same way and refreshes the page",
+    async (outcome) => {
+      mocks.stopSourcingRun.mockResolvedValue({
+        outcome,
+        runId: stoppedRunId,
+      });
+
+      const result = await stopSourcingRunAction(
+        idleSourcingRunStopActionState,
+        stopRunForm(),
+      );
+
+      expect(result).toEqual({ status: "stopped" });
+      expect(mocks.stopSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorAuthUserId,
+          actorMemberId,
+          roleId,
+          runId: stoppedRunId,
+        }),
+      );
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+      expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+      expect(mocks.close).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    [{ roleId: "not-a-uuid" }],
+    [{ runId: "" }],
+    [{ runId: "not-a-uuid" }],
+  ])(
+    "reports invalid-request without opening the database: %j",
+    async (overrides) => {
+      const result = await stopSourcingRunAction(
+        idleSourcingRunStopActionState,
+        stopRunForm(overrides),
+      );
+
+      expect(result).toEqual({ code: "invalid-request", status: "error" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reports invalid-request on an unexpected extra or missing field", async () => {
+    const extra = stopRunForm();
+    extra.set("threadId", strategyId);
+    const missing = new FormData();
+    missing.set("roleId", roleId);
+
+    for (const form of [extra, missing]) {
+      expect(
+        await stopSourcingRunAction(idleSourcingRunStopActionState, form),
+      ).toEqual({ code: "invalid-request", status: "error" });
+    }
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.stopSourcingRun.mockRejectedValue(new Error("boom"));
+
+    const result = await stopSourcingRunAction(
+      idleSourcingRunStopActionState,
+      stopRunForm(),
+    );
+
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.stopSourcingRun.mockResolvedValue({
+      outcome: "actor_forbidden",
+      runId: null,
+    });
+
+    await stopSourcingRunAction(idleSourcingRunStopActionState, stopRunForm());
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it("refreshes so the results show when the search finished first", async () => {
+    mocks.stopSourcingRun.mockResolvedValue({
+      outcome: "already_finished",
+      runId: stoppedRunId,
+    });
+
+    const result = await stopSourcingRunAction(
+      idleSourcingRunStopActionState,
+      stopRunForm(),
+    );
+
+    expect(result).toEqual({ code: "already-finished", status: "error" });
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["role_locked", "role-locked"],
+    ["role_not_found", "not-found"],
+    ["not_found", "not-found"],
+    ["not_stoppable", "not-stoppable"],
+    ["invalid_request", "invalid-request"],
+  ] as const)("maps the stop outcome %s to %s", async (outcome, code) => {
+    mocks.stopSourcingRun.mockResolvedValue({ outcome, runId: null });
+
+    const result = await stopSourcingRunAction(
+      idleSourcingRunStopActionState,
+      stopRunForm(),
     );
 
     expect(result).toEqual({ code, status: "error" });

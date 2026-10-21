@@ -440,6 +440,118 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
   });
 });
 
+test.describe("the Sourcing tab's Stop search (PRO-454)", () => {
+  test("stops a first search as if it never ran, and a new search can start", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRole(page, fixture.roleId, fixture.memberId);
+
+    await requestRun(page);
+    await settleSourcingScanPage(
+      fixture.roleId,
+      1,
+      [matchRow(1), matchRow(2)],
+      null,
+    );
+    await page.reload();
+
+    const workspace = await sourcingWorkspace(page);
+    await expect(
+      workspace.getByText("Scanning… scanned 2 · 2 matches", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.run.runAgain }),
+    ).toBeDisabled();
+
+    const stopResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.stop }).click();
+    expect((await stopResponse).ok()).toBe(true);
+
+    await expect(page.getByText(sourcing.run.stopped)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.run.stop }),
+    ).toHaveCount(0);
+    await expect(workspace.getByText(/Scanning…/u)).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
+    ).toBeEnabled();
+
+    await page.reload();
+    await openReviewStep(page);
+    await expect(candidateItem(page, "Match Person 1")).toHaveCount(0);
+    await expect(candidateItem(page, "Match Person 2")).toHaveCount(0);
+
+    await openSetupStep(page);
+    await requestRun(page);
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Queued…", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("returns to the previous search and keeps its candidates when a later search is stopped", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRole(page, fixture.roleId, fixture.memberId);
+
+    await requestRun(page);
+    await settleSourcingScanPage(fixture.roleId, 1, [matchRow(1)], null);
+    await finishSourcingScanRun(fixture.roleId, 2);
+    await page.reload();
+    await openSetupStep(page);
+
+    const rerun = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.runAgain }).click();
+    expect((await rerun).ok()).toBe(true);
+    // The account-wide Crust gate spaces search admissions two seconds apart,
+    // so the second run's page can be refused as `waiting`; the fixture rolls
+    // a refused claim back, and the worker would retry it too.
+    await expect(async () => {
+      await settleSourcingScanPage(fixture.roleId, 1, [matchRow(2)], null);
+    }).toPass({ intervals: [1_000] });
+    await page.reload();
+
+    const workspace = await sourcingWorkspace(page);
+    await expect(
+      workspace.getByText("Scanning… scanned 1 · 1 matches", { exact: true }),
+    ).toBeVisible();
+
+    const stopResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.stop }).click();
+    expect((await stopResponse).ok()).toBe(true);
+    await expect(page.getByText(sourcing.run.stopped)).toBeVisible();
+
+    await page.reload();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(
+        /^Scanned 1 · 1 matches, 0 near misses/u,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.run.runAgain }),
+    ).toBeEnabled();
+
+    await openReviewStep(page);
+    await expect(candidateItem(page, "Match Person 1")).toBeVisible();
+    await expect(candidateItem(page, "Match Person 2")).toHaveCount(0);
+  });
+});
+
 test.describe("the Sourcing tab's action footer estimate and credit-cap confirmation (S4, PRO-304)", () => {
   test("shows the action footer's estimate line, re-projected for the selected count", async ({
     page,

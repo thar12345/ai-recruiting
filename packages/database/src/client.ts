@@ -3538,6 +3538,14 @@ export function createDatabase(
       }
       return sourcingRun.requestSourcingRun(...arguments_);
     },
+    stopSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunPort["stopSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.stopSourcingRun(...arguments_);
+    },
     requestSourcingRunRescore: async (
       ...arguments_: Parameters<SourcingRunPort["requestSourcingRunRescore"]>
     ) => {

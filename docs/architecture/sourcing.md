@@ -55,7 +55,8 @@ describes the removed engine.
 9. **Run.** `runSourcingSearchAction` compiles the approved version and calls
    `request_sourcing_run`. A checklist version emits
    `provena/sourcing-scan.requested.v1`. A legacy-spec version emits
-   `provena/sourcing-run.requested.v1`.
+   `provena/sourcing-run.requested.v1`. A Member can stop the run before it
+   finishes. See [sourcing-runs.md](sourcing-runs.md#stopping-a-run).
 10. **Scan, judge, continue, review.** See [sourcing-runs.md](sourcing-runs.md).
     An approved Candidacy joins the Role's Ready pool. The publish gate then hands
     it to [outreach-and-sending.md](outreach-and-sending.md).
@@ -259,7 +260,9 @@ A Focus page carries no profile in its rows. The Cards view does.
 - A paid call is never billed twice. The legacy run has zero retries. Scan pages
   use the provider-effect fence. Judge batches are idempotent and bounded.
   Rescore makes no provider calls.
-- One active run per Role. Decisions on a superseded run are refused.
+- One active run per Role. Decisions on a superseded run are refused. A stopped
+  run is `cancelled`, is never a thread's or the Role's newest run and holds no
+  review candidates.
 - An import never approves, publishes or sends. It reuses an existing person and
   Candidacy without changing a decision, and a suppression match stops the URL
   before any fetch.

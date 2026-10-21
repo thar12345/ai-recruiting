@@ -82,6 +82,7 @@ function databaseHandle(
     persistSourcingRunChunk: vi.fn(),
     requestSourcingRun: vi.fn(),
     requestSourcingRunRescore: vi.fn(),
+    stopSourcingRun: vi.fn(),
     claimSourcingScanPage: vi.fn(),
     markSourcingScanPageDispatched: vi.fn(),
     settleSourcingScanPage: vi.fn(),

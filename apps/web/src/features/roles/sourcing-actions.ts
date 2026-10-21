@@ -22,6 +22,7 @@ import {
   setSourcingAnalysisSuggestionStatus,
   setSourcingStrategyApproval,
   stopSourcingChatTurn,
+  stopSourcingRun,
   type SourcingChecklistTuningEdit,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -54,6 +55,7 @@ import type {
   SourcingChecklistTuningActionState,
   SourcingRunActionState,
   SourcingRescoreActionState,
+  SourcingRunStopActionState,
   SourcingThreadActionState,
 } from "@/features/roles/sourcing-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
@@ -1942,6 +1944,71 @@ export async function requestSourcingRunRescoreAction(
     conflict: "conflict",
   } as const;
   return Object.freeze({ status: "error", code: codes[result.outcome] });
+}
+
+const stopRunInputSchema = z
+  .object({ roleId: z.uuid(), runId: z.uuid() })
+  .strict();
+
+function runStopState(
+  value: Exclude<SourcingRunStopActionState, { status: "idle" }>,
+): SourcingRunStopActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * PRO-454. Stop a search before it finishes, to save the provider credits the
+ * rest of it would spend.
+ *
+ * The browser names the Role and the run; the door checks that the run belongs
+ * to the Role and that the Member may act on it. A search that finished first
+ * is refused rather than undone, and the refresh then shows its results.
+ */
+export async function stopSourcingRunAction(
+  _previousState: SourcingRunStopActionState,
+  formData: FormData,
+): Promise<SourcingRunStopActionState> {
+  const actor = await requireActiveMember();
+  const input = stopRunInputSchema.safeParse(
+    exactFormData(formData, new Set(["roleId", "runId"])),
+  );
+  if (!input.success) {
+    return runStopState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    stopSourcingRun(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      roleId: input.data.roleId,
+      runId: input.data.runId,
+    }),
+  );
+  if (result === null) {
+    return runStopState({ code: "unavailable", status: "error" });
+  }
+
+  if (!result.ok) {
+    switch (result.error.code) {
+      case "sourcing_run_forbidden":
+        return redirect("/not-authorized");
+      case "sourcing_run_already_finished":
+        refresh();
+        return runStopState({ code: "already-finished", status: "error" });
+      case "sourcing_run_not_found":
+        return runStopState({ code: "not-found", status: "error" });
+      case "sourcing_run_not_stoppable":
+        return runStopState({ code: "not-stoppable", status: "error" });
+      case "role_locked":
+        return runStopState({ code: "role-locked", status: "error" });
+      case "sourcing_run_invalid":
+        return runStopState({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  refresh();
+  return runStopState({ status: "stopped" });
 }
 
 // ---------------------------------------------------------------------------

@@ -20,6 +20,7 @@ import {
   PlayIcon,
   PowerIcon,
   SparklesIcon,
+  SquareIcon,
   Undo2Icon,
 } from "lucide-react";
 
@@ -59,17 +60,20 @@ import {
   findMoreSourcingMatchesAction,
   runSourcingSearchAction,
   setSourcingStrategyApprovalAction,
+  stopSourcingRunAction,
 } from "@/features/roles/sourcing-actions";
 import {
   idleSourcingActivationActionState,
   idleSourcingAnalysisActionState,
   idleSourcingApprovalActionState,
   idleSourcingRunActionState,
+  idleSourcingRunStopActionState,
   type SourcingAnalysisActionErrorCode,
   type SourcingAnalysisActionState,
   type SourcingApprovalActionState,
   type SourcingActivationActionState,
   type SourcingRunActionState,
+  type SourcingRunStopActionState,
 } from "@/features/roles/sourcing-action-state";
 import { sourcingStepHref } from "@/features/roles/sourcing-step-view-model";
 import type {
@@ -277,6 +281,46 @@ function RunRequestFeedback({
       <AlertDescription>
         {t(`run.error.${runErrorKeys[state.code]}`)}
       </AlertDescription>
+    </Alert>
+  );
+}
+
+const runStopErrorKeys = {
+  "already-finished": "alreadyFinished",
+  "invalid-request": "invalidRequest",
+  "not-found": "notFound",
+  "not-stoppable": "notStoppable",
+  "role-locked": "roleLocked",
+  unavailable: "unavailable",
+} as const;
+
+/**
+ * What pressing Stop search reported. A stopped search and one that had
+ * already finished are information, not failures, so they are a status; the
+ * status line itself has moved on to the previous run by the time they show.
+ */
+function RunStopFeedback({
+  id,
+  state,
+  t,
+}: Readonly<{ id: string; state: SourcingRunStopActionState; t: Translate }>) {
+  if (state.status === "idle") return null;
+  if (state.status === "stopped") {
+    return (
+      <Alert id={id} role="status">
+        <AlertDescription>{t("run.stopped")}</AlertDescription>
+      </Alert>
+    );
+  }
+  const text = t(`run.stopError.${runStopErrorKeys[state.code]}`);
+  return state.code === "already-finished" ? (
+    <Alert id={id} role="status">
+      <AlertDescription>{text}</AlertDescription>
+    </Alert>
+  ) : (
+    <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertDescription>{text}</AlertDescription>
     </Alert>
   );
 }
@@ -868,6 +912,21 @@ export function SourcingActionFooter({
     view.runBlockedReason === "other_thread_run_active" ? view.activeRun : null;
   const ownRunActive =
     view.runActive && view.runBlockedReason !== "other_thread_run_active";
+  // A rescore spends no credit and a single-shot search has nothing to stop
+  // once it is running, so neither offers Stop; the door refuses both too.
+  const stoppableRun =
+    ownRunActive &&
+    !archived &&
+    view.activeRun !== null &&
+    view.activeRun.ownedByViewedThread &&
+    !(
+      view.latestRun?.id === view.activeRun.runId &&
+      (view.latestRun.lineageKind === "rescore" ||
+        (view.latestRun.requestedMatchCount === null &&
+          view.latestRun.status !== "queued"))
+    )
+      ? view.activeRun
+      : null;
   const statusId = useId();
   const approvalErrorId = useId();
   const activationErrorId = useId();
@@ -878,6 +937,7 @@ export function SourcingActionFooter({
   const otherThreadRunId = useId();
   const runReasonId = useId();
   const runErrorId = useId();
+  const runStopFeedbackId = useId();
   const batchSizeId = useId();
   const findMoreErrorId = useId();
   const findMoreSelectId = useId();
@@ -933,12 +993,23 @@ export function SourcingActionFooter({
   const [batchSize, setBatchSize] = useState<SourcingRunBatchSize>(300);
   const [requestedMatchCount, setRequestedMatchCount] =
     useState<SourcingRunRequestedMatchCount>(50);
+  // What a stop reported belongs to the press that caused it, so asking for
+  // the next search clears it rather than leaving it beside an unrelated run.
+  const [stopNoteDismissed, setStopNoteDismissed] = useState(false);
   const [runState, runFormAction, isRunPending] = useActionState(
     (previousState: SourcingRunActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
+      setStopNoteDismissed(true);
       return runSourcingSearchAction(previousState, formData);
     },
     idleSourcingRunActionState,
+  );
+  const [stopRunState, stopRunFormAction, isStopRunPending] = useActionState(
+    (previousState: SourcingRunStopActionState, formData: FormData) => {
+      setStopNoteDismissed(false);
+      return stopSourcingRunAction(previousState, formData);
+    },
+    idleSourcingRunStopActionState,
   );
   // S4 (PRO-304). The credit-cap confirmation: Run opens this instead of
   // submitting directly whenever the re-projected estimate exceeds the cap.
@@ -970,6 +1041,7 @@ export function SourcingActionFooter({
   const [findMoreState, findMoreFormAction, isFindMorePending] = useActionState(
     (previousState: SourcingRunActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
+      setStopNoteDismissed(true);
       return findMoreSourcingMatchesAction(previousState, formData);
     },
     idleSourcingRunActionState,
@@ -979,6 +1051,7 @@ export function SourcingActionFooter({
       isAnalyzePending ||
       isActivationPending ||
       isRunPending ||
+      isStopRunPending ||
       isFindMorePending,
   );
   const [findMoreCreditCapDialogOpen, setFindMoreCreditCapDialogOpen] =
@@ -1206,6 +1279,30 @@ export function SourcingActionFooter({
         >
           {statusLine}
         </p>
+        {stoppableRun === null ? null : (
+          <form action={stopRunFormAction} aria-busy={isStopRunPending}>
+            <input name="roleId" type="hidden" value={view.roleId} />
+            <input name="runId" type="hidden" value={stoppableRun.runId} />
+            <Button
+              aria-describedby={statusId}
+              className={touchTarget}
+              disabled={isStopRunPending}
+              type="submit"
+              variant="outline"
+            >
+              {isStopRunPending ? (
+                <LoaderCircleIcon
+                  aria-hidden="true"
+                  className="animate-spin motion-reduce:animate-none"
+                  data-icon="inline-start"
+                />
+              ) : (
+                <SquareIcon aria-hidden="true" data-icon="inline-start" />
+              )}
+              {isStopRunPending ? t("run.stopping") : t("run.stop")}
+            </Button>
+          </form>
+        )}
         {reviewPrimaryLink}
         {viewCandidatesLink}
       </div>
@@ -1535,6 +1632,13 @@ export function SourcingActionFooter({
         t={t}
       />
       <RunRequestFeedback id={runErrorId} state={runState} t={t} />
+      <RunStopFeedback
+        id={runStopFeedbackId}
+        state={
+          stopNoteDismissed ? idleSourcingRunStopActionState : stopRunState
+        }
+        t={t}
+      />
       <RunRequestFeedback id={findMoreErrorId} state={findMoreState} t={t} />
 
       {view.threadId === null || dialogAnalysis === null ? null : (

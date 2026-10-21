@@ -248,6 +248,30 @@ export const idleSourcingRunActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingRunActionState);
 
+/**
+ * PRO-454. What stopping a search tells the Member who pressed Stop. `stopped`
+ * carries nothing: the refresh that follows shows the Role as it was before
+ * the search, and credits already spent stay on the stopped run. `already-
+ * finished` means the search completed first; its results are then already in
+ * the Review step and nothing was undone.
+ */
+export type SourcingRunStopActionErrorCode =
+  | "already-finished"
+  | "invalid-request"
+  | "not-found"
+  | "not-stoppable"
+  | "role-locked"
+  | "unavailable";
+
+export type SourcingRunStopActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingRunStopActionErrorCode; status: "error" }>
+  | Readonly<{ status: "stopped" }>;
+
+export const idleSourcingRunStopActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingRunStopActionState);
+
 export type SourcingRescoreActionState =
   | Readonly<{ status: "idle" | "complete" }>
   | Readonly<{
