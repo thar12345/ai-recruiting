@@ -171,7 +171,14 @@ note goes to `candidate_state_events.reason` and is optional for every target,
 including the three outcomes. `rejected_by_client` is reachable from
 `introduced` as well, because a Role with client review switched off reaches
 `introduced` without an earlier client decision. `private.load_role_candidate_stages`
-is the matching read and keeps listing a candidacy at an outcome. Neither door
+is the matching read and keeps listing a candidacy at an outcome.
+`private.load_role_candidates` is the web read behind the Candidates tab. It
+returns one summary row, with a count for each of the 16 states, followed by one
+page of candidacies. Each row carries the person's name, title and company, the
+tier and score, the current state and whether a campaign membership is LinkedIn
+only. The caller may narrow the rows to one state; the counts are never
+narrowed. It checks the active Member pair and an active Company, and an
+archived Role stays readable. Neither door
 touches the weekly approval count, which reads the latest state of each approved
 candidacy and keeps counting one that has been hired, has declined an offer or
 has been rejected by the client; only a correction to `client_passed` removes it.

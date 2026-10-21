@@ -415,6 +415,13 @@ describe("schema compatibility", () => {
     // Provider text-space comparison must agree with the protected SQL helper.
     // Only the worker minimum advances; the stored floor remains compatible.
     //
+    // 20261021003621 adds private.load_role_candidates (PRO-468), the web-only
+    // read behind the Candidates tab. It is purely additive, so the stored
+    // ledger floor and the worker minimum stay. The web build now draws that
+    // tab from the door, so its minimum follows the head: against a database
+    // without the door the tab would fail at a Member's visit, so readiness
+    // fails first.
+    //
     // 20261021003749 adds the analysis kind of sourcing chat turn and the strategy
     // analysis suggestions (PRO-467). The web workspace read gives every turn
     // object kind and analysis keys that the previous web decoder, which checks

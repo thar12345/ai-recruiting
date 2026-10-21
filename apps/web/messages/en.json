@@ -1835,66 +1835,15 @@
         }
       },
       "candidates": {
-        "actions": {
-          "changeStateLabel": "Change candidate state",
-          "exportHeyReach": "Export to HeyReach",
-          "suppress": "Suppress candidate"
-        },
-        "contact": {
-          "title": "Contact",
-          "verified": "Verified",
-          "verifiedBadge": "Contact verified",
-          "pending": "Pending enrichment",
-          "notEnriched": "Not enriched yet",
-          "enrichedAtPublish": "Contact data is enriched at publish time."
-        },
         "delivery": {
           "linkedinOnly": "LinkedIn only"
-        },
-        "drawer": {
-          "close": "Close candidate details",
-          "linkedin": "View LinkedIn",
-          "profileMeta": "{role} at {company} · {tenure}",
-          "reasonTitle": "Why this candidate",
-          "summaryTitle": "Profile summary"
         },
         "filters": {
           "label": "Filter candidates by pipeline state",
           "all": "All {count, number}",
-          "surfaced": "Surfaced {count, number}",
-          "cplApproved": "CPL-approved {count, number}",
-          "inSequence": "In sequence {count, number}",
-          "replied": "Replied {count, number}",
-          "submitted": "Submitted {count, number}",
-          "clientApproved": "Client-approved {count, number}",
           "more": "More states",
-          "moreLabel": "Filter by another pipeline state"
-        },
-        "messages": {
-          "title": "Messages",
-          "channels": {
-            "email": "Email",
-            "linkedin": "LinkedIn",
-            "slack": "Slack"
-          },
-          "empty": "No messages yet",
-          "emptyDescription": "Email and LinkedIn replies, plus Slack client decisions, will appear here.",
-          "emptyBadge": "Waiting for activity",
-          "syncTitle": "Conversation sync",
-          "syncDescription": "Email, LinkedIn, and Slack activity is read-only here and attached to the candidate record."
-        },
-        "replyLabels": {
-          "interested": "Replied · Interested",
-          "notInterested": "Replied · Not interested",
-          "autoReply": "Replied · Auto-reply",
-          "other": "Replied · Other"
-        },
-        "suppression": {
-          "title": "Suppress {candidate}?",
-          "description": "This prevents contact for this and future roles at {company}.",
-          "impactTitle": "Company-wide suppression",
-          "impactDescription": "The candidate remains in the audit trail, but all active sequences stop.",
-          "confirm": "Suppress candidate"
+          "moreLabel": "Filter by another pipeline state",
+          "state": "{state} {count, number}"
         },
         "states": {
           "surfaced": "Surfaced",
@@ -1902,7 +1851,6 @@
           "cplRejected": "CPL-rejected",
           "published": "Published",
           "inSequence": "In sequence",
-          "inSequenceStep": "In sequence · step {step, number}",
           "replied": "Replied",
           "submitted": "Submitted",
           "clientApproved": "Client-approved",
@@ -1920,25 +1868,27 @@
           "descriptionAll": "Every candidate across the role pipeline.",
           "descriptionFiltered": "Candidates currently in {state}.",
           "total": "{count, number} total",
-          "caption": "Candidates in the selected pipeline state",
+          "caption": "Candidates of this role and their current pipeline state",
           "columns": {
             "candidate": "Candidate",
             "companyRole": "Company · role",
             "tier": "Tier",
             "state": "State"
           },
-          "openCandidate": "Open details for {name}",
           "companyRole": "{company} · {role}",
           "emptyTitle": "No candidates in this state",
           "emptyDescription": "Choose another filter to see the rest of the pipeline.",
           "clearFilter": "Show all candidates",
-          "showing": "Showing {count, number}",
-          "rowHint": "Select a candidate name to open details"
+          "showingOf": "Showing {count, number} of {total, number}",
+          "notScored": "Not scored",
+          "unknownCompanyRole": "Company and title not provided",
+          "emptyAllTitle": "No candidates yet",
+          "emptyAllDescription": "Candidates appear here once sourcing surfaces them for this role.",
+          "unavailableTitle": "Candidates could not be loaded",
+          "unavailableDescription": "Reload the page to try again. Nothing was changed.",
+          "scrollRegionLabel": "Role candidates and their pipeline states; scroll horizontally for all columns"
         },
         "tierScore": "{score, number} · Tier {tier, number}",
-        "timeline": {
-          "title": "Pipeline timeline"
-        },
         "progress": {
           "title": "Post-introduction progress",
           "description": "Record what happens after a candidate is introduced to the client, then the final outcome. Each step is saved to the candidate's history and cannot be undone here.",
@@ -1991,6 +1941,13 @@
             "unavailable": "We could not confirm the save. Retry sends the same request, so nothing is recorded twice.",
             "reload": "Reload"
           }
+        },
+        "tierOnly": "Tier {tier, number}",
+        "pagination": {
+          "label": "Candidate pages",
+          "page": "Page {page, number} of {pages, number}",
+          "previous": "Previous",
+          "next": "Next"
         }
       }
     },

@@ -45,6 +45,7 @@ import type {
   SourcingReviewFacetsPort,
   SourcingStatusPort,
   CandidateStagePort,
+  RoleCandidatesPort,
   SourcingLabelCalibrationPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
@@ -186,6 +187,7 @@ import { createLinkedInImportRepository } from "./linkedin-import-repository.ts"
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
 import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
+import { createRoleCandidatesRepository } from "./role-candidates-repository.ts";
 import { createSourcingLabelCalibrationRepository } from "./sourcing-label-calibration-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
@@ -371,6 +373,7 @@ export interface Database
     SourcingReviewFacetsPort,
     SourcingStatusPort,
     CandidateStagePort,
+    RoleCandidatesPort,
     SourcingLabelCalibrationPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
@@ -818,6 +821,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const candidateStage = createCandidateStageRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const roleCandidates = createRoleCandidatesRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3557,6 +3564,12 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return candidateStage.loadRoleCandidateStages(...arguments_);
+    },
+    loadRoleCandidates: async (
+      ...arguments_: Parameters<RoleCandidatesPort["loadRoleCandidates"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleCandidates.loadRoleCandidates(...arguments_);
     },
     loadSourcingLabelQueue: async (
       ...arguments_: Parameters<
