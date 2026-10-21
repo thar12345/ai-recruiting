@@ -68,7 +68,7 @@ export async function verifyCandidateReviewProductionMaintenance(
   await verifyPlatform(environment);
 }
 
-/** Admit only the reviewed Outreach source and exact sending-readiness target. */
+/** Admit the reviewed weekly sending transition through the retained Outreach selector. */
 export async function verifyOutreachProductionMaintenance(
   environment: Environment,
   verifyPlatform = verifyStagingMaintenance,
@@ -80,13 +80,13 @@ export async function verifyOutreachProductionMaintenance(
     !maintenanceEnvironmentMatches(
       environment.APP_ENV,
       environment.GITHUB_REF,
-      "outreach",
+      "weekly_sending",
       environment.SUPABASE_PROJECT_REF,
       environment.APP_VERSION,
     ) ||
     environment.INNGEST_ENVIRONMENT !== "production" ||
-    target !== "20261019172537" ||
-    floor !== "20261019064524" ||
+    target !== "20261021042258" ||
+    floor !== "20261021042258" ||
     [
       environment.SENDING_RELEASE_ENABLED,
       environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,

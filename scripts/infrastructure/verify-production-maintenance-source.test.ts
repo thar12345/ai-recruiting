@@ -63,6 +63,7 @@ esac
     const valid = execute();
     assert.equal(valid.status, 0, valid.stderr);
     assert.equal(valid.stdout, "");
+    assert.equal(execute({ SOURCE_PROFILE: "weekly_sending" }).status, 0);
     for (const patch of [
       { GITHUB_REF: "refs/heads/main" },
       { GITHUB_REF: `refs/heads/release-candidate/${"b".repeat(40)}` },
@@ -128,7 +129,7 @@ test("production preparation, snapshot and explicit bridge retain source and rel
   );
   assert.match(
     deploy,
-    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE=outreach bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
+    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE=weekly_sending bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
   );
   assert.match(deploy, /\.head_sha == \$sha and \.head_branch == \$branch/u);
   assert.match(deploy, /--arg branch "\$\{GITHUB_REF#refs\/heads\/\}"/u);
@@ -217,4 +218,22 @@ test("gate restoration requires prior successful production for the exact candid
     deploy,
     /sourcing_contract_bridge="\$\{OUTREACH_CONTRACT_BRIDGE\}"/u,
   );
+});
+
+test("weekly sending preparation and snapshot workflows expose the exact new source profile", () => {
+  for (const name of [
+    "prepare-staging-maintenance",
+    "backup-staging-maintenance",
+    "prepare-production-sourcing-maintenance",
+    "backup-production-sourcing-maintenance",
+  ]) {
+    const source = readFileSync(
+      new URL(`../../.github/workflows/${name}.yml`, import.meta.url),
+      "utf8",
+    );
+    assert.match(source, /- weekly_sending/u);
+    assert.match(source, /WORKERS_DRAINED/u);
+    assert.match(source, /release-batches-cli.ts manual/u);
+    assert.doesNotMatch(source, /db:hosted:provision/u);
+  }
 });

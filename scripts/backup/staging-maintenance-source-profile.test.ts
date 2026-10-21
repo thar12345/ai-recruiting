@@ -87,6 +87,7 @@ test("review source pins the hosted October 8 contract without changing older pr
     "focus",
     "submissions",
     "outreach",
+    "weekly_sending",
   ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];
@@ -292,5 +293,85 @@ test("Outreach source admits only its exact ledger, runtime windows and hosted t
   );
   assert.throws(() =>
     stagingMaintenanceSourceFromLedger("20261017021312", "20261014222656"),
+  );
+});
+
+test("weekly sending source pins the serving ledger and distinct runtime windows", () => {
+  const profile = "weekly_sending";
+  const sha = "a".repeat(40);
+  assert.deepEqual(stagingMaintenanceSources[profile], {
+    head: "20261021003621",
+    floor: "20261019064524",
+    webMinimum: "20261021003621",
+    workerMinimum: "20261020221139",
+  });
+  for (const [environment, ref, project] of [
+    ["staging", "refs/heads/main", "awlmdhtbmdygijyshhyp"],
+    [
+      "production",
+      `refs/heads/release-candidate/${sha}`,
+      "rnhlaavrhzcjalzhsomi",
+    ],
+  ]) {
+    assert.equal(
+      maintenanceEnvironmentMatches(environment, ref, profile, project, sha),
+      true,
+    );
+    assert.equal(
+      maintenanceEnvironmentMatches(
+        environment,
+        ref,
+        profile,
+        "unexpected",
+        sha,
+      ),
+      false,
+    );
+    for (const worker of [false, true]) {
+      const minimum = worker ? "20261020221139" : "20261021003621";
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          profile,
+          environment,
+          worker,
+          minimum,
+          "20261021003621",
+        ),
+        true,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          profile,
+          environment,
+          worker,
+          "20261019064524",
+          "20261021003621",
+        ),
+        false,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          profile,
+          environment,
+          worker,
+          minimum,
+          "20261021003753",
+        ),
+        false,
+      );
+    }
+  }
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      `refs/heads/release-candidate/${sha}`,
+      profile,
+      "rnhlaavrhzcjalzhsomi",
+      "b".repeat(40),
+    ),
+    false,
+  );
+  assert.throws(() =>
+    stagingMaintenanceSourceFromLedger("20261021003621", "20261021003621"),
   );
 });

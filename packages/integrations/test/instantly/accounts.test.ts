@@ -366,7 +366,7 @@ describe("configureMailbox", () => {
     },
   );
 
-  it("never writes a daily limit", async () => {
+  it("leaves the daily limit unchanged when omitted", async () => {
     const harness = createHarness(() =>
       jsonResponse(fixture("account-warming-documented.json")),
     );
@@ -380,6 +380,32 @@ describe("configureMailbox", () => {
       first_name: "Sarah",
       last_name: "Chen",
     });
+  });
+
+  it("writes the explicitly requested 150-email provider limit", async () => {
+    const harness = createHarness(() =>
+      jsonResponse(fixture("account-warming-documented.json")),
+    );
+    await harness.adapter.configureMailbox(
+      { email: EMAIL, dailyLimit: 150 },
+      context(),
+    );
+    expect(harness.requests[0]?.body).toEqual({ daily_limit: 150 });
+  });
+
+  it("refuses an unsupported daily limit before HTTP", async () => {
+    const harness = createHarness(() => jsonResponse({}));
+    const outcome = await harness.adapter.configureMailbox(
+      // @ts-expect-error Exercise the untrusted runtime boundary.
+      { email: EMAIL, dailyLimit: 151 },
+      context(),
+    );
+    expect(outcome).toMatchObject({
+      outcome: "rejected",
+      errorCode: "provider_request_invalid",
+      retryable: false,
+    });
+    expect(harness.requests).toHaveLength(0);
   });
 
   // Provena composes the closing into the message, so the account's signature

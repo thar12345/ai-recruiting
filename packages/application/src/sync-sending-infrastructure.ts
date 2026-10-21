@@ -112,7 +112,8 @@ export type SendingSyncCounts = Readonly<{
 
 export const mailboxConfigureEffectName = "instantly_mailbox_configure";
 export const mailboxIdentityEffectName = "instantly_mailbox_identity";
-const mailboxRampEffectName = "instantly_mailbox_disable_slow_ramp";
+const mailboxSendingLimitsEffectName =
+  "instantly_mailbox_align_sending_limits_v1";
 const mailboxResourceType = "email_account";
 /**
  * The name under which the identity carry derives its subject. Part of every
@@ -283,6 +284,7 @@ async function performConfigure(
       firstName: candidate.firstName,
       lastName: candidate.lastName,
       slowRamp: false,
+      dailyLimit: 150,
     },
     context,
   );
@@ -337,6 +339,7 @@ async function reconcileConfigure(
   if (
     result.mailbox === null ||
     result.mailbox.slowRampEnabled !== false ||
+    result.mailbox.dailyLimit !== 150 ||
     identityDiffers(candidate, result.mailbox)
   ) {
     return Object.freeze({ observedAt, state: "absent" });
@@ -506,21 +509,21 @@ async function carryIdentity(
   if (done === "done") run.counts.identityPatched += 1;
 }
 
-async function alignProviderRamp(
+async function alignProviderSendingLimits(
   run: Run,
   candidate: SyncMailboxCandidate,
 ): Promise<void> {
   const done = await runEffect(
     run,
     {
-      effectName: mailboxRampEffectName,
+      effectName: mailboxSendingLimitsEffectName,
       provider: "instantly",
       subjectId: candidate.sendingInboxId,
     },
     candidate,
     async (identity) => {
       const configured = await run.provider.configureMailbox(
-        { email: candidate.email, slowRamp: false },
+        { email: candidate.email, slowRamp: false, dailyLimit: 150 },
         effectContext(run.command, identity),
       );
       return configured.outcome === "accepted"
@@ -530,14 +533,17 @@ async function alignProviderRamp(
     async (identity) => {
       const result = await readBack(run, candidate, identity);
       if (!result.ok) return indeterminate(result.failure);
-      if (result.mailbox?.slowRampEnabled == null) {
+      if (
+        result.mailbox?.slowRampEnabled == null ||
+        result.mailbox.dailyLimit == null
+      ) {
         return {
           state: "indeterminate",
-          reasonCode: "mailbox_ramp_unobserved",
+          reasonCode: "mailbox_sending_limits_unobserved",
         };
       }
       const observedAt = run.command.now();
-      return result.mailbox.slowRampEnabled
+      return result.mailbox.slowRampEnabled || result.mailbox.dailyLimit !== 150
         ? { observedAt, state: "absent" }
         : { externalId: candidate.email, observedAt, state: "confirmed" };
     },
@@ -585,10 +591,13 @@ async function observeCandidate(
     // the provider again and carries any remaining difference.
     await configureOnce(run, candidate);
   } else {
-    // Provena owns the sending ramp. Existing provider setup must not retain a
-    // second, lower ramp after the canonical policy starts at its daily cap.
-    if (!observation.setupPending && observation.slowRampEnabled === true) {
-      await alignProviderRamp(run, candidate);
+    // Align existing accounts with the canonical provider capacity and avoid a
+    // second, lower ramp after the policy starts at its full daily allowance.
+    if (
+      !observation.setupPending &&
+      (observation.slowRampEnabled === true || observation.dailyLimit !== 150)
+    ) {
+      await alignProviderSendingLimits(run, candidate);
     }
     if (!candidate.hasSent && identityDiffers(candidate, observation)) {
       await carryIdentity(run, candidate);

@@ -1,4 +1,4 @@
-import { ResponseError, type Instantly } from "@instantlyai/sdk";
+import { RequiredError, ResponseError, type Instantly } from "@instantlyai/sdk";
 import type {
   MailboxConfiguration,
   MailboxObservation,
@@ -59,16 +59,14 @@ function toWarmupAnalytics(
   });
 }
 
-/**
- * Only the fields the caller set are sent, so an omitted field is left as the
- * provider has it. Two fields have no way in. `daily_limit`, because Provena's
- * cap is a stored policy row and is never written to the provider. And
- * `signature`, because Provena composes the closing into the message body: the
- * account's signature is nullable at Instantly and is left at the null a new
- * account starts with, so this never writes it either way.
- */
+/** Omitted settings and account signatures are left unchanged. */
 function toPatchBody(input: MailboxConfiguration) {
+  if (input.dailyLimit !== undefined && input.dailyLimit !== 150)
+    throw new RequiredError("dailyLimit", "provider_request_invalid");
   return {
+    ...(input.dailyLimit === undefined
+      ? {}
+      : { daily_limit: input.dailyLimit }),
     ...(input.firstName === undefined ? {} : { first_name: input.firstName }),
     ...(input.lastName === undefined ? {} : { last_name: input.lastName }),
     ...(input.slowRamp === undefined

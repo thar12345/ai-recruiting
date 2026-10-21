@@ -116,13 +116,27 @@ after capture is in [triage.md](triage.md).
 
 | Field               | Meaning                                                                                  |
 | ------------------- | ---------------------------------------------------------------------------------------- |
-| Time zone, weekdays | A fixed business time zone and weekday set.                                              |
+| Time zone, weekdays | America/Chicago every day; 08:00–19:00 is 09:00–20:00 Toronto.                           |
 | Window              | Start and end minutes of the sending day.                                                |
-| Inbox daily cap     | Maximum per mailbox. `sending_inboxes.daily_cap` may not exceed it.                      |
-| Ramp                | Starting allowance and daily step. Restarts after consecutive confirmed zero days.       |
+| Inbox daily cap     | 150 per mailbox, matching the configured provider capacity.                              |
+| Ramp                | Starts at the full provider capacity, including after confirmed inactivity.              |
 | Release interval    | Minimum minutes between releases.                                                        |
 | Halt thresholds     | Bounce and complaint rates that halt a mailbox.                                          |
 | Mailboxes per Role  | `maximumRoleInboxes` in `packages/application/src/outreach-sending.ts`, enforced in SQL. |
+
+The CPL controls outreach volume through candidate publication and campaign
+launch. Provena has no separate 30-email business limit. Its ledger still reserves
+capacity for initial emails and follow-ups within Instantly's configured
+150-email mailbox limit. Smaller explicit test grants retain their own budgets.
+Existing authorized days retain their original allowance; newly planned days use
+the current policy. Campaign new-lead ceilings grow with the authorized daily
+allowance. Smaller days retain their previous wire ceiling so stored request
+identities remain stable; the total daily limit still bounds all sends.
+
+Mailbox synchronization sets both existing and newly provisioned Instantly
+accounts to 150 daily emails and disables the extra provider ramp through durable
+effect claims. A lower observed provider limit continues to constrain release
+until readback observes the change. Observe-only sync never configures accounts.
 
 Day allowance logic is `deriveSendingDayAllowance` and `deriveSendingRampCeiling`
 in `packages/domain/src/sending/day-policy.ts`, with `calendar.ts`. Provider

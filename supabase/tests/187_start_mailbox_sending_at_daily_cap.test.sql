@@ -10,20 +10,20 @@ select ok(exists (
 ), 'the starting allowance revision preserves the existing runtime floor');
 
 select is((select ramp_start::integer from private.current_sending_policy()),
-  30, 'the policy reader starts newly planned mailbox days at 30');
+  150, 'the policy reader starts newly planned mailbox days at 150');
 
 select is((select inbox_daily_send_cap::integer from private.current_sending_policy()),
-  30, 'initial emails and follow-ups still share a daily maximum of 30');
+  150, 'initial emails and follow-ups still share a daily maximum of 150');
 
 select is((select private.sending_ramp_ceiling(
   inbox_daily_send_cap::integer, ramp_start::integer, ramp_increment::integer, 1
 ) from private.current_sending_policy()),
-  30, 'the first sending day and a restarted ramp both allow 30');
+  150, 'the first sending day and a restarted ramp both allow 150');
 
 select is((select private.sending_ramp_ceiling(
   inbox_daily_send_cap::integer, ramp_start::integer, ramp_increment::integer, 3
 ) from private.current_sending_policy()),
-  30, 'later sending days stay capped at 30');
+  150, 'later sending days stay capped at 150');
 
 select is((select minimum_warmup_hours::integer = 96 and minimum_health_score = 70
   and ramp_increment = 4 and ramp_restart_days = 7
@@ -112,10 +112,10 @@ select is(private.ensure_mailbox_send_ledger(pg_temp.s187(91),
   'ready', 'the real worker door opens the first mailbox day');
 set local role provena_migrator;
 select ok((select total_allowance=30 and ramp_day=1
-  and policy_snapshot_json->'dayPolicy'->>'rampStart'='30'
+  and policy_snapshot_json->'dayPolicy'->>'rampStart'='150'
   from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s187(61)
     and policy_day=date '2026-11-02'),
-  'the first persisted day authorizes 30 and pins the starting policy');
+  'the first persisted day respects the lower provider cap and pins the 150-email policy');
 
 set local role provena_worker;
 select is(private.ensure_mailbox_send_ledger(pg_temp.s187(91),

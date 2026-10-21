@@ -430,11 +430,12 @@ describe("schema compatibility", () => {
     // completes through a 17-argument door. The head and every floor move to
     // 20261021003753, the analysis prompt v1 activation, whose request door pins the
     // new capability and so needs both runtimes to know it.
-    // Stop-notification processing needs the guarded reducer; older web builds remain compatible.
-    expect(MAX_SCHEMA_REVISION).toBe("20261021042027");
+    // Older workers reject allowances above 30. Raise the database floor so they fail readiness,
+    // and require the new policy/recovery contract before the new worker starts.
+    expect(MAX_SCHEMA_REVISION).toBe("20261021042258");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021003753");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042027");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021003753");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042258");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

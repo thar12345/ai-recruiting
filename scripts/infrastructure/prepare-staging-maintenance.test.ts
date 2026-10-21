@@ -210,7 +210,11 @@ function fixture(
                     : "20261012231252"
                   : profile === "outreach"
                     ? sourceHead
-                    : sourceFloor,
+                    : profile === "weekly_sending"
+                      ? stagingMaintenanceSources[profile][
+                          runtime === "worker" ? "workerMinimum" : "webMinimum"
+                        ]
+                      : sourceFloor,
             runtimeMaximumSchemaRevision:
               profile === "focus" && production ? "20261012220000" : sourceHead,
             sendingReleaseEnabled:
@@ -475,6 +479,7 @@ test("prepares every reviewed source on both hosted environments", async () => {
     "focus",
     "submissions",
     "outreach",
+    "weekly_sending",
   ] as const) {
     for (const production of [false, true]) {
       const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;

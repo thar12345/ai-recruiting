@@ -2,10 +2,11 @@ import {
   type CreateAISalesAgentConfigOutreachSettingsCampaignScheduleSchedulesInnerDays,
   type Instantly,
 } from "@instantlyai/sdk";
-import type {
-  SendingCampaignDay,
-  SendingCampaignPort,
-  SendingCampaignSnapshot,
+import {
+  campaignNewLeadCeiling,
+  type SendingCampaignDay,
+  type SendingCampaignPort,
+  type SendingCampaignSnapshot,
 } from "@provena/application";
 import { z } from "zod";
 import {
@@ -152,7 +153,7 @@ function dayPayload(input: SendingCampaignDay) {
   });
   return {
     daily_limit: value.totalDailyLimit,
-    daily_max_leads: 30,
+    daily_max_leads: campaignNewLeadCeiling(value.totalDailyLimit),
     campaign_schedule: {
       start_date: value.policyDay,
       end_date: value.policyDay,

@@ -65,7 +65,7 @@ export type InboxWarmupWrite = Readonly<{
   /** A lowercase label such as `healthy` or `connection_error`. */
   healthStatus: string;
   observedAt: Date;
-  /** The provider's own daily figure, for display; never Provena's cap. */
+  /** Observed provider capacity; release stays bounded by it until configuration is verified. */
   providerReportedDailyCap: number | null;
   sendingInboxId: string;
   /** True while the provider is still setting the account up. */

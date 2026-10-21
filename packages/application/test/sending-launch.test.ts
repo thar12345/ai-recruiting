@@ -561,6 +561,21 @@ describe("immutable source and control association", () => {
       expect(h.provider.createCampaign).not.toHaveBeenCalled();
     },
   );
+  it("prepares a campaign with the 150-email provider capacity", async () => {
+    const input = source();
+    const result = await prepareSendingLaunchInput(
+      {
+        identity: identity(),
+        source: { ...input, day: { ...input.day, totalDailyLimit: 150 } },
+      },
+      sanitizer,
+    );
+    expect(result).toMatchObject({
+      outcome: "prepared",
+      value: { createInput: { day: { totalDailyLimit: 150 } } },
+    });
+  });
+
   it("hashing canonicalizes object property order and freezes before digest yields", async () => {
     const input = source(),
       original = structuredClone(input);
@@ -607,7 +622,7 @@ describe("immutable source and control association", () => {
   });
   it.each([
     { totalDailyLimit: 0 },
-    { totalDailyLimit: 31 },
+    { totalDailyLimit: 151 },
     { totalDailyLimit: 1.2 },
     { policyDay: "2026-02-30" },
     { timezone: "Mars/Unknown" },

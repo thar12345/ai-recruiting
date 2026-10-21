@@ -229,7 +229,7 @@ describe("campaign contracts over the pinned SDK", () => {
       expect(h.requests).toHaveLength(1);
     },
   );
-  it.each([10, 14, 18, 22, 26, 30, 7])(
+  it.each([10, 14, 18, 22, 26, 30, 7, 60, 150])(
     "configures total allowance %i unchanged, never account limits or headroom",
     async (limit) => {
       const h = harness(() => jsonResponse(campaign({ daily_limit: limit })));
@@ -239,7 +239,7 @@ describe("campaign contracts over the pinned SDK", () => {
       );
       expect(h.requests[0]).toMatchObject({
         method: "PATCH",
-        body: { daily_limit: limit, daily_max_leads: 30 },
+        body: { daily_limit: limit, daily_max_leads: Math.max(30, limit) },
       });
       expect(h.requests[0]?.url.pathname).toBe(`/api/v2/campaigns/${CAMPAIGN}`);
     },
@@ -338,7 +338,7 @@ describe("campaign contracts over the pinned SDK", () => {
     });
     expect(h.requests).toHaveLength(0);
   });
-  it.each([0, -1, 31, 2.5, NaN])(
+  it.each([0, -1, 151, 2.5, NaN])(
     "refuses an unsupported total allowance %s before HTTP",
     async (limit) => {
       const h = harness(() => jsonResponse(campaign()));

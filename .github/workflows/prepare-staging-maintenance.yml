@@ -18,6 +18,7 @@ on:
           - focus
           - submissions
           - outreach
+          - weekly_sending
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true

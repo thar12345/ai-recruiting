@@ -2316,6 +2316,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 337"]),
     version: "20261021042027",
   }),
+  Object.freeze({
+    filename: "20261021042258_expand_weekly_sending_policy.sql",
+    name: "expand_weekly_sending_policy",
+    statements: Object.freeze(["select 338"]),
+    version: "20261021042258",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -3016,6 +3022,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261021003749", "20261021003749"],
       ["20261021003753", "20261021003753"],
       ["20261021042027", "20261021003753"],
+      ["20261021042258", "20261021042258"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -4014,19 +4021,18 @@ test("retired production submission bridge stays closed once the head moves past
 
 test("Outreach bridge accepts only the reviewed source and resumable migration boundaries", () => {
   for (const [head, floor] of [
-    ["20261017021311", "20261014222656"],
-    ["20261019032012", "20261019032012"],
-    ["20261019035514", "20261019035514"],
-    ["20261019064524", "20261019064524"],
-    ["20261019162524", "20261019064524"],
-    ["20261019172537", "20261019064524"],
+    ["20261021003621", "20261019064524"],
+    ["20261021003749", "20261021003749"],
+    ["20261021003753", "20261021003753"],
+    ["20261021042027", "20261021003753"],
+    ["20261021042258", "20261021042258"],
   ] as const) {
     assert.equal(
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261019172537",
-        "20261019064524",
+        "20261021042258",
+        "20261021042258",
       ),
       true,
     );
@@ -4034,8 +4040,8 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261019172538",
-        "20261019064524",
+        "20261021042259",
+        "20261021042258",
       ),
       false,
     );
@@ -4043,14 +4049,19 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261019172537",
-        "20261014222656",
+        "20261021042258",
+        "20261019064524",
       ),
       false,
     );
   }
   for (const [head, floor] of [
     [null, null],
+    ["20261021003621", "20261021003621"],
+    ["20261021003749", "20261019064524"],
+    ["20261021042027", "20261021042027"],
+    ["20261021042258", "20261021003753"],
+    ["20261017021311", "20261014222656"],
     ["20261017021311", "20261017021311"],
     ["20261014222656", "20261014222656"],
     ["20261019162524", "20261014222656"],
@@ -4063,18 +4074,18 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261019172537",
-        "20261019064524",
+        "20261021042258",
+        "20261021042258",
       ),
       false,
     );
   }
 });
 
-test("retired Outreach compatibility refuses the later checked head before database access", async () => {
+test("weekly sending compatibility admits exact populated source and recovery boundaries read-only", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
-  let revision = "20261017021311";
-  let floor = "20261014222656";
+  let revision = "20261021003621";
+  let floor = "20261019064524";
   let ledger = true;
   let stateFunction = true;
   const statements: string[] = [];
@@ -4131,18 +4142,19 @@ test("retired Outreach compatibility refuses the later checked head before datab
     );
     statements.length = 0;
     for (const [head, minimum] of [
-      ["20261017021311", "20261014222656"],
-      ["20261019032012", "20261019032012"],
-      ["20261019035514", "20261019035514"],
-      ["20261019064524", "20261019064524"],
-      ["20261019162524", "20261019064524"],
-      ["20261019172537", "20261019064524"],
+      ["20261021003621", "20261019064524"],
+      ["20261021003749", "20261021003749"],
+      ["20261021003753", "20261021003753"],
+      ["20261021042027", "20261021003753"],
+      ["20261021042258", "20261021042258"],
     ] as const) {
       revision = head;
       floor = minimum;
-      await assert.rejects(verify());
+      await verify();
     }
-    assert.deepEqual(statements, []);
+    assert.ok(
+      statements.some((sql) => sql.includes("private.current_schema_state")),
+    );
     assert.ok(
       !statements.some((sql) =>
         /\b(insert|update|delete|alter|create)\b/iu.test(sql),
@@ -4161,8 +4173,8 @@ test("retired Outreach compatibility refuses the later checked head before datab
       floor = minimum;
       await assert.rejects(verify());
     }
-    revision = "20261017021311";
-    floor = "20261014222656";
+    revision = "20261021003621";
+    floor = "20261019064524";
     await assert.rejects(verify({ ...production, projectRef }));
     await assert.rejects(verify({ ...production, environment: "staging" }));
     await assert.rejects(
