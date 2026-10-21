@@ -2322,6 +2322,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 338"]),
     version: "20261021042258",
   }),
+  Object.freeze({
+    filename: "20261021083725_amend_current_sending_day_capacity.sql",
+    name: "amend_current_sending_day_capacity",
+    statements: Object.freeze(["select 339"]),
+    version: "20261021083725",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2915,9 +2921,8 @@ test("retired scoped staging bridge and prior-floor normal staging stay closed",
   }
 });
 
-// The current staging bridge starts at the exact October 1 source and may
-// recover only from the floor transitions on its way to the October 8 head.
-test("current staging bridge accepts reviewed boundaries only", async () => {
+// A historical maintenance selector cannot admit a later additive target.
+test("retired staging bridge rejects every prior reviewed boundary", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261001030000";
   let floor = "20261001020000";
@@ -3026,13 +3031,15 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
     ]) {
       revision = head!;
       floor = minimum!;
-      await verifyHostedReleaseCompatibility(
-        config,
-        inventory,
-        false,
-        false,
-        false,
-        true,
+      await assert.rejects(
+        verifyHostedReleaseCompatibility(
+          config,
+          inventory,
+          false,
+          false,
+          false,
+          true,
+        ),
       );
     }
     for (const [head, minimum] of [
@@ -4082,7 +4089,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("weekly sending compatibility admits exact populated source and recovery boundaries read-only", async () => {
+test("weekly sending bridge retires while additive releases accept the deployed floor", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261021003621";
   let floor = "20261019064524";
@@ -4150,8 +4157,18 @@ test("weekly sending compatibility admits exact populated source and recovery bo
     ] as const) {
       revision = head;
       floor = minimum;
-      await verify();
+      await assert.rejects(verify());
     }
+    assert.equal(
+      statements.length,
+      0,
+      "retired bridge refuses before connecting",
+    );
+    revision = "20261021042258";
+    floor = "20261021042258";
+    await verifyHostedReleaseCompatibility(production, inventory);
+    revision = MAX_SCHEMA_REVISION;
+    await verifyHostedReleaseCompatibility(production, inventory);
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),
     );

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 
+import { verifyCapacityAmendmentRace } from "./sending-capacity-amendment-concurrency.ts";
 import { verifyHistoryRepairRace } from "./sending-history-repair-concurrency.ts";
 
 const databasePortArgument = "--database-port=";
@@ -520,8 +521,9 @@ async function main(): Promise<void> {
       id,
       fixture.connectionId,
     );
+    await verifyCapacityAmendmentRace(owner, first, second, id);
     console.log(
-      "SND-12 observation concurrency verification passed: duplicate evidence converged; conflicting attribution stayed provisional; two reports of one physical email blocked then converged to one delivery; concurrent historical repairs debit once.",
+      "SND-12 observation concurrency verification passed: duplicate evidence converged; conflicting attribution stayed provisional; two reports of one physical email blocked then converged to one delivery; concurrent historical repairs debit once; current-day capacity amendments serialize and replay once.",
     );
   } catch (cause) {
     await first.query("rollback").catch(() => undefined);

@@ -133,6 +133,14 @@ the current policy. Campaign new-lead ceilings grow with the authorized daily
 allowance. Smaller days retain their previous wire ceiling so stored request
 identities remain stable; the total daily limit still bounds all sends.
 
+A release operator can amend a paused campaign's current 30-email day to the
+150-email policy through `private.amend_current_sending_day_capacity`. It requires
+an active Member, a matching campaign version, confirmed provider pauses, observed
+mailbox capacity and no unresolved provider work. It preserves counters,
+reservations and prior authorization evidence, and records an idempotent audit
+receipt. Normal Resume creates a new generation whose provider limit must be
+confirmed before release. Scoped test grants cannot use this amendment.
+
 Mailbox synchronization sets both existing and newly provisioned Instantly
 accounts to 150 daily emails and disables the extra provider ramp through durable
 effect claims. A lower observed provider limit continues to constrain release

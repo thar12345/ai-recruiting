@@ -130,56 +130,26 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("weekly sending maintenance admits only the checked target and closed production boundary", async () => {
+test("weekly sending maintenance retires after its pinned target", async () => {
   let calls = 0;
-  await verifyOutreachProductionMaintenance(environment, async () => {
-    calls++;
-  });
-  assert.equal(calls, 1);
-  const candidate = {
-    ...environment,
-    APP_VERSION: "a".repeat(40),
-    GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
-  };
-  await verifyOutreachProductionMaintenance(candidate, async () => {
-    calls++;
-  });
-  assert.equal(calls, 2);
-  await assert.rejects(
-    verifyOutreachProductionMaintenance(
-      { ...candidate, APP_VERSION: "b".repeat(40) },
-      async () => {
-        assert.fail("mismatched candidate must not contact platforms");
-      },
-    ),
-  );
-  for (const patch of [
-    { APP_ENV: "staging" },
-    { GITHUB_REF: "refs/heads/main" },
-    { SUPABASE_PROJECT_REF: "awlmdhtbmdygijyshhyp" },
-    { INNGEST_ENVIRONMENT: "staging" },
-    ...[
-      "SENDING_RELEASE_ENABLED",
-      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
-      "SND06_INACTIVE_CAMPAIGN_ENABLED",
-      "TRIAGE_REPLY_SEND_ENABLED",
-      "SLACK_CLIENT_APPROVAL_ENABLED",
-    ].map((name) => ({ [name]: "1" })),
+  for (const target of [
+    environment,
+    {
+      ...environment,
+      APP_VERSION: "a".repeat(40),
+      GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
+    },
   ]) {
     await assert.rejects(
-      verifyOutreachProductionMaintenance(
-        { ...environment, ...patch },
-        async () => {
-          assert.fail("refused boundary must not contact platforms");
-        },
-      ),
+      verifyOutreachProductionMaintenance(target, async () => {
+        calls++;
+      }),
       /outreach_production_maintenance_preflight_failed/u,
     );
   }
-  await assert.rejects(
-    verifyOutreachProductionMaintenance(environment, async () => {
-      throw new Error("platform_check_failed");
-    }),
-    /platform_check_failed/u,
+  assert.equal(
+    calls,
+    0,
+    "an additive release cannot reuse the retired maintenance exception",
   );
 });

@@ -432,7 +432,8 @@ describe("schema compatibility", () => {
     // new capability and so needs both runtimes to know it.
     // Older workers reject allowances above 30. Raise the database floor so they fail readiness,
     // and require the new policy/recovery contract before the new worker starts.
-    expect(MAX_SCHEMA_REVISION).toBe("20261021042258");
+    // The operator-only capacity amendment is additive; deployed runtimes keep their floor.
+    expect(MAX_SCHEMA_REVISION).toBe("20261021083725");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021003753");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042258");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
