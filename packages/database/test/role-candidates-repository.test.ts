@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { LoadRoleCandidatesCommand } from "@provena/application";
+import type {
+  LoadRoleCandidateDetailCommand,
+  LoadRoleCandidatesCommand,
+} from "@provena/application";
 import { candidatePipelineStates } from "@provena/domain";
 
 import {
@@ -402,5 +405,338 @@ describe("loadRoleCandidates", () => {
     );
 
     await expect(port.loadRoleCandidates(command)).rejects.toThrow(safeError);
+  });
+});
+
+const detailCommand: LoadRoleCandidateDetailCommand = Object.freeze({
+  actorAuthUserId: ids.actorAuthUserId,
+  actorMemberId: ids.actorMemberId,
+  candidacyId: ids.firstCandidacyId,
+  roleId: ids.roleId,
+});
+
+const savedProfile = {
+  profile: { currentEmployment: [], fullName: "Ada Pipeline" },
+  profileSchemaVersion: 2,
+};
+
+function eventJson(overrides: Record<string, unknown> = {}) {
+  return {
+    actorDisplayName: null,
+    actorKind: "system",
+    fromState: null,
+    occurredAt: "2026-09-01T10:00:00+00:00",
+    sequenceNumber: 1,
+    toState: "surfaced",
+    ...overrides,
+  };
+}
+
+const openingEvent = eventJson();
+const approvalEvent = eventJson({
+  actorDisplayName: "Detail Member",
+  actorKind: "member",
+  fromState: "surfaced",
+  occurredAt: "2026-09-01T11:00:00+00:00",
+  sequenceNumber: 2,
+  toState: "cpl_approved",
+});
+
+function detailJson(overrides: Record<string, unknown> = {}) {
+  return {
+    candidacyId: ids.firstCandidacyId,
+    currentCompanyName: "Northwind",
+    currentState: "cpl_approved",
+    currentTitle: "Staff Engineer",
+    fullName: "Ada Pipeline",
+    headline: "Builds distributed systems",
+    history: [openingEvent, approvalEvent],
+    linkedinOnly: true,
+    profile: savedProfile,
+    score: "87.5000",
+    stateSince: "2026-09-01T11:00:00+00:00",
+    tier: 1,
+    ...overrides,
+  };
+}
+
+const detailResult = (json: unknown = detailJson()) => [
+  { detailJson: json, outcome: "loaded" },
+];
+
+describe("loadRoleCandidateDetail", () => {
+  it("passes the command to the door and returns the detail", async () => {
+    const { execute, port } = repository(detailResult());
+
+    const result = await port.loadRoleCandidateDetail(detailCommand);
+
+    expect(result).toEqual({
+      detail: {
+        candidacyId: ids.firstCandidacyId,
+        currentCompanyName: "Northwind",
+        currentState: "cpl_approved",
+        currentTitle: "Staff Engineer",
+        fullName: "Ada Pipeline",
+        headline: "Builds distributed systems",
+        history: [
+          {
+            actorDisplayName: null,
+            actorKind: "system",
+            fromState: null,
+            occurredAt: new Date("2026-09-01T10:00:00Z"),
+            sequenceNumber: 1,
+            toState: "surfaced",
+          },
+          {
+            actorDisplayName: "Detail Member",
+            actorKind: "member",
+            fromState: "surfaced",
+            occurredAt: new Date("2026-09-01T11:00:00Z"),
+            sequenceNumber: 2,
+            toState: "cpl_approved",
+          },
+        ],
+        linkedinOnly: true,
+        profile: {
+          profile: expect.objectContaining({ fullName: "Ada Pipeline" }),
+          schemaVersion: 2,
+          status: "loaded",
+        },
+        score: "87.5000",
+        stateSince: new Date("2026-09-01T11:00:00Z"),
+        tier: 1,
+      },
+      outcome: "loaded",
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.actorMemberId,
+      ids.actorAuthUserId,
+      ids.roleId,
+      ids.firstCandidacyId,
+    ]);
+  });
+
+  it("reads a candidacy with no saved profile", async () => {
+    const { port } = repository(detailResult(detailJson({ profile: null })));
+
+    await expect(
+      port.loadRoleCandidateDetail(detailCommand),
+    ).resolves.toMatchObject({
+      detail: { profile: null },
+      outcome: "loaded",
+    });
+  });
+
+  it("flags a profile whose schema version this build cannot read", async () => {
+    const { port } = repository(
+      detailResult(
+        detailJson({ profile: { ...savedProfile, profileSchemaVersion: 99 } }),
+      ),
+    );
+
+    await expect(
+      port.loadRoleCandidateDetail(detailCommand),
+    ).resolves.toMatchObject({
+      detail: { profile: { status: "unsupported_profile" } },
+      outcome: "loaded",
+    });
+  });
+
+  it("shows a blank headline and a blank Member name as absent", async () => {
+    const { port } = repository(
+      detailResult(
+        detailJson({
+          headline: "  ",
+          history: [openingEvent, { ...approvalEvent, actorDisplayName: "" }],
+        }),
+      ),
+    );
+
+    const result = await port.loadRoleCandidateDetail(detailCommand);
+
+    expect(result).toMatchObject({
+      detail: {
+        headline: null,
+        history: [{}, { actorDisplayName: null, actorKind: "member" }],
+      },
+    });
+  });
+
+  it("accepts a candidacy that has only its opening event", async () => {
+    const { port } = repository(
+      detailResult(
+        detailJson({
+          currentState: "surfaced",
+          history: [openingEvent],
+          stateSince: "2026-09-01T10:00:00+00:00",
+        }),
+      ),
+    );
+
+    await expect(
+      port.loadRoleCandidateDetail(detailCommand),
+    ).resolves.toMatchObject({ outcome: "loaded" });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "not_found",
+    "role_not_found",
+  ] as const)("returns the %s refusal", async (outcome) => {
+    const { port } = repository([{ detailJson: null, outcome }]);
+
+    await expect(port.loadRoleCandidateDetail(detailCommand)).resolves.toEqual({
+      outcome,
+    });
+  });
+
+  it.each([
+    ["an unknown role", { roleId: "not-a-uuid" }],
+    ["an unknown member", { actorMemberId: "not-a-uuid" }],
+    ["an unknown auth user", { actorAuthUserId: "not-a-uuid" }],
+    ["an unknown candidacy", { candidacyId: "not-a-uuid" }],
+  ])("refuses %s without calling the database", async (_name, overrides) => {
+    const { execute, port } = repository(detailResult());
+
+    await expect(
+      port.loadRoleCandidateDetail({
+        ...detailCommand,
+        ...overrides,
+      } as LoadRoleCandidateDetailCommand),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no rows", []],
+    ["a non-array result", { outcome: "loaded" }],
+    ["two rows", [...detailResult(), ...detailResult()]],
+    ["an unknown outcome", [{ detailJson: null, outcome: "paused" }]],
+    [
+      "a refusal with a payload",
+      [{ detailJson: detailJson(), outcome: "not_found" }],
+    ],
+    ["a loaded row with no detail", [{ detailJson: null, outcome: "loaded" }]],
+    ["an extra column", [{ ...detailResult()[0], extra: 1 }]],
+    ["a missing column", [{ outcome: "loaded" }]],
+  ])("refuses a malformed result: %s", async (_name, rows) => {
+    const { port } = repository(rows);
+
+    await expect(port.loadRoleCandidateDetail(detailCommand)).rejects.toThrow(
+      safeError,
+    );
+  });
+
+  it.each([
+    ["an unknown state", { currentState: "paused" }],
+    ["another candidacy", { candidacyId: ids.secondCandidacyId }],
+    ["a bad candidacy id", { candidacyId: "not-a-uuid" }],
+    ["an empty name", { fullName: "" }],
+    ["an empty title", { currentTitle: "" }],
+    ["a non-string company", { currentCompanyName: 7 }],
+    ["a non-string headline", { headline: 7 }],
+    ["a tier of four", { tier: 4 }],
+    ["a numeric score", { score: 87.5 }],
+    ["a bad time", { stateSince: "yesterday" }],
+    ["a text linkedin flag", { linkedinOnly: "true" }],
+    ["a profile that is not an object", { profile: "saved" }],
+    ["a profile with an extra key", { profile: { ...savedProfile, extra: 1 } }],
+    [
+      "a profile with a text version",
+      { profile: { ...savedProfile, profileSchemaVersion: "2" } },
+    ],
+    ["an extra key", { extra: true }],
+    ["a missing key", { headline: undefined }],
+    ["no history", { history: [] }],
+    ["a history that is not a list", { history: "none" }],
+    [
+      "a history that does not end in the current state",
+      { currentState: "published" },
+    ],
+    [
+      "a history that does not end at the state's start",
+      { stateSince: "2026-09-02T11:00:00+00:00" },
+    ],
+    [
+      "a history that skips a sequence number",
+      { history: [openingEvent, { ...approvalEvent, sequenceNumber: 3 }] },
+    ],
+    [
+      "a history that does not open at one",
+      { history: [{ ...openingEvent, sequenceNumber: 2 }, approvalEvent] },
+    ],
+    [
+      "a history that opens from a state",
+      {
+        history: [{ ...openingEvent, fromState: "surfaced" }, approvalEvent],
+      },
+    ],
+    [
+      "a history that does not open as surfaced",
+      {
+        history: [{ ...openingEvent, toState: "cpl_approved" }, approvalEvent],
+      },
+    ],
+    [
+      "a later event with no from state",
+      { history: [openingEvent, { ...approvalEvent, fromState: null }] },
+    ],
+    [
+      "a history that breaks the pipeline graph",
+      {
+        currentState: "published",
+        history: [openingEvent, { ...approvalEvent, toState: "published" }],
+      },
+    ],
+    [
+      "a history whose events do not chain",
+      {
+        history: [openingEvent, { ...approvalEvent, fromState: "published" }],
+      },
+    ],
+    [
+      "an event with an unknown actor kind",
+      { history: [openingEvent, { ...approvalEvent, actorKind: "robot" }] },
+    ],
+    [
+      "an event with an unknown state",
+      { history: [openingEvent, { ...approvalEvent, toState: "paused" }] },
+    ],
+    [
+      "an event with a bad time",
+      { history: [openingEvent, { ...approvalEvent, occurredAt: "soon" }] },
+    ],
+    [
+      "a name on an event that is not a Member's",
+      {
+        history: [openingEvent, { ...approvalEvent, actorKind: "system" }],
+      },
+    ],
+    [
+      "an event carrying the reason",
+      { history: [openingEvent, { ...approvalEvent, reason: "private" }] },
+    ],
+  ])("refuses a detail with %s", async (_name, overrides) => {
+    const { port } = repository(detailResult(detailJson(overrides)));
+
+    await expect(port.loadRoleCandidateDetail(detailCommand)).rejects.toThrow(
+      safeError,
+    );
+  });
+
+  it("raises the safe error when the query fails", async () => {
+    const execute = vi
+      .fn<RoleCandidatesQueryExecutor>()
+      .mockRejectedValue(new Error("connection string leaked"));
+    const port = createRoleCandidatesRepository(
+      execute,
+      () => new Error(safeError),
+    );
+
+    await expect(port.loadRoleCandidateDetail(detailCommand)).rejects.toThrow(
+      safeError,
+    );
   });
 });

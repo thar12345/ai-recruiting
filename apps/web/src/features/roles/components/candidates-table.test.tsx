@@ -1,5 +1,12 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { renderToString } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { candidatePipelineStates } from "@provena/domain";
 
@@ -11,12 +18,20 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 
 import englishMessages from "../../../../messages/en.json";
-import { renderWithIntl } from "@/test/render-with-intl";
+import { IntlTestProvider, renderWithIntl } from "@/test/render-with-intl";
 import type { RoleCandidatesData } from "@/features/roles/role-candidates-data";
 import type {
   CandidateRowView,
   RoleCandidatesView,
 } from "@/features/roles/role-candidates-view-model";
+import type { SourcingReviewFacetsProfile } from "@provena/application";
+
+import type { CandidateDetailResponse } from "@/features/roles/candidate-detail-contract";
+
+/** What the route sends, before the browser parses it. */
+type DetailBody = Omit<CandidateDetailResponse, "profile"> &
+  Readonly<{ profile: SourcingReviewFacetsProfile | null }>;
+import { riverProfile } from "./sourcing/results-test-fixtures";
 import { CandidatesTable } from "./candidates-table";
 import { CandidatesScreen, CandidatesTableSkeleton } from "./candidates-screen";
 
@@ -64,10 +79,24 @@ function ready(overrides: Partial<RoleCandidatesView> = {}) {
   return { status: "ready", view: view(overrides) } as const;
 }
 
+function tableElement(
+  data: Exclude<RoleCandidatesData, { status: "not_found" }>,
+  initialCandidacyId: string | null = null,
+) {
+  return (
+    <CandidatesTable
+      data={data}
+      initialCandidacyId={initialCandidacyId}
+      roleId={roleId}
+    />
+  );
+}
+
 function renderTable(
   data: Exclude<RoleCandidatesData, { status: "not_found" }>,
+  initialCandidacyId: string | null = null,
 ) {
-  return renderWithIntl(<CandidatesTable data={data} roleId={roleId} />);
+  return renderWithIntl(tableElement(data, initialCandidacyId));
 }
 
 describe("CandidatesTable", () => {
@@ -382,6 +411,415 @@ describe("CandidatesTable", () => {
   });
 });
 
+const detailCopy = copy.detail;
+const firstId = row(1).candidacyId;
+const detailBody = (overrides: Partial<DetailBody> = {}): DetailBody => ({
+  candidacyId: firstId,
+  currentCompanyName: "Northwind",
+  currentState: "cpl_approved",
+  currentTitle: "Staff Engineer",
+  fullName: "Candidate 1",
+  headline: "Builds distributed systems",
+  history: [
+    {
+      actorDisplayName: null,
+      actorKind: "system",
+      fromState: null,
+      occurredAt: "2026-09-01T10:00:00.000Z",
+      sequenceNumber: 1,
+      toState: "surfaced",
+    },
+    {
+      actorDisplayName: "Detail Member",
+      actorKind: "member",
+      fromState: "surfaced",
+      occurredAt: "2026-09-01T11:00:00.000Z",
+      sequenceNumber: 2,
+      toState: "cpl_approved",
+    },
+  ],
+  linkedinOnly: false,
+  profile: { profile: riverProfile, schemaVersion: 4, status: "loaded" },
+  score: "87.5000",
+  stateSince: "2026-09-01T11:00:00.000Z",
+  tier: 1,
+  ...overrides,
+});
+const detailUrl = (candidacyId: string) =>
+  `/api/roles/${roleId}/candidates/detail?candidacy=${candidacyId}`;
+const tabAddress = `/roles/${roleId}/candidates`;
+
+describe("CandidatesTable candidate details", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    mocks.push.mockReset();
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json(detailBody())),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    history.replaceState(null, "", tabAddress);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    history.replaceState(null, "", "/");
+  });
+
+  it("makes each candidate's name a button that opens a dialog", () => {
+    renderTable(ready({ rows: [row(1), row(2)] }));
+
+    const button = screen.getByRole("button", { name: "Candidate 1" });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("opens a dialog titled with the name, draws the header at once and puts the candidate in the address", async () => {
+    renderTable(ready({ rows: [row(1, { linkedinOnly: true }), row(2)] }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Candidate 1" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Candidate 1" });
+    expect(
+      within(dialog).getByText("Northwind · Staff Engineer"),
+    ).toBeVisible();
+    expect(within(dialog).getByText(copy.states.cplApproved)).toBeVisible();
+    expect(within(dialog).getByText("87.5 · Tier 1")).toBeVisible();
+    expect(within(dialog).getByText(copy.delivery.linkedinOnly)).toBeVisible();
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      detailCopy.loading,
+    );
+    expect(`${location.pathname}${location.search}`).toBe(
+      `${tabAddress}?candidate=${firstId}`,
+    );
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      detailUrl(firstId),
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
+    // An open modal dialog hides the page behind it from assistive tech.
+    expect(
+      screen.getByRole("button", { hidden: true, name: "Candidate 1" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("row", { hidden: true, name: /Candidate 1/u }),
+    ).toHaveAttribute("data-state", "selected");
+    expect(
+      screen.getByRole("row", { hidden: true, name: /Candidate 2/u }),
+    ).not.toHaveAttribute("data-state");
+  });
+
+  it("shows the pipeline, the history, the experience and the education once the detail arrives", async () => {
+    renderTable(ready());
+
+    fireEvent.click(screen.getByRole("button", { name: "Candidate 1" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Candidate 1" });
+    expect(
+      await within(dialog).findByRole("heading", {
+        name: detailCopy.pipeline.title,
+      }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText("Builds distributed systems"),
+    ).toBeVisible();
+    const steps = within(dialog).getByRole("list", {
+      name: detailCopy.pipeline.stagesLabel,
+    });
+    expect(within(steps).getAllByRole("listitem")).toHaveLength(12);
+    const current = within(steps)
+      .getAllByRole("listitem")
+      .filter((item) =>
+        item.textContent?.includes(detailCopy.pipeline.marker.current),
+      );
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveTextContent(copy.states.cplApproved);
+    expect(within(dialog).getByText(/CPL-approved since/u)).toBeVisible();
+    expect(
+      within(dialog).getByRole("heading", { name: detailCopy.history.title }),
+    ).toBeVisible();
+    expect(within(dialog).getByText(/Detail Member/u)).toBeVisible();
+    expect(
+      within(dialog).getByRole("heading", { name: "Recent experience" }),
+    ).toBeVisible();
+    expect(within(dialog).getByText("Ping Identity")).toBeVisible();
+    expect(
+      within(dialog).getByRole("heading", { name: "Education" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("link", {
+        name: "LinkedIn profile for Candidate 1",
+      }),
+    ).toHaveAttribute("href", riverProfile.linkedinUrl);
+  });
+
+  it("closes with Escape, clears the candidate from the address and returns focus to the name", async () => {
+    history.replaceState(null, "", `${tabAddress}?state=cpl_approved`);
+    renderTable(ready({ activeState: "cpl_approved" }));
+    const button = screen.getByRole("button", { name: "Candidate 1" });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByRole("dialog", { name: "Candidate 1" });
+    expect(location.search).toBe(`?state=cpl_approved&candidate=${firstId}`);
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(location.search).toBe("?state=cpl_approved");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.getByRole("row", { name: /Candidate 1/u }),
+    ).not.toHaveAttribute("data-state");
+    await waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it("closes from the close button, labelled for what it closes", async () => {
+    renderTable(ready());
+    fireEvent.click(screen.getByRole("button", { name: "Candidate 1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Candidate 1" });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: detailCopy.close }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(location.search).toBe("");
+  });
+
+  it("opens another candidate in place of the first", async () => {
+    renderTable(ready({ rows: [row(1), row(2)] }));
+    fireEvent.click(screen.getByRole("button", { name: "Candidate 1" }));
+    await screen.findByRole("dialog", { name: "Candidate 1" });
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        Response.json(
+          detailBody({
+            candidacyId: row(2).candidacyId,
+            fullName: "Candidate 2",
+          }),
+        ),
+      ),
+    );
+
+    // The overlay makes the table inert to the pointer, so the choice is made
+    // from the keyboard path: closing the first and opening the second.
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Candidate 2" }));
+
+    await screen.findByRole("dialog", { name: "Candidate 2" });
+    expect(location.search).toBe(`?candidate=${row(2).candidacyId}`);
+  });
+
+  it("opens with the page when the address names a candidate on it", async () => {
+    renderTable(ready({ rows: [row(1), row(2)] }), row(2).candidacyId);
+
+    const dialog = await screen.findByRole("dialog", { name: "Candidate 2" });
+    expect(dialog).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      detailUrl(row(2).candidacyId),
+      expect.anything(),
+    );
+    expect(
+      screen.getByRole("row", { hidden: true, name: /Candidate 2/u }),
+    ).toHaveAttribute("data-state", "selected");
+  });
+
+  it("opens a candidate that is not on the page and lets the door decide", async () => {
+    const elsewhere = "99999999-9999-4999-8999-999999999999";
+    let answer: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    renderTable(ready(), elsewhere);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: detailCopy.title,
+    });
+    expect(within(dialog).queryAllByText(copy.states.cplApproved)).toHaveLength(
+      0,
+    );
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      detailCopy.loading,
+    );
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      detailUrl(elsewhere),
+      expect.anything(),
+    );
+
+    await act(async () => {
+      answer(
+        Response.json(
+          detailBody({
+            candidacyId: elsewhere,
+            fullName: "Candidate Elsewhere",
+          }),
+        ),
+      );
+    });
+
+    expect(
+      await screen.findByRole("dialog", { name: "Candidate Elsewhere" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("row", { hidden: true, name: /Candidate 1/u }),
+    ).not.toHaveAttribute("data-state");
+  });
+
+  it("returns focus to the table heading when a candidate that is not on the page closes", async () => {
+    const elsewhere = "99999999-9999-4999-8999-999999999999";
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: 404 })),
+    );
+    renderTable(ready(), elsewhere);
+    const dialog = await screen.findByRole("dialog", {
+      name: detailCopy.title,
+    });
+    await within(dialog).findByText(detailCopy.notFound);
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const title = screen.getByText(copy.table.title, {
+      selector: "[data-slot='card-title']",
+    });
+    expect(title).toHaveAttribute("tabindex", "-1");
+    await waitFor(() => expect(title).toHaveFocus());
+  });
+
+  it("says a candidate of another Role is not available and offers no retry", async () => {
+    const elsewhere = "99999999-9999-4999-8999-999999999999";
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: 404 })),
+    );
+    renderTable(ready(), elsewhere);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: detailCopy.title,
+    });
+    expect(await within(dialog).findByText(detailCopy.notFound)).toBeVisible();
+    expect(
+      within(dialog).queryByRole("button", {
+        name: detailCopy.unavailable.retry,
+      }),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole("heading", {
+        name: detailCopy.pipeline.title,
+      }),
+    ).toBeNull();
+    expect(within(dialog).queryByText("Recent experience")).toBeNull();
+  });
+
+  it("says the detail could not be loaded and reads again only on Retry", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: 503 })),
+    );
+    renderTable(ready());
+    fireEvent.click(screen.getByRole("button", { name: "Candidate 1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Candidate 1" });
+
+    expect(
+      await within(dialog).findByText(detailCopy.unavailable.title),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText(detailCopy.unavailable.description),
+    ).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json(detailBody())),
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: detailCopy.unavailable.retry,
+      }),
+    );
+
+    expect(
+      await within(dialog).findByRole("heading", {
+        name: detailCopy.pipeline.title,
+      }),
+    ).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(within(dialog).queryByText(detailCopy.unavailable.title)).toBeNull();
+  });
+
+  it("keeps the pipeline and says the profile is unavailable when none is saved", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json(detailBody({ profile: null }))),
+    );
+    renderTable(ready());
+    fireEvent.click(screen.getByRole("button", { name: "Candidate 1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Candidate 1" });
+
+    expect(
+      await within(dialog).findByRole("heading", {
+        name: detailCopy.pipeline.title,
+      }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("heading", { name: "Recent experience" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText("Profile details aren't available right now"),
+    ).toBeVisible();
+    expect(within(dialog).queryByText("Education")).toBeNull();
+  });
+
+  it("closes the sheet when the filter or the page changes", async () => {
+    const { rerender } = renderTable(ready({ page: 1 }));
+    fireEvent.click(screen.getByRole("button", { name: "Candidate 1" }));
+    await screen.findByRole("dialog", { name: "Candidate 1" });
+
+    rerender(tableElement(ready({ page: 2 })));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: "Candidate 1" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("keeps the sheet open when the page is read again with the same filter and page", async () => {
+    const { rerender } = renderTable(ready({ page: 1 }));
+    fireEvent.click(screen.getByRole("button", { name: "Candidate 1" }));
+    await screen.findByRole("dialog", { name: "Candidate 1" });
+
+    rerender(tableElement(ready({ page: 1, total: 214 })));
+
+    expect(screen.getByRole("dialog", { name: "Candidate 1" })).toBeVisible();
+  });
+
+  it("renders on the server with a candidate to open, and leaves the dialog to the browser", () => {
+    const html = renderToString(
+      <IntlTestProvider>{tableElement(ready(), firstId)}</IntlTestProvider>,
+    );
+
+    expect(html).toContain("Candidate 1");
+    expect(html).not.toContain('role="dialog"');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("draws no sheet when the pipeline is unavailable", () => {
+    renderTable({ status: "unavailable" }, firstId);
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("CandidatesScreen", () => {
   it("names the section after the table heading, loaded or loading", () => {
     const { unmount } = renderWithIntl(
@@ -396,11 +834,7 @@ describe("CandidatesScreen", () => {
     expect(within(section).getByText(copy.table.title)).toBeVisible();
     unmount();
 
-    renderWithIntl(
-      <CandidatesScreen
-        table={<CandidatesTable data={ready()} roleId={roleId} />}
-      />,
-    );
+    renderWithIntl(<CandidatesScreen table={tableElement(ready())} />);
     expect(
       screen.getByRole("region", { name: copy.table.title }),
     ).toBeVisible();

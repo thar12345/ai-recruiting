@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
+import { sourcingProfileV4Schema } from "@provena/contracts";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -15,9 +16,18 @@ import { createStoredRoleFixture } from "./roles-dashboard-fixture";
  *
  * Each candidacy's current state began `ageMinutes` ago, so a spec fixes the
  * order the tab shows (newest change first) without reading the clock.
+ *
+ * PRO-469. A seed may carry a saved v4 profile, pinned on the candidacy the way
+ * a sourcing run pins it, and name the state whose change the synthetic Member
+ * made. `supabase/tests/231_load_role_candidate_detail.test.sql` seeds the same
+ * shape.
  */
 
 const fixtureFailureMessage = "Synthetic Role candidates fixture setup failed.";
+
+/** The note every Member-made or rejecting change carries; the detail read
+ * must never return it. */
+export const SYNTHETIC_REASON = "Synthetic fixture reason";
 
 export type FixtureCandidateState =
   | "client_approved"
@@ -37,12 +47,49 @@ export type FixtureCandidateState =
   | "submitted"
   | "surfaced";
 
+type PartialDate = Readonly<{
+  precision: "day" | "month" | "year";
+  value: string;
+}>;
+
+type ProfileEmployment = Readonly<{
+  employerDomain?: string | null;
+  employerName: string;
+  endDate?: PartialDate | null;
+  startDate?: PartialDate | null;
+  title: string;
+}>;
+
+/** The saved profile a candidacy's detail draws, as the v4 profile stores it. */
+export type RoleCandidateProfileSeed = Readonly<{
+  employment?: Readonly<{
+    current?: readonly ProfileEmployment[];
+    past?: readonly ProfileEmployment[];
+  }>;
+  linkedinUrl?: string | null;
+  location?: string | null;
+  schools?: readonly Readonly<{
+    degree?: string | null;
+    endDate?: PartialDate | null;
+    location?: string | null;
+    name: string;
+    startDate?: PartialDate | null;
+  }>[];
+}>;
+
 export type RoleCandidateSeed = Readonly<{
   /** Minutes since the current state began; smaller sorts first. */
   ageMinutes: number;
   company?: string | null;
+  /** The person's saved headline. */
+  headline?: string | null;
   linkedinOnly?: boolean;
+  /** The state whose change the synthetic Member made; every other change is
+   * the system's. */
+  memberMovedTo?: FixtureCandidateState;
   name: string;
+  /** A saved profile pinned on the candidacy; none when omitted. */
+  profile?: RoleCandidateProfileSeed;
   score?: number | null;
   state: FixtureCandidateState;
   tier?: 1 | 2 | 3 | null;
@@ -99,6 +146,60 @@ const reasonRequiredStates: ReadonlySet<FixtureCandidateState> = new Set([
   "client_passed",
   "cpl_rejected",
 ]);
+
+function employmentEntry(entry: ProfileEmployment) {
+  return {
+    companyId: null,
+    employerDomain: entry.employerDomain ?? null,
+    employerName: entry.employerName,
+    endDate: entry.endDate ?? null,
+    startDate: entry.startDate ?? null,
+    title: entry.title,
+  };
+}
+
+function candidateProfileJson(
+  seed: RoleCandidateSeed,
+  profile: RoleCandidateProfileSeed,
+): Record<string, unknown> {
+  const current = (profile.employment?.current ?? []).map(employmentEntry);
+  const past = (profile.employment?.past ?? []).map(employmentEntry);
+  const schools = (profile.schools ?? []).map((school) => ({
+    degree: school.degree ?? null,
+    degreeTruncated: false,
+    description: null,
+    descriptionTruncated: false,
+    endDate: school.endDate ?? null,
+    location: school.location ?? null,
+    locationTruncated: false,
+    name: school.name,
+    startDate: school.startDate ?? null,
+  }));
+  const evidence = (count: number) => ({
+    invalidWithinLimitCount: 0,
+    omittedByLimitCount: 0,
+    receivedCount: count,
+  });
+  return sourcingProfileV4Schema.parse({
+    collectionEvidence: {
+      currentEmployment: evidence(current.length),
+      employmentTruncated: false,
+      pastEmployment: evidence(past.length),
+      schools: evidence(schools.length),
+    },
+    currentCompanyName: seed.company ?? null,
+    currentEmployment: current,
+    currentTitle: seed.title ?? null,
+    fullName: seed.name,
+    headline: seed.headline ?? null,
+    linkedinUrl: profile.linkedinUrl ?? null,
+    location: profile.location ?? null,
+    pastEmployment: past,
+    photoUrl: null,
+    schemaVersion: 4,
+    schools,
+  }) as Record<string, unknown>;
+}
 
 /** Candidates named `<prefix> 01`, `<prefix> 02`, and so on, newest first. */
 export function bulkRoleCandidateSeeds(
@@ -159,25 +260,50 @@ export async function createRoleCandidatesFixture(
         const history = historyTo(seed.state);
         const eventIds = history.map(() => randomUUID());
         await owner.query(
-          `insert into app.people (id, full_name, current_title, current_company_name)
-           values ($1::uuid, $2::text, $3::text, $4::text)`,
+          `insert into app.people (
+             id, full_name, current_headline, current_title, current_company_name
+           )
+           values ($1::uuid, $2::text, $3::text, $4::text, $5::text)`,
           [
             candidate.personId,
             seed.name,
+            seed.headline ?? null,
             seed.title ?? null,
             seed.company ?? null,
           ],
         );
+        let snapshotId: string | null = null;
+        if (seed.profile !== undefined) {
+          snapshotId = randomUUID();
+          const profileJson = candidateProfileJson(seed, seed.profile);
+          await owner.query(
+            `insert into app.person_profile_snapshots (
+               id, person_id, profile_schema_version, full_name,
+               profile_json, content_checksum, observed_at
+             )
+             values ($1::uuid, $2::uuid, 4, $3::text, $4::jsonb, $5::text, now())`,
+            [
+              snapshotId,
+              candidate.personId,
+              seed.name,
+              JSON.stringify(profileJson),
+              createHash("sha256")
+                .update(JSON.stringify(profileJson))
+                .digest("hex"),
+            ],
+          );
+        }
         await owner.query(
           `insert into app.candidacies (
              id, role_id, person_id, current_pipeline_state,
-             current_state_event_id, current_tier, current_score, surfaced_at
+             current_state_event_id, current_tier, current_score,
+             current_profile_snapshot_id, surfaced_at
            )
            values ($1::uuid, $2::uuid, $3::uuid,
              $4::app.candidate_pipeline_state, $5::uuid,
-             $6::smallint, $7::numeric,
-             now() - $8::integer * interval '1 minute'
-               - $9::integer * interval '1 hour')`,
+             $6::smallint, $7::numeric, $8::uuid,
+             now() - $9::integer * interval '1 minute'
+               - $10::integer * interval '1 hour')`,
           [
             candidate.candidacyId,
             role.roleId,
@@ -186,21 +312,24 @@ export async function createRoleCandidatesFixture(
             eventIds.at(-1),
             seed.tier ?? null,
             seed.score ?? null,
+            snapshotId,
             seed.ageMinutes,
             history.length,
           ],
         );
         for (const [index, state] of history.entries()) {
+          const byMember = seed.memberMovedTo === state;
           await owner.query(
             `insert into app.candidate_state_events (
                id, candidacy_id, sequence_number, role_id, company_id,
-               from_state, to_state, actor_kind, source_type, reason, occurred_at
+               from_state, to_state, actor_kind, actor_member_id,
+               source_type, reason, occurred_at
              )
              values ($1::uuid, $2::uuid, $3::integer, $4::uuid, $5::uuid,
                $6::app.candidate_pipeline_state, $7::app.candidate_pipeline_state,
-               'system', 'role-candidates-e2e', $8::text,
-               now() - $9::integer * interval '1 minute'
-                 - $10::integer * interval '1 hour')`,
+               $8::app.actor_kind, $9::uuid, 'role-candidates-e2e', $10::text,
+               now() - $11::integer * interval '1 minute'
+                 - $12::integer * interval '1 hour')`,
             [
               eventIds[index],
               candidate.candidacyId,
@@ -209,8 +338,10 @@ export async function createRoleCandidatesFixture(
               companyId,
               index === 0 ? null : history[index - 1],
               state,
-              reasonRequiredStates.has(state)
-                ? "Synthetic fixture reason"
+              byMember ? "member" : "system",
+              byMember ? memberId : null,
+              byMember || reasonRequiredStates.has(state)
+                ? SYNTHETIC_REASON
                 : null,
               seed.ageMinutes,
               history.length - 1 - index,

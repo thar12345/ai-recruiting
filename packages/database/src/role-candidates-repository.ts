@@ -1,22 +1,31 @@
 import {
+  decodeCandidateReviewProfile,
+  roleCandidateHistoryActorKinds,
   roleCandidatesMaximumPageSize,
+  type LoadRoleCandidateDetailCommand,
+  type LoadRoleCandidateDetailOutcome,
   type LoadRoleCandidatesCommand,
   type LoadRoleCandidatesOutcome,
+  type RoleCandidateDetail,
+  type RoleCandidateHistoryActorKind,
+  type RoleCandidateHistoryEvent,
   type RoleCandidateRow,
   type RoleCandidatesPort,
   type RoleCandidatesSummary,
+  type SourcingReviewFacetsProfile,
 } from "@provena/application";
 import {
   candidatePipelineStates,
+  replayCandidateHistory,
   type CandidatePipelineState,
 } from "@provena/domain";
 
 /**
- * Adapts `private.load_role_candidates` to the application port. The first row
- * is the summary and the rest are one page of candidacies. Every key and value
- * is checked, and the counts must agree with each other and with the page, so
- * a database revision this adapter was not written for is refused rather than
- * half-read.
+ * Adapts `private.load_role_candidates` and `private.load_role_candidate_detail`
+ * to the application port. For the page read, the first row is the summary and
+ * the rest are one page of candidacies. Every key and value is checked, and
+ * the counts must agree with each other and with the page, so a database
+ * revision this adapter was not written for is refused rather than half-read.
  */
 export type RoleCandidatesQueryExecutor = (
   query: TemplateStringsArray,
@@ -36,7 +45,18 @@ const refusals: ReadonlySet<string> = new Set([
   "role_not_found",
 ]);
 
+const detailRefusals: ReadonlySet<string> = new Set([
+  "actor_forbidden",
+  "invalid_request",
+  "not_found",
+  "role_not_found",
+]);
+const historyActorKinds: ReadonlySet<string> = new Set(
+  roleCandidateHistoryActorKinds,
+);
+
 const resultKeys = ["outcome", "rowJson", "summaryJson"] as const;
+const detailResultKeys = ["detailJson", "outcome"] as const;
 const summaryKeys = [
   "filteredTotal",
   "limit",
@@ -59,6 +79,30 @@ const rowKeys = [
   "stateSince",
   "tier",
 ] as const;
+
+const detailKeys = [
+  "candidacyId",
+  "currentCompanyName",
+  "currentState",
+  "currentTitle",
+  "fullName",
+  "headline",
+  "history",
+  "linkedinOnly",
+  "profile",
+  "score",
+  "stateSince",
+  "tier",
+] as const;
+const historyEventKeys = [
+  "actorDisplayName",
+  "actorKind",
+  "fromState",
+  "occurredAt",
+  "sequenceNumber",
+  "toState",
+] as const;
+const profileKeys = ["profile", "profileSchemaVersion"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -214,6 +258,135 @@ function readSummary(
   });
 }
 
+/** A person's saved headline or a Member's display name may be blank; a blank
+ * one is shown as absent rather than refusing the whole read. */
+function readBlankableText(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    throw new Error("Invalid role candidate text.");
+  }
+  return value.trim() === "" ? null : value;
+}
+
+function readProfile(value: unknown): SourcingReviewFacetsProfile | null {
+  if (value === null) return null;
+  if (!isRecord(value) || !hasExactKeys(value, profileKeys)) {
+    throw new Error("Invalid role candidate profile.");
+  }
+  const schemaVersion = value.profileSchemaVersion;
+  if (
+    typeof schemaVersion !== "number" ||
+    !Number.isSafeInteger(schemaVersion)
+  ) {
+    throw new Error("Invalid role candidate profile.");
+  }
+  const profile = decodeCandidateReviewProfile(schemaVersion, value.profile);
+  return profile === null
+    ? Object.freeze({ status: "unsupported_profile" as const })
+    : Object.freeze({ profile, schemaVersion, status: "loaded" as const });
+}
+
+function readHistoryEvent(value: unknown): RoleCandidateHistoryEvent {
+  if (!isRecord(value) || !hasExactKeys(value, historyEventKeys)) {
+    throw new Error("Invalid role candidate history.");
+  }
+  const { actorKind, fromState, sequenceNumber, toState } = value;
+  if (
+    typeof actorKind !== "string" ||
+    !historyActorKinds.has(actorKind) ||
+    !isState(toState) ||
+    (fromState !== null && !isState(fromState)) ||
+    typeof sequenceNumber !== "number" ||
+    !Number.isSafeInteger(sequenceNumber) ||
+    sequenceNumber < 1
+  ) {
+    throw new Error("Invalid role candidate history.");
+  }
+  const actorDisplayName = readBlankableText(value.actorDisplayName);
+  if (actorKind !== "member" && actorDisplayName !== null) {
+    throw new Error("Invalid role candidate history.");
+  }
+  return Object.freeze({
+    actorDisplayName,
+    actorKind: actorKind as RoleCandidateHistoryActorKind,
+    fromState,
+    occurredAt: readInstant(value.occurredAt),
+    sequenceNumber,
+    toState,
+  });
+}
+
+/** The history must be the candidacy's whole record: it replays through the
+ * pipeline graph from its opening event to the state and the time the
+ * candidacy reports. */
+function readHistory(
+  value: unknown,
+  currentState: CandidatePipelineState,
+  stateSince: Date,
+): readonly RoleCandidateHistoryEvent[] {
+  if (!Array.isArray(value)) throw new Error("Invalid role candidate history.");
+  const events = (value as unknown[]).map(readHistoryEvent);
+  const replay = replayCandidateHistory(
+    events.map((event) => ({
+      from: event.fromState,
+      sequenceNumber: event.sequenceNumber,
+      to: event.toState,
+    })),
+  );
+  const last = events[events.length - 1];
+  if (
+    !replay.ok ||
+    replay.value.state !== currentState ||
+    last === undefined ||
+    last.occurredAt.getTime() !== stateSince.getTime()
+  ) {
+    throw new Error("Invalid role candidate history.");
+  }
+  return Object.freeze(events);
+}
+
+function readDetail(
+  value: unknown,
+  command: LoadRoleCandidateDetailCommand,
+): RoleCandidateDetail {
+  if (!isRecord(value) || !hasExactKeys(value, detailKeys)) {
+    throw new Error("Invalid role candidate detail.");
+  }
+  const currentState = value.currentState;
+  if (
+    !isState(currentState) ||
+    typeof value.linkedinOnly !== "boolean" ||
+    readUuid(value.candidacyId).toLowerCase() !==
+      command.candidacyId.toLowerCase()
+  ) {
+    throw new Error("Invalid role candidate detail.");
+  }
+  const stateSince = readInstant(value.stateSince);
+  return Object.freeze({
+    candidacyId: command.candidacyId,
+    currentCompanyName: readOptionalText(value.currentCompanyName),
+    currentState,
+    currentTitle: readOptionalText(value.currentTitle),
+    fullName: readText(value.fullName),
+    headline: readBlankableText(value.headline),
+    history: readHistory(value.history, currentState, stateSince),
+    linkedinOnly: value.linkedinOnly,
+    profile: readProfile(value.profile),
+    score: readScore(value.score),
+    stateSince,
+    tier: readTier(value.tier),
+  });
+}
+
+function validDetailCommand(command: LoadRoleCandidateDetailCommand): boolean {
+  return [
+    command.actorMemberId,
+    command.actorAuthUserId,
+    command.roleId,
+    command.candidacyId,
+  ].every(isUuid);
+}
+
 function validCommand(command: LoadRoleCandidatesCommand): boolean {
   return (
     [command.actorMemberId, command.actorAuthUserId, command.roleId].every(
@@ -303,6 +476,48 @@ export function createRoleCandidatesRepository(
           outcome: "loaded" as const,
           rows: Object.freeze(candidates),
           summary,
+        });
+      } catch {
+        throw createError();
+      }
+    },
+    async loadRoleCandidateDetail(
+      command: LoadRoleCandidateDetailCommand,
+    ): Promise<LoadRoleCandidateDetailOutcome> {
+      try {
+        if (!validDetailCommand(command)) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select outcome, detail_json as "detailJson"
+          from private.load_role_candidate_detail(
+            ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
+            ${command.roleId}::uuid, ${command.candidacyId}::uuid)`;
+        const [row, ...rest] = Array.isArray(rows) ? (rows as unknown[]) : [];
+        if (
+          rest.length !== 0 ||
+          !isRecord(row) ||
+          !hasExactKeys(row, detailResultKeys)
+        ) {
+          throw new Error("Invalid role candidate detail result.");
+        }
+        if (
+          typeof row.outcome === "string" &&
+          detailRefusals.has(row.outcome)
+        ) {
+          if (row.detailJson !== null) {
+            throw new Error("Invalid role candidate detail result.");
+          }
+          return Object.freeze({
+            outcome: row.outcome,
+          }) as LoadRoleCandidateDetailOutcome;
+        }
+        if (row.outcome !== "loaded") {
+          throw new Error("Invalid role candidate detail result.");
+        }
+        return Object.freeze({
+          detail: readDetail(row.detailJson, command),
+          outcome: "loaded" as const,
         });
       } catch {
         throw createError();

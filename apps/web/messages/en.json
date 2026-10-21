@@ -1948,6 +1948,42 @@
           "page": "Page {page, number} of {pages, number}",
           "previous": "Previous",
           "next": "Next"
+        },
+        "detail": {
+          "title": "Candidate details",
+          "close": "Close candidate details",
+          "loading": "Loading candidate",
+          "pipeline": {
+            "title": "Pipeline",
+            "since": "{state} since {date}",
+            "stagesLabel": "Pipeline stages",
+            "currentBadge": "Current",
+            "endedBadge": "Ended",
+            "marker": {
+              "done": "Done",
+              "current": "Current",
+              "ended": "Ended here",
+              "skipped": "Skipped",
+              "upcoming": "Not yet"
+            }
+          },
+          "history": {
+            "title": "History",
+            "line": "<emphasis>{state}</emphasis> · {date} · {actor}",
+            "actor": {
+              "system": "System",
+              "provider": "Provider",
+              "person": "Candidate",
+              "externalUser": "Client",
+              "member": "A team member"
+            }
+          },
+          "unavailable": {
+            "title": "Candidate details could not be loaded",
+            "description": "Nothing was changed.",
+            "retry": "Retry"
+          },
+          "notFound": "This candidate is no longer available on this role."
         }
       }
     },

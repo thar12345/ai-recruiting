@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CircleAlertIcon, UserRoundIcon } from "lucide-react";
@@ -46,6 +46,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { candidateAddress } from "@/features/roles/candidate-detail-view-model";
+import { CandidateDetailSheet } from "@/features/roles/components/candidate-detail-sheet";
+import { CandidateTierBadge } from "@/features/roles/components/candidate-tier-badge";
 import type { RoleCandidatesData } from "@/features/roles/role-candidates-data";
 import {
   candidatePipelineStateBadgeVariant,
@@ -60,6 +63,9 @@ const allFilterValue = "all";
 
 export type CandidatesTableProps = Readonly<{
   data: Exclude<RoleCandidatesData, { status: "not_found" }>;
+  /** The candidacy the address names (`?candidate=`), whose details open with
+   * the page; null when it names none. */
+  initialCandidacyId: string | null;
   roleId: string;
 }>;
 
@@ -73,26 +79,56 @@ function CompanyRole({ row }: { row: CandidateRowView }) {
   return <>{company ?? title ?? t("unknownCompanyRole")}</>;
 }
 
-function TierScore({ row }: { row: CandidateRowView }) {
-  const t = useTranslations("Product.Role.candidates");
+function selectedRowState(selected: boolean): "selected" | undefined {
+  return selected ? "selected" : undefined;
+}
 
-  if (row.tier === null) {
-    return <Badge variant="secondary">{t("table.notScored")}</Badge>;
-  }
-  return (
-    <Badge variant={row.tier === 1 ? "info" : "secondary"}>
-      {row.score === null
-        ? t("tierOnly", { tier: row.tier })
-        : t("tierScore", { score: row.score, tier: row.tier })}
-    </Badge>
+/** The address mirrors the open candidate and is never read back: the
+ * selection lives in state, so opening and closing never ask the server for
+ * the page again. Back leaves the tab rather than stepping through
+ * candidates. */
+function writeCandidateAddress(candidacyId: string | null) {
+  history.replaceState(
+    null,
+    "",
+    candidateAddress(location.pathname, location.search, candidacyId),
   );
 }
 
-export function CandidatesTable({ data, roleId }: CandidatesTableProps) {
+export function CandidatesTable({
+  data,
+  initialCandidacyId,
+  roleId,
+}: CandidatesTableProps) {
   const t = useTranslations("Product.Role.candidates");
   const states = useTranslations("Product.Role.candidates.states");
   const router = useRouter();
   const [navigating, startNavigation] = useTransition();
+  // A new filter or page closes the sheet: the address it was opened under is
+  // gone, so the selection starts again from what the new address names.
+  const scope =
+    data.status === "ready"
+      ? `${data.view.activeState ?? ""}:${data.view.page}`
+      : data.status;
+  const seed = (nextScope: string) => ({
+    id: initialCandidacyId,
+    open: initialCandidacyId !== null,
+    scope: nextScope,
+  });
+  const [selection, setSelection] = useState(() => seed(scope));
+  if (selection.scope !== scope) setSelection(seed(scope));
+  const nameButtons = useRef(new Map<string, HTMLButtonElement>());
+  const tableTitle = useRef<HTMLDivElement>(null);
+
+  function openCandidate(candidacyId: string) {
+    setSelection({ id: candidacyId, open: true, scope });
+    writeCandidateAddress(candidacyId);
+  }
+  function setSheetOpen(open: boolean) {
+    if (open) return;
+    setSelection((current) => ({ ...current, open: false }));
+    writeCandidateAddress(null);
+  }
 
   if (data.status === "unavailable") {
     return (
@@ -150,8 +186,25 @@ export function CandidatesTable({ data, roleId }: CandidatesTableProps) {
   const previousPage = Math.max(1, Math.min(view.page - 1, view.pageCount));
   const nextPage = Math.min(view.page + 1, Math.max(view.pageCount, 1));
 
+  const openRow =
+    view.rows.find((row) => row.candidacyId === selection.id) ?? null;
+
   return (
     <>
+      <CandidateDetailSheet
+        candidacyId={selection.id}
+        finalFocus={() =>
+          (selection.id === null
+            ? null
+            : nameButtons.current.get(selection.id)) ??
+          tableTitle.current ??
+          true
+        }
+        onOpenChange={setSheetOpen}
+        open={selection.open}
+        roleId={roleId}
+        row={openRow}
+      />
       <div className="flex flex-wrap items-center gap-2">
         <ToggleGroup
           aria-label={t("filters.label")}
@@ -205,7 +258,9 @@ export function CandidatesTable({ data, roleId }: CandidatesTableProps) {
         className="aria-busy:opacity-60 motion-reduce:transition-none"
       >
         <CardHeader>
-          <CardTitle id="candidates-table-title">{t("table.title")}</CardTitle>
+          <CardTitle id="candidates-table-title" ref={tableTitle} tabIndex={-1}>
+            {t("table.title")}
+          </CardTitle>
           <CardDescription>
             {view.activeState === null
               ? t("table.descriptionAll")
@@ -235,15 +290,37 @@ export function CandidatesTable({ data, roleId }: CandidatesTableProps) {
             <TableBody>
               {view.rows.length > 0 ? (
                 view.rows.map((row) => (
-                  <TableRow key={row.candidacyId}>
-                    <TableCell className="font-medium whitespace-normal">
-                      {row.fullName}
+                  <TableRow
+                    data-state={selectedRowState(
+                      selection.open && selection.id === row.candidacyId,
+                    )}
+                    key={row.candidacyId}
+                  >
+                    <TableCell className="whitespace-normal">
+                      <button
+                        aria-expanded={
+                          selection.open && selection.id === row.candidacyId
+                        }
+                        aria-haspopup="dialog"
+                        className="rounded-sm py-1 text-left font-medium break-words underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                        onClick={() => openCandidate(row.candidacyId)}
+                        ref={(node) => {
+                          if (node === null) {
+                            nameButtons.current.delete(row.candidacyId);
+                          } else {
+                            nameButtons.current.set(row.candidacyId, node);
+                          }
+                        }}
+                        type="button"
+                      >
+                        {row.fullName}
+                      </button>
                     </TableCell>
                     <TableCell className="whitespace-normal text-muted-foreground">
                       <CompanyRole row={row} />
                     </TableCell>
                     <TableCell>
-                      <TierScore row={row} />
+                      <CandidateTierBadge score={row.score} tier={row.tier} />
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">

@@ -62,9 +62,12 @@ function CollectionNotes({
  * the Focus detail pane and the calibration card all show it. */
 export function CandidateExperience({
   asOfUtc,
+  headingLevel: Heading = "h4",
   profile,
 }: Readonly<{
   asOfUtc: string;
+  /** The heading element, for a host whose own headings sit one level up. */
+  headingLevel?: "h3" | "h4";
   profile: CandidateReviewProfile;
 }>) {
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
@@ -108,7 +111,7 @@ export function CandidateExperience({
 
   return (
     <section className="space-y-2">
-      <h4 className="type-section-title">{tc("experience")}</h4>
+      <Heading className="type-section-title">{tc("experience")}</Heading>
       {groups.length === 0 ? (
         <p className="text-sm text-muted-foreground">{tc("noWorkHistory")}</p>
       ) : (
@@ -179,13 +182,18 @@ export function CandidateExperience({
 }
 
 export function CandidateEducation({
+  headingLevel: Heading = "h4",
   profile,
-}: Readonly<{ profile: CandidateReviewProfile }>) {
+}: Readonly<{
+  /** The heading element, for a host whose own headings sit one level up. */
+  headingLevel?: "h3" | "h4";
+  profile: CandidateReviewProfile;
+}>) {
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
   const locale = useLocale();
   return (
     <section className="space-y-2">
-      <h4 className="type-section-title">{tc("education")}</h4>
+      <Heading className="type-section-title">{tc("education")}</Heading>
       {profile.schools.length === 0 ? (
         <p className="text-sm text-muted-foreground">{tc("noEducation")}</p>
       ) : (
