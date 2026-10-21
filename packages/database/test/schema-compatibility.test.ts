@@ -433,8 +433,14 @@ describe("schema compatibility", () => {
     // Older workers reject allowances above 30. Raise the database floor so they fail readiness,
     // and require the new policy/recovery contract before the new worker starts.
     // The operator-only capacity amendment is additive; deployed runtimes keep their floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261021083725");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021003753");
+    //
+    // 20261021165008 adds private.load_role_candidate_detail (PRO-469), the web-only
+    // read behind the Candidates tab slide-over. It is purely additive, so the stored
+    // ledger floor and the worker minimum stay. The web build now draws the slide-over
+    // from the door, so its minimum follows the head: against a database without the
+    // door the slide-over would fail at a Member's click, so readiness fails first.
+    expect(MAX_SCHEMA_REVISION).toBe("20261021165008");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021165008");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042258");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
   });
