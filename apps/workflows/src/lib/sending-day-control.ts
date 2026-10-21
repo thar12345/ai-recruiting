@@ -179,6 +179,15 @@ export function createProviderCampaignControlRunner(
         result.outcome as "complete" | "waiting_window" | "blocked",
         visited,
       );
+    // The daily renewal rechecks authorization when the window opens. A
+    // refused activation did not contact the provider and must not exhaust it.
+    if (
+      result.outcome === "control_result" &&
+      result.intent.operation === "activate" &&
+      result.result.outcome === "blocked" &&
+      result.result.reason === "day_authorization_required"
+    )
+      return summary(command, "blocked", visited);
     if (
       result.outcome === "control_result" &&
       result.result.outcome === "settled"
