@@ -101,70 +101,79 @@ function run(
 }
 
 describe("outbound attribution recovery contract", () => {
-  it("settles the sent copy when HTML text differs only in collapsible whitespace", async () => {
-    const sent = evidence({ bodyText: "<p>Hello\r\n   Ada</p>" });
-    const expected = observation();
-    const test = run(
-      [sent],
-      [
-        {
-          state: "candidate",
-          providerResourceId: sent.providerResourceId,
-          observation: {
-            ...expected,
-            attributionCandidates: expected.attributionCandidates.map(
-              (candidate) => ({
-                ...candidate,
-                bodyText: "<p>Hello Ada</p>",
-              }),
-            ),
+  it.each([
+    ["<p>Hello Ada</p>", "<p>Hello\r\n   Ada</p>"],
+    ["<p>Hello\u00a0Ada</p>", "<p>Hello Ada</p>"],
+  ])(
+    "settles the sent copy after provider text-space conversion: %j",
+    async (approvedBody, returnedBody) => {
+      const sent = evidence({ bodyText: returnedBody });
+      const expected = observation();
+      const test = run(
+        [sent],
+        [
+          {
+            state: "candidate",
+            providerResourceId: sent.providerResourceId,
+            observation: {
+              ...expected,
+              attributionCandidates: expected.attributionCandidates.map(
+                (candidate) => ({
+                  ...candidate,
+                  bodyText: approvedBody,
+                }),
+              ),
+            },
           },
+        ],
+      );
+      const result = await test.result;
+      expect(result.settlements).toEqual([
+        {
+          observationId: expected.observationId,
+          outcome: "bound",
+          reasonCode: null,
         },
-      ],
-    );
-    const result = await test.result;
-    expect(result.settlements).toEqual([
-      {
-        observationId: expected.observationId,
-        outcome: "bound",
-        reasonCode: null,
-      },
-    ]);
-    expect(test.settleAttribution).toHaveBeenCalledWith(
-      expect.objectContaining({ sentBodyText: sent.bodyText }),
-    );
-  });
+      ]);
+      expect(test.settleAttribution).toHaveBeenCalledWith(
+        expect.objectContaining({ sentBodyText: sent.bodyText }),
+      );
+    },
+  );
 
-  it("refuses two execution candidates that become equal after whitespace normalization", async () => {
-    const sent = evidence({ bodyText: "<p>Hello\r\n Ada</p>" });
-    const expected = observation();
-    const candidate = expected.attributionCandidates[0]!;
-    const test = run(
-      [sent],
-      [
-        {
-          state: "candidate",
-          providerResourceId: sent.providerResourceId,
-          observation: {
-            ...expected,
-            attributionCandidates: [
-              { ...candidate, bodyText: "<p>Hello Ada</p>" },
-              {
-                ...candidate,
-                bodyText: "<p>Hello  Ada</p>",
-                sequenceStepExecutionId: "execution-2",
-              },
-            ],
+  it.each(["<p>Hello  Ada</p>", "<p>Hello\u00a0Ada</p>"])(
+    "refuses ambiguous execution candidates after normalization: %j",
+    async (otherBody) => {
+      const sent = evidence({ bodyText: "<p>Hello\r\n Ada</p>" });
+      const expected = observation();
+      const candidate = expected.attributionCandidates[0]!;
+      const test = run(
+        [sent],
+        [
+          {
+            state: "candidate",
+            providerResourceId: sent.providerResourceId,
+            observation: {
+              ...expected,
+              attributionCandidates: [
+                { ...candidate, bodyText: "<p>Hello Ada</p>" },
+                {
+                  ...candidate,
+                  bodyText: otherBody,
+                  sequenceStepExecutionId: "execution-2",
+                },
+              ],
+            },
           },
-        },
-      ],
-    );
-    const result = await test.result;
-    expect(result.settlements[0]?.reasonCode).toBe(
-      "execution_evidence_ambiguous",
-    );
-    expect(test.settleAttribution).not.toHaveBeenCalled();
-  });
+        ],
+      );
+      const result = await test.result;
+      expect(result.settlements[0]?.reasonCode).toBe(
+        "execution_evidence_ambiguous",
+      );
+      expect(test.settleAttribution).not.toHaveBeenCalled();
+    },
+  );
 
   it("acknowledges an exact settled message after a crash before acknowledgement", async () => {
     const sent = evidence();

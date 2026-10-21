@@ -412,9 +412,11 @@ describe("schema compatibility", () => {
     // functions. Only the worker minimum advances; older runtimes remain valid
     // against the additive database revision.
     // The operator correction is additive; only the checked head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020164531");
+    // Provider text-space comparison must agree with the protected SQL helper.
+    // Only the worker minimum advances; the stored floor remains compatible.
+    expect(MAX_SCHEMA_REVISION).toBe("20261020221139");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261020145703");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020164441");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020221139");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(

@@ -4,8 +4,8 @@ const campaignTag = /^(?:<\/?(?:p|ul|li)>|<br \/>|<a href="[^"<>]*">|<\/a>)$/u;
 
 /**
  * Match the serializer's restricted HTML without changing stored evidence.
- * Only text-node HTML whitespace collapses. Tags, link destinations, entities,
- * non-breaking spaces and explicit breaks retain their exact identity.
+ * Provider conversion of literal non-breaking spaces is normalized only in
+ * text nodes. Tags, link destinations, entities and explicit breaks stay exact.
  * Unknown markup and plain text require an exact match.
  */
 function normalizedSendingHtml(value: string): string | null {
@@ -24,7 +24,9 @@ function normalizedSendingHtml(value: string): string | null {
       normalized.push(fragment);
     } else {
       if (/[<>]/u.test(fragment)) return null;
-      normalized.push(fragment.replaceAll(htmlWhitespace, " "));
+      normalized.push(
+        fragment.replaceAll("\u00a0", " ").replaceAll(htmlWhitespace, " "),
+      );
     }
   }
   return normalized.join("");
