@@ -1,0 +1,312 @@
+import {
+  roleCandidatesMaximumPageSize,
+  type LoadRoleCandidatesCommand,
+  type LoadRoleCandidatesOutcome,
+  type RoleCandidateRow,
+  type RoleCandidatesPort,
+  type RoleCandidatesSummary,
+} from "@provena/application";
+import {
+  candidatePipelineStates,
+  type CandidatePipelineState,
+} from "@provena/domain";
+
+/**
+ * Adapts `private.load_role_candidates` to the application port. The first row
+ * is the summary and the rest are one page of candidacies. Every key and value
+ * is checked, and the counts must agree with each other and with the page, so
+ * a database revision this adapter was not written for is refused rather than
+ * half-read.
+ */
+export type RoleCandidatesQueryExecutor = (
+  query: TemplateStringsArray,
+  ...values: readonly unknown[]
+) => Promise<unknown>;
+
+const canonicalUuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const lockVersionPattern = /^(0|[1-9]\d*)$/u;
+const maximumLockVersion = BigInt("9223372036854775807");
+const scorePattern = /^(?:100\.0000|\d{1,2}\.\d{4})$/u;
+
+const pipelineStates: ReadonlySet<string> = new Set(candidatePipelineStates);
+const refusals: ReadonlySet<string> = new Set([
+  "actor_forbidden",
+  "invalid_request",
+  "role_not_found",
+]);
+
+const resultKeys = ["outcome", "rowJson", "summaryJson"] as const;
+const summaryKeys = [
+  "filteredTotal",
+  "limit",
+  "offset",
+  "pageCount",
+  "roleId",
+  "stateCounts",
+  "total",
+] as const;
+const rowKeys = [
+  "candidacyId",
+  "currentCompanyName",
+  "currentState",
+  "currentTitle",
+  "fullName",
+  "linkedinOnly",
+  "lockVersion",
+  "personId",
+  "score",
+  "stateSince",
+  "tier",
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+): boolean {
+  const actual = Object.keys(value).sort();
+  const expected = [...keys].sort();
+  return (
+    actual.length === expected.length &&
+    actual.every((key, index) => key === expected[index])
+  );
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && canonicalUuidPattern.test(value);
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isState(value: unknown): value is CandidatePipelineState {
+  return typeof value === "string" && pipelineStates.has(value);
+}
+
+function readUuid(value: unknown): string {
+  if (!isUuid(value)) throw new Error("Invalid role candidate identifier.");
+  return value;
+}
+
+function readText(value: unknown): string {
+  if (typeof value !== "string" || value === "") {
+    throw new Error("Invalid role candidate text.");
+  }
+  return value;
+}
+
+function readOptionalText(value: unknown): string | null {
+  return value === null ? null : readText(value);
+}
+
+function readInstant(value: unknown): Date {
+  const parsed =
+    value instanceof Date
+      ? value
+      : typeof value === "string"
+        ? new Date(value)
+        : null;
+  if (parsed === null || Number.isNaN(parsed.getTime())) {
+    throw new Error("Invalid role candidate time.");
+  }
+  return parsed;
+}
+
+function readTier(value: unknown): RoleCandidateRow["tier"] {
+  if (value === null || value === 1 || value === 2 || value === 3) return value;
+  throw new Error("Invalid role candidate tier.");
+}
+
+function readScore(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || !scorePattern.test(value)) {
+    throw new Error("Invalid role candidate score.");
+  }
+  return value;
+}
+
+function readLockVersion(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    !lockVersionPattern.test(value) ||
+    BigInt(value) > maximumLockVersion
+  ) {
+    throw new Error("Invalid role candidate version.");
+  }
+  return value;
+}
+
+function readRow(value: unknown): RoleCandidateRow {
+  if (!isRecord(value) || !hasExactKeys(value, rowKeys)) {
+    throw new Error("Invalid role candidate row.");
+  }
+  const currentState = value.currentState;
+  if (!isState(currentState) || typeof value.linkedinOnly !== "boolean") {
+    throw new Error("Invalid role candidate row.");
+  }
+  return Object.freeze({
+    candidacyId: readUuid(value.candidacyId),
+    currentCompanyName: readOptionalText(value.currentCompanyName),
+    currentState,
+    currentTitle: readOptionalText(value.currentTitle),
+    fullName: readText(value.fullName),
+    linkedinOnly: value.linkedinOnly,
+    lockVersion: readLockVersion(value.lockVersion),
+    personId: readUuid(value.personId),
+    score: readScore(value.score),
+    stateSince: readInstant(value.stateSince),
+    tier: readTier(value.tier),
+  });
+}
+
+function readStateCounts(
+  value: unknown,
+): Readonly<Record<CandidatePipelineState, number>> {
+  if (!isRecord(value) || !hasExactKeys(value, candidatePipelineStates)) {
+    throw new Error("Invalid role candidate counts.");
+  }
+  const counts = {} as Record<CandidatePipelineState, number>;
+  for (const state of candidatePipelineStates) {
+    const count = value[state];
+    if (!isCount(count)) throw new Error("Invalid role candidate counts.");
+    counts[state] = count;
+  }
+  return Object.freeze(counts);
+}
+
+function readSummary(
+  value: unknown,
+  command: LoadRoleCandidatesCommand,
+): RoleCandidatesSummary {
+  if (!isRecord(value) || !hasExactKeys(value, summaryKeys)) {
+    throw new Error("Invalid role candidate summary.");
+  }
+  const stateCounts = readStateCounts(value.stateCounts);
+  const total = candidatePipelineStates.reduce(
+    (sum, state) => sum + stateCounts[state],
+    0,
+  );
+  const filteredTotal =
+    command.state === null ? total : stateCounts[command.state];
+  if (
+    readUuid(value.roleId).toLowerCase() !== command.roleId.toLowerCase() ||
+    value.total !== total ||
+    value.filteredTotal !== filteredTotal ||
+    value.offset !== command.offset ||
+    value.limit !== command.limit ||
+    value.pageCount !== Math.ceil(filteredTotal / command.limit)
+  ) {
+    throw new Error("Invalid role candidate summary.");
+  }
+  return Object.freeze({
+    filteredTotal,
+    limit: command.limit,
+    offset: command.offset,
+    pageCount: Math.ceil(filteredTotal / command.limit),
+    roleId: command.roleId,
+    stateCounts,
+    total,
+  });
+}
+
+function validCommand(command: LoadRoleCandidatesCommand): boolean {
+  return (
+    [command.actorMemberId, command.actorAuthUserId, command.roleId].every(
+      isUuid,
+    ) &&
+    (command.state === null || isState(command.state)) &&
+    Number.isSafeInteger(command.offset) &&
+    command.offset >= 0 &&
+    command.offset <= 2_147_483_647 &&
+    Number.isSafeInteger(command.limit) &&
+    command.limit >= 1 &&
+    command.limit <= roleCandidatesMaximumPageSize
+  );
+}
+
+export function createRoleCandidatesRepository(
+  execute: RoleCandidatesQueryExecutor,
+  createError: () => Error = () =>
+    new Error("Role candidates database unavailable."),
+): RoleCandidatesPort {
+  return Object.freeze({
+    async loadRoleCandidates(
+      command: LoadRoleCandidatesCommand,
+    ): Promise<LoadRoleCandidatesOutcome> {
+      try {
+        if (!validCommand(command)) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select outcome, row_json as "rowJson", summary_json as "summaryJson"
+          from private.load_role_candidates(
+            ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
+            ${command.roleId}::uuid, ${command.state}::text,
+            ${command.offset}::integer, ${command.limit}::integer)`;
+        if (!Array.isArray(rows) || rows.length === 0) {
+          throw new Error("Invalid role candidates result.");
+        }
+        const records = (rows as unknown[]).map((row) => {
+          if (!isRecord(row) || !hasExactKeys(row, resultKeys)) {
+            throw new Error("Invalid role candidates result.");
+          }
+          return row;
+        });
+        const [first, ...rest] = records;
+        if (first === undefined) {
+          throw new Error("Invalid role candidates result.");
+        }
+        if (typeof first.outcome === "string" && refusals.has(first.outcome)) {
+          if (
+            rest.length !== 0 ||
+            first.rowJson !== null ||
+            first.summaryJson !== null
+          ) {
+            throw new Error("Invalid role candidates result.");
+          }
+          return Object.freeze({
+            outcome: first.outcome,
+          }) as LoadRoleCandidatesOutcome;
+        }
+        if (
+          first.outcome !== "loaded" ||
+          first.rowJson !== null ||
+          rest.some(
+            (row) => row.outcome !== "loaded" || row.summaryJson !== null,
+          )
+        ) {
+          throw new Error("Invalid role candidates result.");
+        }
+        const summary = readSummary(first.summaryJson, command);
+        const candidates = rest.map((row) => readRow(row.rowJson));
+        const expectedRows = Math.min(
+          command.limit,
+          Math.max(0, summary.filteredTotal - command.offset),
+        );
+        if (
+          candidates.length !== expectedRows ||
+          candidates.some(
+            (row) =>
+              command.state !== null && row.currentState !== command.state,
+          ) ||
+          new Set(candidates.map((row) => row.candidacyId)).size !==
+            candidates.length
+        ) {
+          throw new Error("Invalid role candidates page.");
+        }
+        return Object.freeze({
+          outcome: "loaded" as const,
+          rows: Object.freeze(candidates),
+          summary,
+        });
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}

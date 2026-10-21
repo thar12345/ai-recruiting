@@ -175,7 +175,14 @@ None has a UI. They are migration-recreated in backups.
   lists introduced candidates from `private.load_role_candidate_stages` and
   records the next stage or the final outcome (hired, offer declined, rejected
   by client) through `recordCandidateStageAction`. A candidate at an outcome
-  shows a caption and no action.
+  shows a caption and no action. Below it, the pipeline table lists every
+  candidacy of the Role from `private.load_role_candidates`
+  (`apps/web/src/features/roles/role-candidates-data.ts`). One read returns the
+  count of each of the 16 pipeline states and one page of 50 rows, so the
+  filter chips and the rows cannot disagree. The state filter and the page live
+  in the address (`state`, `candidatesPage`). Rows are ordered by when the
+  current state began, newest first. A refused read answers not found, and a
+  failed read shows an unavailable notice, never an empty table.
 - Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
   locks tabs other than Overview unless `role_brains.current_version_id` equals
   `latest_approved_version_id`.
@@ -330,7 +337,3 @@ pipeline including a Ready pool. Reference data is in
   but not shown on `/tasks`.
 - `warmed_inbox` in the publish readiness checklist is passed as `unavailable`
   in `apps/web/src/features/roles/role-workspace-data.ts`.
-- The Candidates tab table below the progress section renders hard-coded sample
-  data without a loader
-  (`apps/web/src/features/roles/components/candidates-screen.tsx`). Only the
-  progress section reads live data.

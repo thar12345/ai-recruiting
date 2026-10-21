@@ -414,8 +414,15 @@ describe("schema compatibility", () => {
     // The operator correction is additive; only the checked head moves.
     // Provider text-space comparison must agree with the protected SQL helper.
     // Only the worker minimum advances; the stored floor remains compatible.
-    expect(MAX_SCHEMA_REVISION).toBe("20261020221139");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261020145703");
+    //
+    // 20261021003621 adds private.load_role_candidates (PRO-468), the web-only
+    // read behind the Candidates tab. It is purely additive, so the stored
+    // ledger floor and the worker minimum stay. The web build now draws that
+    // tab from the door, so its minimum follows the head: against a database
+    // without the door the tab would fail at a Member's visit, so readiness
+    // fails first.
+    expect(MAX_SCHEMA_REVISION).toBe("20261021003621");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021003621");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020221139");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
   });

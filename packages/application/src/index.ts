@@ -1917,6 +1917,15 @@ export {
   type RoleCandidateStage,
 } from "./candidate-stage.ts";
 export {
+  loadRoleCandidates,
+  roleCandidatesMaximumPageSize,
+  type LoadRoleCandidatesCommand,
+  type LoadRoleCandidatesOutcome,
+  type RoleCandidateRow,
+  type RoleCandidatesPort,
+  type RoleCandidatesSummary,
+} from "./role-candidates.ts";
+export {
   loadSourcingRunReviewFacets,
   sourcingReviewCriterionOutcomes,
   sourcingReviewDispositions,

@@ -57,7 +57,7 @@ export type CandidateStagesSectionProps = Readonly<{
  * Candidates at or past the introduction, and what a Member can record next
  * for each: the next stage and the outcomes the pipeline allows from there. A
  * recorded outcome is final and shows a caption instead. It reads the live
- * candidacy state; the mock table below it still shows sample data.
+ * candidacy state, as does the pipeline table below it.
  */
 export function CandidateStagesSection({
   roleId,
