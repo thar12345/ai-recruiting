@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { createTranslator } from "next-intl";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -17,6 +18,7 @@ import {
 } from "./outreach-fixture";
 
 const sending = englishMessages.Product.Outreach.sending;
+const sendingMessage = createTranslator({ locale: "en", messages: sending });
 const sendingFeedback = sending.feedback;
 const register = englishMessages.Product.Company.infrastructure;
 
@@ -206,7 +208,7 @@ test.describe("outreach sending setup", () => {
         // number it will be held to.
         await expect(
           page
-            .getByText(sending.inbox.capValue.replace("{count, number}", "30"))
+            .getByText(sendingMessage("inbox.capValue", { count: 150 }))
             .first(),
         ).toBeVisible();
       },
@@ -365,7 +367,7 @@ test.describe("outreach sending setup", () => {
         await expandSendingSetup(page);
         const tab = await waitForLandmark(outreachTab(page));
         const summary = tab.getByText(
-          "Eligible to send: 1 mailbox · policy capacity 30 a day",
+          sendingMessage("summary.ready", { count: 1, capacity: 150 }),
           { exact: true },
         );
         await expect(summary).toBeVisible();
@@ -380,7 +382,7 @@ test.describe("outreach sending setup", () => {
         ).toBeVisible();
         await expect(
           campaignMailbox.getByText(
-            sending.inbox.capRamping.replace("{to, number}", "30"),
+            sendingMessage("inbox.capRamping", { to: 150 }),
             {
               exact: true,
             },
@@ -430,10 +432,6 @@ test.describe("outreach sending setup", () => {
     );
   });
 
-  // PRD V1-OUT-5, amended: the provider owns the cap. The card reports it and
-  // offers no way to change it, so there is no control to force.
-  // PRD V1-OUT-5, amended: fifteen a day is Provena's number, not the
-  // provider's, and it is displayed rather than configured.
   test("reports Provena's cap without offering a control", async ({
     page,
     syntheticSession,
@@ -448,7 +446,11 @@ test.describe("outreach sending setup", () => {
 
         // A Role can have three mailboxes and each states the same cap, so the
         // first row is the one this reads.
-        await expect(tab.getByText("30 per day").first()).toBeVisible();
+        await expect(
+          tab
+            .getByText(sendingMessage("inbox.capValue", { count: 150 }))
+            .first(),
+        ).toBeVisible();
         await expect(tab.getByRole("spinbutton")).toHaveCount(0);
         await expect(
           page.getByRole("button", { name: /lower cap/iu }),
