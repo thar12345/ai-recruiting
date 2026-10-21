@@ -140,6 +140,8 @@ const requestRefusals: ReadonlySet<string> = new Set([
   "role_brain_not_approved",
   "role_locked",
   "role_not_found",
+  "strategy_empty",
+  "strategy_not_checklist",
   "thread_archived",
   "thread_not_found",
   "thread_required",
@@ -205,6 +207,7 @@ function mapRequest(
 const claimKeys = [
   "aiRunId",
   "answersJson",
+  "baseEstimate",
   "baseSpec",
   "baseVersionEstimated",
   "baseVersionId",
@@ -230,6 +233,7 @@ const claimKeys = [
   "sourceText",
   "strategyId",
   "turnId",
+  "turnKind",
 ] as const;
 
 /**
@@ -330,6 +334,12 @@ function readRecentTurns(value: unknown): readonly SourcingChatRecentTurn[] {
   );
 }
 
+/** The envelope version the claim pins: a message answers in the sourcing chat
+ * envelope (5), an analysis in its own (1). Any other pairing is refused. */
+function envelopeVersionOf(turnKind: unknown): number {
+  return turnKind === "analysis" ? 1 : 5;
+}
+
 function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
   const rows = exactRows(value, claimKeys);
   if (rows === null) {
@@ -388,10 +398,12 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     typeof first.promptTemplate !== "string" ||
     first.promptTemplate === "" ||
     !isRecord(first.outputSchema) ||
-    first.schemaVersion !== 5 ||
+    first.schemaVersion !== envelopeVersionOf(first.turnKind) ||
     typeof first.roleTitle !== "string" ||
     typeof first.companyName !== "string" ||
-    typeof first.baseVersionEstimated !== "boolean"
+    typeof first.baseVersionEstimated !== "boolean" ||
+    (first.turnKind !== "message" && first.turnKind !== "analysis") ||
+    (first.baseEstimate !== null && !isRecord(first.baseEstimate))
   ) {
     throw new Error("Invalid sourcing chat turn claim result.");
   }
@@ -413,8 +425,9 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
       row.model !== first.model ||
       row.promptTemplate !== first.promptTemplate ||
       row.memberMessage !== first.memberMessage ||
+      row.turnKind !== first.turnKind ||
       row.reasoningEffort !== first.reasoningEffort ||
-      row.schemaVersion !== 5
+      row.schemaVersion !== first.schemaVersion
     ) {
       throw new Error("Invalid sourcing chat turn claim result.");
     }
@@ -442,6 +455,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
   const claim: SourcingChatTurnClaim = Object.freeze({
     aiRunId,
     answers,
+    baseEstimate: first.baseEstimate,
     baseSpec: first.baseSpec,
     baseVersionEstimated: first.baseVersionEstimated,
     baseVersionId,
@@ -449,6 +463,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     companyId,
     companyName: first.companyName,
     jobId,
+    kind: first.turnKind,
     memberMessage: first.memberMessage,
     model: first.model,
     outputSchema: first.outputSchema,
@@ -458,7 +473,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     recentTurns,
     roleId,
     roleTitle: first.roleTitle,
-    schemaVersion: 5,
+    schemaVersion: envelopeVersionOf(first.turnKind),
     sources: Object.freeze(sources),
     strategyId,
     turnId,
@@ -638,8 +653,14 @@ export function createSourcingChatTurnRepository(
             ? null
             : normalizeUuid(command.questionTurnId);
         const answers = command.answers ?? null;
+        const kind = command.kind ?? "message";
         if (
           identifiers.some((value) => value === null) ||
+          (kind !== "message" && kind !== "analysis") ||
+          (kind === "analysis" &&
+            (questionTurnId !== null ||
+              answers !== null ||
+              command.message.trim() !== "")) ||
           command.idempotencyKey.trim() === "" ||
           command.idempotencyKey.length > 200 ||
           command.message.length > 4000 ||
@@ -648,7 +669,9 @@ export function createSourcingChatTurnRepository(
             questionTurnId === null) ||
           (questionTurnId === null) !== (answers === null) ||
           (answers !== null && (answers.length < 1 || answers.length > 3)) ||
-          (questionTurnId === null && command.message.trim() === "")
+          (kind === "message" &&
+            questionTurnId === null &&
+            command.message.trim() === "")
         ) {
           return Object.freeze({ outcome: "invalid_request" as const });
         }
@@ -666,7 +689,8 @@ export function createSourcingChatTurnRepository(
             ${identifiers[3]}::pg_catalog.uuid,
             ${questionTurnId}::pg_catalog.uuid,
             ${answers === null ? null : JSON.stringify(answers)}::pg_catalog.jsonb,
-            ${identifiers[4]}::pg_catalog.uuid
+            ${identifiers[4]}::pg_catalog.uuid,
+            ${kind}::pg_catalog.text
           )
         `;
         return mapRequest(rows, command);
@@ -696,6 +720,7 @@ export function createSourcingChatTurnRepository(
             recent_turns_json as "recentTurnsJson",
             answers_json as "answersJson",
             base_version_estimated as "baseVersionEstimated",
+            base_estimate_json as "baseEstimate", turn_kind as "turnKind",
             source_kind as "sourceKind", source_ordinal as "sourceOrdinal",
             source_section as "sourceSection", source_text as "sourceText"
           from private.claim_sourcing_chat_turn(${canonicalJobId}::pg_catalog.uuid)
@@ -742,7 +767,8 @@ export function createSourcingChatTurnRepository(
             ${command.preview === null ? null : JSON.stringify(command.preview)}::pg_catalog.jsonb,
             ${JSON.stringify(command.webSources)}::pg_catalog.jsonb,
             ${command.questions === null ? null : JSON.stringify(command.questions)}::pg_catalog.jsonb,
-            ${command.estimate === null ? null : JSON.stringify(command.estimate)}::pg_catalog.jsonb
+            ${command.estimate === null ? null : JSON.stringify(command.estimate)}::pg_catalog.jsonb,
+            ${command.analysis === null ? null : JSON.stringify(command.analysis)}::pg_catalog.jsonb
           )
         `;
         return mapComplete(rows);

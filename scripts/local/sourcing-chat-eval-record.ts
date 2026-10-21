@@ -288,6 +288,7 @@ function claimForCase(
   return Object.freeze({
     aiRunId: randomUUID(),
     answers: null,
+    baseEstimate: null,
     baseSpec: testCase.currentSpec,
     baseVersionEstimated: false,
     baseVersionId: testCase.currentSpec === null ? null : randomUUID(),
@@ -295,6 +296,7 @@ function claimForCase(
     companyId: randomUUID(),
     companyName: testCase.companyName,
     jobId: randomUUID(),
+    kind: "message",
     memberMessage: testCase.newMessage,
     model,
     outputSchema: prompt.outputSchema,

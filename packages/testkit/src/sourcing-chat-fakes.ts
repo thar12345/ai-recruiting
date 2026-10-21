@@ -42,6 +42,11 @@ export type SourcingChatFakeScenario =
    * becomes a company id after this turn's own resolve call, never from the
    * search alone. */
   | "searches_web"
+  /** An analysis turn's answer: a verdict and one suggestion that adds a
+   * job-fit judgement requirement, as the real agent returns it (the flat
+   * predicate shape the model-facing schema sends). PRO-467's provider-free
+   * proof of the whole analysis path. */
+  | "analyzes"
   | Readonly<{
       errorCode: SourcingChatTurnFailureCode;
       kind: "failure";
@@ -83,6 +88,7 @@ function output(
     | "explores"
     | "finds_companies"
     | "searches_web"
+    | "analyzes"
   >,
 ): unknown {
   switch (scenario) {
@@ -99,6 +105,56 @@ function output(
       });
   }
 }
+
+const noChange = {
+  addValues: null,
+  definition: null,
+  filterField: null,
+  filterMode: null,
+  preference: null,
+  removePreferenceSignal: null,
+  removePreferenceText: null,
+  removeRequirementId: null,
+  removeValues: null,
+  requirement: null,
+};
+
+/** What an "analyzes" scenario answers, in the model's own flat shape. */
+const cannedAnalysis = () => ({
+  suggestions: [
+    {
+      change: {
+        ...noChange,
+        requirement: {
+          allowance: { max: null, min: null },
+          id: "sells-for-a-living",
+          label: "Current work is selling",
+          origin: "agent",
+          rule: {
+            companyIds: null,
+            definitionId: null,
+            kind: "judgement",
+            max: null,
+            min: null,
+            minMonths: null,
+            quantifier: null,
+            scope: null,
+            text: "Is their current job selling or acquiring customers? A sales role with selling history counts; adjacent work counts partly; engineering, product or finance do not, even if the title or team carries the keyword.",
+            value: null,
+            values: null,
+          },
+        },
+      },
+      impact: "narrows" as const,
+      kind: "add_requirement" as const,
+      title: "Check that their current work is selling",
+      why: "A title word does not show the work, so the pool also holds people who do something else.",
+    },
+  ],
+  summary:
+    "The search is too broad: the title filter matches the word, not the work.",
+  verdict: "too_broad" as const,
+});
 
 /** The fixed spec a "previews" scenario tests and then saves unchanged. */
 const previewedSpec = Object.freeze({
@@ -204,6 +260,16 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         outcome: "failed" as const,
         retryable: scenario.retryable,
       });
+    }
+
+    if (scenario === "analyzes") {
+      return Object.freeze({
+        analysis: cannedAnalysis(),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "analyzed" as const,
+        outputTokenCount: 0,
+      }) satisfies SourcingChatAgentOutcome;
     }
 
     if (scenario === "resolves") {

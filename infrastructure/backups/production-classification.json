@@ -638,6 +638,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_strategy_analysis_suggestions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.strategies",
       "disposition": "exported"
     },

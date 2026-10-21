@@ -38,6 +38,7 @@ const recentTurns = Object.freeze([
 
 const request = Object.freeze({
   answers: null,
+  baseEstimate: null,
   baseSpec: null,
   companyName: "Warp",
   memberMessage: "senior engineers in NY",
@@ -51,6 +52,7 @@ const request = Object.freeze({
   schemaVersion: 2,
   sources,
   tools: null,
+  turnKind: "message" as const,
 });
 
 const validSpec = Object.freeze({
@@ -197,6 +199,7 @@ describe("OpenAI sourcing chat adapter", () => {
       "newMessage",
       "answers",
     ]);
+    expect(Object.keys(parsedInput)).toEqual(["untrustedRequest"]);
     expect(parsedInput).toEqual({
       untrustedRequest: {
         roleTitle: "Staff Platform Engineer",
@@ -227,6 +230,323 @@ describe("OpenAI sourcing chat adapter", () => {
         newMessage: "senior engineers in NY",
         answers: null,
       },
+    });
+  });
+
+  describe("an analysis turn (PRO-467)", () => {
+    const storedEstimate = Object.freeze({
+      companyCreditsMilli: 0,
+      companyFacts: Object.freeze({
+        cached: 1,
+        fetched: 2,
+        needed: 4,
+        unfetched: 1,
+      }),
+      matchCount: 4,
+      nearMissCount: 9,
+      peopleCreditsMilli: 3_000,
+      projection: null,
+      requirementPassCounts: [],
+      sampleSize: 100,
+      scannedCount: 100,
+      totalCount: 18_000,
+      totalCountRelation: "exact" as const,
+    });
+    const analysisRequest = Object.freeze({
+      ...request,
+      baseSpec: validSpec,
+      memberMessage: "Analyze the current sourcing strategy.",
+      outputSchema: Object.freeze({ type: "object" }),
+      schemaVersion: 1,
+      turnKind: "analysis" as const,
+    });
+    const noChange = {
+      addValues: null,
+      definition: null,
+      filterField: null,
+      filterMode: null,
+      preference: null,
+      removePreferenceSignal: null,
+      removePreferenceText: null,
+      removeRequirementId: null,
+      removeValues: null,
+      requirement: null,
+    };
+    const analysisOutput = {
+      suggestions: [
+        {
+          change: {
+            ...noChange,
+            filterField: "current_title",
+            filterMode: "include",
+            addValues: ["Account Executive"],
+          },
+          impact: "widens",
+          kind: "change_pool_filter",
+          title: "Add sales titles",
+          why: "Sellers are not all titled with the word.",
+        },
+      ],
+      summary: "The search is too broad.",
+      verdict: "too_broad",
+    };
+    const analysisResponse = (output: unknown = analysisOutput) =>
+      response({ output_text: JSON.stringify(output) });
+
+    it("sends the analysis input and format, with no chat fields and no message", async () => {
+      const sender = {
+        create: vi.fn().mockResolvedValue(analysisResponse()),
+      };
+
+      const result =
+        await createOpenAISourcingChatAgentFromSender(sender).respond(
+          analysisRequest,
+        );
+
+      expect(result).toEqual({
+        analysis: analysisOutput,
+        costMinor: 0,
+        inputTokenCount: 42,
+        outcome: "analyzed",
+        outputTokenCount: 24,
+      });
+      const body = sender.create.mock.calls[0]![0];
+      expect(body.text.format.name).toBe("sourcing_strategy_analysis_v1");
+      const parsedInput = JSON.parse(body.input);
+      expect(Object.keys(parsedInput)).toEqual(["untrustedRequest"]);
+      expect(Object.keys(parsedInput.untrustedRequest)).toEqual([
+        "roleTitle",
+        "companyName",
+        "roleBrain",
+        "companyBrain",
+        "currentSpec",
+        "currentSpecEstimate",
+        "recentTurns",
+      ]);
+      expect(parsedInput.untrustedRequest.currentSpec).toEqual(validSpec);
+    });
+
+    it("quotes the stored estimate without its credit accounting", async () => {
+      const sender = {
+        create: vi.fn().mockResolvedValue(analysisResponse()),
+      };
+
+      await createOpenAISourcingChatAgentFromSender(sender).respond({
+        ...analysisRequest,
+        baseEstimate: storedEstimate,
+      });
+
+      const untrusted = JSON.parse(
+        sender.create.mock.calls[0]![0].input,
+      ).untrustedRequest;
+      expect(untrusted.currentSpecEstimate).toEqual({
+        companyFacts: { cached: 1, fetched: 2, needed: 4, unfetched: 1 },
+        matchCount: 4,
+        nearMissCount: 9,
+        requirementPassCounts: [],
+        sampleSize: 100,
+        totalCount: 18_000,
+        totalCountRelation: "exact",
+      });
+    });
+
+    it("says there is no estimate when none is stored", async () => {
+      const sender = {
+        create: vi.fn().mockResolvedValue(analysisResponse()),
+      };
+
+      await createOpenAISourcingChatAgentFromSender(sender).respond(
+        analysisRequest,
+      );
+
+      const untrusted = JSON.parse(
+        sender.create.mock.calls[0]![0].input,
+      ).untrustedRequest;
+      expect(untrusted).toHaveProperty("currentSpecEstimate", null);
+    });
+
+    it("keeps the stored estimate out of an ordinary message turn", async () => {
+      const sender = { create: vi.fn().mockResolvedValue(response()) };
+
+      await createOpenAISourcingChatAgentFromSender(sender).respond({
+        ...request,
+        baseEstimate: storedEstimate,
+        baseSpec: validSpec,
+      });
+
+      const untrusted = JSON.parse(
+        sender.create.mock.calls[0]![0].input,
+      ).untrustedRequest;
+      expect(untrusted).not.toHaveProperty("currentSpecEstimate");
+      expect(sender.create.mock.calls[0]![0].text.format.name).toBe(
+        "sourcing_chat_turn_v2",
+      );
+    });
+
+    it("refuses a message-shaped envelope on an analysis as an invalid output", async () => {
+      const sender = { create: vi.fn().mockResolvedValue(response()) };
+
+      const result =
+        await createOpenAISourcingChatAgentFromSender(sender).respond(
+          analysisRequest,
+        );
+
+      expect(result).toMatchObject({
+        errorCode: "sourcing_chat_output_invalid",
+        failureDetail: { reason: "envelope_schema_invalid" },
+        outcome: "failed",
+        retryable: false,
+      });
+    });
+
+    it("hands a suggestion that sets the wrong members for its kind to the application, with the others", async () => {
+      const sender = {
+        create: vi.fn().mockResolvedValue(
+          analysisResponse({
+            ...analysisOutput,
+            suggestions: [
+              {
+                ...analysisOutput.suggestions[0],
+                kind: "add_requirement",
+              },
+              analysisOutput.suggestions[0],
+            ],
+          }),
+        ),
+      };
+
+      const result =
+        await createOpenAISourcingChatAgentFromSender(sender).respond(
+          analysisRequest,
+        );
+
+      expect(result.outcome).toBe("analyzed");
+      expect(
+        result.outcome === "analyzed" ? result.analysis.suggestions : [],
+      ).toHaveLength(2);
+    });
+
+    it("leaves a requirement's flat shape for the application to put right", async () => {
+      const flatRule = {
+        companyIds: null,
+        definitionId: null,
+        kind: "judgement",
+        max: null,
+        min: null,
+        minMonths: null,
+        quantifier: null,
+        scope: null,
+        text: "Is their current job selling?",
+        value: null,
+        values: null,
+      };
+      const sender = {
+        create: vi.fn().mockResolvedValue(
+          analysisResponse({
+            ...analysisOutput,
+            suggestions: [
+              {
+                change: {
+                  ...noChange,
+                  requirement: {
+                    allowance: { max: null, min: null },
+                    id: "sells-for-a-living",
+                    label: "Current work is selling",
+                    origin: "agent",
+                    rule: flatRule,
+                  },
+                },
+                impact: "narrows",
+                kind: "add_requirement",
+                title: "Check that their current work is selling",
+                why: "A title word does not show the work.",
+              },
+            ],
+          }),
+        ),
+      };
+
+      const result =
+        await createOpenAISourcingChatAgentFromSender(sender).respond(
+          analysisRequest,
+        );
+
+      expect(result.outcome).toBe("analyzed");
+      if (result.outcome !== "analyzed") return;
+      expect(result.analysis.suggestions[0]?.change.requirement).toMatchObject({
+        rule: flatRule,
+      });
+    });
+
+    it("asks once for a repair of the suggestions the application names, and uses the repaired answer", async () => {
+      const repaired = { ...analysisOutput, summary: "The search is broad." };
+      const sender = {
+        create: vi
+          .fn()
+          .mockResolvedValueOnce(analysisResponse())
+          .mockResolvedValueOnce(analysisResponse(repaired)),
+      };
+      const validateAnalysis = vi.fn().mockReturnValueOnce([
+        {
+          code: "filter_value_exists",
+          message: 'The "current_title" row already has "Account Executive".',
+          path: "suggestions.0.change",
+        },
+      ]);
+
+      const result = await createOpenAISourcingChatAgentFromSender(
+        sender,
+      ).respond({
+        ...analysisRequest,
+        validateAnalysis,
+      });
+
+      expect(sender.create).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject({
+        analysis: repaired,
+        outcome: "analyzed",
+        repairRoundUsed: true,
+      });
+      const repairInput = sender.create.mock.calls[1]![0].input as string;
+      expect(repairInput).toContain("suggestions.0.change");
+      expect(repairInput).toContain("Your previous answer:");
+    });
+
+    it("keeps the original answer when the repair fails", async () => {
+      const sender = {
+        create: vi
+          .fn()
+          .mockResolvedValueOnce(analysisResponse())
+          .mockRejectedValueOnce(new Error("provider down")),
+      };
+
+      const result = await createOpenAISourcingChatAgentFromSender(
+        sender,
+      ).respond({
+        ...analysisRequest,
+        validateAnalysis: () => [
+          { code: "x", message: "Fix it.", path: "suggestions.0" },
+        ],
+      });
+
+      expect(result).toMatchObject({
+        analysis: analysisOutput,
+        outcome: "analyzed",
+        repairRoundUsed: true,
+      });
+    });
+
+    it("does not repair an analysis the application accepts", async () => {
+      const sender = {
+        create: vi.fn().mockResolvedValue(analysisResponse()),
+      };
+
+      await createOpenAISourcingChatAgentFromSender(sender).respond({
+        ...analysisRequest,
+        validateAnalysis: () => null,
+      });
+
+      expect(sender.create).toHaveBeenCalledTimes(1);
     });
   });
 

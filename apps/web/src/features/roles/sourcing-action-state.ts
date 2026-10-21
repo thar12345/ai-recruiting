@@ -103,6 +103,64 @@ export const idleSourcingChatActionState = Object.freeze({
 } as const satisfies SourcingChatActionState);
 
 /**
+ * PRO-467. What asking for an analysis of the current strategy tells the
+ * Member who asked. Like `sent` on a chat message it carries nothing: the
+ * analysis is a persisted turn that the Sourcing tab's poller follows, and its
+ * progress and result appear in the analysis dialog, not in the chat.
+ * `strategy-empty` is the refusal unique to an analysis: a chat with no saved
+ * strategy has nothing to assess.
+ */
+export type SourcingAnalysisActionErrorCode =
+  | "invalid-request"
+  | "not-found"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "strategy-empty"
+  | "strategy-not-checklist"
+  | "turn-in-flight"
+  | "unavailable";
+
+export type SourcingAnalysisActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingAnalysisActionErrorCode; status: "error" }>
+  | Readonly<{ status: "sent" }>;
+
+export const idleSourcingAnalysisActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingAnalysisActionState);
+
+/**
+ * PRO-467. What applying, dismissing or restoring one suggestion tells the
+ * Member. `stale` is the refusal that matters: the checklist changed since the
+ * analysis, the change no longer fits it, and nothing was written. The card
+ * shows its status from the next page read, so success carries only what the
+ * button needs to say meanwhile.
+ */
+export type SourcingAnalysisSuggestionActionErrorCode =
+  | "applied"
+  | "conflict"
+  | "dismissed"
+  | "invalid-request"
+  | "not-found"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "stale"
+  | "unavailable";
+
+export type SourcingAnalysisSuggestionActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{
+      code: SourcingAnalysisSuggestionActionErrorCode;
+      status: "error";
+    }>
+  | Readonly<{ result: "applied"; status: "success"; versionNumber: number }>
+  | Readonly<{ result: "dismissed" | "restored"; status: "success" }>;
+
+export const idleSourcingAnalysisSuggestionActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingAnalysisSuggestionActionState);
+
+/**
  * S4 (PRO-304). What answering a bundled clarifying question tells the
  * Member who answered it. `question-turn-stale` and `answers-invalid` are the
  * two refusals unique to `private.request_sourcing_chat_turn`'s answering

@@ -228,6 +228,121 @@ function port(
   });
 }
 
+describe("loading a succeeded analysis turn (PRO-467)", () => {
+  const analysisTurn = (analysis: unknown, kind = "analysis") =>
+    Object.freeze({
+      agentReply: "The search is broad.",
+      analysis,
+      answers: null,
+      assumptions: Object.freeze([]),
+      baseVersionId: versionId,
+      baseVersionNumber: 1,
+      completedAt: new Date("2026-10-20T00:01:00.000Z"),
+      createdAt: new Date("2026-10-20T00:00:00.000Z"),
+      errorCode: null,
+      estimate: null,
+      id: "77777777-7777-4777-8777-777777777777",
+      kind,
+      memberMessage: "Analyze the current sourcing strategy.",
+      preview: null,
+      progressDetail: null,
+      progressLabel: "drafting_filters",
+      questions: null,
+      resultVersionId: null,
+      status: "succeeded",
+      webSources: [],
+    });
+  const record = {
+    facts: {
+      droppedSuggestionCount: 0,
+      poolSize: 18000,
+      quantified: true,
+      requirementCount: 0,
+      sampleSize: 100,
+      samplePassCount: 100,
+      totalCountRelation: "exact",
+    },
+    suggestions: [
+      {
+        appliedVersionId: null,
+        appliedVersionNumber: null,
+        change: {
+          addValues: null,
+          definition: null,
+          filterField: null,
+          filterMode: null,
+          preference: null,
+          removePreferenceSignal: null,
+          removePreferenceText: null,
+          removeRequirementId: "old-one",
+          removeValues: null,
+          requirement: null,
+        },
+        grounded: [],
+        id: "88888888-8888-4888-8888-888888888888",
+        impact: "widens",
+        kind: "remove_requirement",
+        ordinal: 1,
+        status: "pending",
+        title: "Drop an over-narrow requirement",
+        why: "It costs more people than it should.",
+      },
+    ],
+    summary: "The search is broad.",
+    verdict: "too_broad",
+  };
+
+  async function load(turn: ReturnType<typeof analysisTurn>) {
+    return loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(
+            loadedResult(specWithTwoTitles, { turns: Object.freeze([turn]) }),
+          ),
+      }),
+      actor,
+      roleId,
+      null,
+    );
+  }
+
+  it("parses a succeeded analysis into the turn snapshot", async () => {
+    const result = await load(analysisTurn(record));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const turn = result.snapshot.turns[0]!;
+    expect(turn.kind).toBe("analysis");
+    expect(turn.analysis?.verdict).toBe("too_broad");
+    expect(turn.analysis?.suggestions[0]).toMatchObject({
+      kind: "remove_requirement",
+      ordinal: 1,
+      status: "pending",
+    });
+  });
+
+  it("gives a message turn and an unfinished analysis no analysis", async () => {
+    const message = await load(analysisTurn(null, "message"));
+    expect(message.ok && message.snapshot.turns[0]?.analysis).toBeNull();
+    const unfinished = await load(analysisTurn(null));
+    expect(unfinished.ok && unfinished.snapshot.turns[0]?.analysis).toBeNull();
+  });
+
+  it("refuses a stored analysis it can no longer describe", async () => {
+    await expect(
+      load(analysisTurn({ ...record, verdict: "unsure" })),
+    ).rejects.toThrow();
+    await expect(
+      load(
+        analysisTurn({
+          ...record,
+          suggestions: [{ ...record.suggestions[0], kind: "rewrite" }],
+        }),
+      ),
+    ).rejects.toThrow();
+  });
+});
+
 describe("loadSourcingWorkspace", () => {
   it("returns an empty strategy for a Role with no root", async () => {
     const result = await loadSourcingWorkspace(port(), actor, roleId, null);

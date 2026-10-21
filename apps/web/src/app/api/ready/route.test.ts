@@ -631,6 +631,8 @@ function databaseHandle(
     admitCompanyFactFetch: vi.fn(),
     recordCompanyCreditsUsed: vi.fn(),
     saveSourcingChecklistTuning: vi.fn(),
+    applySourcingAnalysisSuggestion: vi.fn(),
+    setSourcingAnalysisSuggestionStatus: vi.fn(),
     claimSourcingChecklistRescore: vi.fn(),
     loadSourcingChecklistRescoreBatch: vi.fn(),
     persistSourcingChecklistRescoreChunk: vi.fn(),

@@ -701,6 +701,7 @@
           "resending": "Resending…",
           "notEditableArchived": "This Role is archived, so chat is unavailable.",
           "notEditableBrainNotApproved": "The Role Brain must be approved before you can chat.",
+          "notEditableAnalysisRunning": "Analysis running…",
           "errors": {
             "configurationUnavailable": "The sourcing agent isn't configured right now.",
             "providerCreditsExhausted": "The sourcing agent is out of credit.",
@@ -1089,7 +1090,138 @@
           "approveChecklist": "Approve checklist",
           "runSearch": "Run search",
           "reviewCandidates": "Review {count, plural, one {# candidate} other {# candidates}}",
-          "viewCandidates": "View candidates"
+          "viewCandidates": "View candidates",
+          "analyze": "Analyze",
+          "analyzing": "Analyzing…",
+          "analyzeHint": "Optional. Checks the strategy before you approve it.",
+          "analysisReady": "{count, plural, =0 {Analysis ready: no changes suggested} one {Analysis ready: # suggestion} other {Analysis ready: # suggestions}}",
+          "analysisFailed": "The last analysis didn't finish. Open it to try again.",
+          "analysisApplied": "{applied, number} of {total, plural, one {# suggestion} other {# suggestions}} applied",
+          "analysisOutdated": "Analysis is for version {version, number}. Analyze again for the current checklist."
+        },
+        "analysis": {
+          "blocked": {
+            "archived": "This Role is archived, so its strategy cannot be analyzed.",
+            "threadArchived": "This chat is archived, so its strategy cannot be analyzed. Restore it first.",
+            "brainNotApproved": "The Role Brain must be approved before the strategy can be analyzed.",
+            "emptyStrategy": "Describe who you want in the chat first. There is no strategy to analyze yet.",
+            "notChecklist": "This strategy was made before checklists, so it cannot be analyzed. Describe the search again in the chat to build a checklist.",
+            "turnActive": "The sourcing agent is still working in this chat. Analyze when it finishes."
+          },
+          "feedback": {
+            "refusedTitle": "That didn't go through",
+            "invalidRequest": "That request could not be understood.",
+            "notFound": "This chat could no longer be found.",
+            "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be analyzed.",
+            "roleLocked": "This Role is archived, so its strategy cannot be analyzed.",
+            "strategyEmpty": "There is no strategy to analyze yet.",
+            "strategyNotChecklist": "This strategy was made before checklists, so it cannot be analyzed.",
+            "turnInFlight": "The sourcing agent is already working in this chat.",
+            "unavailable": "The analysis could not be started. Try again."
+          },
+          "dialog": {
+            "title": "Strategy analysis",
+            "subtitle": "{role} · version {version, number}",
+            "closeLabel": "Close analysis",
+            "footerNote": "Each suggestion you apply saves a new checklist version. Approve the checklist when you are happy with it.",
+            "done": "Done"
+          },
+          "running": {
+            "title": "Analyzing your strategy",
+            "description": "Checking how the sourcing engine will run each filter and requirement in version {version, number}. This usually takes under a minute.",
+            "descriptionNoVersion": "Checking how the sourcing engine will run each filter and requirement. This usually takes under a minute.",
+            "stepsLabel": "Analysis progress",
+            "stepRead": "Read the filters and requirements",
+            "stepSample": "Sampling people from the search pool",
+            "stepWrite": "Writing suggested changes",
+            "stepDone": "done",
+            "stepInProgress": "in progress",
+            "stepWaiting": "waiting",
+            "closeNote": "You can close this window. The analysis keeps running and the Analyze button shows when it is ready."
+          },
+          "failed": {
+            "title": "The analysis didn't finish",
+            "tryAgain": "Try again",
+            "tryingAgain": "Starting…",
+            "errors": {
+              "configurationUnavailable": "The analysis is not set up for this workspace yet.",
+              "providerCreditsExhausted": "The AI provider has no credits left. Try again later.",
+              "providerRefused": "The AI provider could not analyze this strategy.",
+              "providerTimeout": "The analysis took too long. Try again.",
+              "outputInvalid": "The analysis couldn't be read. Try again.",
+              "baseStale": "The strategy changed while it was being analyzed. Analyze again for the current checklist.",
+              "workflowRetriesExhausted": "The analysis couldn't be completed after several tries. Try again.",
+              "unknown": "Something went wrong while analyzing. Try again."
+            }
+          },
+          "verdict": {
+            "label": "Verdict",
+            "tooBroad": "Verdict: too broad",
+            "tooNiche": "Verdict: too niche",
+            "aboutRight": "Verdict: about right"
+          },
+          "facts": {
+            "pool": "About {count, number} in pool",
+            "poolAtLeast": "At least {count, number} in pool",
+            "poolNotMeasured": "Pool size not measured",
+            "sample": "{pass, number} of {sample, number} sampled passed",
+            "requirements": "{count, plural, =0 {No requirements} one {# requirement} other {# requirements}}"
+          },
+          "suggestions": {
+            "title": "Suggested changes",
+            "progress": "{reviewed, number} of {total, number} reviewed · {applied, number} applied",
+            "none": "No changes suggested. The strategy reads well as it is."
+          },
+          "kind": {
+            "addRequirement": "Add requirement",
+            "removeRequirement": "Remove requirement",
+            "changePoolFilter": "Change filter",
+            "addPreference": "Add preference",
+            "removePreference": "Remove preference"
+          },
+          "impact": {
+            "narrows": "Narrows the pool",
+            "widens": "Widens the pool",
+            "orderOnly": "Changes the order only"
+          },
+          "suggestion": {
+            "heading": "{ordinal, number}. {title}",
+            "changeLabel": "Proposed change",
+            "apply": "Apply",
+            "applying": "Applying…",
+            "dismiss": "Dismiss",
+            "dismissing": "Dismissing…",
+            "undo": "Undo",
+            "undoing": "Restoring…",
+            "applied": "Applied · saved as version {version, number}",
+            "appliedNoVersion": "Applied",
+            "dismissed": "Dismissed",
+            "errors": {
+              "applied": "This suggestion was already applied.",
+              "conflict": "The strategy changed at the same time. Try again.",
+              "dismissed": "This suggestion was dismissed. Undo the dismissal to apply it.",
+              "invalidRequest": "That request could not be understood.",
+              "notFound": "This suggestion could no longer be found.",
+              "roleBrainNotApproved": "The Role Brain must be approved before a suggestion can be applied.",
+              "roleLocked": "This Role is archived, so its strategy cannot be changed.",
+              "stale": "The checklist has changed since this suggestion was made, so it no longer fits. Analyze again.",
+              "unavailable": "The suggestion could not be applied. Try again."
+            }
+          },
+          "line": {
+            "label": {
+              "add": "+ Add",
+              "exclude": "− Exclude",
+              "remove": "− Remove"
+            },
+            "requirement": "Requirement: {text}",
+            "requirementJudged": "Requirement (AI judged): {text}",
+            "definition": "Definition: {text}",
+            "preference": "Preference: {text}",
+            "preferenceJudged": "Preference (AI judged): {text}",
+            "pool": "{field}: {values}",
+            "poolExcluded": "{field}: {values} (excluded)"
+          }
         },
         "run": {
           "runAgain": "Run again",

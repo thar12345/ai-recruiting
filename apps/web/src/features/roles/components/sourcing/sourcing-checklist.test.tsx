@@ -47,6 +47,8 @@ const versionId = "22222222-2222-4222-8222-222222222222";
 
 const view: SourcingWorkspaceView = Object.freeze({
   ...soleThreadView,
+  analysis: null,
+  analyzeBlockedReason: null,
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,

@@ -25,9 +25,13 @@ import {
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
   type SourcingFilterMode,
+  type SourcingSearchSpec,
   type SourcingSearchCriterion,
   type SourcingSearchSignal,
   type SourcingSearchSort,
+  type SourcingStrategyAnalysisChange,
+  type SourcingStrategyAnalysisFacts,
+  type SourcingStrategyAnalysisVerdict,
 } from "@provena/contracts";
 
 /**
@@ -200,6 +204,77 @@ export type SourcingApprovalView =
 /** Why the Approve control is disabled; empty and unapproved fail closed. */
 export type SourcingApprovalBlockedReason =
   "brain_not_approved" | "empty_strategy";
+
+/** PRO-467. Why Analyze is disabled, apart from `archived` and
+ * `thread_archived`, which the footer combines in. The reasons are the
+ * request door's own refusals, so a disabled button and a refused request
+ * agree. */
+export type SourcingAnalyzeBlockedReason =
+  "brain_not_approved" | "empty_strategy" | "not_checklist" | "turn_active";
+
+/**
+ * PRO-467. One line of the change box on a suggestion card: what the change
+ * adds, excludes or removes. The word the line starts with is `label`, so the
+ * card never encodes the direction by colour alone. `text` is plain data: a
+ * requirement or preference label, or a pool row's values; the component
+ * names the subject from its closed vocabulary through `en.json`.
+ */
+export type SourcingAnalysisChangeLineView = Readonly<{
+  /** The pool field's catalog key for a `pool` line, else null. */
+  field: SourcingFieldKey | null;
+  /** True when an AI reads each profile to judge it. */
+  judged: boolean;
+  label: "add" | "exclude" | "remove";
+  /** The pool row's mode for a `pool` line, else null. */
+  mode: SourcingFilterMode | null;
+  /** The closed signal of a signal preference, else null. */
+  signal: SourcingSearchSignal | null;
+  subject: "definition" | "pool" | "preference" | "requirement";
+  text: string;
+}>;
+
+export type SourcingAnalysisSuggestionView = Readonly<{
+  appliedVersionNumber: number | null;
+  changeLines: readonly SourcingAnalysisChangeLineView[];
+  id: string;
+  impact: "narrows" | "order_only" | "widens";
+  kind:
+    | "add_preference"
+    | "add_requirement"
+    | "change_pool_filter"
+    | "remove_preference"
+    | "remove_requirement";
+  ordinal: number;
+  status: "applied" | "dismissed" | "pending";
+  title: string;
+  why: string;
+}>;
+
+/**
+ * PRO-467. The chat's newest analysis, shown in the analysis dialog and
+ * summarised beside the Analyze button. It is not conversation: nothing about
+ * it reaches the chat transcript.
+ *
+ * `isCurrent` says the analysis still describes the checklist the Member is
+ * looking at: it was made of the current version, or the current version is
+ * one of its own applied suggestions. A current analysis reopens in the dialog
+ * instead of being run again; an outdated one is replaced by a new analysis.
+ */
+export type SourcingAnalysisView = Readonly<{
+  appliedCount: number;
+  /** The number of the version that was analyzed. */
+  baseVersionNumber: number | null;
+  errorCode: string | null;
+  facts: SourcingStrategyAnalysisFacts | null;
+  isCurrent: boolean;
+  /** The running turn's progress label; the dialog shows its three steps. */
+  progressLabel: string;
+  status: "failed" | "ready" | "running";
+  suggestions: readonly SourcingAnalysisSuggestionView[];
+  summary: string | null;
+  turnId: string;
+  verdict: SourcingStrategyAnalysisVerdict | null;
+}>;
 
 /** Why Undo is disabled: a search is running against this Role's strategy. */
 export type SourcingUndoBlockedReason = "run_active";
@@ -406,6 +481,9 @@ export type SourcingChatTurnView = Readonly<{
   id: string;
   /** Pending or processing: the composer stays closed until this settles. */
   isActive: boolean;
+  /** PRO-467. An `analysis` turn assesses the strategy and changes nothing;
+   * its stored `memberMessage` is a fixed sentence the chat never shows. */
+  kind: SourcingChatTurnSnapshot["kind"];
   memberMessage: string;
   /** F9 (PRO-259). Non-null only when a preview_people call this turn was
    * kept -- its compiled filters matched the final saved spec's own. */
@@ -426,6 +504,12 @@ export type SourcingWorkspaceView = Readonly<{
   /** PRO-327. The Role's one active search wherever it lives; null when none. */
   activeRun: SourcingActiveRunView | null;
   approval: SourcingApprovalView;
+  /** PRO-467. The newest analysis in this chat; null when it has none. */
+  analysis: SourcingAnalysisView | null;
+  /** PRO-467. Null when Analyze is enabled (the footer adds the archived
+   * reasons). A running analysis does not block it: pressing Analyze then
+   * reopens the dialog. */
+  analyzeBlockedReason: SourcingAnalyzeBlockedReason | null;
   /** Null when the current version, if any, may be approved as is. */
   approveBlockedReason: SourcingApprovalBlockedReason | null;
   brainApproved: boolean;
@@ -672,6 +756,7 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
     errorCode: turn.errorCode,
     id: turn.id,
     isActive,
+    kind: turn.kind,
     memberMessage: turn.memberMessage,
     preview: toPreviewView(turn.preview),
     progressDetail: turn.progressDetail,
@@ -711,6 +796,175 @@ function toApprovalView(
   return Object.freeze({
     approvedVersionNumber: snapshot.approval.versionNumber,
     kind: "stale",
+  });
+}
+
+function describeAnalysisChange(
+  kind: SourcingAnalysisSuggestionView["kind"],
+  change: SourcingStrategyAnalysisChange,
+  spec: SourcingChecklistSpec | null,
+): readonly SourcingAnalysisChangeLineView[] {
+  const line = (
+    fields: Pick<SourcingAnalysisChangeLineView, "label" | "subject" | "text"> &
+      Partial<SourcingAnalysisChangeLineView>,
+  ): SourcingAnalysisChangeLineView =>
+    Object.freeze({
+      field: null,
+      judged: false,
+      mode: null,
+      signal: null,
+      ...fields,
+    });
+  switch (kind) {
+    case "add_requirement": {
+      const requirement = change.requirement;
+      return Object.freeze([
+        ...(requirement === null
+          ? []
+          : [
+              line({
+                judged: requirement.rule.kind === "judgement",
+                label: "add",
+                subject: "requirement",
+                text: requirement.label,
+              }),
+            ]),
+        ...(change.definition === null
+          ? []
+          : [
+              line({
+                label: "add",
+                subject: "definition",
+                text: change.definition.name,
+              }),
+            ]),
+      ]);
+    }
+    case "remove_requirement": {
+      const id = change.removeRequirementId;
+      const label =
+        spec?.requirements.find((requirement) => requirement.id === id)
+          ?.label ?? id;
+      return Object.freeze(
+        label === null
+          ? []
+          : [line({ label: "remove", subject: "requirement", text: label })],
+      );
+    }
+    case "change_pool_filter": {
+      const field = change.filterField;
+      const mode = change.filterMode;
+      if (field === null || mode === null) return Object.freeze([]);
+      return Object.freeze([
+        ...(change.addValues === null
+          ? []
+          : [
+              line({
+                field,
+                label: mode === "exclude" ? "exclude" : "add",
+                mode,
+                subject: "pool",
+                text: change.addValues.join(", "),
+              }),
+            ]),
+        ...(change.removeValues === null
+          ? []
+          : [
+              line({
+                field,
+                label: "remove",
+                mode,
+                subject: "pool",
+                text: change.removeValues.join(", "),
+              }),
+            ]),
+      ]);
+    }
+    case "add_preference": {
+      const preference = change.preference;
+      return Object.freeze(
+        preference === null
+          ? []
+          : [
+              line({
+                judged: preference.kind === "judgement",
+                label: "add",
+                signal: preference.signal,
+                subject: "preference",
+                text: preference.text ?? "",
+              }),
+            ],
+      );
+    }
+    case "remove_preference":
+      return Object.freeze([
+        line({
+          label: "remove",
+          signal: change.removePreferenceSignal,
+          subject: "preference",
+          text: change.removePreferenceText ?? "",
+          judged: change.removePreferenceText !== null,
+        }),
+      ]);
+  }
+}
+
+function toAnalysisView(
+  snapshot: SourcingWorkspaceSnapshot,
+  spec: SourcingSearchSpec | null,
+): SourcingAnalysisView | null {
+  const turn = snapshot.turns.findLast((entry) => entry.kind === "analysis");
+  if (turn === undefined) return null;
+  const record = turn.analysis;
+  const suggestions = Object.freeze(
+    (record?.suggestions ?? []).map((suggestion) =>
+      Object.freeze({
+        appliedVersionNumber: suggestion.appliedVersionNumber,
+        changeLines: describeAnalysisChange(
+          suggestion.kind,
+          suggestion.change,
+          spec !== null && isSourcingChecklistSpec(spec) ? spec : null,
+        ),
+        id: suggestion.id,
+        impact: suggestion.impact,
+        kind: suggestion.kind,
+        ordinal: suggestion.ordinal,
+        status: suggestion.status,
+        title: suggestion.title,
+        why: suggestion.why,
+      }),
+    ),
+  );
+  const appliedVersionIds = new Set(
+    (record?.suggestions ?? []).flatMap((suggestion) =>
+      suggestion.appliedVersionId === null ? [] : [suggestion.appliedVersionId],
+    ),
+  );
+  const currentVersionId = snapshot.currentVersionId;
+  const isCurrent =
+    currentVersionId !== null &&
+    (turn.baseVersionId === currentVersionId ||
+      appliedVersionIds.has(currentVersionId));
+  const status =
+    turn.status === "pending" || turn.status === "processing"
+      ? ("running" as const)
+      : turn.status === "succeeded" && record !== null
+        ? ("ready" as const)
+        : ("failed" as const);
+  return Object.freeze({
+    appliedCount: suggestions.filter(
+      (suggestion) => suggestion.status === "applied",
+    ).length,
+    baseVersionNumber: turn.baseVersionNumber,
+    errorCode: status === "failed" ? turn.errorCode : null,
+    facts: record?.facts ?? null,
+    isCurrent,
+    progressLabel: turn.progressLabel,
+    status,
+    suggestions,
+    summary: record?.summary ?? null,
+    turnId: turn.id,
+    verdict: record?.verdict ?? null,
   });
 }
 
@@ -773,6 +1027,16 @@ export function toSourcingWorkspaceView(
 
   return Object.freeze({
     activeRun,
+    analysis: toAnalysisView(snapshot, spec),
+    analyzeBlockedReason: !snapshot.roleBrainApproved
+      ? ("brain_not_approved" as const)
+      : snapshot.currentVersion === null
+        ? ("empty_strategy" as const)
+        : !isChecklist
+          ? ("not_checklist" as const)
+          : turns.some((turn) => turn.isActive && turn.kind === "message")
+            ? ("turn_active" as const)
+            : null,
     approval: toApprovalView(snapshot),
     approveBlockedReason: !snapshot.roleBrainApproved
       ? ("brain_not_approved" as const)

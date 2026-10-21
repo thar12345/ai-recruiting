@@ -29,6 +29,97 @@ flow around it is in [sourcing.md](sourcing.md). The adapter pattern is in
 - Each round replays the user item and prior reasoning with
   `include: ["reasoning.encrypted_content"]`, because the request is stateless.
 
+## Analysis turns
+
+An analysis is a turn of kind `analysis`. It assesses the thread's current
+version before the Member approves it and answers with changes the Member may
+apply one at a time. It occupies the thread's one active-turn slot, uses the
+same job, claim, lease and estimate machinery as a message, and is never part of
+the chat transcript.
+
+- Request: `analyzeSourcingStrategyAction` in
+  `apps/web/src/features/roles/sourcing-actions.ts` calls
+  `private.request_sourcing_chat_turn` with kind `analysis`. The browser sends
+  the thread and an idempotency key. The door stores a fixed server sentence in
+  `member_message`, pins the current version as `base_version_id` and refuses a
+  thread with no version or whose current version is not a checklist, because a
+  strategy from before checklists cannot take a suggestion.
+- Prompt: the claim pins capability `sourcing_strategy_analysis` and envelope
+  schema version 1. A message turn keeps `sourcing_chat_turn` and its own
+  envelope version. The claim returns `turn_kind` and the stored estimate of the
+  base version (`base_estimate_json`). Earlier turns sent to the model are
+  messages only.
+- Tools: `resolve`, `explore_values` and `estimate_checklist`. `preview_people`,
+  `find_companies` and hosted `web_search` are refused or not offered
+  (`packages/application/src/sourcing-chat-tools.ts`). `estimate_checklist`
+  tests only the stored base spec, ignoring `notes`, and refuses any other spec
+  as `not_current_strategy`.
+- Output: a verdict, a summary and suggestions. Each suggestion is a change to
+  the spec, not a replacement spec. Its kind is one of `add_requirement`,
+  `remove_requirement`, `change_pool_filter`, `add_preference` and
+  `remove_preference`. The change object has ten flat nullable members and a
+  per-kind check says which must be set
+  (`packages/contracts/src/sourcing-strategy-analysis.ts`). The strict JSON
+  schema reuses the checklist spec definitions.
+- Validation: the adapter parses a lenient envelope, so only an invalid envelope
+  fails the analysis. Each suggestion is judged on its own, because the model
+  sends a requirement with null sibling keys and may name a company by id alone.
+  `checkSourcingAnalysisSuggestions` in
+  `packages/application/src/sourcing-strategy-analysis.ts` normalizes each
+  change, applies the per-kind member rules and the bounds, fills grounded
+  company names, patches the change onto the analyzed spec and runs
+  `checkSourcingSpecForSave` in `packages/application/src/sourcing-spec-check.ts`.
+  That check is the schema parse, grounding, regrounding, `deriveSafeNarrowing`
+  and `compileSourcingSearch` that a message turn's spec also passes. One repair
+  round names each failing suggestion and why. Those still failing are dropped
+  and counted in `facts.droppedSuggestionCount`.
+- Facts: the pool size, the sample size and pass count, the requirement count and
+  whether a sample exists come from the stored estimate and the spec
+  (`buildSourcingAnalysisFacts`). The model does not write them.
+- Completion: `private.complete_sourcing_chat_turn` takes the analysis payload,
+  re-checks its shape with `private.sourcing_analysis_payload_is_valid`, stores
+  the verdict, summary and facts in `sourcing_chat_turns.analysis_json` and
+  inserts one `sourcing_strategy_analysis_suggestions` row per suggestion. It
+  never appends a version and never changes `current_version_id`,
+  `latest_approved_version_id` or `lock_version`. The check
+  `sourcing_chat_turns_analysis_check` keeps answers, questions, preview and a
+  result version null. The stored reply is the summary.
+- The one estimate an analysis may keep is the base spec's. The predicate that
+  marks the base as estimated for a message turn counts it, so a later turn does
+  not buy the sample again.
+
+### Applying a suggestion
+
+A suggestion is `pending`, `dismissed` or `applied`. Dismiss and Undo move
+between the first two with `private.set_sourcing_analysis_suggestion_status`.
+Apply is `private.apply_sourcing_analysis_suggestion`.
+
+- `applySourcingAnalysisSuggestion` reloads the workspace, patches the change
+  onto the version that is current now and runs the same save check. If the
+  current version no longer has what the change assumes, or the patched spec
+  fails the check, it returns `suggestion_stale` and writes nothing. A second
+  suggestion therefore applies onto the version the first one saved.
+- The door locks the suggestion row and calls `save_sourcing_strategy_edit` in the
+  same transaction. The result is an ordinary `human_edit` version with change
+  reason "Applied analysis suggestion <n>: <title>". Added requirements and
+  preferences have origin `member`. Its idempotency key is the suggestion id, so
+  a retry returns the version it already saved.
+- A saved version withdraws an approval by the usual pointer arithmetic;
+  `latest_approved_version_id` is left alone.
+- An analysis is current when its base version is the current version or the
+  current version is one of its own applied versions. The Sourcing tab reopens a
+  current analysis instead of asking again. An older one is replaced by a new
+  analysis.
+- `private.load_sourcing_workspace` returns the twenty newest message turns of a
+  thread and, whatever its age, the thread's newest analysis, so an analysis never
+  pushes a message out of the visible history and the footer and dialog never
+  depend on the window.
+- Apply, Dismiss and Undo all refuse a Role whose Brain is not approved.
+- The web surface is `apps/web/src/features/roles/components/sourcing/sourcing-analysis-dialog.tsx`.
+  The chat composer reads "Analysis running" while an analysis is active and the
+  transcript shows only message turns.
+- A failed analysis offers Try again in the dialog and no Resend.
+
 ## Tools
 
 Contracts and caps: `packages/contracts/src/sourcing-chat-tools.ts`. Executor,
@@ -75,13 +166,14 @@ Cap values live in `packages/contracts/src/sourcing-chat-tools.ts`.
 
 ## Tables
 
-| Table                               | Role                                                                            |
-| ----------------------------------- | ------------------------------------------------------------------------------- |
-| `app.sourcing_chat_turns`           | Message, status, base and result versions, preview, estimate, sources, credits. |
-| `app.strategies`                    | Thread. One active turn per thread.                                             |
-| `app.strategy_versions`             | Immutable specs written by completed turns.                                     |
-| `app.ai_runs`, `app.ai_run_sources` | Prompt pin, token counts, source versions.                                      |
-| `app.crust_token_rate_gate`         | Singleton pacing gate.                                                          |
+| Table                                        | Role                                                                                            |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `app.sourcing_chat_turns`                    | Kind, message, status, base and result versions, preview, estimate, sources, credits, analysis. |
+| `app.sourcing_strategy_analysis_suggestions` | One suggestion of an analysis: kind, change, grounded companies, status, applied version.       |
+| `app.strategies`                             | Thread. One active turn per thread.                                                             |
+| `app.strategy_versions`                      | Immutable specs written by completed turns.                                                     |
+| `app.ai_runs`, `app.ai_run_sources`          | Prompt pin, token counts, source versions.                                                      |
+| `app.crust_token_rate_gate`                  | Singleton pacing gate.                                                                          |
 
 A turn stuck past its lease is dead-lettered lazily by the next request.
 Question-bundle answers are rebuilt in SQL from stored options by the door

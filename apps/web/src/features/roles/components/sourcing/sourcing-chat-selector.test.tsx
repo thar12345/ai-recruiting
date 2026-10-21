@@ -90,6 +90,8 @@ function view(
   const viewed = overrides.threadId ?? threads[0]?.id ?? null;
   return Object.freeze({
     ...soleThreadView,
+    analysis: null,
+    analyzeBlockedReason: null,
     approval: Object.freeze({ kind: "unavailable" as const }),
     approveBlockedReason: null,
     brainApproved: true,

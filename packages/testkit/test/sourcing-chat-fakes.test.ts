@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { sourcingSearchSpecSchema } from "@provena/contracts";
+import {
+  sourcingSearchSpecSchema,
+  sourcingStrategyAnalysisRawOutputSchema,
+} from "@provena/contracts";
 
 import { FakeSourcingChatAgent } from "../src/index.js";
 
 const request = Object.freeze({
   answers: null,
+  baseEstimate: null,
   baseSpec: null,
   companyName: "Warp",
   memberMessage: "Find founding account executives",
@@ -18,6 +22,7 @@ const request = Object.freeze({
   schemaVersion: 2,
   sources: Object.freeze([]),
   tools: null,
+  turnKind: "message" as const,
 });
 
 /** A minimal `{definitions, executeRound}` pair the "resolves" and
@@ -194,5 +199,32 @@ describe("sourcing chat agent fake", () => {
       outcome: "failed",
       retryable: false,
     });
+  });
+});
+
+describe("the analyzes scenario (PRO-467)", () => {
+  it("answers an analysis in the model's own shape, which the contract's raw schema accepts", async () => {
+    const fake = new FakeSourcingChatAgent("analyzes");
+    const result = await fake.respond({ ...request, turnKind: "analysis" });
+
+    expect(result.outcome).toBe("analyzed");
+    if (result.outcome !== "analyzed") return;
+    expect(
+      sourcingStrategyAnalysisRawOutputSchema.safeParse(result.analysis)
+        .success,
+    ).toBe(true);
+    expect(result.analysis.verdict).toBe("too_broad");
+    expect(result.analysis.suggestions).toHaveLength(1);
+    expect(result.analysis.suggestions[0]?.kind).toBe("add_requirement");
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it("returns a fresh answer each time, so one test cannot change another's", async () => {
+    const fake = new FakeSourcingChatAgent("analyzes");
+    const first = await fake.respond({ ...request, turnKind: "analysis" });
+    const second = await fake.respond({ ...request, turnKind: "analysis" });
+    expect(first).not.toBe(second);
+    if (first.outcome !== "analyzed" || second.outcome !== "analyzed") return;
+    expect(first.analysis).not.toBe(second.analysis);
   });
 });

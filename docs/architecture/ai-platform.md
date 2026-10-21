@@ -13,6 +13,7 @@ effort. See each adapter for its limits.
 | Capability                   | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                       | Output contract (`packages/contracts/src/`)        | Function (event)                                                    | Gate                                                   |
 | ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------ |
 | `sourcing_chat_turn`         | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-search-spec.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `CRUSTDATA_API_KEY`.              |
+| `sourcing_strategy_analysis` | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-strategy-analysis.ts`                    | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `CRUSTDATA_API_KEY`.              |
 | `sourcing_profile_judgement` | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatch` in `sourcing-run-evaluation.ts`  | `sourcing-profile-judgement.ts`                    | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`) | Key.                                                   |
 | `role_brain_generation`      | `role-brain/openai-role-brain.ts`                     | `runRoleBrainGeneration` in `role-brain-generation.ts`       | `role-brain-generation.ts`                         | `generate-role-brain-v1` (`role-brain.generate.requested.v1`)       | Key.                                                   |
 | `role_brain_weekly_diff`     | `role-brain/openai-role-brain-diff.ts`                | `runRoleBrainDiff` in `role-brain-diff.ts`                   | `role-brain-diff.ts`                               | `generate-role-brain-diff-v1` (`role-brain.diff.requested.v1`)      | Key.                                                   |
@@ -56,15 +57,19 @@ and scripts compute the SHA-256 of `prompt_template`.
   row's template, schema, model and effort, so a later activation does not affect
   in-flight work. `ai_runs.prompt_version_id` is not null with a foreign key.
 - The sourcing chat envelope also carries its own `schemaVersion`, rejected on
-  mismatch by `packages/database/src/sourcing-chat-turn-repository.ts`.
+  mismatch by `packages/database/src/sourcing-chat-turn-repository.ts`. A message
+  turn and an analysis turn pin different capabilities and envelope versions, and
+  the repository pairs them by turn kind.
 - Local activation of reviewed seeded rows is `scripts/local/ai-prompts.ts`. It
   pins capability, id, model, provider and both hashes and refuses unless the
   schema revision equals `MAX_SCHEMA_REVISION`. The lifecycle proof is
   `scripts/local/verify-ai-prompt-lifecycle.ts`.
-- Drift guard: `scripts/database/sourcing-chat-prompt-schema-drift.test.ts` parses
+- Drift guards: `scripts/database/sourcing-chat-prompt-schema-drift.test.ts` parses
   the newest sourcing chat prompt migration and asserts that the embedded schema
   equals the contracts JSON schema and semantically admits judgement preferences
-  with a null signal. Other capabilities rely on hand-written JSON
+  with a null signal. `scripts/database/sourcing-strategy-analysis-prompt-schema-drift.test.ts`
+  does the same for the analysis prompt, whose definitions must be the checklist
+  spec's own. Other capabilities rely on hand-written JSON
   schemas beside zod and contract tests in `packages/contracts/test/`.
 
 ## Adapter pattern
@@ -160,7 +165,9 @@ Live and local, owner-approved only, never in CI. The procedure is the
 What reaches the model:
 
 - Sourcing chat: role title, company name, Brain lines, current spec, recent
-  turns, the new message and wrapped tool results.
+  turns, the new message and wrapped tool results. An analysis turn sends only
+  earlier message turns, the turn kind and the stored sample counts for the
+  current spec, and its stored message is a fixed sentence, not Member text.
 - Judgement: criterion text and identity-stripped profiles by opaque ref.
 - Role Brain and diff: transcript lines.
 - Company Brain: company name and domain only.

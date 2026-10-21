@@ -925,6 +925,7 @@ const requirementSchema = z
     }
   });
 
+export const sourcingChecklistRequirementSchema = requirementSchema;
 export type SourcingChecklistRequirement = z.infer<typeof requirementSchema>;
 
 // ---------------------------------------------------------------------------

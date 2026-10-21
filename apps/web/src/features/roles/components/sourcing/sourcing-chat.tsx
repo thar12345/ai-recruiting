@@ -709,7 +709,14 @@ export function SourcingChat({
     }
   };
 
-  const activeTurn = view.turns.find((turn) => turn.isActive) ?? null;
+  // PRO-467. An analysis is not conversation: it never appears in the
+  // transcript, and while it runs the composer is closed instead of showing a
+  // thinking bubble for a reply that will never be written here.
+  const messageTurns = view.turns.filter((turn) => turn.kind === "message");
+  const analysisRunning = view.turns.some(
+    (turn) => turn.isActive && turn.kind === "analysis",
+  );
+  const activeTurn = messageTurns.find((turn) => turn.isActive) ?? null;
   const sendFeedback =
     state.status === "error" ? t(sendErrorKeys[state.code]) : null;
   const disabledReason = roleArchived
@@ -718,7 +725,9 @@ export function SourcingChat({
       ? t("chat.notEditableThreadArchived")
       : !view.brainApproved
         ? t("chat.notEditableBrainNotApproved")
-        : null;
+        : analysisRunning
+          ? t("chat.notEditableAnalysisRunning")
+          : null;
 
   return (
     <Card className="gap-0 py-0">
@@ -739,15 +748,15 @@ export function SourcingChat({
         className="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto p-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset lg:max-h-[70vh]"
         tabIndex={0}
       >
-        {view.turns.length === 0 && pendingMessage === null ? (
+        {messageTurns.length === 0 && pendingMessage === null ? (
           <p className="m-auto max-w-sm text-center type-body text-muted-foreground">
             {t("chat.emptyState")}
           </p>
         ) : (
           <ul className="flex flex-col gap-3">
-            {view.turns.map((turn, index) => {
-              const nextTurn = view.turns[index + 1] ?? null;
-              const isNewestTurn = index === view.turns.length - 1;
+            {messageTurns.map((turn, index) => {
+              const nextTurn = messageTurns[index + 1] ?? null;
+              const isNewestTurn = index === messageTurns.length - 1;
               return (
                 <TurnBubbles
                   key={turn.id}

@@ -9,9 +9,11 @@ import {
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
+  type CompleteSourcingChatTurnCommand,
   type RequestSourcingChatTurnCommand,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
+  type SourcingChatAnalysisValidator,
   type SourcingChatTurnClaim,
   type SourcingChatTurnPort,
   type SourcingExploreValuesPort,
@@ -19,6 +21,9 @@ import {
   type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
 } from "../src/index.ts";
+import { normalizeSourcingChecklistPredicateShape } from "../src/sourcing-chat-tools.ts";
+import { deriveSafeNarrowing } from "../src/sourcing-safe-narrowing.ts";
+import { sourcingChecklistSpecSchema } from "@provena/contracts";
 
 const ids = {
   aiRun: "66666666-6666-4666-8666-666666666666",
@@ -74,6 +79,7 @@ function claim(
   return {
     aiRunId: ids.aiRun,
     answers: null,
+    baseEstimate: null,
     baseSpec: null,
     baseVersionEstimated: false,
     baseVersionId: null,
@@ -81,6 +87,7 @@ function claim(
     companyId: ids.company,
     companyName: "Warp",
     jobId: ids.job,
+    kind: "message",
     memberMessage: "Find founding account executives who worked at Ramp",
     model: "gpt-5.6-luna",
     outputSchema: {},
@@ -223,6 +230,8 @@ describe("requesting a sourcing chat turn", () => {
     ["turn_in_flight", "sourcing_chat_turn_conflict"],
     ["idempotency_conflict", "sourcing_chat_turn_conflict"],
     ["prompt_unavailable", "sourcing_chat_turn_unavailable"],
+    ["strategy_empty", "sourcing_chat_turn_strategy_empty"],
+    ["strategy_not_checklist", "sourcing_chat_turn_strategy_not_checklist"],
   ] as const)("maps door outcome %s to %s", async (outcome, code) => {
     const database = port({
       requestSourcingChatTurn: vi.fn().mockResolvedValue({ outcome }),
@@ -231,6 +240,42 @@ describe("requesting a sourcing chat turn", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe(code);
   });
+});
+
+describe("requesting an analysis (PRO-467)", () => {
+  it("passes the analysis kind to the door with a blank message", async () => {
+    const database = port();
+    const result = await requestSourcingChatTurn(
+      database,
+      command({ kind: "analysis", message: "" }),
+    );
+    expect(result.ok).toBe(true);
+    expect(database.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "analysis", message: "" }),
+    );
+  });
+
+  it.each([
+    [{ message: "Please be thorough" }],
+    [
+      {
+        questionTurnId: ids.turn,
+        answers: [{ optionId: "a", questionId: "q" }],
+      },
+    ],
+    [{ strategyId: "not-a-uuid" }],
+  ])(
+    "refuses an analysis the door could not describe: %j",
+    async (overrides) => {
+      const database = port();
+      const result = await requestSourcingChatTurn(
+        database,
+        command({ kind: "analysis", message: "", ...overrides }),
+      );
+      expect(result.ok).toBe(false);
+      expect(database.requestSourcingChatTurn).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("running a sourcing chat turn", () => {
@@ -2416,5 +2461,596 @@ describe("derived company filters (PRO-460)", () => {
         String(filter.field).endsWith("_company"),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("running an analysis turn (PRO-467)", () => {
+  const nullFlatKeys = {
+    quantifier: null,
+    definitionId: null,
+    companyIds: null,
+    values: null,
+    scope: null,
+    min: null,
+    max: null,
+    text: null,
+    minMonths: null,
+    value: null,
+  };
+  const flatBase = {
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        origin: "agent",
+        radiusKm: null,
+        values: ["Growth"],
+      },
+    ],
+    ranking: [],
+    sort: "stable",
+    requirements: [
+      {
+        id: "senior-tenure",
+        label: "At least two years in role",
+        rule: { ...nullFlatKeys, kind: "role_tenure_months", min: 24 },
+        allowance: { min: null, max: null },
+        origin: "agent",
+      },
+    ],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  };
+  const baseSpec = deriveSafeNarrowing(
+    sourcingChecklistSpecSchema.parse(
+      normalizeSourcingChecklistPredicateShape(flatBase),
+    ),
+  );
+  const storedEstimate = Object.freeze({
+    companyCreditsMilli: 0,
+    companyFacts: { cached: 0, fetched: 0, needed: 0, unfetched: 0 },
+    matchCount: 4,
+    nearMissCount: 9,
+    peopleCreditsMilli: 3000,
+    projection: null,
+    requirementPassCounts: [{ id: "senior-tenure", passedCount: 30 }],
+    sampleSize: 100,
+    scannedCount: 100,
+    totalCount: 18000,
+    totalCountRelation: "exact",
+  });
+  const noChange = {
+    addValues: null,
+    definition: null,
+    filterField: null,
+    filterMode: null,
+    preference: null,
+    removePreferenceSignal: null,
+    removePreferenceText: null,
+    removeRequirementId: null,
+    removeValues: null,
+    requirement: null,
+  };
+  const addSelling = Object.freeze({
+    change: {
+      ...noChange,
+      requirement: {
+        allowance: { min: null, max: null },
+        id: "sells-for-a-living",
+        label: "Current work is selling",
+        origin: "agent",
+        rule: {
+          ...nullFlatKeys,
+          kind: "judgement",
+          text: "Is their current job selling?",
+        },
+      },
+    },
+    impact: "narrows" as const,
+    kind: "add_requirement" as const,
+    title: "Check that their current work is selling",
+    why: "A title word does not show the work.",
+  });
+  const addTitles = Object.freeze({
+    change: {
+      ...noChange,
+      addValues: ["Account Executive"],
+      filterField: "current_title" as const,
+      filterMode: "include" as const,
+    },
+    impact: "widens" as const,
+    kind: "change_pool_filter" as const,
+    title: "Add sales titles",
+    why: "Sellers are not all titled with the word.",
+  });
+  const duplicateTitle = Object.freeze({
+    ...addTitles,
+    change: { ...addTitles.change, addValues: ["Growth"] },
+    title: "Add a title the pool already has",
+  });
+  const analysisSummary =
+    "The title filter alone sweeps in people who only carry the word.";
+
+  function analysisClaim(
+    overrides: Partial<SourcingChatTurnClaim> = {},
+  ): SourcingChatTurnClaim {
+    return claim({
+      baseSpec,
+      baseVersionId: ids.version,
+      kind: "analysis",
+      memberMessage: "Analyze the current sourcing strategy.",
+      schemaVersion: 1,
+      strategyId: ids.strategy,
+      ...overrides,
+    });
+  }
+
+  function analysisPort(
+    claimOverrides: Partial<SourcingChatTurnClaim> = {},
+    overrides: Partial<SourcingChatTurnPort> = {},
+  ) {
+    return port({
+      claimSourcingChatTurn: vi.fn().mockResolvedValue({
+        claim: analysisClaim(claimOverrides),
+        outcome: "claimed",
+      }),
+      completeSourcingChatTurn: vi.fn().mockResolvedValue({
+        outcome: "unchanged",
+        resultVersionId: null,
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+        versionNumber: 1,
+      }),
+      ...overrides,
+    });
+  }
+
+  function analysisOutcome(
+    suggestions: readonly unknown[] = [addSelling],
+  ): SourcingChatAgentOutcome {
+    return Object.freeze({
+      analysis: {
+        suggestions: [...suggestions],
+        summary: analysisSummary,
+        verdict: "too_broad" as const,
+      },
+      costMinor: 0,
+      inputTokenCount: 10,
+      outcome: "analyzed" as const,
+      outputTokenCount: 20,
+    }) as SourcingChatAgentOutcome;
+  }
+
+  const noTools = Object.freeze({
+    companyFacts: null,
+    explore: unavailableSourcingExploreValues,
+    findCompanies: unavailableSourcingFindCompanies,
+    preview: unavailableSourcingPeoplePreview,
+    resolve: unavailableSourcingResolve,
+  });
+
+  function recordingAgent(outcome: SourcingChatAgentOutcome) {
+    const respond = vi.fn().mockResolvedValue(outcome);
+    return { respond } satisfies SourcingChatAgentPort;
+  }
+
+  function completedWith(
+    database: ReturnType<typeof analysisPort>,
+  ): CompleteSourcingChatTurnCommand {
+    return vi.mocked(database.completeSourcingChatTurn).mock
+      .calls[0]![0] as CompleteSourcingChatTurnCommand;
+  }
+
+  it("completes with the assessment, no spec and no question bundle", async () => {
+    const database = analysisPort();
+    const analyst = recordingAgent(analysisOutcome([addSelling, addTitles]));
+    const result = await runSourcingChatTurn(
+      database,
+      analyst,
+      noTools,
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("unchanged");
+    expect(result.resultVersionId).toBeNull();
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+    const completed = completedWith(database);
+    expect(completed).toMatchObject({
+      agentReply: analysisSummary,
+      assumptions: [],
+      criteriaDisplayText: null,
+      estimate: null,
+      filtersDisplayText: null,
+      preview: null,
+      questions: null,
+      spec: null,
+      webSources: [],
+    });
+    expect(completed.analysis).toMatchObject({
+      facts: {
+        droppedSuggestionCount: 0,
+        poolSize: null,
+        quantified: false,
+        requirementCount: 1,
+      },
+      summary: analysisSummary,
+      verdict: "too_broad",
+    });
+    expect(
+      completed.analysis!.suggestions.map((suggestion) => [
+        suggestion.ordinal,
+        suggestion.kind,
+      ]),
+    ).toEqual([
+      [1, "add_requirement"],
+      [2, "change_pool_filter"],
+    ]);
+    expect(analyst.respond.mock.calls[0]![0]).toMatchObject({
+      baseEstimate: null,
+      memberMessage: "Analyze the current sourcing strategy.",
+      schemaVersion: 1,
+      turnKind: "analysis",
+    });
+  });
+
+  it("stores a requirement in its strict shape, not the model's flat one", async () => {
+    const database = analysisPort();
+    await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome()),
+      noTools,
+      ids.job,
+      clock,
+    );
+    const stored = completedWith(database).analysis!.suggestions[0]!;
+    expect(stored.change.requirement?.rule).toEqual({
+      kind: "judgement",
+      text: "Is their current job selling?",
+    });
+  });
+
+  it("measures the facts from the stored estimate of the base", async () => {
+    const database = analysisPort({
+      baseEstimate: storedEstimate,
+      baseVersionEstimated: true,
+    });
+    await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome()),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(completedWith(database).analysis!.facts).toEqual({
+      droppedSuggestionCount: 0,
+      poolSize: 18000,
+      quantified: true,
+      requirementCount: 1,
+      sampleSize: 100,
+      samplePassCount: 4,
+      totalCountRelation: "exact",
+    });
+    // The stored estimate is reused, never persisted a second time.
+    expect(completedWith(database).estimate).toBeNull();
+  });
+
+  it("hands the agent the stored estimate of the base spec, and nothing it cannot parse", async () => {
+    const analyst = recordingAgent(analysisOutcome());
+    await runSourcingChatTurn(
+      analysisPort({
+        baseEstimate: storedEstimate,
+        baseVersionEstimated: true,
+      }),
+      analyst,
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(analyst.respond.mock.calls[0]![0].baseEstimate).toEqual(
+      storedEstimate,
+    );
+
+    const malformed = recordingAgent(analysisOutcome());
+    await runSourcingChatTurn(
+      analysisPort({
+        baseEstimate: { matchCount: "many" },
+        baseVersionEstimated: true,
+      }),
+      malformed,
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(malformed.respond.mock.calls[0]![0].baseEstimate).toBeNull();
+  });
+
+  it("drops a suggestion that does not apply to the analyzed spec and counts it", async () => {
+    const database = analysisPort();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([duplicateTitle, addSelling])),
+      noTools,
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("unchanged");
+    const completed = completedWith(database);
+    expect(completed.analysis!.facts.droppedSuggestionCount).toBe(1);
+    expect(
+      completed.analysis!.suggestions.map((suggestion) => [
+        suggestion.ordinal,
+        suggestion.kind,
+      ]),
+    ).toEqual([[1, "add_requirement"]]);
+  });
+
+  it("still completes when every suggestion is dropped", async () => {
+    const database = analysisPort();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([duplicateTitle])),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(result.outcome).toBe("unchanged");
+    expect(completedWith(database).analysis).toMatchObject({
+      facts: { droppedSuggestionCount: 1 },
+      suggestions: [],
+    });
+  });
+
+  it("completes an analysis with no suggestion at all", async () => {
+    const database = analysisPort();
+    await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([])),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(completedWith(database).analysis).toMatchObject({
+      facts: { droppedSuggestionCount: 0 },
+      suggestions: [],
+    });
+  });
+
+  it("drops a suggestion that fails the schema, as it would reject a chat spec", async () => {
+    const database = analysisPort();
+    const badRequirement = {
+      ...addSelling,
+      change: {
+        ...addSelling.change,
+        requirement: {
+          ...addSelling.change.requirement,
+          id: "Not A Slug",
+        },
+      },
+    };
+    await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([badRequirement, addSelling])),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(completedWith(database).analysis!.facts.droppedSuggestionCount).toBe(
+      1,
+    );
+  });
+
+  it("drops a suggestion that sets the wrong members for its kind, keeps the others and still completes", async () => {
+    const database = analysisPort();
+    const wrongMembers = {
+      ...addSelling,
+      change: { ...addSelling.change, filterField: "current_title" },
+    };
+    const noValues = {
+      ...addTitles,
+      change: { ...addTitles.change, addValues: null },
+    };
+    const result = await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome([wrongMembers, noValues, addSelling])),
+      noTools,
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("unchanged");
+    const completed = completedWith(database);
+    expect(completed.analysis!.facts.droppedSuggestionCount).toBe(2);
+    expect(
+      completed.analysis!.suggestions.map((suggestion) => [
+        suggestion.ordinal,
+        suggestion.kind,
+      ]),
+    ).toEqual([[1, "add_requirement"]]);
+  });
+
+  it("names the members a suggestion got wrong in the repair issues, by index", async () => {
+    const analyst = recordingAgent(analysisOutcome());
+    await runSourcingChatTurn(analysisPort(), analyst, noTools, ids.job, clock);
+    const validate: SourcingChatAnalysisValidator =
+      analyst.respond.mock.calls[0]![0].validateAnalysis;
+    const issues = validate({
+      suggestions: [
+        addSelling,
+        {
+          ...addSelling,
+          change: { ...addSelling.change, filterField: "current_title" },
+        },
+        { ...addTitles, change: { ...addTitles.change, addValues: null } },
+      ] as never,
+      summary: analysisSummary,
+      verdict: "too_broad",
+    });
+
+    expect(
+      issues?.map((issue) => issue.path.split(".").slice(0, 2).join(".")),
+    ).toEqual(expect.arrayContaining(["suggestions.1", "suggestions.2"]));
+    expect(
+      issues?.some((issue) => issue.path.startsWith("suggestions.0")),
+    ).toBe(false);
+    expect(issues?.map((issue) => issue.message).join(" ")).toMatch(
+      /must leave "filterField" null/u,
+    );
+    expect(issues?.map((issue) => issue.message).join(" ")).toMatch(
+      /addValues" or "removeValues/u,
+    );
+  });
+
+  it("refuses a spec-shaped answer to an analysis terminally, writing nothing", async () => {
+    const database = analysisPort();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(validSpec)),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(result.outcome).toBe("failed");
+    expect(result.errorCode).toBe("sourcing_chat_output_invalid");
+    expect(result.failureReason).toBe("envelope_schema_invalid");
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "sourcing_chat_output_invalid",
+        errorDetail: { reason: "envelope_schema_invalid" },
+        retryable: false,
+      }),
+    );
+  });
+
+  it("refuses an analysis-shaped answer to a message terminally", async () => {
+    const database = port();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(analysisOutcome()),
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(result.outcome).toBe("failed");
+    expect(result.failureReason).toBe("envelope_schema_invalid");
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("gives the agent a repair validator that names the suggestions that do not apply", async () => {
+    const analyst = recordingAgent(analysisOutcome());
+    await runSourcingChatTurn(analysisPort(), analyst, noTools, ids.job, clock);
+    const validate: SourcingChatAnalysisValidator =
+      analyst.respond.mock.calls[0]![0].validateAnalysis;
+    const analysis = (suggestions: readonly unknown[]) => ({
+      suggestions: [...suggestions] as never,
+      summary: analysisSummary,
+      verdict: "too_broad" as const,
+    });
+    expect(validate(analysis([addSelling, addTitles]))).toBeNull();
+    const issues = validate(analysis([addSelling, duplicateTitle]));
+    expect(issues?.map((issue) => [issue.code, issue.path])).toEqual([
+      ["filter_value_exists", "suggestions.1.change"],
+    ]);
+  });
+
+  it("tells a message turn it is a message and gives it no analysis validator behaviour to rely on", async () => {
+    const analyst = recordingAgent(drafted(null));
+    await runSourcingChatTurn(
+      port({
+        completeSourcingChatTurn: vi.fn().mockResolvedValue({
+          outcome: "unchanged",
+          resultVersionId: null,
+          strategyId: null,
+          turnId: ids.turn,
+          versionNumber: null,
+        }),
+      }),
+      analyst,
+      noTools,
+      ids.job,
+      clock,
+    );
+    expect(analyst.respond.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({ baseEstimate: null, turnKind: "message" }),
+    );
+  });
+
+  it("persists the estimate the tool loop made of the unchanged base", async () => {
+    const previewPeople = vi.fn().mockResolvedValue({
+      creditsUsedMilli: 3_000,
+      dispatched: true,
+      outcome: "accepted",
+      profiles: [],
+      remarks: [],
+      totalCount: 4_000,
+      totalCountRelation: null,
+    });
+    const database = analysisPort();
+    const estimatingAgent: SourcingChatAgentPort = {
+      respond: vi.fn(async (request) => {
+        const round = await request.tools!.executeRound([
+          {
+            callId: "estimate-1",
+            name: "estimate_checklist",
+            rawArguments: JSON.stringify({ spec: flatBase }),
+          },
+        ]);
+        expect(round.outcome).toBe("completed");
+        return analysisOutcome();
+      }),
+    };
+    const result = await runSourcingChatTurn(
+      database,
+      estimatingAgent,
+      {
+        companyFacts: {
+          clock: { now: () => clock.now(), sleep: async () => undefined },
+          provider: {
+            enrich: async () => ({ creditsUsedMilli: 0, results: [] }),
+            searchByIds: async () => ({ creditsUsedMilli: 0, results: [] }),
+          },
+          store: {
+            admitCompanyFactFetch: async () => ({
+              outcome: "admitted" as const,
+            }),
+            loadCompanyFacts: async () => new Map(),
+            recordHistory: async () => undefined,
+            recordSnapshots: async () => undefined,
+            reserveHistory: async () => new Map(),
+            reserveSnapshots: async () => new Map(),
+          },
+        } as never,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: {
+          provider: "crust" as const,
+          previewPeople,
+        } as SourcingPeoplePreviewPort,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("unchanged");
+    expect(previewPeople).toHaveBeenCalledTimes(1);
+    const completed = completedWith(database);
+    expect(completed.estimate).toEqual(
+      expect.objectContaining({ sampleSize: expect.any(Number) }),
+    );
+    expect(completed.questions).toBeNull();
+    expect(completed.spec).toBeNull();
+    // The facts measure the sample this very turn paid for.
+    expect(completed.analysis!.facts.quantified).toBe(true);
+    expect(completed.analysis!.facts.poolSize).toBe(
+      completed.estimate!.totalCount,
+    );
   });
 });

@@ -34,6 +34,7 @@ import {
   sourcingScanStopReasons,
   sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
+  sourcingStrategyAnalysisRecordSchema,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
   type SourcingChatTurnEstimate,
@@ -51,6 +52,7 @@ import {
   type SourcingScanStopReason,
   type SourcingSearchCriterionWeight,
   type SourcingSearchSpec,
+  type SourcingStrategyAnalysisRecord,
 } from "@provena/contracts";
 
 import {
@@ -60,6 +62,7 @@ import {
 import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 import type {
   SourcingChatTurnSnapshot,
+  SourcingChatTurnKind,
   SourcingChatTurnStatus,
 } from "./sourcing-chat-turn.ts";
 
@@ -288,12 +291,18 @@ export type SourcingWorkspacePortApproval = Readonly<{
 /** One turn row as the database handed it back, before status is narrowed. */
 export type SourcingWorkspacePortTurn = Readonly<{
   agentReply: string | null;
+  /** PRO-467. Opaque jsonb the loader handed back for a succeeded analysis
+   * turn (its verdict, facts and suggestions), still to be parsed against
+   * `sourcingStrategyAnalysisRecordSchema`. Null for every other turn. */
+  analysis: unknown;
   /** S4 (PRO-304). Opaque jsonb array the loader handed back, still to be
    * parsed against resolved-answer shapes. Null for an ordinary message. */
   answers: unknown;
   /** Already an array of strings; the database function bounds it to eight. */
   assumptions: readonly string[];
   baseVersionId: string | null;
+  /** PRO-467. The number of the base version, null when the turn has none. */
+  baseVersionNumber: number | null;
   completedAt: Date | null;
   createdAt: Date;
   /** S4 (PRO-304). Opaque jsonb the loader handed back, still to be parsed
@@ -302,6 +311,8 @@ export type SourcingWorkspacePortTurn = Readonly<{
   estimate: unknown;
   errorCode: string | null;
   id: string;
+  /** PRO-467. Narrowed to `message` or `analysis` when the snapshot is built. */
+  kind: string;
   memberMessage: string;
   /** F9 (PRO-259). Opaque jsonb the loader handed back, still to be parsed
    * against `sourcingChatTurnPreviewSchema`. Null for a turn nothing kept a
@@ -669,32 +680,32 @@ export type SourcingWorkspaceTurnInFlight = Readonly<{
   kind: "conflict";
 }>;
 
-const workspaceForbidden = Object.freeze({
+export const workspaceForbidden = Object.freeze({
   code: "sourcing_workspace_forbidden",
   kind: "forbidden",
 } as const satisfies SourcingWorkspaceForbidden);
 
-const workspaceRoleNotFound = Object.freeze({
+export const workspaceRoleNotFound = Object.freeze({
   code: "sourcing_workspace_role_not_found",
   kind: "not_found",
 } as const satisfies SourcingWorkspaceRoleNotFound);
 
-const workspaceConflict = Object.freeze({
+export const workspaceConflict = Object.freeze({
   code: "sourcing_workspace_conflict",
   kind: "conflict",
 } as const satisfies SourcingWorkspaceConflict);
 
-const workspaceRoleLocked = Object.freeze({
+export const workspaceRoleLocked = Object.freeze({
   code: "sourcing_workspace_role_locked",
   kind: "conflict",
 } as const satisfies SourcingWorkspaceRoleLocked);
 
-const workspaceRoleBrainNotApproved = Object.freeze({
+export const workspaceRoleBrainNotApproved = Object.freeze({
   code: "sourcing_workspace_role_brain_not_approved",
   kind: "forbidden",
 } as const satisfies SourcingWorkspaceRoleBrainNotApproved);
 
-const workspaceInvalidSpec = Object.freeze({
+export const workspaceInvalidSpec = Object.freeze({
   code: "sourcing_workspace_invalid_spec",
   kind: "validation",
 } as const satisfies SourcingWorkspaceInvalidSpec);
@@ -709,12 +720,12 @@ const workspaceRunActive = Object.freeze({
   kind: "conflict",
 } as const satisfies SourcingWorkspaceRunActive);
 
-const workspaceThreadNotFound = Object.freeze({
+export const workspaceThreadNotFound = Object.freeze({
   code: "sourcing_workspace_thread_not_found",
   kind: "not_found",
 } as const satisfies SourcingWorkspaceThreadNotFound);
 
-const workspaceThreadArchived = Object.freeze({
+export const workspaceThreadArchived = Object.freeze({
   code: "sourcing_workspace_thread_archived",
   kind: "conflict",
 } as const satisfies SourcingWorkspaceThreadArchived);
@@ -764,6 +775,13 @@ function readTurnStatus(value: string): SourcingChatTurnStatus {
     throw new Error(`Unknown sourcing chat turn status: ${value}`);
   }
   return value as SourcingChatTurnStatus;
+}
+
+function readTurnKind(value: string): SourcingChatTurnKind {
+  if (value !== "message" && value !== "analysis") {
+    throw new Error(`Unknown sourcing chat turn kind: ${value}`);
+  }
+  return value;
 }
 
 function readRunStatus(value: string): SourcingRunStatus {
@@ -919,19 +937,29 @@ function toQuestionsSnapshot(
   return sourcingChatQuestionsSchema.parse(value);
 }
 
+function toAnalysisSnapshot(
+  value: unknown,
+): SourcingStrategyAnalysisRecord | null {
+  if (value === null) return null;
+  return sourcingStrategyAnalysisRecordSchema.parse(value);
+}
+
 function toTurnSnapshot(
   turn: SourcingWorkspacePortTurn,
 ): SourcingChatTurnSnapshot {
   return Object.freeze({
     agentReply: turn.agentReply,
+    analysis: toAnalysisSnapshot(turn.analysis),
     answers: toAnswersSnapshot(turn.answers),
     assumptions: turn.assumptions,
     baseVersionId: turn.baseVersionId,
+    baseVersionNumber: turn.baseVersionNumber,
     completedAt: turn.completedAt,
     createdAt: turn.createdAt,
     estimate: toEstimateSnapshot(turn.estimate),
     errorCode: turn.errorCode,
     id: turn.id,
+    kind: readTurnKind(turn.kind),
     memberMessage: turn.memberMessage,
     preview: toPreviewSnapshot(turn.preview),
     progressDetail: turn.progressDetail,

@@ -421,10 +421,19 @@ describe("schema compatibility", () => {
     // tab from the door, so its minimum follows the head: against a database
     // without the door the tab would fail at a Member's visit, so readiness
     // fails first.
-    expect(MAX_SCHEMA_REVISION).toBe("20261021003621");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021003621");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261020221139");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261019064524");
+    //
+    // 20261021003749 adds the analysis kind of sourcing chat turn and the strategy
+    // analysis suggestions (PRO-467). The web workspace read gives every turn
+    // object kind and analysis keys that the previous web decoder, which checks
+    // turn keys exactly, would reject, and the worker claim returns the turn
+    // kind and the stored base estimate the previous worker never read and
+    // completes through a 17-argument door. The head and every floor move to
+    // 20261021003753, the analysis prompt v1 activation, whose request door pins the
+    // new capability and so needs both runtimes to know it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261021003753");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021003753");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021003753");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021003753");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

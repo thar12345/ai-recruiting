@@ -49,6 +49,8 @@ function baseView(
 ): SourcingWorkspaceView {
   return Object.freeze({
     ...soleThreadView,
+    analysis: null,
+    analyzeBlockedReason: "empty_strategy" as const,
     approval: Object.freeze({ kind: "unavailable" as const }),
     approveBlockedReason: "empty_strategy" as const,
     brainApproved: true,
@@ -88,6 +90,7 @@ function assumptionsTurn(
     errorCode: null,
     id,
     isActive: false,
+    kind: "message",
     memberMessage: "Find founding AEs",
     preview: null,
     webSources: [],
@@ -96,6 +99,157 @@ function assumptionsTurn(
     status: "succeeded",
   };
 }
+
+function analysisTurn(
+  overrides: Partial<SourcingWorkspaceView["turns"][number]> = {},
+): SourcingWorkspaceView["turns"][number] {
+  return {
+    agentReply:
+      "The title filter alone is too broad.\n\n1. Add a requirement for go-to-market work.",
+    answers: null,
+    assumptions: [],
+    createdAt: "2026-09-18T00:00:00.000Z",
+    errorCode: null,
+    estimate: null,
+    id: "analysis-turn-1",
+    isActive: false,
+    kind: "analysis",
+    memberMessage: "Analyze the current sourcing strategy.",
+    preview: null,
+    progressDetail: null,
+    progressLabel: "drafting_filters",
+    questions: null,
+    status: "succeeded",
+    webSources: [],
+    ...overrides,
+  };
+}
+
+describe("SourcingChat analysis turns (PRO-467)", () => {
+  beforeEach(() => {
+    sendSourcingMessageAction.mockClear();
+  });
+
+  it("shows nothing of an analysis in the transcript, finished or failed", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            analysisTurn({ id: "analysis-turn-1" }),
+            analysisTurn({
+              agentReply: null,
+              errorCode: "provider_timeout",
+              id: "analysis-turn-2",
+              status: "failed",
+            }),
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      screen.queryByText("Analyze the current sourcing strategy."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/The title filter alone is too broad\./u),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("The sourcing agent took too long to answer."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Describe who you want, and the agent will set up a search strategy.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the ordinary turns around an analysis", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            analysisTurn({
+              agentReply: "I added a title filter.",
+              id: "message-turn-1",
+              kind: "message",
+              memberMessage: "Find founding AEs",
+            }),
+            analysisTurn({ id: "analysis-turn-1" }),
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Find founding AEs")).toBeInTheDocument();
+    expect(screen.getByText("I added a title filter.")).toBeInTheDocument();
+    expect(screen.queryByText("Analysis")).not.toBeInTheDocument();
+  });
+
+  it("closes the composer with its own caption and shows no thinking bubble while an analysis runs", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            analysisTurn({
+              agentReply: null,
+              isActive: true,
+              status: "processing",
+            }),
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message the sourcing agent" }),
+    ).toBeDisabled();
+    expect(screen.getByText("Analysis running…")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting to start/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Drafting filters/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Estimating pool/u)).not.toBeInTheDocument();
+  });
+
+  it("does not claim the analysis is running when a message turn is", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            analysisTurn({
+              agentReply: null,
+              id: "message-turn-1",
+              isActive: true,
+              kind: "message",
+              status: "processing",
+            }),
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.queryByText("Analysis running…")).not.toBeInTheDocument();
+    expect(screen.getByText(/Drafting filters/u)).toBeInTheDocument();
+  });
+
+  it("reopens the composer once the analysis has finished", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ turns: [analysisTurn()] })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message the sourcing agent" }),
+    ).toBeEnabled();
+    expect(screen.queryByText("Analysis running…")).not.toBeInTheDocument();
+  });
+});
 
 describe("SourcingChat", () => {
   beforeEach(() => {
@@ -248,6 +402,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -281,6 +436,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs who worked at Ramp",
               preview: null,
               webSources: [],
@@ -312,6 +468,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -342,6 +499,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -475,6 +633,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -527,6 +686,7 @@ describe("SourcingChat", () => {
                 errorCode,
                 id: "turn-1",
                 isActive: false,
+                kind: "message",
                 memberMessage: "Find founding AEs",
                 preview: null,
                 webSources: [],
@@ -561,6 +721,7 @@ describe("SourcingChat", () => {
               errorCode: "provider_timeout",
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs who worked at Ramp",
               preview: null,
               webSources: [],
@@ -600,6 +761,7 @@ describe("SourcingChat", () => {
               errorCode: "provider_timeout",
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -617,6 +779,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-2",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs who worked at Ramp",
               preview: null,
               webSources: [],
@@ -675,6 +838,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -706,6 +870,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -739,6 +904,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find engineers from high-growth startups",
               preview: null,
               webSources: [],
@@ -769,6 +935,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: {
                 matchCount: 1_240,
@@ -826,6 +993,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find engineers at YC W21 companies",
               preview: null,
               progressDetail: null,
@@ -878,6 +1046,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               progressDetail: null,
@@ -908,6 +1077,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -939,6 +1109,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -994,6 +1165,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1046,6 +1218,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1096,6 +1269,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs at high-growth startups",
               preview: null,
               webSources: [],
@@ -1138,6 +1312,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1183,6 +1358,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1222,6 +1398,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1246,6 +1423,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-2",
               isActive: false,
+              kind: "message",
               memberMessage: "",
               preview: null,
               webSources: [],
@@ -1281,6 +1459,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1298,6 +1477,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-2",
               isActive: false,
+              kind: "message",
               memberMessage: "Never mind, focus on seniority",
               preview: null,
               webSources: [],
@@ -1339,6 +1519,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],

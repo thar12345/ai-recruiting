@@ -21,7 +21,9 @@ import {
 } from "../src/sourcing-people-preview-port.ts";
 import { unavailableSourcingResolve } from "../src/sourcing-resolve-port.ts";
 import type { SourcingResolvePort } from "../src/sourcing-resolve-port.ts";
+import { deriveSafeNarrowing } from "../src/sourcing-safe-narrowing.ts";
 import {
+  sourcingChecklistSpecSchema,
   sourcingSearchSpecSchema,
   type SourcingSearchSpec,
 } from "@provena/contracts";
@@ -2115,6 +2117,248 @@ describe("estimate_checklist argument normalisation (PRO-308)", () => {
       expect(output.status).toBeUndefined();
       expect(output.matchCount).toBeDefined();
     }
+    expect(previewPeople).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("analysis turns (PRO-467)", () => {
+  const nullFlatKeys = {
+    quantifier: null,
+    definitionId: null,
+    companyIds: null,
+    values: null,
+    scope: null,
+    min: null,
+    max: null,
+    text: null,
+    minMonths: null,
+    value: null,
+  };
+
+  const flatChecklist = {
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        origin: "agent",
+        radiusKm: null,
+        values: ["Growth"],
+      },
+    ],
+    ranking: [],
+    sort: "stable",
+    requirements: [
+      {
+        id: "senior-tenure",
+        label: "At least two years in role",
+        rule: { ...nullFlatKeys, kind: "role_tenure_months", min: 24 },
+        allowance: { min: null, max: null },
+        origin: "agent",
+      },
+    ],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  };
+
+  // The base spec is what a saved version holds: parsed, then given its
+  // derived safe narrowing, exactly as the completion door stores it.
+  const baseSpec = deriveSafeNarrowing(
+    sourcingChecklistSpecSchema.parse(
+      normalizeSourcingChecklistPredicateShape(flatChecklist),
+    ),
+  );
+
+  const companyFacts = {
+    clock: { now: () => clock.now(), sleep: async () => undefined },
+    provider: {
+      enrich: async () => ({ creditsUsedMilli: 0, results: [] }),
+      searchByIds: async () => ({ creditsUsedMilli: 0, results: [] }),
+    },
+    store: {
+      admitCompanyFactFetch: async () => ({ outcome: "admitted" as const }),
+      loadCompanyFacts: async () => new Map(),
+      recordHistory: async () => undefined,
+      recordSnapshots: async () => undefined,
+      reserveHistory: async () => new Map(),
+      reserveSnapshots: async () => new Map(),
+    },
+  } as never;
+
+  function estimatingPreview() {
+    return vi.fn().mockResolvedValue({
+      creditsUsedMilli: 3_000,
+      dispatched: true,
+      outcome: "accepted",
+      profiles: [],
+      remarks: [],
+      totalCount: 4_000,
+      totalCountRelation: null,
+    });
+  }
+
+  function analysisExecutor(
+    options: {
+      analysis?: boolean;
+      baseVersionEstimated?: boolean;
+      previewPeople?: ReturnType<typeof estimatingPreview>;
+    } = {},
+  ) {
+    return createSourcingChatToolExecutor({
+      analysis: options.analysis ?? true,
+      baseSpec,
+      baseVersionEstimated: options.baseVersionEstimated ?? false,
+      claim,
+      clock,
+      companyFacts,
+      explore: exploringPort(),
+      findCompanies: findCompaniesPort(),
+      port: admittingPort(),
+      preview: previewingPort({
+        previewPeople: options.previewPeople ?? estimatingPreview(),
+      }),
+      resolve: resolvingPort(),
+    });
+  }
+
+  function estimateCall(spec: unknown): SourcingChatToolCall {
+    return Object.freeze({
+      callId: `estimate-analysis-${Math.random().toString(36).slice(2)}`,
+      name: "estimate_checklist",
+      rawArguments: JSON.stringify({ spec }),
+    });
+  }
+
+  async function estimateStatus(
+    tools: ReturnType<typeof analysisExecutor>,
+    spec: unknown,
+  ): Promise<string | undefined> {
+    const result = await tools.toolSet.executeRound([estimateCall(spec)]);
+    expect(result.outcome).toBe("completed");
+    if (result.outcome !== "completed") return undefined;
+    return JSON.parse(result.outputs[0]!.output).untrustedToolResult.status;
+  }
+
+  it("offers only the lookup tools and the estimate, and no hosted web search", () => {
+    const analysis = analysisExecutor();
+    expect(analysis.toolSet.definitions.map((d) => d.name)).toEqual([
+      "resolve",
+      "explore_values",
+      "estimate_checklist",
+    ]);
+    expect(analysis.toolSet.hostedWebSearch).toBeNull();
+
+    const message = analysisExecutor({ analysis: false });
+    expect(message.toolSet.definitions.map((d) => d.name)).toEqual([
+      "resolve",
+      "preview_people",
+      "explore_values",
+      "find_companies",
+      "estimate_checklist",
+    ]);
+    expect(message.toolSet.hostedWebSearch).not.toBeNull();
+  });
+
+  it("answers preview_people and find_companies as unavailable without calling a provider", async () => {
+    const previewPeople = estimatingPreview();
+    const findCompanies = vi.fn();
+    const tools = createSourcingChatToolExecutor({
+      analysis: true,
+      baseSpec,
+      baseVersionEstimated: false,
+      claim,
+      clock,
+      companyFacts,
+      explore: exploringPort(),
+      findCompanies: findCompaniesPort({ findCompanies }),
+      port: admittingPort(),
+      preview: previewingPort({ previewPeople }),
+      resolve: resolvingPort(),
+    });
+    const result = await tools.toolSet.executeRound([
+      previewCall(),
+      findCompaniesCall(),
+    ]);
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      for (const output of result.outputs) {
+        expect(JSON.parse(output.output).untrustedToolResult.status).toBe(
+          "unavailable",
+        );
+      }
+    }
+    expect(previewPeople).not.toHaveBeenCalled();
+    expect(findCompanies).not.toHaveBeenCalled();
+  });
+
+  it("estimates the stored base spec and keeps that estimate as the turn's last", async () => {
+    const previewPeople = estimatingPreview();
+    const tools = analysisExecutor({ previewPeople });
+    expect(await estimateStatus(tools, flatChecklist)).toBeUndefined();
+    expect(previewPeople).toHaveBeenCalledTimes(1);
+    expect(tools.lastEstimate()).not.toBeNull();
+    expect(tools.creditsUsedMilli()).toBeGreaterThan(0);
+  });
+
+  it("treats a rewritten note as the same strategy", async () => {
+    const previewPeople = estimatingPreview();
+    const tools = analysisExecutor({ previewPeople });
+    const reworded = {
+      ...flatChecklist,
+      notes: { assumptions: ["A note the model reworded."], answers: [] },
+    };
+    expect(await estimateStatus(tools, reworded)).toBeUndefined();
+    expect(previewPeople).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to estimate a spec that is not the current strategy, without a provider call", async () => {
+    const previewPeople = estimatingPreview();
+    const tools = analysisExecutor({ previewPeople });
+    const hypothetical = {
+      ...flatChecklist,
+      requirements: [
+        {
+          ...flatChecklist.requirements[0]!,
+          rule: { ...nullFlatKeys, kind: "role_tenure_months", min: 36 },
+        },
+      ],
+    };
+    expect(await estimateStatus(tools, hypothetical)).toBe(
+      "not_current_strategy",
+    );
+    expect(previewPeople).not.toHaveBeenCalled();
+    expect(tools.lastEstimate()).toBeNull();
+    expect(tools.creditsUsedMilli()).toBe(0);
+  });
+
+  it("refuses a second estimate of a base version that already has one", async () => {
+    const previewPeople = estimatingPreview();
+    const tools = analysisExecutor({
+      baseVersionEstimated: true,
+      previewPeople,
+    });
+    expect(await estimateStatus(tools, flatChecklist)).toBe("unchanged");
+    expect(previewPeople).not.toHaveBeenCalled();
+    expect(tools.lastEstimate()).toBeNull();
+  });
+
+  it("still lets a message turn estimate a changed spec", async () => {
+    const previewPeople = estimatingPreview();
+    const tools = analysisExecutor({ analysis: false, previewPeople });
+    const changed = {
+      ...flatChecklist,
+      requirements: [
+        {
+          ...flatChecklist.requirements[0]!,
+          rule: { ...nullFlatKeys, kind: "role_tenure_months", min: 36 },
+        },
+      ],
+    };
+    expect(await estimateStatus(tools, changed)).toBeUndefined();
     expect(previewPeople).toHaveBeenCalledTimes(1);
   });
 });

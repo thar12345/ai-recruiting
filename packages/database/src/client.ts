@@ -55,6 +55,7 @@ import type {
   PublicationBatchDismissalPort,
   CampaignMembersSnapshotPort,
   CampaignSequencePort,
+  SourcingAnalysisPort,
   SourcingWorkspacePort,
   RoleSourcingActivationPort,
   SourcingChatTurnPort,
@@ -357,6 +358,7 @@ export interface Database
     PublicationBatchDismissalPort,
     CampaignMembersSnapshotPort,
     CampaignSequencePort,
+    SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleSourcingActivationPort,
     SourcingChatTurnPort,
@@ -3388,6 +3390,28 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingWorkspace.setSourcingStrategyApproval(...arguments_);
+    },
+    applySourcingAnalysisSuggestion: async (
+      ...arguments_: Parameters<
+        SourcingAnalysisPort["applySourcingAnalysisSuggestion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.applySourcingAnalysisSuggestion(...arguments_);
+    },
+    setSourcingAnalysisSuggestionStatus: async (
+      ...arguments_: Parameters<
+        SourcingAnalysisPort["setSourcingAnalysisSuggestionStatus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.setSourcingAnalysisSuggestionStatus(
+        ...arguments_,
+      );
     },
     createSourcingChatThread: async (
       ...arguments_: Parameters<
