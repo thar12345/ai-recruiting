@@ -1190,6 +1190,10 @@ export {
   type SendingObservationRoute,
 } from "./sending/observation-router.ts";
 export {
+  createStopEchoHandler,
+  type SendingStopEchoStore,
+} from "./sending/stop-echo.ts";
+export {
   applyHardBounceObservation,
   createHardBounceFactHandler,
   parseHardBounceEvidenceResult,

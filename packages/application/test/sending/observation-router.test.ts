@@ -145,18 +145,81 @@ describe("M12 observation routing", () => {
     expect(test.findEnrollment).not.toHaveBeenCalled();
   });
 
-  it("refuses a webhook match without mailbox evidence", async () => {
+  it("attributes a uniquely matched stop notification without mailbox evidence", async () => {
+    const test = router();
+    expect(
+      await test.subject.route(
+        envelope({ eventType: "lead_not_interested", mailboxAddress: null }),
+        context,
+      ),
+    ).toMatchObject({
+      associationState: "attributed",
+      kind: "stop_echo",
+      sequenceEnrollmentId: match.sequenceEnrollmentId,
+      operatorReasonCode: null,
+    });
+  });
+
+  it.each([
+    "email_sent",
+    "reply_received",
+    "email_bounced",
+    "campaign_completed_for_lead_without_reply",
+  ])("refuses %s without mailbox evidence", async (eventType) => {
     const test = router();
     const result = await test.subject.route(
-      envelope({ eventType: "reply_received", mailboxAddress: null }),
+      envelope({ eventType, mailboxAddress: null }),
       context,
     );
     expect(result).toMatchObject({
       associationState: "conflict",
-      kind: "unattributed_inbound",
       sequenceEnrollmentId: null,
     });
   });
+
+  it.each([
+    { mailboxAddress: "different@example.com" },
+    { providerCampaignId: "different-campaign" },
+    { leadEmail: "different@example.com" },
+    { provenaEnrollmentId: "different-enrollment" },
+    { workspaceId: "different-workspace" },
+  ])("preserves contradictory stop identity evidence %j", async (patch) => {
+    const test = router();
+    expect(
+      await test.subject.route(
+        envelope({
+          eventType: "lead_not_interested",
+          mailboxAddress: null,
+          ...patch,
+        }),
+        context,
+      ),
+    ).toMatchObject({
+      associationState: "conflict",
+      sequenceEnrollmentId: null,
+    });
+  });
+
+  it.each([
+    { state: "unmatched" },
+    { state: "conflict", reasonCode: "ambiguous" },
+  ] as const)(
+    "never guesses a stop notification's owner for $state",
+    async (resolution) => {
+      const test = router(resolution);
+      expect(
+        (
+          await test.subject.route(
+            envelope({
+              eventType: "lead_not_interested",
+              mailboxAddress: null,
+            }),
+            context,
+          )
+        ).sequenceEnrollmentId,
+      ).toBeNull();
+    },
+  );
 
   it.each([
     ["connection", { providerConnectionId: "connection-2" }],

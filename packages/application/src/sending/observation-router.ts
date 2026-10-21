@@ -128,8 +128,11 @@ function matcherEvidenceAgrees(
     match.providerCampaignId === envelope.providerCampaignId &&
     envelope.leadEmail !== null &&
     normalizedEmail(match.leadEmail) === envelope.leadEmail &&
-    envelope.mailboxAddress !== null &&
-    normalizedEmail(match.mailboxAddress) === envelope.mailboxAddress &&
+    // A stop notification is scoped to a lead and campaign; Instantly can omit
+    // the sending mailbox. It cannot establish a send, reply or bounce.
+    (envelope.mailboxAddress === null
+      ? sendingObservationKindForEventType(envelope.eventType) === "stop_echo"
+      : normalizedEmail(match.mailboxAddress) === envelope.mailboxAddress) &&
     (envelope.provenaEnrollmentId === null ||
       match.sequenceEnrollmentId === envelope.provenaEnrollmentId)
   );

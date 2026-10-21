@@ -174,6 +174,19 @@ uuid>`, for example `v1|instantly_leads_add|<batch id>`. Orders use
   Triage thread reads and draft grounding exclude the corrected duplicate.
   Neither migration nor workers invoke this correction automatically. It
   creates no send intent or outbox event.
+- Stop notifications may omit the mailbox when the connection, campaign and
+  historical recipient ownership uniquely identify the enrollment. Supplied
+  mailbox evidence must still agree. The application handler in
+  `packages/application/src/sending/stop-echo.ts` calls the protected
+  `private.record_stop_echo` reducer. It records an echo without confirming a
+  control, changing an enrollment or creating a suppression. Unrequested stops
+  remain operator evidence.
+- `private.reconcile_missing_mailbox_stop_echo` repairs historical false
+  conflicts only with retained matching transport evidence and an earlier
+  confirmed reply-stop readback. The migration invokes it for the affected
+  shape. It retains the observation, clears its false conflict, records an audit
+  event and completes the corresponding operator task. Neither runtime can
+  invoke the repair directly.
 - Reply bodies are stored as inert text in `app.messages.body_text` by
   `record_reply_content`. HTML conversion is
   `packages/integrations/src/outreach/reply-content.ts`.

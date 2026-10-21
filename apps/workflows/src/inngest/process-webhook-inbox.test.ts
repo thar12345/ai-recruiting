@@ -108,6 +108,9 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     SendingWebhookStore["markSendingObservationApplied"]
   >[0][] = [];
   readonly markedObservationIds: string[] = [];
+  recordStopEcho = vi.fn<SendingWebhookStore["recordStopEcho"]>(
+    async () => "stale_control",
+  );
   readonly sends: Parameters<SendingFactStore["recordSendConfirmed"]>[0][] = [];
   readonly completions: Parameters<
     SendingFactStore["recordSequenceCompleted"]
@@ -528,6 +531,58 @@ describe("process webhook inbox", () => {
     });
     expect(database.finalized[0]).toMatchObject({ outcome: "applied" });
   });
+
+  it("settles a matched mailbox-less stop echo without replaying reply or send effects", async () => {
+    database.deliveries = [
+      claimed({
+        eventType: "lead_not_interested",
+        payload: { ...payload("lead_not_interested"), email_account: null },
+      }),
+    ];
+    const result = await run();
+    expect(result.result).toMatchObject({
+      applied: 1,
+      pendingConsumer: 0,
+      unmatched: 0,
+    });
+    expect(database.recordStopEcho).toHaveBeenCalledWith({
+      observationId,
+      correlationId,
+    });
+    expect(database.observations[0]).toMatchObject({
+      kind: "stop_echo",
+      conflictReason: null,
+      sequenceEnrollmentId: enrollmentId,
+    });
+    expect(database.finalized[0]).toMatchObject({ outcome: "applied" });
+    expect(database.sends).toHaveLength(0);
+    expect(database.replies).toHaveLength(0);
+    expect(database.completions).toHaveLength(0);
+  });
+
+  it.each(["not_found", "observation_mismatch"] as const)(
+    "refuses a stop echo rejected by the protected reducer (%s)",
+    async (outcome) => {
+      database.recordStopEcho.mockResolvedValueOnce(outcome);
+      database.deliveries = [
+        claimed({
+          eventType: "lead_not_interested",
+          payload: { ...payload("lead_not_interested"), email_account: null },
+        }),
+      ];
+      const result = await run();
+      expect(result.result).toMatchObject({ deadLettered: 1 });
+      expect(database.finalized).toEqual([]);
+      expect(database.alerts).toEqual([
+        expect.objectContaining({
+          reasonCode: "stop_echo_observation_mismatch",
+        }),
+      ]);
+      expect(database.sends).toHaveLength(0);
+      expect(database.replies).toHaveLength(0);
+      expect(database.completions).toHaveLength(0);
+    },
+  );
 
   it("never dispatches a matched reply through the generic handler registry", async () => {
     const applyMatched = vi.fn(async () => ({ outcome: "applied" as const }));

@@ -4,6 +4,7 @@ import {
   applyHardBounceObservation,
   createSendConfirmationHandler,
   createSequenceCompletionHandler,
+  createStopEchoHandler,
   createSendingObservationRouter,
   reduceInboundObservation,
   type ContactInvalidationStore,
@@ -531,6 +532,7 @@ export function createProcessWebhookInbox(
       registeredHandlers ?? [
         createSendConfirmationHandler({ store: database }),
         createSequenceCompletionHandler({ store: database }),
+        createStopEchoHandler(database),
       ]
     ).map((handler) => [handler.factKind, handler] as const),
   );

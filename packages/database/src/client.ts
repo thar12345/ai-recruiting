@@ -1908,6 +1908,13 @@ export function createDatabase(
       }
       return sendingWebhooks.recordSendingObservation(...arguments_);
     },
+    recordStopEcho: async (
+      ...arguments_: Parameters<SendingWebhookStore["recordStopEcho"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingWebhooks.recordStopEcho(...arguments_);
+    },
     recordHardBounceEvidence: async (
       ...arguments_: Parameters<SendingWebhookStore["recordHardBounceEvidence"]>
     ) => {
