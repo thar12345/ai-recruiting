@@ -73,6 +73,7 @@ function databaseHandle(
     failSourcingChatTurn: vi.fn(),
     recordSourcingChatTurnProgress: vi.fn(),
     requestSourcingChatTurn: vi.fn(),
+    stopSourcingChatTurn: vi.fn(),
     claimSourcingRun: vi.fn(),
     completeSourcingRun: vi.fn(),
     deadLetterSourcingRun: vi.fn(),

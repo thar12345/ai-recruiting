@@ -433,8 +433,17 @@ describe("schema compatibility", () => {
     // Older workers reject allowances above 30. Raise the database floor so they fail readiness,
     // and require the new policy/recovery contract before the new worker starts.
     // The operator-only capacity amendment is additive; deployed runtimes keep their floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261021083725");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021003753");
+    //
+    // 20261021153236 adds private.stop_sourcing_chat_turn (PRO-454), a web-only
+    // door, and patches two reads to leave a cancelled turn out. Nothing a
+    // deployed build reads or writes changes shape, and an older build never
+    // sees a cancelled turn because only the new door writes one, so the stored
+    // ledger floor and the worker minimum stay. The web build calls the door
+    // from the composer, so its minimum follows the head: against a database
+    // without it the Stop button would fail at a Member's click, so readiness
+    // fails first.
+    expect(MAX_SCHEMA_REVISION).toBe("20261021153236");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021153236");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042258");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
   });

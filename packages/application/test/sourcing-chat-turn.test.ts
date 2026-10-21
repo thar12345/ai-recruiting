@@ -5,6 +5,7 @@ import {
   requestSourcingChatTurn,
   runSourcingChatTurn,
   sourcingChatTurnErrorCodes,
+  stopSourcingChatTurn,
   unavailableSourcingExploreValues,
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
@@ -20,6 +21,7 @@ import {
   type SourcingFindCompaniesPort,
   type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
+  type StopSourcingChatTurnCommand,
 } from "../src/index.ts";
 import { normalizeSourcingChecklistPredicateShape } from "../src/sourcing-chat-tools.ts";
 import { deriveSafeNarrowing } from "../src/sourcing-safe-narrowing.ts";
@@ -167,8 +169,27 @@ function port(overrides: Partial<SourcingChatTurnPort> = {}) {
       turnId: ids.turn,
       wasReplayed: false,
     }),
+    stopSourcingChatTurn: vi.fn().mockResolvedValue({
+      memberMessage: "Find founding account executives who worked at Ramp",
+      outcome: "stopped",
+      turnId: ids.turn,
+    }),
     ...overrides,
   } satisfies SourcingChatTurnPort;
+}
+
+function stopCommand(
+  overrides: Partial<StopSourcingChatTurnCommand> = {},
+): StopSourcingChatTurnCommand {
+  return {
+    actorAuthUserId: ids.authUser,
+    actorMemberId: ids.member,
+    correlationId: ids.correlation,
+    roleId: ids.role,
+    strategyId: ids.strategy,
+    turnId: ids.turn,
+    ...overrides,
+  };
 }
 
 describe("sourcing chat turn error codes", () => {
@@ -239,6 +260,73 @@ describe("requesting a sourcing chat turn", () => {
     const result = await requestSourcingChatTurn(database, command());
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe(code);
+  });
+});
+
+describe("stopping a sourcing chat turn (PRO-454)", () => {
+  it("hands the Member's own words back so the composer can restore them", async () => {
+    const database = port();
+    const result = await stopSourcingChatTurn(database, stopCommand());
+
+    expect(result).toStrictEqual({
+      memberMessage: "Find founding account executives who worked at Ramp",
+      ok: true,
+      outcome: "stopped",
+      turnId: ids.turn,
+    });
+    expect(database.stopSourcingChatTurn).toHaveBeenCalledWith(stopCommand());
+  });
+
+  it("treats a second stop as the same success", async () => {
+    const database = port({
+      stopSourcingChatTurn: vi.fn().mockResolvedValue({
+        memberMessage: "Find founding account executives who worked at Ramp",
+        outcome: "already_stopped",
+        turnId: ids.turn,
+      }),
+    });
+    const result = await stopSourcingChatTurn(database, stopCommand());
+
+    expect(result).toStrictEqual({
+      memberMessage: "Find founding account executives who worked at Ramp",
+      ok: true,
+      outcome: "already_stopped",
+      turnId: ids.turn,
+    });
+  });
+
+  it.each([
+    [{ actorMemberId: "not-a-uuid" }],
+    [{ roleId: "" }],
+    [{ strategyId: "not-a-uuid" }],
+    [{ turnId: "not-a-uuid" }],
+    [{ correlationId: "" }],
+  ])("refuses an identifier it cannot describe: %j", async (overrides) => {
+    const database = port();
+    const result = await stopSourcingChatTurn(database, stopCommand(overrides));
+
+    expect(result).toStrictEqual({
+      error: { code: "sourcing_chat_turn_invalid", kind: "conflict" },
+      ok: false,
+    });
+    expect(database.stopSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["actor_forbidden", "sourcing_chat_turn_forbidden", "forbidden"],
+    ["already_settled", "sourcing_chat_turn_already_settled", "conflict"],
+    ["invalid_request", "sourcing_chat_turn_invalid", "conflict"],
+    ["role_locked", "role_locked", "conflict"],
+    ["role_not_found", "sourcing_chat_turn_not_found", "not_found"],
+    ["thread_not_found", "sourcing_chat_turn_not_found", "not_found"],
+    ["turn_not_found", "sourcing_chat_turn_not_found", "not_found"],
+  ] as const)("maps door outcome %s to %s", async (outcome, code, kind) => {
+    const database = port({
+      stopSourcingChatTurn: vi.fn().mockResolvedValue({ outcome }),
+    });
+    const result = await stopSourcingChatTurn(database, stopCommand());
+
+    expect(result).toStrictEqual({ error: { code, kind }, ok: false });
   });
 });
 
@@ -620,6 +708,58 @@ describe("running a sourcing chat turn", () => {
       clock,
     );
     expect(result.outcome).toBe("failed");
+  });
+
+  it("reports a stopped turn as stale, not failed, when the model fails after the stop", async () => {
+    const database = port({
+      failSourcingChatTurn: vi.fn().mockResolvedValue({ outcome: "stale" }),
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      agent({
+        errorCode: "provider_timeout",
+        outcome: "failed",
+        retryable: true,
+      }),
+      {
+        companyFacts: null,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("stale");
+    expect(result.errorCode).toBeNull();
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("does not run the agent for a job whose turn was stopped before it was claimed", async () => {
+    const respond = vi.fn();
+    const database = port({
+      claimSourcingChatTurn: vi.fn().mockResolvedValue({ outcome: "stale" }),
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      Object.freeze({ respond }),
+      {
+        companyFacts: null,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("stale");
+    expect(respond).not.toHaveBeenCalled();
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
   });
 
   it("treats a thrown adapter as an unknown, retryable failure", async () => {

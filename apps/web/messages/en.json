@@ -655,6 +655,8 @@
           "inputPlaceholder": "Describe who you want, e.g. founding AEs who worked at Ramp, based in NYC",
           "inputHint": "Enter to send · Shift+Enter for a new line",
           "send": "Send",
+          "stop": "Stop",
+          "stopping": "Stopping…",
           "transcriptLabel": "Sourcing chat",
           "memberLabel": "You",
           "agentLabel": "Sourcing agent",
@@ -718,6 +720,13 @@
             "roleLocked": "This Role is archived, so chat is unavailable.",
             "turnInFlight": "A message is already being answered.",
             "unavailable": "The message could not be sent. Try again."
+          },
+          "stopError": {
+            "alreadyFinished": "The agent had already answered, so nothing was stopped.",
+            "invalidRequest": "That message couldn't be stopped.",
+            "notFound": "This message could no longer be found.",
+            "roleLocked": "This Role is archived, so chat is unavailable.",
+            "unavailable": "The message could not be stopped. Try again."
           },
           "answerError": {
             "invalidRequest": "That answer couldn't be sent.",

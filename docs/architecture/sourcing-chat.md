@@ -120,6 +120,48 @@ Apply is `private.apply_sourcing_analysis_suggestion`.
   transcript shows only message turns.
 - A failed analysis offers Try again in the dialog and no Resend.
 
+## Stopping a turn
+
+A Member can stop a message turn that is pending or being answered. A stopped
+turn is as if it was never sent: it applies no filters, leaves the conversation
+and gives the Member's words back to the composer.
+
+- Request: `stopSourcingMessageAction` in
+  `apps/web/src/features/roles/sourcing-actions.ts` posts the Role, the thread
+  and the turn. `stopSourcingChatTurn` in
+  `packages/application/src/sourcing-chat-turn.ts` calls
+  `private.stop_sourcing_chat_turn`, a web-only door that checks the active
+  Member pair, an active Company, a Role that is not archived (`role_locked`),
+  the thread and the turn.
+- Effect: the door locks the job, the turn and the AI run in the order the
+  completion doors use and sets all three to `cancelled`. It clears the job's
+  claim token and lease, frees the thread's active-turn slot, returns the
+  Member's own message (nothing for an analysis or for the answer to a question
+  bundle, whose text the request door composed) and writes the
+  audit event `sourcing.chat_turn_stopped` without it. A thread named only by this
+  turn reads as unnamed again. A thread renamed by a Member or named by another
+  message keeps its name.
+- Outcomes: `stopped`, `already_stopped` (idempotent), `already_settled` (the turn
+  succeeded, failed or was dead-lettered first) and the scope refusals. A
+  completion racing a stop resolves to one terminal state, because both lock the
+  job first. The request and archive doors lock the thread row first, so a stop
+  racing one of them can deadlock; PostgreSQL aborts one side with `40P01` and
+  the Member sees the retryable unavailable message.
+- Worker: every worker door fences on the claim token, so after a stop the
+  completion, failure, progress and lookup admission doors answer `stale` or
+  `not_found`, the tool executor stops calling Crust, `complete_sourcing_chat_turn`
+  appends no version and a retry cannot claim the job. `runSourcingChatTurn` ends
+  `stale` without retrying. A provider call already in flight is not interrupted.
+- Reads: `private.load_sourcing_workspace` leaves cancelled turns out of the
+  window and of a thread's last activity. `private.request_sourcing_chat_turn`
+  ignores them when it decides whether a question bundle is still the newest
+  message, so the bundle is answerable again.
+- Analysis turns accept the same door. The Sourcing tab offers no control for
+  them.
+- The control is the Stop button that replaces Send in
+  `apps/web/src/features/roles/components/sourcing/sourcing-chat.tsx` while a
+  message turn is active.
+
 ## Tools
 
 Contracts and caps: `packages/contracts/src/sourcing-chat-tools.ts`. Executor,
@@ -166,14 +208,14 @@ Cap values live in `packages/contracts/src/sourcing-chat-tools.ts`.
 
 ## Tables
 
-| Table                                        | Role                                                                                            |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `app.sourcing_chat_turns`                    | Kind, message, status, base and result versions, preview, estimate, sources, credits, analysis. |
-| `app.sourcing_strategy_analysis_suggestions` | One suggestion of an analysis: kind, change, grounded companies, status, applied version.       |
-| `app.strategies`                             | Thread. One active turn per thread.                                                             |
-| `app.strategy_versions`                      | Immutable specs written by completed turns.                                                     |
-| `app.ai_runs`, `app.ai_run_sources`          | Prompt pin, token counts, source versions.                                                      |
-| `app.crust_token_rate_gate`                  | Singleton pacing gate.                                                                          |
+| Table                                        | Role                                                                                                                    |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `app.sourcing_chat_turns`                    | Kind, message, status (including `cancelled`), base and result versions, preview, estimate, sources, credits, analysis. |
+| `app.sourcing_strategy_analysis_suggestions` | One suggestion of an analysis: kind, change, grounded companies, status, applied version.                               |
+| `app.strategies`                             | Thread. One active turn per thread.                                                                                     |
+| `app.strategy_versions`                      | Immutable specs written by completed turns.                                                                             |
+| `app.ai_runs`, `app.ai_run_sources`          | Prompt pin, token counts, source versions.                                                                              |
+| `app.crust_token_rate_gate`                  | Singleton pacing gate.                                                                                                  |
 
 A turn stuck past its lease is dead-lettered lazily by the next request.
 Question-bundle answers are rebuilt in SQL from stored options by the door

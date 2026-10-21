@@ -1831,6 +1831,7 @@ export {
   sourcingChatTurnKinds,
   sourcingChatTurnProgressLabels,
   sourcingChatTurnStatuses,
+  stopSourcingChatTurn,
   type ClaimSourcingChatTurnPortResult,
   type CompleteSourcingChatTurnCommand,
   type CompleteSourcingChatTurnPortResult,
@@ -1868,6 +1869,9 @@ export {
   type RecordSourcingChatTurnProgressCommand,
   type RecordSourcingChatTurnProgressPortResult,
   type SourcingChatTurnTools,
+  type StopSourcingChatTurnCommand,
+  type StopSourcingChatTurnPortResult,
+  type StopSourcingChatTurnResult,
 } from "./sourcing-chat-turn.ts";
 export {
   createSourcingChatToolExecutor,

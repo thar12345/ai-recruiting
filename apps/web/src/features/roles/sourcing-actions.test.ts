@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   scheduleCommittedOutboxWake: vi.fn(),
   setSourcingAnalysisSuggestionStatus: vi.fn(),
   setSourcingStrategyApproval: vi.fn(),
+  stopSourcingChatTurn: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -71,6 +72,7 @@ import {
   sendSourcingMessageAction,
   setSourcingAnalysisSuggestionStatusAction,
   setSourcingStrategyApprovalAction,
+  stopSourcingMessageAction,
 } from "./sourcing-actions";
 import {
   idleSourcingActivationActionState,
@@ -80,6 +82,7 @@ import {
   idleSourcingApprovalActionState,
   idleSourcingChatActionState,
   idleSourcingChatAnswerActionState,
+  idleSourcingChatStopActionState,
   idleSourcingChecklistTuningActionState,
   idleSourcingRunActionState,
   idleSourcingRescoreActionState,
@@ -207,6 +210,7 @@ function setUpDatabase() {
       setSourcingAnalysisSuggestionStatus:
         mocks.setSourcingAnalysisSuggestionStatus,
       setSourcingStrategyApproval: mocks.setSourcingStrategyApproval,
+      stopSourcingChatTurn: mocks.stopSourcingChatTurn,
     }),
   );
 }
@@ -562,6 +566,166 @@ describe("sendSourcingMessageAction", () => {
     );
     expect(result).toEqual({ code, status: "error" });
     expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+});
+
+function stopMessageForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    roleId,
+    threadId: strategyId,
+    turnId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+describe("stopSourcingMessageAction (PRO-454)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("stops the turn, hands the words back and refreshes the page", async () => {
+    mocks.stopSourcingChatTurn.mockResolvedValue({
+      memberMessage: "Find founding account executives",
+      outcome: "stopped",
+      turnId,
+    });
+
+    const result = await stopSourcingMessageAction(
+      idleSourcingChatStopActionState,
+      stopMessageForm(),
+    );
+
+    expect(result).toEqual({
+      memberMessage: "Find founding account executives",
+      status: "stopped",
+    });
+    expect(mocks.stopSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorAuthUserId,
+        actorMemberId,
+        roleId,
+        strategyId,
+        turnId,
+      }),
+    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("answers a repeated stop the same way", async () => {
+    mocks.stopSourcingChatTurn.mockResolvedValue({
+      memberMessage: "Find founding account executives",
+      outcome: "already_stopped",
+      turnId,
+    });
+
+    const result = await stopSourcingMessageAction(
+      idleSourcingChatStopActionState,
+      stopMessageForm(),
+    );
+
+    expect(result).toEqual({
+      memberMessage: "Find founding account executives",
+      status: "stopped",
+    });
+  });
+
+  it.each([
+    [{ roleId: "not-a-uuid" }],
+    [{ threadId: "" }],
+    [{ turnId: "not-a-uuid" }],
+  ])(
+    "reports invalid-request without opening the database: %j",
+    async (overrides) => {
+      const result = await stopSourcingMessageAction(
+        idleSourcingChatStopActionState,
+        stopMessageForm(overrides),
+      );
+
+      expect(result).toEqual({ code: "invalid-request", status: "error" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reports invalid-request on an unexpected extra or missing field", async () => {
+    const extra = stopMessageForm();
+    extra.set("message", "a different message");
+    const missing = new FormData();
+    missing.set("roleId", roleId);
+    missing.set("threadId", strategyId);
+
+    for (const form of [extra, missing]) {
+      expect(
+        await stopSourcingMessageAction(idleSourcingChatStopActionState, form),
+      ).toEqual({ code: "invalid-request", status: "error" });
+    }
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.stopSourcingChatTurn.mockRejectedValue(new Error("boom"));
+
+    const result = await stopSourcingMessageAction(
+      idleSourcingChatStopActionState,
+      stopMessageForm(),
+    );
+
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.stopSourcingChatTurn.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await stopSourcingMessageAction(
+      idleSourcingChatStopActionState,
+      stopMessageForm(),
+    );
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it("refreshes so the answer shows when the turn finished first", async () => {
+    mocks.stopSourcingChatTurn.mockResolvedValue({
+      outcome: "already_settled",
+    });
+
+    const result = await stopSourcingMessageAction(
+      idleSourcingChatStopActionState,
+      stopMessageForm(),
+    );
+
+    expect(result).toEqual({ code: "already-finished", status: "error" });
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["role_locked", "role-locked"],
+    ["role_not_found", "not-found"],
+    ["thread_not_found", "not-found"],
+    ["turn_not_found", "not-found"],
+    ["invalid_request", "invalid-request"],
+  ] as const)("maps the stop outcome %s to %s", async (outcome, code) => {
+    mocks.stopSourcingChatTurn.mockResolvedValue({ outcome });
+
+    const result = await stopSourcingMessageAction(
+      idleSourcingChatStopActionState,
+      stopMessageForm(),
+    );
+
+    expect(result).toEqual({ code, status: "error" });
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });
 

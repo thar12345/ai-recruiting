@@ -21,6 +21,7 @@ import {
   saveSourcingChecklistTuning,
   setSourcingAnalysisSuggestionStatus,
   setSourcingStrategyApproval,
+  stopSourcingChatTurn,
   type SourcingChecklistTuningEdit,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -49,6 +50,7 @@ import type {
   SourcingApprovalActionState,
   SourcingChatActionState,
   SourcingChatAnswerActionState,
+  SourcingChatStopActionState,
   SourcingChecklistTuningActionState,
   SourcingRunActionState,
   SourcingRescoreActionState,
@@ -914,6 +916,80 @@ export async function sendSourcingMessageAction(
   });
   refresh();
   return chatState({ status: "sent" });
+}
+
+const stopMessageInputSchema = z
+  .object({
+    roleId: z.uuid(),
+    threadId: z.uuid(),
+    turnId: z.uuid(),
+  })
+  .strict();
+
+function chatStopState(
+  value: Exclude<SourcingChatStopActionState, { status: "idle" }>,
+): SourcingChatStopActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * PRO-454. Stop a message before the agent finishes it.
+ *
+ * The browser names the Role, the chat and the turn and nothing else; the door
+ * checks that the turn belongs to that chat and Role and that the Member may
+ * act on it. Success returns the Member's own words so the composer can put
+ * them back, and refreshes the page so the turn leaves the conversation.
+ * Pressing Stop on a turn that finished first is refused rather than undone;
+ * the refresh then shows its answer.
+ */
+export async function stopSourcingMessageAction(
+  _previousState: SourcingChatStopActionState,
+  formData: FormData,
+): Promise<SourcingChatStopActionState> {
+  const actor = await requireActiveMember();
+  const input = stopMessageInputSchema.safeParse(
+    exactFormData(formData, new Set(["roleId", "threadId", "turnId"])),
+  );
+  if (!input.success) {
+    return chatStopState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    stopSourcingChatTurn(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      roleId: input.data.roleId,
+      strategyId: input.data.threadId,
+      turnId: input.data.turnId,
+    }),
+  );
+  if (result === null) {
+    return chatStopState({ code: "unavailable", status: "error" });
+  }
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_chat_turn_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_chat_turn_already_settled":
+        refresh();
+        return chatStopState({ code: "already-finished", status: "error" });
+      case "sourcing_chat_turn_not_found":
+        return chatStopState({ code: "not-found", status: "error" });
+      case "role_locked":
+        return chatStopState({ code: "role-locked", status: "error" });
+      case "sourcing_chat_turn_invalid":
+        return chatStopState({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  refresh();
+  return chatStopState({
+    memberMessage: result.memberMessage,
+    status: "stopped",
+  });
 }
 
 const analyzeInputSchema = z

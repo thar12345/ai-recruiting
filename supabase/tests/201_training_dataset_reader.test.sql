@@ -393,7 +393,7 @@ insert into reader_results values
 insert into reader_results
 select 'recorded', release.outcome || ' ' || release.release_id::text
 from private.record_training_dataset_release(pg_temp.tid(11), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261021083725', :code_sha, 1, 6, 1,
+  :project_ref, 'production', '20261021153236', :code_sha, 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{"asOf":"2026-10-12T00:00:00Z"}',
   '{"decisions":1}', :manifest) as release;
 insert into reader_results values
@@ -401,19 +401,19 @@ insert into reader_results values
     where release.manifest_checksum = :manifest and release.created_by_member_id = pg_temp.tid(11))),
   ('direct_insert', pg_temp.sqlstate_of(pg_catalog.format(
     'insert into app.training_dataset_releases (as_of, source_project_ref, source_environment, schema_revision, code_sha, projection_version, evaluator_version, redaction_version, consent_policy_rule, pseudonym_key_id, selection_json, row_counts_json, manifest_checksum, created_by_member_id) values (%L, %L, %L, %L, %L, 1, 1, 1, %L, %L, %L, %L, %L, %L)',
-    '2026-10-12 00:00:00+00', 'abcdefghij0123456789', 'production', '20261021083725',
+    '2026-10-12 00:00:00+00', 'abcdefghij0123456789', 'production', '20261021153236',
     '0123456789abcdef0123456789abcdef01234567', 'company_training_use_allowed_at:v1', '0123456789abcdef',
     '{}', '{}', pg_catalog.repeat('b', 64), pg_temp.tid(11))));
 insert into reader_results
 select 'replayed', release.outcome || ' ' || release.release_id::text
 from private.record_training_dataset_release(pg_temp.tid(11), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261021083725', :code_sha, 1, 6, 1,
+  :project_ref, 'production', '20261021153236', :code_sha, 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{"asOf": "2026-10-12T00:00:00Z"}',
   '{"decisions": 1}', :manifest) as release;
 insert into reader_results
 select 'conflict', release.outcome || ' ' || coalesce(release.release_id::text, 'none')
 from private.record_training_dataset_release(pg_temp.tid(11), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261021083725', 'fedcba9876543210fedcba9876543210fedcba98', 1, 6, 1,
+  :project_ref, 'production', '20261021153236', 'fedcba9876543210fedcba9876543210fedcba98', 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{"asOf":"2026-10-12T00:00:00Z"}',
   '{"decisions":1}', :manifest) as release;
 insert into reader_results
@@ -424,17 +424,17 @@ from private.record_training_dataset_release(pg_temp.tid(11), '2026-10-12 00:00:
 insert into reader_results
 select 'revoked_actor', release.outcome || ' ' || coalesce(release.release_id::text, 'none')
 from private.record_training_dataset_release(pg_temp.tid(12), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261021083725', :code_sha, 1, 6, 1,
+  :project_ref, 'production', '20261021153236', :code_sha, 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{}', '{}', pg_catalog.repeat('d', 64)) as release;
 insert into reader_results
 select 'unknown_actor', release.outcome || ' ' || coalesce(release.release_id::text, 'none')
 from private.record_training_dataset_release(pg_temp.tid(99), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261021083725', :code_sha, 1, 6, 1,
+  :project_ref, 'production', '20261021153236', :code_sha, 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{}', '{}', pg_catalog.repeat('d', 64)) as release;
 insert into reader_results
 select malformed.name, pg_temp.sqlstate_of(pg_catalog.format(
   'select * from private.record_training_dataset_release(%L, %L, %L, %L, %L, %L, %s, 6, 1, %L, %L, %L, %L, %L)',
-  pg_temp.tid(11), malformed.as_of, 'abcdefghij0123456789', malformed.environment, '20261021083725',
+  pg_temp.tid(11), malformed.as_of, 'abcdefghij0123456789', malformed.environment, '20261021153236',
   malformed.code_sha, malformed.projection_version, malformed.consent_rule, malformed.key_id,
   malformed.selection, '{}', pg_catalog.repeat('e', 64)))
 from (values
@@ -476,7 +476,7 @@ select is((select value from reader_results where name = 'run_results'), '2',
   'the role reads unfiltered tables in full');
 select is((select value from reader_results where name = 'company_name'), 'Quill Dataset Co',
   'the role reads the Company name it needs to scrub');
-select is((select value from reader_results where name = 'head'), '20261021083725',
+select is((select value from reader_results where name = 'head'), '20261021153236',
   'the role reads the head through the backup schema state function');
 select is((select value from reader_results where name = 'consent'), 'false',
   'the role reads the consent helper, which is closed without a policy');
@@ -529,13 +529,13 @@ select throws_ok(pg_catalog.format('delete from app.training_dataset_releases wh
   '55000', null, 'a release cannot be deleted');
 select throws_ok(pg_catalog.format(
   'insert into app.training_dataset_releases (as_of, source_project_ref, source_environment, schema_revision, code_sha, projection_version, evaluator_version, redaction_version, consent_policy_rule, pseudonym_key_id, selection_json, row_counts_json, manifest_checksum, created_by_member_id) values (%L, %L, %L, %L, %L, 1, 1, 1, %L, %L, %L, %L, %L, %L)',
-  '2026-10-12 00:00:00+00', 'abcdefghij0123456789', 'staging', '20261021083725',
+  '2026-10-12 00:00:00+00', 'abcdefghij0123456789', 'staging', '20261021153236',
   '0123456789abcdef0123456789abcdef01234567', 'company_training_use_allowed_at:v1', '0123456789abcdef',
   '{}', '{}', pg_catalog.repeat('f', 64), pg_temp.tid(11)),
   '23514', null, 'the table refuses a non-production source even from the owner');
 select throws_ok(pg_catalog.format(
   'insert into app.training_dataset_releases (as_of, source_project_ref, source_environment, schema_revision, code_sha, projection_version, evaluator_version, redaction_version, consent_policy_rule, pseudonym_key_id, selection_json, row_counts_json, manifest_checksum, created_by_member_id) values (%L, %L, %L, %L, %L, 1, 1, 1, %L, %L, %L, %L, %L, %L)',
-  pg_catalog.now() + interval '1 day', 'abcdefghij0123456789', 'production', '20261021083725',
+  pg_catalog.now() + interval '1 day', 'abcdefghij0123456789', 'production', '20261021153236',
   '0123456789abcdef0123456789abcdef01234567', 'company_training_use_allowed_at:v1', '0123456789abcdef',
   '{}', '{}', pg_catalog.repeat('f', 64), pg_temp.tid(11)),
   '23514', null, 'the table refuses an as-of instant after the row');

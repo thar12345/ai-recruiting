@@ -3468,6 +3468,14 @@ export function createDatabase(
       }
       return sourcingChatTurn.requestSourcingChatTurn(...arguments_);
     },
+    stopSourcingChatTurn: async (
+      ...arguments_: Parameters<SourcingChatTurnPort["stopSourcingChatTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.stopSourcingChatTurn(...arguments_);
+    },
     claimSourcingChatTurn: async (
       ...arguments_: Parameters<SourcingChatTurnPort["claimSourcingChatTurn"]>
     ) => {

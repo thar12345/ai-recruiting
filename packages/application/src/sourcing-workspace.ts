@@ -768,6 +768,7 @@ const chatTurnStatuses = Object.freeze([
   "succeeded",
   "failed",
   "dead_lettered",
+  "cancelled",
 ] as const);
 
 function readTurnStatus(value: string): SourcingChatTurnStatus {

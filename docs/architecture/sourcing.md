@@ -42,7 +42,9 @@ describes the removed engine.
    fails the turn ends `sourcing_chat_output_invalid` and writes no version.
 6. **Persist.** `complete_sourcing_chat_turn` appends an immutable
    `strategy_versions` row with source `prompt_generated` and moves
-   `strategies.current_version_id`. A null spec appends nothing.
+   `strategies.current_version_id`. A null spec appends nothing. A turn the
+   Member stops before this step ends `cancelled` and writes nothing. See
+   [sourcing-chat.md](sourcing-chat.md#stopping-a-turn).
 7. **Edit, tune, analyze, approve.** See [Strategy versions](#strategy-versions-and-approval).
    Analyze is optional and runs before approval as an `analysis` turn that writes
    no version and shows its suggestions in a dialog. Each applied suggestion
