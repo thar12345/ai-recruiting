@@ -6,7 +6,7 @@
 -- nothing refers to, and a person with no Candidacy.
 begin;
 
-select plan(16);
+select plan(19);
 
 -- ---------------------------------------------------------------------------
 -- Revision and grants
@@ -16,7 +16,7 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20261021170613'
+    where revision.revision = '20261021233300'
       and revision.minimum_runtime_revision = '20261021042258'
       and revision.release_sha is null
   ),
@@ -397,6 +397,34 @@ select is(
   'and are not listed either'
 );
 
+select is(
+  (
+    select detail.outcome
+    from private.load_role_candidate_detail(
+      '00000000-0000-4000-8000-000000233011',
+      '00000000-0000-4000-8000-000000233001',
+      '00000000-0000-4000-8000-000000233031',
+      (select candidacy_id from adoption_candidacy where person_number = 1)
+    ) as detail
+  ),
+  'not_found',
+  'the slide-over cannot open a Candidacy only a stopped search holds'
+);
+
+select is(
+  (
+    select detail.outcome
+    from private.load_role_candidate_detail(
+      '00000000-0000-4000-8000-000000233011',
+      '00000000-0000-4000-8000-000000233001',
+      '00000000-0000-4000-8000-000000233031',
+      (select candidacy_id from adoption_candidacy where person_number = 2)
+    ) as detail
+  ),
+  'loaded',
+  'but opens one a kept search also names'
+);
+
 -- ---------------------------------------------------------------------------
 -- Admission by the search that is running now
 -- ---------------------------------------------------------------------------
@@ -610,6 +638,20 @@ select is(
   ),
   '2:00000000-0000-4000-8000-0000002330d2',
   'a duplicate''s also-in names the kept search that opened its Candidacy, not the stopped one'
+);
+
+select is(
+  (
+    select detail.outcome
+    from private.load_role_candidate_detail(
+      '00000000-0000-4000-8000-000000233011',
+      '00000000-0000-4000-8000-000000233001',
+      '00000000-0000-4000-8000-000000233031',
+      (select candidacy_id from adoption_candidacy where person_number = 1)
+    ) as detail
+  ),
+  'loaded',
+  'and opens it once a kept search names it'
 );
 
 select is(

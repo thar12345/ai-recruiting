@@ -21,6 +21,7 @@ provider credentials except the Slack pair.
 | `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.               |
 | `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                              |
 | `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                    |
+| `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.   |
 | `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).          |
 | `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only candidate profile read. See [sourcing.md](sourcing.md).        |
 | `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                             |
@@ -95,9 +96,10 @@ check runs on the server.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
   page except the two auth pages calls `requireMember`, the `route.ts` inventory is
   exact, `requireActiveMember` runs before params, query and database in the
-  status, badges and Company logo routes, the Slack handler checks gate, bounded
-  body, signature, parse and store in that order, and the `"use server"` module inventory is exact
-  with a `requireActiveMember` call in each listed exported action.
+  status, candidate detail, badges and Company logo routes, the Slack handler
+  checks gate, bounded body, signature, parse and store in that order, and the
+  `"use server"` module inventory is exact with a `requireActiveMember` call in
+  each listed exported action.
 - Test users are synthetic. No Google account is involved.
 - `apps/web/e2e/synthetic-member-session.ts` inserts a Google identity, an
   active Member and a password, then turns a password grant into session
@@ -253,6 +255,4 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 
 - `candidate-decision-actions.ts` calls `requireActiveMember()` and is not in the
   re-check list of `route-authorization-policy.test.ts`.
-- The Candidates tab table renders hard-coded sample data without a loader. Only
-  its progress section, `candidate-stages-section.tsx`, reads live data.
 - The `[companyId]` route parameter holds a slug.

@@ -20,7 +20,7 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20261021162623'
+    where revision.revision = '20261021233200'
       and revision.minimum_runtime_revision = '20261021042258'
       and revision.release_sha is null
   ),

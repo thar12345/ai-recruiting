@@ -22,7 +22,7 @@ set search_path = '';
 -- ---------------------------------------------------------------------------
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261021153236', '20261021042258', null);
+values ('20261021233100', '20261021042258', null);
 
 do $check$
 begin

@@ -2329,22 +2329,28 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261021083725",
   }),
   Object.freeze({
-    filename: "20261021153236_sourcing_stop_chat_turn.sql",
-    name: "sourcing_stop_chat_turn",
+    filename: "20261021165008_load_role_candidate_detail.sql",
+    name: "load_role_candidate_detail",
     statements: Object.freeze(["select 340"]),
-    version: "20261021153236",
+    version: "20261021165008",
   }),
   Object.freeze({
-    filename: "20261021162623_sourcing_stop_run.sql",
-    name: "sourcing_stop_run",
+    filename: "20261021233100_sourcing_stop_chat_turn.sql",
+    name: "sourcing_stop_chat_turn",
     statements: Object.freeze(["select 341"]),
-    version: "20261021162623",
+    version: "20261021233100",
   }),
   Object.freeze({
-    filename: "20261021170613_sourcing_adopt_cancelled_candidacies.sql",
-    name: "sourcing_adopt_cancelled_candidacies",
+    filename: "20261021233200_sourcing_stop_run.sql",
+    name: "sourcing_stop_run",
     statements: Object.freeze(["select 342"]),
-    version: "20261021170613",
+    version: "20261021233200",
+  }),
+  Object.freeze({
+    filename: "20261021233300_sourcing_adopt_cancelled_candidacies.sql",
+    name: "sourcing_adopt_cancelled_candidacies",
+    statements: Object.freeze(["select 343"]),
+    version: "20261021233300",
   }),
 ]);
 

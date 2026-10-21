@@ -274,8 +274,8 @@ spends nothing more once the step in flight ends.
   run is current again, Run again and Find more stay available on it, and a
   continuation never takes a stopped run as its parent. A run named by id still
   reads as `cancelled`.
-- Candidacies: a stopped run keeps the Candidacies it opened. The Candidates tab
-  leaves them out, and [Continuation and rescore](#continuation-and-rescore)
+- Candidacies: a stopped run keeps the Candidacies it opened. The Candidates tab and
+  its slide-over leave them out, and [Continuation and rescore](#continuation-and-rescore)
   covers how the next search takes them over.
 - The control is Stop search in
   `apps/web/src/features/roles/components/sourcing/sourcing-action-footer.tsx`.
@@ -448,7 +448,8 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
 
 - A failed run's Candidacies are never taken over by the next search, and the
   Candidates tab keeps listing them. Only the Candidacies a stopped run opened
-  are taken over and hidden from `private.load_role_candidates` until then.
+  are taken over and hidden from `private.load_role_candidates` and
+  `private.load_role_candidate_detail` until then.
 - `company-facts.ts` in `packages/integrations/src/crust/` is exported and
   composed nowhere in `apps/`.
 - Crust sourcing has no execution flag beyond `CRUSTDATA_API_KEY`. Spend control

@@ -7,6 +7,7 @@ import { waitForLandmark } from "./landmarks";
 import {
   bulkRoleCandidateSeeds,
   createRoleCandidatesFixture,
+  SYNTHETIC_REASON,
   type RoleCandidateSeed,
 } from "./role-candidates-fixture";
 import { createStoredRoleFixture } from "./roles-dashboard-fixture";
@@ -14,6 +15,8 @@ import { createStoredRoleFixture } from "./roles-dashboard-fixture";
 const candidates = englishMessages.Product.Role.candidates;
 const states = candidates.states;
 const table = candidates.table;
+const detail = candidates.detail;
+const candidateCard = englishMessages.Product.Role.sourcing.candidateCard;
 
 function allChip(count: number): string {
   return candidates.filters.all.replace("{count, number}", String(count));
@@ -342,5 +345,290 @@ test.describe("the Candidates tab pipeline", () => {
       page,
       testInfo,
     });
+  });
+});
+
+const detailSeeds: readonly RoleCandidateSeed[] = [
+  {
+    ageMinutes: 5,
+    company: "Northwind",
+    headline: "Builds distributed systems",
+    memberMovedTo: "cpl_approved",
+    name: "Dee Detail",
+    profile: {
+      employment: {
+        current: [
+          {
+            employerName: "Northwind",
+            startDate: { precision: "month", value: "2024-03" },
+            title: "Staff Engineer",
+          },
+        ],
+        past: [
+          {
+            employerName: "Northwind",
+            endDate: { precision: "month", value: "2024-03" },
+            startDate: { precision: "month", value: "2021-01" },
+            title: "Senior Engineer",
+          },
+          {
+            employerName: "Contoso",
+            endDate: { precision: "month", value: "2021-01" },
+            startDate: { precision: "month", value: "2018-06" },
+            title: "Engineer",
+          },
+        ],
+      },
+      linkedinUrl: "https://www.linkedin.com/in/dee-detail",
+      location: "Austin, Texas, United States",
+      schools: [
+        {
+          degree: "Bachelor of Science",
+          endDate: { precision: "year", value: "2018" },
+          name: "Baruch College",
+          startDate: { precision: "year", value: "2014" },
+        },
+      ],
+    },
+    score: 91,
+    state: "in_sequence",
+    tier: 1,
+    title: "Staff Engineer",
+  },
+  {
+    ageMinutes: 10,
+    company: "Fabrikam",
+    name: "Rex Rejected",
+    state: "rejected_by_client",
+    title: "Manager",
+  },
+];
+
+test.describe("the candidate details slide-over", () => {
+  test("opens a candidate's details in a slide-over and keeps them in the address", async ({
+    member,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRoleCandidatesFixture(
+      syntheticSession.ids.memberId,
+      detailSeeds,
+    );
+    const other = await createRoleCandidatesFixture(
+      syntheticSession.ids.memberId,
+      [{ ageMinutes: 1, name: "Olive Elsewhere", state: "surfaced" }],
+    );
+    const dee = fixture.candidates[0];
+    const rex = fixture.candidates[1];
+    const elsewhere = other.candidates[0];
+    if (dee === undefined || rex === undefined || elsewhere === undefined) {
+      throw new Error("The detail fixture lost a candidate.");
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/roles/${fixture.roleId}/candidates`);
+    const region = await pipelineRegion(page);
+
+    // The name is a button that opens a dialog titled with it.
+    const nameButton = region.getByRole("button", { name: "Dee Detail" });
+    await expect(nameButton).toHaveAttribute("aria-haspopup", "dialog");
+    await nameButton.click();
+    const dialog = page.getByRole("dialog", { name: "Dee Detail" });
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL(
+      new RegExp(`/candidates\\?candidate=${dee.candidacyId}$`, "u"),
+    );
+    await expect(
+      // The open modal hides the page behind it from the role tree.
+      page.getByRole("row", { includeHidden: true, name: /Dee Detail/u }),
+    ).toHaveAttribute("data-state", "selected");
+
+    // Header: the state, the tier and score, and the saved profile's links.
+    await expect(dialog.getByText("Builds distributed systems")).toBeVisible();
+    await expect(
+      dialog.getByText(states.inSequence, { exact: true }).first(),
+    ).toBeVisible();
+    await expect(dialog.getByText("91 · Tier 1")).toBeVisible();
+    await expect(
+      dialog.getByRole("link", { name: "LinkedIn profile for Dee Detail" }),
+    ).toHaveAttribute("href", "https://www.linkedin.com/in/dee-detail");
+    await expect(
+      dialog.getByText("Austin, Texas, United States"),
+    ).toBeVisible();
+
+    // Pipeline: the ordered stages with the current one marked.
+    const steps = dialog.getByRole("list", {
+      name: detail.pipeline.stagesLabel,
+    });
+    await expect(steps.getByRole("listitem")).toHaveCount(12);
+    await expect(
+      steps.getByRole("listitem").filter({ hasText: states.inSequence }),
+    ).toContainText(detail.pipeline.marker.current);
+    await expect(
+      steps.getByRole("listitem").filter({ hasText: states.surfaced }),
+    ).toContainText(detail.pipeline.marker.done);
+    await expect(
+      steps.getByRole("listitem").filter({ hasText: states.hired }),
+    ).toContainText(detail.pipeline.marker.upcoming);
+    await expect(
+      dialog.getByText(new RegExp(`^${states.inSequence} since `, "u")),
+    ).toBeVisible();
+
+    // History: newest first, the Member's name on their change only, and the
+    // note they gave never shown.
+    const history = dialog
+      .getByRole("heading", { name: detail.history.title })
+      .locator("xpath=following-sibling::ul");
+    const lines = history.getByRole("listitem");
+    await expect(lines).toHaveCount(4);
+    await expect(lines.first()).toContainText(states.inSequence);
+    await expect(lines.nth(2)).toContainText(states.cplApproved);
+    await expect(lines.nth(2)).toContainText(member.displayName);
+    await expect(lines.last()).toContainText(states.surfaced);
+    await expect(lines.last()).toContainText(detail.history.actor.system);
+    await expect(dialog.getByText(SYNTHETIC_REASON)).toHaveCount(0);
+
+    // Experience grouped by employer, and education.
+    await expect(
+      dialog.getByRole("heading", { name: candidateCard.experience }),
+    ).toBeVisible();
+    await expect(dialog.getByText("Northwind", { exact: true })).toHaveCount(1);
+    await expect(dialog.getByText("Contoso", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/Mar 2024 → Now/u)).toBeVisible();
+    await expect(dialog.getByText(/Jan 2021 → Mar 2024/u)).toBeVisible();
+    await expect(
+      dialog.getByRole("heading", { name: candidateCard.education }),
+    ).toBeVisible();
+    await expect(dialog.getByText("Baruch College")).toBeVisible();
+    await expect(dialog.getByText("Bachelor of Science")).toBeVisible();
+    await attachScreenshot(page, testInfo, "role-candidate-detail-desktop");
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-candidate-detail-desktop-light-axe-results",
+      page,
+      testInfo,
+    });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await attachScreenshot(page, testInfo, "role-candidate-detail-dark");
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-candidate-detail-desktop-dark-axe-results",
+      page,
+      testInfo,
+    });
+    await page.emulateMedia({ colorScheme: "light" });
+
+    // The address reopens the same details after a reload.
+    await page.reload();
+    const reopened = page.getByRole("dialog", { name: "Dee Detail" });
+    await expect(reopened).toBeVisible();
+    await expect(
+      reopened.getByRole("heading", { name: detail.pipeline.title }),
+    ).toBeVisible();
+
+    // Escape closes it, clears the candidate from the address and puts focus
+    // back on the name.
+    await page.keyboard.press("Escape");
+    await expect(reopened).toBeHidden();
+    await expect(page).toHaveURL(/\/candidates$/u);
+    await expect(
+      (await pipelineRegion(page)).getByRole("button", { name: "Dee Detail" }),
+    ).toBeFocused();
+
+    // A candidate who ended: the path stops where they left it, and with no
+    // saved profile the pipeline still draws.
+    await page.getByRole("button", { name: "Rex Rejected" }).click();
+    const ended = page.getByRole("dialog", { name: "Rex Rejected" });
+    const endedSteps = ended.getByRole("list", {
+      name: detail.pipeline.stagesLabel,
+    });
+    await expect(endedSteps.getByRole("listitem").last()).toContainText(
+      `${detail.pipeline.marker.ended}${states.rejectedByClient}`,
+    );
+    await expect(endedSteps.getByText(states.hired)).toHaveCount(0);
+    await expect(
+      ended.getByText(candidateCard.profileUnavailable),
+    ).toBeVisible();
+    await expect(
+      ended.getByRole("heading", { name: candidateCard.education }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(ended).toBeHidden();
+
+    // A candidacy of another Role is never shown through this one.
+    await page.goto(
+      `/roles/${fixture.roleId}/candidates?candidate=${elsewhere.candidacyId}`,
+    );
+    const refused = page.getByRole("dialog", { name: detail.title });
+    await expect(refused.getByText(detail.notFound)).toBeVisible();
+    await expect(refused.getByText("Olive Elsewhere")).toHaveCount(0);
+    await expect(
+      refused.getByRole("button", { name: detail.unavailable.retry }),
+    ).toHaveCount(0);
+
+    // Nothing on the page opened it, so closing returns focus to the table's
+    // heading rather than the top of the document.
+    await page.keyboard.press("Escape");
+    await expect(refused).toBeHidden();
+    await expect(
+      page.locator("[data-slot='card-title']", { hasText: table.title }),
+    ).toBeFocused();
+  });
+
+  for (const width of [320, 390] as const) {
+    test(`fits a ${width}px phone without sideways scrolling`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      const fixture = await createRoleCandidatesFixture(
+        syntheticSession.ids.memberId,
+        detailSeeds,
+      );
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/roles/${fixture.roleId}/candidates`);
+      await (
+        await pipelineRegion(page)
+      )
+        .getByRole("button", { name: "Dee Detail" })
+        .click();
+      const dialog = page.getByRole("dialog", { name: "Dee Detail" });
+      await expect(
+        dialog.getByRole("heading", { name: detail.pipeline.title }),
+      ).toBeVisible();
+
+      await expectNoHorizontalOverflow(page);
+      const sheet = await dialog.evaluate((node) => ({
+        clientWidth: node.clientWidth,
+        outerWidth: node.getBoundingClientRect().width,
+        scrollWidth: node.scrollWidth,
+      }));
+      expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth + 1);
+      expect(sheet.outerWidth).toBe(width);
+      await attachScreenshot(page, testInfo, `role-candidate-detail-${width}`);
+      await expectNoAccessibilityViolations({
+        attachmentName: `role-candidate-detail-${width}-light-axe-results`,
+        page,
+        testInfo,
+      });
+    });
+  }
+
+  test("does not slide in for a Member who prefers reduced motion", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createRoleCandidatesFixture(
+      syntheticSession.ids.memberId,
+      detailSeeds,
+    );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/roles/${fixture.roleId}/candidates`);
+    await (
+      await pipelineRegion(page)
+    )
+      .getByRole("button", { name: "Dee Detail" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Dee Detail" });
+    await expect(dialog).toBeVisible();
+
+    await expect(dialog).toHaveCSS("transition-property", "none");
   });
 });

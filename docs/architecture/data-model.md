@@ -178,10 +178,22 @@ page of candidacies. Each row carries the person's name, title and company, the
 tier and score, the current state and whether a campaign membership is LinkedIn
 only. The caller may narrow the rows to one state; the counts are never
 narrowed. It checks the active Member pair and an active Company, and an
-archived Role stays readable. Neither door
-touches the weekly approval count, which reads the latest state of each approved
-candidacy and keeps counting one that has been hired, has declined an offer or
-has been rejected by the client; only a correction to `client_passed` removes it.
+archived Role stays readable. `private.load_role_candidate_detail` is the web
+read behind the Candidates tab slide-over. It is keyed by Role and candidacy, so
+a candidacy of another Role answers `not_found`; the other outcomes are
+`actor_forbidden`, `role_not_found` and `invalid_request`. It returns the
+candidacy's name, headline, title and company, tier, score and current state,
+the saved profile (the candidacy's pinned snapshot, else the person's current
+one, and none when the snapshot is redacted), and the state history in sequence
+order with each event's actor kind and, for a Member, display name. It never
+returns `candidate_state_events.reason`, which holds Member notes. Both reads leave
+out a Candidacy that only stopped searches hold
+(`private.candidacy_held_only_by_stopped_searches`): the page neither lists nor
+counts it and the detail answers `not_found`. None of these
+doors touches the weekly approval count, which reads the latest state of each
+approved candidacy and keeps counting one that has been hired, has declined an
+offer or has been rejected by the client; only a correction to `client_passed`
+removes it.
 
 Review dispositions are `pending`, `approved`, `rejected`, `skipped` and
 `not_reviewable`. The partial unique index `review_actions_one_terminal_idx`

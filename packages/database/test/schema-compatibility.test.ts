@@ -434,27 +434,32 @@ describe("schema compatibility", () => {
     // and require the new policy/recovery contract before the new worker starts.
     // The operator-only capacity amendment is additive; deployed runtimes keep their floor.
     //
-    // 20261021153236 adds private.stop_sourcing_chat_turn (PRO-454), a web-only
+    // 20261021165008 adds private.load_role_candidate_detail (PRO-469), the web-only
+    // read behind the Candidates tab slide-over. It is purely additive, so the stored
+    // ledger floor and the worker minimum stay. The web build now draws the slide-over
+    // from the door, so its minimum follows the head: against a database without the
+    // door the slide-over would fail at a Member's click, so readiness fails first.
+    //
+    // 20261021233100 adds private.stop_sourcing_chat_turn (PRO-454), a web-only
     // door, and patches two reads to leave a cancelled turn out. Nothing a
     // deployed build reads or writes changes shape, and an older build never
     // sees a cancelled turn because only the new door writes one, so the stored
-    // ledger floor and the worker minimum stay. The web build calls the door
-    // from the composer, so its minimum follows the head: against a database
-    // without it the Stop button would fail at a Member's click, so readiness
-    // fails first.
+    // ledger floor and the worker minimum stay.
     //
-    // 20261021162623 adds private.stop_sourcing_run (PRO-454), a web-only door,
-    // and patches three reads to leave a cancelled run out. It is additive in
-    // the same way, so the stored ledger floor and the worker minimum stay, and
-    // the web minimum follows the head because the Sourcing footer calls the
-    // door.
+    // 20261021233200 adds private.stop_sourcing_run (PRO-454), a web-only door,
+    // and patches three reads to leave a cancelled run out, and the worker's
+    // settlement doors to record a stopped page's spend. It is additive in the
+    // same way. The web build calls both stop doors, so its minimum follows
+    // this revision: against a database without them a Stop button would fail
+    // at a Member's click, so readiness fails first.
     //
-    // 20261021170613 re-creates the internal admission helper
-    // private.admit_checklist_survivor (PRO-454) so a Candidacy only stopped
-    // searches refer to is taken over by the next search. The helper keeps its
-    // signature and rows and no runtime calls it directly, so no minimum moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261021170613");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021162623");
+    // 20261021233300 re-creates the internal admission helper
+    // private.admit_checklist_survivor and patches three reads (PRO-454) so a
+    // Candidacy only stopped searches hold is taken over by the next search and
+    // left out of the Candidates tab. Every signature and row is unchanged and
+    // no runtime calls the helper directly, so no minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261021233300");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021233200");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042258");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
   });

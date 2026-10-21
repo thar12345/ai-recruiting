@@ -3594,6 +3594,12 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return roleCandidates.loadRoleCandidates(...arguments_);
     },
+    loadRoleCandidateDetail: async (
+      ...arguments_: Parameters<RoleCandidatesPort["loadRoleCandidateDetail"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleCandidates.loadRoleCandidateDetail(...arguments_);
+    },
     loadSourcingLabelQueue: async (
       ...arguments_: Parameters<
         SourcingLabelCalibrationPort["loadSourcingLabelQueue"]

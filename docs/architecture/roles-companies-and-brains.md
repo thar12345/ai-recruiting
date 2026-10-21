@@ -182,7 +182,15 @@ None has a UI. They are migration-recreated in backups.
   filter chips and the rows cannot disagree. The state filter and the page live
   in the address (`state`, `candidatesPage`). Rows are ordered by when the
   current state began, newest first. A refused read answers not found, and a
-  failed read shows an unavailable notice, never an empty table.
+  failed read shows an unavailable notice, never an empty table. A candidate's
+  name opens a read-only slide-over with the saved profile as the Sourcing card
+  draws it and the candidacy's place in the pipeline: the stages in order with
+  the current one marked, or the stages up to the ending that replaced the rest,
+  and the state history. A stage the history shows the candidacy never entered,
+  because the graph allows a shortcut, reads as skipped. The slide-over reads `private.load_role_candidate_detail`
+  through `GET /api/roles/[roleId]/candidates/detail` when it opens, and the open
+  candidate lives in the address (`candidate`), so a link reopens it. A candidate
+  of another Role reads as not found.
 - Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
   locks tabs other than Overview unless `role_brains.current_version_id` equals
   `latest_approved_version_id`.

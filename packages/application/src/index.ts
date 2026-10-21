@@ -1957,10 +1957,17 @@ export {
   type RoleCandidateStage,
 } from "./candidate-stage.ts";
 export {
+  loadRoleCandidateDetail,
   loadRoleCandidates,
+  roleCandidateHistoryActorKinds,
   roleCandidatesMaximumPageSize,
+  type LoadRoleCandidateDetailCommand,
+  type LoadRoleCandidateDetailOutcome,
   type LoadRoleCandidatesCommand,
   type LoadRoleCandidatesOutcome,
+  type RoleCandidateDetail,
+  type RoleCandidateHistoryActorKind,
+  type RoleCandidateHistoryEvent,
   type RoleCandidateRow,
   type RoleCandidatesPort,
   type RoleCandidatesSummary,

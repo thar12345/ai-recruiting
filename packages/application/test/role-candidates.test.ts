@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  loadRoleCandidateDetail,
   loadRoleCandidates,
+  roleCandidateHistoryActorKinds,
   roleCandidatesMaximumPageSize,
+  type LoadRoleCandidateDetailCommand,
+  type LoadRoleCandidateDetailOutcome,
   type LoadRoleCandidatesCommand,
   type LoadRoleCandidatesOutcome,
   type RoleCandidatesPort,
@@ -17,11 +21,32 @@ const command: LoadRoleCandidatesCommand = Object.freeze({
   state: null,
 });
 
+const detailCommand: LoadRoleCandidateDetailCommand = Object.freeze({
+  actorAuthUserId: command.actorAuthUserId,
+  actorMemberId: command.actorMemberId,
+  candidacyId: "00000000-0000-4000-8000-000000000004",
+  roleId: command.roleId,
+});
+
 function portReturning(outcome: LoadRoleCandidatesOutcome) {
   const loadMock = vi
     .fn<RoleCandidatesPort["loadRoleCandidates"]>()
     .mockResolvedValue(outcome);
-  const port: RoleCandidatesPort = { loadRoleCandidates: loadMock };
+  const port: RoleCandidatesPort = {
+    loadRoleCandidates: loadMock,
+    loadRoleCandidateDetail: vi.fn(),
+  };
+  return { loadMock, port };
+}
+
+function detailPortReturning(outcome: LoadRoleCandidateDetailOutcome) {
+  const loadMock = vi
+    .fn<RoleCandidatesPort["loadRoleCandidateDetail"]>()
+    .mockResolvedValue(outcome);
+  const port: RoleCandidatesPort = {
+    loadRoleCandidates: vi.fn(),
+    loadRoleCandidateDetail: loadMock,
+  };
   return { loadMock, port };
 }
 
@@ -88,6 +113,7 @@ describe("loadRoleCandidates", () => {
       loadRoleCandidates: vi
         .fn<RoleCandidatesPort["loadRoleCandidates"]>()
         .mockRejectedValue(new Error("synthetic")),
+      loadRoleCandidateDetail: vi.fn(),
     };
 
     await expect(loadRoleCandidates(port, command)).rejects.toThrow(
@@ -97,5 +123,78 @@ describe("loadRoleCandidates", () => {
 
   it("caps a page at the size the database door accepts", () => {
     expect(roleCandidatesMaximumPageSize).toBe(100);
+  });
+});
+
+describe("loadRoleCandidateDetail", () => {
+  it("passes the exact command to the port and returns its outcome unchanged", async () => {
+    const loaded: LoadRoleCandidateDetailOutcome = Object.freeze({
+      detail: Object.freeze({
+        candidacyId: detailCommand.candidacyId,
+        currentCompanyName: "Northwind",
+        currentState: "surfaced",
+        currentTitle: "Staff Engineer",
+        fullName: "Ada Pipeline",
+        headline: null,
+        history: Object.freeze([
+          Object.freeze({
+            actorDisplayName: null,
+            actorKind: "system",
+            fromState: null,
+            occurredAt: new Date("2026-09-01T10:00:00Z"),
+            sequenceNumber: 1,
+            toState: "surfaced",
+          }),
+        ]),
+        linkedinOnly: false,
+        profile: null,
+        score: null,
+        stateSince: new Date("2026-09-01T10:00:00Z"),
+        tier: null,
+      }),
+      outcome: "loaded",
+    });
+    const { loadMock, port } = detailPortReturning(loaded);
+
+    await expect(loadRoleCandidateDetail(port, detailCommand)).resolves.toBe(
+      loaded,
+    );
+    expect(loadMock).toHaveBeenCalledExactlyOnceWith(detailCommand);
+  });
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "not_found",
+    "role_not_found",
+  ] as const)("returns the %s refusal unchanged", async (outcome) => {
+    const { port } = detailPortReturning({ outcome });
+
+    await expect(loadRoleCandidateDetail(port, detailCommand)).resolves.toEqual(
+      { outcome },
+    );
+  });
+
+  it("lets a port failure reach the caller", async () => {
+    const port: RoleCandidatesPort = {
+      loadRoleCandidates: vi.fn(),
+      loadRoleCandidateDetail: vi
+        .fn<RoleCandidatesPort["loadRoleCandidateDetail"]>()
+        .mockRejectedValue(new Error("synthetic")),
+    };
+
+    await expect(loadRoleCandidateDetail(port, detailCommand)).rejects.toThrow(
+      "synthetic",
+    );
+  });
+
+  it("names every kind of actor the event store records", () => {
+    expect(roleCandidateHistoryActorKinds).toEqual([
+      "member",
+      "person",
+      "external_user",
+      "system",
+      "provider",
+    ]);
   });
 });

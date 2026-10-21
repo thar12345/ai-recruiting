@@ -16,17 +16,17 @@ set search_path = '';
 -- recorded on it, the next search's row is eligible on that same Candidacy,
 -- unless the person has been suppressed since. Every other case is unchanged.
 -- Until a search takes it over, such a Candidacy is not part of the Role's
--- candidate pipeline, so the Candidates tab neither lists nor counts it. The
--- results page's "also in" facet likewise never names a stopped search as the
--- one that opened a duplicate's Candidacy.
+-- candidate pipeline, so the Candidates tab neither lists nor counts it and its
+-- slide-over cannot open it. The results page's "also in" facet likewise
+-- never names a stopped search as the one that opened a duplicate's Candidacy.
 --
--- The helper is internal and the two reads keep their signatures and rows, so
+-- The helper is internal and the reads keep their signatures and rows, so
 -- no runtime build changes shape and the ledger floor stays at the previous
 -- head row's.
 -- ---------------------------------------------------------------------------
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261021170613', '20261021042258', null);
+values ('20261021233300', '20261021042258', null);
 
 -- The one definition of a Candidacy that only stopped searches hold: still
 -- surfaced, named by at least one result of a stopped search, by no result of
@@ -133,6 +133,17 @@ begin
         $replacement$    and not private.candidacy_held_only_by_stopped_searches(
       candidacy_row.id)
     and (p_state is null$replacement$,
+        1),
+      -- Nor can the slide-over open one.
+      ('private.load_role_candidate_detail(uuid, uuid, uuid, uuid)',
+        $marker$      and candidacy_row.role_id = p_role_id
+  ) then
+    return query select 'not_found'::text, null::jsonb;$marker$,
+        $replacement$      and candidacy_row.role_id = p_role_id
+      and not private.candidacy_held_only_by_stopped_searches(
+        candidacy_row.id)
+  ) then
+    return query select 'not_found'::text, null::jsonb;$replacement$,
         1)
     ) as patches(signature, marker, replacement, expected_occurrences)
   loop
@@ -158,6 +169,9 @@ comment on function private.admit_checklist_survivor(
 comment on function private.load_role_candidates(uuid, uuid, uuid, text, integer, integer) is
   'PRO-468. Reads the whole candidate pipeline of one Role in an active Company for the Candidates tab: one summary row (total, filtered total, a count for each of the 16 pipeline states, offset, limit, page count) followed by one page of candidacies, optionally narrowed to one state, ordered by when the current state began (newest first) then candidacy id. A row carries the name, current title and company, tier, score as text, the state, its start, lock_version as text and whether a campaign membership is LinkedIn only. Counts and rows share one snapshot. Outcomes: loaded, actor_forbidden, role_not_found, invalid_request (unknown state, negative offset, limit outside 1 to 100). Active-Member-pair checked; archived Roles stay readable; web runtime only. PRO-454: a Candidacy that only stopped searches hold (still surfaced, no kept search or review decision names it) is neither listed nor counted.';
 
+comment on function private.load_role_candidate_detail(uuid, uuid, uuid, uuid) is
+  'PRO-469. Reads one candidacy of a Role in an active Company for the Candidates tab slide-over: name, headline, current title and company, state and when it began, tier, score as text, whether a campaign membership is LinkedIn only, the saved profile (the candidacy''s snapshot, else the person''s current one; null when it is redacted or there is none) with its schema version, and the state history in sequence order with each event''s actor kind and, for a Member, display name. The state-change reason is a Member note and is never returned. Outcomes: loaded, actor_forbidden, role_not_found, invalid_request (no candidacy id), not_found (no such candidacy on this Role). Active-Member-pair checked; archived Roles stay readable; web runtime only. PRO-454: a Candidacy that only stopped searches hold is not_found, as it is absent from the Candidates tab.';
+
 do $check$
 begin
   if pg_catalog.pg_get_functiondef(
@@ -168,6 +182,9 @@ begin
      ) not like '%origin_run.status <> ''cancelled''::app.run_status%'
     or pg_catalog.pg_get_functiondef(
        'private.load_role_candidates(uuid,uuid,uuid,text,integer,integer)'::pg_catalog.regprocedure
+     ) not like '%candidacy_held_only_by_stopped_searches%'
+    or pg_catalog.pg_get_functiondef(
+       'private.load_role_candidate_detail(uuid,uuid,uuid,uuid)'::pg_catalog.regprocedure
      ) not like '%candidacy_held_only_by_stopped_searches%'
     or pg_catalog.has_function_privilege(
       'provena_web',
