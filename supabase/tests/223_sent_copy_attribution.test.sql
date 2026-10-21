@@ -50,7 +50,7 @@ insert into app.campaign_versions(id,campaign_id,company_id,version_number,schem
 insert into app.campaign_steps(id,campaign_version_id,position,day_offset,
   subject_template,body_template,template_variables_json) values
   (pg_temp.s23(102),pg_temp.s23(101),1,0,'Hello {first_name}',
-    '<p>Hello {first_name}</p>','["{first_name}"]'),
+    '<p>Hello' || pg_catalog.chr(160) || '{first_name}</p>','["{first_name}"]'),
   (pg_temp.s23(103),pg_temp.s23(101),2,3,null,'<p>Following up</p>','[]');
 update app.campaigns set current_version_id=pg_temp.s23(101) where id=pg_temp.s23(71);
 insert into app.people(id,full_name) values(pg_temp.s23(111),'Ada Synthetic');
@@ -85,7 +85,7 @@ insert into app.provider_campaign_serializations(id,provider_campaign_id,campaig
   transition_id,source_version_id,payload_hash,step_mapping_json,desired_generation,
   requested_at,acknowledged_at,prepared_request_hash,pinned_source_json) values
   (pg_temp.s23(116),pg_temp.s23(81),pg_temp.s23(71),pg_temp.s23(115),pg_temp.s23(101),
-    repeat('3',64),jsonb_build_array(jsonb_build_object('body','<p>Hello {{firstName}}</p>',
+    repeat('3',64),jsonb_build_array(jsonb_build_object('body','<p>Hello' || pg_catalog.chr(160) || '{{firstName}}</p>',
       'position',1,'providerDelay',3,'providerStep','0_0_0','sourceStepId',pg_temp.s23(102),
       'sourcePosition',1,'subject','Hello {{firstName}}'),jsonb_build_object('body','<p>Following up</p>',
       'position',2,'providerDelay',0,'providerStep','0_1_0','sourceStepId',pg_temp.s23(103),
@@ -193,7 +193,7 @@ select is((select outcome from private.settle_sending_observation_attribution(
   (select id from first_report),pg_temp.s23(123),pg_temp.s23(101),
   (select message_id from app.message_delivery_events where sending_observation_id=(select id from first_report)),
   'whitespace-rfc',E'<p>Hello\r\n  Ada</p>','Hello Ada','2026-09-10T12:01:00Z','0_0_0')),
-  'settled','harmless HTML whitespace resolves the exact sent execution');
+  'settled','provider conversion of literal nonbreaking space and HTML wrapping resolves the exact sent execution');
 select is((select status from app.sequence_step_executions where id=pg_temp.s23(123)),'sent',
   'first sequence step is sent');
 select is((select body_text from app.messages where sender_sending_inbox_id=pg_temp.s23(61)),
@@ -239,7 +239,7 @@ select ok(not private.sending_bodies_match('<p>Hello Ada</p>','<p>Hello<br />Ada
 select ok(not private.sending_bodies_match('<p><a href="https://example.test/a">A B</a></p>',
   '<p><a href="https://example.test/b">A B</a></p>'),'URLs are significant');
 select ok(not private.sending_bodies_match('<p>Hello Ada</p>','<p>Hello&nbsp;Ada</p>'),
-  'entities and nonbreaking spaces are significant');
+  'HTML entity spelling remains significant');
 select ok(not private.sending_bodies_match(E'Hello\nAda','Hello Ada'),
   'plain text line breaks are significant');
 select ok(not private.sending_bodies_match('<p style="white-space:pre">A B</p>',

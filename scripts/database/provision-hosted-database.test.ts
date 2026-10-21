@@ -2287,16 +2287,22 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261020164531",
   }),
   Object.freeze({
-    filename: "20261020191228_sourcing_strategy_analysis.sql",
-    name: "sourcing_strategy_analysis",
+    filename: "20261020221139_normalize_provider_nonbreaking_spaces.sql",
+    name: "normalize_provider_nonbreaking_spaces",
     statements: Object.freeze(["select 333"]),
-    version: "20261020191228",
+    version: "20261020221139",
   }),
   Object.freeze({
-    filename: "20261020191233_sourcing_strategy_analysis_prompt_v1.sql",
-    name: "sourcing_strategy_analysis_prompt_v1",
+    filename: "20261021003749_sourcing_strategy_analysis.sql",
+    name: "sourcing_strategy_analysis",
     statements: Object.freeze(["select 334"]),
-    version: "20261020191233",
+    version: "20261021003749",
+  }),
+  Object.freeze({
+    filename: "20261021003753_sourcing_strategy_analysis_prompt_v1.sql",
+    name: "sourcing_strategy_analysis_prompt_v1",
+    statements: Object.freeze(["select 335"]),
+    version: "20261021003753",
   }),
 ]);
 
@@ -2993,8 +2999,9 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261020164250", "20261019064524"],
       ["20261020164441", "20261019064524"],
       ["20261020164531", "20261019064524"],
-      ["20261020191228", "20261020191228"],
-      ["20261020191233", "20261020191233"],
+      ["20261020221139", "20261019064524"],
+      ["20261021003749", "20261021003749"],
+      ["20261021003753", "20261021003753"],
     ]) {
       revision = head!;
       floor = minimum!;

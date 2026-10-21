@@ -5,6 +5,9 @@ import { sendingBodiesMatch } from "../../src/index.ts";
 describe("sent campaign body matching", () => {
   it.each([
     ["<p>Hello Ada</p>", "<p>Hello\r\n   Ada</p>"],
+    ["<p>Hello Ada</p>", "<p>Hello\u00a0Ada</p>"],
+    ["<p>Hi Ada, </p>", "<p>Hi Ada,\u00a0</p>"],
+    ["<p>Hello\u00a0Ada</p>", "<p>Hello\r\n   Ada</p>"],
     ["<p>A B</p><p>C</p>", "\n<p>A\t\fB</p><p>C</p>\r\n"],
     [
       '<p>See <a href="https://example.test/a">the role</a>.</p>',
@@ -27,8 +30,15 @@ describe("sent campaign body matching", () => {
     ["<p>Hello Ada</p>", "<p>Hello Bea</p>"],
     ["<p>Hello Ada</p>", "<p>Hello<br />Ada</p>"],
     ["<p>Hello</p><p>Ada</p>", "<p>Hello Ada</p>"],
-    ["<p>Hello Ada</p>", "<p>Hello\u00a0Ada</p>"],
     ["<p>A &amp; B</p>", "<p>A & B</p>"],
+    ["<p>Hello&nbsp;Ada</p>", "<p>Hello Ada</p>"],
+    ["<p>Hello\u202fAda</p>", "<p>Hello Ada</p>"],
+    ["Hello\u00a0Ada", "Hello Ada"],
+    ["<p>Hello\u00a0Ada</p>", "<p>HelloAda</p>"],
+    [
+      '<p><a href="https://example.test/a\u00a0b">role</a></p>',
+      '<p><a href="https://example.test/a b">role</a></p>',
+    ],
     [
       '<p><a href="https://example.test/a">role</a></p>',
       '<p><a href="https://example.test/b">role</a></p>',

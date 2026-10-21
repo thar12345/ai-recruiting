@@ -23,7 +23,9 @@ overrides:
   proxy-addr: "2.0.8"
   postcss-selector-parser: "7.1.6"
   fast-copy: "4.1.0"
-  "@modelcontextprotocol/sdk": "1.31.0"
+  "@modelcontextprotocol/sdk": "1.32.0"
+  # Vite 8.2 embeds launch-editor affected by GHSA-587h-7wmj-h5pm.
+  "vite@>=8.2.0 <8.2.4": "8.2.4"
   js-yaml: "4.3.2"
   # hono below 4.13.7 renders plain strings unescaped in a jsx boundary
   # (GHSA-hxh3-vqpv-xpqv), and below 4.13.11 serveStatic decodes the request

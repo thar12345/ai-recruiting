@@ -12,7 +12,7 @@ import {
 /** The stored provider schema, the contract and the checklist spec schema it
  * reuses must stay one description of an analysis. */
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261020191233_sourcing_strategy_analysis_prompt_v1.sql",
+  "../../supabase/migrations/20261021003753_sourcing_strategy_analysis_prompt_v1.sql",
   import.meta.url,
 );
 
