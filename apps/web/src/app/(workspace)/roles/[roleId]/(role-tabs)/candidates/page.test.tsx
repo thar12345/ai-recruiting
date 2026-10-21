@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const roleId = "10000000-0000-4000-8000-000000000001";
+const candidacyId = "20000000-0000-4000-8000-000000000002";
 const mocks = vi.hoisted(() => ({
   loadCandidateStagesData: vi.fn(),
   loadRoleCandidatesData: vi.fn(),
@@ -72,9 +73,42 @@ describe("Role Candidates route", () => {
     });
 
     expect(result.props.table.props.children.props).toEqual({
+      candidacyId: null,
       page: 3,
       roleId,
       state: "cpl_approved",
+    });
+  });
+
+  it("passes the candidate the address names to the table", async () => {
+    const result = await render({ candidate: candidacyId.toUpperCase() });
+
+    expect(result.props.table.props.children.props).toEqual({
+      candidacyId,
+      page: 1,
+      roleId,
+      state: null,
+    });
+  });
+
+  it.each([
+    { candidate: "not-an-id" },
+    { candidate: "" },
+    { candidate: [candidacyId, candidacyId] },
+  ])("opens no candidate for %j", async (query) => {
+    const result = await render(query);
+
+    expect(result.props.table.props.children.props).toMatchObject({
+      candidacyId: null,
+    });
+  });
+
+  it("opens the table with the candidate the address names, whichever page it is on", async () => {
+    const result = await render({ candidate: candidacyId });
+    const section = result.props.table.props.children;
+
+    await expect(section.type(section.props)).resolves.toMatchObject({
+      props: { initialCandidacyId: candidacyId, roleId },
     });
   });
 
@@ -86,6 +120,7 @@ describe("Role Candidates route", () => {
     const result = await render(query);
 
     expect(result.props.table.props.children.props).toEqual({
+      candidacyId: null,
       page: 1,
       roleId,
       state: null,
