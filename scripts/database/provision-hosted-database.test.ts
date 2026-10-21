@@ -2340,6 +2340,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 341"]),
     version: "20261021162623",
   }),
+  Object.freeze({
+    filename: "20261021170613_sourcing_adopt_cancelled_candidacies.sql",
+    name: "sourcing_adopt_cancelled_candidacies",
+    statements: Object.freeze(["select 342"]),
+    version: "20261021170613",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.

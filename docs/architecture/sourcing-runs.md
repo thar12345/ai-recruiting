@@ -214,7 +214,14 @@ head and the two runtime minimums move with this feature.
   carries every parent row forward, including decisions. Decisions on a
   superseded run are refused with `run_superseded`.
 - Candidates found by another thread appear as `eligibility = 'duplicate'` with
-  `exclusion_reason = 'existing_candidacy'`.
+  `exclusion_reason = 'existing_candidacy'`. A Candidacy that only stopped
+  searches refer to is the exception: `private.admit_checklist_survivor` takes it
+  over (`private.candidacy_held_only_by_stopped_searches`) when it is still
+  `surfaced` and no `review_actions` row names it, so the next search's row is
+  `eligible` and `pending` on that same Candidacy. A person suppressed since is
+  `suppressed`, not taken over. A person a kept search also found, one past
+  `surfaced` and one no search refers to stay duplicates. A duplicate's "also in" facet skips stopped runs when it names the
+  run that opened the Candidacy.
 
 ## Stopping a run
 
@@ -267,6 +274,9 @@ spends nothing more once the step in flight ends.
   run is current again, Run again and Find more stay available on it, and a
   continuation never takes a stopped run as its parent. A run named by id still
   reads as `cancelled`.
+- Candidacies: a stopped run keeps the Candidacies it opened. The Candidates tab
+  leaves them out, and [Continuation and rescore](#continuation-and-rescore)
+  covers how the next search takes them over.
 - The control is Stop search in
   `apps/web/src/features/roles/components/sourcing/sourcing-action-footer.tsx`.
   It shows only in the thread that owns the run and not for a rescore or a
@@ -436,6 +446,9 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
 
 ## Known gaps
 
+- A failed run's Candidacies are never taken over by the next search, and the
+  Candidates tab keeps listing them. Only the Candidacies a stopped run opened
+  are taken over and hidden from `private.load_role_candidates` until then.
 - `company-facts.ts` in `packages/integrations/src/crust/` is exported and
   composed nowhere in `apps/`.
 - Crust sourcing has no execution flag beyond `CRUSTDATA_API_KEY`. Spend control

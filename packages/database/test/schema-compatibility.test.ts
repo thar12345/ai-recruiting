@@ -448,7 +448,12 @@ describe("schema compatibility", () => {
     // the same way, so the stored ledger floor and the worker minimum stay, and
     // the web minimum follows the head because the Sourcing footer calls the
     // door.
-    expect(MAX_SCHEMA_REVISION).toBe("20261021162623");
+    //
+    // 20261021170613 re-creates the internal admission helper
+    // private.admit_checklist_survivor (PRO-454) so a Candidacy only stopped
+    // searches refer to is taken over by the next search. The helper keeps its
+    // signature and rows and no runtime calls it directly, so no minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261021170613");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021162623");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042258");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
