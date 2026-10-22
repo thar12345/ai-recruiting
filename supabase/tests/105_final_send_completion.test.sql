@@ -1,5 +1,5 @@
 begin;
-select plan(35);
+select plan(39);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -278,12 +278,18 @@ grant execute on function pg_temp.capture_late_reply(integer) to provena_worker;
 set local role provena_web;
 insert into late_reply_facets values('before',private.load_member_sending_facets(
   pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),array[pg_temp.ob(2005)]));
+select is(private.load_member_sending_facets_with_summary(
+  pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),'{}'::uuid[])#>>'{summaryMembers,0,summary,bucket}',
+  'no_response','the complete summary retains no response before a late reply');
 set local role provena_worker;
 insert into late_reply_results select * from pg_temp.capture_late_reply(2);
 insert into late_reply_results select * from pg_temp.capture_late_reply(2);
 set local role provena_web;
 insert into late_reply_facets values('after',private.load_member_sending_facets(
   pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),array[pg_temp.ob(2005)]));
+select is(private.load_member_sending_facets_with_summary(
+  pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),'{}'::uuid[])#>>'{summaryMembers,0,summary,bucket}',
+  'replied','a late matched reply changes the complete summary even off the visible page');
 select is(private.load_member_sending_facets(
   pg_temp.ob(11),pg_temp.ob(999),pg_temp.ob(2002),array[pg_temp.ob(2005)])->>'outcome',
   'actor_forbidden','late reply detail still requires the exact active actor pair');
@@ -320,6 +326,9 @@ set local role provena_web;
 select is(private.load_member_sending_facets(
   pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),array[pg_temp.ob(2005)])#>>'{members,0,summary,bucket}',
   'no_response','an unmatched reply is not attributed to the member by projection');
+select is(private.load_member_sending_facets_with_summary(
+  pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),'{}'::uuid[])#>>'{summaryMembers,0,summary,bucket}',
+  'no_response','the complete summary does not attribute an unmatched late reply');
 set local role provena_migrator;
 update app.replies set match_status='manually_matched'
 where message_id=(select message_id from late_reply_results limit 1);
@@ -327,6 +336,9 @@ set local role provena_web;
 select is(private.load_member_sending_facets(
   pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),array[pg_temp.ob(2005)])#>>'{members,0,summary,bucket}',
   'replied','an explicitly matched late reply also reaches the member summary');
+select is(private.load_member_sending_facets_with_summary(
+  pg_temp.ob(11),pg_temp.ob(1),pg_temp.ob(2002),'{}'::uuid[])#>>'{summaryMembers,0,summary,bucket}',
+  'replied','an explicitly matched late reply reaches the complete summary');
 reset role;
 select * from finish();
 rollback;

@@ -527,7 +527,9 @@ test.describe("the Review step's Focus view", () => {
         detail.getByRole("button", { exact: true, name }).locator("kbd"),
       ).toHaveText(letter);
     }
-    await expect(page.getByText(shortcuts.description)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(shortcuts.description),
+    ).toBeVisible();
     await expect(
       candidateItem(page, "Candidate 1"),
     ).toHaveAccessibleDescription(shortcuts.description);

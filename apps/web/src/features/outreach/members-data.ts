@@ -59,6 +59,9 @@ function parseSnapshotSendingFacet(
     "pageMembershipIds",
     "members",
     "summary",
+    ...(item !== null && Object.hasOwn(item, "summaryMembers")
+      ? ["summaryMembers"]
+      : []),
   ];
   if (
     item === null ||

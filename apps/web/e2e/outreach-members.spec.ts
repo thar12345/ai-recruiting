@@ -1,8 +1,7 @@
-import { expect } from "@playwright/test";
-
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
-import { test } from "./authenticated-test";
+import { test, expect } from "./authenticated-test";
+import { waitForLandmark } from "./landmarks";
 import {
   describeOutreachRscRequest,
   type OutreachRscRequest,
@@ -26,6 +25,102 @@ const members = englishMessages.Product.Outreach.members;
 const sequence = englishMessages.Product.Outreach.sequence;
 
 test.describe("stored Outreach Members", () => {
+  test("keeps sending totals across 66 members on every page and viewport", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      Array.from({ length: 66 }, (_, index) => ({
+        name: `Synthetic sending ${String(index).padStart(3, "0")}`,
+        status:
+          index < 47
+            ? ("enrolled" as const)
+            : index < 55
+              ? ("email_eligible" as const)
+              : index === 55
+                ? ("completed" as const)
+                : ("linkedin_only" as const),
+      })),
+      { launched: true },
+    );
+    await seedMemberSendingEnrollments(
+      fixture.roleId,
+      fixture.membershipIds
+        .map((membershipId, index) => ({ membershipId, index }))
+        .filter(({ index }) => index < 47 || index === 55)
+        .map(({ membershipId, index }) => ({
+          membershipId,
+          state: index === 55 ? ("replied" as const) : ("active" as const),
+        })),
+    );
+    const counts = [
+      [members.counts.inSequence, 47],
+      [members.counts.queued, 8],
+      [members.counts.replied, 1],
+      [members.counts.linkedinOnly, 10],
+    ] as const;
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/roles/${fixture.roleId}/outreach`);
+      const card = await waitForLandmark(
+        page.getByRole("region", { name: members.title, exact: true }),
+      );
+      const totals = card.locator('[data-slot="card-header"]');
+      for (const pageNumber of [1, 2, 3]) {
+        if (pageNumber === 2) {
+          const next = card.getByRole("link", { name: members.nextPage });
+          await next.focus();
+          await next.press("Enter");
+        }
+        if (pageNumber === 3)
+          await page.goto(`/roles/${fixture.roleId}/outreach?membersPage=3`);
+        for (const [message, count] of counts) {
+          await expect(
+            totals.getByText(
+              message.replace("{count, number}", String(count)),
+              {
+                exact: true,
+              },
+            ),
+          ).toBeVisible();
+        }
+        await expect(
+          card.getByText(members.sendingUnavailable, { exact: true }),
+        ).toHaveCount(0);
+        if (pageNumber === 3)
+          await expect(card.getByText(members.emptyPage)).toBeVisible();
+      }
+      await page.reload();
+      await expect(
+        totals.getByText(
+          members.counts.inSequence.replace("{count, number}", "47"),
+          { exact: true },
+        ),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(
+          (viewportWidth) =>
+            document.documentElement.scrollWidth <= viewportWidth,
+          width,
+        ),
+      ).toBe(true);
+      await expectNoAccessibilityViolations({
+        page,
+        testInfo,
+        attachmentName: `sending-totals-accessibility-${width}`,
+        include: '[data-testid="members-card"]',
+      });
+      await card
+        .getByRole("heading", { name: members.title, exact: true })
+        .scrollIntoViewIfNeeded();
+      await testInfo.attach(`sending-totals-${width}`, {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+    }
+  });
+
   test("pages 101 members in protected batch/severity/name order and retains saved exclusions after dismissal", async ({
     page,
     syntheticSession,

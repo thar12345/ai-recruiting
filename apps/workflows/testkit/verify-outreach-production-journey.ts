@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
 import {
+  campaignNewLeadCeiling,
   runEnrichmentMember,
   runSendingReleaseSweep,
   type CampaignBodySanitizerPort,
@@ -154,7 +155,7 @@ class FakeSendingProvider {
       rawStatus: 0,
       mailboxEmails: [input.mailboxEmail],
       dailyLimit: input.day.totalDailyLimit,
-      dailyMaxLeads: 30,
+      dailyMaxLeads: campaignNewLeadCeiling(input.day.totalDailyLimit),
       day: input.day,
       stopOnReply: true,
       openTracking: false,

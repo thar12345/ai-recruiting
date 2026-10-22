@@ -179,15 +179,27 @@ export function createProviderCampaignControlRunner(
         result.outcome as "complete" | "waiting_window" | "blocked",
         visited,
       );
-    // The daily renewal rechecks authorization when the window opens. A
-    // refused activation did not contact the provider and must not exhaust it.
     if (
       result.outcome === "control_result" &&
-      result.intent.operation === "activate" &&
-      result.result.outcome === "blocked" &&
-      result.result.reason === "day_authorization_required"
-    )
-      return summary(command, "blocked", visited);
+      result.result.outcome === "blocked"
+    ) {
+      workflowsLogger.info(
+        {
+          provider_campaign_id: request.providerCampaignId,
+          transition_id: transitionId,
+          reason_code: result.result.reason,
+        },
+        "sending_day_control_blocked",
+      );
+      if (
+        (result.intent.operation === "activate" &&
+          result.result.reason === "day_authorization_required") ||
+        ["held", "review_required", "lifecycle_unavailable"].includes(
+          result.result.reason,
+        )
+      )
+        return summary(command, "blocked", visited);
+    }
     if (
       result.outcome === "control_result" &&
       result.result.outcome === "settled"

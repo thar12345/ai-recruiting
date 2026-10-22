@@ -458,8 +458,10 @@ describe("schema compatibility", () => {
     // Candidacy only stopped searches hold is taken over by the next search and
     // left out of the Candidates tab. Every signature and row is unchanged and
     // no runtime calls the helper directly, so no minimum moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261021233300");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261021233200");
+    // The complete sending-summary read is a new web door. Existing workers
+    // retain their contracts; the additive migration keeps the runtime floor.
+    expect(MAX_SCHEMA_REVISION).toBe("20261022191504");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042258");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
   });

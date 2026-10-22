@@ -589,6 +589,9 @@ for (const viewport of viewports) {
     });
 
     await sourcingWorkspace(page);
+    await expect(page.getByRole("menu", { includeHidden: true })).toHaveCount(
+      0,
+    );
     await expectNoAccessibilityViolations({
       attachmentName: `settled-${viewport.name}`,
       page,

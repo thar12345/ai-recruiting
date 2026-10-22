@@ -104,6 +104,7 @@ function rowLink(scope: Locator, name: string): Locator {
 
 async function openTriage(page: Page, path = "/triage"): Promise<Locator> {
   await page.goto(path);
+  await expect(page).toHaveTitle(englishMessages.App.name);
   const main = await waitForLandmark(workspaceMain(page));
   await expect(
     main.getByRole("heading", { level: 1, name: triage.title }),

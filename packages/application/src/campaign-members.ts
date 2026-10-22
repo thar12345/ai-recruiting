@@ -102,6 +102,8 @@ export type CampaignMemberEnrichmentFacetRead = Readonly<{
 }>;
 export type CampaignMemberSendingFacetRead = Readonly<{
   members: readonly CampaignMemberSendingSummaryRow[];
+  /** Complete campaign status operands; personal details remain page-bounded. */
+  summaryMembers?: readonly CampaignMemberSendingSummaryRow[];
   summary: Readonly<{ unmatchedReplyCount: number | null }>;
 }>;
 

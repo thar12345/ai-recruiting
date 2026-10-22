@@ -1,6 +1,6 @@
 -- SND-16/M13: protected Sending facets and confirmed-contact counts.
 begin;
-select plan(129);
+select plan(134);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -906,7 +906,25 @@ insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_
 set local role provena_web;
 insert into m13_results values('facet',private.load_member_sending_facets(
   pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),array[pg_temp.m13(251)]));
+insert into m13_results values('summary-page',private.load_member_sending_facets_with_summary(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),array[pg_temp.m13(251)]));
+insert into m13_results values('summary-empty-page',private.load_member_sending_facets_with_summary(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),'{}'::uuid[]));
+select is((select value->'summaryMembers' from m13_results where name='summary-page'),
+  (select value->'summaryMembers' from m13_results where name='summary-empty-page'),
+  'whole-campaign status refinements are independent of the visible page');
+select is((select pg_catalog.jsonb_array_length(value->'members') from m13_results where name='summary-page'),
+  1,'personal detail remains bounded to the protected page');
+select is((select pg_catalog.jsonb_array_length(value->'members') from m13_results where name='summary-empty-page'),
+  0,'an empty page exposes no personal detail');
 reset role; set local role provena_migrator;
+select is((select pg_catalog.jsonb_array_length(value->'summaryMembers') from m13_results where name='summary-page'),
+  (select pg_catalog.count(*)::integer from app.campaign_memberships where campaign_id=pg_temp.m13(171)),
+  'the summary covers exactly the campaign membership population');
+select ok(not exists(select 1 from m13_results result,
+  lateral pg_catalog.jsonb_array_elements(result.value->'summaryMembers') item
+  where result.name='summary-page' and (item ? 'enrollment' or item ? 'candidateFirstName')),
+  'whole-campaign summaries carry status operands without personal details');
 select is((select value#>>'{members,0,candidateFirstName}' from m13_results
   where name='facet'),'Ari','the full facet projects the candidate first name');
 select is((select value#>>'{members,0,enrollment,stepPosition}' from m13_results

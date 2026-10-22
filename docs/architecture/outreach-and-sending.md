@@ -65,8 +65,12 @@ after capture is in [triage.md](triage.md).
 10. **Day authorization.** Campaign-level commands (`create`, `update`,
     `configure_day`, `activate`, `pause`) are ordered rows in
     `provider_campaign_control_requests`, executed by `execute-provider-command-v1`.
-    `renew-sending-days-v1` configures and activates each mailbox's day inside the
-    policy window using `mailbox_send_ledger`.
+    `renew-sending-days-v1` configures each mailbox's day using
+    `mailbox_send_ledger`. Configuration can finish before the policy window.
+    Outside the window, the candidate reader returns `waiting_window` before
+    allocating a new activation control. Renewal revisits this normal waiting
+    state without spending retries. Existing controls still pass through fenced
+    reconciliation and settlement.
 11. **Release.** `release-sends-v1` recovers unfinished batches, then calls
     `private.release_members`. One transaction freezes an immutable
     `send_release_batches` row and members, creates `pending` enrollments, debits
@@ -247,6 +251,10 @@ environment-wide concurrency 1.
   downloads remain unchanged. No HeyReach adapter exists.
 - Components are in `apps/web/src/features/outreach/components/`. Settings sending
   health and enrichment are in `apps/web/src/features/settings/`.
+- `private.load_member_sending_facets_with_summary` returns campaign-wide
+  membership identifiers and sending status refinements separately from the
+  page's personal details. The repository computes bucket totals in the same
+  repeatable-read snapshot, so changing pages does not change sending totals.
 
 ## Invariants
 

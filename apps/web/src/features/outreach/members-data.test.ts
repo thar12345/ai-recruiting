@@ -143,22 +143,37 @@ describe("Publish's read of the Sending facet", () => {
     };
   }
 
-  it("revalidates the rich repository DTO against the exact actor, campaign and page", async () => {
-    const facet = sendingFacetsFixture([
-      sendingFacetRowFixture(member.membershipId),
-    ]);
-    mocks.loadCampaignMembersSnapshot.mockResolvedValue(snapshotWith(facet));
-    await expect(loadMembersData(membersRoleId, 1)).resolves.toMatchObject({
-      status: "ready",
-      view: {
-        sendingAvailable: true,
-        rows: [{ sending: { kind: "in_sequence" } }],
-      },
-    });
-    expect(mocks.loadCampaignMembersSnapshot).toHaveBeenCalledWith(
-      expect.objectContaining({ actorAuthUserId, actorMemberId }),
-    );
-  });
+  it.each([false, true])(
+    "revalidates the rich repository DTO with complete summaries=%s against the exact actor, campaign and page",
+    async (withSummary) => {
+      const facet = sendingFacetsFixture([
+        sendingFacetRowFixture(member.membershipId),
+      ]);
+      const value = withSummary
+        ? {
+            ...facet,
+            summaryMembers: facet.members.map(
+              ({ membershipId, baseStatus, summary }) => ({
+                membershipId,
+                baseStatus,
+                summary,
+              }),
+            ),
+          }
+        : facet;
+      mocks.loadCampaignMembersSnapshot.mockResolvedValue(snapshotWith(value));
+      await expect(loadMembersData(membersRoleId, 1)).resolves.toMatchObject({
+        status: "ready",
+        view: {
+          sendingAvailable: true,
+          rows: [{ sending: { kind: "in_sequence" } }],
+        },
+      });
+      expect(mocks.loadCampaignMembersSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({ actorAuthUserId, actorMemberId }),
+      );
+    },
+  );
 
   it.each([
     ["foreign role", { roleId: "00000000-0000-4000-8000-000000000999" }],

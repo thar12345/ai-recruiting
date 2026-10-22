@@ -571,8 +571,7 @@ describe("one day-authorization entrance", () => {
     const h = await harness();
     h.setTime(Date.parse("2026-09-14T12:00:00Z"));
     expect(await h.run()).toMatchObject({
-      outcome: "control_result",
-      result: { outcome: "blocked", reason: "day_authorization_required" },
+      outcome: "waiting_window",
     });
     expect(h.provider.configureCampaignDay).toHaveBeenCalledOnce();
     expect(h.provider.activateCampaign).not.toHaveBeenCalled();

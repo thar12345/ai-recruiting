@@ -1317,6 +1317,26 @@ export async function ensureProviderCampaignDayAuthorization(
         },
         clock,
       );
+      // An existing undispatched activation can predate the window-aware
+      // loader. Its refusal is settled before reporting an ordinary wait;
+      // reconciliation and unknown settlements must retain their liabilities.
+      if (
+        result.outcome === "blocked" &&
+        result.reason === "day_authorization_required" &&
+        intent.operation === "activate" &&
+        "copy" in prepared.source
+      ) {
+        const window = model(prepared.source, safety?.scopedAuthority);
+        const now = clock.now();
+        const day = sendingPolicyDayAt(now, prepared.source.policy.timeZone);
+        if (
+          window !== null &&
+          day.status === "available" &&
+          day.value === prepared.source.policyDay &&
+          now.valueOf() < window.opensAt
+        )
+          return { outcome: "waiting_window" };
+      }
       if (
         result.outcome !== "settled" ||
         result.resolution !== "confirmed" ||

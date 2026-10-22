@@ -3,6 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Client, type ClientConfig } from "pg";
+import { withDeferredRecoveryForeignKeys } from "./recovery-foreign-keys.js";
 
 import {
   loadHostedProductionRecoveryConfig,
@@ -884,13 +885,21 @@ async function restoreHostedRecoveryData(
     config.directUrl,
   );
   try {
-    withSupabaseRootCertificateFile((rootCertificatePath) => {
-      checked(
-        runner,
-        "docker",
-        hostedPostgresRestoreArguments(bundleRoot, rootCertificatePath),
-      );
-    });
+    await withRecoveryDatabase(
+      config,
+      "provena_hosted_recovery_archive",
+      async (client) => {
+        await withDeferredRecoveryForeignKeys(client, async () => {
+          withSupabaseRootCertificateFile((rootCertificatePath) => {
+            checked(
+              runner,
+              "docker",
+              hostedPostgresRestoreArguments(bundleRoot, rootCertificatePath),
+            );
+          });
+        });
+      },
+    );
   } finally {
     unlinkSync(environmentPath);
   }

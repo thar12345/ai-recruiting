@@ -48,7 +48,7 @@ overrides:
   "fast-uri@>=3.0.0 <3.1.7": "3.1.8"
   "undici@>=7.28.0 <7.29.1": "7.29.1"
   "undici@>=8.1.0 <8.10.2": "8.10.2"
-  "ip-address@<10.5.1": "10.7.2"
+  "ip-address@<10.7.4": "10.7.4"
   # GHSA advisories published 2026-09-30/10-02 against transitive tooling only:
   # brace-expansion (through eslint's and typescript-eslint's minimatch and the
   # Inngest SDK's OpenTelemetry instrumentation) and @grpc/grpc-js (through the
@@ -72,16 +72,16 @@ auditConfig:
     - GHSA-vfj7-8cjw-p6xm
 
 minimumReleaseAgeExclude:
-  - "@next/env@16.3.8"
-  - "@next/eslint-plugin-next@16.3.8"
-  - "@next/swc-darwin-arm64@16.3.8"
-  - "@next/swc-darwin-x64@16.3.8"
-  - "@next/swc-linux-arm64-gnu@16.3.8"
-  - "@next/swc-linux-arm64-musl@16.3.8"
-  - "@next/swc-linux-x64-gnu@16.3.8"
-  - "@next/swc-linux-x64-musl@16.3.8"
-  - "@next/swc-win32-arm64-msvc@16.3.8"
-  - "@next/swc-win32-x64-msvc@16.3.8"
-  - "eslint-config-next@16.3.8"
-  - "next@16.3.8"
+  - "@next/env@16.4.1"
+  - "@next/eslint-plugin-next@16.4.1"
+  - "@next/swc-darwin-arm64@16.4.1"
+  - "@next/swc-darwin-x64@16.4.1"
+  - "@next/swc-linux-arm64-gnu@16.4.1"
+  - "@next/swc-linux-arm64-musl@16.4.1"
+  - "@next/swc-linux-x64-gnu@16.4.1"
+  - "@next/swc-linux-x64-musl@16.4.1"
+  - "@next/swc-win32-arm64-msvc@16.4.1"
+  - "@next/swc-win32-x64-msvc@16.4.1"
+  - "eslint-config-next@16.4.1"
+  - "next@16.4.1"
   - openai@7.9.0
