@@ -1831,6 +1831,7 @@ export {
   sourcingChatTurnKinds,
   sourcingChatTurnProgressLabels,
   sourcingChatTurnStatuses,
+  stopSourcingChatTurn,
   type ClaimSourcingChatTurnPortResult,
   type CompleteSourcingChatTurnCommand,
   type CompleteSourcingChatTurnPortResult,
@@ -1868,6 +1869,9 @@ export {
   type RecordSourcingChatTurnProgressCommand,
   type RecordSourcingChatTurnProgressPortResult,
   type SourcingChatTurnTools,
+  type StopSourcingChatTurnCommand,
+  type StopSourcingChatTurnPortResult,
+  type StopSourcingChatTurnResult,
 } from "./sourcing-chat-turn.ts";
 export {
   createSourcingChatToolExecutor,
@@ -2029,6 +2033,7 @@ export {
   runSourcingRun,
   sourcingRunFailFunctionCodes,
   sourcingScanStopReasons,
+  stopSourcingRun,
   type ClaimSourcingRunPortResult,
   type CompleteSourcingRunPortResult,
   type LoadSourcingRunResultsPagePortResult,
@@ -2059,6 +2064,9 @@ export {
   type SourcingSignalScores,
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
+  type StopSourcingRunCommand,
+  type StopSourcingRunPortResult,
+  type StopSourcingRunResult,
 } from "./sourcing-run.ts";
 export {
   normalizeSourcingSearchRow,

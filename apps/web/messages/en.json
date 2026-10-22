@@ -655,6 +655,8 @@
           "inputPlaceholder": "Describe who you want, e.g. founding AEs who worked at Ramp, based in NYC",
           "inputHint": "Enter to send · Shift+Enter for a new line",
           "send": "Send",
+          "stop": "Stop",
+          "stopping": "Stopping…",
           "transcriptLabel": "Sourcing chat",
           "memberLabel": "You",
           "agentLabel": "Sourcing agent",
@@ -718,6 +720,13 @@
             "roleLocked": "This Role is archived, so chat is unavailable.",
             "turnInFlight": "A message is already being answered.",
             "unavailable": "The message could not be sent. Try again."
+          },
+          "stopError": {
+            "alreadyFinished": "The agent had already answered, so nothing was stopped.",
+            "invalidRequest": "That message couldn't be stopped.",
+            "notFound": "This message could no longer be found.",
+            "roleLocked": "This Role is archived, so chat is unavailable.",
+            "unavailable": "The message could not be stopped. Try again."
           },
           "answerError": {
             "invalidRequest": "That answer couldn't be sent.",
@@ -1235,6 +1244,17 @@
           "scoringJudgement": "Scoring candidates… {pendingCount, number} still being checked by AI. Match counts are provisional and can drop.",
           "completed": "Found {netNewCount, number} new out of {returnedCount, number} returned.",
           "cancelled": "This search was cancelled.",
+          "stop": "Stop search",
+          "stopping": "Stopping…",
+          "stopped": "Search stopped. Credits already spent are kept.",
+          "stopError": {
+            "alreadyFinished": "The search had already finished, so nothing was stopped.",
+            "invalidRequest": "That search couldn't be stopped.",
+            "notFound": "This search could no longer be found.",
+            "notStoppable": "This search can't be stopped.",
+            "roleLocked": "This Role is archived, so its search can't be stopped.",
+            "unavailable": "The search could not be stopped. Try again."
+          },
           "failed": {
             "configurationUnavailable": "The search isn't configured right now.",
             "providerAuthenticationFailed": "The search provider refused this connection.",

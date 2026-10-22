@@ -3468,6 +3468,14 @@ export function createDatabase(
       }
       return sourcingChatTurn.requestSourcingChatTurn(...arguments_);
     },
+    stopSourcingChatTurn: async (
+      ...arguments_: Parameters<SourcingChatTurnPort["stopSourcingChatTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.stopSourcingChatTurn(...arguments_);
+    },
     claimSourcingChatTurn: async (
       ...arguments_: Parameters<SourcingChatTurnPort["claimSourcingChatTurn"]>
     ) => {
@@ -3529,6 +3537,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.requestSourcingRun(...arguments_);
+    },
+    stopSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunPort["stopSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.stopSourcingRun(...arguments_);
     },
     requestSourcingRunRescore: async (
       ...arguments_: Parameters<SourcingRunPort["requestSourcingRunRescore"]>

@@ -69,6 +69,7 @@ function database(): SourcingRunPort {
     }),
     requestSourcingRun: vi.fn(),
     requestSourcingRunRescore: vi.fn(),
+    stopSourcingRun: vi.fn(),
   };
 }
 

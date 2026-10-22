@@ -490,6 +490,7 @@ function fakePort(testCase: EvaluationCase): SourcingChatTurnPort & {
       .fn()
       .mockResolvedValue({ outcome: "recorded" }),
     requestSourcingChatTurn: vi.fn(),
+    stopSourcingChatTurn: vi.fn(),
   };
 }
 

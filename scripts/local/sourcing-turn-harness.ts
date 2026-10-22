@@ -287,6 +287,7 @@ export function createCanaryChatTurnPort(
     recordSourcingChatTurnProgress: async () =>
       Object.freeze({ outcome: "recorded" as const }),
     requestSourcingChatTurn: unreachable,
+    stopSourcingChatTurn: unreachable,
   };
 }
 

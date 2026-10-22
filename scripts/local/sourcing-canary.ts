@@ -502,6 +502,7 @@ function createCanaryRunPort(
     },
     requestSourcingRun: unreachable,
     requestSourcingRunRescore: unreachable,
+    stopSourcingRun: unreachable,
     rows: () => Object.freeze([...persisted]),
   };
 }

@@ -29,6 +29,8 @@ import type {
   SourcingScanStopReason,
   SourcingSignalScores,
   SourcingChecklistEvidence,
+  StopSourcingRunCommand,
+  StopSourcingRunPortResult,
 } from "@provena/application";
 
 import { upgradeChecklistEvidenceToV6 } from "./sourcing-checklist-evidence-upgrade.ts";
@@ -230,6 +232,46 @@ function mapRequest(value: unknown): RequestSourcingRunPortResult {
     runNumber: row.runNumber,
     wasReplayed: row.wasReplayed,
   });
+}
+
+const stopOutcomes = [
+  "actor_forbidden",
+  "already_finished",
+  "already_stopped",
+  "invalid_request",
+  "not_found",
+  "not_stoppable",
+  "role_locked",
+  "role_not_found",
+  "stopped",
+] as const;
+
+function mapStop(
+  value: unknown,
+  command: StopSourcingRunCommand,
+): StopSourcingRunPortResult {
+  const rows = exactRows(value, ["outcome", "runId"]);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing run stop result.");
+  }
+  const row = rows[0]!;
+  const runId = readNullableUuid(row.runId);
+  if (
+    typeof row.outcome !== "string" ||
+    !stopOutcomes.includes(row.outcome as (typeof stopOutcomes)[number]) ||
+    runId === undefined
+  ) {
+    throw new Error("Invalid sourcing run stop result.");
+  }
+  const outcome = row.outcome as StopSourcingRunPortResult["outcome"];
+  if (outcome === "stopped" || outcome === "already_stopped") {
+    if (runId !== command.runId.toLowerCase()) {
+      throw new Error("Invalid sourcing run stop result.");
+    }
+  } else if (runId !== null && runId !== command.runId.toLowerCase()) {
+    throw new Error("Invalid sourcing run stop result.");
+  }
+  return Object.freeze({ outcome, runId });
 }
 
 function mapRescore(value: unknown): RequestSourcingRunRescorePortResult {
@@ -1532,6 +1574,35 @@ export function createSourcingRunRepository(
           runsDrawn: parsed[0]!.runsDrawn as number,
           samplesDrawn: parsed[0]!.samplesDrawn as number,
         });
+      } catch {
+        throw createError();
+      }
+    },
+    async stopSourcingRun(command: StopSourcingRunCommand) {
+      try {
+        const identifiers = [
+          command.actorMemberId,
+          command.actorAuthUserId,
+          command.roleId,
+          command.runId,
+          command.correlationId,
+        ].map(normalizeUuid);
+        if (identifiers.some((value) => value === null)) {
+          return Object.freeze({
+            outcome: "invalid_request" as const,
+            runId: null,
+          });
+        }
+        const rows = await execute`
+          select outcome, run_id as "runId"
+          from private.stop_sourcing_run(
+            ${identifiers[0]}::pg_catalog.uuid,
+            ${identifiers[1]}::pg_catalog.uuid,
+            ${identifiers[2]}::pg_catalog.uuid,
+            ${identifiers[3]}::pg_catalog.uuid,
+            ${identifiers[4]}::pg_catalog.uuid)
+        `;
+        return mapStop(rows, command);
       } catch {
         throw createError();
       }

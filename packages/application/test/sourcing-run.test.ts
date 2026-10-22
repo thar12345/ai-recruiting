@@ -4,11 +4,13 @@ import {
   loadSourcingRunResultsPage,
   requestSourcingRun,
   runSourcingRun,
+  stopSourcingRun,
   type ClaimSourcingRunPortResult,
   type LoadSourcingRunResultsPagePortResult,
   type RequestSourcingRunCommand,
   type RequestSourcingRunPortResult,
   type SourcingRunPort,
+  type StopSourcingRunCommand,
 } from "../src/sourcing-run.ts";
 import type {
   SourcingRunSearchOutcome,
@@ -48,6 +50,7 @@ function fakePort(overrides: Partial<SourcingRunPort> = {}): SourcingRunPort {
     persistSourcingRunChunk: vi.fn(),
     requestSourcingRun: vi.fn(),
     requestSourcingRunRescore: vi.fn(),
+    stopSourcingRun: vi.fn(),
     ...overrides,
   };
 }
@@ -99,6 +102,77 @@ describe("requestSourcingRun", () => {
       const result = await requestSourcingRun(port, requestCommand());
       expect(result.ok).toBe(false);
     }
+  });
+});
+
+describe("stopSourcingRun", () => {
+  const stopCommand: StopSourcingRunCommand = {
+    ...actor,
+    correlationId: "33333333-3333-4333-8333-333333333333",
+    roleId: "55555555-5555-4555-8555-555555555555",
+    runId: "99999999-9999-4999-8999-999999999999",
+  };
+
+  it.each(["stopped", "already_stopped"] as const)(
+    "returns %s with the run id",
+    async (outcome) => {
+      const port = fakePort({
+        stopSourcingRun: vi
+          .fn()
+          .mockResolvedValue({ outcome, runId: stopCommand.runId }),
+      });
+      await expect(stopSourcingRun(port, stopCommand)).resolves.toEqual({
+        ok: true,
+        outcome,
+        runId: stopCommand.runId,
+      });
+      expect(port.stopSourcingRun).toHaveBeenCalledWith(stopCommand);
+    },
+  );
+
+  it("refuses malformed identifiers before calling the port", async () => {
+    const port = fakePort();
+    const result = await stopSourcingRun(port, {
+      ...stopCommand,
+      runId: "not-a-uuid",
+    });
+    expect(result).toMatchObject({
+      error: { code: "sourcing_run_invalid" },
+      ok: false,
+    });
+    expect(port.stopSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("maps every refusal outcome to its error", async () => {
+    const expected = {
+      actor_forbidden: "sourcing_run_forbidden",
+      already_finished: "sourcing_run_already_finished",
+      invalid_request: "sourcing_run_invalid",
+      not_found: "sourcing_run_not_found",
+      not_stoppable: "sourcing_run_not_stoppable",
+      role_locked: "role_locked",
+      role_not_found: "sourcing_run_not_found",
+    } as const;
+    for (const [outcome, code] of Object.entries(expected)) {
+      const port = fakePort({
+        stopSourcingRun: vi.fn().mockResolvedValue({ outcome, runId: null }),
+      });
+      await expect(stopSourcingRun(port, stopCommand)).resolves.toMatchObject({
+        error: { code },
+        ok: false,
+      });
+    }
+  });
+
+  it("throws when a stop succeeds without naming the run", async () => {
+    const port = fakePort({
+      stopSourcingRun: vi
+        .fn()
+        .mockResolvedValue({ outcome: "stopped", runId: null }),
+    });
+    await expect(stopSourcingRun(port, stopCommand)).rejects.toThrow(
+      "Invalid sourcing run stop result.",
+    );
   });
 });
 

@@ -7,6 +7,7 @@ import type {
   SourcingAnalysisActionState,
   SourcingApprovalActionState,
   SourcingRunActionState,
+  SourcingRunStopActionState,
 } from "@/features/roles/sourcing-action-state";
 import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
@@ -59,6 +60,13 @@ const analyzeSourcingStrategyAction = vi.fn<
   ) => Promise<SourcingAnalysisActionState>
 >(async () => ({ status: "sent" }));
 
+const stopSourcingRunAction = vi.fn<
+  (
+    previous: SourcingRunStopActionState,
+    formData: FormData,
+  ) => Promise<SourcingRunStopActionState>
+>(async () => ({ status: "stopped" }));
+
 const applySourcingAnalysisSuggestionAction = vi.fn();
 const setSourcingAnalysisSuggestionStatusAction = vi.fn();
 
@@ -87,6 +95,10 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
     previous: SourcingApprovalActionState,
     formData: FormData,
   ) => setSourcingStrategyApprovalAction(previous, formData),
+  stopSourcingRunAction: (
+    previous: SourcingRunStopActionState,
+    formData: FormData,
+  ) => stopSourcingRunAction(previous, formData),
 }));
 
 import { SourcingActionFooter, primaryAction } from "./sourcing-action-footer";
@@ -2915,5 +2927,183 @@ describe("SourcingActionFooter one primary per state", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Run search" })).toHaveFocus(),
     );
+  });
+});
+
+describe("SourcingActionFooter Stop search (PRO-454)", () => {
+  const activeRunId = "44444444-4444-4444-8444-444444444444";
+
+  function runningView(
+    run: Readonly<Record<string, unknown>> = {},
+    owned = true,
+  ): SourcingWorkspaceView {
+    return {
+      ...approvedView,
+      activeRun: Object.freeze({
+        ownedByViewedThread: owned,
+        runId: activeRunId,
+        runNumber: 1,
+        status: "running" as const,
+        strategyId: "99999999-9999-4999-8999-999999999999",
+        threadNumber: 1,
+        threadTitle: null,
+      }),
+      isChecklist: true,
+      latestRun: legacyLatestRun({
+        requestedMatchCount: 50,
+        scannedCount: 40,
+        status: "running",
+        ...run,
+      }),
+      runActive: true,
+      runBlockedReason: owned
+        ? ("run_active" as const)
+        : ("other_thread_run_active" as const),
+      undoBlockedReason: "run_active",
+    };
+  }
+
+  function renderFooter(view: SourcingWorkspaceView, archived = false) {
+    return renderWithIntl(
+      <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
+        reviewCount={0}
+        activation={activeActivation}
+        archived={archived}
+        view={view}
+      />,
+    );
+  }
+
+  it("posts the Role and the running search without asking for confirmation", async () => {
+    stopSourcingRunAction.mockClear();
+    renderFooter(runningView());
+
+    const stop = screen.getByRole("button", { name: "Stop search" });
+    expect(stop).toHaveAccessibleDescription(/Scanning/u);
+    fireEvent.click(stop);
+
+    await waitFor(() => expect(stopSourcingRunAction).toHaveBeenCalledOnce());
+    const form = stopSourcingRunAction.mock.calls[0]![1];
+    expect(Object.fromEntries(form.entries())).toEqual({
+      roleId,
+      runId: activeRunId,
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Search stopped. Credits already spent are kept.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("offers Stop for a queued single-request search", () => {
+    renderFooter(runningView({ requestedMatchCount: null, status: "queued" }));
+    expect(
+      screen.getByRole("button", { name: "Stop search" }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not offer Stop for a single-request search that is already running", () => {
+    renderFooter(runningView({ requestedMatchCount: null, status: "running" }));
+    expect(
+      screen.queryByRole("button", { name: "Stop search" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer Stop for a rescore, which spends no credit", () => {
+    renderFooter(runningView({ lineageKind: "rescore" }));
+    expect(
+      screen.queryByRole("button", { name: "Stop search" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer Stop from a chat that does not own the search", () => {
+    renderFooter(runningView({}, false));
+    expect(
+      screen.queryByRole("button", { name: "Stop search" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer Stop on an archived Role or chat", () => {
+    renderFooter(runningView(), true);
+    expect(
+      screen.queryByRole("button", { name: "Stop search" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer Stop when no search is running", () => {
+    renderFooter({
+      ...approvedView,
+      latestRun: legacyLatestRun({ status: "completed" }),
+    });
+    expect(
+      screen.queryByRole("button", { name: "Stop search" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("clears the stopped note when the next search is requested", async () => {
+    stopSourcingRunAction.mockClear();
+    const { rerender } = renderFooter(runningView());
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop search" }));
+    expect(
+      await screen.findByText(
+        "Search stopped. Credits already spent are kept.",
+      ),
+    ).toBeInTheDocument();
+
+    rerender(
+      <SourcingActionFooter
+        roleTitle="Founding Go-To-Market Hire"
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={approvedView}
+      />,
+    );
+    expect(
+      screen.getByText("Search stopped. Credits already spent are kept."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run search" }));
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Search stopped. Credits already spent are kept."),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("says nothing was stopped when the search finished first", async () => {
+    stopSourcingRunAction.mockResolvedValueOnce({
+      code: "already-finished",
+      status: "error",
+    });
+    renderFooter(runningView());
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop search" }));
+
+    expect(
+      await screen.findByText(
+        "The search had already finished, so nothing was stopped.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a failed stop as an alert and keeps the button available", async () => {
+    stopSourcingRunAction.mockResolvedValueOnce({
+      code: "unavailable",
+      status: "error",
+    });
+    renderFooter(runningView());
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop search" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The search could not be stopped. Try again.",
+    );
+    expect(screen.getByRole("button", { name: "Stop search" })).toBeEnabled();
   });
 });

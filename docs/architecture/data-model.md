@@ -42,7 +42,7 @@ Newer vocabularies are `text` with a named check constraint.
 | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `strategies`                                                                   | A sourcing thread. `role_id`, `current_version_id`, `latest_approved_version_id`.                                                                                                                                 | `archived_at`, `lock_version`                          |
 | `strategy_versions`, `strategy_criteria`, `strategy_approvals`                 | Append-only spec versions and approvals. `role_brain_version_id`, `company_brain_version_id`.                                                                                                                     | version `source`                                       |
-| `sourcing_chat_turns`                                                          | One chat turn of kind message or analysis. `base_version_id`, `result_version_id`, `ai_run_id`, `job_run_id`, `analysis_json`.                                                                                    | **status** pending to dead_lettered                    |
+| `sourcing_chat_turns`                                                          | One chat turn of kind message or analysis. `base_version_id`, `result_version_id`, `ai_run_id`, `job_run_id`, `analysis_json`.                                                                                    | **status** pending to dead_lettered or cancelled       |
 | `sourcing_strategy_analysis_suggestions`                                       | One suggestion of an analysis turn: kind, change, grounded companies. `turn_id`, `strategy_id`, `role_id`, `applied_version_id`.                                                                                  | **status** pending, dismissed or applied               |
 | `sourcing_runs`                                                                | One scan. `[strategy_version_id, strategy_id]`, `job_run_id`, `parent_run_id`.                                                                                                                                    | **status** `run_status`; `stop_reason`; `lineage_kind` |
 | `sourcing_run_pages`, `sourcing_judgement_batches`, `sourcing_rescore_batches` | Fenced page and batch work. `sourcing_run_id`.                                                                                                                                                                    | page **status** claimed to ambiguous                   |
@@ -186,7 +186,10 @@ candidacy's name, headline, title and company, tier, score and current state,
 the saved profile (the candidacy's pinned snapshot, else the person's current
 one, and none when the snapshot is redacted), and the state history in sequence
 order with each event's actor kind and, for a Member, display name. It never
-returns `candidate_state_events.reason`, which holds Member notes. None of these
+returns `candidate_state_events.reason`, which holds Member notes. Both reads leave
+out a Candidacy that only stopped searches hold
+(`private.candidacy_held_only_by_stopped_searches`): the page neither lists nor
+counts it and the detail answers `not_found`. None of these
 doors touches the weekly approval count, which reads the latest state of each
 approved candidacy and keeps counting one that has been hired, has declined an
 offer or has been rejected by the client; only a correction to `client_passed`
@@ -236,7 +239,8 @@ and `text[]`, not as their enums: a function that names an enum in its
 signature blocks the drop-and-recreate swap of that enum in a later migration.
 
 A sourcing run has at most one active run per Role, enforced by
-`sourcing_runs_one_active_crust_idx`. A failed run must carry a failure code,
+`sourcing_runs_one_active_crust_idx`, which a `cancelled` run leaves free.
+`private.stop_sourcing_run` is the only door that writes `cancelled`. A failed run must carry a failure code,
 enforced by `sourcing_runs_failure_code_status_check`.
 
 Provider effect states live in `packages/domain/src/provider-effect.ts`:
@@ -354,7 +358,7 @@ Protection layers:
 
 - No door writes `roles.status` to `paused`, and no door leaves `archived`.
   pgTAP tests update roles directly.
-- No door writes `sourcing_runs.status` to `partially_completed` or `cancelled`.
+- No door writes `sourcing_runs.status` to `partially_completed`.
 - The doc string on `isSuppressionReason` in
   `packages/domain/src/company-suppression.ts` says six reasons. The list holds
   seven, including `bounce` and `unsubscribe`, which the database check refuses.

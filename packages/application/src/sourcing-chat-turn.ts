@@ -244,6 +244,7 @@ export const sourcingChatTurnStatuses = [
   "succeeded",
   "failed",
   "dead_lettered",
+  "cancelled",
 ] as const;
 
 export type SourcingChatTurnStatus = (typeof sourcingChatTurnStatuses)[number];
@@ -546,6 +547,9 @@ export interface SourcingChatTurnPort {
   readonly requestSourcingChatTurn: (
     command: RequestSourcingChatTurnCommand,
   ) => Promise<RequestSourcingChatTurnPortResult>;
+  readonly stopSourcingChatTurn: (
+    command: StopSourcingChatTurnCommand,
+  ) => Promise<StopSourcingChatTurnPortResult>;
 }
 
 /** One stored turn, as the Sourcing tab's chat transcript needs it. */
@@ -741,6 +745,117 @@ export async function requestSourcingChatTurn(
 
   return Object.freeze({
     error: Object.freeze(requestErrors[result.outcome]),
+    ok: false,
+  });
+}
+
+export type StopSourcingChatTurnCommand = SourcingChatTurnActor &
+  Readonly<{
+    correlationId: string;
+    roleId: string;
+    /** The thread the turn belongs to. */
+    strategyId: string;
+    turnId: string;
+  }>;
+
+export type StopSourcingChatTurnPortResult =
+  | Readonly<{
+      /** What the Member typed, to put back in the composer; null for an
+       * analysis, whose stored sentence is not theirs. */
+      memberMessage: string | null;
+      outcome: "already_stopped" | "stopped";
+      turnId: string;
+    }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "already_settled"
+        | "invalid_request"
+        | "role_locked"
+        | "role_not_found"
+        | "thread_not_found"
+        | "turn_not_found";
+    }>;
+
+export type StopSourcingChatTurnResult =
+  | Readonly<{
+      memberMessage: string | null;
+      ok: true;
+      /** `already_stopped` means another press, tab or retry stopped it
+       * first; the Member gets the same draft back either way. */
+      outcome: "already_stopped" | "stopped";
+      turnId: string;
+    }>
+  | Readonly<{
+      error: Readonly<{
+        code:
+          | "role_locked"
+          | "sourcing_chat_turn_already_settled"
+          | "sourcing_chat_turn_forbidden"
+          | "sourcing_chat_turn_invalid"
+          | "sourcing_chat_turn_not_found";
+        kind: "conflict" | "forbidden" | "not_found";
+      }>;
+      ok: false;
+    }>;
+
+const stopErrors = {
+  actor_forbidden: {
+    code: "sourcing_chat_turn_forbidden",
+    kind: "forbidden",
+  },
+  already_settled: {
+    code: "sourcing_chat_turn_already_settled",
+    kind: "conflict",
+  },
+  invalid_request: { code: "sourcing_chat_turn_invalid", kind: "conflict" },
+  role_locked: { code: "role_locked", kind: "conflict" },
+  role_not_found: { code: "sourcing_chat_turn_not_found", kind: "not_found" },
+  thread_not_found: {
+    code: "sourcing_chat_turn_not_found",
+    kind: "not_found",
+  },
+  turn_not_found: { code: "sourcing_chat_turn_not_found", kind: "not_found" },
+} as const;
+
+/**
+ * PRO-454. Stop a message before the agent finishes it. A stopped turn is as
+ * if it was never sent: it applies no filters and leaves the conversation, and
+ * the Member gets their words back. Stopping a turn that already finished is
+ * refused, never undone, and stopping twice is the same as once.
+ */
+export async function stopSourcingChatTurn(
+  port: SourcingChatTurnPort,
+  command: StopSourcingChatTurnCommand,
+): Promise<StopSourcingChatTurnResult> {
+  if (
+    ![
+      command.actorAuthUserId,
+      command.actorMemberId,
+      command.correlationId,
+      command.roleId,
+      command.strategyId,
+      command.turnId,
+    ].every((value) => uuidPattern.test(value))
+  ) {
+    return Object.freeze({
+      error: Object.freeze(stopErrors.invalid_request),
+      ok: false,
+    });
+  }
+
+  const result = await port.stopSourcingChatTurn(command);
+  if (result.outcome === "stopped" || result.outcome === "already_stopped") {
+    return Object.freeze({
+      memberMessage: result.memberMessage,
+      ok: true,
+      outcome: result.outcome,
+      turnId: result.turnId,
+    });
+  }
+
+  return Object.freeze({
+    error: Object.freeze(stopErrors[result.outcome]),
     ok: false,
   });
 }
@@ -1064,11 +1179,15 @@ export async function runSourcingChatTurn(
       output,
       retryable: false,
     });
+    // A stale settlement means the turn was stopped or taken over while the
+    // model ran: nothing failed that the Member should be told about.
     return safeRunResult(
       jobId,
-      settled.outcome === "recoverable" || settled.outcome === "not_found"
-        ? "retryable_failure"
-        : "failed",
+      settled.outcome === "stale"
+        ? "stale"
+        : settled.outcome === "recoverable" || settled.outcome === "not_found"
+          ? "retryable_failure"
+          : "failed",
       {
         errorCode,
         failureReason: errorDetail.reason,
@@ -1158,6 +1277,13 @@ export async function runSourcingChatTurn(
       output: null,
       retryable: answered.retryable,
     });
+    if (settled.outcome === "stale") {
+      return safeRunResult(jobId, "stale", {
+        strategyId: claim.strategyId,
+        toolCallCount: toolCallCount(),
+        turnId: claim.turnId,
+      });
+    }
     const settlementNeedsRecovery =
       settled.outcome === "recoverable" || settled.outcome === "not_found";
     return safeRunResult(

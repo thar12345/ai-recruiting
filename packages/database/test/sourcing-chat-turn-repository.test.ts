@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { RequestSourcingChatTurnCommand } from "@provena/application";
+import type {
+  RequestSourcingChatTurnCommand,
+  StopSourcingChatTurnCommand,
+} from "@provena/application";
 
 import {
   createSourcingChatTurnRepository,
@@ -224,6 +227,150 @@ describe("requesting a sourcing chat turn", () => {
       safeDatabaseError,
     );
   });
+});
+
+describe("stopping a sourcing chat turn (PRO-454)", () => {
+  const stopCommand: StopSourcingChatTurnCommand = Object.freeze({
+    actorAuthUserId: ids.authUser,
+    actorMemberId: ids.member,
+    correlationId: ids.correlation,
+    roleId: ids.role,
+    strategyId: ids.strategy,
+    turnId: ids.turn,
+  });
+
+  it("sends the exact fence to the door and maps a stopped turn", async () => {
+    const { execute, port } = repository([
+      {
+        memberMessage: "Find founding account executives",
+        outcome: "stopped",
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+      },
+    ]);
+    const result = await port.stopSourcingChatTurn(stopCommand);
+
+    expect(result).toEqual({
+      memberMessage: "Find founding account executives",
+      outcome: "stopped",
+      turnId: ids.turn,
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]!.slice(1)).toEqual([
+      ids.member,
+      ids.authUser,
+      ids.role,
+      ids.strategy,
+      ids.turn,
+      ids.correlation,
+    ]);
+  });
+
+  it("maps an analysis stop to no draft", async () => {
+    const { port } = repository([
+      {
+        memberMessage: null,
+        outcome: "already_stopped",
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+      },
+    ]);
+
+    expect(await port.stopSourcingChatTurn(stopCommand)).toEqual({
+      memberMessage: null,
+      outcome: "already_stopped",
+      turnId: ids.turn,
+    });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "role_locked",
+    "role_not_found",
+    "thread_not_found",
+    "turn_not_found",
+  ])(
+    "maps the %s refusal without reading identifier columns",
+    async (outcome) => {
+      const { port } = repository([
+        { memberMessage: null, outcome, strategyId: null, turnId: null },
+      ]);
+
+      expect(await port.stopSourcingChatTurn(stopCommand)).toEqual({ outcome });
+    },
+  );
+
+  it("maps the turn that finished first, which carries its identifiers but no draft", async () => {
+    const { port } = repository([
+      {
+        memberMessage: null,
+        outcome: "already_settled",
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+      },
+    ]);
+
+    expect(await port.stopSourcingChatTurn(stopCommand)).toEqual({
+      outcome: "already_settled",
+    });
+  });
+
+  it("refuses a malformed identifier before sending anything", async () => {
+    const { execute, port } = repository([]);
+
+    expect(
+      await port.stopSourcingChatTurn(
+        Object.freeze({ ...stopCommand, turnId: "not-a-uuid" }),
+      ),
+    ).toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ outcome: "stopped" }],
+    [
+      {
+        memberMessage: "x",
+        outcome: "stopped",
+        strategyId: ids.strategy,
+        turnId: "99999999-9999-4999-8999-999999999990",
+      },
+    ],
+    [
+      {
+        memberMessage: 7,
+        outcome: "stopped",
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+      },
+    ],
+    [
+      {
+        memberMessage: "leaked",
+        outcome: "role_locked",
+        strategyId: null,
+        turnId: null,
+      },
+    ],
+    [
+      {
+        memberMessage: null,
+        outcome: "something_else",
+        strategyId: null,
+        turnId: null,
+      },
+    ],
+  ])(
+    "fails closed on a shape the door could not have produced: %j",
+    async (row) => {
+      const { port } = repository([row]);
+
+      await expect(port.stopSourcingChatTurn(stopCommand)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    },
+  );
 });
 
 describe("claiming a sourcing chat turn", () => {

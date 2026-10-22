@@ -42,7 +42,9 @@ describes the removed engine.
    fails the turn ends `sourcing_chat_output_invalid` and writes no version.
 6. **Persist.** `complete_sourcing_chat_turn` appends an immutable
    `strategy_versions` row with source `prompt_generated` and moves
-   `strategies.current_version_id`. A null spec appends nothing.
+   `strategies.current_version_id`. A null spec appends nothing. A turn the
+   Member stops before this step ends `cancelled` and writes nothing. See
+   [sourcing-chat.md](sourcing-chat.md#stopping-a-turn).
 7. **Edit, tune, analyze, approve.** See [Strategy versions](#strategy-versions-and-approval).
    Analyze is optional and runs before approval as an `analysis` turn that writes
    no version and shows its suggestions in a dialog. Each applied suggestion
@@ -53,7 +55,8 @@ describes the removed engine.
 9. **Run.** `runSourcingSearchAction` compiles the approved version and calls
    `request_sourcing_run`. A checklist version emits
    `provena/sourcing-scan.requested.v1`. A legacy-spec version emits
-   `provena/sourcing-run.requested.v1`.
+   `provena/sourcing-run.requested.v1`. A Member can stop the run before it
+   finishes. See [sourcing-runs.md](sourcing-runs.md#stopping-a-run).
 10. **Scan, judge, continue, review.** See [sourcing-runs.md](sourcing-runs.md).
     An approved Candidacy joins the Role's Ready pool. The publish gate then hands
     it to [outreach-and-sending.md](outreach-and-sending.md).
@@ -257,7 +260,9 @@ A Focus page carries no profile in its rows. The Cards view does.
 - A paid call is never billed twice. The legacy run has zero retries. Scan pages
   use the provider-effect fence. Judge batches are idempotent and bounded.
   Rescore makes no provider calls.
-- One active run per Role. Decisions on a superseded run are refused.
+- One active run per Role. Decisions on a superseded run are refused. A stopped
+  run is `cancelled`, is never a thread's or the Role's newest run and holds no
+  review candidates.
 - An import never approves, publishes or sends. It reuses an existing person and
   Candidacy without changing a decision, and a suppression match stops the URL
   before any fetch.

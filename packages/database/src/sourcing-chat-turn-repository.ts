@@ -17,6 +17,8 @@ import type {
   SourcingChatTurnFailureDetail,
   SourcingChatTurnPort,
   SourcingChatTurnSourceLine,
+  StopSourcingChatTurnCommand,
+  StopSourcingChatTurnPortResult,
 } from "@provena/application";
 
 /**
@@ -201,6 +203,58 @@ function mapRequest(
     strategyId,
     turnId,
     wasReplayed: row.wasReplayed,
+  });
+}
+
+const stopKeys = ["memberMessage", "outcome", "strategyId", "turnId"] as const;
+
+const stopRefusals: ReadonlySet<string> = new Set([
+  "actor_forbidden",
+  "already_settled",
+  "invalid_request",
+  "role_locked",
+  "role_not_found",
+  "thread_not_found",
+  "turn_not_found",
+]);
+
+function mapStop(
+  value: unknown,
+  command: StopSourcingChatTurnCommand,
+): StopSourcingChatTurnPortResult {
+  const rows = exactRows(value, stopKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing chat turn stop result.");
+  }
+  const row = rows[0]!;
+  if (typeof row.outcome === "string" && stopRefusals.has(row.outcome)) {
+    if (row.memberMessage !== null) {
+      throw new Error("Invalid sourcing chat turn stop result.");
+    }
+    return Object.freeze({
+      outcome: row.outcome as Exclude<
+        StopSourcingChatTurnPortResult["outcome"],
+        "already_stopped" | "stopped"
+      >,
+    });
+  }
+
+  const turnId = readUuid(row.turnId);
+  const strategyId = readUuid(row.strategyId);
+  if (
+    (row.outcome !== "stopped" && row.outcome !== "already_stopped") ||
+    turnId === null ||
+    strategyId === null ||
+    turnId !== command.turnId.toLowerCase() ||
+    strategyId !== command.strategyId.toLowerCase() ||
+    (row.memberMessage !== null && typeof row.memberMessage !== "string")
+  ) {
+    throw new Error("Invalid sourcing chat turn stop result.");
+  }
+  return Object.freeze({
+    memberMessage: row.memberMessage,
+    outcome: row.outcome,
+    turnId,
   });
 }
 
@@ -694,6 +748,36 @@ export function createSourcingChatTurnRepository(
           )
         `;
         return mapRequest(rows, command);
+      } catch {
+        throw createError();
+      }
+    },
+    async stopSourcingChatTurn(command: StopSourcingChatTurnCommand) {
+      try {
+        const identifiers = [
+          command.actorMemberId,
+          command.actorAuthUserId,
+          command.roleId,
+          command.strategyId,
+          command.turnId,
+          command.correlationId,
+        ].map(normalizeUuid);
+        if (identifiers.some((value) => value === null)) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select outcome, turn_id as "turnId", strategy_id as "strategyId",
+            member_message as "memberMessage"
+          from private.stop_sourcing_chat_turn(
+            ${identifiers[0]}::pg_catalog.uuid,
+            ${identifiers[1]}::pg_catalog.uuid,
+            ${identifiers[2]}::pg_catalog.uuid,
+            ${identifiers[3]}::pg_catalog.uuid,
+            ${identifiers[4]}::pg_catalog.uuid,
+            ${identifiers[5]}::pg_catalog.uuid
+          )
+        `;
+        return mapStop(rows, command);
       } catch {
         throw createError();
       }

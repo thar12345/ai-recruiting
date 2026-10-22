@@ -1767,4 +1767,75 @@ describe("runSourcingScanPage", () => {
     expect(result).toEqual({ outcome: "busy" });
     expect(port.settleSourcingScanPage).not.toHaveBeenCalled();
   });
+
+  it("returns busy and still reports the page's credits when the run is stopped while the page is in flight", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue(pageClaim),
+      markSourcingScanPageDispatched: vi
+        .fn()
+        .mockResolvedValue({ outcome: "dispatched" }),
+      persistSourcingRunChunk: vi.fn().mockResolvedValue({
+        identityConflictCount: 0,
+        outcome: "stale",
+        persistedCount: 0,
+        runDuplicateCount: 0,
+      }),
+    });
+    const search = fakeSearch({
+      cursorState: "provider_exhausted",
+      dispatched: true,
+      metadata: { creditsUsedMilli: 100 },
+      nextCursor: null,
+      outcome: "accepted",
+      profiles: [acceptedProfile],
+      totalCount: 1,
+    });
+    const result = await runSourcingScanPage(port, search, ids.job, 1, clock);
+    expect(result).toEqual({ outcome: "busy" });
+    expect(search.search).toHaveBeenCalledOnce();
+    expect(port.settleSourcingScanPage).toHaveBeenCalledOnce();
+    expect(port.settleSourcingScanPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creditsUsedMilli: 100,
+        outcome: "persisted",
+        pageId: pageClaim.pageId,
+      }),
+    );
+    expect(port.completeSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("returns busy rather than continuing to the next page when the settle finds the run stopped", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue(pageClaim),
+      markSourcingScanPageDispatched: vi
+        .fn()
+        .mockResolvedValue({ outcome: "dispatched" }),
+      persistSourcingRunChunk: vi.fn().mockResolvedValue({
+        identityConflictCount: 0,
+        outcome: "persisted",
+        persistedCount: 1,
+        runDuplicateCount: 0,
+      }),
+      settleSourcingScanPage: vi.fn().mockResolvedValue({
+        hiddenCount: null,
+        matchCount: null,
+        nearMissCount: null,
+        outcome: "stale",
+        scannedCount: null,
+      }),
+    });
+    const search = fakeSearch({
+      cursorState: "more_available",
+      dispatched: true,
+      metadata: { creditsUsedMilli: 100 },
+      nextCursor: "next-cursor",
+      outcome: "accepted",
+      profiles: [acceptedProfile],
+      totalCount: 500,
+    });
+    const result = await runSourcingScanPage(port, search, ids.job, 1, clock);
+    expect(result).toEqual({ outcome: "busy" });
+    expect(search.search).toHaveBeenCalledOnce();
+    expect(port.completeSourcingRun).not.toHaveBeenCalled();
+  });
 });

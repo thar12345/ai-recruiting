@@ -103,6 +103,29 @@ export const idleSourcingChatActionState = Object.freeze({
 } as const satisfies SourcingChatActionState);
 
 /**
+ * PRO-454. What stopping a chat message tells the Member who pressed Stop.
+ * `stopped` hands back the words they sent, so the composer can restore them:
+ * a stopped message leaves the conversation as if it was never sent.
+ * `already-finished` means the agent answered first; the answer is then
+ * already in the conversation and nothing was undone.
+ */
+export type SourcingChatStopActionErrorCode =
+  | "already-finished"
+  | "invalid-request"
+  | "not-found"
+  | "role-locked"
+  | "unavailable";
+
+export type SourcingChatStopActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingChatStopActionErrorCode; status: "error" }>
+  | Readonly<{ memberMessage: string | null; status: "stopped" }>;
+
+export const idleSourcingChatStopActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingChatStopActionState);
+
+/**
  * PRO-467. What asking for an analysis of the current strategy tells the
  * Member who asked. Like `sent` on a chat message it carries nothing: the
  * analysis is a persisted turn that the Sourcing tab's poller follows, and its
@@ -224,6 +247,30 @@ export type SourcingRunActionState =
 export const idleSourcingRunActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingRunActionState);
+
+/**
+ * PRO-454. What stopping a search tells the Member who pressed Stop. `stopped`
+ * carries nothing: the refresh that follows shows the Role as it was before
+ * the search, and credits already spent stay on the stopped run. `already-
+ * finished` means the search completed first; its results are then already in
+ * the Review step and nothing was undone.
+ */
+export type SourcingRunStopActionErrorCode =
+  | "already-finished"
+  | "invalid-request"
+  | "not-found"
+  | "not-stoppable"
+  | "role-locked"
+  | "unavailable";
+
+export type SourcingRunStopActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingRunStopActionErrorCode; status: "error" }>
+  | Readonly<{ status: "stopped" }>;
+
+export const idleSourcingRunStopActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingRunStopActionState);
 
 export type SourcingRescoreActionState =
   | Readonly<{ status: "idle" | "complete" }>
