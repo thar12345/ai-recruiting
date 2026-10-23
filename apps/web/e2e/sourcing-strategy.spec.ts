@@ -715,8 +715,13 @@ test.describe("the Sourcing tab's stored strategy", () => {
     await expect(candidateItem(page, "Judged Match Maya")).toBeVisible();
     // Let the initial checklist URL canonicalization and the step pin finish
     // before measuring idle requests; the default Matches tab is reflected in
-    // the URL once, behind the step the server chose.
-    await expect(page).toHaveURL(/step=review.*resultsBand=match/u);
+    // the URL once alongside the step the server chose.
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === `/roles/${fixture.roleId}/sourcing` &&
+        url.searchParams.get("step") === "review" &&
+        url.searchParams.get("resultsBand") === "match",
+    );
     await expect(
       page.getByText(sourcing.run.scoring, { exact: true }),
     ).toHaveCount(0);
