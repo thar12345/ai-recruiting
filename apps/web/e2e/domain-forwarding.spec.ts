@@ -12,9 +12,9 @@ import {
 const copy = englishMessages.Product.Outreach.sending;
 const message = createTranslator({ locale: "en", messages: copy });
 
-test.describe("ordered domain website forwarding", () => {
-  test.use({ video: "on" });
+test.use({ video: "on" });
 
+test.describe("ordered domain website forwarding", () => {
   test("orders a domain with company website forwarding", async ({
     page,
     syntheticSession,
