@@ -67,6 +67,10 @@ describe("order request shape", () => {
         DOMAIN,
         `https://${DOMAIN}/`,
         `https://${DOMAIN}/careers`,
+        `http://${DOMAIN}:8080/Careers?team=Sales#Openings`,
+        `${DOMAIN}/careers`,
+        "https://user:password@northwind.io/careers",
+        "javascript:alert(1)",
       ]) {
         const harness = createHarness(() =>
           jsonResponse(fixture("dfy-order-simulation-valid.json")),
@@ -149,21 +153,43 @@ describe("order request shape", () => {
     });
   });
 
-  it.each(["simulateDomainOrder", "placeDomainOrder"] as const)(
-    "%s normalizes a website root URL before sending the forwarding domain",
-    async (method) => {
+  it.each([
+    [" https://Northwind.io/ ", "https://northwind.io/"],
+    [
+      "https://Other-Company.test/Careers?team=Engineering#OpenRoles",
+      "https://other-company.test/Careers?team=Engineering#OpenRoles",
+    ],
+    [
+      "http://Other-Company.test:8080/Careers?team=Engineering#OpenRoles",
+      "http://other-company.test:8080/Careers?team=Engineering#OpenRoles",
+    ],
+    ["Other-Company.test/Careers", "https://other-company.test/Careers"],
+  ])(
+    "preserves the destination %s identically in simulation and placement",
+    async (forwardingDomain, expectedDestination) => {
       const harness = createHarness(() =>
         jsonResponse(fixture("dfy-order-simulation-valid.json")),
       );
+      const order = { ...GOOGLE_ORDER, forwardingDomain };
 
-      await harness.adapter[method](
-        { ...GOOGLE_ORDER, forwardingDomain: " https://Northwind.io/ " },
-        context(),
+      await harness.adapter.simulateDomainOrder(order, context());
+      await harness.adapter.placeDomainOrder(order, context());
+
+      expect(harness.requests.map((request) => request.body)).toEqual(
+        [true, false].map((simulation) => ({
+          items: EXPECTED_GOOGLE_ITEMS.map((item) => ({
+            ...item,
+            forwarding_domain: expectedDestination,
+          })),
+          order_type: "dfy",
+          simulation,
+        })),
       );
-
-      expect(harness.requests[0]?.body).toMatchObject({
-        items: EXPECTED_GOOGLE_ITEMS,
-      });
+      const serializedEvents = JSON.stringify(harness.events);
+      expect(serializedEvents).not.toContain(expectedDestination);
+      expect(serializedEvents).not.toMatch(
+        /northwind|other-company|Careers|Engineering|OpenRoles/u,
+      );
     },
   );
 

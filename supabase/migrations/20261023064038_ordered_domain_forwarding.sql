@@ -5,26 +5,74 @@ set local statement_timeout = '30s';
 set role provena_migrator;
 set search_path = '';
 
-create function private.is_valid_sending_forwarding_domain(p_domain text)
-returns boolean language sql immutable security definer set search_path = ''
+create function private.sending_forwarding_hostname(p_destination text)
+returns text language sql immutable security definer set search_path = ''
 as $function$
-  select p_domain is not null and pg_catalog.char_length(p_domain) between 3 and 253
-    and p_domain = pg_catalog.lower(p_domain)
-    and p_domain ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
-    and p_domain !~ '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'
-    and p_domain <> 'localhost' and p_domain not like '%.localhost'
-    and not exists(select 1 from pg_catalog.unnest(pg_catalog.string_to_array(p_domain, '.')) label
-      where pg_catalog.char_length(label) > 63)
+  select case when p_destination ~ '^https?://'
+    then pg_catalog.split_part(pg_catalog.split_part(
+      pg_catalog.regexp_replace(p_destination, '^https?://', ''), '/', 1), ':', 1)
+    else p_destination end
+$function$;
+comment on function private.sending_forwarding_hostname(text) is
+  'Extracts the hostname from an already validated forwarding destination so URL paths and ports cannot bypass the self-forwarding guard.';
+
+create function private.is_valid_sending_forwarding_domain(p_domain text)
+returns boolean language plpgsql immutable security definer set search_path = ''
+as $function$
+declare
+  hostname text;
+  authority text;
+  port_text text;
+  path_text text;
+  query_text text;
+  fragment_text text;
+begin
+  if p_domain is null or pg_catalog.char_length(p_domain) not between 3 and 2048
+    or p_domain ~ '[^!-~]' or pg_catalog.strpos(p_domain, E'\\') > 0 then
+    return false;
+  end if;
+  if p_domain ~ '^https?://' then
+    if p_domain !~ '^https?://[a-z0-9.-]+(:[0-9]{1,5})?/'
+      or p_domain ~ '["<>]' then return false; end if;
+    authority := pg_catalog.split_part(pg_catalog.regexp_replace(p_domain, '^https?://', ''), '/', 1);
+    port_text := pg_catalog.split_part(authority, ':', 2);
+    if port_text <> '' and (port_text::integer > 65535 or port_text <> (port_text::integer)::text
+      or (p_domain like 'https://%' and port_text = '443')
+      or (p_domain like 'http://%' and port_text = '80')) then return false; end if;
+    path_text := pg_catalog.split_part(pg_catalog.split_part(
+      pg_catalog.regexp_replace(p_domain, '^https?://[^/]+', ''), '?', 1), '#', 1);
+    -- URL serialization encodes different characters in each component. Refuse
+    -- raw spellings that would become unreadable through the canonical reader.
+    if path_text ~* '(^|/)([.]|%2e){1,2}(/|$)' or path_text ~ '[`{}^]' then return false; end if;
+    query_text := pg_catalog.split_part(p_domain, '#', 1);
+    if pg_catalog.strpos(query_text, '?') > 0 then
+      query_text := pg_catalog.regexp_replace(query_text, '^[^?]*[?]', '');
+      if pg_catalog.strpos(query_text, '''') > 0 then return false; end if;
+    end if;
+    if pg_catalog.strpos(p_domain, '#') > 0 then
+      fragment_text := pg_catalog.regexp_replace(p_domain, '^[^#]*#', '');
+      if pg_catalog.strpos(fragment_text, '`') > 0 then return false; end if;
+    end if;
+  end if;
+  hostname := private.sending_forwarding_hostname(p_domain);
+  return pg_catalog.char_length(hostname) between 3 and 253
+    and hostname = pg_catalog.lower(hostname)
+    and hostname ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+    and hostname !~ '(^|[.])([0-9]+|0x[0-9a-f]+)$'
+    and hostname <> 'localhost' and hostname not like '%.localhost'
+    and not exists(select 1 from pg_catalog.unnest(pg_catalog.string_to_array(hostname, '.')) label
+      where pg_catalog.char_length(label) > 63);
+end
 $function$;
 comment on function private.is_valid_sending_forwarding_domain(text) is
-  'Canonical hostname validation for a provider forwarding destination. URLs, IP literals, localhost and noncanonical input are refused.';
+  'Validates a canonical bare hostname or serialized HTTP(S) website URL, including its path, query, fragment and optional port. Credentials, IP literals and localhost are refused.';
 
 alter table app.company_sending_domains add column forwarding_domain text;
 alter table app.company_sending_domains add constraint company_sending_domains_forwarding_domain_check
   check(forwarding_domain is null or (private.is_valid_sending_forwarding_domain(forwarding_domain)
-    and forwarding_domain <> pg_catalog.lower(domain_name::text)));
+    and private.sending_forwarding_hostname(forwarding_domain) <> pg_catalog.lower(domain_name::text)));
 comment on column app.company_sending_domains.forwarding_domain is
-  'Immutable forwarding hostname captured by a new domain order. Null means the legacy order has no recorded forwarding destination; existing domains are not modified at the provider.';
+  'Immutable forwarding destination captured by a new domain order. Null means the legacy order has no recorded forwarding destination; existing domains are not modified at the provider.';
 
 create function private.preserve_sending_forwarding_domain()
 returns trigger language plpgsql security definer set search_path = ''
@@ -159,7 +207,7 @@ begin
   end if;
 
   if not coalesce(private.is_valid_sending_forwarding_domain(p_forwarding_domain), false)
-    or p_forwarding_domain = pg_catalog.lower(p_domain_name::text) then
+    or private.sending_forwarding_hostname(p_forwarding_domain) = pg_catalog.lower(p_domain_name::text) then
     return query select 'invalid_request'::text, null::uuid, null::uuid, null::uuid;
     return;
   end if;
@@ -365,7 +413,7 @@ $function$;
 comment on function private.setup_role_sending(uuid,uuid,uuid,extensions.citext,jsonb,text,uuid) is
   'Rolling-compatible setup using the saved company website for new orders and the immutable destination for replays. A missing website refuses a new purchase.';
 comment on function private.setup_role_sending(uuid,uuid,uuid,extensions.citext,text,jsonb,text,uuid) is
-  'Active-Member domain setup snapshots an explicit forwarding hostname with its physical company domain and queues identifier-only provisioning intent. Replays cannot change the destination.';
+  'Active-Member domain setup snapshots an explicit forwarding destination with its physical company domain and queues identifier-only provisioning intent. Replays cannot change the destination.';
 
 create function private.load_role_outreach_summary_with_forwarding(
   p_actor_member_id uuid,
@@ -448,6 +496,7 @@ comment on function private.load_role_sending_intent_with_forwarding(uuid) is
 
 revoke all privileges on function
   private.is_valid_sending_forwarding_domain(text),
+  private.sending_forwarding_hostname(text),
   private.preserve_sending_forwarding_domain(),
   private.setup_role_sending(uuid,uuid,uuid,extensions.citext,text,jsonb,text,uuid),
   private.load_role_outreach_summary_with_forwarding(uuid,uuid,uuid),
@@ -461,7 +510,9 @@ grant execute on function private.load_role_sending_intent_with_forwarding(uuid)
 
 do $check$
 begin
-  if pg_catalog.to_regprocedure('private.setup_role_sending(uuid,uuid,uuid,extensions.citext,text,jsonb,text,uuid)') is null
+  if pg_catalog.to_regprocedure('private.sending_forwarding_hostname(text)') is null
+    or pg_catalog.to_regprocedure('private.is_valid_sending_forwarding_domain(text)') is null
+    or pg_catalog.to_regprocedure('private.setup_role_sending(uuid,uuid,uuid,extensions.citext,text,jsonb,text,uuid)') is null
     or pg_catalog.to_regprocedure('private.load_role_outreach_summary_with_forwarding(uuid,uuid,uuid)') is null
     or pg_catalog.to_regprocedure('private.load_role_sending_intent_with_forwarding(uuid)') is null then
     raise exception 'Ordered-domain forwarding objects are incomplete.';

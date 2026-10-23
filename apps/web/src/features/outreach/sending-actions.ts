@@ -19,6 +19,7 @@ import {
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import {
+  isSendingForwardingDomainSelfReference,
   normalizeSendingDomainName,
   normalizeSendingForwardingDomain,
 } from "@provena/domain";
@@ -385,7 +386,10 @@ export async function setupRoleSendingAction(
   const normalizedDomain = normalizeSendingDomainName(input.data.domainName);
   if (
     normalizedDomain.ok &&
-    normalizedDomain.value === input.data.forwardingDomain
+    isSendingForwardingDomainSelfReference(
+      input.data.forwardingDomain,
+      normalizedDomain.value,
+    )
   ) {
     return state({ code: "invalid-forwarding-domain", status: "error" });
   }

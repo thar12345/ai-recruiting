@@ -9,6 +9,7 @@ import type {
   SendingInfrastructurePort,
 } from "@provena/application";
 import {
+  isSendingForwardingDomainSelfReference,
   normalizeSendingDomainName,
   normalizeSendingForwardingDomain,
 } from "@provena/domain";
@@ -66,7 +67,7 @@ function toOrderBody(input: DomainOrderRequest, simulation: boolean) {
     if (
       normalized === null ||
       !sendingDomain.ok ||
-      normalized === sendingDomain.value
+      isSendingForwardingDomainSelfReference(normalized, sendingDomain.value)
     ) {
       throw new RequiredError("forwardingDomain", "provider_request_invalid");
     }

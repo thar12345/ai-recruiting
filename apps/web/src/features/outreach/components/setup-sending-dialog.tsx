@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import {
+  isSendingForwardingDomainSelfReference,
   normalizeSendingDomainName,
   normalizeSendingForwardingDomain,
 } from "@provena/domain";
@@ -409,7 +410,10 @@ export function SetupSendingDialog({
   // holds the order.
   const forwardingIsSelf =
     normalizedDomain.ok &&
-    normalizedDomain.value === normalizedForwardingDomain;
+    isSendingForwardingDomainSelfReference(
+      normalizedForwardingDomain,
+      normalizedDomain.value,
+    );
   const forwardingInvalid =
     normalizedForwardingDomain === null || forwardingIsSelf;
   const canSubmit =

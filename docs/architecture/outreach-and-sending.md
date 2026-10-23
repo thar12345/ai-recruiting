@@ -24,12 +24,13 @@ after capture is in [triage.md](triage.md).
    `linkedin_only` or `blocked`. Recent contacts are reused before paying.
 4. **Sending setup.** `setupRoleSendingAction` in
    `apps/web/src/features/outreach/sending-actions.ts` records a lookalike domain
-   with a forwarding hostname and mailboxes, plus
+   with a forwarding destination and mailboxes, plus
    `provena/role-sending.setup.requested.v1`. The forwarding input defaults to
-   `companies.primary_domain` and remains editable. A hostname or HTTP(S) root
-   URL is normalized to a hostname; missing, invalid and self-forwarding targets
-   are refused. The worker loads the captured destination through
-   `private.load_role_sending_intent_with_forwarding`.
+   `companies.primary_domain` and can target another domain or a full HTTP(S)
+   URL. Normalization preserves the URL's scheme, page path, query, fragment and
+   non-default port; a domain with a path gains HTTPS. Missing or invalid targets
+   and targets on the purchased hostname are refused. The worker loads the
+   captured destination through `private.load_role_sending_intent_with_forwarding`.
    `provision-role-sending-v1` includes it in simulation and the paid done-for-you order.
    `addRoleSendingMailboxAction` queues `role-sending.mailbox.requested.v1`. Domain
    availability checks go from web to the workflows internal sending-orders route.
@@ -282,8 +283,11 @@ environment-wide concurrency 1.
 - `company_sending_domains.forwarding_domain` freezes the ordered destination
   across Role reuse, retries and company website edits. Legacy null values do
   not initiate a new domain purchase. Reconciliation confirms an ambiguous order
-  only when the observed forwarding destination matches the captured hostname;
-  a mismatch remains unresolved and raises an operator task without buying again.
+  only when the normalized destinations match. For comparison, a bare hostname
+  equals its HTTPS homepage; the saved and transmitted values stay unchanged.
+  Explicit scheme, path (including case), query, fragment and non-default port differences
+  remain mismatches. A mismatch remains unresolved and raises an operator task
+  without buying again.
   This check is in `packages/application/src/provision-role-sending.ts`.
 - Warm-up, readiness, capacity and retirement belong to each Role's own inboxes.
   Retiring one setup leaves the company domain and other Role setups intact.

@@ -5,6 +5,7 @@ import {
   normalizeInboxLocalPart,
   normalizeSendingDomainName,
   normalizeSendingForwardingDomain,
+  isSendingForwardingDomainSelfReference,
   normalizeSendingIdentity,
   resolveRoleSendingCapacity,
   selectCampaignInbox,
@@ -436,7 +437,7 @@ export async function setupRoleSending(
   if (
     !domainName.ok ||
     forwardingDomain === null ||
-    forwardingDomain === domainName.value
+    isSendingForwardingDomainSelfReference(forwardingDomain, domainName.value)
   ) {
     return Object.freeze({
       error: orderError("invalid_order_request", "validation"),

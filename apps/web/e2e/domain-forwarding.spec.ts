@@ -34,11 +34,15 @@ test.describe("ordered domain website forwarding", () => {
       exact: true,
     });
     await expect(forwarding).toHaveValue("client.example.test");
-    await forwarding.fill("https://www.client.example.test/");
+    await testInfo.attach("forwarding-company-default", {
+      body: await page.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+    await forwarding.fill("https://jobs.example.test/careers");
     await dialog
       .getByLabel(copy.order.fields.localPartLabel, { exact: true })
       .fill("jamie");
-    await expect(forwarding).toHaveValue("www.client.example.test");
+    await expect(forwarding).toHaveValue("https://jobs.example.test/careers");
     await dialog
       .getByLabel(copy.order.fields.firstName, { exact: true })
       .fill("Jamie");
@@ -68,19 +72,23 @@ test.describe("ordered domain website forwarding", () => {
     await expect(dialog).toHaveCount(0);
     await expect(
       page.getByText(
-        message("forwardingDescription", { domain: "www.client.example.test" }),
+        message("forwardingDescription", {
+          domain: "https://jobs.example.test/careers",
+        }),
         { exact: true },
       ),
     ).toBeVisible();
     expect(await readOrderedForwardingDomain(fixture.roleId)).toBe(
-      "www.client.example.test",
+      "https://jobs.example.test/careers",
     );
     expect(await countSetupIntents(fixture.companyId)).toBe(1);
     await page.reload();
     await waitForLandmark(outreachTab(page));
     await expect(
       page.getByText(
-        message("forwardingDescription", { domain: "www.client.example.test" }),
+        message("forwardingDescription", {
+          domain: "https://jobs.example.test/careers",
+        }),
         { exact: true },
       ),
     ).toBeVisible();
@@ -121,7 +129,7 @@ test("requires a valid forwarding website when the company has no domain", async
     .getByLabel(copy.order.fields.titleLabel, { exact: true })
     .fill("Founder");
   await expect(confirm).toBeDisabled();
-  await forwarding.fill("https://client.example.test/careers");
+  await forwarding.fill("ftp://client.example.test/careers");
   await forwarding.press("Tab");
   await expect(forwarding).toHaveAttribute("aria-invalid", "true");
   await expect(

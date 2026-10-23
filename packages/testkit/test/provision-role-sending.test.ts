@@ -257,20 +257,30 @@ describe("provisionRoleSending", () => {
   });
 
   it("uses the captured forwarding destination for simulation and purchase", async () => {
+    const forwardingDomain =
+      "https://jobs.example.test:8443/Careers?Team=Sales#Openings";
+    const domain = store.domains.get(domainId);
+    if (domain === undefined) throw new Error("domain lost");
+    domain.forwardingDomain = forwardingDomain;
     const simulation = vi.spyOn(provider, "simulateDomainOrder");
     const placement = vi.spyOn(provider, "placeDomainOrder");
     await setup();
     expect(simulation.mock.calls[0]?.[0]).toMatchObject({
       orderType: "dfy",
-      forwardingDomain: "company.example.test",
+      forwardingDomain,
     });
     expect(placement.mock.calls[0]?.[0]).toEqual(simulation.mock.calls[0]?.[0]);
-    expect(JSON.stringify(telemetry.events)).not.toContain(
-      "company.example.test",
-    );
+    expect(JSON.stringify(telemetry.events)).not.toContain(forwardingDomain);
   });
 
-  it.each([null, "", "https://company.example.test", "127.0.0.1", domainName])(
+  it.each([
+    null,
+    "",
+    "https://company.example.test",
+    "127.0.0.1",
+    domainName,
+    `https://${domainName}/Careers?team=x#Openings`,
+  ])(
     "refuses untrusted or missing captured forwarding target %s before provider calls",
     async (forwardingDomain) => {
       const domain = store.domains.get(domainId);
@@ -342,6 +352,45 @@ describe("provisionRoleSending", () => {
       });
       await setup();
       expect(placements()).toBe(status === "requested" ? 1 : 0);
+    },
+  );
+
+  it.each([
+    "jobs.example.test",
+    "https://jobs.example.test/",
+    "https://jobs.example.test/Jobs?Team=Sales#Openings",
+    "https://jobs.example.test/careers?Team=Sales#Openings",
+    "https://jobs.example.test/Careers?Team=Engineering#Openings",
+    "https://jobs.example.test/Careers?Team=Sales#Closed",
+    "http://jobs.example.test/Careers?Team=Sales#Openings",
+    "https://jobs.example.test:8443/Careers?Team=Sales#Openings",
+  ])(
+    "does not reconcile a changed full destination %s",
+    async (observedDestination) => {
+      const domain = store.domains.get(domainId);
+      if (domain === undefined) throw new Error("domain lost");
+      domain.forwardingDomain =
+        "https://jobs.example.test/Careers?Team=Sales#Openings";
+      provider.behaveOnPlaceOrder(timedOut);
+      provider.script("listOrderedDomains", {
+        outcome: "accepted",
+        value: [
+          {
+            cancelledAt: null,
+            createdAt: start,
+            domainName,
+            forwardingDomain: observedDestination,
+            preWarmedUp: false,
+          },
+        ],
+      });
+      expect(await setup()).toMatchObject({
+        outcome: "ambiguous",
+        reasonCode: "forwarding_domain_mismatch",
+      });
+      await setup();
+      expect(placements()).toBe(1);
+      expect(domain.providerMappingId).toBeNull();
     },
   );
 
@@ -554,42 +603,51 @@ describe("provisionRoleSending", () => {
     expect(placements()).toBe(0);
   });
 
-  it("completes an ambiguous placement when the provider lists the domain", async () => {
-    provider.behaveOnPlaceOrder(timedOut);
-    provider.script("listOrderedDomains", {
-      outcome: "accepted",
-      value: [
-        {
-          cancelledAt: null,
-          createdAt: start,
-          domainName: domainName.toUpperCase(),
-          forwardingDomain: "company.example.test",
-          preWarmedUp: false,
-        },
-      ],
-    });
+  it.each([
+    "company.example.test",
+    "https://jobs.example.test:8443/Careers?Team=Sales#Openings",
+  ])(
+    "completes an ambiguous placement with the exact destination %s",
+    async (forwardingDomain) => {
+      const domain = store.domains.get(domainId);
+      if (domain === undefined) throw new Error("domain lost");
+      domain.forwardingDomain = forwardingDomain;
+      provider.behaveOnPlaceOrder(timedOut);
+      provider.script("listOrderedDomains", {
+        outcome: "accepted",
+        value: [
+          {
+            cancelledAt: null,
+            createdAt: start,
+            domainName: domainName.toUpperCase(),
+            forwardingDomain,
+            preWarmedUp: false,
+          },
+        ],
+      });
 
-    const result = await setup();
+      const result = await setup();
 
-    expect(result).toEqual({
-      mailboxCount: 3,
-      outcome: "ordered",
-      providerMappingId: expect.any(String),
-      replayed: true,
-    });
-    expect(providerCalls()).toEqual([
-      "checkDomainAvailability",
-      "simulateDomainOrder",
-      "placeDomainOrder",
-      "listOrderedDomains",
-    ]);
-    expect(store.domains.get(domainId)?.status).toBe("provisioning");
-    expect(
-      idempotency.records.get(`${effectScope} ${domainEffectKey}`),
-    ).toMatchObject({ externalId: domainName, status: "completed" });
-    expect(alerts.alerts).toEqual([]);
-    assertTelemetryClean();
-  });
+      expect(result).toEqual({
+        mailboxCount: 3,
+        outcome: "ordered",
+        providerMappingId: expect.any(String),
+        replayed: true,
+      });
+      expect(providerCalls()).toEqual([
+        "checkDomainAvailability",
+        "simulateDomainOrder",
+        "placeDomainOrder",
+        "listOrderedDomains",
+      ]);
+      expect(store.domains.get(domainId)?.status).toBe("provisioning");
+      expect(
+        idempotency.records.get(`${effectScope} ${domainEffectKey}`),
+      ).toMatchObject({ externalId: domainName, status: "completed" });
+      expect(alerts.alerts).toEqual([]);
+      assertTelemetryClean();
+    },
+  );
 
   it("releases an ambiguous placement the provider does not list and retries", async () => {
     provider.behaveOnPlaceOrder(timedOut);

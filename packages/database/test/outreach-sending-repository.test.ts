@@ -181,6 +181,20 @@ describe("loading the Role outreach setup", () => {
     );
   });
 
+  it("reads a complete stored website destination unchanged", async () => {
+    const destination =
+      "https://jobs.example.test:8443/Careers?Team=Sales#Openings";
+    const execute = executorReturning(
+      [{ ...summaryRow, domainForwardingDomain: destination }],
+      [inboxRow],
+    );
+    const setup = await repository(execute).loadRoleOutreachSetup(
+      actor,
+      roleId,
+    );
+    expect(setup?.domain?.forwardingDomain).toBe(destination);
+  });
+
   it("preserves an unknown legacy destination without inventing forwarding", async () => {
     const setup = await repository(
       executorReturning(
@@ -197,7 +211,7 @@ describe("loading the Role outreach setup", () => {
     42,
     "",
     "Warp.Example",
-    "https://warp.example/",
+    "https://warp.example",
     "warp.example/careers",
   ])(
     "rejects an invalid captured forwarding destination %s",
@@ -539,12 +553,23 @@ describe("setting up a Role's sending", () => {
     ]);
   });
 
+  it("sends a canonical full website URL to the guarded setup door", async () => {
+    const destination =
+      "http://jobs.example.test:8080/Careers?Team=Sales#Openings";
+    const execute = executorReturning([setUpRow]);
+    await repository(execute).setupRoleSending(
+      setupCommand({ forwardingDomain: destination }),
+    );
+    expect(vi.mocked(execute).mock.calls[0]).toContain(destination);
+  });
+
   it.each([
     "",
-    "https://client.example.test/",
+    "https://client.example.test",
     "Client.Example.Test",
     "client.example.test/careers",
     "warpcareers.com",
+    "https://warpcareers.com/Careers?Team=Sales#Openings",
   ])(
     "refuses invalid or noncanonical destination %s without querying",
     async (forwardingDomain) => {

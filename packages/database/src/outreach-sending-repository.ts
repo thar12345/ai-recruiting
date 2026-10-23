@@ -18,6 +18,7 @@ import {
   parseOutreachMemberCounts,
   sendingDomainStatuses,
   normalizeSendingForwardingDomain,
+  isSendingForwardingDomainSelfReference,
   type CampaignLaunchGate,
   type InboxWarmupStatus,
   type SendingInboxSnapshot,
@@ -838,7 +839,10 @@ export function createOutreachSendingRepository(
           command.forwardingDomain == null ||
           normalizeSendingForwardingDomain(command.forwardingDomain) !==
             command.forwardingDomain ||
-          command.forwardingDomain === command.domainName ||
+          isSendingForwardingDomainSelfReference(
+            command.forwardingDomain,
+            command.domainName,
+          ) ||
           inboxes.some(
             (inbox) =>
               inbox.localPart.trim() === "" ||

@@ -2,6 +2,7 @@ import {
   normalizeInboxLocalPart,
   normalizeSendingDomainName,
   normalizeSendingForwardingDomain,
+  isSendingForwardingDomainSelfReference,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -90,10 +91,17 @@ export const sendingOrderRequestSchema = z.discriminatedUnion("mode", [
       mode: z.literal("simulate"),
       product: z.enum(sendingOrderMailboxProducts),
     })
-    .refine((request) => request.forwardingDomain !== request.domainName, {
-      message: "self_forwarding_domain",
-      path: ["forwardingDomain"],
-    }),
+    .refine(
+      (request) =>
+        !isSendingForwardingDomainSelfReference(
+          request.forwardingDomain,
+          request.domainName,
+        ),
+      {
+        message: "self_forwarding_domain",
+        path: ["forwardingDomain"],
+      },
+    ),
 ]);
 
 export type SendingOrderRequest = z.output<typeof sendingOrderRequestSchema>;

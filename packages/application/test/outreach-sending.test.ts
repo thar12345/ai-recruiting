@@ -380,7 +380,7 @@ describe("setting up a Role's sending", () => {
     expect(sendingPort.setupRoleSending).toHaveBeenCalledWith(
       expect.objectContaining({
         domainName: "warpcareers.com",
-        forwardingDomain: "www.client.example.test",
+        forwardingDomain: "https://www.client.example.test/",
         inboxes: [
           {
             firstName: "Sarah",
@@ -394,10 +394,33 @@ describe("setting up a Role's sending", () => {
   });
 
   it.each([
+    [
+      "https://Jobs.Example.test:8443/Careers?Team=Sales#Openings",
+      "https://jobs.example.test:8443/Careers?Team=Sales#Openings",
+    ],
+    ["jobs.example.test/careers", "https://jobs.example.test/careers"],
+    [
+      "http://jobs.example.test:8080/Careers",
+      "http://jobs.example.test:8080/Careers",
+    ],
+  ])(
+    "persists the complete normalized website destination %s",
+    async (forwardingDomain, expected) => {
+      const sendingPort = port();
+      expect(
+        await setupRoleSending(sendingPort, { ...command, forwardingDomain }),
+      ).toMatchObject({ ok: true });
+      expect(sendingPort.setupRoleSending).toHaveBeenCalledWith(
+        expect.objectContaining({ forwardingDomain: expected }),
+      );
+    },
+  );
+
+  it.each([
     "",
-    "https://client.example.test/careers",
-    "https://client.example.test:8443/",
-    "client.example.test?source=sending",
+    "https://WarpCareers.com/careers",
+    "https://client.example.test:65536/",
+    "javascript:alert(1)",
     "https://WarpCareers.com/",
     "localhost",
   ])(

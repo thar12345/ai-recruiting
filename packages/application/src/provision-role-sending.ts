@@ -3,7 +3,10 @@ import type {
   ProviderEffectIdentity,
   ProviderReconciliationOutcome,
 } from "@provena/domain";
-import { normalizeSendingForwardingDomain } from "@provena/domain";
+import {
+  normalizeSendingForwardingDomain,
+  isSendingForwardingDomainSelfReference,
+} from "@provena/domain";
 
 import type { OperatorAlertPort } from "./operator-alerts.ts";
 import type {
@@ -293,6 +296,13 @@ async function performDomainOrder(
   return performOrder(run, provider, request, identity, request.domainName);
 }
 
+function forwardingDestinationIdentity(value: unknown): string | null {
+  const destination = normalizeSendingForwardingDomain(value);
+  if (destination === null) return null;
+  // A bare hostname denotes the HTTPS root; explicit URL components stay exact.
+  return destination.includes("://") ? destination : `https://${destination}/`;
+}
+
 /** The provider names no order; a placed domain order is the domain in its list. */
 async function reconcileDomainOrder(
   run: Run,
@@ -311,9 +321,12 @@ async function reconcileDomainOrder(
   );
   if (present === undefined)
     return Object.freeze({ observedAt, state: "absent" });
+  const observedDestination = forwardingDestinationIdentity(
+    present.forwardingDomain,
+  );
   if (
-    normalizeSendingForwardingDomain(present.forwardingDomain) !==
-    forwardingDomain
+    observedDestination === null ||
+    observedDestination !== forwardingDestinationIdentity(forwardingDomain)
   ) {
     return Object.freeze({
       reasonCode: "forwarding_domain_mismatch",
@@ -624,7 +637,7 @@ export async function provisionRoleSending(
   if (
     forwardingDomain === null ||
     forwardingDomain !== intent.forwardingDomain ||
-    forwardingDomain === normalize(intent.domainName)
+    isSendingForwardingDomainSelfReference(forwardingDomain, intent.domainName)
   ) {
     return blocked(run, fingerprint, mailboxCount, "forwarding_domain_invalid");
   }

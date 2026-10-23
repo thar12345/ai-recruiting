@@ -33,7 +33,7 @@ describe("sending order request schema", () => {
       }),
     ).toEqual({
       domainName: "northwindcareers.com",
-      forwardingDomain: "northwind.io",
+      forwardingDomain: "https://northwind.io/",
       mailboxes: [{ ...mailbox, localPart: "sarah.chen" }],
       mode: "simulate",
       product: "google",
@@ -41,13 +41,38 @@ describe("sending order request schema", () => {
   });
 
   it.each([
+    [
+      "https://Jobs.Example.test:8443/Careers?Team=Sales#Openings",
+      "https://jobs.example.test:8443/Careers?Team=Sales#Openings",
+    ],
+    ["jobs.example.test/careers", "https://jobs.example.test/careers"],
+    [
+      "http://jobs.example.test:8080/Careers",
+      "http://jobs.example.test:8080/Careers",
+    ],
+  ])(
+    "preserves external website destination %s",
+    (forwardingDomain, expected) => {
+      expect(
+        sendingOrderRequestSchema.parse({
+          domainName: "northwindcareers.com",
+          forwardingDomain,
+          mailboxes: [mailbox],
+          mode: "simulate",
+          product: "google",
+        }),
+      ).toMatchObject({ forwardingDomain: expected });
+    },
+  );
+
+  it.each([
     ["missing", undefined],
     ["null", null],
     ["blank", " "],
     ["local host", "localhost"],
     ["self-forwarding", "https://NORTHWINDCAREERS.com/"],
-    ["path", "https://northwind.io/careers"],
-    ["query", "https://northwind.io/?from=careers"],
+    ["self-forwarding path", "https://northwindcareers.com/careers"],
+    ["invalid port", "https://northwind.io:65536/careers"],
     ["credentials", "https://person:password@northwind.io"],
   ])("rejects a %s forwarding destination", (_label, forwardingDomain) => {
     expect(

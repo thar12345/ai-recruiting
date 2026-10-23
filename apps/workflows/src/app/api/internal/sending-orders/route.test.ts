@@ -230,6 +230,13 @@ describe("POST /api/internal/sending-orders", () => {
         }),
       ],
       [
+        "a self-forwarding page URL",
+        JSON.stringify({
+          ...simulateRequest,
+          forwardingDomain: `https://${domainName}/Careers?team=Engineering#OpenRoles`,
+        }),
+      ],
+      [
         "an invalid local part",
         JSON.stringify({
           ...simulateRequest,
@@ -407,24 +414,41 @@ describe("POST /api/internal/sending-orders", () => {
       expectSanitizedLogs();
     });
 
-    it("passes the normalized website domain to the provider", async () => {
-      const simulate = vi.spyOn(fake, "simulateDomainOrder");
+    it.each([
+      ["https://Northwind.io/", "https://northwind.io/"],
+      [
+        "https://Other-Company.test/Careers?team=Engineering#OpenRoles",
+        "https://other-company.test/Careers?team=Engineering#OpenRoles",
+      ],
+      [
+        "http://Other-Company.test:8080/Careers?team=Engineering#OpenRoles",
+        "http://other-company.test:8080/Careers?team=Engineering#OpenRoles",
+      ],
+      ["Other-Company.test/Careers", "https://other-company.test/Careers"],
+    ])(
+      "passes the normalized destination %s to the provider",
+      async (forwardingDomain, expectedDestination) => {
+        const simulate = vi.spyOn(fake, "simulateDomainOrder");
 
-      await completed(
-        await post(
-          JSON.stringify({
-            ...simulateRequest,
-            forwardingDomain: "https://Northwind.io/",
-          }),
-        ),
-      );
+        await completed(
+          await post(
+            JSON.stringify({
+              ...simulateRequest,
+              forwardingDomain,
+            }),
+          ),
+        );
 
-      expect(simulate).toHaveBeenCalledWith(
-        expect.objectContaining({ forwardingDomain: "northwind.io" }),
-        expect.objectContaining({ correlationId }),
-      );
-      expectSanitizedLogs();
-    });
+        expect(simulate).toHaveBeenCalledWith(
+          expect.objectContaining({ forwardingDomain: expectedDestination }),
+          expect.objectContaining({ correlationId }),
+        );
+        expectSanitizedLogs();
+        expect(JSON.stringify(loggedRecords())).not.toMatch(
+          /other-company|Careers|Engineering|OpenRoles/u,
+        );
+      },
+    );
 
     it("answers invalid with the per-mailbox reasons", async () => {
       fake.behaveOnSimulate({

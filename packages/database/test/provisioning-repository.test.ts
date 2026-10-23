@@ -118,6 +118,19 @@ describe("provisioning repository intent", () => {
     expect(execute.mock.calls[0]?.slice(1)).toEqual([sendingDomainId]);
   });
 
+  it("loads the complete immutable website destination", async () => {
+    const forwardingDomain =
+      "https://jobs.example.test:8443/Careers?Team=Sales#Openings";
+    const execute = vi
+      .fn<ProvisioningQueryExecutor>()
+      .mockResolvedValue([intentRow({ forwardingDomain })]);
+    expect(
+      await createProvisioningRepository(execute).loadRoleSendingIntent({
+        sendingDomainId,
+      }),
+    ).toMatchObject({ forwardingDomain });
+  });
+
   it("loads a domain with no live mailbox as an empty list", async () => {
     const execute = vi.fn<ProvisioningQueryExecutor>().mockResolvedValue([
       emptyMailboxRow({

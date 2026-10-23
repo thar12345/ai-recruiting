@@ -228,26 +228,41 @@ describe("the setup sending action", () => {
     );
   });
 
-  it("normalizes a pasted company website for simulation and durable intent", async () => {
-    const form = setupForm([inbox()]);
-    form.set("forwardingDomain", "https://www.Client.Example.test/");
-    await setupRoleSendingAction(idleSendingMutationState, form);
-    expect(mocks.requestSendingOrderCheck).toHaveBeenCalledWith(
-      expect.objectContaining({ forwardingDomain: "www.client.example.test" }),
-      expect.any(String),
-    );
-    expect(mocks.setupRoleSending).toHaveBeenCalledWith(
-      database,
-      expect.objectContaining({ forwardingDomain: "www.client.example.test" }),
-    );
-  });
+  it.each([
+    [
+      "https://Jobs.Example.test/Careers?Team=Product#Openings",
+      "https://jobs.example.test/Careers?Team=Product#Openings",
+    ],
+    ["jobs.example.test/careers", "https://jobs.example.test/careers"],
+    [
+      "http://Jobs.Example.test:8080/careers",
+      "http://jobs.example.test:8080/careers",
+    ],
+    ["talent.example.test", "talent.example.test"],
+  ])(
+    "preserves forwarding %s in simulation and durable intent",
+    async (input, normalized) => {
+      const form = setupForm([inbox()]);
+      form.set("forwardingDomain", input);
+      await setupRoleSendingAction(idleSendingMutationState, form);
+      expect(mocks.requestSendingOrderCheck).toHaveBeenCalledWith(
+        expect.objectContaining({ forwardingDomain: normalized }),
+        expect.any(String),
+      );
+      expect(mocks.setupRoleSending).toHaveBeenCalledWith(
+        database,
+        expect.objectContaining({ forwardingDomain: normalized }),
+      );
+    },
+  );
 
   it.each([
     "",
-    "https://client.example.test/careers",
+    "ftp://client.example.test/careers",
     "https://user:password@client.example.test",
     "localhost",
     "warpcareers.com",
+    "https://warpcareers.com/careers?source=outreach#jobs",
   ])(
     "refuses unusable forwarding %s before simulation or a write",
     async (forwardingDomain) => {

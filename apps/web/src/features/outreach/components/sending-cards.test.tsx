@@ -1791,10 +1791,14 @@ describe("SetupSendingDialog", () => {
     );
     expect(forwarding).toHaveValue("warp.example.test");
     fireEvent.change(forwarding, {
-      target: { value: "https://www.client.example.test/" },
+      target: {
+        value: "https://Jobs.Example.test/Careers?Team=Product#Openings",
+      },
     });
     fireEvent.blur(forwarding);
-    expect(forwarding).toHaveValue("www.client.example.test");
+    expect(forwarding).toHaveValue(
+      "https://jobs.example.test/Careers?Team=Product#Openings",
+    );
     typePerson(1, {
       firstName: "Jamie",
       lastName: "Example",
@@ -1809,11 +1813,15 @@ describe("SetupSendingDialog", () => {
     );
     const submitted = mocks.setupRoleSendingAction.mock
       .calls[0]?.[1] as FormData;
-    expect(submitted.get("forwardingDomain")).toBe("www.client.example.test");
+    expect(submitted.get("forwardingDomain")).toBe(
+      "https://jobs.example.test/Careers?Team=Product#Openings",
+    );
     expect(
       await screen.findByText(sendingCopy.order.feedback.domainTaken),
     ).toBeVisible();
-    expect(forwarding).toHaveValue("www.client.example.test");
+    expect(forwarding).toHaveValue(
+      "https://jobs.example.test/Careers?Team=Product#Openings",
+    );
   });
 
   it("requires the company website when the company has no domain", () => {
@@ -1845,7 +1853,11 @@ describe("SetupSendingDialog", () => {
   it.each([
     ["warpcareers.com", sendingCopy.order.fields.forwardingSelf],
     [
-      "https://client.example.test/careers",
+      "https://warpcareers.com/careers",
+      sendingCopy.order.fields.forwardingSelf,
+    ],
+    [
+      "ftp://client.example.test/careers",
       sendingCopy.order.fields.forwardingInvalid,
     ],
   ])("refuses the forwarding destination %s", (destination, message) => {
