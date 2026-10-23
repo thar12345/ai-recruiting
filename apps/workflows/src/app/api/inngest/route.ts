@@ -368,6 +368,7 @@ function createHandlers(config: WorkflowsConfig) {
             },
             store: database,
           },
+          database,
         ),
         createProvisionRoleSending(
           client,

@@ -460,9 +460,11 @@ describe("schema compatibility", () => {
     // no runtime calls the helper directly, so no minimum moves.
     // The complete sending-summary read is a new web door. Existing workers
     // retain their contracts; the additive migration keeps the runtime floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261022191504");
+    // Retained attribution adds worker-only retry doors. The new worker requires
+    // this head; existing runtimes remain compatible, so the database floor stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261023154803");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261021042258");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023154803");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(

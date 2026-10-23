@@ -161,6 +161,16 @@ uuid>`, for example `v1|instantly_leads_add|<batch id>`. Orders use
 - `reconcile-sending-v1` is the polling backstop. It ensures webhooks, reads
   history, and recovers controls, campaigns, leads, reply handoffs and Triage
   reply sends.
+- Retained outbound evidence has a local retry queue independent of provider
+  history watermarks. The reconciler calls the bounded pass in
+  `packages/application/src/sending/retained-attribution.ts` before scanning
+  provider history, with its own bounded share of the run budget. Worker-only database doors recheck one resource per
+  transaction through the existing identity, copy and acknowledgement guards.
+  Earlier sends establish subject evidence for later threaded follow-ups.
+  Matching historical copies can fulfill one physical position while their
+  exact execution remains unknown. Retries preserve evidence retention and
+  send counts; they create no message, send intent or provider call. Only
+  identifiers and aggregate outcomes leave PostgreSQL.
 - Historical duplicate sends are corrected only through
   `private.correct_duplicate_physical_send_history`, granted to
   `provena_release_operator`. The door is defined in

@@ -736,3 +736,49 @@ describe("reconcile-sending-v1", () => {
     );
   });
 });
+
+it("retries retained send evidence in its own checkpoint even without provider history", async () => {
+  const database: ReconcileSendingDatabase = {
+    admitEmailRead: vi.fn(),
+    claimNext: vi.fn().mockResolvedValue(null),
+    settle: vi.fn(),
+  };
+  const retained = {
+    listRetryableSendingAttribution: vi
+      .fn()
+      .mockResolvedValue(["00000000-0000-4000-8000-000000000001"]),
+    retryRetainedSendingAttribution: vi.fn().mockResolvedValue("attributed"),
+  };
+  const function_ = createReconcileSending(
+    new Inngest({ id: "retained-attribution-test", isDev: true }),
+    database,
+    null,
+    null,
+    null,
+    null,
+    { now: () => now, token: () => "token" },
+    null,
+    null,
+    null,
+    undefined,
+    null,
+    null,
+    null,
+    retained,
+  );
+  const result = await inngestCheckpoints({
+    function: function_,
+    events: [
+      { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
+    ],
+  }).run();
+  expect(result.error).toBeUndefined();
+  expect(retained.listRetryableSendingAttribution).toHaveBeenCalledWith({
+    limit: 50,
+    now,
+  });
+  expect(retained.retryRetainedSendingAttribution).toHaveBeenCalledWith({
+    evidenceId: "00000000-0000-4000-8000-000000000001",
+    now,
+  });
+});
