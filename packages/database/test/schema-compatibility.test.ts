@@ -462,7 +462,9 @@ describe("schema compatibility", () => {
     // retain their contracts; the additive migration keeps the runtime floor.
     // Retained attribution adds worker-only retry doors. The new worker requires
     // this head; existing runtimes remain compatible, so the database floor stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261023154803");
+    // Text ampersand normalization replaces an internal helper in place without
+    // changing any door or row shape, so all runtime minimums stay unchanged.
+    expect(MAX_SCHEMA_REVISION).toBe("20261023202918");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023154803");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
