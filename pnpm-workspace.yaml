@@ -24,6 +24,9 @@ overrides:
   postcss-selector-parser: "7.1.6"
   fast-copy: "4.1.0"
   "@modelcontextprotocol/sdk": "1.32.0"
+  # GHSA-mrhx-c7xc-m3w5 requires bounded collections to reject before parsing
+  # their elements; keep Vercel and other transitive v4 consumers patched too.
+  "zod@>=4.0.0 <4.6.6": "4.6.6"
   # Vite 8.2 embeds launch-editor affected by GHSA-587h-7wmj-h5pm.
   "vite@>=8.2.0 <8.2.4": "8.2.4"
   js-yaml: "4.3.2"
