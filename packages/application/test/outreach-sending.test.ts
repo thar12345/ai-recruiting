@@ -84,9 +84,11 @@ function snapshot(
     }),
     companyId: "44444444-4444-4444-8444-444444444444",
     companyName: "Warp",
+    companyPrimaryDomain: "warp.example",
     companySlug: "warp",
     domain: Object.freeze({
       domainName: "warpcareers.com",
+      forwardingDomain: "warp.example",
       failureCode: null,
       id: "55555555-5555-4555-8555-555555555555",
       orderedAt: hoursBefore(600),
@@ -354,6 +356,7 @@ describe("setting up a Role's sending", () => {
     ...actor,
     correlationId: "88888888-8888-4888-8888-888888888888",
     domainName: "WarpCareers.com",
+    forwardingDomain: "warp.example",
     idempotencyKey: "setup-1",
     inboxes: Object.freeze([draft()]),
     roleId: "66666666-6666-4666-8666-666666666666",
@@ -363,6 +366,7 @@ describe("setting up a Role's sending", () => {
     const sendingPort = port();
     const result = await setupRoleSending(sendingPort, {
       ...command,
+      forwardingDomain: " https://WWW.Client.Example.Test/ ",
       inboxes: Object.freeze([
         draft({
           firstName: " Sarah ",
@@ -376,6 +380,7 @@ describe("setting up a Role's sending", () => {
     expect(sendingPort.setupRoleSending).toHaveBeenCalledWith(
       expect.objectContaining({
         domainName: "warpcareers.com",
+        forwardingDomain: "www.client.example.test",
         inboxes: [
           {
             firstName: "Sarah",
@@ -387,6 +392,29 @@ describe("setting up a Role's sending", () => {
       }),
     );
   });
+
+  it.each([
+    "",
+    "https://client.example.test/careers",
+    "https://client.example.test:8443/",
+    "client.example.test?source=sending",
+    "https://WarpCareers.com/",
+    "localhost",
+  ])(
+    "refuses forwarding destination %s before persisting an order",
+    async (forwardingDomain) => {
+      const sendingPort = port();
+      const result = await setupRoleSending(sendingPort, {
+        ...command,
+        forwardingDomain,
+      });
+      expect(result).toEqual({
+        error: { code: "invalid_order_request", kind: "validation" },
+        ok: false,
+      });
+      expect(sendingPort.setupRoleSending).not.toHaveBeenCalled();
+    },
+  );
 
   // Two mailboxes at one address is one mailbox, and the person the CPL typed
   // first is the one that survives.

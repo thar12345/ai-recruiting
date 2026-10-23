@@ -31,6 +31,7 @@ function domainColumns(overrides: Record<string, unknown> = {}) {
 function intentRow(overrides: Record<string, unknown> = {}) {
   return {
     ...domainColumns(),
+    forwardingDomain: "company.example.test",
     email: `first@${domainName}`,
     firstName: "Sample",
     lastName: "Mailbox",
@@ -45,6 +46,7 @@ function intentRow(overrides: Record<string, unknown> = {}) {
 function emptyMailboxRow(overrides: Record<string, unknown> = {}) {
   return {
     ...domainColumns(overrides),
+    forwardingDomain: "company.example.test",
     email: null,
     firstName: null,
     lastName: null,
@@ -86,6 +88,7 @@ describe("provisioning repository intent", () => {
     expect(intent).toEqual({
       companyId,
       domainName,
+      forwardingDomain: "company.example.test",
       domainStatus: "requested",
       failureCode: null,
       mailboxes: [
@@ -110,7 +113,7 @@ describe("provisioning repository intent", () => {
     expect(Object.isFrozen(intent)).toBe(true);
     expect(Object.isFrozen(intent?.mailboxes)).toBe(true);
     expect(sqlText(execute)).toContain(
-      "from private.load_role_sending_intent(",
+      "from private.load_role_sending_intent_with_forwarding(",
     );
     expect(execute.mock.calls[0]?.slice(1)).toEqual([sendingDomainId]);
   });
@@ -132,6 +135,7 @@ describe("provisioning repository intent", () => {
         domainStatus: "failed",
         failureCode: "payment_failed",
       }),
+      forwardingDomain: "company.example.test",
       mailboxes: [],
     });
   });
@@ -172,6 +176,18 @@ describe("provisioning repository intent", () => {
     ["a blank address", [intentRow({ email: " " })]],
     ["a blank domain name", [intentRow({ domainName: " " })]],
     [
+      "an invalid forwarding target",
+      [intentRow({ forwardingDomain: "127.0.0.1" })],
+    ],
+    [
+      "a noncanonical forwarding target",
+      [intentRow({ forwardingDomain: "https://company.example.test" })],
+    ],
+    [
+      "inconsistent forwarding targets",
+      [intentRow(), intentRow({ forwardingDomain: "other.example.test" })],
+    ],
+    [
       "a failure code with a space",
       [intentRow({ failureCode: "Payment Failed" })],
     ],
@@ -208,13 +224,20 @@ describe("provisioning repository intent", () => {
   });
 });
 
+function mailboxIntentRow(overrides: Record<string, unknown> = {}) {
+  const row: Record<string, unknown> = { ...intentRow(overrides) };
+  delete row.forwardingDomain;
+  return row;
+}
+
 describe("provisioning repository mailbox intent", () => {
   it("loads one mailbox with its domain", async () => {
-    const execute = vi
-      .fn<ProvisioningQueryExecutor>()
-      .mockResolvedValue([
-        intentRow({ domainStatus: "warming", mailboxWarmupStatus: "retired" }),
-      ]);
+    const execute = vi.fn<ProvisioningQueryExecutor>().mockResolvedValue([
+      mailboxIntentRow({
+        domainStatus: "warming",
+        mailboxWarmupStatus: "retired",
+      }),
+    ]);
 
     await expect(
       createProvisioningRepository(execute).loadRoleSendingMailboxIntent({
@@ -238,7 +261,7 @@ describe("provisioning repository mailbox intent", () => {
     const execute = vi
       .fn<ProvisioningQueryExecutor>()
       .mockResolvedValue([
-        intentRow({ mailboxReleased: true, roleArchived: true }),
+        mailboxIntentRow({ mailboxReleased: true, roleArchived: true }),
       ]);
 
     await expect(
@@ -261,7 +284,7 @@ describe("provisioning repository mailbox intent", () => {
   ])("refuses %s", async (_label, overrides) => {
     const execute = vi
       .fn<ProvisioningQueryExecutor>()
-      .mockResolvedValue([intentRow(overrides)]);
+      .mockResolvedValue([mailboxIntentRow(overrides)]);
 
     await expectRepositoryError(
       createProvisioningRepository(execute).loadRoleSendingMailboxIntent({
@@ -286,7 +309,7 @@ describe("provisioning repository mailbox intent", () => {
   });
 
   it.each([
-    ["two rows", [intentRow(), intentRow()]],
+    ["two rows", [mailboxIntentRow(), mailboxIntentRow()]],
     ["no mailbox", [emptyMailboxRow()]],
   ])("rejects a mailbox answer with %s", async (_label, rows) => {
     const execute = vi.fn<ProvisioningQueryExecutor>().mockResolvedValue(rows);

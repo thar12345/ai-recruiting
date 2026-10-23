@@ -26,16 +26,39 @@ describe("sending order request schema", () => {
     expect(
       sendingOrderRequestSchema.parse({
         domainName: "northwindcareers.com",
+        forwardingDomain: " https://Northwind.io/ ",
         mailboxes: [{ ...mailbox, localPart: " Sarah.Chen " }],
         mode: "simulate",
         product: "google",
       }),
     ).toEqual({
       domainName: "northwindcareers.com",
+      forwardingDomain: "northwind.io",
       mailboxes: [{ ...mailbox, localPart: "sarah.chen" }],
       mode: "simulate",
       product: "google",
     });
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["null", null],
+    ["blank", " "],
+    ["local host", "localhost"],
+    ["self-forwarding", "https://NORTHWINDCAREERS.com/"],
+    ["path", "https://northwind.io/careers"],
+    ["query", "https://northwind.io/?from=careers"],
+    ["credentials", "https://person:password@northwind.io"],
+  ])("rejects a %s forwarding destination", (_label, forwardingDomain) => {
+    expect(
+      sendingOrderRequestSchema.safeParse({
+        domainName: "northwindcareers.com",
+        forwardingDomain,
+        mailboxes: [mailbox],
+        mode: "simulate",
+        product: "google",
+      }).success,
+    ).toBe(false);
   });
 
   it.each([
@@ -46,6 +69,7 @@ describe("sending order request schema", () => {
       "no mailboxes",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: [],
         mode: "simulate",
         product: "google",
@@ -55,6 +79,7 @@ describe("sending order request schema", () => {
       "six mailboxes",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: Array.from({ length: 6 }, (_, index) => ({
           ...mailbox,
           localPart: `inbox${String(index)}`,
@@ -67,6 +92,7 @@ describe("sending order request schema", () => {
       "a plus-addressed local part",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: [{ ...mailbox, localPart: "recruiting+tag" }],
         mode: "simulate",
         product: "google",
@@ -76,6 +102,7 @@ describe("sending order request schema", () => {
       "a blank first name",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: [{ ...mailbox, firstName: "  " }],
         mode: "simulate",
         product: "google",
@@ -85,6 +112,7 @@ describe("sending order request schema", () => {
       "an unknown product",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: [mailbox],
         mode: "simulate",
         product: "outlook",

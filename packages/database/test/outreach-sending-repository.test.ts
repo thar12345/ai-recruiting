@@ -51,10 +51,12 @@ const summaryRow = Object.freeze({
   clientReviewedVersionId: null,
   companyId,
   companyName: "Warp",
+  companyPrimaryDomain: "warp.example",
   companySlug: "warp",
   currentVersionId: versionId,
   domainFailureCode: null,
   domainName: "warpcareers.com",
+  domainForwardingDomain: "warp.example",
   domainOrderedAt: orderedAt,
   domainProvisioningStartedAt: provisioningStartedAt,
   domainStatus: "ready",
@@ -119,6 +121,7 @@ function setupCommand(
     ...actor,
     correlationId,
     domainName: "warpcareers.com",
+    forwardingDomain: "warp.example",
     idempotencyKey: "setup-1",
     inboxes: Object.freeze([
       {
@@ -162,6 +165,53 @@ function launchCommand(
 }
 
 describe("loading the Role outreach setup", () => {
+  it("keeps the captured target separate from a changed company website", async () => {
+    const execute = executorReturning(
+      [{ ...summaryRow, companyPrimaryDomain: "new-company.example.test" }],
+      [inboxRow],
+    );
+    const setup = await repository(execute).loadRoleOutreachSetup(
+      actor,
+      roleId,
+    );
+    expect(setup?.companyPrimaryDomain).toBe("new-company.example.test");
+    expect(setup?.domain?.forwardingDomain).toBe("warp.example");
+    expect(vi.mocked(execute).mock.calls[0]?.[0].join(" ")).toContain(
+      "private.load_role_outreach_summary_with_forwarding(",
+    );
+  });
+
+  it("preserves an unknown legacy destination without inventing forwarding", async () => {
+    const setup = await repository(
+      executorReturning(
+        [{ ...summaryRow, domainForwardingDomain: null }],
+        [inboxRow],
+      ),
+    ).loadRoleOutreachSetup(actor, roleId);
+    expect(setup?.companyPrimaryDomain).toBe("warp.example");
+    expect(setup?.domain?.forwardingDomain).toBeNull();
+  });
+
+  it.each([
+    undefined,
+    42,
+    "",
+    "Warp.Example",
+    "https://warp.example/",
+    "warp.example/careers",
+  ])(
+    "rejects an invalid captured forwarding destination %s",
+    async (domainForwardingDomain) => {
+      const execute = executorReturning([
+        { ...summaryRow, domainForwardingDomain },
+      ]);
+      await expect(
+        repository(execute).loadRoleOutreachSetup(actor, roleId),
+      ).rejects.toThrow(safeDatabaseError);
+      expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each([null, undefined, -1, 1.5, "1", Number.NaN])(
     "fails closed on invalid name-blocker count %s",
     async (unusableRecipientNameCount) => {
@@ -223,6 +273,7 @@ describe("loading the Role outreach setup", () => {
 
     expect(setup).toMatchObject({
       companyName: "Warp",
+      companyPrimaryDomain: "warp.example",
       domain: { domainName: "warpcareers.com", id: domainId, status: "ready" },
       policy: {
         inboxDailySendCap: 15,
@@ -284,6 +335,7 @@ describe("loading the Role outreach setup", () => {
 
     expect(setup?.domain).toEqual({
       domainName: "warpcareers.com",
+      forwardingDomain: "warp.example",
       failureCode: "domain_unavailable",
       id: domainId,
       orderedAt,
@@ -310,6 +362,7 @@ describe("loading the Role outreach setup", () => {
 
     expect(setup?.domain).toEqual({
       domainName: "warpcareers.com",
+      forwardingDomain: "warp.example",
       failureCode: null,
       id: domainId,
       orderedAt,
@@ -469,6 +522,41 @@ describe("setting up a Role's sending", () => {
       sendingDomainId: domainId,
     });
   });
+
+  it("passes the captured target as its own SQL parameter", async () => {
+    const execute = executorReturning([setUpRow]);
+    const command = setupCommand({ forwardingDomain: "client.example.test" });
+    await repository(execute).setupRoleSending(command);
+    expect(vi.mocked(execute).mock.calls[0]?.slice(1)).toEqual([
+      memberId,
+      authUserId,
+      roleId,
+      command.domainName,
+      "client.example.test",
+      JSON.stringify(command.inboxes),
+      command.idempotencyKey,
+      correlationId,
+    ]);
+  });
+
+  it.each([
+    "",
+    "https://client.example.test/",
+    "Client.Example.Test",
+    "client.example.test/careers",
+    "warpcareers.com",
+  ])(
+    "refuses invalid or noncanonical destination %s without querying",
+    async (forwardingDomain) => {
+      const execute = executorReturning([setUpRow]);
+      await expect(
+        repository(execute).setupRoleSending(
+          setupCommand({ forwardingDomain }),
+        ),
+      ).rejects.toThrow(safeDatabaseError);
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
 
   it("maps a replayed setup as the same domain", async () => {
     const result = await repository(

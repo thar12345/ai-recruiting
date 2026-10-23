@@ -239,6 +239,8 @@ values (
   'America/New_York',
   '00000000-0000-4000-8000-000000002811'
 );
+update app.companies set primary_domain = slug::text || '.example.test' where primary_domain is null;
+
 
 -- One Role per position retiring can meet once a campaign exists, plus one
 -- whose mailbox has sent and one with nothing set up at all.

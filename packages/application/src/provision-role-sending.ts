@@ -3,6 +3,7 @@ import type {
   ProviderEffectIdentity,
   ProviderReconciliationOutcome,
 } from "@provena/domain";
+import { normalizeSendingForwardingDomain } from "@provena/domain";
 
 import type { OperatorAlertPort } from "./operator-alerts.ts";
 import type {
@@ -233,8 +234,7 @@ function indeterminate(
 function orderRequest(
   domainName: string,
   mailboxes: readonly RoleSendingIntentMailbox[],
-  orderType: DomainOrderRequest["orderType"],
-): DomainOrderRequest {
+): Pick<DomainOrderRequest, "domainName" | "mailboxes" | "product"> {
   return Object.freeze({
     domainName,
     mailboxes: Object.freeze(
@@ -242,7 +242,6 @@ function orderRequest(
         Object.freeze({ firstName, lastName, localPart }),
       ),
     ),
-    orderType,
     product: "google",
   });
 }
@@ -299,19 +298,33 @@ async function reconcileDomainOrder(
   run: Run,
   provider: SendingInfrastructurePort,
   domainName: string,
+  forwardingDomain: string,
   identity: ProviderEffectIdentity,
 ): Promise<ProviderReconciliationOutcome> {
   const listed = await provider.listOrderedDomains(callContext(run, identity));
   if (listed.outcome !== "accepted") return indeterminate(listed);
   const wanted = normalize(domainName);
   const observedAt = run.now();
-  const present = listed.value.some(
+  const present = listed.value.find(
     (domain) =>
       normalize(domain.domainName) === wanted && domain.cancelledAt === null,
   );
-  return present
-    ? Object.freeze({ externalId: domainName, observedAt, state: "confirmed" })
-    : Object.freeze({ observedAt, state: "absent" });
+  if (present === undefined)
+    return Object.freeze({ observedAt, state: "absent" });
+  if (
+    normalizeSendingForwardingDomain(present.forwardingDomain) !==
+    forwardingDomain
+  ) {
+    return Object.freeze({
+      reasonCode: "forwarding_domain_mismatch",
+      state: "indeterminate",
+    });
+  }
+  return Object.freeze({
+    externalId: domainName,
+    observedAt,
+    state: "confirmed",
+  });
 }
 
 /** A placed extra-accounts order is the mailbox in the domain's account list. */
@@ -547,7 +560,10 @@ export async function provisionRoleSending(
       outcome: "already_handled",
     });
 
-  if (intent.domainStatus === "provisioning") {
+  if (
+    intent.domainStatus === "provisioning" &&
+    intent.forwardingDomain === null
+  ) {
     // The sync lists requested domains and moves one to provisioning on the
     // first account it observes at the provider, which can land between the
     // provider accepting the order and the run recording it. A provisioning
@@ -560,7 +576,14 @@ export async function provisionRoleSending(
     });
     return alreadyHandled();
   }
-  if (intent.domainStatus !== "requested") return alreadyHandled();
+  const observedBeforeSettlement = orderableDomainStatuses.has(
+    intent.domainStatus,
+  );
+  if (
+    intent.domainStatus !== "requested" &&
+    !(observedBeforeSettlement && intent.forwardingDomain !== null)
+  )
+    return alreadyHandled();
 
   const fingerprint: ProviderEffectFingerprint = Object.freeze({
     effectName: domainOrderEffectName,
@@ -575,6 +598,8 @@ export async function provisionRoleSending(
   const failed = async (
     failureCode: SendingOrderFailureCode,
   ): Promise<ProvisionRoleSendingResult> => {
+    if (observedBeforeSettlement)
+      return blocked(run, fingerprint, mailboxCount, failureCode);
     await recordFailed(failureCode);
     return finish(run, { failureCode, mailboxCount, outcome: "failed" });
   };
@@ -593,16 +618,60 @@ export async function provisionRoleSending(
   // A blank name invalidates the whole order at the provider.
   if (hasBlankName(intent.mailboxes)) return failed("mailbox_invalid");
 
+  const forwardingDomain = normalizeSendingForwardingDomain(
+    intent.forwardingDomain,
+  );
+  if (
+    forwardingDomain === null ||
+    forwardingDomain !== intent.forwardingDomain ||
+    forwardingDomain === normalize(intent.domainName)
+  ) {
+    return blocked(run, fingerprint, mailboxCount, "forwarding_domain_invalid");
+  }
+
   const provider = ports.provider;
   if (provider === null) return failed("provider_not_configured");
 
-  const request = orderRequest(intent.domainName, intent.mailboxes, "dfy");
+  const request: DomainOrderRequest = Object.freeze({
+    ...orderRequest(intent.domainName, intent.mailboxes),
+    forwardingDomain,
+    orderType: "dfy",
+  });
+  const reconcile = async (
+    identity: ProviderEffectIdentity,
+  ): Promise<ProviderReconciliationOutcome> => {
+    const result = await reconcileDomainOrder(
+      run,
+      provider,
+      intent.domainName,
+      forwardingDomain,
+      identity,
+    );
+    return observedBeforeSettlement && result.state === "absent"
+      ? Object.freeze({
+          reasonCode: "ordered_domain_unobserved",
+          state: "indeterminate",
+        })
+      : result;
+  };
   return runOrderEffect(run, {
     fingerprint,
     mailboxCount,
-    perform: (identity) => performDomainOrder(run, provider, request, identity),
-    reconcile: (identity) =>
-      reconcileDomainOrder(run, provider, intent.domainName, identity),
+    perform: async (identity) => {
+      if (!observedBeforeSettlement)
+        return performDomainOrder(run, provider, request, identity);
+      const observed = await reconcile(identity);
+      return observed.state === "confirmed"
+        ? Object.freeze({ outcome: "accepted", externalId: intent.domainName })
+        : Object.freeze({
+            outcome: "ambiguous",
+            reasonCode:
+              observed.state === "indeterminate"
+                ? observed.reasonCode
+                : "ordered_domain_unobserved",
+          });
+    },
+    reconcile,
     recordFailed,
     recordOrdered: async () => {
       const recorded = await ports.store.recordDomainOrdered({
@@ -674,11 +743,10 @@ export async function provisionRoleSendingMailbox(
   const provider = ports.provider;
   if (provider === null) return failed("provider_not_configured");
 
-  const request = orderRequest(
-    intent.domainName,
-    [intent.mailbox],
-    "extra_accounts",
-  );
+  const request: DomainOrderRequest = Object.freeze({
+    ...orderRequest(intent.domainName, [intent.mailbox]),
+    orderType: "extra_accounts",
+  });
   return runOrderEffect(run, {
     fingerprint,
     mailboxCount,

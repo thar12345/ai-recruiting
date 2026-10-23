@@ -24,14 +24,20 @@ after capture is in [triage.md](triage.md).
    `linkedin_only` or `blocked`. Recent contacts are reused before paying.
 4. **Sending setup.** `setupRoleSendingAction` in
    `apps/web/src/features/outreach/sending-actions.ts` records a lookalike domain
-   and a small number of mailboxes plus `provena/role-sending.setup.requested.v1`.
-   `provision-role-sending-v1` places the paid done-for-you order.
+   with a forwarding hostname and mailboxes, plus
+   `provena/role-sending.setup.requested.v1`. The forwarding input defaults to
+   `companies.primary_domain` and remains editable. A hostname or HTTP(S) root
+   URL is normalized to a hostname; missing, invalid and self-forwarding targets
+   are refused. The worker loads the captured destination through
+   `private.load_role_sending_intent_with_forwarding`.
+   `provision-role-sending-v1` includes it in simulation and the paid done-for-you order.
    `addRoleSendingMailboxAction` queues `role-sending.mailbox.requested.v1`. Domain
    availability checks go from web to the workflows internal sending-orders route.
    `reuseCompanySendingDomainAction` in
    `apps/web/src/features/outreach/company-sending-actions.ts` selects a mapped
    domain from the Role's Company. It creates a separate Role setup and queues
-   only mailbox orders, which provisioning sends as `extra_accounts`.
+   only mailbox orders, which provisioning sends as `extra_accounts` without
+   changing forwarding.
 5. **Warm-up and identity.** `reconcile-provider-v1` syncs provider accounts and
    warm-up analytics into `sending_inboxes`. Launch requires the warm-up floor and
    health threshold from `app.sending_warmup_policy`, plus a verified sender
@@ -273,6 +279,12 @@ environment-wide concurrency 1.
 - A Company domain can serve multiple Roles. Each inbox belongs to exactly one
   Role setup, and its address stays claimed after retirement. A company-domain
   lock serializes address claims. Reuse checks Company scope and the Role revision.
+- `company_sending_domains.forwarding_domain` freezes the ordered destination
+  across Role reuse, retries and company website edits. Legacy null values do
+  not initiate a new domain purchase. Reconciliation confirms an ambiguous order
+  only when the observed forwarding destination matches the captured hostname;
+  a mismatch remains unresolved and raises an operator task without buying again.
+  This check is in `packages/application/src/provision-role-sending.ts`.
 - Warm-up, readiness, capacity and retirement belong to each Role's own inboxes.
   Retiring one setup leaves the company domain and other Role setups intact.
 - Archiving a Role releases its mailboxes. `private.archive_role` sets
@@ -281,7 +293,7 @@ environment-wide concurrency 1.
   `private.add_role_sending_mailbox` share-locks the Role, so an add and an
   archive of one Role run one after the other and no live mailbox is left
   unreleased on an archived Role. The archive makes no provider call. The worker loaders
-  `private.load_role_sending_intent` and `private.load_role_sending_mailbox_intent`
+  `private.load_role_sending_intent_with_forwarding` and `private.load_role_sending_mailbox_intent`
   report whether the Role is archived and whether each mailbox is released, and
   `provisionRoleSending` and `provisionRoleSendingMailbox` in
   `packages/application/src/provision-role-sending.ts` return `blocked` with

@@ -2359,6 +2359,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 344"]),
     version: "20261022191504",
   }),
+  Object.freeze({
+    filename: "20261023064038_ordered_domain_forwarding.sql",
+    name: "ordered_domain_forwarding",
+    statements: Object.freeze(["select 345"]),
+    version: "20261023064038",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4120,7 +4126,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("weekly sending bridge retires while additive releases accept the deployed floor", async () => {
+test("weekly sending bridge stays retired and forwarding requires its runtime floor", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261021003621";
   let floor = "20261019064524";
@@ -4197,8 +4203,14 @@ test("weekly sending bridge retires while additive releases accept the deployed 
     );
     revision = "20261021042258";
     floor = "20261021042258";
-    await verifyHostedReleaseCompatibility(production, inventory);
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
     revision = MAX_SCHEMA_REVISION;
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
     await verifyHostedReleaseCompatibility(production, inventory);
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),

@@ -4,6 +4,7 @@ import {
   evaluateSendingInbox,
   normalizeInboxLocalPart,
   normalizeSendingDomainName,
+  normalizeSendingForwardingDomain,
   normalizeSendingIdentity,
   resolveRoleSendingCapacity,
   selectCampaignInbox,
@@ -35,6 +36,7 @@ export type OutreachActor = Readonly<{
 
 export type SendingDomainSnapshot = Readonly<{
   domainName: string;
+  forwardingDomain: string | null;
   /**
    * Why the order failed, as the provisioning worker recorded it. Null while
    * the domain has not failed, and null for a failed domain the loader cannot
@@ -69,6 +71,7 @@ export type RoleOutreachSetupSnapshot = Readonly<{
   campaign: CampaignSnapshot | null;
   companyId: string;
   companyName: string;
+  companyPrimaryDomain: string | null;
   companySlug: string;
   domain: SendingDomainSnapshot | null;
   hiringManagerEmail: string | null;
@@ -100,6 +103,7 @@ export type SetupRoleSendingCommand = OutreachActor &
   Readonly<{
     correlationId: string;
     domainName: string;
+    forwardingDomain: string;
     idempotencyKey: string;
     inboxes: readonly SendingInboxDraft[];
     roleId: string;
@@ -280,6 +284,7 @@ export type RoleOutreachSetup = Readonly<{
   campaign: CampaignSnapshot | null;
   campaignInbox: SendingInboxReadiness | null;
   companyName: string;
+  companyPrimaryDomain: string | null;
   companySlug: string;
   domain: SendingDomainSnapshot | null;
   hiringManagerName: string | null;
@@ -345,6 +350,7 @@ export function projectRoleOutreachSetup(
     campaign: snapshot.campaign,
     campaignInbox,
     companyName: snapshot.companyName,
+    companyPrimaryDomain: snapshot.companyPrimaryDomain,
     companySlug: snapshot.companySlug,
     domain: snapshot.domain,
     hiringManagerName: snapshot.hiringManagerName,
@@ -424,7 +430,14 @@ export async function setupRoleSending(
   command: SetupRoleSendingCommand,
 ): Promise<SetupRoleSendingResult> {
   const domainName = normalizeSendingDomainName(command.domainName);
-  if (!domainName.ok) {
+  const forwardingDomain = normalizeSendingForwardingDomain(
+    command.forwardingDomain,
+  );
+  if (
+    !domainName.ok ||
+    forwardingDomain === null ||
+    forwardingDomain === domainName.value
+  ) {
     return Object.freeze({
       error: orderError("invalid_order_request", "validation"),
       ok: false,
@@ -483,6 +496,7 @@ export async function setupRoleSending(
   const result = await port.setupRoleSending({
     ...command,
     domainName: domainName.value,
+    forwardingDomain,
     inboxes: Object.freeze(inboxes),
   });
 

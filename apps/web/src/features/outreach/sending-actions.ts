@@ -18,6 +18,10 @@ import {
   type SendingOrderResponse,
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
+import {
+  normalizeSendingDomainName,
+  normalizeSendingForwardingDomain,
+} from "@provena/domain";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -99,6 +103,20 @@ function inboxFieldErrors(
 const setupInputSchema = z
   .object({
     domainName: z.string().min(1).max(maximumDomainLength),
+    forwardingDomain: z
+      .string()
+      .max(2_048)
+      .transform((value, context) => {
+        const normalized = normalizeSendingForwardingDomain(value);
+        if (normalized === null) {
+          context.addIssue({
+            code: "custom",
+            message: "invalid_forwarding_domain",
+          });
+          return z.NEVER;
+        }
+        return normalized;
+      }),
     idempotencyKey: z.uuid(),
     inboxes: z
       .string()
@@ -343,18 +361,38 @@ export async function setupRoleSendingAction(
   const input = setupInputSchema.safeParse(
     exactFormData(
       formData,
-      new Set(["domainName", "idempotencyKey", "inboxes", "roleId"]),
+      new Set([
+        "domainName",
+        "forwardingDomain",
+        "idempotencyKey",
+        "inboxes",
+        "roleId",
+      ]),
     ),
   );
   if (!input.success) {
+    if (
+      input.error.issues.some((issue) => issue.path[0] === "forwardingDomain")
+    ) {
+      return state({ code: "invalid-forwarding-domain", status: "error" });
+    }
     const inboxFields = inboxFieldErrors(input.error, "inboxes");
     return inboxFields.length === 0
       ? state({ code: "invalid-order", status: "error" })
       : state({ code: "invalid-inbox-fields", inboxFields, status: "error" });
   }
 
+  const normalizedDomain = normalizeSendingDomainName(input.data.domainName);
+  if (
+    normalizedDomain.ok &&
+    normalizedDomain.value === input.data.forwardingDomain
+  ) {
+    return state({ code: "invalid-forwarding-domain", status: "error" });
+  }
+
   const simulation = sendingOrderRequestSchema.safeParse({
     domainName: input.data.domainName,
+    forwardingDomain: input.data.forwardingDomain,
     mailboxes: input.data.inboxes.map(({ firstName, lastName, localPart }) => ({
       firstName,
       lastName,
@@ -383,6 +421,7 @@ export async function setupRoleSendingAction(
       actorMemberId: actor.id,
       correlationId,
       domainName: input.data.domainName,
+      forwardingDomain: input.data.forwardingDomain,
       idempotencyKey: input.data.idempotencyKey,
       inboxes: input.data.inboxes,
       roleId: input.data.roleId,

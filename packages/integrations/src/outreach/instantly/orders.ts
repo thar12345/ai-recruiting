@@ -1,4 +1,4 @@
-import type { Instantly } from "@instantlyai/sdk";
+import { RequiredError, type Instantly } from "@instantlyai/sdk";
 import type {
   DomainOrderRequest,
   OrderedAccount,
@@ -8,6 +8,10 @@ import type {
   OrderSimulation,
   SendingInfrastructurePort,
 } from "@provena/application";
+import {
+  normalizeSendingDomainName,
+  normalizeSendingForwardingDomain,
+} from "@provena/domain";
 
 import { ProviderCallError } from "../execution.ts";
 import { parseResponse, type InstantlyCallRunner } from "./client.ts";
@@ -52,6 +56,22 @@ type OrderOperations = Pick<
 >;
 
 function toOrderBody(input: DomainOrderRequest, simulation: boolean) {
+  let forwardingDomain: string | undefined;
+  if (input.orderType === "dfy") {
+    const normalized =
+      typeof input.forwardingDomain === "string"
+        ? normalizeSendingForwardingDomain(input.forwardingDomain)
+        : null;
+    const sendingDomain = normalizeSendingDomainName(input.domainName);
+    if (
+      normalized === null ||
+      !sendingDomain.ok ||
+      normalized === sendingDomain.value
+    ) {
+      throw new RequiredError("forwardingDomain", "provider_request_invalid");
+    }
+    forwardingDomain = normalized;
+  }
   return {
     items: [
       {
@@ -62,6 +82,9 @@ function toOrderBody(input: DomainOrderRequest, simulation: boolean) {
         })),
         domain: input.domainName,
         email_provider: mailboxProductCodes[input.product],
+        ...(forwardingDomain === undefined
+          ? {}
+          : { forwarding_domain: forwardingDomain }),
       },
     ],
     order_type: input.orderType,

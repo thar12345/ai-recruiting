@@ -181,6 +181,7 @@ function inbox(overrides: Record<string, unknown> = {}) {
 function setupForm(inboxes: readonly Record<string, unknown>[]): FormData {
   const form = new FormData();
   form.append("domainName", "warpcareers.com");
+  form.append("forwardingDomain", "warp.example.test");
   form.append("idempotencyKey", idempotencyKey);
   form.append("inboxes", JSON.stringify(inboxes));
   form.append("roleId", roleId);
@@ -227,6 +228,44 @@ describe("the setup sending action", () => {
     );
   });
 
+  it("normalizes a pasted company website for simulation and durable intent", async () => {
+    const form = setupForm([inbox()]);
+    form.set("forwardingDomain", "https://www.Client.Example.test/");
+    await setupRoleSendingAction(idleSendingMutationState, form);
+    expect(mocks.requestSendingOrderCheck).toHaveBeenCalledWith(
+      expect.objectContaining({ forwardingDomain: "www.client.example.test" }),
+      expect.any(String),
+    );
+    expect(mocks.setupRoleSending).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({ forwardingDomain: "www.client.example.test" }),
+    );
+  });
+
+  it.each([
+    "",
+    "https://client.example.test/careers",
+    "https://user:password@client.example.test",
+    "localhost",
+    "warpcareers.com",
+  ])(
+    "refuses unusable forwarding %s before simulation or a write",
+    async (forwardingDomain) => {
+      mocks.createDatabase.mockClear();
+      const form = setupForm([inbox()]);
+      form.set("forwardingDomain", forwardingDomain);
+      await expect(
+        setupRoleSendingAction(idleSendingMutationState, form),
+      ).resolves.toEqual({
+        code: "invalid-forwarding-domain",
+        status: "error",
+      });
+      expect(mocks.requestSendingOrderCheck).not.toHaveBeenCalled();
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+      expect(mocks.setupRoleSending).not.toHaveBeenCalled();
+    },
+  );
+
   // The simulation is the only provider contact, and it happens before the
   // command opens a database connection rather than inside it.
   it("simulates the whole order before the database command", async () => {
@@ -250,6 +289,7 @@ describe("the setup sending action", () => {
       mocks.requestSendingOrderCheck.mock.calls[0]!;
     expect(request).toEqual({
       domainName: "warpcareers.com",
+      forwardingDomain: "warp.example.test",
       mailboxes: [
         { firstName: "Sarah", lastName: "Chen", localPart: "sarah" },
         { firstName: "Sarah", lastName: "Chen", localPart: "priya" },

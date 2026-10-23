@@ -15,6 +15,7 @@ installNetworkGuard();
 
 const GOOGLE_ORDER: DomainOrderRequest = Object.freeze({
   domainName: DOMAIN,
+  forwardingDomain: "northwind.io",
   mailboxes: Object.freeze([
     Object.freeze({ firstName: "Sarah", lastName: "Chen", localPart: "sarah" }),
     Object.freeze({
@@ -52,10 +53,67 @@ const EXPECTED_GOOGLE_ITEMS = [
     ],
     domain: DOMAIN,
     email_provider: 1,
+    forwarding_domain: "northwind.io",
   },
 ];
 
 describe("order request shape", () => {
+  it.each(["simulateDomainOrder", "placeDomainOrder"] as const)(
+    "%s refuses invalid or self-forwarding destinations before dispatch",
+    async (method) => {
+      for (const forwardingDomain of [
+        "",
+        "localhost",
+        DOMAIN,
+        `https://${DOMAIN}/`,
+        `https://${DOMAIN}/careers`,
+      ]) {
+        const harness = createHarness(() =>
+          jsonResponse(fixture("dfy-order-simulation-valid.json")),
+        );
+
+        await expect(
+          harness.adapter[method](
+            { ...GOOGLE_ORDER, forwardingDomain },
+            context(),
+          ),
+        ).resolves.toEqual({
+          errorCode: "provider_request_invalid",
+          kind: "invalid_request",
+          outcome: "rejected",
+          retryable: false,
+        });
+        expect(harness.requests).toEqual([]);
+        expect(harness.events[0]?.statusBucket).toBe("no_response");
+      }
+    },
+  );
+
+  it.each(["simulateDomainOrder", "placeDomainOrder"] as const)(
+    "%s refuses a missing forwarding destination before dispatch",
+    async (method) => {
+      const harness = createHarness(() =>
+        jsonResponse(fixture("dfy-order-simulation-valid.json")),
+      );
+      const order = {
+        domainName: GOOGLE_ORDER.domainName,
+        mailboxes: GOOGLE_ORDER.mailboxes,
+        orderType: GOOGLE_ORDER.orderType,
+        product: GOOGLE_ORDER.product,
+      };
+
+      await expect(
+        // @ts-expect-error A stale caller can still omit this required field at runtime.
+        harness.adapter[method](order, context()),
+      ).resolves.toMatchObject({
+        errorCode: "provider_request_invalid",
+        outcome: "rejected",
+        retryable: false,
+      });
+      expect(harness.requests).toEqual([]);
+    },
+  );
+
   it("simulates with simulation true, the order type, and Google as provider 1", async () => {
     const harness = createHarness(() =>
       jsonResponse(fixture("dfy-order-simulation-valid.json")),
@@ -91,6 +149,24 @@ describe("order request shape", () => {
     });
   });
 
+  it.each(["simulateDomainOrder", "placeDomainOrder"] as const)(
+    "%s normalizes a website root URL before sending the forwarding domain",
+    async (method) => {
+      const harness = createHarness(() =>
+        jsonResponse(fixture("dfy-order-simulation-valid.json")),
+      );
+
+      await harness.adapter[method](
+        { ...GOOGLE_ORDER, forwardingDomain: " https://Northwind.io/ " },
+        context(),
+      );
+
+      expect(harness.requests[0]?.body).toMatchObject({
+        items: EXPECTED_GOOGLE_ITEMS,
+      });
+    },
+  );
+
   it("sends AirMail as provider 2 and passes the extra_accounts order type through", async () => {
     const harness = createHarness(() =>
       jsonResponse(
@@ -119,6 +195,34 @@ describe("order request shape", () => {
     });
   });
 
+  it.each(["simulateDomainOrder", "placeDomainOrder"] as const)(
+    "%s omits forwarding when adding mailboxes to an existing domain",
+    async (method) => {
+      const harness = createHarness(() =>
+        jsonResponse(
+          fixture("dfy-order-simulation-extra-accounts-documented.json"),
+        ),
+      );
+      const order = {
+        ...AIRMAIL_EXTRA_ORDER,
+        forwardingDomain: "northwind.io",
+      };
+
+      // @ts-expect-error An extra-account caller cannot request a forwarding change.
+      await harness.adapter[method](order, context());
+
+      expect(harness.requests[0]?.body).toMatchObject({
+        order_type: "extra_accounts",
+      });
+      expect(JSON.stringify(harness.requests[0]?.body)).not.toContain(
+        "forwarding_domain",
+      );
+      expect(JSON.stringify(harness.requests[0]?.body)).not.toContain(
+        "northwind.io",
+      );
+    },
+  );
+
   it("authenticates every request with the key and keeps it out of telemetry", async () => {
     const harness = createHarness(() =>
       jsonResponse(fixture("dfy-order-simulation-valid.json")),
@@ -138,6 +242,7 @@ describe("order request shape", () => {
     expect(serializedEvents).not.toContain(API_KEY);
     expect(serializedEvents).not.toMatch(/bearer|authorization/iu);
     expect(serializedEvents).not.toContain(DOMAIN);
+    expect(serializedEvents).not.toContain("northwind.io");
     expect(serializedEvents).not.toMatch(/sarah|chen|sample|sender|@/iu);
   });
 });

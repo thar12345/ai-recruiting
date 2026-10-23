@@ -131,6 +131,8 @@ values (
   'America/New_York',
   '00000000-0000-4000-8000-000000002911'
 );
+update app.companies set primary_domain = slug::text || '.example.test' where primary_domain is null;
+
 
 -- One Role per state the launch command distinguishes, so no assertion has to
 -- undo another one's setup.

@@ -79,6 +79,7 @@ const mailboxes = [
 const domainRequest = { domainName, mode: "domain" } as const;
 const simulateRequest = {
   domainName,
+  forwardingDomain: "northwind.io",
   mailboxes,
   mode: "simulate",
   product: "google",
@@ -213,6 +214,21 @@ describe("POST /api/internal/sending-orders", () => {
       ["malformed JSON", "{"],
       ["an unknown mode", JSON.stringify({ domainName, mode: "order" })],
       ["an extra key", JSON.stringify({ ...domainRequest, price: 1 })],
+      [
+        "a missing forwarding domain",
+        JSON.stringify({ ...simulateRequest, forwardingDomain: undefined }),
+      ],
+      [
+        "an invalid forwarding domain",
+        JSON.stringify({ ...simulateRequest, forwardingDomain: "localhost" }),
+      ],
+      [
+        "a self-forwarding domain",
+        JSON.stringify({
+          ...simulateRequest,
+          forwardingDomain: `https://${domainName}`,
+        }),
+      ],
       [
         "an invalid local part",
         JSON.stringify({
@@ -368,15 +384,45 @@ describe("POST /api/internal/sending-orders", () => {
 
   describe("simulate mode", () => {
     it("answers valid", async () => {
+      const simulate = vi.spyOn(fake, "simulateDomainOrder");
       const body = await completed(await post(JSON.stringify(simulateRequest)));
 
       expect(body).toEqual({ outcome: "valid" });
       expect(fake.calls).toHaveLength(1);
+      expect(simulate).toHaveBeenCalledWith(
+        {
+          domainName,
+          forwardingDomain: "northwind.io",
+          mailboxes,
+          orderType: "dfy",
+          product: "google",
+        },
+        expect.objectContaining({ correlationId }),
+      );
       expect(fake.calls[0]?.description).toEqual({
         call: "simulate_domain_order",
         domainNameLength: domainName.length,
         mailboxCount: 2,
       });
+      expectSanitizedLogs();
+    });
+
+    it("passes the normalized website domain to the provider", async () => {
+      const simulate = vi.spyOn(fake, "simulateDomainOrder");
+
+      await completed(
+        await post(
+          JSON.stringify({
+            ...simulateRequest,
+            forwardingDomain: "https://Northwind.io/",
+          }),
+        ),
+      );
+
+      expect(simulate).toHaveBeenCalledWith(
+        expect.objectContaining({ forwardingDomain: "northwind.io" }),
+        expect.objectContaining({ correlationId }),
+      );
       expectSanitizedLogs();
     });
 

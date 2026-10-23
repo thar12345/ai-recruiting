@@ -54,6 +54,7 @@ export {
 } from "./company-logo.ts";
 export { normalizePublicSourceUrl } from "./public-source-url.ts";
 export { normalizeCompanyWebsiteDomain } from "./company-website-domain.ts";
+export { normalizeSendingForwardingDomain } from "./sending-forwarding-domain.ts";
 export {
   calendarDayMonthsBefore,
   partialDateDayBounds,

@@ -256,14 +256,103 @@ describe("provisionRoleSending", () => {
     assertTelemetryClean();
   });
 
+  it("uses the captured forwarding destination for simulation and purchase", async () => {
+    const simulation = vi.spyOn(provider, "simulateDomainOrder");
+    const placement = vi.spyOn(provider, "placeDomainOrder");
+    await setup();
+    expect(simulation.mock.calls[0]?.[0]).toMatchObject({
+      orderType: "dfy",
+      forwardingDomain: "company.example.test",
+    });
+    expect(placement.mock.calls[0]?.[0]).toEqual(simulation.mock.calls[0]?.[0]);
+    expect(JSON.stringify(telemetry.events)).not.toContain(
+      "company.example.test",
+    );
+  });
+
+  it.each([null, "", "https://company.example.test", "127.0.0.1", domainName])(
+    "refuses untrusted or missing captured forwarding target %s before provider calls",
+    async (forwardingDomain) => {
+      const domain = store.domains.get(domainId);
+      if (domain === undefined) throw new Error("domain lost");
+      domain.forwardingDomain = forwardingDomain;
+      expect(await setup()).toMatchObject({
+        outcome: "blocked",
+        reasonCode: "forwarding_domain_invalid",
+      });
+      expect(provider.calls).toEqual([]);
+      expect(domain.status).toBe("requested");
+    },
+  );
+
+  it.each(["provisioning", "warming", "ready"] as const)(
+    "reconciles a %s domain promoted by sync without buying it again",
+    async (status) => {
+      const domain = store.domains.get(domainId);
+      if (domain === undefined) throw new Error("domain lost");
+      domain.status = status;
+      provider.script("listOrderedDomains", {
+        outcome: "accepted",
+        value: [
+          {
+            cancelledAt: null,
+            createdAt: start,
+            domainName,
+            forwardingDomain: "https://company.example.test/",
+            preWarmedUp: false,
+          },
+        ],
+      });
+      expect(await setup()).toMatchObject({ outcome: "ordered" });
+      expect(providerCalls()).toEqual(["listOrderedDomains"]);
+      expect(domain.status).toBe(status);
+      expect(domain.providerMappingId).not.toBeNull();
+    },
+  );
+
+  it.each(["requested", "provisioning", "warming", "ready"] as const)(
+    "keeps a %s order unresolved when forwarding readback disagrees",
+    async (status) => {
+      const domain = store.domains.get(domainId);
+      if (domain === undefined) throw new Error("domain lost");
+      domain.status = status;
+      provider.behaveOnPlaceOrder(timedOut);
+      const mismatched = {
+        outcome: "accepted" as const,
+        value: [
+          {
+            cancelledAt: null,
+            createdAt: start,
+            domainName,
+            forwardingDomain: "different.example.test",
+            preWarmedUp: false,
+          },
+        ],
+      };
+      provider.script("listOrderedDomains", mismatched);
+      provider.script("listOrderedDomains", mismatched);
+      expect(await setup()).toMatchObject({
+        outcome: "ambiguous",
+        reasonCode: "forwarding_domain_mismatch",
+      });
+      expect(placements()).toBe(status === "requested" ? 1 : 0);
+      expect(domain.providerMappingId).toBeNull();
+      expect(alerts.alerts[0]).toMatchObject({
+        reasonCode: "forwarding_domain_mismatch",
+      });
+      await setup();
+      expect(placements()).toBe(status === "requested" ? 1 : 0);
+    },
+  );
+
   it("places one order when the same event is dispatched twice", async () => {
     const first = await setup();
     const second = await setup();
 
     expect(first).toMatchObject({ outcome: "ordered", replayed: false });
     expect(second).toMatchObject({
-      outcome: "already_handled",
-      domainStatus: "provisioning",
+      outcome: "ordered",
+      replayed: true,
     });
     expect(placements()).toBe(1);
     expect(store.mappings.size).toBe(1);
@@ -474,7 +563,7 @@ describe("provisionRoleSending", () => {
           cancelledAt: null,
           createdAt: start,
           domainName: domainName.toUpperCase(),
-          forwardingDomain: null,
+          forwardingDomain: "company.example.test",
           preWarmedUp: false,
         },
       ],
@@ -511,7 +600,7 @@ describe("provisionRoleSending", () => {
           cancelledAt: start,
           createdAt: start,
           domainName,
-          forwardingDomain: null,
+          forwardingDomain: "company.example.test",
           preWarmedUp: false,
         },
       ],
@@ -581,7 +670,7 @@ describe("provisionRoleSending", () => {
           cancelledAt: null,
           createdAt: start,
           domainName,
-          forwardingDomain: null,
+          forwardingDomain: "company.example.test",
           preWarmedUp: false,
         },
       ],
@@ -736,6 +825,7 @@ describe("provisionRoleSending", () => {
     const domain = store.domains.get(domainId);
     if (domain === undefined) throw new Error("domain lost");
     domain.status = "provisioning";
+    domain.forwardingDomain = null;
     domain.provisioningStartedAt = start;
 
     const result = await setup();
@@ -761,6 +851,7 @@ describe("provisionRoleSending", () => {
       const domain = store.domains.get(domainId);
       if (domain === undefined) throw new Error("domain lost");
       domain.status = status;
+      domain.forwardingDomain = null;
 
       const result = await setup();
 
