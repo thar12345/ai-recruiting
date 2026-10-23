@@ -1163,3 +1163,27 @@ describe("runtime database client", () => {
     await database.close();
   });
 });
+
+it("restricts retained attribution repair to an open worker handle", async () => {
+  const worker = createDatabase(connectionString, { runtime: "worker" });
+  const web = createDatabase(connectionString, { runtime: "web" });
+  const request = {
+    evidenceId: "00000000-0000-4000-8000-000000000001",
+    now: new Date("2026-10-23T15:00:00Z"),
+  };
+  prismaClient.queryRaw.mockResolvedValueOnce([{ outcome: "attributed" }]);
+  await expect(web.retryRetainedSendingAttribution(request)).rejects.toThrow(
+    RuntimeDatabaseError,
+  );
+  await expect(
+    web.listRetryableSendingAttribution({ limit: 50, now: request.now }),
+  ).rejects.toThrow(RuntimeDatabaseError);
+  await expect(worker.retryRetainedSendingAttribution(request)).resolves.toBe(
+    "attributed",
+  );
+  await worker.close();
+  await expect(worker.retryRetainedSendingAttribution(request)).rejects.toThrow(
+    RuntimeDatabaseError,
+  );
+  await web.close();
+});

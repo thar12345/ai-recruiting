@@ -164,3 +164,77 @@ describe("sending outbound evidence repository", () => {
     ).rejects.toBeInstanceOf(SendingOutboundEvidenceRepositoryError);
   });
 });
+
+describe("retained attribution repository", () => {
+  it("returns identifiers and closed outcomes only", async () => {
+    const execute = vi
+      .fn<SendingOutboundEvidenceQueryExecutor>()
+      .mockResolvedValueOnce([{ evidenceId: observationId }])
+      .mockResolvedValueOnce([{ outcome: "attributed" }]);
+    const store = createSendingOutboundEvidenceRepository(execute);
+    await expect(
+      store.listRetryableSendingAttribution({ limit: 50, now: acknowledgedAt }),
+    ).resolves.toEqual([observationId]);
+    await expect(
+      store.retryRetainedSendingAttribution({
+        evidenceId: observationId,
+        now: acknowledgedAt,
+      }),
+    ).resolves.toBe("attributed");
+    expect(execute.mock.calls.map((call) => call.slice(1))).toEqual([
+      [50, acknowledgedAt],
+      [observationId, acknowledgedAt],
+    ]);
+  });
+  it.each(
+    [
+      [],
+      [{ outcome: "sent" }],
+      [{ outcome: "attributed", body: "private" }],
+      [{ outcome: "attributed" }, { outcome: "attributed" }],
+    ].map((rows) => ({ rows })),
+  )("rejects an invalid repair result: %j", async ({ rows }) => {
+    const store = createSendingOutboundEvidenceRepository(
+      vi.fn().mockResolvedValue(rows),
+    );
+    await expect(
+      store.retryRetainedSendingAttribution({
+        evidenceId: observationId,
+        now: acknowledgedAt,
+      }),
+    ).rejects.toThrow(SendingOutboundEvidenceRepositoryError);
+  });
+  it.each(
+    [
+      [{ evidenceId: "invalid" }],
+      [{ evidenceId: observationId, body: "private" }],
+      [{ evidenceId: observationId }, { evidenceId: observationId }],
+    ].map((rows) => ({ rows })),
+  )("rejects unsafe or duplicate due rows: %j", async ({ rows }) => {
+    const store = createSendingOutboundEvidenceRepository(
+      vi.fn().mockResolvedValue(rows),
+    );
+    await expect(
+      store.listRetryableSendingAttribution({ limit: 50, now: acknowledgedAt }),
+    ).rejects.toThrow(SendingOutboundEvidenceRepositoryError);
+  });
+  it("validates bounds and hides driver errors", async () => {
+    const execute = vi
+      .fn()
+      .mockRejectedValue(new Error("private provider content"));
+    const store = createSendingOutboundEvidenceRepository(execute);
+    await expect(
+      store.listRetryableSendingAttribution({
+        limit: 101,
+        now: acknowledgedAt,
+      }),
+    ).rejects.toThrow(SendingOutboundEvidenceRepositoryError);
+    expect(execute).not.toHaveBeenCalled();
+    await expect(
+      store.retryRetainedSendingAttribution({
+        evidenceId: observationId,
+        now: acknowledgedAt,
+      }),
+    ).rejects.toThrow("Sending outbound evidence repository failure.");
+  });
+});

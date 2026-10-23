@@ -2467,3 +2467,8 @@ export {
   type SettleLinkedInImportRowCommand,
   type SettleLinkedInImportRowPortResult,
 } from "./linkedin-import.ts";
+
+export {
+  retryRetainedSendingAttribution,
+  type RetainedSendingAttributionPort,
+} from "./sending/retained-attribution.ts";

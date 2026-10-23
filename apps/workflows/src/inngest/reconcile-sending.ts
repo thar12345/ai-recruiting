@@ -13,6 +13,8 @@ import {
   type OperatorAlertPort,
   type ProviderIdempotencyPort,
   reconcileSendingHistory,
+  retryRetainedSendingAttribution,
+  type RetainedSendingAttributionPort,
   type ReconcileSendingHistorySummary,
   type ReplyClassificationDuePort,
   type ReplyClassificationJobStorePort,
@@ -282,6 +284,7 @@ export function createReconcileSending(
   dayControlRecovery: SendingDayControlRecovery | null = null,
   dayCommands: ReconcileSendingDayCommands | null = null,
   triage: ReconcileSendingTriageRuntime | null = null,
+  retainedAttribution: RetainedSendingAttributionPort | null = null,
 ) {
   const applicationControlDatabase =
     controlDatabase === null
@@ -301,6 +304,20 @@ export function createReconcileSending(
       const runStartedAt = await step.run("capture-reconcile-run-start", () =>
         dependencies.now().valueOf(),
       );
+      // Retained proofs get a small independent slice so a provider backlog
+      // cannot starve them. Failures stay in the reported retry queue.
+      const retainedAttributionSummary = await step.run(
+        "retry-retained-sending-attribution",
+        async () =>
+          retainedAttribution === null
+            ? null
+            : retryRetainedSendingAttribution(
+                retainedAttribution,
+                dependencies.now,
+                new Date(runStartedAt + 10_000),
+              ),
+      );
+
       const webhookSummary = await step.run(
         "ensure-instantly-webhooks",
         async () => {
@@ -828,6 +845,18 @@ export function createReconcileSending(
       await step.run("record-reconcile-sending-summary", () => {
         workflowsLogger.info(
           {
+            retained_attribution_failure_count:
+              retainedAttributionSummary?.failures ?? 0,
+            retained_attribution_deferred:
+              retainedAttributionSummary?.deferred ?? false,
+            retained_attribution_examined_count:
+              retainedAttributionSummary?.examined ?? 0,
+            retained_attribution_attributed_count:
+              retainedAttributionSummary?.attributed ?? 0,
+            retained_attribution_fulfilled_count:
+              retainedAttributionSummary?.fulfilled ?? 0,
+            retained_attribution_unresolved_count:
+              retainedAttributionSummary?.unresolved ?? 0,
             endpoint_call_count: summary.endpointCalls,
             endpoint_window_deferred: summary.endpointWindowDeferred,
             lease_lost_count: summary.leaseLost,

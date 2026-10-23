@@ -204,4 +204,81 @@ export async function verifyHistoryRepairRace(
     ],
   );
   assert.deepEqual(state.rows[0], { sent: 1, receipts: 1, deliveries: 2 });
+  const evidenceResult = await owner.query<{
+    id: string;
+    retention_expires_at: Date;
+  }>(
+    "select id,retention_expires_at from app.sending_outbound_evidence_acknowledgements where provider_connection_id=$1 and provider_resource_id=$2",
+    [connectionId, resource],
+  );
+  const retained = evidenceResult.rows[0];
+  assert(retained !== undefined);
+  await owner.query(
+    "grant provena_worker to postgres with inherit false, set true",
+  );
+  await Promise.all([
+    first.query("set role provena_worker"),
+    second.query("set role provena_worker"),
+  ]);
+  const retrySql =
+    "select outcome from private.retry_retained_sending_attribution($1,$2)";
+  const retryAt = new Date();
+  await first.query("begin");
+  const retryWinner = await first.query<{ outcome: string }>(retrySql, [
+    retained.id,
+    retryAt,
+  ]);
+  assert.equal(retryWinner.rows[0]?.outcome, "unresolved");
+  const retryPending = second.query<{ outcome: string }>(retrySql, [
+    retained.id,
+    retryAt,
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const retryBlocked = await owner.query<{ blocked: boolean }>(
+    "select cardinality(pg_blocking_pids($1::integer))>0 blocked",
+    [pid.rows[0]?.pid],
+  );
+  assert.equal(retryBlocked.rows[0]?.blocked, true);
+  await first.query("commit");
+  assert.equal((await retryPending).rows[0]?.outcome, "ineligible");
+  const retryState = await owner.query<{
+    sent: number;
+    retention_expires_at: Date;
+    attribution_retry_at: Date;
+  }>(
+    "select (select sent_count from app.mailbox_send_ledger where id=$1) sent,retention_expires_at,attribution_retry_at from app.sending_outbound_evidence_acknowledgements where id=$2",
+    [ledgerId, retained.id],
+  );
+  assert.equal(retryState.rows[0]?.sent, 1);
+  assert.equal(
+    retryState.rows[0]?.retention_expires_at.valueOf(),
+    retained.retention_expires_at.valueOf(),
+  );
+  assert.equal(
+    retryState.rows[0]?.attribution_retry_at.valueOf(),
+    retryAt.valueOf() + 300_000,
+  );
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    "select membership.id from app.campaign_memberships membership join app.sequence_enrollments enrollment on enrollment.campaign_membership_id=membership.id where enrollment.id=$1 for update of membership",
+    [id.enrollment],
+  );
+  const lockOrderPending = second.query<{ outcome: string }>(retrySql, [
+    retained.id,
+    new Date(retryAt.valueOf() + 300_000),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const lockOrderBlocked = await owner.query<{ blocked: boolean }>(
+    "select cardinality(pg_blocking_pids($1::integer))>0 blocked",
+    [pid.rows[0]?.pid],
+  );
+  assert.equal(lockOrderBlocked.rows[0]?.blocked, true);
+  // An operator holding the enrollment must still be able to read its evidence.
+  await owner.query(
+    "select id from app.sending_outbound_evidence_acknowledgements where id=$1 for share nowait",
+    [retained.id],
+  );
+  await owner.query("commit");
+  assert.equal((await lockOrderPending).rows[0]?.outcome, "unresolved");
 }

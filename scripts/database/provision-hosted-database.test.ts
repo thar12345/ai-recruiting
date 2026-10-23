@@ -2360,10 +2360,16 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261022191504",
   }),
   Object.freeze({
-    filename: "20261023064038_ordered_domain_forwarding.sql",
-    name: "ordered_domain_forwarding",
+    filename: "20261023154803_retry_retained_sending_attribution.sql",
+    name: "retry_retained_sending_attribution",
     statements: Object.freeze(["select 345"]),
-    version: "20261023064038",
+    version: "20261023154803",
+  }),
+  Object.freeze({
+    filename: "20261023192643_ordered_domain_forwarding.sql",
+    name: "ordered_domain_forwarding",
+    statements: Object.freeze(["select 346"]),
+    version: "20261023192643",
   }),
 ]);
 

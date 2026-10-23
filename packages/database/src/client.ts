@@ -80,6 +80,7 @@ import type {
   CompanySendingDomainsPort,
   OperatorAlertPort,
   OutboundEvidenceAcknowledgementPort,
+  RetainedSendingAttributionPort,
   ProvisionalSendPort,
   OutboxDispatchPort,
   ProviderIdempotencyPort,
@@ -450,6 +451,7 @@ export interface Database
     Partial<SendingWebhookRecoveryStore>,
     SendingWebhookDeliveryHealthStore,
     OutboundEvidenceAcknowledgementPort,
+    RetainedSendingAttributionPort,
     SendingOutboundEvidenceMaintenanceStore,
     SendingReplyStore,
     SendingFactStore,
@@ -1834,6 +1836,28 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingProvisionalSends.listRelevant(...arguments_);
+    },
+    listRetryableSendingAttribution: async (
+      ...arguments_: Parameters<
+        RetainedSendingAttributionPort["listRetryableSendingAttribution"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingOutboundEvidence.listRetryableSendingAttribution(
+        ...arguments_,
+      );
+    },
+    retryRetainedSendingAttribution: async (
+      ...arguments_: Parameters<
+        RetainedSendingAttributionPort["retryRetainedSendingAttribution"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingOutboundEvidence.retryRetainedSendingAttribution(
+        ...arguments_,
+      );
     },
     redactExpiredSendingOutboundEvidence: async (
       ...arguments_: Parameters<

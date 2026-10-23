@@ -460,13 +460,15 @@ describe("schema compatibility", () => {
     // no runtime calls the helper directly, so no minimum moves.
     // The complete sending-summary read is a new web door. Existing workers
     // retain their contracts; the additive migration keeps the runtime floor.
+    // Retained attribution adds worker-only retry doors. The new worker requires
+    // this head; existing runtimes remain compatible, so the database floor stays.
     // Forwarding adds read doors used by both runtimes and an explicit setup
     // overload. Older workers omit forwarding on paid orders, so both runtime
     // minimums and the ledger floor advance before new orders can be admitted.
-    expect(MAX_SCHEMA_REVISION).toBe("20261023064038");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261023064038");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023064038");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261023064038");
+    expect(MAX_SCHEMA_REVISION).toBe("20261023192643");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261023192643");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023192643");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261023192643");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

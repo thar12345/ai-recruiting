@@ -589,6 +589,8 @@ function databaseHandle(
     recordSlackConnectionProbe: vi.fn(),
     recordSlackChannelObservation: vi.fn(),
     redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue(0),
+    listRetryableSendingAttribution: vi.fn().mockResolvedValue([]),
+    retryRetainedSendingAttribution: vi.fn().mockResolvedValue("ineligible"),
     redactExpiredSendingOutboundEvidence: vi.fn().mockResolvedValue(0),
     redactExpiredFilteredProfileSnapshots: vi.fn().mockResolvedValue(0),
     drawSourcingLabelSamples: vi

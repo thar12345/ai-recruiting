@@ -1,4 +1,7 @@
-import type { OutboundEvidenceAcknowledgementPort } from "@provena/application";
+import type {
+  OutboundEvidenceAcknowledgementPort,
+  RetainedSendingAttributionPort,
+} from "@provena/application";
 
 export type SendingOutboundEvidenceQueryExecutor = (
   query: TemplateStringsArray,
@@ -65,8 +68,77 @@ function exactOutcome(
 export function createSendingOutboundEvidenceRepository(
   execute: SendingOutboundEvidenceQueryExecutor,
 ): OutboundEvidenceAcknowledgementPort &
-  SendingOutboundEvidenceMaintenanceStore {
+  SendingOutboundEvidenceMaintenanceStore &
+  RetainedSendingAttributionPort {
   return Object.freeze({
+    async listRetryableSendingAttribution(request: {
+      limit: number;
+      now: Date;
+    }) {
+      if (
+        !Number.isInteger(request.limit) ||
+        request.limit < 1 ||
+        request.limit > 100 ||
+        !validDate(request.now)
+      )
+        throw new SendingOutboundEvidenceRepositoryError();
+      let rows: unknown;
+      try {
+        rows =
+          await execute`select evidence_id::text as "evidenceId" from private.list_retryable_sending_attribution(${request.limit}::pg_catalog.int4, ${request.now}::pg_catalog.timestamptz)`;
+      } catch {
+        throw new SendingOutboundEvidenceRepositoryError();
+      }
+      if (!Array.isArray(rows) || rows.length > request.limit)
+        throw new SendingOutboundEvidenceRepositoryError();
+      const ids = rows.map((row: unknown) => {
+        if (
+          typeof row !== "object" ||
+          row === null ||
+          Object.keys(row).length !== 1 ||
+          !("evidenceId" in row) ||
+          typeof row.evidenceId !== "string" ||
+          !uuidPattern.test(row.evidenceId)
+        )
+          throw new SendingOutboundEvidenceRepositoryError();
+        return row.evidenceId;
+      });
+      if (new Set(ids).size !== ids.length)
+        throw new SendingOutboundEvidenceRepositoryError();
+      return Object.freeze(ids);
+    },
+    async retryRetainedSendingAttribution(request: {
+      evidenceId: string;
+      now: Date;
+    }) {
+      if (!uuidPattern.test(request.evidenceId) || !validDate(request.now))
+        throw new SendingOutboundEvidenceRepositoryError();
+      let rows: unknown;
+      try {
+        rows =
+          await execute`select outcome from private.retry_retained_sending_attribution(${request.evidenceId}::pg_catalog.uuid, ${request.now}::pg_catalog.timestamptz)`;
+      } catch {
+        throw new SendingOutboundEvidenceRepositoryError();
+      }
+      if (!Array.isArray(rows) || rows.length !== 1)
+        throw new SendingOutboundEvidenceRepositoryError();
+      const row: unknown = rows[0];
+      if (
+        typeof row !== "object" ||
+        row === null ||
+        Object.keys(row).length !== 1 ||
+        !("outcome" in row)
+      )
+        throw new SendingOutboundEvidenceRepositoryError();
+      if (
+        row.outcome !== "attributed" &&
+        row.outcome !== "fulfilled" &&
+        row.outcome !== "unresolved" &&
+        row.outcome !== "ineligible"
+      )
+        throw new SendingOutboundEvidenceRepositoryError();
+      return row.outcome;
+    },
     async acknowledgeEvidence(
       request: Parameters<
         OutboundEvidenceAcknowledgementPort["acknowledgeEvidence"]
