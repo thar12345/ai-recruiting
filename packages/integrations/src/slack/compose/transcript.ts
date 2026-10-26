@@ -30,6 +30,22 @@ export function composeFormattedTranscriptMessages(
   return formatTranscript(input, false);
 }
 
+function readableLines(text: string): string[] {
+  const lines: string[] = [];
+  let leadingSpace = "";
+  for (const line of text.match(/[^\n]*\n|[^\n]+$/gu) ?? []) {
+    if (line.trim().length > 0) {
+      lines.push(leadingSpace + line);
+      leadingSpace = "";
+    } else if (lines.length > 0) {
+      lines[lines.length - 1] += line;
+    } else {
+      leadingSpace += line;
+    }
+  }
+  return lines.length > 0 ? lines : ["—"];
+}
+
 function formatTranscript(input: TranscriptMessagesInput, readable: boolean) {
   const title = `Email thread with ${input.candidate.slice(0, 300)}, as of ${input.date.slice(0, 64)}`;
   const messages: { text: string; blocks: SlackBlock[] }[] = [];
@@ -56,11 +72,12 @@ function formatTranscript(input: TranscriptMessagesInput, readable: boolean) {
         cut--;
       const part = body.slice(0, cut);
       body = body.slice(cut);
-      // Slack can collapse newlines inside one plain-text section. Separate
-      // paragraph blocks preserve the email's spacing without interpreting markup.
-      const paragraphs = part.match(/[\s\S]+?(?:\r?\n[ \t]*\r?\n|$)/gu) ?? [
-        "—",
-      ];
+      // Slack collapses line breaks inside plain-text sections. New snapshots
+      // separate each line, including bullets and signatures; frozen version 2
+      // deliveries retain their paragraph blocks and receipt boundaries.
+      const paragraphs = readable
+        ? readableLines(part)
+        : (part.match(/[\s\S]+?(?:\r?\n[ \t]*\r?\n|$)/gu) ?? ["—"]);
       for (let offset = 0; offset < paragraphs.length; offset += 47) {
         const batch = paragraphs.slice(offset, offset + 47);
         const suffix = continuation ? " · continued" : "";

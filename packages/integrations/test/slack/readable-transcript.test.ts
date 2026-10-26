@@ -71,6 +71,25 @@ describe("readable Slack email transcripts", () => {
       ),
     ).toBe("No thanks.");
   });
+  it("keeps list items and signature lines separate in Slack's plain-text renderer", () => {
+    const body = "\nHighlights:\n• First\n• Second\n\nSender\nFounder";
+    const parts = composeReadableTranscriptMessages(input(body)).flatMap(
+      (message) =>
+        message.blocks.flatMap((block) =>
+          block.type === "section" && block.text.type === "plain_text"
+            ? [block.text.text]
+            : [],
+        ),
+    );
+    expect(parts.join("")).toBe(body);
+    expect(parts.map((part) => part.trim())).toEqual([
+      "Highlights:",
+      "• First",
+      "• Second",
+      "Sender",
+      "Founder",
+    ]);
+  });
   it("splits long emails at word boundaries without losing content or exceeding Slack limits", () => {
     const body = "A readable sentence with 🧑🏽‍💻 Unicode. ".repeat(350);
     const messages = composeReadableTranscriptMessages(input(body));
