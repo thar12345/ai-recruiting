@@ -31,6 +31,14 @@ export type SlackContextBlock = Readonly<{
   elements: readonly (SlackMarkdownText | SlackImageElement)[];
 }>;
 
+export type SlackRichTextBlock = Readonly<{
+  type: "rich_text";
+  elements: readonly Readonly<{
+    type: "rich_text_section";
+    elements: readonly Readonly<{ type: "text"; text: string }>[];
+  }>[];
+}>;
+
 export type SlackButtonElement = Readonly<{
   type: "button";
   action_id: string;
@@ -72,6 +80,7 @@ export type SlackBlock =
   | SlackActionsBlock
   | SlackContextBlock
   | SlackInputBlock
+  | SlackRichTextBlock
   | SlackSectionBlock
   | Readonly<{ type: "divider" }>;
 
@@ -90,6 +99,16 @@ export const maximumSectionCharacters = 3000;
 
 export function plainText(text: string): SlackPlainText {
   return Object.freeze({ type: "plain_text", text, emoji: false });
+}
+
+/** Literal text preserves email line breaks without interpreting Slack markup. */
+export function literalTextBlock(text: string): SlackRichTextBlock {
+  return Object.freeze<SlackRichTextBlock>({
+    type: "rich_text",
+    elements: [
+      { type: "rich_text_section", elements: [{ type: "text", text }] },
+    ],
+  });
 }
 
 export function markdown(text: string): SlackMarkdownText {

@@ -18,6 +18,7 @@ import { slackEmailText } from "./email-text.ts";
 import {
   bold,
   context,
+  literalTextBlock,
   plainText,
   section,
   type SlackBlock,
@@ -28,22 +29,6 @@ export function composeFormattedTranscriptMessages(
   input: TranscriptMessagesInput,
 ): readonly Readonly<{ text: string; blocks: readonly SlackBlock[] }>[] {
   return formatTranscript(input, false);
-}
-
-function readableLines(text: string): string[] {
-  const lines: string[] = [];
-  let leadingSpace = "";
-  for (const line of text.match(/[^\n]*\n|[^\n]+$/gu) ?? []) {
-    if (line.trim().length > 0) {
-      lines.push(leadingSpace + line);
-      leadingSpace = "";
-    } else if (lines.length > 0) {
-      lines[lines.length - 1] += line;
-    } else {
-      leadingSpace += line;
-    }
-  }
-  return lines.length > 0 ? lines : ["—"];
 }
 
 function formatTranscript(input: TranscriptMessagesInput, readable: boolean) {
@@ -72,11 +57,10 @@ function formatTranscript(input: TranscriptMessagesInput, readable: boolean) {
         cut--;
       const part = body.slice(0, cut);
       body = body.slice(cut);
-      // Slack collapses line breaks inside plain-text sections. New snapshots
-      // separate each line, including bullets and signatures; frozen version 2
-      // deliveries retain their paragraph blocks and receipt boundaries.
+      // Literal rich text retains single line breaks without adding section
+      // spacing. Frozen version 2 deliveries keep their original boundaries.
       const paragraphs = readable
-        ? readableLines(part)
+        ? [part || "—"]
         : (part.match(/[\s\S]+?(?:\r?\n[ \t]*\r?\n|$)/gu) ?? ["—"]);
       for (let offset = 0; offset < paragraphs.length; offset += 47) {
         const batch = paragraphs.slice(offset, offset + 47);
@@ -93,10 +77,11 @@ function formatTranscript(input: TranscriptMessagesInput, readable: boolean) {
         current.blocks.push(
           { type: "divider" },
           section(`${bold(author)} · ${bold(at)}${suffix}`),
-          ...batch.map((paragraph) => ({
-            type: "section" as const,
-            text: plainText(paragraph),
-          })),
+          ...batch.map((paragraph) =>
+            readable
+              ? literalTextBlock(paragraph)
+              : { type: "section" as const, text: plainText(paragraph) },
+          ),
         );
         continuation = true;
       }

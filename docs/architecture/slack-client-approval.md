@@ -177,9 +177,10 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   the transcript formatter, so retries of older deliveries preserve their receipt
   text and chunk boundaries.
 - Transcript composition in `packages/integrations/src/slack/compose/transcript.ts`
-  separates exchanges with dividers and bold author and date labels. Email bodies
-  remain Slack `plain_text`, so candidate content cannot write Slack markup.
-  The readable formatter converts HTML to paragraphs and inert link text, omits
+  separates exchanges with dividers and bold author and date labels. The readable
+  formatter uses literal text elements in Slack `rich_text` blocks to preserve
+  line and paragraph spacing without interpreting candidate content as markup.
+  It converts HTML to paragraphs and inert link text, omits
   appended quoted history using the Triage quote policy, and explains missing
   content. Stored message and attribution evidence remain unchanged.
 - Personal data sent to Slack: candidate full name, headline, optional profile
