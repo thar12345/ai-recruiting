@@ -74,6 +74,8 @@ vi.mock("@/features/triage/components/triage-refresher", () => ({
 vi.mock("server-only", () => ({}));
 import { toTriageMessageBodies } from "../message-body-data";
 
+import englishMessages from "../../../../messages/en.json";
+
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import type { RefreshTriageThreadActionState } from "../triage-action-state";
@@ -2865,6 +2867,31 @@ describe("stored sequence HTML presentation", () => {
         "Message content not yet available. It usually arrives within a few minutes.",
       ),
     ).toBeVisible();
+  });
+
+  it.each(["", "   "])(
+    "shows unavailable copy for an empty stored body (%j)",
+    (body) => {
+      renderedBodies([message({ body, contentAvailable: true })]);
+      expect(
+        screen.getByText(
+          englishMessages.Product.Triage.messages.bodyUnavailable,
+        ),
+      ).toBeVisible();
+    },
+  );
+
+  it("collapses a flattened attributed reply without hiding the candidate response", () => {
+    renderedBodies([
+      {
+        ...reply,
+        body: "No thanks Sent from my phone > On Oct 25, 2026, at 11:17 AM, Alex <alex@example.test> wrote: > Following up.",
+      },
+    ]);
+    expect(screen.getByText("No thanks Sent from my phone")).toBeVisible();
+    expect(screen.getByText(/> On Oct 25/u)).not.toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Show quoted text" }));
+    expect(screen.getByText(/> On Oct 25/u)).toBeVisible();
   });
 
   it("uses model text for collapsed history instead of leaking HTML tags", () => {

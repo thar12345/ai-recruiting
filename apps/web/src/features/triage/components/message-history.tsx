@@ -154,7 +154,7 @@ function MessageBody({
   const t = useTranslations("Product.Triage");
   const [showQuoted, setShowQuoted] = useState(false);
   const quotedId = useId();
-  if (!message.contentAvailable || message.body === null) {
+  if (!message.contentAvailable || !message.body?.trim()) {
     return (
       <p className="type-body text-muted-foreground">
         {t("messages.bodyUnavailable")}
@@ -229,8 +229,8 @@ function MessageItem({
 
   if (collapsible && !expanded) {
     const snippet = (
-      bodyView?.text ??
-      message.body ??
+      bodyView?.text.trim() ||
+      message.body?.trim() ||
       t("messages.bodyUnavailable")
     )
       .replace(/\s+/gu, " ")
