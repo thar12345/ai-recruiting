@@ -2377,6 +2377,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 347"]),
     version: "20261026070456",
   }),
+  Object.freeze({
+    filename: "20261026182753_readable_slack_submission_profiles.sql",
+    name: "readable_slack_submission_profiles",
+    statements: Object.freeze(["select 348"]),
+    version: "20261026182753",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4138,7 +4144,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("weekly sending bridge retires while additive releases accept the deployed floor", async () => {
+test("weekly sending bridge retires and new presentation floors require a compatible deployment", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261021003621";
   let floor = "20261019064524";
@@ -4215,8 +4221,14 @@ test("weekly sending bridge retires while additive releases accept the deployed 
     );
     revision = "20261021042258";
     floor = "20261021042258";
-    await verifyHostedReleaseCompatibility(production, inventory);
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
     revision = MAX_SCHEMA_REVISION;
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
     await verifyHostedReleaseCompatibility(production, inventory);
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),

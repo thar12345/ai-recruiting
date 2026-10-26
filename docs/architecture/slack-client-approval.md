@@ -133,7 +133,11 @@ The web then schedules an outbox wake.
 Refusals write nothing. `record_submission_decision`:
 
 - Takes an advisory lock per trigger id, then `lock_slack_submission_scope`, which
-  follows the canonical suppression lock order.
+  follows the canonical suppression lock order. Reverse identity matching uses
+  indexes on the canonical raw LinkedIn and email values, including legacy rows
+  whose stored normalized columns use an older form. It still matches all people
+  sharing an identity; it does not scan and normalize the entire people pool for
+  each decision or withdrawal.
 - Rechecks access under the lock.
 - Uses `submission_decisions.slack_interaction_id` plus `request_hash` for
   idempotency: an identical replay is `replayed`, a different payload is
@@ -164,15 +168,20 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   `slack_thread_events` receipts dedupe by event id. Edits and deletes land in
   `message_revisions`.
 - Presentation is frozen with the delivery snapshot by
-  `private.slack_submission_presentation`. It reads the Candidacy's saved profile
-  and omits visuals when the profile is redacted. Employer logos come from
-  `app.company_facts` by the current job's exact provider company id; names alone
-  cannot select a logo. Missing images stay absent. Existing snapshots without
-  presentation keep the legacy transcript composition so retries preserve their
-  receipt text.
+  `private.slack_submission_presentation`. It reads the Candidacy's saved profile,
+  falling back to the Person's saved profile only when the Candidacy has no
+  snapshot. Redacted snapshots omit visuals without falling back. Employer logos
+  come from `app.company_facts` by the current job's exact provider company id,
+  or from the matching job's validated employer-domain favicon. Names alone
+  cannot select another company's stored logo. The frozen presentation selects
+  the transcript formatter, so retries of older deliveries preserve their receipt
+  text and chunk boundaries.
 - Transcript composition in `packages/integrations/src/slack/compose/transcript.ts`
   separates exchanges with dividers and bold author and date labels. Email bodies
   remain Slack `plain_text`, so candidate content cannot write Slack markup.
+  The readable formatter converts HTML to paragraphs and inert link text, omits
+  appended quoted history using the Triage quote policy, and explains missing
+  content. Stored message and attribution evidence remain unchanged.
 - Personal data sent to Slack: candidate full name, headline, optional profile
   photo URL and employer name, the Member's note,
   LinkedIn URL snapshot, role title, the Member's first name, and the full email

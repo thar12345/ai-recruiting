@@ -13,6 +13,8 @@ export function composeTranscriptMessages(
   return chunkTranscript(input);
 }
 
+import { slackEmailText } from "./email-text.ts";
+
 import {
   bold,
   context,
@@ -25,6 +27,10 @@ import {
 export function composeFormattedTranscriptMessages(
   input: TranscriptMessagesInput,
 ): readonly Readonly<{ text: string; blocks: readonly SlackBlock[] }>[] {
+  return formatTranscript(input, false);
+}
+
+function formatTranscript(input: TranscriptMessagesInput, readable: boolean) {
   const title = `Email thread with ${input.candidate.slice(0, 300)}, as of ${input.date.slice(0, 64)}`;
   const messages: { text: string; blocks: SlackBlock[] }[] = [];
   let current: { text: string; blocks: SlackBlock[] } = {
@@ -38,6 +44,10 @@ export function composeFormattedTranscriptMessages(
     let continuation = false;
     do {
       let cut = Math.min(body.length, 2400);
+      if (readable && cut < body.length) {
+        const boundary = body.slice(0, cut).match(/\s+\S*$/u)?.index;
+        if (boundary !== undefined && boundary > cut / 2) cut = boundary + 1;
+      }
       if (
         cut < body.length &&
         body.charCodeAt(cut - 1) >= 0xd800 &&
@@ -77,4 +87,20 @@ export function composeFormattedTranscriptMessages(
   }
   messages.push(current);
   return messages;
+}
+
+/** Version 3 cleans provider bodies; older frozen deliveries keep their original chunk boundaries. */
+export function composeReadableTranscriptMessages(
+  input: TranscriptMessagesInput,
+) {
+  return formatTranscript(
+    {
+      ...input,
+      lines: input.lines.map((line) => ({
+        ...line,
+        body: slackEmailText(line.body),
+      })),
+    },
+    true,
+  );
 }

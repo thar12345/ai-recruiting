@@ -1,6 +1,6 @@
 -- SLK-07 recovery uses synthetic persisted Triage fixtures from suite 171.
 begin;
-select plan(34);
+select plan(42);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -278,7 +278,7 @@ values (pg_temp.tid(1030), pg_temp.s(1, 'person_id'), 1, 'Delivery person 1',
   'Staff engineer building developer tooling', 'Example Tooling', 'Staff Engineer',
   '{"summary": {"value": "Built a build system at Example Tooling.", "source": "fixture"}, "currentEmployment":[{"companyId":205001,"employerName":"Example Tooling"}]}',
   pg_catalog.repeat('a', 64), now() - interval '1 day', 'https://media.example.invalid/person.jpg');
-update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1030) where id=pg_temp.s(1,'candidacy_id');
+update app.people set current_profile_snapshot_id=pg_temp.tid(1030) where id=pg_temp.s(1,'person_id');
 insert into app.company_facts(provider_company_id,name,logo_url) values(205001,'Example Tooling','https://media.example.invalid/company.jpg');
 insert into app.person_identifiers(person_id, kind, raw_value, normalized_value, is_primary,
   first_seen_at, last_seen_at)
@@ -332,6 +332,45 @@ set local role provena_worker;
 insert into tr select 'st', to_jsonb(r) from private.settle_slack_channel_request(pg_temp.du('rq','request_id'),
   'created','C0SYNCH01','slack-recovery-original','I0INVITE1',null,pg_temp.tid(900)) r;
 select * from private.record_slack_channel_observation(pg_temp.du('st','slack_channel_id'),'healthy',null,'["T0CLIENT1"]',pg_temp.tid(900));
+set local role provena_migrator;
+select is(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'photoUrl', 'https://media.example.invalid/person.jpg',
+  'an absent candidacy profile falls back to the person profile');
+select is(private.slack_submission_presentation(pg_temp.k('sub-2')),
+  '{"version":3,"photoUrl":null,"employerName":null,"employerLogoUrl":null}'::jsonb,
+  'a person without a profile has no invented visuals');
+insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
+select pg_temp.tid(1032),person_id,profile_schema_version,full_name,
+  current_headline,current_company_name,current_title,
+  '{"currentEmployment":[{"employerName":"Example Tooling","employerDomain":"tooling.example.test"}]}',
+  pg_catalog.repeat('c',64),now(),'https://media.example.invalid/scoped.jpg'
+from app.person_profile_snapshots where id=pg_temp.tid(1030);
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1032) where id=pg_temp.s(1,'candidacy_id');
+select is(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'photoUrl','https://media.example.invalid/scoped.jpg',
+  'a role-specific profile takes precedence over the person fallback');
+select is(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl','https://tooling.example.test/favicon.ico',
+  'a saved employer domain supplies the same favicon as the profile drawer when provider facts are absent');
+insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
+select pg_temp.tid(1033),person_id,profile_schema_version,full_name,
+  current_headline,current_company_name,current_title,
+  '{"currentEmployment":[{"employerName":"Example Tooling","employerDomain":"localhost/path"}]}',
+  pg_catalog.repeat('d',64),now(),'javascript:alert(1)'
+from app.person_profile_snapshots where id=pg_temp.tid(1030);
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1033) where id=pg_temp.s(1,'candidacy_id');
+select ok(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'photoUrl' is null,
+  'unsafe profile photo URLs are omitted');
+select ok(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl' is null,
+  'noncanonical employer domains cannot become image URLs');
+update app.person_profile_snapshots set profile_json='{"redacted":true}',profile_redacted_at=now() where id=pg_temp.tid(1032);
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1032) where id=pg_temp.s(1,'candidacy_id');
+select is(private.slack_submission_presentation(pg_temp.k('sub-1')),
+  '{"version":3,"photoUrl":null,"employerName":null,"employerLogoUrl":null}'::jsonb,
+  'a redacted scoped profile must not fall back to the person or leak denormalized fields');
+update app.candidacies set current_profile_snapshot_id=null where id=pg_temp.s(1,'candidacy_id');
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261026182753'),
+  '20261026182753','new versioned snapshots require a runtime that understands version 3');
+set local role provena_worker;
 insert into tr select 'cl-1',to_jsonb(r) from private.claim_submission_delivery(pg_temp.k('sub-1'),'worker',pg_temp.tid(8001),300,now(),true) r;
 insert into tr select 'load-1',private.load_submission_delivery(pg_temp.k('sub-1'));
 set local role provena_migrator;
@@ -339,8 +378,8 @@ select ok(pg_temp.dv('cl-1','outcome')='claimed' and pg_temp.dv('load-1','channe
   and pg_temp.d('load-1')->>'channelReady'='true'
   and (select delivery_snapshot_json is not null from app.submissions where id=pg_temp.k('sub-1')),
   'first claim pins channel and freezes content before a possible post');
-select is(pg_temp.d('load-1')->'presentation', '{"version":2,"photoUrl":"https://media.example.invalid/person.jpg","employerName":"Example Tooling","employerLogoUrl":"https://media.example.invalid/company.jpg"}'::jsonb,
-  'first claim freezes the profile photo and exact current employer logo');
+select is(pg_temp.d('load-1')->'presentation', '{"version":3,"photoUrl":"https://media.example.invalid/person.jpg","employerName":"Example Tooling","employerLogoUrl":"https://media.example.invalid/company.jpg"}'::jsonb,
+  'a manual submission freezes the person fallback photo and exact employer logo');
 insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
   current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
 select pg_temp.tid(1031), person_id, profile_schema_version, full_name,

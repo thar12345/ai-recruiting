@@ -68,6 +68,39 @@ const callsOf = (
 ) => slack.calls.filter((call) => call.method === method);
 
 describe("submission card delivery", () => {
+  it("posts the manual note with profile images and readable version 3 emails", async () => {
+    const r = rig();
+    r.store.state = {
+      ...r.store.state,
+      noteText: "Recruiter-written note.",
+      presentation: {
+        version: 3,
+        photoUrl: "https://media.example.invalid/person.jpg",
+        employerName: "Example Labs",
+        employerLogoUrl: "https://media.example.invalid/company.jpg",
+      },
+      transcript: [
+        {
+          author: "Synthetic Candidate",
+          at: submissionFixtureStart.toISOString(),
+          body: "<p>Happy to talk.</p><blockquote><p>Earlier email.</p></blockquote>",
+          direction: "inbound",
+        },
+      ],
+    };
+    await r.run();
+    await r.run();
+    const posts = callsOf(r.slack, "postMessage");
+    expect(posts).toHaveLength(2);
+    expect(JSON.stringify(posts[0])).toContain("Recruiter-written note.");
+    expect(JSON.stringify(posts[0])).toContain(
+      "https://media.example.invalid/person.jpg",
+    );
+    expect(JSON.stringify(posts[1])).toContain("Happy to talk.");
+    expect(JSON.stringify(posts[1])).not.toContain("<p>");
+    expect(JSON.stringify(posts[1])).not.toContain("Earlier email.");
+  });
+
   it("keeps frozen photos and safe formatted exchanges across duplicate delivery attempts", async () => {
     const r = rig();
     r.store.state = {

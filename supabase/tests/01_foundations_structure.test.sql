@@ -227,9 +227,9 @@ select is(
     from app.schema_revisions
   ),
   '{
-    "count": 347,
-    "current_revision": "20261026070456",
-    "minimum_runtime_revision": "20261021042258"
+    "count": 348,
+    "current_revision": "20261026182753",
+    "minimum_runtime_revision": "20261026182753"
   }'::jsonb,
   'the revision ledger records the expected database head and runtime floor'
 );
