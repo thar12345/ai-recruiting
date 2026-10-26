@@ -4,7 +4,12 @@ import { createTranslator } from "next-intl";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { outreachTab, waitForLandmark, workspaceMain } from "./landmarks";
+import {
+  outreachTab,
+  roleOverview,
+  waitForLandmark,
+  workspaceMain,
+} from "./landmarks";
 import { sequenceCard } from "./outreach-page";
 import {
   countMailboxIntents,
@@ -43,8 +48,9 @@ async function withFixture(
   state: OutreachFixtureState,
   memberId: string,
   body: (fixture: OutreachFixture) => Promise<void>,
+  options: Parameters<typeof createOutreachFixture>[2] = {},
 ): Promise<void> {
-  await body(await createOutreachFixture(state, memberId));
+  await body(await createOutreachFixture(state, memberId, options));
 }
 
 /**
@@ -428,7 +434,42 @@ test.describe("outreach sending setup", () => {
           contentType: "image/png",
           body: await campaignMailbox.screenshot(),
         });
+
+        const checklistCopy = englishMessages.Product.Role.overview.checklist;
+        await page.goto(`/roles/${fixture.roleId}`);
+        const overview = await waitForLandmark(roleOverview(page));
+        const checklist = overview.getByRole("region", {
+          name: checklistCopy.title,
+        });
+        for (const width of [1280, 320]) {
+          await page.setViewportSize({ width, height: 900 });
+          await expect(
+            checklist.getByRole("listitem", {
+              name: `${checklistCopy.items.warmedInbox}: ${checklistCopy.complete}`,
+            }),
+          ).toBeVisible();
+          expect(
+            await page.evaluate(() => document.body.scrollWidth),
+          ).toBeLessThanOrEqual(width);
+          await expectNoAccessibilityViolations({
+            attachmentName: `role-ready-mailbox-checklist-${width}-axe`,
+            page,
+            testInfo,
+          });
+          await testInfo.attach(`role-ready-mailbox-checklist-${width}`, {
+            contentType: "image/png",
+            body: await checklist.screenshot(),
+          });
+        }
+        await page.reload();
+        await waitForLandmark(roleOverview(page));
+        await expect(
+          checklist.getByRole("listitem", {
+            name: `${checklistCopy.items.warmedInbox}: ${checklistCopy.complete}`,
+          }),
+        ).toBeVisible();
       },
+      { approveRoleBrain: true },
     );
   });
 
