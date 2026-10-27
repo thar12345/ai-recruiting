@@ -111,7 +111,11 @@ begin
   elsif scenario='paused_intent' then update app.provider_campaigns set desired_state='paused' where id=pg_temp.s241(13);
   elsif scenario='terminal_transition' then update app.provider_campaign_transitions set state='done',settled_at=clock_timestamp() where id=pg_temp.s241(80);
   elsif scenario='abandoned_request' then update app.provider_campaign_control_requests set state='abandoned' where id=pg_temp.s241(81);
-  elsif scenario='review_revoked' then update app.campaigns set client_reviewed_version_id=null,client_reviewed_by_member_id=null,client_reviewed_at=null where id=pg_temp.s241(8);
+  elsif scenario='unreviewed_copy' then
+   insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,created_by_member_id,origin,content_hash)
+   values(pg_temp.s241(89),pg_temp.s241(8),pg_temp.s241(3),2,1,pg_temp.s241(2),'cpl_edited',repeat('e',64));
+   update app.campaigns set current_version_id=pg_temp.s241(89) where id=pg_temp.s241(8);
+   source_value:=jsonb_set(source_value,'{copy,versionId}',to_jsonb(pg_temp.s241(89)::text));
   elsif scenario='limit_drift' then limit_value:=11;
   elsif scenario='lead_limit_drift' then max_leads:=31;
   elsif scenario='day_drift' then day_value:=current_date+1;
@@ -162,7 +166,7 @@ select ok(pg_temp.pending_day_case('stale_generation'),'superseded configuration
 select ok(pg_temp.pending_day_case('paused_intent'),'pending configuration cannot override a pause intent');
 select ok(pg_temp.pending_day_case('terminal_transition'),'completed transition cannot excuse later drift');
 select ok(pg_temp.pending_day_case('abandoned_request'),'abandoned request cannot excuse drift');
-select ok(pg_temp.pending_day_case('review_revoked'),'revoked copy review cannot excuse drift');
+select ok(pg_temp.pending_day_case('unreviewed_copy'),'unreviewed current copy cannot excuse drift');
 select ok(pg_temp.pending_day_case('limit_drift'),'unexpected daily limit still blocks sending');
 select ok(pg_temp.pending_day_case('lead_limit_drift'),'unexpected new-lead limit still blocks sending');
 select ok(pg_temp.pending_day_case('day_drift'),'unexpected provider day still blocks sending');
