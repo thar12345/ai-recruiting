@@ -466,7 +466,10 @@ describe("schema compatibility", () => {
     // changing any door or row shape, so all runtime minimums stay unchanged.
     // Bounce acknowledgement accepts the separately proven send while preserving
     // its bounce link. Door signatures and rows remain compatible.
-    expect(MAX_SCHEMA_REVISION).toBe("20261026070456");
+    // The readable-transcript reader accepts versions 2 and 3, but the database
+    // still emits version 2 while that reader rolls out. Profile lookup and
+    // identity indexes preserve the existing contracts, so every floor stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261026182753");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023154803");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");

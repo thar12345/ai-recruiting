@@ -17,6 +17,7 @@ import {
   composeSubmissionCard,
   composeTranscriptMessages,
   composeFormattedTranscriptMessages,
+  composeReadableTranscriptMessages,
   composeWithdrawnCard,
   composeWithdrawnThreadLine,
 } from "@provena/integrations/slack/compose";
@@ -46,9 +47,11 @@ export const slackSubmissionComposer: SlackSubmissionComposer = Object.freeze({
       nonce: state.actionNonce,
     }),
   transcript: (state: SlackSubmissionDelivery) =>
-    (state.presentation?.version === 2
-      ? composeFormattedTranscriptMessages
-      : composeTranscriptMessages)({
+    (state.presentation?.version === 3
+      ? composeReadableTranscriptMessages
+      : state.presentation?.version === 2
+        ? composeFormattedTranscriptMessages
+        : composeTranscriptMessages)({
       candidate: state.candidateName,
       date: date(state.postRequestedAt),
       lines: state.transcript.map((line) => ({

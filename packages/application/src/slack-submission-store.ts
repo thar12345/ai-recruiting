@@ -15,7 +15,7 @@ export type SlackSubmissionDelivery = Readonly<{
   headline: string | null;
   /** Captured before delivery; absent on submissions created by the original renderer. */
   presentation?: Readonly<{
-    version: 2;
+    version: 2 | 3;
     photoUrl: string | null;
     employerName: string | null;
     employerLogoUrl: string | null;

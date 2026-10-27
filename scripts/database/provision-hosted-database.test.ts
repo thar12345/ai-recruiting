@@ -2377,6 +2377,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 347"]),
     version: "20261026070456",
   }),
+  Object.freeze({
+    filename: "20261026182753_readable_slack_submission_profiles.sql",
+    name: "readable_slack_submission_profiles",
+    statements: Object.freeze(["select 348"]),
+    version: "20261026182753",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2481,13 +2487,14 @@ test("accepts a pristine hosted project without querying an absent migration led
   }
 });
 
-test("reads an existing hosted schema as the restricted migrator role", async () => {
+test("accepts the version-2 schema before and after the additive Slack reader rollout", async () => {
   const descriptors = {
     connect: Object.getOwnPropertyDescriptor(Client.prototype, "connect"),
     end: Object.getOwnPropertyDescriptor(Client.prototype, "end"),
     query: Object.getOwnPropertyDescriptor(Client.prototype, "query"),
   };
   const queries: string[] = [];
+  let currentRevision = "20261026070456";
 
   Object.defineProperties(Client.prototype, {
     connect: {
@@ -2519,7 +2526,7 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: MAX_SCHEMA_REVISION,
+                current_revision: currentRevision,
                 minimum_runtime_revision: MINIMUM_RUNTIME_SCHEMA_REVISION,
               },
             ],
@@ -2532,19 +2539,23 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
   });
 
   try {
-    await assert.doesNotReject(() =>
-      verifyHostedReleaseCompatibility(config, inventory),
-    );
-    assert.deepEqual(
-      queries.map((query) => query.trim().replace(/\s+/gu, " ")),
-      [
-        "select pg_catalog.to_regclass( 'supabase_migrations.schema_migrations' ) is not null as has_migration_ledger, pg_catalog.to_regclass('app.schema_revisions') is not null as has_revision_table, pg_catalog.to_regprocedure('private.current_schema_state()') is not null as has_state_function",
-        "begin transaction read only",
-        "set local role provena_migrator",
-        "select state.current_revision, state.minimum_runtime_revision from private.current_schema_state() as state",
-        "commit",
-      ],
-    );
+    for (const revision of ["20261026070456", MAX_SCHEMA_REVISION]) {
+      currentRevision = revision;
+      queries.length = 0;
+      await assert.doesNotReject(() =>
+        verifyHostedReleaseCompatibility(config, inventory),
+      );
+      assert.deepEqual(
+        queries.map((query) => query.trim().replace(/\s+/gu, " ")),
+        [
+          "select pg_catalog.to_regclass( 'supabase_migrations.schema_migrations' ) is not null as has_migration_ledger, pg_catalog.to_regclass('app.schema_revisions') is not null as has_revision_table, pg_catalog.to_regprocedure('private.current_schema_state()') is not null as has_state_function",
+          "begin transaction read only",
+          "set local role provena_migrator",
+          "select state.current_revision, state.minimum_runtime_revision from private.current_schema_state() as state",
+          "commit",
+        ],
+      );
+    }
   } finally {
     for (const [name, descriptor] of Object.entries(descriptors)) {
       if (descriptor === undefined)
