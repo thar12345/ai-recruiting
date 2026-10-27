@@ -2487,13 +2487,14 @@ test("accepts a pristine hosted project without querying an absent migration led
   }
 });
 
-test("reads an existing hosted schema as the restricted migrator role", async () => {
+test("accepts the version-2 schema before and after the additive Slack reader rollout", async () => {
   const descriptors = {
     connect: Object.getOwnPropertyDescriptor(Client.prototype, "connect"),
     end: Object.getOwnPropertyDescriptor(Client.prototype, "end"),
     query: Object.getOwnPropertyDescriptor(Client.prototype, "query"),
   };
   const queries: string[] = [];
+  let currentRevision = "20261026070456";
 
   Object.defineProperties(Client.prototype, {
     connect: {
@@ -2525,7 +2526,7 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: MAX_SCHEMA_REVISION,
+                current_revision: currentRevision,
                 minimum_runtime_revision: MINIMUM_RUNTIME_SCHEMA_REVISION,
               },
             ],
@@ -2538,19 +2539,23 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
   });
 
   try {
-    await assert.doesNotReject(() =>
-      verifyHostedReleaseCompatibility(config, inventory),
-    );
-    assert.deepEqual(
-      queries.map((query) => query.trim().replace(/\s+/gu, " ")),
-      [
-        "select pg_catalog.to_regclass( 'supabase_migrations.schema_migrations' ) is not null as has_migration_ledger, pg_catalog.to_regclass('app.schema_revisions') is not null as has_revision_table, pg_catalog.to_regprocedure('private.current_schema_state()') is not null as has_state_function",
-        "begin transaction read only",
-        "set local role provena_migrator",
-        "select state.current_revision, state.minimum_runtime_revision from private.current_schema_state() as state",
-        "commit",
-      ],
-    );
+    for (const revision of ["20261026070456", MAX_SCHEMA_REVISION]) {
+      currentRevision = revision;
+      queries.length = 0;
+      await assert.doesNotReject(() =>
+        verifyHostedReleaseCompatibility(config, inventory),
+      );
+      assert.deepEqual(
+        queries.map((query) => query.trim().replace(/\s+/gu, " ")),
+        [
+          "select pg_catalog.to_regclass( 'supabase_migrations.schema_migrations' ) is not null as has_migration_ledger, pg_catalog.to_regclass('app.schema_revisions') is not null as has_revision_table, pg_catalog.to_regprocedure('private.current_schema_state()') is not null as has_state_function",
+          "begin transaction read only",
+          "set local role provena_migrator",
+          "select state.current_revision, state.minimum_runtime_revision from private.current_schema_state() as state",
+          "commit",
+        ],
+      );
+    }
   } finally {
     for (const [name, descriptor] of Object.entries(descriptors)) {
       if (descriptor === undefined)
@@ -4144,7 +4149,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("weekly sending bridge retires and new presentation floors require a compatible deployment", async () => {
+test("weekly sending bridge retires while additive releases accept the deployed floor", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261021003621";
   let floor = "20261019064524";
@@ -4221,14 +4226,8 @@ test("weekly sending bridge retires and new presentation floors require a compat
     );
     revision = "20261021042258";
     floor = "20261021042258";
-    await assert.rejects(
-      verifyHostedReleaseCompatibility(production, inventory),
-    );
+    await verifyHostedReleaseCompatibility(production, inventory);
     revision = MAX_SCHEMA_REVISION;
-    await assert.rejects(
-      verifyHostedReleaseCompatibility(production, inventory),
-    );
-    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
     await verifyHostedReleaseCompatibility(production, inventory);
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),

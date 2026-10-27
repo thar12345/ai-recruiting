@@ -46,7 +46,7 @@ comment on function private.find_suppression_person_ids(uuid,uuid,jsonb) is
 
 create or replace function private.slack_submission_presentation(p_submission_id uuid)
 returns jsonb language sql stable security definer set search_path = '' as $function$
-  select pg_catalog.jsonb_build_object('version', 3,
+  select pg_catalog.jsonb_build_object('version', 2,
     'photoUrl', case when snapshot.profile_redacted_at is null
       and pg_catalog.char_length(snapshot.photo_url) <= 2048
       and snapshot.photo_url ~ '^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(/[^[:space:]]*)?$'
@@ -87,10 +87,10 @@ begin
   end if;
 end $check$;
 
--- Older readers only accept version 2. Already frozen deliveries keep that
--- version and its original chunk boundaries; new readers support both.
+-- Keep new snapshots readable by the serving version-2 worker while the
+-- version-3 reader rolls out. Formatter activation belongs to a later release.
 insert into app.schema_revisions(revision, minimum_runtime_revision, release_sha)
-values ('20261026182753', '20261026182753', null);
+values ('20261026182753', '20261021042258', null);
 reset search_path;
 reset role;
 commit;

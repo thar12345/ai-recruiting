@@ -466,13 +466,13 @@ describe("schema compatibility", () => {
     // changing any door or row shape, so all runtime minimums stay unchanged.
     // Bounce acknowledgement accepts the separately proven send while preserving
     // its bounce link. Door signatures and rows remain compatible.
-    // Version 3 snapshots require the new decoder, so the database floor moves.
-    // This build still reads frozen version 2 payloads and works on older heads;
-    // neither runtime's minimum database revision needs to move.
+    // The readable-transcript reader accepts versions 2 and 3, but the database
+    // still emits version 2 while that reader rolls out. Profile lookup and
+    // identity indexes preserve the existing contracts, so every floor stays.
     expect(MAX_SCHEMA_REVISION).toBe("20261026182753");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023154803");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261026182753");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
