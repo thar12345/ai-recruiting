@@ -1,6 +1,6 @@
 -- SLK-07 recovery uses synthetic persisted Triage fixtures from suite 171.
 begin;
-select plan(42);
+select plan(43);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -336,7 +336,7 @@ set local role provena_migrator;
 select is(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'photoUrl', 'https://media.example.invalid/person.jpg',
   'an absent candidacy profile falls back to the person profile');
 select is(private.slack_submission_presentation(pg_temp.k('sub-2')),
-  '{"version":2,"photoUrl":null,"employerName":null,"employerLogoUrl":null}'::jsonb,
+  '{"version":3,"photoUrl":null,"employerName":null,"employerLogoUrl":null}'::jsonb,
   'a person without a profile has no invented visuals');
 insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
   current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
@@ -365,11 +365,13 @@ select ok(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerL
 update app.person_profile_snapshots set profile_json='{"redacted":true}',profile_redacted_at=now() where id=pg_temp.tid(1032);
 update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1032) where id=pg_temp.s(1,'candidacy_id');
 select is(private.slack_submission_presentation(pg_temp.k('sub-1')),
-  '{"version":2,"photoUrl":null,"employerName":null,"employerLogoUrl":null}'::jsonb,
+  '{"version":3,"photoUrl":null,"employerName":null,"employerLogoUrl":null}'::jsonb,
   'a redacted scoped profile must not fall back to the person or leak denormalized fields');
 update app.candidacies set current_profile_snapshot_id=null where id=pg_temp.s(1,'candidacy_id');
 select is((select minimum_runtime_revision from app.schema_revisions where revision='20261026182753'),
-  '20261021042258','reader rollout preserves the serving runtime floor and version 2 snapshots');
+  '20261021042258','reader release preserves the original runtime floor');
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261027163503'),
+  '20261026182753','version 3 activation requires the already deployed reader release');
 set local role provena_worker;
 insert into tr select 'cl-1',to_jsonb(r) from private.claim_submission_delivery(pg_temp.k('sub-1'),'worker',pg_temp.tid(8001),300,now(),true) r;
 insert into tr select 'load-1',private.load_submission_delivery(pg_temp.k('sub-1'));
@@ -378,7 +380,7 @@ select ok(pg_temp.dv('cl-1','outcome')='claimed' and pg_temp.dv('load-1','channe
   and pg_temp.d('load-1')->>'channelReady'='true'
   and (select delivery_snapshot_json is not null from app.submissions where id=pg_temp.k('sub-1')),
   'first claim pins channel and freezes content before a possible post');
-select is(pg_temp.d('load-1')->'presentation', '{"version":2,"photoUrl":"https://media.example.invalid/person.jpg","employerName":"Example Tooling","employerLogoUrl":"https://media.example.invalid/company.jpg"}'::jsonb,
+select is(pg_temp.d('load-1')->'presentation', '{"version":3,"photoUrl":"https://media.example.invalid/person.jpg","employerName":"Example Tooling","employerLogoUrl":"https://media.example.invalid/company.jpg"}'::jsonb,
   'a manual submission freezes the person fallback photo and exact employer logo');
 insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
   current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)

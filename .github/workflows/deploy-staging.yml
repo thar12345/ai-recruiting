@@ -1299,6 +1299,8 @@ jobs:
       - name: Provision hosted database
         id: database
         env:
+          PREVIOUS_WORKFLOWS_DEPLOYMENT_ID: ${{ steps.serving.outputs.workflow_id }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.serving.outputs.web_id }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -1323,6 +1325,14 @@ jobs:
           jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
             .id == $previous_id and .readyState == "READY"
           ' "${deployment_file}" > /dev/null
+          workflow_deployment_file="${RUNNER_TEMP}/staging-workflows-before-database.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${VERCEL_WORKFLOWS_ORIGIN%/}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${workflow_deployment_file}"
+          jq --exit-status --arg previous_id "${PREVIOUS_WORKFLOWS_DEPLOYMENT_ID}" '
+            .id == $previous_id and .readyState == "READY"
+          ' "${workflow_deployment_file}" > /dev/null
           if [[ "${EMPTY_STAGING_UPGRADE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade
           elif [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
@@ -1331,6 +1341,20 @@ jobs:
             pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge
           elif [[ "${STAGING_CONTRACT_BRIDGE}" == "true" ]]; then
             pnpm db:hosted:provision -- staging --apply-staging-contract-bridge
+          elif jq --exit-status '.status == "ready" and has("runtimeMaximumSchemaRevision")' \
+            "${RUNNER_TEMP}/staging-web-previous-readiness.json" > /dev/null && \
+            jq --exit-status '.status == "ready" and has("runtimeMaximumSchemaRevision")' \
+            "${RUNNER_TEMP}/staging-workflows-previous-readiness.json" > /dev/null; then
+            evidence_file="${RUNNER_TEMP}/staging-serving-runtime-evidence.json"
+            jq --null-input --arg environment "staging" \
+              --arg projectRef "${SUPABASE_PROJECT_REF}" \
+              --arg runId "${GITHUB_RUN_ID}" --arg runAttempt "${GITHUB_RUN_ATTEMPT}" \
+              --argjson createdAt "$(date +%s)" \
+              --slurpfile web "${RUNNER_TEMP}/staging-web-previous-readiness.json" \
+              --slurpfile worker "${RUNNER_TEMP}/staging-workflows-previous-readiness.json" \
+              '{runId: $runId, runAttempt: $runAttempt, createdAt: $createdAt, proof: {environment: $environment, projectRef: $projectRef, web: $web[0], worker: $worker[0]}}' \
+              > "${evidence_file}"
+            pnpm db:hosted:provision -- staging --serving-runtime-evidence "${evidence_file}"
           else
             pnpm db:hosted:provision -- staging
           fi

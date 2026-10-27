@@ -237,9 +237,12 @@ minimum_runtime_revision)` gets exactly one row per migration. The minimum
   equal the newest checked migration.
 - Hosted release runs `verifyHostedReleaseCompatibility` in
   `scripts/database/provision-hosted-database.ts` before `supabase db push`, and
-  `verifyRuntime` per login afterwards. A floor-raising release fails unless a
-  reviewed bridge flag applies. See
-  [operations-and-infrastructure.md](operations-and-infrastructure.md).
+  `verifyRuntime` per login afterwards. A floor advance requires a reviewed bridge
+  or fresh evidence from the current GitHub Actions run and attempt that both
+  serving runtimes admit the target. Evidence must match the live database head
+  and floor, and the target floor cannot exceed that head. Without evidence,
+  ordinary provisioning requires equal floors. See
+  [releases.md](releases.md#gates-and-authority).
 
 ## Migrations and verifiers
 

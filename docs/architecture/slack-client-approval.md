@@ -174,19 +174,18 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   come from `app.company_facts` by the current job's exact provider company id,
   or from the matching job's validated employer-domain favicon. Names alone
   cannot select another company's stored logo. New snapshots emit
-  `presentation.version = 2`; the worker reader and composer support versions 2
+  `presentation.version = 3`; the worker reader and composer support versions 2
   and 3. The frozen presentation selects the transcript formatter, so retries
   preserve the formatter, receipt text and chunk boundaries. Snapshots without
   presentation retain the legacy plain-text formatter.
 - Transcript composition in `packages/integrations/src/slack/compose/transcript.ts`
   separates exchanges with dividers and bold author and date labels. Version 2
-  renders email bodies in Slack `plain_text` sections. The supported version 3
+  renders email bodies in Slack `plain_text` sections. The version 3
   formatter uses literal text elements in Slack `rich_text` blocks to preserve
   line and paragraph spacing without interpreting candidate content as markup.
   It converts HTML to paragraphs and inert link text, omits appended quoted
-  history using the Triage quote policy, and explains missing content. New
-  snapshots do not select this formatter. Stored message and attribution evidence
-  remain unchanged.
+  history using the Triage quote policy, and explains missing content. Stored
+  message and attribution evidence remain unchanged.
 - Personal data sent to Slack: candidate full name, headline, optional profile
   photo URL and employer name, the Member's note,
   LinkedIn URL snapshot, role title, the Member's first name, and the full email

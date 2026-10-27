@@ -18,7 +18,10 @@ import {
   DATASET_DATABASE_PROVISIONING_ENVIRONMENT_NAMES,
   PRODUCTION_TRAINING_DATASET_ENVIRONMENT_NAMES,
 } from "../src/internal/dataset-env.js";
-import { HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES } from "../src/internal/release-env.js";
+import {
+  HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES,
+  HOSTED_RELEASE_RUN_ENVIRONMENT_NAMES,
+} from "../src/internal/release-env.js";
 import { WEB_READINESS_ENVIRONMENT_NAMES } from "../src/internal/web-readiness-env.js";
 import { WEB_PUBLIC_ENVIRONMENT_NAMES } from "../src/internal/web-public-env.js";
 import { WORKFLOWS_READINESS_ENVIRONMENT_NAMES } from "../src/internal/workflows-readiness-env.js";
@@ -664,7 +667,10 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ],
   [
     "packages/config/src/release.ts",
-    expectedNames(HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES),
+    expectedNames(
+      HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES,
+      HOSTED_RELEASE_RUN_ENVIRONMENT_NAMES,
+    ),
   ],
   [
     "packages/config/src/web-public.ts",

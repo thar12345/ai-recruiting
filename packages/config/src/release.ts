@@ -1,6 +1,7 @@
 import {
   HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES,
   parseHostedDatabaseProvisioningEnv,
+  parseHostedReleaseRunContext,
   type HostedDatabaseProvisioningConfig,
   type HostedEnvironment,
 } from "./internal/release-env.ts";
@@ -12,6 +13,9 @@ export type {
 } from "./internal/release-env.ts";
 
 const environment = {
+  GITHUB_ACTIONS: process.env.GITHUB_ACTIONS,
+  GITHUB_RUN_ID: process.env.GITHUB_RUN_ID,
+  GITHUB_RUN_ATTEMPT: process.env.GITHUB_RUN_ATTEMPT,
   SUPABASE_ORG_ID: process.env.SUPABASE_ORG_ID,
   SUPABASE_PROJECT_REF: process.env.SUPABASE_PROJECT_REF,
   SUPABASE_REGION: process.env.SUPABASE_REGION,
@@ -27,3 +31,7 @@ export function loadHostedDatabaseProvisioningConfig(
 }
 
 export { HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES };
+
+export function loadHostedReleaseRunContext() {
+  return parseHostedReleaseRunContext(environment);
+}

@@ -469,10 +469,12 @@ describe("schema compatibility", () => {
     // The readable-transcript reader accepts versions 2 and 3, but the database
     // still emits version 2 while that reader rolls out. Profile lookup and
     // identity indexes preserve the existing contracts, so every floor stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261026182753");
+    // Activation emits version 3 and requires the preceding reader release.
+    // Both runtime minimum database revisions stay: that reader accepts both formats.
+    expect(MAX_SCHEMA_REVISION).toBe("20261027163503");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023154803");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261026182753");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

@@ -2383,6 +2383,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 348"]),
     version: "20261026182753",
   }),
+  Object.freeze({
+    filename: "20261027163503_activate_readable_slack_transcripts.sql",
+    name: "activate_readable_slack_transcripts",
+    statements: Object.freeze(["select 349"]),
+    version: "20261027163503",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2487,14 +2493,14 @@ test("accepts a pristine hosted project without querying an absent migration led
   }
 });
 
-test("accepts the version-2 schema before and after the additive Slack reader rollout", async () => {
+test("requires both serving readers before activating a newer presentation floor", async () => {
   const descriptors = {
     connect: Object.getOwnPropertyDescriptor(Client.prototype, "connect"),
     end: Object.getOwnPropertyDescriptor(Client.prototype, "end"),
     query: Object.getOwnPropertyDescriptor(Client.prototype, "query"),
   };
   const queries: string[] = [];
-  let currentRevision = "20261026070456";
+  const currentRevision = "20261026182753";
 
   Object.defineProperties(Client.prototype, {
     connect: {
@@ -2527,7 +2533,7 @@ test("accepts the version-2 schema before and after the additive Slack reader ro
             rows: [
               {
                 current_revision: currentRevision,
-                minimum_runtime_revision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+                minimum_runtime_revision: "20261021042258",
               },
             ],
           };
@@ -2539,23 +2545,54 @@ test("accepts the version-2 schema before and after the additive Slack reader ro
   });
 
   try {
-    for (const revision of ["20261026070456", MAX_SCHEMA_REVISION]) {
-      currentRevision = revision;
-      queries.length = 0;
-      await assert.doesNotReject(() =>
-        verifyHostedReleaseCompatibility(config, inventory),
+    await assert.rejects(verifyHostedReleaseCompatibility(config, inventory));
+    queries.length = 0;
+    const runtime = {
+      status: "ready",
+      schemaRevision: currentRevision,
+      minimumRuntimeSchemaRevision: "20261021042258",
+      runtimeMinimumSchemaRevision: "20261023154803",
+      runtimeMaximumSchemaRevision: currentRevision,
+    };
+    const evidence = {
+      environment: config.environment,
+      projectRef: config.projectRef,
+      web: runtime,
+      worker: runtime,
+    };
+    const verify = (proof: unknown) =>
+      verifyHostedReleaseCompatibility(
+        config,
+        inventory,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        proof,
       );
-      assert.deepEqual(
-        queries.map((query) => query.trim().replace(/\s+/gu, " ")),
-        [
-          "select pg_catalog.to_regclass( 'supabase_migrations.schema_migrations' ) is not null as has_migration_ledger, pg_catalog.to_regclass('app.schema_revisions') is not null as has_revision_table, pg_catalog.to_regprocedure('private.current_schema_state()') is not null as has_state_function",
-          "begin transaction read only",
-          "set local role provena_migrator",
-          "select state.current_revision, state.minimum_runtime_revision from private.current_schema_state() as state",
-          "commit",
-        ],
-      );
-    }
+    await assert.doesNotReject(verify(evidence));
+    assert.ok(queries.some((sql) => sql === "set local role provena_migrator"));
+    assert.ok(
+      !queries.some((sql) =>
+        /\b(insert|update|delete|alter|create)\b/iu.test(sql),
+      ),
+    );
+    for (const invalid of [
+      { ...evidence, projectRef: "bcdefghijklmnopqrstuv" },
+      {
+        ...evidence,
+        worker: { ...runtime, runtimeMaximumSchemaRevision: "20261026070456" },
+      },
+      {
+        ...evidence,
+        web: { ...runtime, runtimeMaximumSchemaRevision: "20261026070456" },
+      },
+      { ...evidence, worker: { ...runtime, schemaRevision: "20261026070456" } },
+    ])
+      await assert.rejects(verify(invalid));
   } finally {
     for (const [name, descriptor] of Object.entries(descriptors)) {
       if (descriptor === undefined)
@@ -3465,7 +3502,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--serving-runtime-evidence <file>|--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
     ),
   ]);
 });
@@ -3918,7 +3955,7 @@ test("production Sourcing preview reads project and compatibility without changi
     verifyReleaseCompatibility: async (
       _config: HostedDatabaseProvisioningConfig,
       _inventory: readonly MigrationFile[],
-      ...flags: (boolean | undefined)[]
+      ...flags: unknown[]
     ) => {
       assert.deepEqual(flags, [false, false, false, false, true, false, false]);
     },
@@ -4149,7 +4186,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("weekly sending bridge retires while additive releases accept the deployed floor", async () => {
+test("retired bridges cannot bypass the presentation activation floor", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261021003621";
   let floor = "20261019064524";
@@ -4226,8 +4263,14 @@ test("weekly sending bridge retires while additive releases accept the deployed 
     );
     revision = "20261021042258";
     floor = "20261021042258";
-    await verifyHostedReleaseCompatibility(production, inventory);
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
     revision = MAX_SCHEMA_REVISION;
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
     await verifyHostedReleaseCompatibility(production, inventory);
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),
@@ -4323,7 +4366,7 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
     verifyReleaseCompatibility: async (
       _config: HostedDatabaseProvisioningConfig,
       _inventory: readonly MigrationFile[],
-      ...flags: (boolean | undefined)[]
+      ...flags: unknown[]
     ) => {
       calls.push("compatibility");
       assert.deepEqual(flags, [false, false, false, false, false, false, true]);
@@ -4380,4 +4423,107 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
     1,
   );
   assert.deepEqual(calls, ["projects list"]);
+});
+
+test("ordinary provisioning binds serving evidence before any database write and propagates refusal", async () => {
+  const calls: string[] = [];
+  const evidence = { proof: "synthetic" };
+  const dependencies = {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      calls.push("provision");
+    },
+    readInventory: async () => inventory,
+    readServingRuntimeEvidence: (file: string) => {
+      assert.equal(file, "serving.json");
+      calls.push("evidence");
+      return evidence;
+    },
+    runSupabase: (args: readonly string[]) => {
+      calls.push(
+        args.slice(0, 2).join(" ") +
+          (args.includes("--dry-run") ? " --dry-run" : ""),
+      );
+      if (args[0] === "projects")
+        return { status: 0, stdout: projectOutput({}) };
+      if (args[0] === "db" && args[1] === "push") return { status: 0 };
+      assert.deepEqual(args.slice(0, 2), ["ssl-enforcement", "get"]);
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          currentConfig: { database: true },
+          appliedSuccessfully: true,
+        }),
+      };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      received: HostedDatabaseProvisioningConfig,
+      migrations: readonly MigrationFile[],
+      ...options: unknown[]
+    ) => {
+      calls.push("compatibility");
+      assert.equal(received, config);
+      assert.equal(migrations, inventory);
+      assert.deepEqual(options, [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        evidence,
+      ]);
+    },
+    waitForSsl: async () => {
+      assert.fail("SSL is already enforced");
+    },
+  };
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--serving-runtime-evidence", "serving.json"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "evidence",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "db push",
+    "provision",
+  ]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--serving-runtime-evidence", "serving.json"],
+      {
+        ...dependencies,
+        verifyReleaseCompatibility: async () => {
+          calls.push("compatibility");
+          throw new Error("incompatible");
+        },
+      },
+    ),
+    1,
+  );
+  assert.deepEqual(calls, ["projects list", "evidence", "compatibility"]);
+  calls.length = 0;
+  for (const args of [
+    ["staging", "--serving-runtime-evidence"],
+    ["staging", "--serving-runtime-evidence", ""],
+    [
+      "staging",
+      "--serving-runtime-evidence",
+      "serving.json",
+      "--apply-staging-contract-bridge",
+    ],
+  ])
+    assert.equal(await runHostedDatabaseProvisioningCli(args, dependencies), 2);
+  assert.deepEqual(calls, []);
 });

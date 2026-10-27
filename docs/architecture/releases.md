@@ -18,7 +18,10 @@ Shared mechanics of `.github/workflows/deploy-staging.yml` and
    This is the schema floor gate. The serving runtime's window must overlap the
    target database window, unless a reviewed bridge applies.
 6. Hosted provisioning once: `pnpm db:hosted:provision -- <env>`
-   (`scripts/database/provision-hosted-database.ts`). It verifies project and
+   (`scripts/database/provision-hosted-database.ts`). Ordinary releases pass
+   `--serving-runtime-evidence` when both authenticated readiness responses report
+   runtime windows. The workflow rechecks the canonical web and workflows
+   deployment ids before provisioning. The provisioner verifies project and
    region, release compatibility, SSL, runs a dry run then the push, verifies
    migration history and the sending operator boundary, provisions runtime logins
    and verifies each by connecting. It then rechecks that the unchanged serving
@@ -158,6 +161,17 @@ Target schema windows must overlap the recorded staging and production runtime
 windows. A raised floor outside either serving window blocks for maintenance.
 Automated requests cannot select bootstrap or contract bridge options. The full
 serving-runtime checks still run before hosted provisioning.
+
+`scripts/database/serving-runtime-evidence.ts` validates both serving readiness
+responses against the release environment, project, live database head and floor.
+The CLI accepts the evidence bundle only in its originating GitHub Actions run
+and attempt, within five minutes of bundle creation.
+Each runtime window must overlap the target database window. A raised floor
+cannot exceed the live database head, so its reader migration must already exist.
+Without evidence, ordinary provisioning requires the existing and target floors
+to match. Invalid evidence refuses provisioning even when the floors match.
+Evidence cannot be combined with a reviewed bridge; bootstrap and bridge
+admission retain their separate checks.
 
 ## Failures and recovery
 
