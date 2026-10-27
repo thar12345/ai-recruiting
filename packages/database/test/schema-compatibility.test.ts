@@ -469,7 +469,9 @@ describe("schema compatibility", () => {
     // The readable-transcript reader accepts versions 2 and 3, but the database
     // still emits version 2 while that reader rolls out. Profile lookup and
     // identity indexes preserve the existing contracts, so every floor stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261026182753");
+    // Pending day reconciliation preserves the existing worker signature and
+    // outcomes; no runtime depends on a new door or row shape.
+    expect(MAX_SCHEMA_REVISION).toBe("20261027234351");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023154803");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
