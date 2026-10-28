@@ -795,43 +795,25 @@ describe("the sequence editor", () => {
     );
   });
 
-  // Refusal three. The stored subject is blank here, so the editor renders the
-  // state the refusal is about rather than showing a filled field beside a
-  // message saying one is missing.
-  it("names the step that needs a subject, on the subject field", async () => {
+  it("submits a deliberately blank first subject", async () => {
     renderWithIntl(
       <SequenceEditor
         preview={previewContext}
-        view={view([step(1, 0, ""), step(2, 3, null), step(3, 7, null)])}
+        view={view([step(1, 0, ""), step(2, 3, null)])}
       />,
     );
-    await save({
-      bodyRefusals: [],
-      code: "refused",
-      shapeRefusals: [{ code: "subject_missing", stepNumber: 1 }],
-      status: "error",
-    });
-
-    await waitFor(() =>
-      expect(
-        within(stepCard(1)).getByText(
-          "Step 1 needs a subject. Only the first email carries one; the follow-ups reply on its thread.",
-        ),
-      ).toBeVisible(),
-    );
-    await waitFor(() =>
-      expect(
-        within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
-      ).toHaveFocus(),
-    );
-    const subject = within(stepCard(1)).getByLabelText(
-      sequence.editor.subjectLabel,
-    );
-    fireEvent.change(subject, { target: { value: "A corrected subject" } });
-    expect(subject).toHaveAttribute("aria-invalid", "false");
+    await save(savedState);
+    const form = actions.saveCampaignSequenceAction.mock.calls[0]?.[1];
+    expect(form).toBeInstanceOf(FormData);
+    if (!(form instanceof FormData))
+      throw new Error("Expected form submission");
+    expect(JSON.parse(String(form.get("steps")))).toEqual([
+      expect.objectContaining({ subject: "" }),
+      expect.objectContaining({ subject: "" }),
+    ]);
     expect(
-      within(stepCard(1)).queryByText(/Step 1 needs a subject/u),
-    ).not.toBeInTheDocument();
+      within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("");
   });
 
   // Refusal four. It names both steps, because a CPL cannot fix a collision

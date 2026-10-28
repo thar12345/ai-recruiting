@@ -19,9 +19,9 @@ export type CampaignSequenceStep = Readonly<{
   body: string;
   dayOffset: number;
   /**
-   * Step one only. Follow-ups reply on its thread and carry no subject of their
-   * own, so `null` on a follow-up is the correct value rather than a missing
-   * one.
+   * Step one only; blank means no subject. Follow-ups reply on its thread and
+   * carry no subject of their own, so `null` on a follow-up is the correct
+   * value rather than a missing one.
    */
   subject: string | null;
 }>;
@@ -104,11 +104,7 @@ export function validateCampaignSequenceShape(
 
     if (stepNumber === 1) {
       const subject = step.subject?.trim() ?? "";
-      if (subject === "") {
-        refusals.push(
-          Object.freeze({ code: "subject_missing" as const, stepNumber }),
-        );
-      } else if (subject.length > campaignSubjectMaximumCharacters) {
+      if (subject.length > campaignSubjectMaximumCharacters) {
         refusals.push(
           Object.freeze({
             characterCount: subject.length,

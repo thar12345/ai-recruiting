@@ -248,16 +248,19 @@ describe("preparing a sequence for storage", () => {
     expect(prepared.ok).toBe(true);
   });
 
-  it("refuses a first step with no subject, naming the step", () => {
-    const prepared = prepareCampaignSequence(sanitizer(), [
-      draft({ subject: null }),
-      draft({ body: "Following up.", dayOffset: 3, subject: null }),
-    ]);
-    expect(prepared.ok).toBe(false);
-    expect(prepared.ok ? [] : prepared.refusal.shapeRefusals).toEqual([
-      { code: "subject_missing", stepNumber: 1 },
-    ]);
-  });
+  it.each([null, "", "   "])(
+    "saves a blank first subject %j as an explicit empty string",
+    (subject) => {
+      const prepared = prepareCampaignSequence(sanitizer(), [
+        draft({ subject }),
+        draft({ body: "Following up.", dayOffset: 3, subject: null }),
+      ]);
+      expect(prepared.ok).toBe(true);
+      expect(
+        prepared.ok ? prepared.steps.map((step) => step.subject) : [],
+      ).toEqual(["", null]);
+    },
+  );
 
   it("refuses two steps on the same day, naming the later one", () => {
     const prepared = prepareCampaignSequence(sanitizer(), [
@@ -291,7 +294,7 @@ describe("preparing a sequence for storage", () => {
 
   it("reports a body refusal and a shape refusal together", () => {
     const prepared = prepareCampaignSequence(sanitizer(new Set(["Opening."])), [
-      draft({ subject: null }),
+      draft({ subject: "a".repeat(201) }),
       draft({ body: "Following up.", dayOffset: 3, subject: null }),
     ]);
     expect(prepared.ok).toBe(false);

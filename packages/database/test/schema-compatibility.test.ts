@@ -473,10 +473,12 @@ describe("schema compatibility", () => {
     // outcomes; no runtime depends on a new door or row shape.
     // Completion identity repair adds no runtime door or state shape.
     // Initial reservation refinement preserves the existing helper contract.
-    expect(MAX_SCHEMA_REVISION).toBe("20261028000029");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023154803");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
+    // Blank subjects require compatible readers and serializers before new
+    // copy is written; both runtime minima and the ledger floor move together.
+    expect(MAX_SCHEMA_REVISION).toBe("20261028000544");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261028000544");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261028000544");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261028000544");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

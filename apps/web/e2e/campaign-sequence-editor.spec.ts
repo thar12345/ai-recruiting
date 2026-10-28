@@ -262,10 +262,10 @@ test.describe("writing a Role's campaign sequence", () => {
     expect(await readCurrentSequenceSteps(fixture.roleId)).toEqual([]);
   });
 
-  test("refuses a first step with no subject", async ({
+  test("saves and reloads a first email with no subject", async ({
     page,
     syntheticSession,
-  }) => {
+  }, testInfo) => {
     const fixture = await createOutreachFixture(
       "warming",
       syntheticSession.ids.memberId,
@@ -274,13 +274,48 @@ test.describe("writing a Role's campaign sequence", () => {
     await openEditor(page, fixture.roleId);
     await writeStep(page, 1, "First email.", "0");
     await writeStep(page, 2, "Second email.", "3");
+    await removeStep(page, 3);
     await sequenceEditor(page)
       .getByRole("button", { name: editor.save })
       .click();
-
-    await expect(stepCard(page, 1)).toContainText(
-      "Step 1 needs a subject. Only the first email carries one; the follow-ups reply on its thread.",
+    await expect(sequenceEditor(page).getByRole("status")).toContainText(
+      editor.feedback.saved.replace("{version, number}", "2"),
     );
+    expect(await readCurrentSequenceSteps(fixture.roleId)).toEqual([
+      { body: "<p>First email.</p>", dayOffset: 0, position: 1, subject: "" },
+      {
+        body: "<p>Second email.</p>",
+        dayOffset: 3,
+        position: 2,
+        subject: null,
+      },
+    ]);
+    await page.reload();
+    await waitForEditor(page);
+    await expect(stepCard(page, 1).getByLabel(editor.subjectLabel)).toHaveValue(
+      "",
+    );
+    await expect(stepCard(page, 2)).toContainText(editor.inheritedNoSubject);
+    await testInfo.attach("blank-subject-desktop", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expect(
+      stepCard(page, 1).getByLabel(editor.subjectLabel),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= 320),
+    ).toBe(true);
+    await expectNoAccessibilityViolations({
+      attachmentName: "blank-subject-axe",
+      page,
+      testInfo,
+    });
+    await testInfo.attach("blank-subject-320", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
   });
 
   test("refuses two steps on the same day, naming both", async ({

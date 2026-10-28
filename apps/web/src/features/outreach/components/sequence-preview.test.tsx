@@ -238,6 +238,22 @@ describe("SequencePreview", () => {
     expect(within(previewRegion()).getByText(preview.replyNote)).toBeVisible();
   });
 
+  it("labels a subjectless first email and its follow-up without inventing a subject", () => {
+    renderWithIntl(
+      <SequencePreview
+        context={context()}
+        steps={[
+          step({ subject: "" }),
+          step({ subject: "", dayOffset: 3, key: "step-2", position: 2 }),
+        ]}
+        unsaved={false}
+      />,
+    );
+    expect(within(email(1)).getByText(preview.noSubject)).toBeVisible();
+    expect(within(email(2)).getByText(preview.replyNoSubject)).toBeVisible();
+    expect(within(previewRegion()).getByText(preview.replyNote)).toBeVisible();
+  });
+
   it("SC15/F2: stands a labelled placeholder sender in when the Role has no mailbox", () => {
     renderWithIntl(
       <SequencePreview
@@ -302,7 +318,7 @@ describe("SequencePreview", () => {
     );
 
     expect(within(email(1)).getByText(preview.emptyBody)).toBeVisible();
-    expect(within(email(1)).getByText(preview.subjectPending)).toBeVisible();
+    expect(within(email(1)).getByText(preview.noSubject)).toBeVisible();
   });
 
   it("renders links as elements, never as injected markup", () => {

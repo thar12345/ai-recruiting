@@ -521,8 +521,12 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
     );
   });
 
-  for (const rapidResume of [false, true]) {
-    test(`confirms the same campaign through the production worker after ${rapidResume ? "rapid Resume over lost Pause readback" : "lost Pause readback recovery"}`, async ({
+  for (const { rapidResume, blankSubject } of [
+    { rapidResume: false, blankSubject: false },
+    { rapidResume: true, blankSubject: false },
+    { rapidResume: false, blankSubject: true },
+  ]) {
+    test(`confirms the same campaign through the production worker after ${rapidResume ? "rapid Resume over lost Pause readback" : "lost Pause readback recovery"}${blankSubject ? " with a blank first subject" : ""}`, async ({
       page,
       syntheticSession,
     }, testInfo) => {
@@ -596,6 +600,11 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
         await stepCard(sequenceEditor(page), 1)
           .getByRole("textbox", { name: editor.bodyLabel })
           .fill(proposed);
+        if (blankSubject) {
+          await stepCard(sequenceEditor(page), 1)
+            .getByLabel(editor.subjectLabel)
+            .fill("");
+        }
         await sequenceEditor(page)
           .getByRole("button", {
             name: sequence.resume.saveAndResume,
@@ -663,6 +672,7 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
         });
         const providerCopy = await worker.copy();
         expect(providerCopy).toHaveLength(2);
+        if (blankSubject) expect(providerCopy[0]?.subject).toBe("");
         expect(providerCopy[0]?.subject).toBe(
           (await readCurrentSequenceSteps(fixture.roleId))[0]?.subject,
         );

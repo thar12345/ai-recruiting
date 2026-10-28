@@ -64,8 +64,6 @@ export type CampaignSequenceRefusal =
       dayOffset: number;
       stepNumber: number;
     }>
-  /** The first step's subject is blank. */
-  | Readonly<{ code: "subject_missing"; stepNumber: number }>
   /** The first step's subject is longer than a subject line may be. */
   | Readonly<{
       characterCount: number;
