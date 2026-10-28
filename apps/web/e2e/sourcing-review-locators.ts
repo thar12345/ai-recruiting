@@ -115,7 +115,7 @@ export function reviewRunPicker(page: Page): Locator {
 }
 
 /** The whole-run review state: the picker's undecided count and, when `ready`
- * is given, the "Send N to Outreach" link, which is absent for none. The
+ * is given, the "View N in Outreach" link, which is absent for none. The
  * count is asserted first because it waits for the refreshed page, which
  * carries the ready count with it. */
 export async function expectReviewProgress(
@@ -141,11 +141,21 @@ export async function expectReviewProgress(
   }
   if (progress.ready === undefined) return;
   // The Focus view's all-decided panel repeats the header's link.
-  const send = page.getByRole("link", { name: /^Send \d+ to Outreach$/u });
+  const outreach = page.getByRole("link", {
+    name: new RegExp(
+      `^${sourcingMessages.reviewRuns.viewInOutreach.replace("{count, number}", "[\\d,]+")}$`,
+      "u",
+    ),
+  });
   if (progress.ready === 0) {
-    await expect(send).toHaveCount(0);
+    await expect(outreach).toHaveCount(0);
   } else {
-    await expect(send.first()).toHaveText(`Send ${progress.ready} to Outreach`);
+    await expect(outreach.first()).toHaveText(
+      sourcingMessages.reviewRuns.viewInOutreach.replace(
+        "{count, number}",
+        new Intl.NumberFormat("en").format(progress.ready),
+      ),
+    );
   }
 }
 
