@@ -396,73 +396,91 @@ describe("process webhook inbox", () => {
     ]);
   });
 
-  it("applies an exact per-lead completion through the production reducer seam", async () => {
-    database.deliveries = [
-      claimed({
-        eventType: "campaign_completed_for_lead_without_reply",
-        payload: payload("campaign_completed_for_lead_without_reply"),
-      }),
-    ];
+  it.each(["sender@example.com", null])(
+    "applies an exact per-lead completion through the production reducer seam (mailbox %s)",
+    async (mailbox) => {
+      database.deliveries = [
+        claimed({
+          eventType: "campaign_completed_for_lead_without_reply",
+          payload: {
+            ...payload("campaign_completed_for_lead_without_reply"),
+            email_account: mailbox,
+          },
+        }),
+      ];
 
-    const result = await run();
+      const result = await run();
 
-    expect(result.error).toBeUndefined();
-    expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
-    expect(database.completions).toEqual([
-      {
-        correlationId,
-        observationId: testUuid(0x5114),
-        occurredAt: new Date(occurredAt),
-        sequenceEnrollmentId: enrollmentId,
-      },
-    ]);
-    expect(database.finalized).toEqual([
-      { claimToken, id: inboxId, now, outcome: "applied" },
-    ]);
-  });
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
+      expect(database.completions).toEqual([
+        {
+          correlationId,
+          observationId: testUuid(0x5114),
+          occurredAt: new Date(occurredAt),
+          sequenceEnrollmentId: enrollmentId,
+        },
+      ]);
+      expect(database.finalized).toEqual([
+        { claimToken, id: inboxId, now, outcome: "applied" },
+      ]);
+    },
+  );
 
-  it("keeps an early completion claimable until exact send evidence arrives", async () => {
-    database.allStepsSent = false;
-    database.deliveries = [
-      claimed({
-        eventType: "campaign_completed_for_lead_without_reply",
-        payload: payload("campaign_completed_for_lead_without_reply"),
-      }),
-    ];
+  it.each(["sender@example.com", null])(
+    "keeps an early completion claimable until exact send evidence arrives (mailbox %s)",
+    async (mailbox) => {
+      database.allStepsSent = false;
+      database.deliveries = [
+        claimed({
+          eventType: "campaign_completed_for_lead_without_reply",
+          payload: {
+            ...payload("campaign_completed_for_lead_without_reply"),
+            email_account: mailbox,
+          },
+        }),
+      ];
 
-    const result = await run();
+      const result = await run();
 
-    expect(result.error).toBeUndefined();
-    expect(result.result).toMatchObject({ applied: 0, pendingConsumer: 1 });
-    expect(database.completions).toEqual([]);
-    expect(database.finalized).toEqual([]);
-    expect(database.failures).toEqual([]);
-    expect(telemetry[0]).toMatchObject({
-      outcome: "accepted_without_state_change",
-      reason_code: "sending_completion_final_step_evidence_unsupported",
-    });
-  });
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ applied: 0, pendingConsumer: 1 });
+      expect(database.completions).toEqual([]);
+      expect(database.finalized).toEqual([]);
+      expect(database.failures).toEqual([]);
+      expect(telemetry[0]).toMatchObject({
+        outcome: "accepted_without_state_change",
+        reason_code: "sending_completion_final_step_evidence_unsupported",
+      });
+    },
+  );
 
-  it("finalizes a replied completion no-op instead of reclaiming it forever", async () => {
-    database.completionStatus = "replied";
-    database.completionHasReply = true;
-    database.deliveries = [
-      claimed({
-        eventType: "campaign_completed_for_lead_without_reply",
-        payload: payload("campaign_completed_for_lead_without_reply"),
-      }),
-    ];
+  it.each(["sender@example.com", null])(
+    "finalizes a replied completion no-op instead of reclaiming it forever (mailbox %s)",
+    async (mailbox) => {
+      database.completionStatus = "replied";
+      database.completionHasReply = true;
+      database.deliveries = [
+        claimed({
+          eventType: "campaign_completed_for_lead_without_reply",
+          payload: {
+            ...payload("campaign_completed_for_lead_without_reply"),
+            email_account: mailbox,
+          },
+        }),
+      ];
 
-    const result = await run();
+      const result = await run();
 
-    expect(result.error).toBeUndefined();
-    expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
-    expect(database.completions).toEqual([]);
-    expect(database.markedObservationIds).toEqual([testUuid(0x5114)]);
-    expect(database.finalized).toEqual([
-      { claimToken, id: inboxId, now, outcome: "applied" },
-    ]);
-  });
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
+      expect(database.completions).toEqual([]);
+      expect(database.markedObservationIds).toEqual([testUuid(0x5114)]);
+      expect(database.finalized).toEqual([
+        { claimToken, id: inboxId, now, outcome: "applied" },
+      ]);
+    },
+  );
 
   it("records a bounce campaign as routing evidence, not a message identifier", async () => {
     database.deliveries = [

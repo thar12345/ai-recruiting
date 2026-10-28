@@ -471,7 +471,8 @@ describe("schema compatibility", () => {
     // identity indexes preserve the existing contracts, so every floor stays.
     // Pending day reconciliation preserves the existing worker signature and
     // outcomes; no runtime depends on a new door or row shape.
-    expect(MAX_SCHEMA_REVISION).toBe("20261027234351");
+    // Completion identity repair adds no runtime door or state shape.
+    expect(MAX_SCHEMA_REVISION).toBe("20261027235255");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023154803");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");
