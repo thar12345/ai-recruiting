@@ -472,7 +472,8 @@ describe("schema compatibility", () => {
     // Pending day reconciliation preserves the existing worker signature and
     // outcomes; no runtime depends on a new door or row shape.
     // Completion identity repair adds no runtime door or state shape.
-    expect(MAX_SCHEMA_REVISION).toBe("20261027235255");
+    // Initial reservation refinement preserves the existing helper contract.
+    expect(MAX_SCHEMA_REVISION).toBe("20261028000029");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261022191504");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023154803");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261021042258");

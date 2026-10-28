@@ -2395,6 +2395,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 350"]),
     version: "20261027235255",
   }),
+  Object.freeze({
+    filename: "20261028000029_anchor_initial_reservations_to_first_send.sql",
+    name: "anchor_initial_reservations_to_first_send",
+    statements: Object.freeze(["select 351"]),
+    version: "20261028000029",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
