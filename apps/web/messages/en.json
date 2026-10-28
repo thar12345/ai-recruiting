@@ -1698,7 +1698,7 @@
           "itemOtherChat": "Run {run, number} · {date} · {count, number} undecided · Chat: {title}",
           "itemImport": "Import {run, number} · {date} · {count, number} undecided",
           "itemImportOtherChat": "Import {run, number} · {date} · {count, number} undecided · Chat: {title}",
-          "sendToOutreach": "Send {count, number} to Outreach",
+          "viewInOutreach": "View {count, number} in Outreach",
           "more": "Show older runs",
           "unavailableTitle": "Saved review runs aren't available right now",
           "unavailableDescription": "The candidates below are still available. Reload to try loading other runs again."
@@ -3986,7 +3986,7 @@
           "steps": {
             "create": "Creating campaign",
             "serialise": "Preparing sequence copy",
-            "configure_day": "Preparing today's sending limits",
+            "configure_day": "Today's sending limits",
             "verify_day": "Checking today's sending limits",
             "activate": "Switching on sending",
             "pause": "Pausing sending",
