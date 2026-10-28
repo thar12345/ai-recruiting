@@ -375,7 +375,7 @@ test.describe("the Review step's Focus view", () => {
       approvedStatus(),
     );
     const send = candidateDetail(page).getByRole("link", {
-      name: "Send 2 to Outreach",
+      name: sourcing.reviewRuns.viewInOutreach.replace("{count, number}", "2"),
     });
     await expect(send).toHaveAttribute("href", `/roles/${roleId}/outreach`);
     await expect(

@@ -528,7 +528,7 @@ function SourcingResultsContent({
             )}
             href={`/roles/${roleId}/outreach` as Route}
           >
-            {t("reviewRuns.sendToOutreach", { count: readyCount })}
+            {t("reviewRuns.viewInOutreach", { count: readyCount })}
           </Link>
         ) : null}
       </div>
