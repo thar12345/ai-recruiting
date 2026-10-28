@@ -117,7 +117,7 @@ describe("CampaignSendingProgress", () => {
       />,
     );
     expect(
-      screen.getByText("Preparing today's sending limits · Waiting to start"),
+      screen.getByText("Today's sending limits · Waiting to start"),
     ).toBeVisible();
     expect(screen.getByText("Campaign created")).toBeVisible();
     expect(screen.queryByText(/configure_day/u)).not.toBeInTheDocument();
