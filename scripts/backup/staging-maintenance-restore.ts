@@ -10,6 +10,10 @@ import { readCheckedMigrationInventory } from "../database/checked-migration-inv
 import type { MigrationFile } from "../database/migration-contract.js";
 import { migrationBodyStatements } from "../database/migration-transaction.js";
 import {
+  outreachIndexMigrationBody,
+  outreachIndexMigrationVersion,
+} from "../database/outreach-maintenance-index.js";
+import {
   MAX_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
@@ -30,8 +34,15 @@ const administrator = "staging_restore_admin";
 const label = "provena.staging-maintenance-restore";
 const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
-export function stagingMigrationReplaySql(migration: MigrationFile): string {
-  const statements = migrationBodyStatements(migration);
+export function stagingMigrationReplaySql(
+  migration: MigrationFile,
+  productionOutreachMaintenance = false,
+): string {
+  const statements =
+    productionOutreachMaintenance &&
+    migration.version === outreachIndexMigrationVersion
+      ? outreachIndexMigrationBody(migration)
+      : migrationBodyStatements(migration);
   return `begin;\n${statements.join(";\n")};\ninsert into supabase_migrations.schema_migrations(version,name,statements) values (${quote(migration.version)},${quote(migration.name)},ARRAY[${migration.statements.map(quote).join(",")}]);\ncommit;`;
 }
 
@@ -445,7 +456,12 @@ export async function verifyStagingMaintenanceRestore(
       (item) => item.version > sourceHead,
     )) {
       stage = `migration_${migration.version}`;
-      sql(stagingMigrationReplaySql(migration));
+      sql(
+        stagingMigrationReplaySql(
+          migration,
+          manifest.environment === "production",
+        ),
+      );
     }
     stage = "target_inventory";
     const after = await readStagingDatabaseInventory({ query });

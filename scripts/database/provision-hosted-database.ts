@@ -28,6 +28,7 @@ import type {
   CompatibilityRevision,
 } from "./local-database-state.js";
 import type { MigrationFile } from "./migration-contract.js";
+import { provisionOutreachIndexMigration } from "./outreach-maintenance-index.js";
 import { repositoryRoot, supabaseCliEntrypoint } from "./supabase-cli.js";
 
 const failureMessage = "Hosted database provisioning failed.";
@@ -41,6 +42,10 @@ interface SupabaseCommandResult {
 }
 
 interface HostedDatabaseProvisioningDependencies {
+  readonly applyOutreachIndexMigration: (
+    config: HostedDatabaseProvisioningConfig,
+    inventory: readonly MigrationFile[],
+  ) => Promise<void>;
   readonly loadConfig: (
     environmentName: HostedEnvironment,
   ) => HostedDatabaseProvisioningConfig;
@@ -1822,11 +1827,15 @@ export async function runHostedDatabaseProvisioningCli(
     if (
       !successful(
         dependencies.runSupabase([...migrationArguments, "--dry-run"], false),
-      ) ||
-      !successful(dependencies.runSupabase(migrationArguments, false))
+      )
     ) {
       fail();
     }
+    if (mode === "--apply-outreach-contract-bridge") {
+      await dependencies.applyOutreachIndexMigration(config, inventory);
+    }
+    if (!successful(dependencies.runSupabase(migrationArguments, false)))
+      fail();
 
     await dependencies.provisionAndVerify(config, inventory);
     dependencies.stdout(
@@ -1885,6 +1894,7 @@ if (
   import.meta.url === pathToFileURL(invokedModule).href
 ) {
   void runHostedDatabaseProvisioningCli(process.argv.slice(2), {
+    applyOutreachIndexMigration: provisionOutreachIndexMigration,
     loadConfig: (environmentName) =>
       loadHostedDatabaseProvisioningConfig(environmentName),
     nowMilliseconds: () => performance.now(),
