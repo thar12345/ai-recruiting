@@ -72,6 +72,16 @@ rechecks maintenance immediately before applying once. The workflow requires
 operator unarchive after canonical worker readiness and before registry sync.
 Changing a bridge does not create sending authority or enable provider execution.
 
+The production Outreach bridge gives the checked LinkedIn suppression index
+build a bounded maintenance execution budget through
+`scripts/database/outreach-maintenance-index.ts`.
+The executor requires the exact migration fingerprint, source schema and ledger
+prefix. It retains the original lock limit and every other statement budget.
+The complete migration and its original ledger statements commit atomically;
+an already applied migration is verified and never replayed. Production snapshot
+rehearsal uses the same budget. Ordinary releases and read-only preflight do not
+invoke this executor.
+
 Blank first-email subjects use the retained staging `slack_contract_bridge` and
 production `outreach_contract_bridge` selectors. Both admit the same finite source
 and intermediate migration boundaries, with separate project pins. Staging requires

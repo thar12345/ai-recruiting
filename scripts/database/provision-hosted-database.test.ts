@@ -3200,6 +3200,9 @@ test("staging exception previews cannot mutate and production cannot select them
   const dependencies = {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       assert.fail("preview must not provision");
     },
@@ -3298,6 +3301,9 @@ test("runs the complete hosted staging provisioning sequence", async () => {
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => time,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async (received, receivedInventory) => {
       assert.equal(received, config);
       assert.equal(receivedInventory, inventory);
@@ -3441,6 +3447,9 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
       return { ...config, environment };
     },
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => undefined,
     readInventory: async () => inventory,
     runSupabase: (arguments_: readonly string[]) => {
@@ -3500,6 +3509,9 @@ test("stops before contacting Supabase when config resolves another target", asy
   const exitCode = await runHostedDatabaseProvisioningCli(["production"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => undefined,
     readInventory: async () => inventory,
     runSupabase: () => {
@@ -3525,6 +3537,9 @@ test("stops before mutation when the hosted target is not exact", async () => {
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       provisioned = true;
     },
@@ -3549,6 +3564,9 @@ test("stops before contacting Supabase when migration inputs are unavailable", a
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => undefined,
     readInventory: () => Promise.reject(new Error("uncommitted")),
     runSupabase: () => {
@@ -3571,6 +3589,9 @@ test("rejects an incompatible hosted schema before any mutable command", async (
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       provisioned = true;
     },
@@ -3600,6 +3621,9 @@ test("stops when TLS enforcement cannot be proved", async () => {
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => time,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       provisioned = true;
     },
@@ -3643,6 +3667,9 @@ test("stops when migration or runtime verification fails", async () => {
     const exitCode = await runHostedDatabaseProvisioningCli([environment], {
       loadConfig: () => ({ ...config, environment }),
       nowMilliseconds: () => 0,
+      applyOutreachIndexMigration: async () => {
+        assert.fail("unexpected index migration outside Outreach apply");
+      },
       provisionAndVerify: async () => {
         provisioned = true;
         if (failurePoint === "runtime") throw new Error("unavailable");
@@ -3925,6 +3952,9 @@ test("production Sourcing preview reads project and compatibility without changi
   const dependencies = {
     loadConfig: () => production,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       assert.fail("preview must not provision");
     },
@@ -4346,6 +4376,9 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
   const dependencies = {
     loadConfig: () => production,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      calls.push("outreach-index");
+    },
     provisionAndVerify: async () => {
       calls.push("provision");
     },
@@ -4406,8 +4439,30 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
     "compatibility",
     "ssl-enforcement get",
     "db push --dry-run",
+    "outreach-index",
     "db push",
     "provision",
+  ]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--apply-outreach-contract-bridge"],
+      {
+        ...dependencies,
+        applyOutreachIndexMigration: async () => {
+          calls.push("outreach-index");
+          throw new Error("synthetic execution failure");
+        },
+      },
+    ),
+    1,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "outreach-index",
   ]);
   calls.length = 0;
   for (const mode of [
