@@ -49,7 +49,7 @@ insert into app.campaign_versions(id,campaign_id,company_id,version_number,schem
     'cpl_edited',repeat('1',64));
 insert into app.campaign_steps(id,campaign_version_id,position,day_offset,
   subject_template,body_template,template_variables_json) values
-  (pg_temp.s23(102),pg_temp.s23(101),1,0,'Hello {first_name}',
+  (pg_temp.s23(102),pg_temp.s23(101),1,0,'',
     '<p>Hello' || pg_catalog.chr(160) || '{first_name}</p>','["{first_name}"]'),
   (pg_temp.s23(103),pg_temp.s23(101),2,3,null,'<p>Following up</p>','[]');
 update app.campaigns set current_version_id=pg_temp.s23(101) where id=pg_temp.s23(71);
@@ -87,9 +87,9 @@ insert into app.provider_campaign_serializations(id,provider_campaign_id,campaig
   (pg_temp.s23(116),pg_temp.s23(81),pg_temp.s23(71),pg_temp.s23(115),pg_temp.s23(101),
     repeat('3',64),jsonb_build_array(jsonb_build_object('body','<p>Hello' || pg_catalog.chr(160) || '{{firstName}}</p>',
       'position',1,'providerDelay',3,'providerStep','0_0_0','sourceStepId',pg_temp.s23(102),
-      'sourcePosition',1,'subject','Hello {{firstName}}'),jsonb_build_object('body','<p>Following up</p>',
+      'sourcePosition',1,'subject',''),jsonb_build_object('body','<p>Following up</p>',
       'position',2,'providerDelay',0,'providerStep','0_1_0','sourceStepId',pg_temp.s23(103),
-      'sourcePosition',2,'subject','Hello {{firstName}}')),1,'2026-09-10T09:15:00Z',
+      'sourcePosition',2,'subject','')),1,'2026-09-10T09:15:00Z',
     '2026-09-10T09:20:00Z',repeat('4',64),'{}');
 insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
   policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
@@ -187,12 +187,12 @@ select is((select count(*) from app.messages where sender_sending_inbox_id=pg_te
 select is((select outcome from private.settle_sending_observation_attribution(
   (select id from first_report),pg_temp.s23(123),pg_temp.s23(101),
   (select message_id from app.message_delivery_events where sending_observation_id=(select id from first_report)),
-  'whitespace-rfc','<p>Different words</p>','Hello Ada','2026-09-10T12:01:00Z','0_0_0')),
+  'whitespace-rfc','<p>Different words</p>','','2026-09-10T12:01:00Z','0_0_0')),
   'conflict','changed words cannot settle a sequence step');
 select is((select outcome from private.settle_sending_observation_attribution(
   (select id from first_report),pg_temp.s23(123),pg_temp.s23(101),
   (select message_id from app.message_delivery_events where sending_observation_id=(select id from first_report)),
-  'whitespace-rfc',E'<p>Hello\r\n  Ada</p>','Hello Ada','2026-09-10T12:01:00Z','0_0_0')),
+  'whitespace-rfc',E'<p>Hello\r\n  Ada</p>','','2026-09-10T12:01:00Z','0_0_0')),
   'settled','provider conversion of literal nonbreaking space and HTML wrapping resolves the exact sent execution');
 select is((select status from app.sequence_step_executions where id=pg_temp.s23(123)),'sent',
   'first sequence step is sent');
@@ -203,11 +203,11 @@ select is((select external_message_id from app.messages where sender_sending_inb
 select is((select outcome from private.settle_sending_observation_attribution(
   (select id from first_report),pg_temp.s23(123),pg_temp.s23(101),
   (select message_id from app.message_delivery_events where sending_observation_id=(select id from first_report)),
-  'whitespace-rfc',E'<p>Hello\r\n  Ada</p>','Hello Ada','2026-09-10T12:02:00Z','0_0_0')),
+  'whitespace-rfc',E'<p>Hello\r\n  Ada</p>','','2026-09-10T12:02:00Z','0_0_0')),
   'already_settled','a crash before acknowledgement can replay the exact binding');
 select is((select outcome from private.acknowledge_sending_outbound_evidence(pg_temp.s23(51),
   'whitespace-resource','whitespace-rfc',pg_temp.s23(91)::text,'sender@example.test','ada@example.test',
-  '0_0_0','Hello Ada',E'<p>Hello\r\n  Ada</p>','2026-09-10T12:00:00Z','2026-09-10T12:00:05Z',
+  '0_0_0','',E'<p>Hello\r\n  Ada</p>','2026-09-10T12:00:00Z','2026-09-10T12:00:05Z',
   'attributed',array[(select id from first_report)],null,'2026-09-10T12:02:00Z')),
   'acknowledged','acknowledgement accepts the same resource with subsecond timestamp disagreement');
 select is((select disposition from app.sending_outbound_evidence_acknowledgements
@@ -218,11 +218,11 @@ select is((select sent_count from app.mailbox_send_ledger where sending_inbox_id
 select is((select outcome from private.settle_sending_observation_attribution(
   (select id from first_report),pg_temp.s23(124),pg_temp.s23(101),
   (select message_id from app.message_delivery_events where sending_observation_id=(select id from first_report)),
-  'whitespace-rfc',E'<p>Hello\r\n  Ada</p>','Hello Ada','2026-09-10T12:02:00Z','0_0_0')),
+  'whitespace-rfc',E'<p>Hello\r\n  Ada</p>','','2026-09-10T12:02:00Z','0_0_0')),
   'conflict','first send cannot claim the next sequence step');
 select ok(exists(select 1 from private.sending_outbound_effective_subjects(pg_temp.s23(120),
-  '2026-09-13T12:00:00Z',2,'','Ada') where subject='Hello Ada'),
-  'a later follow-up can inherit the verified first-send subject');
+  '2026-09-13T12:00:00Z',2,'','Ada') where subject=''),
+  'a later follow-up can inherit the verified empty first-send subject');
 select is((select status from app.sequence_step_executions where id=pg_temp.s23(124)),'scheduled',
   'the follow-up remains scheduled');
 

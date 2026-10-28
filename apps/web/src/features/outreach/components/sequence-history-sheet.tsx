@@ -176,7 +176,10 @@ function VersionReading({
           <p className="text-xs text-muted-foreground">
             {step.subject === null
               ? t("history.version.inheritedSubject")
-              : t("history.version.subjectLine", { subject: step.subject })}
+              : t("history.version.subjectLine", {
+                  subject:
+                    step.subject === "" ? t("preview.noSubject") : step.subject,
+                })}
           </p>
           <div className={`text-sm ${campaignBodyClassName}`}>
             {campaignBodyContent(step.body)}

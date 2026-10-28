@@ -249,7 +249,7 @@ export function SequenceStepFields({
               first email's thread, so there is nothing here to decide. */}
           <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
             {subject.trim() === ""
-              ? t("editor.inheritedSubjectPending")
+              ? t("editor.inheritedNoSubject")
               : t("editor.inheritedSubject", { subject: subject.trim() })}
           </p>
           <FieldDescription>

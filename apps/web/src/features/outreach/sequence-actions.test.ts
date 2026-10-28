@@ -247,8 +247,7 @@ describe("saving a campaign sequence", () => {
     ]);
   });
 
-  // Refusal three.
-  it("names the step that needs a subject", async () => {
+  it("saves a blank first subject as an empty string and follow-ups as null", async () => {
     const result = await saveCampaignSequenceAction(
       idleSequenceMutationState,
       saveForm([
@@ -256,10 +255,15 @@ describe("saving a campaign sequence", () => {
         step({ body: "<p>Following up.</p>", dayOffset: 3 }),
       ]),
     );
-
-    expect(result).toHaveProperty("shapeRefusals", [
-      { code: "subject_missing", stepNumber: 1 },
-    ]);
+    expect(result.status).toBe("success");
+    expect(mocks.saveCampaignSequence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        steps: [
+          expect.objectContaining({ subject: "" }),
+          expect.objectContaining({ subject: null }),
+        ],
+      }),
+    );
   });
 
   // Refusal four. The positions are ranked by day offset, so the collision is

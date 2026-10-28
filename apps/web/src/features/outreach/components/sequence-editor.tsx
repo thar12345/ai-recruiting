@@ -990,10 +990,6 @@ export function SequenceEditor({
               step: position,
             })
           : null;
-      case "subject_missing":
-        return field === "subject"
-          ? t("refusals.missingSubject", { step: position })
-          : null;
       case "subject_too_long":
         return field === "subject"
           ? t("refusals.subjectTooLong", {
