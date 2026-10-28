@@ -274,6 +274,7 @@ test.describe("writing a Role's campaign sequence", () => {
     await openEditor(page, fixture.roleId);
     await writeStep(page, 1, "First email.", "0");
     await writeStep(page, 2, "Second email.", "3");
+    await removeStep(page, 3);
     await sequenceEditor(page)
       .getByRole("button", { name: editor.save })
       .click();
