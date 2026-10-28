@@ -1095,7 +1095,7 @@ test.describe("the Sourcing tab's Run", () => {
     // run picker and the Outreach hand-off say so.
     await expectReviewProgress(page, { undecided: 52, ready: 2 });
     const handoff = page.getByRole("link", {
-      name: "Send 2 to Outreach",
+      name: sourcing.reviewRuns.viewInOutreach.replace("{count, number}", "2"),
     });
     await expect(handoff).toHaveAttribute(
       "href",
@@ -1306,7 +1306,10 @@ test.describe("the Sourcing tab's Run", () => {
     await page.reload();
     await expect(
       page.getByRole("link", {
-        name: "Send 1 to Outreach",
+        name: sourcing.reviewRuns.viewInOutreach.replace(
+          "{count, number}",
+          "1",
+        ),
       }),
     ).toBeVisible();
     await expectReviewProgress(page, { undecided: 52, ready: 1 });
