@@ -68,7 +68,7 @@ export async function verifyCandidateReviewProductionMaintenance(
   await verifyPlatform(environment);
 }
 
-/** Admit the reviewed weekly sending transition through the retained Outreach selector. */
+/** Admit the reviewed blank-subject transition through the retained Outreach selector. */
 export async function verifyOutreachProductionMaintenance(
   environment: Environment,
   verifyPlatform = verifyStagingMaintenance,
@@ -80,13 +80,13 @@ export async function verifyOutreachProductionMaintenance(
     !maintenanceEnvironmentMatches(
       environment.APP_ENV,
       environment.GITHUB_REF,
-      "weekly_sending",
+      "blank_subjects",
       environment.SUPABASE_PROJECT_REF,
       environment.APP_VERSION,
     ) ||
     environment.INNGEST_ENVIRONMENT !== "production" ||
-    target !== "20261021042258" ||
-    floor !== "20261021042258" ||
+    target !== "20261028000544" ||
+    floor !== "20261028000544" ||
     [
       environment.SENDING_RELEASE_ENABLED,
       environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,

@@ -4112,18 +4112,19 @@ test("retired production submission bridge stays closed once the head moves past
 
 test("Outreach bridge accepts only the reviewed source and resumable migration boundaries", () => {
   for (const [head, floor] of [
-    ["20261021003621", "20261019064524"],
-    ["20261021003749", "20261021003749"],
-    ["20261021003753", "20261021003753"],
-    ["20261021042027", "20261021003753"],
-    ["20261021042258", "20261021042258"],
+    ["20261026070456", "20261021042258"],
+    ["20261026182753", "20261021042258"],
+    ["20261027234351", "20261021042258"],
+    ["20261027235255", "20261021042258"],
+    ["20261028000029", "20261021042258"],
+    ["20261028000544", "20261028000544"],
   ] as const) {
     assert.equal(
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261021042258",
-        "20261021042258",
+        "20261028000544",
+        "20261028000544",
       ),
       true,
     );
@@ -4131,8 +4132,8 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261021042259",
-        "20261021042258",
+        "20261028000545",
+        "20261028000544",
       ),
       false,
     );
@@ -4140,14 +4141,19 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
       isReviewedOutreachContractBridge(
         head,
         floor,
+        "20261028000544",
         "20261021042258",
-        "20261019064524",
       ),
       false,
     );
   }
   for (const [head, floor] of [
     [null, null],
+    ["20261026070456", "20261026070456"],
+    ["20261026182753", "20261028000544"],
+    ["20261027234350", "20261021042258"],
+    ["20261028000544", "20261021042258"],
+    ["20261028000545", "20261028000544"],
     ["20261021003621", "20261021003621"],
     ["20261021003749", "20261019064524"],
     ["20261021042027", "20261021042027"],
@@ -4165,18 +4171,18 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
       isReviewedOutreachContractBridge(
         head,
         floor,
-        "20261021042258",
-        "20261021042258",
+        "20261028000544",
+        "20261028000544",
       ),
       false,
     );
   }
 });
 
-test("weekly sending bridge stays retired and ordinary releases require the current floor", async () => {
+test("blank-subject bridge admits only the reviewed boundaries while ordinary releases require the floor", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
-  let revision = "20261021003621";
-  let floor = "20261019064524";
+  let revision = "20261026070456";
+  let floor = "20261021042258";
   let ledger = true;
   let stateFunction = true;
   const statements: string[] = [];
@@ -4233,20 +4239,37 @@ test("weekly sending bridge stays retired and ordinary releases require the curr
     );
     statements.length = 0;
     for (const [head, minimum] of [
-      ["20261021003621", "20261019064524"],
-      ["20261021003749", "20261021003749"],
-      ["20261021003753", "20261021003753"],
-      ["20261021042027", "20261021003753"],
-      ["20261021042258", "20261021042258"],
+      ["20261026070456", "20261021042258"],
+      ["20261026182753", "20261021042258"],
+      ["20261027234351", "20261021042258"],
+      ["20261027235255", "20261021042258"],
+      ["20261028000029", "20261021042258"],
+      ["20261028000544", "20261028000544"],
     ] as const) {
       revision = head;
       floor = minimum;
-      await assert.rejects(verify());
+      await verify();
+      await verifyHostedReleaseCompatibility(
+        { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
+        inventory,
+        false,
+        false,
+        false,
+        true,
+      );
     }
-    assert.equal(
-      statements.length,
-      0,
-      "retired bridge refuses before connecting",
+    assert.ok(
+      statements.some((sql) => sql.includes("private.current_schema_state")),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        config,
+        inventory,
+        false,
+        false,
+        false,
+        true,
+      ),
     );
     revision = "20261021042258";
     floor = "20261021042258";

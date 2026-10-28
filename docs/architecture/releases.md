@@ -72,6 +72,13 @@ rechecks maintenance immediately before applying once. The workflow requires
 operator unarchive after canonical worker readiness and before registry sync.
 Changing a bridge does not create sending authority or enable provider execution.
 
+Blank first-email subjects use the retained staging `slack_contract_bridge` and
+production `outreach_contract_bridge` selectors. Both admit the same finite source
+and intermediate migration boundaries, with separate project pins. Staging requires
+both canonical domains to already use the recorded maintenance deployments before
+the bridge proceeds. The `blank_subjects` source profile preserves the distinct web
+and worker serving windows in `scripts/backup/staging-maintenance-source-profile.ts`.
+
 Outreach maintenance also accepts an immutable `release-candidate/<source-sha>`
 through explicit dispatch. Preparation, snapshot and deployment require the exact
 current main commit with successful CI and Database runs. The shared source check

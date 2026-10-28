@@ -377,6 +377,7 @@ test("production snapshots confine the reviewed profiles to the named project an
     "judgement",
     "outreach",
     "weekly_sending",
+    "blank_subjects",
   ] as const) {
     const project = "rnhlaavrhzcjalzhsomi";
     const production = {
@@ -395,7 +396,11 @@ test("production snapshots confine the reviewed profiles to the named project an
     assert.doesNotThrow(() =>
       validateStagingSnapshotRequest(capture, production),
     );
-    if (sourceProfile === "outreach" || sourceProfile === "weekly_sending") {
+    if (
+      sourceProfile === "outreach" ||
+      sourceProfile === "weekly_sending" ||
+      sourceProfile === "blank_subjects"
+    ) {
       const candidate = {
         ...production,
         APP_VERSION: "a".repeat(40),
