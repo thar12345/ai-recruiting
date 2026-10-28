@@ -811,7 +811,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   assert.match(recovery, /Preserve every hosted row and applied migration/u);
 });
 
-test("Slack bridge is staging-only, gate-off, pinned, and uses the bootstrap recovery path", () => {
+test("blank-subject staging bridge requires prepared maintenance aliases and closed gates", () => {
   assert.match(
     workflow,
     /slack_contract_bridge:[\s\S]*?default: false\n\s+type: boolean/u,
@@ -821,22 +821,17 @@ test("Slack bridge is staging-only, gate-off, pinned, and uses the bootstrap rec
     "Select staging serving deployments",
   );
   for (const source of [
-    'test "${TARGET_SCHEMA_HEAD}" = "20261021042258"',
-    '.schemaRevision == "20261021042258"',
-    '.runtimeMaximumSchemaRevision == "20261021042258"',
-    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261021042258"',
+    'test "${TARGET_SCHEMA_HEAD}" = "20261028000544"',
+    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261028000544"',
     'test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"',
     "pnpm db:hosted:provision -- staging --verify-slack-contract-bridge",
-    '.schemaRevision == "20261004050000"',
-    '.minimumRuntimeSchemaRevision == "20261004050000"',
-    '.runtimeMinimumSchemaRevision == "20261004050000"',
-    '.runtimeMaximumSchemaRevision == "20261004050000"',
-    ".sendingReleaseEnabled == true",
-    'expected_sha="5e73c7bdacf47c5fae60786c72d7e2083559a8fb"',
-    ".meta.githubCommitSha == $sha",
-    ".slackClientApprovalEnabled == false",
+    'test "${PREVIOUS_WEB_DEPLOYMENT_ID}" = "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"',
+    'test "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" = "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}"',
   ])
-    assert.ok(bridge.includes(source), `missing Slack boundary: ${source}`);
+    assert.ok(
+      bridge.includes(source),
+      `missing blank-subject boundary: ${source}`,
+    );
   assert.match(bridge, /[.]data[.]isArchived == true/u);
   assert.match(bridge, /all\([.] == false\)/u);
   assert.match(
