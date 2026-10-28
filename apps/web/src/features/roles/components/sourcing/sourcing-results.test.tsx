@@ -876,13 +876,13 @@ describe("SourcingResults inline review (PRO-329)", () => {
     mocks.reject.mockReset();
   });
 
-  it("shows the run picker and Send to Outreach from the review facet", () => {
+  it("shows the run picker and View in Outreach from the review facet", () => {
     render(data({ rows: [reviewableRow] }));
     expect(
       screen.getByRole("button", { name: /· 2 undecided$/u }),
     ).toHaveTextContent("Run 2 · Sep 18 · 2 undecided");
     expect(
-      screen.getByRole("link", { name: "Send 1 to Outreach" }),
+      screen.getByRole("link", { name: "View 1 in Outreach" }),
     ).toHaveAttribute("href", `/roles/${roleId}/outreach`);
     expect(screen.queryByRole("link", { name: /Review/u })).toBeNull();
     expect(screen.queryByText(/approved/u)).toBeNull();
@@ -1247,7 +1247,7 @@ describe("SourcingResults inline review (PRO-329)", () => {
         }),
       ).toHaveFocus();
       expect(
-        panel.getByRole("link", { name: "Send 1 to Outreach" }),
+        panel.getByRole("link", { name: "View 1 in Outreach" }),
       ).toHaveAttribute("href", `/roles/${roleId}/outreach`);
       expect(panel.queryByRole("link", { name: "Next page" })).toBeNull();
     });
@@ -1669,7 +1669,7 @@ describe("SourcingResults Focus view (PRO-370)", () => {
     ).toBeInTheDocument();
     // Who is ready for Outreach is the server's to say, once it has saved.
     expect(
-      screen.getByRole("link", { name: "Send 1 to Outreach" }),
+      screen.getByRole("link", { name: "View 1 in Outreach" }),
     ).toBeInTheDocument();
 
     await act(async () => {
@@ -2084,7 +2084,7 @@ describe("SourcingResults card view (PRO-331)", () => {
         screen.getByRole("button", { name: "Run 2 · Sep 18 · 2 undecided" }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("link", { name: "Send 1 to Outreach" }),
+        screen.getByRole("link", { name: "View 1 in Outreach" }),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("heading", { level: 3, name: "Jane Doe" }),
