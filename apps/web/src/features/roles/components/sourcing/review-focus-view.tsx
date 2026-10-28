@@ -389,7 +389,7 @@ export function ReviewFocusView({
                       })}
                       href={`/roles/${roleId}/outreach` as Route}
                     >
-                      {t("reviewRuns.sendToOutreach", {
+                      {t("reviewRuns.viewInOutreach", {
                         count: outreachReadyCount,
                       })}
                     </Link>
