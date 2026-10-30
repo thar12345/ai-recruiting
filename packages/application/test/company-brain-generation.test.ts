@@ -121,6 +121,114 @@ describe("Company Brain generation", () => {
     expect(JSON.stringify(result)).not.toContain("Builds synthetic");
   });
 
+  it("requires stored high reasoning for the nine-section prompt before a provider call", async () => {
+    const db = database();
+    const original = await db.claimCompanyBrainGeneration({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      leaseSeconds: 120,
+      outboxEventId: ids.outbox,
+      workflowRunId: "fixture",
+    });
+    if (original.outcome !== "claimed") throw new Error("invalid fixture");
+    vi.mocked(db.claimCompanyBrainGeneration).mockResolvedValue({
+      ...original,
+      claim: { ...original.claim, schemaVersion: 3, reasoningEffort: "low" },
+    });
+    const research = successResearch();
+    await expect(
+      runCompanyBrainGeneration(db, research, {
+        claimToken: ids.claim,
+        jobId: ids.job,
+        outboxEventId: ids.outbox,
+        workflowRunId: "run_bad_reasoning",
+      }),
+    ).resolves.toMatchObject({ outcome: "failed" });
+    expect(research.research).not.toHaveBeenCalled();
+    expect(db.failCompanyBrainGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "configuration_unavailable" }),
+    );
+  });
+
+  it("grounds a nine-section result using stored reasoning without rejecting extra provider tool records", async () => {
+    const db = database();
+    const original = await db.claimCompanyBrainGeneration({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      leaseSeconds: 120,
+      outboxEventId: ids.outbox,
+      workflowRunId: "fixture",
+    });
+    if (original.outcome !== "claimed") throw new Error("invalid fixture");
+    const names = [
+      "what_they_do",
+      "customers_and_business_model",
+      "competitor",
+      "technology_and_engineering",
+      "stage_and_funding",
+      "growth_and_momentum",
+      "founders_and_team",
+      "selling_point",
+      "talent_source",
+    ] as const;
+    vi.mocked(db.claimCompanyBrainGeneration).mockResolvedValue({
+      ...original,
+      claim: {
+        ...original.claim,
+        requestedSections: names,
+        schemaVersion: 3,
+        reasoningEffort: "high",
+      },
+    });
+    const research = successResearch();
+    const response = await research.research({
+      company: { name: "Example", domain: null },
+      model: "fixture",
+      reasoningEffort: "high",
+      outputSchema: {},
+      promptTemplate: "fixture",
+      requestedSections: names,
+      schemaVersion: 3,
+    });
+    if (response.outcome !== "succeeded") throw new Error("invalid fixture");
+    const output = {
+      ...(response.output as Record<string, unknown>),
+      customers_and_business_model: { coverage: "unknown", items: [] },
+      technology_and_engineering: { coverage: "unknown", items: [] },
+      growth_and_momentum: { coverage: "unknown", items: [] },
+      founders_and_team: {
+        coverage: "supported",
+        items: [
+          {
+            text: "Public founder built an earlier product.",
+            source_urls: ["https://research.example/company"],
+          },
+        ],
+      },
+    };
+    vi.mocked(research.research)
+      .mockClear()
+      .mockResolvedValue({ ...response, output, toolCallCount: 17 });
+    await expect(
+      runCompanyBrainGeneration(db, research, {
+        claimToken: ids.claim,
+        jobId: ids.job,
+        outboxEventId: ids.outbox,
+        workflowRunId: "run_nine",
+      }),
+    ).resolves.toMatchObject({ outcome: "completed" });
+    expect(research.research).toHaveBeenCalledWith(
+      expect.objectContaining({ reasoningEffort: "high", schemaVersion: 3 }),
+    );
+    expect(db.completeCompanyBrainGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        draft: expect.objectContaining({
+          coverage: expect.objectContaining({ founders_and_team: "supported" }),
+        }),
+      }),
+    );
+  });
+
   it("discards a researched refresh when its exact base moves before completion", async () => {
     const db = database();
     vi.mocked(db.completeCompanyBrainGeneration).mockResolvedValue({
@@ -182,6 +290,7 @@ describe("Company Brain generation", () => {
     const successful = await research.research({
       company: { domain: null, name: "Example" },
       model: "model",
+      reasoningEffort: "low",
       outputSchema: {},
       promptTemplate: "prompt",
       requestedSections: ["what_they_do"],

@@ -8,6 +8,7 @@ describe("Company Brain research fake", () => {
     const result = await fake.research({
       company: { domain: "example.test", name: "Example" },
       model: "synthetic-model",
+      reasoningEffort: "low",
       outputSchema: {},
       promptTemplate: "synthetic prompt",
       requestedSections: ["what_they_do"],
@@ -27,6 +28,7 @@ describe("Company Brain research fake", () => {
       fake.research({
         company: { domain: null, name: "Example" },
         model: "synthetic-model",
+        reasoningEffort: "low",
         outputSchema: {},
         promptTemplate: "synthetic prompt",
         requestedSections: ["what_they_do"],

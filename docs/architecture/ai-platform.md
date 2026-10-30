@@ -23,6 +23,13 @@ effort. See each adapter for its limits.
 | `triage_submission_note`     | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                    | `triage-message-draft.ts`                          | `generate-message-draft-v1` (`message-draft.generate.requested.v1`) | Same as classifier.                                    |
 | `triage_reply_draft`         | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                            | `triage-message-draft.ts`                          | `generate-message-draft-v1`                                         | Same as classifier. Prompt row can be seeded inactive. |
 
+Company Brain returns source-cited items across product, customers and business
+model, competitors, technology and engineering, funding, growth, founders,
+and selling points. The prompt leaves the retired talent slot unknown; the
+wire contract keeps that slot for saved-version compatibility. Its contract also
+accepts historical five-section research for pinned older jobs. It has one research call and no
+separate composition, review or publication capability.
+
 Not AI:
 
 - `packages/integrations/src/jd-extraction/` fetches job description pages and
@@ -80,15 +87,17 @@ All adapters start with `import "server-only"` and share a shape.
   sender, so tests need no HTTP. A `create...(apiKey)` factory wraps
   `new OpenAI({apiKey, maxRetries: 0, timeout})`.
 - Request body: `store: false`, `stream: false`, `instructions` from the stored
-  template, `model` from the stored row, and `text.format` as strict
-  `json_schema` from the stored schema.
+  template and `model` from the stored row. Output normally uses strict
+  `json_schema`. Company Brain can select native text through its immutable
+  schema metadata, then parse it into the same internal research contract.
 - Untrusted text is wrapped as JSON under one named key such as
   `untrustedRequest`, `untrustedTranscriptLines` or `untrusted_company_identity`.
   The stored prompt tells the model these are quoted data.
 - Per call: `maxRetries: 0` and an `AbortSignal` timeout. Inngest step retries
   and database leases own retries.
-- Only sourcing chat and judgement read `reasoning_effort`. Other adapters
-  hardcode `low`, so a stored effort there has no effect.
+- Sourcing chat, judgement and Company Brain read `reasoning_effort`. Company
+  Brain requires `high` for the nine-section contract. Other adapters hardcode
+  `low`, so a stored effort there has no effect.
 - Outcomes: a refusal is `provider_refused` (not retryable). `response.error`
   goes through `classifyOpenAIResponseError`. An incomplete response is
   `provider_unavailable` (retryable). Unparsable output is
@@ -111,9 +120,27 @@ All adapters start with `import "server-only"` and share a shape.
 - Sourcing chat is the only function-tool user. See
   [sourcing-chat.md](sourcing-chat.md). The executor owns schema validation,
   caps, pacing admission and the grounded company set.
-- Company Brain uses only the hosted `web_search` tool, required, with a call
-  cap. Consulted sources come from completed `web_search_call` items, and the use
-  case grounds items against them.
+- Company Brain requires hosted `web_search` with a call cap. For nine-section
+  strict JSON, source authority includes completed search/open/find action URLs and
+  validated native `url_citation` annotations on completed output messages.
+  Annotations require a completed hosted search and valid text coordinates.
+  Model-authored JSON URLs alone cannot extend the provider-recorded source set.
+  Historical research retains its search-source contract. The research response
+  allows sixteen hosted actions, bounded output and an eight-minute timeout.
+  Its longer job lease accommodates that response. Only cited sources are saved.
+  Membership records provider citation authority; it proves neither that a page
+  was opened nor that its claims are true.
+- Company Brain schema metadata `x-provena-wire-format` selects
+  `native-cited-sections-v1` for native text output. Missing metadata preserves
+  strict JSON; unsupported metadata fails closed. Native parsing requires a
+  completed web search or safe page action, all nine named section headings and
+  cited bullets or unknown sections. It binds provider citation offsets to the containing bullet and
+  removes only validated citation markers. Citation URLs are normalized before
+  duplicate sources coalesce. Uncited or ambiguously bound prose
+  fails rather than borrowing another paragraph's sources. The internal
+  nine-section JSON contract, grounding and saved consumer inputs remain the same.
+  Parsing is in
+  `packages/integrations/src/company-brain/native-company-brain-research.ts`.
 - Every other capability is tool-free.
 
 ## Cost and usage accounting
@@ -207,4 +234,4 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
 - `cost_minor` is always zero. No code prices OpenAI usage. No hosted OpenAI
   spend cap exists in code.
 - The `reasoning_effort` column comment says only the sourcing chat adapter reads
-  it. The judgement adapter reads it too.
+  it. The judgement and Company Brain adapters read it too.

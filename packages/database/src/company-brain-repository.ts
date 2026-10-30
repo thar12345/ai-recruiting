@@ -12,6 +12,7 @@ import type {
 } from "@provena/application";
 import {
   companyBrainSections,
+  companyBrainLegacySections,
   normalizeCompanyBrainSourceUrl,
   roleLifecycleStatuses,
   type CompanyBrainCoverage,
@@ -91,7 +92,6 @@ const jobKeys = Object.freeze([
   "startedAt",
   "status",
 ]);
-const sections = new Set<string>(companyBrainSections);
 const roleStatuses = new Set<string>(roleLifecycleStatuses);
 const origins = new Set<string>([
   "human_authored",
@@ -293,17 +293,20 @@ function mapVersion(value: unknown): CompanyBrainVersionSnapshot {
     versionId === null ||
     versionNumber === null ||
     versionNumber < 1 ||
-    (schemaVersion !== 1 && schemaVersion !== 2) ||
+    (schemaVersion !== 1 && schemaVersion !== 2 && schemaVersion !== 3) ||
     createdAt === null ||
     !isRecord(value.coverage) ||
     !Array.isArray(value.items) ||
-    value.items.length > 32
+    value.items.length > (schemaVersion === 3 ? 90 : 32)
   ) {
     throw new Error("Invalid Company Brain version.");
   }
 
+  const versionSections =
+    schemaVersion === 3 ? companyBrainSections : companyBrainLegacySections;
+  const versionSectionSet = new Set<string>(versionSections);
   const coverageKeys = Object.keys(value.coverage).sort();
-  const expectedCoverageKeys = [...companyBrainSections].sort();
+  const expectedCoverageKeys = [...versionSections].sort();
   if (
     coverageKeys.length !== expectedCoverageKeys.length ||
     !coverageKeys.every((key, index) => key === expectedCoverageKeys[index])
@@ -314,7 +317,7 @@ function mapVersion(value: unknown): CompanyBrainVersionSnapshot {
   const itemsBySection = new Map<
     CompanyBrainSection,
     CompanyBrainItemSnapshot[]
-  >(companyBrainSections.map((section) => [section, []]));
+  >(versionSections.map((section) => [section, []]));
   const itemIds = new Set<string>();
   const stableKeys = new Set<string>();
   for (const rawItem of value.items) {
@@ -323,7 +326,8 @@ function mapVersion(value: unknown): CompanyBrainVersionSnapshot {
     }
     const itemId = readUuid(rawItem.itemId);
     const section =
-      typeof rawItem.section === "string" && sections.has(rawItem.section)
+      typeof rawItem.section === "string" &&
+      versionSectionSet.has(rawItem.section)
         ? (rawItem.section as CompanyBrainSection)
         : null;
     const text = readText(rawItem.text, 1_500);
@@ -360,7 +364,7 @@ function mapVersion(value: unknown): CompanyBrainVersionSnapshot {
     if (
       new Set(mappedSources.map((source) => source.sourceId)).size !==
         mappedSources.length ||
-      (schemaVersion === 2 &&
+      (schemaVersion !== 1 &&
         origin === "web_researched" &&
         mappedSources.length < 1)
     ) {
@@ -381,9 +385,17 @@ function mapVersion(value: unknown): CompanyBrainVersionSnapshot {
   }
 
   const mappedSections: CompanyBrainSectionSnapshot[] = [];
-  for (const section of companyBrainSections) {
+  for (const section of versionSections) {
     const rawCoverage = value.coverage[section];
     const sectionItems = itemsBySection.get(section) ?? [];
+    if (
+      sectionItems.length >
+      (schemaVersion === 3 ||
+      !["what_they_do", "stage_and_funding"].includes(section)
+        ? 10
+        : 1)
+    )
+      throw new Error("Invalid Company Brain section size.");
     sectionItems.sort((left, right) => left.ordinal - right.ordinal);
     if (sectionItems.some((item, index) => item.ordinal !== index)) {
       throw new Error("Invalid Company Brain item ordering.");

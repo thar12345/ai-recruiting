@@ -1,3 +1,5 @@
+import { companyBrainSections } from "../src/company-brain.ts";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -50,6 +52,40 @@ describe("Company Brain edits", () => {
       changedSections: [],
       normalizedSnapshot: proposed(),
     });
+  });
+
+  it("accepts nine ordered sections with ten bullets but rejects eleven or partial shapes", () => {
+    const snapshot: CompanyBrainEditSnapshot = companyBrainSections.map(
+      (section) => ({
+        coverage: "supported",
+        editReason: "Expanded research",
+        items: Array.from({ length: 10 }, (_, i) => ({
+          itemId: null,
+          text: `Fact ${i}`,
+        })),
+        section,
+      }),
+    );
+    expect(normalizeCompanyBrainEditSnapshot(snapshot)).not.toBeNull();
+    expect(normalizeCompanyBrainEditSnapshot(snapshot.slice(0, -1))).toBeNull();
+    const overCap = snapshot.map((section, index) =>
+      index === 0
+        ? {
+            ...section,
+            items: [...section.items, { itemId: null, text: "Fact 11" }],
+          }
+        : section,
+    );
+    expect(normalizeCompanyBrainEditSnapshot(overCap)).toBeNull();
+    const oldSingleton = proposed().map((section, index) =>
+      index === 0
+        ? {
+            ...section,
+            items: [...section.items, { itemId: null, text: "Second fact" }],
+          }
+        : section,
+    );
+    expect(normalizeCompanyBrainEditSnapshot(oldSingleton)).toBeNull();
   });
 
   it("normalizes a changed section and requires its bounded reason", () => {

@@ -214,6 +214,7 @@ describe("web authorization inventory", () => {
     });
 
     expect(actionModules).toEqual([
+      "features/companies/company-creation-actions.ts",
       "features/companies/company-logo-actions.ts",
       "features/companies/data-use-policy-actions.ts",
       "features/companies/slack-channel-actions.ts",
@@ -261,6 +262,7 @@ describe("web authorization inventory", () => {
   it("re-checks the current Member inside every product Server Action", () => {
     for (const file of [
       "features/company-brain/company-brain-actions.ts",
+      "features/companies/company-creation-actions.ts",
       "features/companies/company-logo-actions.ts",
       "features/companies/data-use-policy-actions.ts",
       "features/companies/slack-channel-actions.ts",

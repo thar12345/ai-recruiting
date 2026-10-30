@@ -10,6 +10,7 @@ export {
 } from "./company-brain-edit.ts";
 export {
   companyBrainSections,
+  companyBrainLegacySections,
   deriveCompanyBrainContentState,
   groundCompanyBrainResearch,
   normalizeCompanyBrainSourceUrl,
