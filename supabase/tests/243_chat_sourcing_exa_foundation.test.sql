@@ -10,7 +10,7 @@
 -- the only search.
 begin;
 
-select plan(118);
+select plan(136);
 
 -- ---------------------------------------------------------------------------
 -- Structure
@@ -89,6 +89,8 @@ insert into expected_door_grants (signature, runtime_role) values
   ('private.is_search_run_source(app.run_source)', null),
   ('private.find_suppression_by_linkedin_url(uuid, text)', null),
   ('private.review_decision_context_v3_valid(jsonb)', null),
+  ('private.persist_sourcing_run_chunk_bound(uuid, uuid, jsonb, uuid, boolean)', null),
+  ('private.exa_variant_price_micro_usd(jsonb)', null),
   ('private.sourcing_query_plan_is_valid(jsonb)', null),
   ('private.sourcing_chat_components_are_valid(jsonb)', null);
 
@@ -453,6 +455,22 @@ from private.mark_sourcing_run_page_dispatched(
 
 select is(:'exa_dispatch_outcome'::text, 'dispatched', 'the exa page dispatches');
 
+-- The Crust page door the deployed worker calls must never claim or pay for an
+-- exa_search run, on a rollback or an old worker.
+select outcome
+from private.claim_sourcing_run_page(:'exa_job_id'::uuid, 2)
+\gset old_claim_on_exa_
+
+select is(
+  :'old_claim_on_exa_outcome'::text || ':'
+    || (select pg_catalog.count(*)::text from app.sourcing_run_pages as page_row
+        where page_row.sourcing_run_id = :'exa_run_id'::uuid)
+    || ':' || (select pg_catalog.count(*)::text from app.crust_token_rate_gate as crust_gate
+        where crust_gate.last_endpoint is not null),
+  'not_found:1:0',
+  'the Crust page claim answers not_found for an exa run, claims no page and admits nothing through the Crust gate'
+);
+
 -- Persist against the Exa connection: a hidden row, a suppressed profile and a
 -- match carrying evidence v7.
 insert into app.company_suppressions (
@@ -535,6 +553,141 @@ select is(
   ),
   'exa:exa_search:5:true',
   'the stored exa snapshot is bound to the Exa connection with provider, scope and schema version 5'
+);
+
+-- Canonical LinkedIn URLs on the Exa path. Rows with a differently cased or
+-- slash-suffixed spelling must meet the person and the suppression that the
+-- canonical spelling does.
+create function pg_temp.exa_row(
+  p_rank integer, p_person text, p_url text, p_name text
+) returns jsonb language sql as $fn$
+  select pg_catalog.jsonb_build_object(
+    'providerRank', p_rank, 'providerPersonId', p_person, 'linkedinUrl', p_url,
+    'firstName', null, 'lastName', null, 'fullName', p_name, 'headline', null,
+    'currentTitle', null, 'currentCompanyName', null, 'photoUrl', null,
+    'profileJson', pg_catalog.jsonb_build_object('schemaVersion', 5, 'fullName', p_name),
+    'contentChecksum', 'c' || pg_catalog.lpad(p_rank::text, 63, '0'),
+    'matchRank', null, 'matchScore', 0,
+    'signalScores', '{"schemaVersion":1,"criteria":[]}'::jsonb, 'band', 'hidden',
+    'checklistEvidence', '{"schemaVersion":7,"closeness":0,"evaluatorVersion":2,"provider":"exa","profileSchemaVersion":5,"judgement":{"state":"none"},"requirements":[]}'::jsonb);
+$fn$;
+
+select person_id as known_person_id from app.person_identifiers
+where kind = 'linkedin_url' and provider_connection_id is null
+  and normalized_value = 'https://www.linkedin.com/in/hidden-one'
+\gset
+
+select run_duplicate_count, persisted_count
+from private.persist_sourcing_run_chunk(
+  :'exa_job_id'::uuid, :'exa_page1_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(30, 'exa-person-30',
+    'HTTPS://WWW.LinkedIn.com/in/Hidden-One/', 'Hidden One Again')),
+  :'exa_connection_id'::uuid
+) \gset canon_dup_
+
+select is(
+  :'canon_dup_run_duplicate_count'::text || ':' || :'canon_dup_persisted_count'::text || ':'
+    || (select pg_catalog.count(*)::text from app.people as person_row
+        where person_row.full_name = 'Hidden One Again'),
+  '1:0:0',
+  'a differently cased, slash-suffixed spelling meets the stored person and creates no duplicate'
+);
+
+insert into app.company_suppressions (
+  id, company_id, person_id, reason, source_type, is_active,
+  created_by_actor_kind, created_by_member_id
+) values ('00000000-0000-4000-8000-000000024392', '00000000-0000-4000-8000-000000024321',
+  :'known_person_id'::uuid, 'client_dnc', 'cpl_manual', true, 'member',
+  '00000000-0000-4000-8000-000000024311');
+
+select suppressed_before_storage_count, persisted_count
+from private.persist_sourcing_run_chunk(
+  :'exa_job_id'::uuid, :'exa_page1_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(31, 'exa-person-31',
+    'https://www.linkedin.com/in/hidden-one/', 'Hidden One Third')),
+  :'exa_connection_id'::uuid
+) \gset canon_person_
+
+select is(
+  :'canon_person_suppressed_before_storage_count'::text || ':' || :'canon_person_persisted_count'::text || ':'
+    || (select pg_catalog.count(*)::text from app.people as person_row
+        where person_row.full_name = 'Hidden One Third'),
+  '1:0:0',
+  'a person suppressed by id is matched through a slash-suffixed spelling of their stored URL'
+);
+
+select persisted_count
+from private.persist_sourcing_run_chunk(
+  :'exa_job_id'::uuid, :'exa_page1_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(32, 'exa-person-32',
+    'https://www.linkedin.com/in/email-person', 'Email Person')),
+  :'exa_connection_id'::uuid
+) \gset email_first_
+
+insert into app.contact_methods (
+  id, person_id, classification, value, normalized_value, verification_status,
+  verified_at, first_seen_at, last_seen_at
+) select '00000000-0000-4000-8000-000000024393', identifier_row.person_id,
+  'personal', 'Email.Person@Example.test', 'email.person@example.test', 'verified',
+  now(), now(), now()
+from app.person_identifiers as identifier_row
+where identifier_row.normalized_value = 'https://www.linkedin.com/in/email-person';
+
+insert into app.company_suppressions (
+  id, company_id, person_id, reason, source_type, is_active,
+  created_by_actor_kind, created_by_member_id
+) values ('00000000-0000-4000-8000-000000024394', '00000000-0000-4000-8000-000000024321',
+  null, 'client_dnc', 'cpl_manual', true, 'member', '00000000-0000-4000-8000-000000024311');
+
+insert into app.company_suppression_identifiers (
+  suppression_id, company_id, kind, raw_value, normalized_value
+) values ('00000000-0000-4000-8000-000000024394', '00000000-0000-4000-8000-000000024321',
+  'email', 'email.person@example.test', private.normalize_email('email.person@example.test'));
+
+select suppressed_before_storage_count, persisted_count
+from private.persist_sourcing_run_chunk(
+  :'exa_job_id'::uuid, :'exa_page1_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(33, 'exa-person-33',
+    'https://www.linkedin.com/in/EMAIL-PERSON', 'Email Person Again')),
+  :'exa_connection_id'::uuid
+) \gset canon_email_
+
+select is(
+  :'email_first_persisted_count'::text || ':' || :'canon_email_suppressed_before_storage_count'::text || ':'
+    || :'canon_email_persisted_count'::text,
+  '1:1:0',
+  'a person suppressed by email is matched through an upper-case spelling of their stored URL'
+);
+
+select suppressed_before_storage_count
+from private.persist_sourcing_run_chunk(
+  :'exa_job_id'::uuid, :'exa_page1_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(34, 'exa-person-34',
+    'https://WWW.linkedin.com/in/Do-Not-Contact/', 'Url Variant')),
+  :'exa_connection_id'::uuid
+) \gset canon_url_
+
+select is(:'canon_url_suppressed_before_storage_count'::text, '1',
+  'a URL-suppressed profile is matched through a differently cased, slash-suffixed spelling');
+
+select throws_ok(
+  pg_catalog.format($sql$select * from private.persist_sourcing_run_chunk(
+    %L::uuid, %L::uuid, %L::jsonb, %L::uuid)$sql$,
+    :'exa_job_id', :'exa_page1_claim_token',
+    pg_catalog.jsonb_build_array(pg_temp.exa_row(35, 'exa-person-35',
+      'https://www.linkedin.com/pub/some-person/1/2/3', 'Unreadable Path'))::text,
+    :'exa_connection_id'),
+  '22023', null, 'an exa row whose LinkedIn URL cannot be read (a /pub/ path) is refused, not stored unchecked'
+);
+
+select throws_ok(
+  pg_catalog.format($sql$select * from private.persist_sourcing_run_chunk(
+    %L::uuid, %L::uuid, %L::jsonb, %L::uuid)$sql$,
+    :'exa_job_id', :'exa_page1_claim_token',
+    pg_catalog.jsonb_build_array(pg_temp.exa_row(36, 'exa-person-36',
+      'https://example.com/in/someone', 'Foreign Host'))::text,
+    :'exa_connection_id'),
+  '22023', null, 'an exa row whose host is not LinkedIn is refused'
 );
 
 select throws_ok(
@@ -678,6 +831,19 @@ select private.record_sourcing_system_turn(
 select ok(:'exa_system_turn_id' is not null,
   'an evaluation or scan claim records a system turn in the exa run''s thread');
 
+-- Identical components on another run record their own entry.
+select private.record_sourcing_system_turn(
+  :'exa_job_id'::uuid, :'exa_page2_claim_token'::uuid, :'exa_run_id'::uuid,
+  '[{"kind":"run_status","state":"scanning"}]'::jsonb) as exa_shared_components_id
+\gset
+
+select is(
+  private.record_sourcing_system_turn(
+    :'exa_job_id'::uuid, :'exa_page2_claim_token'::uuid, :'exa_run_id'::uuid,
+    '[{"kind":"run_status","state":"scanning"}]'::jsonb),
+  :'exa_shared_components_id'::uuid,
+  'a replay of the same transition of the same run records once');
+
 select outcome
 from private.mark_sourcing_run_page_dispatched(
   :'exa_job_id'::uuid, :'exa_page2_claim_token'::uuid,
@@ -690,8 +856,27 @@ from private.settle_sourcing_run_page(
   :'exa_job_id'::uuid, :'exa_page2_claim_token'::uuid,
   (select page_row.id from app.sourcing_run_pages as page_row
     where page_row.sourcing_run_id = :'exa_run_id'::uuid and page_row.page_ordinal = 2),
-  'persisted', 0, null, null, 'more_available', null, null, '[]'::jsonb, 7000, 0
+  'persisted', 0, null, null, 'more_available', null, null, '[]'::jsonb, null, 0
 ) \gset exa_settle2_
+
+select is(
+  (select page_row.cost_micro_usd::text from app.sourcing_run_pages as page_row
+    where page_row.sourcing_run_id = :'exa_run_id'::uuid and page_row.page_ordinal = 2)
+    || ':' || (select run_row.cost_micro_usd::text from app.sourcing_runs as run_row
+        where run_row.id = :'exa_run_id'::uuid),
+  '7000:104000',
+  'a page whose cost was not reported is charged its variant''s projected price, on the page and on the run'
+);
+
+select is(
+  array[
+    private.exa_variant_price_micro_usd('{"numResults":1}'),
+    private.exa_variant_price_micro_usd('{"numResults":10}'),
+    private.exa_variant_price_micro_usd('{"numResults":11}'),
+    private.exa_variant_price_micro_usd('{"numResults":100}')],
+  array[7000, 7000, 8000, 97000]::bigint[],
+  'a variant costs 7000 micro-dollars plus 1000 for each result beyond ten'
+);
 
 update app.sourcing_runs set cost_micro_usd = 2450000
 where id = :'exa_run_id'::uuid;
@@ -832,6 +1017,37 @@ select is(
   'the three-argument persist door still binds the Crust connection'
 );
 
+-- The deployed three-argument door binds the Crust row whatever its status; only
+-- the door that takes a connection refuses a revoked one.
+update app.provider_connections
+set status = 'revoked'::app.connection_status, revoked_at = pg_catalog.transaction_timestamp()
+where id = :'crust_connection_id'::uuid;
+
+select outcome, persisted_count
+from private.persist_sourcing_run_chunk(
+  :'crust_job_id'::uuid, :'crust_page_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(2, 'crust-person-2',
+    'https://www.linkedin.com/in/crust-two', 'Crust Two'))
+) \gset revoked_wrapper_
+
+select outcome
+from private.persist_sourcing_run_chunk(
+  :'crust_job_id'::uuid, :'crust_page_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(3, 'crust-person-3',
+    'https://www.linkedin.com/in/crust-three', 'Crust Three')),
+  :'crust_connection_id'::uuid
+) \gset revoked_bound_
+
+update app.provider_connections
+set status = 'pending'::app.connection_status, revoked_at = null
+where id = :'crust_connection_id'::uuid;
+
+select is(:'revoked_wrapper_outcome'::text || ':' || :'revoked_wrapper_persisted_count'::text,
+  'persisted:1',
+  'the three-argument door keeps binding a revoked Crust connection, as the deployed door always did');
+select is(:'revoked_bound_outcome'::text, 'connection_unavailable',
+  'the door that takes a connection refuses a revoked one');
+
 select outcome
 from private.settle_sourcing_run_page(
   :'crust_job_id'::uuid, :'crust_page_claim_token'::uuid, :'crust_page_page_id'::uuid,
@@ -946,6 +1162,33 @@ select is(
     '[{"kind":"run_status","state":"scanning"}]'::jsonb),
   :'system_turn_id'::uuid,
   'a replayed step records the same entry once'
+);
+
+select ok(
+  :'system_turn_id'::uuid <> :'exa_shared_components_id'::uuid
+    and (select pg_catalog.count(*) from app.sourcing_chat_turns as turn_row
+      where turn_row.components_json = '[{"kind":"run_status","state":"scanning"}]'::jsonb) = 2,
+  'two runs that report identical components each record their own entry'
+);
+
+select private.record_sourcing_system_turn(
+  :'crust_job_id'::uuid, :'crust_page_claim_token'::uuid, :'crust_run_id'::uuid,
+  '[{"kind":"run_status","state":"finishing"}]'::jsonb) as crust_second_entry_id
+\gset
+
+select is(
+  private.record_sourcing_system_turn(
+    :'crust_job_id'::uuid, :'crust_page_claim_token'::uuid, :'crust_run_id'::uuid,
+    '[{"kind":"run_status","state":"scanning"}]'::jsonb),
+  :'system_turn_id'::uuid,
+  'a replay of an earlier transition records nothing even after a later entry'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sourcing_chat_turns as turn_row
+    where turn_row.system_run_id = :'crust_run_id'::uuid),
+  2,
+  'a run keeps one entry per distinct transition'
 );
 
 select is(
@@ -1099,14 +1342,16 @@ where id = (select turn_id from envelope_turn);
 insert into app.sourcing_chat_turns (
   role_id, company_id, strategy_id, member_message, agent_reply, status,
   kind, role_brain_version_id, correlation_id, created_by_member_id,
-  completed_at, turn_intent, envelope_version, components_json, created_at
+  completed_at, turn_intent, envelope_version, components_json, created_at,
+  system_run_id, system_entry_digest
 ) values (
   '00000000-0000-4000-8000-000000024331', '00000000-0000-4000-8000-000000024321',
   '00000000-0000-4000-8000-000000024352', null, 'Run update.', 'succeeded',
   'message', '00000000-0000-4000-8000-000000024342', pg_catalog.gen_random_uuid(),
   '00000000-0000-4000-8000-000000024311', pg_catalog.transaction_timestamp(),
   'system', 6, '[{"kind":"run_status","state":"done"}]'::jsonb,
-  pg_catalog.transaction_timestamp() - interval '1 hour'
+  pg_catalog.transaction_timestamp() - interval '1 hour',
+  :'exa_run_id'::uuid, 'direct-fixture'
 );
 
 create temporary table envelope_turn_two on commit drop as
@@ -1137,6 +1382,91 @@ select is(
       'memberMessage', 'Find senior engineers from Acme',
       'agentReply', 'Here is a proposal.', 'questions', null, 'answers', null))),
   'the recent turns the agent sees leave out a system turn that sits between them'
+);
+
+-- A system turn is not part of the conversation: it never makes a pending
+-- question bundle stale, and it never takes a slot in the Member's message window.
+select outcome
+from private.complete_sourcing_chat_turn(
+  (select job_id from envelope_claim_two limit 1),
+  (select ai_run_id from envelope_claim_two limit 1),
+  (select claim_token from envelope_claim_two limit 1),
+  null::jsonb, 'Which seniority?', null::text, null::text, '[]'::jsonb,
+  '{"reply":"ok","spec":null}'::jsonb, 10, 5, 0, null::jsonb, '[]'::jsonb,
+  '[{"id":"q1","prompt":"Seniority?","options":[{"id":"o1","label":"Senior"},{"id":"o2","label":"Lead"}],"defaultOptionId":"o1"}]'::jsonb,
+  null::jsonb, null::jsonb
+) \gset question_done_
+
+insert into app.sourcing_chat_turns (
+  role_id, company_id, strategy_id, member_message, agent_reply, status,
+  kind, role_brain_version_id, correlation_id, created_by_member_id,
+  completed_at, turn_intent, envelope_version, components_json, created_at,
+  system_run_id, system_entry_digest
+) values (
+  '00000000-0000-4000-8000-000000024331', '00000000-0000-4000-8000-000000024321',
+  '00000000-0000-4000-8000-000000024352', null, 'Run update.', 'succeeded',
+  'message', '00000000-0000-4000-8000-000000024342', pg_catalog.gen_random_uuid(),
+  '00000000-0000-4000-8000-000000024311', pg_catalog.transaction_timestamp(),
+  'system', 6, '[{"kind":"run_status","state":"after-question"}]'::jsonb,
+  pg_catalog.transaction_timestamp() + interval '1 minute',
+  :'exa_run_id'::uuid, 'after-question'
+);
+
+select outcome
+from private.request_sourcing_chat_turn(
+  '00000000-0000-4000-8000-000000024311', '00000000-0000-4000-8000-000000024301',
+  '00000000-0000-4000-8000-000000024331', null, 'exa-answer-1',
+  pg_catalog.gen_random_uuid(), (select turn_id from envelope_turn_two),
+  '[{"questionId":"q1","optionId":"o1"}]'::jsonb,
+  '00000000-0000-4000-8000-000000024352'
+) \gset answer_after_system_
+
+select is(:'answer_after_system_outcome'::text, 'created',
+  'an answer to a question bundle is not stale because a system turn is newer');
+
+insert into app.sourcing_chat_turns (
+  role_id, company_id, strategy_id, member_message, agent_reply, status,
+  kind, role_brain_version_id, correlation_id, created_by_member_id,
+  completed_at, turn_intent, envelope_version, components_json, created_at,
+  system_run_id, system_entry_digest
+) select
+  '00000000-0000-4000-8000-000000024331', '00000000-0000-4000-8000-000000024321',
+  '00000000-0000-4000-8000-000000024352', null, 'Run update.', 'succeeded',
+  'message', '00000000-0000-4000-8000-000000024342', pg_catalog.gen_random_uuid(),
+  '00000000-0000-4000-8000-000000024311', pg_catalog.transaction_timestamp(),
+  'system', 6, pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    'kind', 'run_status', 'step', step.n)),
+  pg_catalog.transaction_timestamp() + (step.n + 1) * interval '1 minute',
+  :'exa_run_id'::uuid, 'bulk-' || step.n::text
+from pg_catalog.generate_series(1, 22) as step(n);
+
+create temporary table window_v1 on commit drop as
+select * from private.load_sourcing_workspace(
+  '00000000-0000-4000-8000-000000024311', '00000000-0000-4000-8000-000000024301',
+  '00000000-0000-4000-8000-000000024331', '00000000-0000-4000-8000-000000024352');
+create temporary table window_v2 on commit drop as
+select * from private.load_sourcing_workspace_v2(
+  '00000000-0000-4000-8000-000000024311', '00000000-0000-4000-8000-000000024301',
+  '00000000-0000-4000-8000-000000024331', '00000000-0000-4000-8000-000000024352');
+
+select is(
+  (select pg_catalog.jsonb_array_length(turns_json)::text || ':' || (
+      select pg_catalog.count(*)::text
+      from pg_catalog.jsonb_array_elements(turns_json) as turn(value)
+      where turn.value -> 'memberMessage' <> 'null'::jsonb)
+    from window_v1),
+  '3:3',
+  'twenty-four system turns leave the deployed workspace its three member messages and show none of them'
+);
+
+select is(
+  (select pg_catalog.jsonb_array_length(turns_json)::text || ':' || (
+      select pg_catalog.count(*)::text
+      from pg_catalog.jsonb_array_elements(turns_json) as turn(value)
+      where turn.value -> 'memberMessage' <> 'null'::jsonb)
+    from window_v2),
+  '27:3',
+  'the v2 workspace shows every member message and the system turns since the oldest of them'
 );
 
 -- ---------------------------------------------------------------------------
@@ -1295,7 +1625,7 @@ select ok(
 select is(
   (select pg_catalog.jsonb_array_length(v1.turns_json) from workspace_v1 as v1)
     ::text || ':' || (select pg_catalog.jsonb_array_length(v2.turns_json) from workspace_v2 as v2)::text,
-  '0:1',
+  '0:2',
   'the v1 workspace leaves system turns out and the v2 workspace includes them'
 );
 
@@ -1381,7 +1711,7 @@ select is(
 select is(
   (
     select pg_catalog.array_agg(function_row.oid::pg_catalog.regprocedure::text
-      order by function_row.oid::pg_catalog.regprocedure::text)
+      order by function_row.oid::pg_catalog.regprocedure::text collate pg_catalog."C")
     from pg_catalog.pg_proc as function_row
     where function_row.pronamespace = 'private'::pg_catalog.regnamespace
       and function_row.prokind = 'f'
@@ -1390,13 +1720,14 @@ select is(
   ),
   array[
     'private.claim_sourcing_chat_turn_v2(uuid)',
+    'private.claim_sourcing_run_page(uuid,integer)',
     'private.is_search_run_source(app.run_source)',
-    'private.load_sourcing_workspace_v2(uuid,uuid,uuid,uuid)',
     'private.load_sourcing_workspace(uuid,uuid,uuid,uuid)',
+    'private.load_sourcing_workspace_v2(uuid,uuid,uuid,uuid)',
     'private.request_sourcing_checklist_rescore(uuid,uuid,uuid,uuid,uuid,uuid)',
     'private.save_sourcing_checklist_tuning(uuid,uuid,uuid,bigint,uuid,jsonb,text,text,text,text,uuid,uuid)'
   ],
-  'the only doors outside the request doors that still name crust_search are the helper, the thread lock, the Crust-only Find more in the workspace reads, the rescore fallback and a comment in the tuning door'
+  'the only doors outside the request doors that still name crust_search are the helper, the thread lock, the Crust-only guard of the old page claim, the Crust-only Find more in the workspace reads, the rescore fallback and a comment in the tuning door'
 );
 
 select is(
