@@ -37,7 +37,8 @@
 - `app.companies`: `name`, unique `slug`, `primary_domain`, `status` (`active`,
   `archived`, paired with `archived_at`), `time_zone`, `business_calendar_code`,
   `created_by_member_id`, `lock_version`.
-- Creation happens only inline during Role intake. The web calls
+- Creation happens inline during Role intake or independently from the Companies
+  register. During Role intake, the web calls
   `private.create_role_draft_with_company_and_suppressions`, which imports any
   do-not-contact entries and calls
   `private.create_role_draft_with_company_policy_and_job_description` as owner.
@@ -47,6 +48,12 @@
   derives the slug and refuses `company_already_exists` and `company_inactive`.
   That inner door has no runtime grant, so a web session cannot create a
   Company without a policy row.
+- Standalone creation uses `private.create_company`, a web-only active-Member
+  door. It reuses the inline slug helpers, refuses duplicate or inactive
+  Companies and replays under the `company.create` idempotency scope. It calls
+  `private.record_company_data_use_policy` and
+  `private.start_company_brain_generation` in the same transaction. It creates
+  no Role.
 - The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
   job run, the outbox event `provena/company-brain.generate.requested.v1` and an
   audit row. Company research therefore starts automatically.
@@ -98,7 +105,12 @@
   `apps/web/src/features/companies/components/company-page-header.tsx`. It
   posts to `apps/web/src/features/companies/company-logo-actions.ts`.
 - Web: `apps/web/src/features/companies/companies-page-data.ts` lists active
-  Companies. The page `apps/web/src/app/(workspace)/companies/[companyId]/page.tsx`
+  Companies. The New company dialog is in
+  `apps/web/src/features/companies/components/new-company-dialog.tsx`.
+  It takes a name, optional domain and training opt-in, unchecked by default.
+  It submits through `apps/web/src/features/companies/company-creation-actions.ts`
+  and opens the created Company's page with research queued.
+  The page `apps/web/src/app/(workspace)/companies/[companyId]/page.tsx`
   receives a slug in its `companyId` parameter and streams the Brain panel, the
   roles table, the training data use card, the Slack channel card and the
   operations slot. The card is `apps/web/src/features/companies/components/company-data-use-policy-card.tsx`
@@ -279,7 +291,7 @@ Web-researched, source-cited knowledge about a client Company. Sections are in
   supplies the stored title. Duplicate citations within an item remain invalid.
 - Adapter: `packages/integrations/src/company-brain/openai-company-brain.ts`,
   one Responses call with the hosted `web_search` tool required.
-- Paths: automatic on inline Company creation; manual `start_company_brain_generation`
+- Paths: automatic on Company creation; manual `start_company_brain_generation`
   and `retry_company_brain_generation`; manual `request_company_brain_refresh`;
   `edit_company_brain` takes a full source-free snapshot
   (`packages/domain/src/company-brain-edit.ts`).

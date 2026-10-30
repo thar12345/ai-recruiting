@@ -478,8 +478,9 @@ describe("schema compatibility", () => {
     // Forwarding adds read doors used by both runtimes and an explicit setup
     // overload. Older workers omit forwarding on paid orders, so both runtime
     // minimums and the ledger floor advance before new orders can be admitted.
-    expect(MAX_SCHEMA_REVISION).toBe("20261030175501");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030175501");
+    // Standalone Company creation adds a web door; existing worker and runtime contracts remain valid.
+    expect(MAX_SCHEMA_REVISION).toBe("20261030183436");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030183436");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030175501");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030175501");
   });
