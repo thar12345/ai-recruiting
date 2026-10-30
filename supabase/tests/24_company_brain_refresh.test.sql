@@ -236,7 +236,8 @@ insert into app.ai_runs (
     '00000000-0000-4000-8000-000000005091',
     'company_brain_generation',
     (select id from app.ai_prompt_versions
-      where capability = 'company_brain_generation' and activated_at is not null),
+      where capability = 'company_brain_generation' and activated_at is not null
+        and retired_at is null),
     'openai', 'gpt-5-mini', 'succeeded', 'a3-refresh-initial-run',
     '{}'::jsonb, '{}'::jsonb, 1,
     pg_catalog.transaction_timestamp() - interval '2 months',
@@ -247,7 +248,8 @@ insert into app.ai_runs (
     '00000000-0000-4000-8000-000000005092',
     'company_brain_generation',
     (select id from app.ai_prompt_versions
-      where capability = 'company_brain_generation' and activated_at is not null),
+      where capability = 'company_brain_generation' and activated_at is not null
+        and retired_at is null),
     'openai', 'gpt-5-mini', 'succeeded', 'a3-scheduled-initial-run',
     '{}'::jsonb, '{}'::jsonb, 1,
     pg_catalog.transaction_timestamp() - interval '2 months',
