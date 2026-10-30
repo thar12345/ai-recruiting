@@ -1,3 +1,4 @@
+import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
 import { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
@@ -70,6 +71,7 @@ import type {
   CompanyBrainOutboxDispatchPort,
   CompanyBrainReadPort,
   CompanyBrainRecoveryPort,
+  CompanyCreationPort,
   CompanyDataUsePolicyPort,
   CompanyLogoPort,
   MemberAccessPort,
@@ -384,6 +386,7 @@ export interface Database
     CompanyBrainOutboxDispatchPort,
     CompanyBrainReadPort,
     CompanyBrainRecoveryPort,
+    CompanyCreationPort,
     CompanyDataUsePolicyPort,
     CompanyLogoPort,
     MemberAccessPort,
@@ -747,6 +750,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const candidatePipeline = createCandidatePipelineRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const companyCreation = createCompanyCreationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4194,6 +4201,12 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return roleDashboard.updateRoleSchedulingUrl(...arguments_);
+    },
+    createCompany: async (
+      ...arguments_: Parameters<CompanyCreationPort["createCompany"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyCreation.createCompany(...arguments_);
     },
     startCompanyBrainGeneration: async (
       ...arguments_: Parameters<

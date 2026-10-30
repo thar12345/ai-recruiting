@@ -475,8 +475,9 @@ describe("schema compatibility", () => {
     // Initial reservation refinement preserves the existing helper contract.
     // Blank subjects require compatible readers and serializers before new
     // copy is written; both runtime minima and the ledger floor move together.
-    expect(MAX_SCHEMA_REVISION).toBe("20261028000544");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261028000544");
+    // Standalone Company creation adds a web door; existing worker and runtime contracts remain valid.
+    expect(MAX_SCHEMA_REVISION).toBe("20261030183436");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030183436");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261028000544");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261028000544");
   });

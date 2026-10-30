@@ -2407,6 +2407,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 352"]),
     version: "20261028000544",
   }),
+  Object.freeze({
+    filename: "20261030183436_create_company_before_role.sql",
+    name: "create_company_before_role",
+    statements: Object.freeze(["select 353"]),
+    version: "20261030183436",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4209,7 +4215,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("blank-subject bridge admits only the reviewed boundaries while ordinary releases require the floor", async () => {
+test("historical blank-subject bridges retire at a later additive head while ordinary releases require the floor", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261026070456";
   let floor = "20261021042258";
@@ -4278,19 +4284,19 @@ test("blank-subject bridge admits only the reviewed boundaries while ordinary re
     ] as const) {
       revision = head;
       floor = minimum;
-      await verify();
-      await verifyHostedReleaseCompatibility(
-        { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
-        inventory,
-        false,
-        false,
-        false,
-        true,
+      await assert.rejects(verify());
+      await assert.rejects(
+        verifyHostedReleaseCompatibility(
+          { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
+          inventory,
+          false,
+          false,
+          false,
+          true,
+        ),
       );
     }
-    assert.ok(
-      statements.some((sql) => sql.includes("private.current_schema_state")),
-    );
+    assert.equal(statements.length, 0);
     await assert.rejects(
       verifyHostedReleaseCompatibility(
         config,
