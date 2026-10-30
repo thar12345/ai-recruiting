@@ -91,6 +91,19 @@ insert into auth.users (id) values
 
 set local role provena_migrator;
 
+-- Exercise the legacy wire format without reviving a retired prompt.
+update app.ai_prompt_versions set retired_at=pg_catalog.transaction_timestamp()
+where capability='company_brain_generation' and activated_at is not null and retired_at is null;
+insert into app.ai_prompt_versions (
+  id, capability, version_number, provider, model_default, prompt_template,
+  output_schema_json, schema_hash, reasoning_effort, activated_at
+)
+select '00000000-0000-4000-8000-000000005098'::uuid, capability,
+  (select pg_catalog.max(version_number)+1 from app.ai_prompt_versions where capability='company_brain_generation'),
+  provider, model_default, prompt_template, output_schema_json, schema_hash,
+  reasoning_effort, pg_catalog.transaction_timestamp()
+from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000001'::uuid;
+
 insert into app.members (
   id, auth_user_id, email, display_name, status, revoked_at
 ) values
