@@ -47,6 +47,8 @@ export type RoleSendingIntentMailbox = Readonly<{
 export type RoleSendingIntent = Readonly<{
   companyId: string;
   domainName: string;
+  /** Frozen at order creation; null for orders placed before forwarding existed. */
+  forwardingDomain: string | null;
   domainStatus: SendingDomainStatus;
   failureCode: string | null;
   /** Live mailboxes only, in local-part order; never more than the ceiling. */

@@ -207,6 +207,7 @@ async function simulateOrder(
   const simulation = await port.simulateDomainOrder(
     {
       domainName: request.domainName,
+      forwardingDomain: request.forwardingDomain,
       mailboxes: request.mailboxes,
       orderType: "dfy",
       product: request.product,
