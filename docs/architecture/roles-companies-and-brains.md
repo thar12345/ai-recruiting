@@ -37,7 +37,8 @@
 - `app.companies`: `name`, unique `slug`, `primary_domain`, `status` (`active`,
   `archived`, paired with `archived_at`), `time_zone`, `business_calendar_code`,
   `created_by_member_id`, `lock_version`.
-- Creation happens only inline during Role intake. The web calls
+- Creation happens inline during Role intake or independently from the Companies
+  register. During Role intake, the web calls
   `private.create_role_draft_with_company_and_suppressions`, which imports any
   do-not-contact entries and calls
   `private.create_role_draft_with_company_policy_and_job_description` as owner.
@@ -47,6 +48,12 @@
   derives the slug and refuses `company_already_exists` and `company_inactive`.
   That inner door has no runtime grant, so a web session cannot create a
   Company without a policy row.
+- Standalone creation uses `private.create_company`, a web-only active-Member
+  door. It reuses the inline slug helpers, refuses duplicate or inactive
+  Companies and replays under the `company.create` idempotency scope. It calls
+  `private.record_company_data_use_policy` and
+  `private.start_company_brain_generation` in the same transaction. It creates
+  no Role.
 - The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
   job run, the outbox event `provena/company-brain.generate.requested.v1` and an
   audit row. Company research therefore starts automatically.
@@ -98,7 +105,12 @@
   `apps/web/src/features/companies/components/company-page-header.tsx`. It
   posts to `apps/web/src/features/companies/company-logo-actions.ts`.
 - Web: `apps/web/src/features/companies/companies-page-data.ts` lists active
-  Companies. The page `apps/web/src/app/(workspace)/companies/[companyId]/page.tsx`
+  Companies. The New company dialog is in
+  `apps/web/src/features/companies/components/new-company-dialog.tsx`.
+  It takes a name, optional domain and training opt-in, unchecked by default.
+  It submits through `apps/web/src/features/companies/company-creation-actions.ts`
+  and opens the created Company's page with research queued.
+  The page `apps/web/src/app/(workspace)/companies/[companyId]/page.tsx`
   receives a slug in its `companyId` parameter and streams the Brain panel, the
   roles table, the training data use card, the Slack channel card and the
   operations slot. The card is `apps/web/src/features/companies/components/company-data-use-policy-card.tsx`
@@ -262,24 +274,44 @@ pinning, and the triage reply drafter's selling points.
 ## Company Brain
 
 Web-researched, source-cited knowledge about a client Company. Sections are in
-`packages/domain/src/company-brain.ts`: `what_they_do`, `stage_and_funding`,
-`competitor`, `talent_source`, `selling_point`. Coverage per section is
-`supported` or `unknown`.
+`packages/domain/src/company-brain.ts`: `what_they_do`,
+`customers_and_business_model`, `competitor`, `technology_and_engineering`,
+`stage_and_funding`, `growth_and_momentum`, `founders_and_team`,
+`selling_point`. Coverage per section is `supported` or `unknown`.
+The stored contract retains `talent_source` for historical compatibility.
+The research prompt leaves that slot unknown. The panel and editor omit it;
+an unrelated edit preserves its saved contents.
 
 - Storage: `company_brains`, `company_brain_versions`, `company_brain_items`,
   `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
   approval step.
-- Grounding: `groundCompanyBrainResearch` accepts an item only when every cited
-  URL is in the completed provider `web_search` source set or is the front page
-  (`https://<host>/`) of a site in that set, which the search reports by its
-  deep pages while the model cites the site itself. An admitted front page is
-  stored as a source titled by its host. Any other unconsulted URL is rejected,
-  as is obvious personal data. Each consulted URL and title is validated before
-  repeated canonical URLs are coalesced. The first validated observation
-  supplies the stored title. Duplicate citations within an item remain invalid.
+- Contract: research populates eight sections with up to ten source-cited items
+  per section. The wire and storage contract retains the retired talent slot.
+  Historical five-section versions remain readable and editable.
+  Refresh can add missing sections while preserving human-edited sections.
+  Contract validation is in `packages/contracts/src/company-brain-research.ts`.
+- Grounding: `groundCompanyBrainResearch` requires every item citation to match
+  provider-recorded source authority or the front page of a recorded site.
+  Nine-section strict JSON includes completed search/open/find action URLs and
+  validated native citation annotations on completed output messages; annotation
+  authority also requires a completed hosted search. Model JSON URLs alone grant
+  no authority. Membership proves neither page opening nor factual accuracy.
+  Known analytics-only query aliases resolve to the actual recorded URL, keeping
+  its host, path and content parameters. Historical research keeps exact matching.
+  An admitted site front page uses its host as title. URL and title validation
+  precedes duplicate coalescing; the first valid observation supplies the title.
+  Duplicate item citations and obvious personal data remain invalid.
 - Adapter: `packages/integrations/src/company-brain/openai-company-brain.ts`,
-  one Responses call with the hosted `web_search` tool required.
-- Paths: automatic on inline Company creation; manual `start_company_brain_generation`
+  one Responses call with hosted `web_search` required. Immutable schema metadata
+  can select native text with nine named headings and cited bullets. A
+  deterministic parser binds each provider annotation to its containing bullet,
+  strips validated citation markers and returns the existing section-item JSON.
+  Native parsing requires a completed web search or safe page action. Its source
+  URLs come from those annotations, not model-authored links or another bullet's
+  citations. Normalized duplicate annotation URLs coalesce. Unknown sections remain explicit. Unmarked prompt
+  schemas retain strict JSON output. Grounding, persistence and display use the
+  same internal contract. There is no separate composition or AI review call.
+- Paths: automatic on Company creation; manual `start_company_brain_generation`
   and `retry_company_brain_generation`; manual `request_company_brain_refresh`;
   `edit_company_brain` takes a full source-free snapshot
   (`packages/domain/src/company-brain-edit.ts`).
@@ -297,9 +329,12 @@ Web-researched, source-cited knowledge about a client Company. Sections are in
   after a human edit loses to the human version. A provider failure raises a
   `provider_failure` operator task.
 - Web: `apps/web/src/features/company-brain/` actions start, retry, refresh and
-  edit, each with an idempotency key and optimistic lock.
+  edit, each with an idempotency key and optimistic lock. The panel presents
+  section headings, bullet items, coverage labels and each item's source links.
 - Consumers: sourcing chat lines, campaign copy (refuses `company_brain_pending`
-  while research runs), the triage drafter summary, and role activation.
+  while research runs), the triage drafter summary, and role activation. These
+  consumers read the saved Company Brain. Role Brain generation receives only
+  transcript lines.
 
 ## Tasks
 

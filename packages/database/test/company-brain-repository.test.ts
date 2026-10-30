@@ -169,6 +169,72 @@ describe("the Company Brain read repository", () => {
     });
   });
 
+  it("reads nine-section research with multiple overview bullets and refuses those sections in historical versions", async () => {
+    const sections = [
+      "what_they_do",
+      "customers_and_business_model",
+      "competitor",
+      "technology_and_engineering",
+      "stage_and_funding",
+      "growth_and_momentum",
+      "founders_and_team",
+      "selling_point",
+      "talent_source",
+    ];
+    const currentVersion = {
+      coverage: Object.fromEntries(
+        sections.map((section) => [
+          section,
+          {
+            coverage: "supported",
+            human_edit_reason: "Reviewed",
+            provenance: "cpl_edited",
+            researched_at: null,
+          },
+        ]),
+      ),
+      createdAt: timestamp,
+      items: sections.flatMap((section, index) =>
+        Array.from(
+          { length: section === "what_they_do" ? 2 : 1 },
+          (_, ordinal) => ({
+            itemId: `00000000-0000-4000-8000-${String(100 + index * 10 + ordinal).padStart(12, "0")}`,
+            ordinal,
+            originKind: "human_authored",
+            section,
+            sources: [],
+            stableKey: `${section}:${ordinal}`,
+            text: `Concrete research ${section} ${ordinal}`,
+          }),
+        ),
+      ),
+      schemaVersion: 3,
+      versionId,
+      versionNumber: 1,
+    };
+    const row = {
+      brainId,
+      companyId,
+      currentVersion,
+      latestJob: null,
+      lockVersion: 1,
+      outcome: "loaded",
+    };
+    const mapped = await repository([row]).loadCompanyBrain({
+      ...actor,
+      companyId,
+    });
+    expect(mapped.outcome).toBe("loaded");
+    if (mapped.outcome !== "loaded") return;
+    expect(mapped.value.currentVersion?.sections).toHaveLength(9);
+    expect(mapped.value.currentVersion?.sections[0]?.items).toHaveLength(2);
+    await expect(
+      repository([
+        { ...row, currentVersion: { ...currentVersion, schemaVersion: 2 } },
+      ]).loadCompanyBrain({ ...actor, companyId }),
+    ).rejects.toThrow("safe");
+  });
+
   it("maps rootless and empty Role projections without inventing records", async () => {
     await expect(
       repository([

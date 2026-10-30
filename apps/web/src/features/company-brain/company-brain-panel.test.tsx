@@ -2,7 +2,9 @@ import type {
   CompanyBrainResearchView,
   CompanyBrainView,
 } from "@provena/application";
-import { screen } from "@testing-library/react";
+import { companyBrainSections } from "@provena/domain";
+import englishMessages from "../../../messages/en.json";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/features/company-brain/company-brain-actions", () => ({
@@ -50,13 +52,16 @@ function absentView(
 }
 
 function fullView(schemaVersion = 2): CompanyBrainView {
-  const names = [
-    "what_they_do",
-    "stage_and_funding",
-    "competitor",
-    "talent_source",
-    "selling_point",
-  ] as const;
+  const names =
+    schemaVersion === 3
+      ? companyBrainSections
+      : ([
+          "what_they_do",
+          "stage_and_funding",
+          "competitor",
+          "talent_source",
+          "selling_point",
+        ] as const);
   return Object.freeze({
     brainId: "00000000-0000-4000-8000-000000000401",
     companyId,
@@ -198,7 +203,7 @@ function emptyView(): CompanyBrainView {
 }
 
 describe("CompanyBrainPanel", () => {
-  it("renders five unavailable sections with the bounded start action", () => {
+  it("renders eight unavailable sections with the bounded start action", () => {
     renderWithIntl(
       <CompanyBrainPanel
         companySlug="stored-company"
@@ -209,7 +214,7 @@ describe("CompanyBrainPanel", () => {
     expect(screen.getByText("Research has not started")).toBeVisible();
     expect(
       screen.getAllByText("Not enough reliable information found."),
-    ).toHaveLength(5);
+    ).toHaveLength(8);
     expect(
       screen.getByRole("button", { name: "Start research" }),
     ).toBeVisible();
@@ -228,10 +233,122 @@ describe("CompanyBrainPanel", () => {
     const links = screen.getAllByRole("link", {
       name: "Company overview — example.com",
     });
-    expect(links).toHaveLength(5);
+    expect(links).toHaveLength(4);
     expect(links[0]).toHaveAttribute("href", "https://example.com/company");
     expect(links[0]).toHaveAttribute("target", "_blank");
     expect(links[0]).toHaveAttribute("rel", "noreferrer noopener");
+  });
+
+  it("presents the eight research sections as readable bullet lists with their sources", () => {
+    renderWithIntl(
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{ status: "ready", view: fullView(3) }}
+      />,
+    );
+    const labels = englishMessages.Product.Company.brain.sections;
+    const orderedLabels = [
+      labels.whatTheyDo,
+      labels.customersBusinessModel,
+      labels.competitors,
+      labels.technologyEngineering,
+      labels.stageFunding,
+      labels.growthMomentum,
+      labels.foundersTeam,
+      labels.sellPoints,
+    ];
+    expect(
+      screen
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual(orderedLabels);
+    for (const name of orderedLabels) {
+      const section = screen.getByRole("region", { name });
+      const facts = within(section).getByRole("list", {
+        name: englishMessages.Product.Company.brain.factsLabel.replace(
+          "{section}",
+          name,
+        ),
+      });
+      expect(facts).toHaveClass("list-disc");
+      const items = within(facts).getAllByRole("listitem");
+      expect(items).toHaveLength(1);
+      expect(within(items[0]!).getByRole("link")).toHaveAttribute(
+        "href",
+        "https://example.com/company",
+      );
+    }
+    expect(
+      screen.queryByRole("region", { name: labels.talentPool }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Company.brain.editor.edit,
+      }),
+    ).toBeVisible();
+  });
+
+  it("keeps each fact's sources with that fact instead of pooling links across the section", () => {
+    const view = fullView(3);
+    if (view.content.state === "absent")
+      throw new Error("Expected stored content");
+    const original = view.content.sections[0]!;
+    const item = original.items[0]!;
+    const source = item.sources[0]!;
+    renderWithIntl(
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{
+          status: "ready",
+          view: {
+            ...view,
+            content: {
+              ...view.content,
+              sections: [
+                {
+                  ...original,
+                  items: [
+                    item,
+                    {
+                      ...item,
+                      itemId: "00000000-0000-4000-8000-000000000599",
+                      ordinal: 1,
+                      stableKey: "what_they_do:second",
+                      text: "A separate product achievement",
+                      sources: [
+                        {
+                          ...source,
+                          sourceId: "00000000-0000-4000-8000-000000000699",
+                          title: "Product achievement",
+                          url: "https://example.com/achievement",
+                        },
+                      ],
+                    },
+                  ],
+                },
+                ...view.content.sections.slice(1),
+              ],
+            },
+          },
+        }}
+      />,
+    );
+    const section = screen.getByRole("region", {
+      name: englishMessages.Product.Company.brain.sections.whatTheyDo,
+    });
+    const items = within(section).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(within(items[0]!).getByRole("link")).toHaveAttribute(
+      "href",
+      "https://example.com/company",
+    );
+    expect(within(items[1]!).getByRole("link")).toHaveAttribute(
+      "href",
+      "https://example.com/achievement",
+    );
+    expect(
+      within(items[0]!).queryByRole("link", { name: /Product achievement/u }),
+    ).not.toBeInTheDocument();
   });
 
   it("marks schema-v1 content as legacy with sources unavailable", () => {
@@ -245,7 +362,7 @@ describe("CompanyBrainPanel", () => {
     expect(screen.getByText("Legacy content")).toBeVisible();
     expect(
       screen.getAllByText("Legacy content — sources unavailable"),
-    ).toHaveLength(5);
+    ).toHaveLength(4);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
@@ -257,12 +374,12 @@ describe("CompanyBrainPanel", () => {
       />,
     );
 
-    expect(screen.getAllByText("Machine researched")).toHaveLength(3);
+    expect(screen.getAllByText("Machine researched")).toHaveLength(2);
     expect(screen.getByText("CPL edited")).toBeVisible();
     expect(screen.getByText("Machine + CPL")).toBeVisible();
     expect(
       screen.getAllByText("Not enough reliable information found."),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
   });
 
   it("renders an explicit empty research result", () => {
@@ -278,7 +395,7 @@ describe("CompanyBrainPanel", () => {
     ).toBeVisible();
     expect(
       screen.getAllByText("Not enough reliable information found."),
-    ).toHaveLength(5);
+    ).toHaveLength(4);
   });
 
   it.each([
@@ -301,7 +418,61 @@ describe("CompanyBrainPanel", () => {
         }}
       />,
     );
-    expect(screen.getByText(title)).toBeVisible();
+    expect(
+      screen.getByText(
+        state === "stale"
+          ? title
+          : englishMessages.Product.Company.brain.research.preparing.title,
+      ),
+    ).toBeVisible();
+  });
+
+  it.each(["pending", "processing", "retrying"] as const)(
+    "shows a busy initial Brain while %s without implying research found nothing",
+    (state) => {
+      const copy = englishMessages.Product.Company.brain;
+      renderWithIntl(
+        <CompanyBrainPanel
+          companySlug="stored-company"
+          state={{ status: "ready", view: absentView(research({ state })) }}
+        />,
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        copy.research.preparing.title,
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        copy.research.preparing.description,
+      );
+      expect(
+        screen.getByRole("region", { name: copy.research.preparing.sections }),
+      ).toHaveAttribute("aria-busy", "true");
+      expect(screen.queryByText(copy.unknown)).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(copy.origins.unavailable),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps existing facts visible during a research refresh", () => {
+    const view = fullView(3);
+    renderWithIntl(
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{
+          status: "ready",
+          view: { ...view, research: research({ state: "processing" }) },
+        }}
+      />,
+    );
+    expect(screen.getByText("Persisted what_they_do fact")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      englishMessages.Product.Company.brain.research.states.processing.title,
+    );
+    expect(
+      screen.queryByRole("region", {
+        name: englishMessages.Product.Company.brain.research.preparing.sections,
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders dead-letter and local unavailable states without internals", () => {

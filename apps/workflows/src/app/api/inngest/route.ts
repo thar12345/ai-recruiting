@@ -132,7 +132,8 @@ import {
 } from "../../../lib/sending-history";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+// Leave persistence time after the eight-minute Company Brain research request.
+export const maxDuration = 600;
 
 import { bindScopedSendingDatabase } from "../../../lib/scoped-sending-database";
 import { createScopedSendingStopRecovery } from "../../../lib/scoped-sending-stop";

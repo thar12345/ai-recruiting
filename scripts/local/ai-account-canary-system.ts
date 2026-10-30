@@ -202,6 +202,7 @@ function buildContext(rows: readonly PromptRow[]): LocalAiCanaryContext {
     Object.freeze({
       company: companyIdentity,
       model: company.model,
+      reasoningEffort: "low",
       outputSchema: company.outputSchema,
       promptTemplate: company.promptTemplate,
       requestedSections,

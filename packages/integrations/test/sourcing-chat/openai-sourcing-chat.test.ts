@@ -4,6 +4,7 @@ import {
   APIError,
 } from "openai";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { companyBrainSections } from "@provena/domain";
 
 vi.mock("server-only", () => ({}));
 
@@ -102,6 +103,38 @@ function apiError(status: number) {
 }
 
 describe("OpenAI sourcing chat adapter", () => {
+  it("passes all nine Company Brain sections as untrusted context without altering the Role Brain", async () => {
+    const companySources = companyBrainSections.flatMap((section) =>
+      [0, 1].map((ordinal) => ({
+        kind: "company_brain" as const,
+        ordinal,
+        section,
+        text: `Synthetic ${section} fact ${ordinal}`,
+      })),
+    );
+    const sender = { create: vi.fn().mockResolvedValue(response()) };
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({
+      ...request,
+      sources: [sources[0]!, ...companySources],
+    });
+    expect(result.outcome).toBe("drafted");
+    expect(sender.create).toHaveBeenCalledOnce();
+    const [body] = sender.create.mock.calls[0]!;
+    const input = JSON.parse(body.input);
+    expect(input.untrustedRequest.companyBrain).toEqual(
+      companySources.map(({ ordinal, section, text }) => ({
+        ordinal,
+        section,
+        text,
+      })),
+    );
+    expect(input.untrustedRequest.roleBrain).toEqual([
+      { ordinal: 0, section: "must_have", text: "Founding sales experience." },
+    ]);
+  });
+
   it("sends one strict, unstored, unretried request carrying no tools", async () => {
     const sender = { create: vi.fn().mockResolvedValue(response()) };
 
