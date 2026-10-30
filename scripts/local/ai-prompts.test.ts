@@ -227,6 +227,20 @@ test("preview writes nothing and activation touches only the exact reply draft",
   }
 });
 
+function readCompanyBrainPromptMigration(version: number): string {
+  const migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261030202059_deepen_company_brain_research.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const tag = `$company_brain_prompt_v${version}$`;
+  const block = migration.split(`do ${tag}`)[1]?.split(`${tag};`)[0];
+  assert.ok(block, `Company Brain prompt version ${version} is present`);
+  return block;
+}
+
 test("Company Brain v6 pins source-first writing with unchanged native transport", () => {
   const reviewed = {
     id: "a3000000-0000-4000-8000-000000000006",
@@ -237,13 +251,7 @@ test("Company Brain v6 pins source-first writing with unchanged native transport
     schemaHash:
       "d7497c1d6cc05c9f1ad2cf2f442c77b92cc757c722065e7a965c26e91b01676a",
   };
-  const migration = readFileSync(
-    new URL(
-      "../../supabase/migrations/20261018184351_company_brain_source_first_prompt.sql",
-      import.meta.url,
-    ),
-    "utf8",
-  );
+  const migration = readCompanyBrainPromptMigration(6);
   const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
   const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(template && schema);
@@ -251,13 +259,7 @@ test("Company Brain v6 pins source-first writing with unchanged native transport
   assert.equal(reviewed.version, 6);
   assert.equal(reviewed.model, "gpt-6-astra");
   assert.equal(hash(template), reviewed.templateHash);
-  const v4Migration = readFileSync(
-    new URL(
-      "../../supabase/migrations/20261018084503_company_brain_native_cited_prompt.sql",
-      import.meta.url,
-    ),
-    "utf8",
-  );
+  const v4Migration = readCompanyBrainPromptMigration(4);
   const v4Template = v4Migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
   const v4Schema = v4Migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(v4Template && v4Schema);
@@ -286,13 +288,7 @@ test("Company Brain v6 pins source-first writing with unchanged native transport
     template,
     /not as requirements for a particular Role|never as requirements for a particular Role/u,
   );
-  const previousMigration = readFileSync(
-    new URL(
-      "../../supabase/migrations/20261018075038_company_brain_cpl_editorial_prompt.sql",
-      import.meta.url,
-    ),
-    "utf8",
-  );
+  const previousMigration = readCompanyBrainPromptMigration(3);
   const previousTemplate = previousMigration.match(
     /\$prompt\$([\s\S]*?)\$prompt\$/,
   )?.[1];
@@ -385,13 +381,7 @@ test("Company Brain v7 retires talent research without changing the historical w
   const reviewed = reviewedLocalPrompts.find(
     (row) => row.capability === "company_brain_generation",
   )!;
-  const migration = readFileSync(
-    new URL(
-      "../../supabase/migrations/20261018185034_company_brain_eight_section_prompt.sql",
-      import.meta.url,
-    ),
-    "utf8",
-  );
+  const migration = readCompanyBrainPromptMigration(7);
   const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
   const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(template && schema);
@@ -419,13 +409,7 @@ test("Company Brain v8 keeps factual bullets within one inspected source page", 
   const reviewed = reviewedLocalPrompts.find(
     (row) => row.capability === "company_brain_generation",
   )!;
-  const migration = readFileSync(
-    new URL(
-      "../../supabase/migrations/20261018213944_company_brain_source_coherent_bullets.sql",
-      import.meta.url,
-    ),
-    "utf8",
-  );
+  const migration = readCompanyBrainPromptMigration(8);
   const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
   const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
   assert.ok(template && schema);

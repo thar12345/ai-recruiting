@@ -1,7 +1,7 @@
 begin;
 select plan(7);
 
-select is((select minimum_runtime_revision from app.schema_revisions where revision='20261018185034'),'20261018084503','eight-section writing preserves the native transport runtime floor');
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261030202059'),'20261030202059','eight-section seed shares the consolidated runtime boundary');
 select is((select version_number from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000007'),7,'eight-section writing has its own immutable version');
 select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prompt_template,'UTF8'),'sha256'),'hex') from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000007'),'837fbb6e6f7effb33ff4efc821641b926e73fad2d5096d0aaddbb78a053465d3','eight-section template matches its reviewed hash');
 select is((select output_schema_json from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000007'),(select output_schema_json from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000006'),'eight-section writing leaves the native nine-section response schema unchanged');

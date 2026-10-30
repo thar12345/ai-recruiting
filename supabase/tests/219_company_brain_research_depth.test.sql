@@ -1,7 +1,7 @@
 begin;
 grant provena_web to postgres with inherit false, set true;
 select plan(14);
-select ok(exists (select 1 from app.schema_revisions where revision = '20261017233725' and minimum_runtime_revision = '20261017233725'), 'nine-section readers require the matching runtime');
+select ok(exists (select 1 from app.schema_revisions where revision = '20261030202059' and minimum_runtime_revision = '20261030202059'), 'consolidated research requires a compatible runtime');
 select function_privs_are('private', 'claim_company_brain_generation', array['uuid','uuid','uuid','integer','text'], 'provena_worker', array['EXECUTE'], 'only worker claims research');
 select function_privs_are('private', 'claim_company_brain_generation', array['uuid','uuid','uuid','integer','text'], 'provena_web', array[]::text[], 'web cannot claim research');
 select ok(not exists (select 1 from pg_catalog.unnest(array['anon','authenticated','service_role','provena_web','provena_worker','provena_backup']) roles(name) where pg_catalog.has_function_privilege(roles.name, 'private.company_brain_v3_manifest_is_valid(jsonb)', 'EXECUTE')), 'manifest helper is internal');

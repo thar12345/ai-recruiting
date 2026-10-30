@@ -1,7 +1,7 @@
 begin;
 select plan(10);
 
-select ok(exists (select 1 from app.schema_revisions where revision='20261018091412' and minimum_runtime_revision='20261018084503' and release_sha is null), 'source coherence advances head without changing native runtime floor');
+select ok(exists (select 1 from app.schema_revisions where revision='20261030202059' and minimum_runtime_revision='20261030202059' and release_sha is null), 'source coherence shares the consolidated runtime boundary');
 select is((select count(*)::integer from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000005' and capability='company_brain_generation' and version_number=5 and provider='openai' and model_default='gpt-6-astra' and reasoning_effort='high' and activated_at is null and retired_at is null),1,'source-coherent prompt is seeded inactive with unchanged model and effort');
 select ok((select current_prompt.output_schema_json=previous_prompt.output_schema_json and current_prompt.schema_hash=previous_prompt.schema_hash from app.ai_prompt_versions as current_prompt cross join app.ai_prompt_versions as previous_prompt where current_prompt.id='a3000000-0000-4000-8000-000000000005' and previous_prompt.id='a3000000-0000-4000-8000-000000000004'),'wire schema and native citation protocol are unchanged');
 select is((select schema_hash from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000005'),'d7497c1d6cc05c9f1ad2cf2f442c77b92cc757c722065e7a965c26e91b01676a','wire schema retains the reviewed hash');

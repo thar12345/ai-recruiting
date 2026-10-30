@@ -1,7 +1,7 @@
 begin;
 select plan(7);
 
-select is((select minimum_runtime_revision from app.schema_revisions where revision='20261018213944'),'20261018084503','source-coherent bullet writing preserves the native transport runtime floor');
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261030202059'),'20261030202059','source-coherent seed shares the consolidated runtime boundary');
 select is((select version_number from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000008'),8,'source-coherent bullet writing has its own immutable version');
 select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prompt_template,'UTF8'),'sha256'),'hex') from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000008'),'67b1d11ee41150708cba345235023d60624331e579d3e58ac9c03dde7bc1d164','source-coherent bullet template matches its reviewed hash');
 select is((select output_schema_json from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000008'),(select output_schema_json from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000007'),'source-coherent bullet writing leaves the native nine-section response schema unchanged');

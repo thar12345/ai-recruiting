@@ -1,7 +1,7 @@
 begin;
 select plan(7);
 
-select is((select minimum_runtime_revision from app.schema_revisions where revision='20261018184351'),'20261018084503','source-first writing preserves the native transport runtime floor');
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261030202059'),'20261030202059','source-first seed shares the consolidated runtime boundary');
 select is((select version_number from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000006'),6,'source-first writing has its own immutable version');
 select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prompt_template,'UTF8'),'sha256'),'hex') from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000006'),'a14360f6e3647e0125f204fe124cb146bcdc2caee7c2c5aff971c4b61252dab2','source-first template matches its reviewed hash');
 select is((select output_schema_json from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000006'),(select output_schema_json from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000005'),'source-first writing leaves the native nine-section response schema unchanged');

@@ -1,7 +1,7 @@
 begin;
 select plan(11);
 
-select ok(exists (select 1 from app.schema_revisions where revision='20261018075038' and minimum_runtime_revision='20261017233725' and release_sha is null), 'inactive same-schema editorial prompt preserves the runtime floor');
+select ok(exists (select 1 from app.schema_revisions where revision='20261030202059' and minimum_runtime_revision='20261030202059' and release_sha is null), 'inactive editorial seed shares the consolidated runtime boundary');
 select is((select count(*)::integer from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000003' and capability='company_brain_generation' and version_number=3 and provider='openai' and model_default='gpt-6-astra' and reasoning_effort='high' and activated_at is null and retired_at is null),1,'reviewed editorial prompt is seeded inactive with unchanged model and effort');
 select ok((select current_prompt.output_schema_json=previous_prompt.output_schema_json and current_prompt.schema_hash=previous_prompt.schema_hash from app.ai_prompt_versions as current_prompt cross join app.ai_prompt_versions as previous_prompt where current_prompt.id='a3000000-0000-4000-8000-000000000003' and previous_prompt.id='a3000000-0000-4000-8000-000000000002'),'editorial version preserves the exact structured research schema');
 select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prompt_template,'UTF8'),'sha256'),'hex') from app.ai_prompt_versions where id='a3000000-0000-4000-8000-000000000003'),'cb6836074dbb8f9a5cf65a05c4db2f99b7b70631dc3f69d70535bbcada3a8c7b','editorial template matches the reviewed content hash');
