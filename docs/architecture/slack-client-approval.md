@@ -187,6 +187,9 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   history using the Triage quote policy, and explains missing content. New
   snapshots do not select this formatter. Stored message and attribution evidence
   remain unchanged.
+- `private.slack_submission_presentation` composes the frozen presentation from
+  `private.slack_card_visuals`, which Submit's preview also reads, and omits the
+  employer logo when `submissions.employer_logo_removed` is set.
 - Personal data sent to Slack: candidate full name, headline, optional profile
   photo URL and employer name, the Member's note,
   LinkedIn URL snapshot, role title, the Member's first name, and the full email
