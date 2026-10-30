@@ -47,7 +47,11 @@ for (const width of [1440, 320]) {
     const slug = new URL(page.url()).pathname.split("/").at(-1);
     if (slug === undefined) throw new Error("Synthetic Company URL missing.");
     await waitForLandmark(
-      page.getByRole("heading", { level: 1, name, exact: true }),
+      page.getByRole("heading", {
+        level: 1,
+        name: `${name} ${englishMessages.Product.Company.status.active}`,
+        exact: true,
+      }),
     );
     expect(await readCompanyPreparation(slug)).toMatchObject({
       roleCount: 0,
@@ -62,7 +66,11 @@ for (const width of [1440, 320]) {
     });
     await page.reload();
     await waitForLandmark(
-      page.getByRole("heading", { level: 1, name, exact: true }),
+      page.getByRole("heading", {
+        level: 1,
+        name: `${name} ${englishMessages.Product.Company.status.active}`,
+        exact: true,
+      }),
     );
     expect((await readCompanyPreparation(slug)).versionCount).toBe(1);
     expect(
