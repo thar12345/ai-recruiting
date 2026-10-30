@@ -8,7 +8,7 @@ import {
   companyBrainSections,
   type CompanyBrainSection,
 } from "@provena/domain";
-import { InfoIcon } from "lucide-react";
+import { InfoIcon, LoaderCircleIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -57,13 +57,31 @@ function originKey(section: CompanyBrainSectionSnapshot) {
   return "machineResearched" as const;
 }
 
-function ResearchNotice({ research }: { research: CompanyBrainResearchView }) {
+function researchIsActive(research: CompanyBrainResearchView) {
+  return (
+    research.state === "pending" ||
+    research.state === "processing" ||
+    research.state === "retrying"
+  );
+}
+
+function ResearchNotice({
+  research,
+  initialResearch = false,
+}: {
+  research: CompanyBrainResearchView;
+  initialResearch?: boolean;
+}) {
   const format = useFormatter();
   const t = useTranslations("Product.Company.brain");
   if (research.state === "idle") return null;
 
-  const title = t(`research.states.${research.state}.title`);
-  let description = t(`research.states.${research.state}.description`);
+  const title = initialResearch
+    ? t("research.preparing.title")
+    : t(`research.states.${research.state}.title`);
+  let description = initialResearch
+    ? t("research.preparing.description")
+    : t(`research.states.${research.state}.description`);
   if (
     (research.state === "failed" || research.state === "dead_lettered") &&
     research.failureKind !== null
@@ -75,13 +93,21 @@ function ResearchNotice({ research }: { research: CompanyBrainResearchView }) {
 
   return (
     <Alert
+      role={researchIsActive(research) ? "status" : "alert"}
       variant={
         research.state === "failed" || research.state === "dead_lettered"
           ? "destructive"
           : "default"
       }
     >
-      <InfoIcon />
+      {researchIsActive(research) ? (
+        <LoaderCircleIcon
+          aria-hidden="true"
+          className="motion-safe:animate-spin"
+        />
+      ) : (
+        <InfoIcon />
+      )}
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription className="flex flex-col gap-1">
         <span>{description}</span>
@@ -232,6 +258,33 @@ function CompanyBrainContent({
   const visibleSections = sections.filter(
     (section) => section.section !== "talent_source",
   );
+  if (view.content.state === "absent" && researchIsActive(view.research)) {
+    return (
+      <>
+        <ResearchNotice research={view.research} initialResearch />
+        <div
+          role="region"
+          aria-label={t("research.preparing.sections")}
+          aria-busy="true"
+          className="flex flex-col gap-6"
+        >
+          {visibleSections.map((section) => (
+            <div
+              key={section.section}
+              aria-hidden="true"
+              className="flex flex-col gap-3"
+            >
+              <p className="type-section-title font-semibold">
+                {t(`sections.${sectionMessageKeys[section.section]}`)}
+              </p>
+              <Skeleton className="h-4 w-full motion-reduce:animate-none" />
+              <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
   const canRefresh =
     view.content.state !== "absent" &&
     (view.refresh.state === "due" ||

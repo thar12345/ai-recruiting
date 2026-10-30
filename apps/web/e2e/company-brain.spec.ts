@@ -230,6 +230,51 @@ test.describe("persisted Company page", () => {
     ).toBeVisible();
   });
 
+  for (const width of [1440, 320]) {
+    test(`shows initial research loading without empty-result warnings at ${width}px`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const fixture = await createCompanyBrainFixture(
+        syntheticSession.ids.memberId,
+        "processing",
+      );
+      await page.goto(`/companies/${fixture.slug}`);
+      const company = await companyPage(page, fixture.companyName);
+      await expect(
+        company
+          .getByRole("status")
+          .filter({ hasText: brain.research.preparing.title }),
+      ).toContainText(brain.research.preparing.title);
+      await expect(
+        company.getByRole("region", {
+          name: brain.research.preparing.sections,
+        }),
+      ).toHaveAttribute("aria-busy", "true");
+      await expect(
+        company.getByText(brain.unknown, { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        company.getByText(brain.origins.unavailable, { exact: true }),
+      ).toHaveCount(0);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(width);
+      await expectNoAccessibilityViolations({
+        page,
+        testInfo,
+        attachmentName: `company-brain-loading-${width}`,
+      });
+      await testInfo.attach(`company-brain-loading-${width}`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    });
+  }
+
   test("persists replay-safe initial start and terminal retry across reload", async ({
     page,
     syntheticSession,
@@ -243,12 +288,12 @@ test.describe("persisted Company page", () => {
       .getByRole("button", { name: brain.research.actions.start })
       .click();
     await expect(
-      page.getByText(brain.research.states.pending.title, { exact: true }),
+      page.getByText(brain.research.preparing.title, { exact: true }),
     ).toBeVisible();
     await page.reload();
     const startedCompany = await companyPage(page, startFixture.companyName);
     await expect(
-      startedCompany.getByText(brain.research.states.pending.title, {
+      startedCompany.getByText(brain.research.preparing.title, {
         exact: true,
       }),
     ).toBeVisible();
@@ -262,12 +307,12 @@ test.describe("persisted Company page", () => {
       .getByRole("button", { name: brain.research.actions.retry })
       .click();
     await expect(
-      page.getByText(brain.research.states.pending.title, { exact: true }),
+      page.getByText(brain.research.preparing.title, { exact: true }),
     ).toBeVisible();
     await page.reload();
     const retriedCompany = await companyPage(page, retryFixture.companyName);
     await expect(
-      retriedCompany.getByText(brain.research.states.pending.title, {
+      retriedCompany.getByText(brain.research.preparing.title, {
         exact: true,
       }),
     ).toBeVisible();
@@ -291,7 +336,7 @@ test.describe("persisted Company page", () => {
     await page.goto(`/companies/${inline.company.slug}`);
     const inlineCompany = await companyPage(page, inline.company.name);
     await expect(
-      inlineCompany.getByText(brain.research.states.pending.title, {
+      inlineCompany.getByText(brain.research.preparing.title, {
         exact: true,
       }),
     ).toBeVisible();
@@ -332,7 +377,7 @@ test.describe("persisted Company page", () => {
         .getByRole("button", { name: brain.research.actions.start })
         .click();
       await expect(
-        company.getByText(brain.research.states.pending.title, { exact: true }),
+        company.getByText(brain.research.preparing.title, { exact: true }),
       ).toBeVisible();
       const settled = await settleLatestCompanyBrainJob(fixture.slug, scenario);
       expect(settled).toMatchObject({
@@ -390,7 +435,7 @@ test.describe("persisted Company page", () => {
       .getByRole("button", { name: brain.research.actions.retry })
       .click();
     await expect(
-      company.getByText(brain.research.states.pending.title, { exact: true }),
+      company.getByText(brain.research.preparing.title, { exact: true }),
     ).toBeVisible();
     const retried = await settleLatestCompanyBrainJob(fixture.slug, "partial");
     expect(retried).toMatchObject({
@@ -415,9 +460,9 @@ test.describe("persisted Company page", () => {
       state: CompanyBrainFixtureState;
     }>[] = [
       { expected: brain.research.states.not_started.title, state: "rootless" },
-      { expected: brain.research.states.pending.title, state: "pending" },
-      { expected: brain.research.states.processing.title, state: "processing" },
-      { expected: brain.research.states.retrying.title, state: "retrying" },
+      { expected: brain.research.preparing.title, state: "pending" },
+      { expected: brain.research.preparing.title, state: "processing" },
+      { expected: brain.research.preparing.title, state: "retrying" },
       { expected: "Persisted full what_they_do", state: "full" },
       { expected: "Persisted partial what_they_do", state: "partial" },
       { expected: brain.empty.title, state: "empty" },

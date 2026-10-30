@@ -418,7 +418,61 @@ describe("CompanyBrainPanel", () => {
         }}
       />,
     );
-    expect(screen.getByText(title)).toBeVisible();
+    expect(
+      screen.getByText(
+        state === "stale"
+          ? title
+          : englishMessages.Product.Company.brain.research.preparing.title,
+      ),
+    ).toBeVisible();
+  });
+
+  it.each(["pending", "processing", "retrying"] as const)(
+    "shows a busy initial Brain while %s without implying research found nothing",
+    (state) => {
+      const copy = englishMessages.Product.Company.brain;
+      renderWithIntl(
+        <CompanyBrainPanel
+          companySlug="stored-company"
+          state={{ status: "ready", view: absentView(research({ state })) }}
+        />,
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        copy.research.preparing.title,
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        copy.research.preparing.description,
+      );
+      expect(
+        screen.getByRole("region", { name: copy.research.preparing.sections }),
+      ).toHaveAttribute("aria-busy", "true");
+      expect(screen.queryByText(copy.unknown)).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(copy.origins.unavailable),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps existing facts visible during a research refresh", () => {
+    const view = fullView(3);
+    renderWithIntl(
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{
+          status: "ready",
+          view: { ...view, research: research({ state: "processing" }) },
+        }}
+      />,
+    );
+    expect(screen.getByText("Persisted what_they_do fact")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      englishMessages.Product.Company.brain.research.states.processing.title,
+    );
+    expect(
+      screen.queryByRole("region", {
+        name: englishMessages.Product.Company.brain.research.preparing.sections,
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders dead-letter and local unavailable states without internals", () => {
