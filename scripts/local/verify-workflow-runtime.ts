@@ -641,12 +641,20 @@ async function insertDispatchFixture(
       [fixture.roleId, fixture.companyId, fixture.memberId],
     );
     await owner.query(
+      `insert into app.company_sending_domains (
+         id, company_id, domain_name, forwarding_domain
+       ) values (
+         $1::uuid, $2::uuid, $3::extensions.citext, 'https://client.example.invalid/'
+       )`,
+      [fixture.aggregateId, fixture.companyId, fixture.domainName],
+    );
+    await owner.query(
       `insert into app.sending_domains (
          id, company_id, role_id, domain_name, status, ordered_at,
-         created_by_member_id
+         created_by_member_id, company_sending_domain_id
        ) values (
          $1::uuid, $2::uuid, $3::uuid, $4::text, 'requested',
-         pg_catalog.transaction_timestamp(), $5::uuid
+         pg_catalog.transaction_timestamp(), $5::uuid, $1::uuid
        )`,
       [
         fixture.aggregateId,
