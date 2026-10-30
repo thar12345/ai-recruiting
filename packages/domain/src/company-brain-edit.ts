@@ -1,5 +1,6 @@
 import {
   companyBrainSections,
+  companyBrainLegacySections,
   type CompanyBrainCoverage,
   type CompanyBrainItemOrigin,
   type CompanyBrainSection,
@@ -41,13 +42,15 @@ export type CompanyBrainEditComparison = Readonly<{
 
 const canonicalUuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
-const itemCaps = Object.freeze({
-  competitor: 10,
-  selling_point: 10,
-  stage_and_funding: 1,
-  talent_source: 10,
-  what_they_do: 1,
-} as const satisfies Record<CompanyBrainSection, number>);
+function snapshotSections(
+  snapshot: readonly { section: CompanyBrainSection }[],
+) {
+  return [companyBrainSections, companyBrainLegacySections].find(
+    (sections) =>
+      snapshot.length === sections.length &&
+      snapshot.every((entry, index) => entry.section === sections[index]),
+  );
+}
 
 function normalizeProse(value: string): string {
   return value.normalize("NFKC").replace(/\s+/gu, " ").trim();
@@ -75,14 +78,8 @@ function sameSection(
 export function normalizeCompanyBrainEditSnapshot(
   proposed: CompanyBrainEditSnapshot,
 ): CompanyBrainEditSnapshot | null {
-  if (
-    proposed.length !== companyBrainSections.length ||
-    proposed.some(
-      (entry, index) => entry.section !== companyBrainSections[index],
-    )
-  ) {
-    return null;
-  }
+  const sections = snapshotSections(proposed);
+  if (sections === undefined) return null;
 
   const submittedIds = new Set<string>();
   const normalized: CompanyBrainEditSection[] = [];
@@ -91,7 +88,11 @@ export function normalizeCompanyBrainEditSnapshot(
       Object.keys(section).sort().join(",") !==
         ["coverage", "editReason", "items", "section"].sort().join(",") ||
       (section.coverage !== "supported" && section.coverage !== "unknown") ||
-      section.items.length > itemCaps[section.section]
+      section.items.length >
+        (sections === companyBrainLegacySections &&
+        ["what_they_do", "stage_and_funding"].includes(section.section)
+          ? 1
+          : 10)
     ) {
       return null;
     }
@@ -152,14 +153,9 @@ export function compareCompanyBrainEdit(
   current: readonly CurrentCompanyBrainEditSection[],
   proposed: CompanyBrainEditSnapshot,
 ): CompanyBrainEditComparison | null {
-  if (
-    current.length !== companyBrainSections.length ||
-    current.some(
-      (entry, index) => entry.section !== companyBrainSections[index],
-    )
-  ) {
+  const sections = snapshotSections(current);
+  if (sections === undefined || snapshotSections(proposed) !== sections)
     return null;
-  }
 
   const normalizedSnapshot = normalizeCompanyBrainEditSnapshot(proposed);
   if (normalizedSnapshot === null) return null;

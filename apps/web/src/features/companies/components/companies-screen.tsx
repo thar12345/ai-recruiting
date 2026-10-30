@@ -1,3 +1,4 @@
+import { NewCompanyDialog } from "./new-company-dialog";
 import { useTranslations } from "next-intl";
 import type { Route } from "next";
 import Link from "next/link";
@@ -29,7 +30,11 @@ export function CompaniesScreen({ state }: { state: CompaniesPageState }) {
 
   return (
     <div className="flex min-h-svh flex-col">
-      <PageHeader title={t("title")} description={t("description")} />
+      <PageHeader
+        title={t("title")}
+        description={t("description")}
+        action={<NewCompanyDialog />}
+      />
       <div className="p-4 sm:p-6">
         {state.status === "unavailable" ? (
           <Alert variant="destructive">

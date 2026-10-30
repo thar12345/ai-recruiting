@@ -1,5 +1,6 @@
 import {
   companyBrainSections,
+  companyBrainLegacySections,
   deriveCompanyBrainContentState,
   nextCompanyBrainRefreshDueAt,
   type CompanyBrainContentState,
@@ -297,7 +298,12 @@ function contentView(
   const state =
     version.schemaVersion === 1
       ? "legacy_unverified"
-      : deriveCompanyBrainContentState(coverage);
+      : deriveCompanyBrainContentState(
+          coverage,
+          version.schemaVersion === 2
+            ? companyBrainLegacySections
+            : companyBrainSections,
+        );
   return Object.freeze({
     createdAt: version.createdAt,
     schemaVersion: version.schemaVersion,

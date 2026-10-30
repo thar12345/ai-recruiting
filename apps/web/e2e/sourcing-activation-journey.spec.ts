@@ -13,6 +13,7 @@ import englishMessages from "../messages/en.json";
 import { approveCandidate, rejectCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { insertCompanyBrainFixtureVersion } from "./company-brain-fixture";
 import {
   approveAndNextButton,
   approvedStatus,
@@ -62,6 +63,16 @@ async function createSyntheticCompany(memberId: string) {
        values ($1::uuid, $2::text, $3::text, 'active', 'America/Toronto', $4::uuid)`,
       [company.id, company.name, company.slug, memberId],
     );
+    const brainId = randomUUID();
+    await owner.query(
+      `insert into app.company_brains (id, company_id) values ($1::uuid, $2::uuid)`,
+      [brainId, company.id],
+    );
+    await insertCompanyBrainFixtureVersion(owner, {
+      brainId,
+      memberId,
+      state: "nine",
+    });
     await owner.query("commit");
     return company;
   } catch (error) {
