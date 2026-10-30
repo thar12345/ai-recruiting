@@ -11,7 +11,11 @@ import {
 } from "./outreach-maintenance-index.js";
 
 test("Outreach maintenance index execution", async (t) => {
-  const inventory = await readCheckedMigrationInventory();
+  const checkedInventory = await readCheckedMigrationInventory();
+  const targetRevision = "20261028000544";
+  const inventory = checkedInventory.filter(
+    (migration) => migration.version <= targetRevision,
+  );
   const index = inventory.findIndex(
     (migration) => migration.version === outreachIndexMigrationVersion,
   );
@@ -260,6 +264,7 @@ test("Outreach maintenance index execution", async (t) => {
     "does not admit a later target or a modified migration",
     async () => {
       for (const changed of [
+        checkedInventory,
         inventory.slice(0, -1),
         inventory.map((entry) =>
           entry.version === migration.version
