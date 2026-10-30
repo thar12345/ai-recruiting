@@ -66,10 +66,10 @@ insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_t
  from unnest(array[pg_temp.ss(31),pg_temp.ss(32)]) v cross join generate_series(1,3) position;
 update app.campaigns set status='paused',current_version_id=pg_temp.ss(32),launched_version_id=pg_temp.ss(31),launched_at=now(),
  client_reviewed_version_id=pg_temp.ss(31),client_reviewed_by_member_id=pg_temp.ss(2),client_reviewed_at=now() where id=pg_temp.ss(30);
--- Choose a provider-supported zone where the real database clock is in daytime;
+-- Choose a provider-supported zone without DST where the real database clock is in daytime;
 -- tests never inject a caller clock and cannot straddle a window edge at UTC midnight.
 update app.sending_policy set send_time_zone=(select name from pg_catalog.pg_timezone_names
- where name in ('Etc/GMT+12','America/Detroit','Africa/Abidjan','Asia/Kolkata','Asia/Dili','Etc/GMT-12')
+ where name in ('Etc/GMT+12','America/Bogota','Africa/Abidjan','Asia/Kolkata','Asia/Dili','Etc/GMT-12')
  and extract(hour from clock_timestamp() at time zone name) between 8 and 16 order by name limit 1),
  send_weekdays='{1,2,3,4,5,6,7}',window_start_minute=0,window_end_minute=1439 where id;
 insert into app.people(id,full_name,first_name,last_name) values
