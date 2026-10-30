@@ -141,8 +141,7 @@ export function AlsoInStatus({
     return <>{t("results.alsoIn.unknown")}</>;
   }
   const decision = t(alsoInDecisionKeys[alsoIn.decision]);
-  const href =
-    `/roles/${roleId}/sourcing?thread=${alsoIn.strategyId}&run=${alsoIn.runId}` as Route;
+  const href = `/roles/${roleId}/sourcing?thread=${alsoIn.strategyId}` as Route;
   const link = (chunks: React.ReactNode) =>
     linked ? (
       <Link className="underline underline-offset-2" href={href}>

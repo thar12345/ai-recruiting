@@ -45,15 +45,21 @@ function text(render: (t: Translate) => string) {
 
 function AlsoIn({
   decision,
-}: Readonly<{ decision: ReturnType<typeof alsoIn>["decision"] }>) {
+  inThreadId = threadId,
+  strategyId = threadId,
+}: Readonly<{
+  decision: ReturnType<typeof alsoIn>["decision"];
+  inThreadId?: string | null;
+  strategyId?: string;
+}>) {
   const t = useTranslations("Product.Role.sourcing");
   return (
     <p data-testid="also-in">
       <AlsoInStatus
-        alsoIn={alsoIn(decision)}
+        alsoIn={{ ...alsoIn(decision), strategyId }}
         roleId={roleId}
         t={t}
-        threadId={threadId}
+        threadId={inThreadId}
       />
     </p>
   );
@@ -72,6 +78,26 @@ describe("AlsoInStatus", () => {
       `Also in Run 3 · ${word}`,
     );
   });
+
+  it.each([
+    ["an earlier run of the same chat", threadId, threadId],
+    ["another chat", "33333333-3333-4333-8333-333333333333", threadId],
+  ])(
+    "links %s to the chat only, with no run or step",
+    (_name, strategyId, inThreadId) => {
+      renderWithIntl(
+        <AlsoIn
+          decision="approved"
+          inThreadId={inThreadId}
+          strategyId={strategyId}
+        />,
+      );
+      expect(screen.getByRole("link")).toHaveAttribute(
+        "href",
+        `/roles/${roleId}/sourcing?thread=${strategyId}`,
+      );
+    },
+  );
 });
 
 function Status({

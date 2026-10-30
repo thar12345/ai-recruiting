@@ -277,12 +277,12 @@ describe("SourcingResults", () => {
       threadTitle: "Fintech SDRs",
     };
 
-    it("names another chat and the shared decision, links to its run and offers no review action", () => {
+    it("names another chat and the shared decision, links to the chat and offers no review action", () => {
       render(data({ rows: [duplicateRow(origin)] }));
       const link = screen.getByRole("link", { name: "“Fintech SDRs”" });
       expect(link).toHaveAttribute(
         "href",
-        `/roles/${roleId}/sourcing?thread=${origin.strategyId}&run=${idsOtherRun}`,
+        `/roles/${roleId}/sourcing?thread=${origin.strategyId}`,
       );
       expect(link.parentElement).toHaveTextContent(
         "Also in “Fintech SDRs” · Approved",
@@ -319,7 +319,7 @@ describe("SourcingResults", () => {
       const link = screen.getByRole("link", { name: "Run 3" });
       expect(link).toHaveAttribute(
         "href",
-        `/roles/${roleId}/sourcing?thread=${threadId}&run=${idsOtherRun}`,
+        `/roles/${roleId}/sourcing?thread=${threadId}`,
       );
       expect(link.parentElement).toHaveTextContent("Also in Run 3 · Approved");
     });

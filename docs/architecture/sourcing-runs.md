@@ -448,8 +448,8 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
 
 - A failed run's Candidacies are never taken over by the next search, and the
   Candidates tab keeps listing them. Only the Candidacies a stopped run opened
-  are taken over and hidden from `private.load_role_candidates` and
-  `private.load_role_candidate_detail` until then.
+  are taken over and hidden from `private.load_role_candidates_v2` and
+  `private.load_role_candidate_detail_v2` until then.
 - `company-facts.ts` in `packages/integrations/src/crust/` is exported and
   composed nowhere in `apps/`.
 - Crust sourcing has no execution flag beyond `CRUSTDATA_API_KEY`. Spend control

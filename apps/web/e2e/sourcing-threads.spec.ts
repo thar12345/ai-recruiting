@@ -798,9 +798,7 @@ test.describe("a person another chat already found", () => {
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${first.id}`);
     await approveCurrentChat(page);
     await requestRun(page);
-    const firstRun = await settleQueuedSourcingRun(fixture.roleId, [
-      patOverlap,
-    ]);
+    await settleQueuedSourcingRun(fixture.roleId, [patOverlap]);
     await setCandidacyPipelineStateByFullName(
       fixture.roleId,
       "Pat Overlap",
@@ -833,7 +831,7 @@ test.describe("a person another chat already found", () => {
     const link = patPane.getByRole("link", { name: "“Fintech SDRs”" });
     await expect(link).toHaveAttribute(
       "href",
-      `/roles/${fixture.roleId}/sourcing?thread=${first.id}&run=${firstRun.runId}`,
+      `/roles/${fixture.roleId}/sourcing?thread=${first.id}`,
     );
     await expect(candidateItem(page, "Nora Newcomer")).toContainText(
       undecidedEligibleStatus,
@@ -851,15 +849,12 @@ test.describe("a person another chat already found", () => {
       footprint.results.map((row) => `${row.eligibility}:${row.strategyId}`),
     ).toEqual([`eligible:${first.id}`, `duplicate:${second.id}`]);
 
-    // The link opens the run that found Pat, in the chat that ran it.
+    // The link opens the chat that found Pat, with no run or step pinned.
     await link.click();
-    await expect(page).toHaveURL(
-      new RegExp(
-        `thread=${first.id}.*run=${firstRun.runId}|run=${firstRun.runId}.*thread=${first.id}`,
-        "u",
-      ),
-    );
+    await expect(page).toHaveURL(new RegExp(`thread=${first.id}`, "u"));
+    expect(new URL(page.url()).searchParams.has("run")).toBe(false);
     await expectViewedChat(page, "Fintech SDRs");
+    await openReviewStep(page);
     // The fixture moved the Candidacy directly, so this run's own review row
     // is still undecided.
     await expect(candidateItem(page, "Pat Overlap")).toContainText(

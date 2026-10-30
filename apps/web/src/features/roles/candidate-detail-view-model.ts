@@ -6,7 +6,11 @@ import {
 } from "@provena/domain";
 
 import type { CandidateDetailResponse } from "@/features/roles/candidate-detail-contract";
-import type { CandidateRowView } from "@/features/roles/role-candidates-view-model";
+import {
+  toCandidateFoundByView,
+  type CandidateFoundByView,
+  type CandidateRowView,
+} from "@/features/roles/role-candidates-view-model";
 import { parseScopedId } from "@/features/roles/scoped-id";
 
 /** The address key that names the open candidate on the Candidates tab. */
@@ -141,6 +145,7 @@ export function candidatePipelineSteps(
 export type CandidateSheetHeader = Readonly<{
   currentCompanyName: string | null;
   currentTitle: string | null;
+  foundBy: CandidateFoundByView;
   fullName: string;
   headline: string | null;
   linkedinOnly: boolean;
@@ -155,6 +160,7 @@ export function candidateHeaderFromRow(
   return Object.freeze({
     currentCompanyName: row.currentCompanyName,
     currentTitle: row.currentTitle,
+    foundBy: row.foundBy,
     fullName: row.fullName,
     headline: null,
     linkedinOnly: row.linkedinOnly,
@@ -204,6 +210,7 @@ export function toCandidateDetailView(
     header: Object.freeze({
       currentCompanyName: response.currentCompanyName,
       currentTitle: response.currentTitle,
+      foundBy: toCandidateFoundByView(response.foundBy),
       fullName: response.fullName,
       headline: response.headline,
       linkedinOnly: response.linkedinOnly,

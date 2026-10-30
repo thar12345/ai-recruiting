@@ -172,17 +172,24 @@ including the three outcomes. `rejected_by_client` is reachable from
 `introduced` as well, because a Role with client review switched off reaches
 `introduced` without an earlier client decision. `private.load_role_candidate_stages`
 is the matching read and keeps listing a candidacy at an outcome.
-`private.load_role_candidates` is the web read behind the Candidates tab. It
+`private.load_role_candidates_v2` is the web read behind the Candidates tab (the
+v1 door stays for a web build that has not rolled). It
 returns one summary row, with a count for each of the 16 states, followed by one
 page of candidacies. Each row carries the person's name, title and company, the
-tier and score, the current state and whether a campaign membership is LinkedIn
-only. The caller may narrow the rows to one state; the counts are never
+tier and score, the current state, whether a campaign membership is LinkedIn
+only and the chat that found it. The found-by keys (`foundByStrategyId`,
+`foundByThreadNumber`, `foundByThreadTitle`, `foundByRunSource`) come from the
+lowest-numbered non-cancelled run holding an eligible result row for the
+candidacy, so a candidacy a stopped run opened and a kept run took over names
+the kept run's chat. They are all null when no such run exists and when that run
+is a `candidate_csv` run, which has no chat. The caller may narrow the rows to one state; the counts are never
 narrowed. It checks the active Member pair and an active Company, and an
-archived Role stays readable. `private.load_role_candidate_detail` is the web
+archived Role stays readable. `private.load_role_candidate_detail_v2` is the web
 read behind the Candidates tab slide-over. It is keyed by Role and candidacy, so
 a candidacy of another Role answers `not_found`; the other outcomes are
 `actor_forbidden`, `role_not_found` and `invalid_request`. It returns the
-candidacy's name, headline, title and company, tier, score and current state,
+candidacy's name, headline, title and company, tier, score, current state and the
+same four found-by keys,
 the saved profile (the candidacy's pinned snapshot, else the person's current
 one, and none when the snapshot is redacted), and the state history in sequence
 order with each event's actor kind and, for a Member, display name. It never

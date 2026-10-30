@@ -1959,6 +1959,7 @@ export {
 export {
   loadRoleCandidateDetail,
   loadRoleCandidates,
+  roleCandidateFoundBySources,
   roleCandidateHistoryActorKinds,
   roleCandidatesMaximumPageSize,
   type LoadRoleCandidateDetailCommand,
@@ -1966,6 +1967,8 @@ export {
   type LoadRoleCandidatesCommand,
   type LoadRoleCandidatesOutcome,
   type RoleCandidateDetail,
+  type RoleCandidateFoundBy,
+  type RoleCandidateFoundBySource,
   type RoleCandidateHistoryActorKind,
   type RoleCandidateHistoryEvent,
   type RoleCandidateRow,

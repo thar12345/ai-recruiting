@@ -242,14 +242,18 @@ test.describe("live Roles register", () => {
         "u",
       ),
     );
-    // D19: a bookmark into the old review screen lands on its run.
+    // D19: a bookmark into the old review screen lands on the Sourcing tab,
+    // and the old run in its address is dropped.
     const bookmarkedRun = randomUUID();
     const legacyReviewRoute = `/roles/${fixture.activeRoleId}/review`;
     await page.goto(
       `${legacyReviewRoute}?${new URLSearchParams({ run: bookmarkedRun, pass: "pending" })}`,
     );
     await expect(page).toHaveURL(
-      `/roles/${fixture.activeRoleId}/sourcing?run=${bookmarkedRun}`,
+      new RegExp(
+        `/roles/${fixture.activeRoleId}/sourcing(?:\\?step=(?:setup|review))?$`,
+        "u",
+      ),
     );
     await expect(page.getByText("Warp · Sr SDR")).toHaveCount(0);
   });

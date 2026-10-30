@@ -67,6 +67,7 @@ export async function GET(
         currentCompanyName: detail.currentCompanyName,
         currentState: detail.currentState,
         currentTitle: detail.currentTitle,
+        foundBy: detail.foundBy,
         fullName: detail.fullName,
         headline: detail.headline,
         history: detail.history.map((event) => ({

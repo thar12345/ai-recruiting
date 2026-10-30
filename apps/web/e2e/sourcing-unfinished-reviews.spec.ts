@@ -211,7 +211,7 @@ test("picks an unfinished run from the run picker and opens it on Review", async
   });
 });
 
-test("redirects an old review bookmark onto the run's results", async ({
+test("redirects an old review bookmark onto the Sourcing tab with no run", async ({
   page,
   syntheticSession,
 }) => {
@@ -221,47 +221,26 @@ test("redirects an old review bookmark onto the run's results", async ({
     syntheticSession.ids.memberId,
     1,
   );
-
-  await page.goto(
-    legacyReviewRoute(
-      roleId,
-      new URLSearchParams({
-        run: runId.toUpperCase(),
-        pass: "skipped",
-        candidate: randomUUID(),
-        after: randomUUID(),
-      }),
-    ),
-  );
-  await expect(page).toHaveURL(`/roles/${roleId}/sourcing?run=${runId}`);
-  await openReviewStep(page);
-  await expectReviewProgress(page, { undecided: 1, ready: 0 });
-
-  await page.goto(
-    legacyReviewRoute(
-      roleId,
-      new URLSearchParams({ run: runId, thread: strategyId }),
-    ),
-  );
-  await expect(page).toHaveURL(
-    `/roles/${roleId}/sourcing?thread=${strategyId}&run=${runId}`,
+  // The Sourcing tab may pin its step into the address bar once it loads.
+  const sourcingTab = new RegExp(
+    `/roles/${roleId}/sourcing(?:\\?step=(?:setup|review))?$`,
+    "u",
   );
 
-  await page.goto(
-    legacyReviewRoute(
-      roleId,
-      new URLSearchParams({ run: runId, thread: "not-a-chat" }),
-    ),
-  );
-  await expect(page).toHaveURL(`/roles/${roleId}/sourcing?run=${runId}`);
-
-  await page.goto(
-    legacyReviewRoute(roleId, new URLSearchParams({ run: "not-a-run" })),
-  );
-  // No run names the results here, so the tab opens on the step its data
-  // picks, Review for a run with candidates left, and pins it in the URL.
-  await expect(page).toHaveURL(`/roles/${roleId}/sourcing?step=review`);
-
-  await page.goto(`/roles/${roleId}/review`);
-  await expect(page).toHaveURL(`/roles/${roleId}/sourcing?step=review`);
+  for (const query of [
+    new URLSearchParams({
+      run: runId.toUpperCase(),
+      pass: "skipped",
+      candidate: randomUUID(),
+      after: randomUUID(),
+    }),
+    new URLSearchParams({ run: runId, thread: strategyId }),
+    new URLSearchParams({ run: "not-a-run" }),
+    new URLSearchParams(),
+  ]) {
+    await page.goto(legacyReviewRoute(roleId, query));
+    await expect(page).toHaveURL(sourcingTab);
+    expect(new URL(page.url()).searchParams.has("run")).toBe(false);
+    expect(new URL(page.url()).searchParams.has("thread")).toBe(false);
+  }
 });

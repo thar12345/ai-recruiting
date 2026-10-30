@@ -1,6 +1,7 @@
 import type { Route } from "next";
 
 import type {
+  RoleCandidateFoundBy,
   RoleCandidateRow,
   RoleCandidatesSummary,
 } from "@provena/application";
@@ -118,10 +119,43 @@ export function candidatesHref(
   return `/roles/${roleId}/candidates${search === "" ? "" : `?${search}`}` as Route;
 }
 
+/** The Sourcing tab opened on one chat. */
+export function foundByHref(roleId: string, threadId: string): Route {
+  return `/roles/${roleId}/sourcing?thread=${threadId}` as Route;
+}
+
+/**
+ * Where a candidacy came from, as the screen words it: a chat (linked by its
+ * title, or by the untitled placeholder), an import with no chat title, or no
+ * search at all.
+ */
+export type CandidateFoundByView =
+  | Readonly<{ kind: "chat"; threadId: string; title: string | null }>
+  | Readonly<{ kind: "import" }>
+  | Readonly<{ kind: "none" }>;
+
+const noFoundBy: CandidateFoundByView = Object.freeze({ kind: "none" });
+const importFoundBy: CandidateFoundByView = Object.freeze({ kind: "import" });
+
+export function toCandidateFoundByView(
+  foundBy: RoleCandidateFoundBy | null,
+): CandidateFoundByView {
+  if (foundBy === null) return noFoundBy;
+  if (foundBy.source === "linkedin_url_import" && foundBy.title === null) {
+    return importFoundBy;
+  }
+  return Object.freeze({
+    kind: "chat" as const,
+    threadId: foundBy.threadId,
+    title: foundBy.title,
+  });
+}
+
 export type CandidateRowView = Readonly<{
   candidacyId: string;
   currentCompanyName: string | null;
   currentTitle: string | null;
+  foundBy: CandidateFoundByView;
   fullName: string;
   linkedinOnly: boolean;
   score: number | null;
@@ -161,6 +195,7 @@ export function toRoleCandidatesView(
           candidacyId: row.candidacyId,
           currentCompanyName: row.currentCompanyName,
           currentTitle: row.currentTitle,
+          foundBy: toCandidateFoundByView(row.foundBy),
           fullName: row.fullName,
           linkedinOnly: row.linkedinOnly,
           score: row.score === null ? null : Number(row.score),

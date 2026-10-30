@@ -64,6 +64,12 @@ const detail = {
   currentCompanyName: "Ramp",
   currentState: "cpl_approved",
   currentTitle: "Founding AE",
+  foundBy: {
+    source: "crust_search",
+    threadId: "22222222-2222-4222-8222-222222222222",
+    threadNumber: 2,
+    title: "SDRs from competitors",
+  },
   fullName: "River Bista",
   headline: "Senior SDR",
   history: [
@@ -149,6 +155,18 @@ describe("candidate detail route", () => {
       roleId,
     });
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("answers a candidacy no chat found with a null found-by", async () => {
+    mocks.loadRoleCandidateDetail.mockResolvedValue({
+      detail: { ...detail, foundBy: null },
+      outcome: "loaded",
+    });
+
+    const response = await get();
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ foundBy: null });
   });
 
   it("answers a candidacy with no saved profile", async () => {
