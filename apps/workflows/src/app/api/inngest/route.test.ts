@@ -189,6 +189,11 @@ import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
+  it("leaves time to persist the longest Company Brain research response", async () => {
+    const { maxDuration } = await import("./route");
+    expect(maxDuration).toBeGreaterThanOrEqual(480 + 60);
+  });
+
   it("exposes the canary plus the exact isolated A2/A3/A4 jobs, the drafting agent, the provider reconciler, the sending provisioner, and the publication/member enrichment workers in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {

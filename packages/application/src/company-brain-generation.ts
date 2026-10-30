@@ -1,4 +1,7 @@
-import { companyBrainResearchOutputSchema } from "@provena/contracts";
+import {
+  companyBrainResearchOutputSchema,
+  legacyCompanyBrainResearchOutputSchema,
+} from "@provena/contracts";
 import {
   groundCompanyBrainResearch,
   type CompanyBrainContentState,
@@ -52,6 +55,7 @@ export interface CompanyBrainResearchPort {
     request: Readonly<{
       company: Readonly<{ domain: string | null; name: string }>;
       model: string;
+      reasoningEffort: "low" | "medium" | "high";
       outputSchema: unknown;
       promptTemplate: string;
       requestedSections: readonly CompanyBrainSection[];
@@ -234,6 +238,7 @@ export type CompanyBrainGenerationClaim = Readonly<{
   executionAttemptNumber: number;
   jobId: string;
   model: string;
+  reasoningEffort?: "low" | "medium" | "high";
   outputSchema: unknown;
   promptTemplate: string;
   promptVersionId: string;
@@ -408,6 +413,7 @@ const unknownInvocationMetadata: CompanyBrainInvocationMetadata = Object.freeze(
 
 function validInvocationMetadata(
   value: CompanyBrainInvocationMetadata,
+  schemaVersion: number,
 ): boolean {
   return (
     Number.isSafeInteger(value.inputTokenCount) &&
@@ -416,7 +422,7 @@ function validInvocationMetadata(
     value.outputTokenCount >= 0 &&
     Number.isSafeInteger(value.toolCallCount) &&
     value.toolCallCount >= 0 &&
-    value.toolCallCount <= 4 &&
+    (schemaVersion === 3 || value.toolCallCount <= 4) &&
     (value.providerResponseId === null ||
       (value.providerResponseId.trim() === value.providerResponseId &&
         value.providerResponseId.length >= 1 &&
@@ -476,11 +482,23 @@ export async function runCompanyBrainGeneration(
   }
 
   const { claim } = claimed;
+  if (claim.schemaVersion === 3 && claim.reasoningEffort !== "high") {
+    await database.failCompanyBrainGeneration({
+      ...unknownInvocationMetadata,
+      aiRunId: claim.aiRunId,
+      claimToken: command.claimToken,
+      errorCode: "configuration_unavailable",
+      jobId: command.jobId,
+      retryable: false,
+    });
+    return safeResult(command.jobId, "failed");
+  }
   let researched: CompanyBrainResearchOutcome;
   try {
     researched = await research.research({
       company: { domain: claim.company.domain, name: claim.company.name },
       model: claim.model,
+      reasoningEffort: claim.reasoningEffort ?? "low",
       outputSchema: claim.outputSchema,
       promptTemplate: claim.promptTemplate,
       requestedSections: claim.requestedSections,
@@ -495,7 +513,7 @@ export async function runCompanyBrainGeneration(
     });
   }
 
-  if (!validInvocationMetadata(researched)) {
+  if (!validInvocationMetadata(researched, claim.schemaVersion)) {
     researched = Object.freeze({
       ...unknownInvocationMetadata,
       errorCode: "provider_unknown_failure" as const,
@@ -517,7 +535,13 @@ export async function runCompanyBrainGeneration(
     );
   }
 
-  const parsed = companyBrainResearchOutputSchema.safeParse(researched.output);
+  const outputSchema =
+    claim.schemaVersion === 3
+      ? companyBrainResearchOutputSchema
+      : legacyCompanyBrainResearchOutputSchema;
+  const parsed = [1, 2, 3].includes(claim.schemaVersion)
+    ? outputSchema.safeParse(researched.output)
+    : { success: false as const };
   if (!parsed.success) {
     await database.failCompanyBrainGeneration({
       ...researched,
@@ -533,6 +557,7 @@ export async function runCompanyBrainGeneration(
     parsed.data,
     researched.consultedSources,
     claim.requestedSections,
+    claim.schemaVersion,
   );
   if (!grounded.ok) {
     await database.failCompanyBrainGeneration({

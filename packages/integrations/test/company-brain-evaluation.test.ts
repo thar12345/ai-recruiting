@@ -100,6 +100,10 @@ function researchOutput(fixture: EvaluationFixture) {
       : { coverage: "supported" as const, items };
   }
   return companyBrainResearchOutputSchema.parse({
+    customers_and_business_model: { coverage: "unknown", items: [] },
+    technology_and_engineering: { coverage: "unknown", items: [] },
+    growth_and_momentum: { coverage: "unknown", items: [] },
+    founders_and_team: { coverage: "unknown", items: [] },
     competitors: section("competitors"),
     selling_points: section("selling_points"),
     stage_and_funding: section("stage_and_funding"),

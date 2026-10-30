@@ -2495,3 +2495,11 @@ export {
   retryRetainedSendingAttribution,
   type RetainedSendingAttributionPort,
 } from "./sending/retained-attribution.ts";
+
+export {
+  createCompany,
+  type CompanyCreationPort,
+  type CreateCompanyCommand,
+  type CreateCompanyPortCommand,
+  type CreateCompanyResult,
+} from "./company-creation.ts";

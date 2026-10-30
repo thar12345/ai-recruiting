@@ -9,6 +9,7 @@ vi.mock("@/features/company-brain/company-brain-actions", () => ({
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { CompanyBrainEditor } from "./company-brain-editor";
+import englishMessages from "../../../../messages/en.json";
 
 const sections = [
   "what_they_do",
@@ -91,7 +92,7 @@ describe("CompanyBrainEditor", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Remove fact 1 from What they do" }),
     );
-    expect(screen.getAllByText("No facts in this section.")).toHaveLength(5);
+    expect(screen.getAllByText("No facts in this section.")).toHaveLength(4);
     expect(
       screen.getByRole("button", { name: "Add fact to What they do" }),
     ).toHaveFocus();
@@ -103,5 +104,56 @@ describe("CompanyBrainEditor", () => {
     expect(
       screen.getByRole("button", { name: "Edit Company Brain" }),
     ).toBeVisible();
+  });
+});
+
+describe("retired Talent Pool content", () => {
+  it("hides its controls while preserving its existing items in an unrelated edit", () => {
+    const original = snapshot();
+    const historicalItem = {
+      ...original[0]!.items[0]!,
+      text: "Historical recruiting note",
+    };
+    const stored = original.map((section) =>
+      section.section === "talent_source"
+        ? {
+            ...section,
+            coverage: "supported" as const,
+            items: [historicalItem],
+          }
+        : section,
+    );
+    const { container } = renderWithIntl(
+      <CompanyBrainEditor
+        companyId="00000000-0000-4000-8000-000000000201"
+        companySlug="acme"
+        expectedCurrentVersionId="00000000-0000-4000-8000-000000000401"
+        expectedLockVersion={1}
+        sections={stored}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Company.brain.editor.edit,
+      }),
+    );
+    expect(
+      screen.queryByRole("group", {
+        name: englishMessages.Product.Company.brain.sections.talentPool,
+      }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Fact 1 for What they do"), {
+      target: { value: "Updated product fact" },
+    });
+    const submitted = container.querySelector<HTMLInputElement>(
+      'input[name="snapshot"]',
+    );
+    expect(submitted).not.toBeNull();
+    expect(JSON.parse(submitted!.value)).toContainEqual({
+      section: "talent_source",
+      coverage: "supported",
+      editReason: null,
+      items: [{ itemId: historicalItem.itemId, text: historicalItem.text }],
+    });
   });
 });

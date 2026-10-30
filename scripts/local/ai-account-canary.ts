@@ -15,12 +15,12 @@ import {
   type RoleBrainGenerationPort,
 } from "@provena/application";
 import {
-  companyBrainResearchOutputSchema,
+  legacyCompanyBrainResearchOutputSchema,
   roleBrainDiffOutputSchema,
   roleBrainGenerationOutputSchema,
 } from "@provena/contracts";
 import {
-  companyBrainSections,
+  companyBrainLegacySections,
   groundCompanyBrainResearch,
   type ConsultedCompanyBrainSource,
 } from "@provena/domain";
@@ -180,12 +180,13 @@ export function companySemanticReview(
   consultedSources: readonly ConsultedCompanyBrainSource[],
   expectUnknown: boolean,
 ): boolean {
-  const parsed = companyBrainResearchOutputSchema.safeParse(output);
+  const parsed = legacyCompanyBrainResearchOutputSchema.safeParse(output);
   if (!parsed.success) return false;
   const grounded = groundCompanyBrainResearch(
     parsed.data,
     consultedSources,
-    companyBrainSections,
+    companyBrainLegacySections,
+    1,
   );
   return (
     grounded.ok &&
@@ -436,7 +437,7 @@ async function invokeCompanyWorkflow(
   if (result.outcome !== "completed" || completion === undefined) {
     return failedWorkflowInvocation(failure);
   }
-  const accepted = companyBrainResearchOutputSchema.safeParse(
+  const accepted = legacyCompanyBrainResearchOutputSchema.safeParse(
     completion.output,
   ).success;
   return normalized(
@@ -519,7 +520,7 @@ async function createSystemInvoker(
     );
     const accepted =
       outcome.outcome === "succeeded" &&
-      companyBrainResearchOutputSchema.safeParse(outcome.output).success;
+      legacyCompanyBrainResearchOutputSchema.safeParse(outcome.output).success;
     return normalized(
       outcome,
       accepted,

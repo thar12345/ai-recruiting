@@ -2414,16 +2414,28 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261030175501",
   }),
   Object.freeze({
-    filename: "20261030175700_chat_sourcing_exa_foundation.sql",
-    name: "chat_sourcing_exa_foundation",
+    filename: "20261030183436_create_company_before_role.sql",
+    name: "create_company_before_role",
     statements: Object.freeze(["select 354"]),
-    version: "20261030175700",
+    version: "20261030183436",
   }),
   Object.freeze({
-    filename: "20261030180000_role_candidates_found_by.sql",
-    name: "role_candidates_found_by",
+    filename: "20261030202059_deepen_company_brain_research.sql",
+    name: "deepen_company_brain_research",
     statements: Object.freeze(["select 355"]),
-    version: "20261030180000",
+    version: "20261030202059",
+  }),
+  Object.freeze({
+    filename: "20261030202200_chat_sourcing_exa_foundation.sql",
+    name: "chat_sourcing_exa_foundation",
+    statements: Object.freeze(["select 356"]),
+    version: "20261030202200",
+  }),
+  Object.freeze({
+    filename: "20261030202300_role_candidates_found_by.sql",
+    name: "role_candidates_found_by",
+    statements: Object.freeze(["select 357"]),
+    version: "20261030202300",
   }),
 ]);
 
