@@ -16,6 +16,14 @@ test("Outreach maintenance index execution", async (t) => {
     (migration) => migration.version === outreachIndexMigrationVersion,
   );
   const migration = inventory[index]!;
+  // The maintenance is pinned to the October 28 head it was reviewed for. The
+  // checked inventory has moved past it, so the reviewed inventory is the
+  // prefix that ends at that head; the full inventory is refused.
+  const reviewedHead = "20261028000544";
+  const reviewedInventory = inventory.slice(
+    0,
+    inventory.findIndex((entry) => entry.version === reviewedHead) + 1,
+  );
   const indexStatement = migration.statements[5]!;
   const sourceState = {
     current_revision: "20261026070456",
@@ -110,11 +118,22 @@ test("Outreach maintenance index execution", async (t) => {
   );
 
   await t.test(
-    "applies the exact pending migration and commits its unchanged ledger atomically",
+    "refuses the exact pending migration once the checked head moves past the pinned target",
+    async () => {
+      const refused = harness();
+      await assert.rejects(
+        applyOutreachIndexMigration(refused.client, inventory),
+      );
+      assert.deepEqual(refused.calls, []);
+    },
+  );
+
+  await t.test(
+    "applies the exact pending migration and commits its unchanged ledger atomically for the reviewed inventory",
     async () => {
       const { client, calls } = harness();
       assert.equal(
-        await applyOutreachIndexMigration(client, inventory),
+        await applyOutreachIndexMigration(client, reviewedInventory),
         "applied",
       );
       const sql = calls.map((call) => call.sql);
@@ -142,11 +161,22 @@ test("Outreach maintenance index execution", async (t) => {
   );
 
   await t.test(
-    "an already applied exact migration is not replayed",
+    "refuses an already applied exact migration once the checked head moves past the pinned target",
+    async () => {
+      const refused = harness({ applied: true });
+      await assert.rejects(
+        applyOutreachIndexMigration(refused.client, inventory),
+      );
+      assert.deepEqual(refused.calls, []);
+    },
+  );
+
+  await t.test(
+    "an already applied exact migration is not replayed for the reviewed inventory",
     async () => {
       const { client, calls } = harness({ applied: true });
       assert.equal(
-        await applyOutreachIndexMigration(client, inventory),
+        await applyOutreachIndexMigration(client, reviewedInventory),
         "already_applied",
       );
       assert.equal(calls.at(-1)?.sql, "commit");
@@ -161,17 +191,34 @@ test("Outreach maintenance index execution", async (t) => {
   );
 
   await t.test(
-    "a fully migrated retry performs no DDL or ledger writes",
+    "refuses a fully migrated retry once the checked head moves past the pinned target",
     async () => {
-      const { client, calls } = harness({
+      const refused = harness({
         historyLength: inventory.length,
         state: {
           current_revision: "20261028000544",
           minimum_runtime_revision: "20261028000544",
         },
       });
+      await assert.rejects(
+        applyOutreachIndexMigration(refused.client, inventory),
+      );
+      assert.deepEqual(refused.calls, []);
+    },
+  );
+
+  await t.test(
+    "a fully migrated retry performs no DDL or ledger writes for the reviewed inventory",
+    async () => {
+      const { client, calls } = harness({
+        historyLength: reviewedInventory.length,
+        state: {
+          current_revision: "20261028000544",
+          minimum_runtime_revision: "20261028000544",
+        },
+      });
       assert.equal(
-        await applyOutreachIndexMigration(client, inventory),
+        await applyOutreachIndexMigration(client, reviewedInventory),
         "already_applied",
       );
       assert.equal(calls.at(-1)?.sql, "commit");
@@ -213,7 +260,9 @@ test("Outreach maintenance index execution", async (t) => {
       `refuses unreviewed source state before DDL: ${JSON.stringify(failure)}`,
       async () => {
         const { client, calls } = harness(failure);
-        await assert.rejects(applyOutreachIndexMigration(client, inventory));
+        await assert.rejects(
+          applyOutreachIndexMigration(client, reviewedInventory),
+        );
         assert.equal(calls.at(-1)?.sql, "rollback");
         assert.equal(
           calls.some((call) => call.sql === indexStatement),
@@ -233,7 +282,9 @@ test("Outreach maintenance index execution", async (t) => {
       `rolls back a failed migration statement: ${failAt.slice(0, 40)}`,
       async () => {
         const { client, calls } = harness({ failAt });
-        await assert.rejects(applyOutreachIndexMigration(client, inventory));
+        await assert.rejects(
+          applyOutreachIndexMigration(client, reviewedInventory),
+        );
         assert.equal(calls.at(-1)?.sql, "rollback");
         assert.equal(
           calls.some((call) => call.sql === "commit"),
@@ -247,7 +298,9 @@ test("Outreach maintenance index execution", async (t) => {
     "a failed schema postcondition rolls back without recording the migration",
     async () => {
       const { client, calls } = harness({ incorrectPostcondition: true });
-      await assert.rejects(applyOutreachIndexMigration(client, inventory));
+      await assert.rejects(
+        applyOutreachIndexMigration(client, reviewedInventory),
+      );
       assert.equal(calls.at(-1)?.sql, "rollback");
       assert.equal(
         calls.some((call) => call.sql.startsWith("insert into")),
@@ -260,8 +313,9 @@ test("Outreach maintenance index execution", async (t) => {
     "does not admit a later target or a modified migration",
     async () => {
       for (const changed of [
-        inventory.slice(0, -1),
-        inventory.map((entry) =>
+        inventory,
+        reviewedInventory.slice(0, -1),
+        reviewedInventory.map((entry) =>
           entry.version === migration.version
             ? { ...entry, statements: ["select 1"] }
             : entry,
