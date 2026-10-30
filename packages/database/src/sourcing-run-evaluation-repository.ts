@@ -127,7 +127,8 @@ function readCodeChecklistEvidence(
     (value.schemaVersion !== 3 &&
       value.schemaVersion !== 4 &&
       value.schemaVersion !== 5 &&
-      value.schemaVersion !== 6) ||
+      value.schemaVersion !== 6 &&
+      value.schemaVersion !== 7) ||
     typeof value.closeness !== "number" ||
     !isRecord(value.judgement) ||
     typeof value.judgement.state !== "string" ||
@@ -137,11 +138,19 @@ function readCodeChecklistEvidence(
         typeof value.evaluatorVersion === "number" &&
         Number.isSafeInteger(value.evaluatorVersion) &&
         value.evaluatorVersion >= 1
+      )) ||
+    (value.schemaVersion === 7 &&
+      !(
+        typeof value.evaluatorVersion === "number" &&
+        Number.isSafeInteger(value.evaluatorVersion) &&
+        value.evaluatorVersion >= 2
       ))
   ) {
     throw new Error("Invalid sourcing judgement batch row evidence.");
   }
-  if (value.schemaVersion === 6) {
+  // Version 7 (PRO-481) is passed through whole: its shape belongs to the
+  // contracts that write it, and nothing here needs to upgrade it.
+  if (value.schemaVersion === 6 || value.schemaVersion === 7) {
     return value as unknown as SourcingJudgementBatchRow["codeChecklistEvidence"];
   }
   return upgradeChecklistEvidenceToV6(value, {

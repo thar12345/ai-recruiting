@@ -607,8 +607,8 @@ const checklistJudgementStates: ReadonlySet<string> = new Set([
  * Accepts a historical v1 row (no growth or definition keys), a v2 row, a v3
  * row (S6: a per-requirement `judgement` and a top-level `judgement.state`)
  * a v4 row (PRO-308: eight more per-requirement detail keys), a v5 row
- * (PRO-316: `companyRoundOn`) or the current v6 row (PRO-343: the envelope's
- * `evaluatorVersion`).
+ * (PRO-316: `companyRoundOn`), a v6 row (PRO-343: the envelope's
+ * `evaluatorVersion`) or a v7 row (PRO-481), which is returned unchanged.
  * Every older row is upgraded to v6 at this one read boundary -- new detail
  * keys null, `evaluatorVersion` null (the evaluator was not versioned yet),
  * and for v1/v2 every requirement's `judgement` null with top-level state
@@ -623,7 +623,8 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
       value.schemaVersion !== 3 &&
       value.schemaVersion !== 4 &&
       value.schemaVersion !== 5 &&
-      value.schemaVersion !== 6) ||
+      value.schemaVersion !== 6 &&
+      value.schemaVersion !== 7) ||
     typeof value.closeness !== "number" ||
     value.closeness < 0 ||
     value.closeness > 1 ||
@@ -655,11 +656,19 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
         typeof value.evaluatorVersion === "number" &&
         Number.isSafeInteger(value.evaluatorVersion) &&
         value.evaluatorVersion >= 1
+      )) ||
+    (value.schemaVersion === 7 &&
+      !(
+        typeof value.evaluatorVersion === "number" &&
+        Number.isSafeInteger(value.evaluatorVersion) &&
+        value.evaluatorVersion >= 2
       ))
   ) {
     throw new Error("Invalid checklist evidence.");
   }
-  if (value.schemaVersion === 6) {
+  // Version 7 (PRO-481) is passed through whole: its shape belongs to the
+  // contracts that write it, and nothing here needs to upgrade it.
+  if (value.schemaVersion === 6 || value.schemaVersion === 7) {
     return value as unknown as SourcingChecklistEvidence;
   }
   return upgradeChecklistEvidenceToV6(value, {

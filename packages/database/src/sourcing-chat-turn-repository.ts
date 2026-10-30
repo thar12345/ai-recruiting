@@ -952,3 +952,273 @@ export function createSourcingChatTurnRepository(
     },
   });
 }
+
+const claimV2ExtraKeys = [
+  "jobDescriptionText",
+  "locked",
+  "newestRunSource",
+  "promptText",
+  "queryPlan",
+] as const;
+
+/** What the claim adds about the thread the turn runs in (PRO-481). */
+export type SourcingChatTurnThreadContext = Readonly<{
+  jobDescriptionText: string | null;
+  /** True when the thread was made with the previous search: its current
+   * version is not a checklist v2 spec, or its newest search run is Crust's. */
+  locked: boolean;
+  newestRunSource: "crust_search" | "exa_search" | null;
+  promptText: string | null;
+  queryPlan: Readonly<Record<string, unknown>> | null;
+}>;
+
+export type ClaimSourcingChatTurnV2Result = Readonly<{
+  claim: ClaimSourcingChatTurnPortResult;
+  /** Null unless the claim was made. */
+  thread: SourcingChatTurnThreadContext | null;
+}>;
+
+export type SourcingChatTurnIntent =
+  "acknowledge" | "answer" | "clarify" | "proposal";
+
+/** The envelope columns a completed turn stores (PRO-481), added to the
+ * existing completion command. `queryPlan` is a copy of the spec's own
+ * `queryPlan`; the database refuses one that differs. */
+export type SourcingChatTurnEnvelopeCompletion =
+  CompleteSourcingChatTurnCommand &
+    Readonly<{
+      components: readonly Readonly<{ kind: string }>[] | null;
+      costMicroUsd: number;
+      envelopeVersion: number | null;
+      promptText: string | null;
+      queryPlan: unknown;
+      turnIntent: SourcingChatTurnIntent | null;
+    }>;
+
+/**
+ * The doors the Exa chat uses beyond the port the deployed worker calls: the
+ * claim that carries the thread, the completion that stores the envelope, and
+ * the worker's run lifecycle entry. Kept apart from `SourcingChatTurnPort`
+ * until the agent turn and the scan pipeline move onto them.
+ */
+export interface SourcingChatTurnEnvelopeStore {
+  readonly claimSourcingChatTurnV2: (
+    jobId: string,
+  ) => Promise<ClaimSourcingChatTurnV2Result>;
+  readonly completeSourcingChatTurnEnvelope: (
+    command: SourcingChatTurnEnvelopeCompletion,
+  ) => Promise<CompleteSourcingChatTurnPortResult>;
+  /** The id of the recorded entry, or null when the job's claim no longer
+   * fences the run. */
+  readonly recordSourcingSystemTurn: (
+    command: Readonly<{
+      claimToken: string;
+      components: readonly Readonly<{ kind: "run_status" }>[];
+      jobId: string;
+      runId: string;
+    }>,
+  ) => Promise<string | null>;
+}
+
+const newestRunSources: ReadonlySet<unknown> = new Set([
+  "crust_search",
+  "exa_search",
+]);
+
+function mapThreadContext(
+  row: Record<string, unknown>,
+): SourcingChatTurnThreadContext {
+  if (
+    (row.jobDescriptionText !== null &&
+      typeof row.jobDescriptionText !== "string") ||
+    typeof row.locked !== "boolean" ||
+    (row.newestRunSource !== null &&
+      !newestRunSources.has(row.newestRunSource)) ||
+    (row.promptText !== null && typeof row.promptText !== "string") ||
+    (row.queryPlan !== null && !isRecord(row.queryPlan))
+  ) {
+    throw new Error("Invalid sourcing chat turn thread context.");
+  }
+  return Object.freeze({
+    jobDescriptionText: row.jobDescriptionText,
+    locked: row.locked,
+    newestRunSource: row.newestRunSource as
+      "crust_search" | "exa_search" | null,
+    promptText: row.promptText,
+    queryPlan: row.queryPlan,
+  });
+}
+
+export function createSourcingChatTurnEnvelopeRepository(
+  execute: SourcingChatTurnQueryExecutor,
+  createError: ErrorFactory = () =>
+    new Error("Sourcing chat turn database unavailable."),
+): SourcingChatTurnEnvelopeStore {
+  return Object.freeze({
+    async claimSourcingChatTurnV2(jobId: string) {
+      try {
+        const canonicalJobId = normalizeUuid(jobId);
+        if (canonicalJobId === null) {
+          return Object.freeze({
+            claim: Object.freeze({ outcome: "not_found" as const }),
+            thread: null,
+          });
+        }
+        const rows = await execute`
+          select outcome, job_id as "jobId", turn_id as "turnId",
+            ai_run_id as "aiRunId", claim_token as "claimToken",
+            lease_expires_at as "leaseExpiresAt", role_id as "roleId",
+            company_id as "companyId", strategy_id as "strategyId",
+            member_message as "memberMessage",
+            base_version_id as "baseVersionId", base_spec as "baseSpec",
+            role_title as "roleTitle", company_name as "companyName",
+            prompt_version_id as "promptVersionId", model,
+            prompt_template as "promptTemplate",
+            output_schema_json as "outputSchema",
+            reasoning_effort as "reasoningEffort",
+            schema_version as "schemaVersion",
+            recent_turns_json as "recentTurnsJson",
+            answers_json as "answersJson",
+            base_version_estimated as "baseVersionEstimated",
+            base_estimate_json as "baseEstimate", turn_kind as "turnKind",
+            source_kind as "sourceKind", source_ordinal as "sourceOrdinal",
+            source_section as "sourceSection", source_text as "sourceText",
+            job_description_text as "jobDescriptionText",
+            prompt_text as "promptText", query_plan_json as "queryPlan",
+            locked, newest_run_source as "newestRunSource"
+          from private.claim_sourcing_chat_turn_v2(${canonicalJobId}::pg_catalog.uuid)
+        `;
+        const withExtras = exactRows(rows, [...claimKeys, ...claimV2ExtraKeys]);
+        if (withExtras === null) {
+          throw new Error("Invalid sourcing chat turn claim result.");
+        }
+        const claimRows = withExtras.map((row) => {
+          const rest: Record<string, unknown> = { ...row };
+          for (const key of claimV2ExtraKeys) delete rest[key];
+          return rest;
+        });
+        const claim = mapClaim(claimRows);
+        if (claim.outcome !== "claimed") {
+          return Object.freeze({ claim, thread: null });
+        }
+        // Every row of one claim carries the same thread context.
+        const first = withExtras[0]!;
+        const thread = mapThreadContext(first);
+        for (const row of withExtras) {
+          if (
+            row.jobDescriptionText !== first.jobDescriptionText ||
+            row.promptText !== first.promptText ||
+            row.locked !== first.locked ||
+            row.newestRunSource !== first.newestRunSource
+          ) {
+            throw new Error("Invalid sourcing chat turn thread context.");
+          }
+        }
+        return Object.freeze({ claim, thread });
+      } catch {
+        throw createError();
+      }
+    },
+
+    async completeSourcingChatTurnEnvelope(
+      command: SourcingChatTurnEnvelopeCompletion,
+    ) {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const aiRunId = normalizeUuid(command.aiRunId);
+        const claimToken = normalizeUuid(command.claimToken);
+        if (
+          jobId === null ||
+          aiRunId === null ||
+          claimToken === null ||
+          !Number.isSafeInteger(command.inputTokenCount) ||
+          command.inputTokenCount < 0 ||
+          !Number.isSafeInteger(command.outputTokenCount) ||
+          command.outputTokenCount < 0 ||
+          !Number.isSafeInteger(command.costMinor) ||
+          command.costMinor < 0 ||
+          !Number.isSafeInteger(command.costMicroUsd) ||
+          command.costMicroUsd < 0 ||
+          (command.envelopeVersion !== null &&
+            (!Number.isSafeInteger(command.envelopeVersion) ||
+              command.envelopeVersion < 1))
+        ) {
+          return Object.freeze({ outcome: "stale" as const });
+        }
+        const rows = await execute`
+          select outcome, turn_id as "turnId", strategy_id as "strategyId",
+            result_version_id as "resultVersionId",
+            version_number as "versionNumber"
+          from private.complete_sourcing_chat_turn(
+            ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
+            ${claimToken}::pg_catalog.uuid,
+            ${command.spec === null ? null : JSON.stringify(command.spec)}::pg_catalog.jsonb,
+            ${command.agentReply}::pg_catalog.text,
+            ${command.filtersDisplayText}::pg_catalog.text,
+            ${command.criteriaDisplayText}::pg_catalog.text,
+            ${JSON.stringify([...command.assumptions])}::pg_catalog.jsonb,
+            ${JSON.stringify(command.output)}::pg_catalog.jsonb,
+            ${command.inputTokenCount}::pg_catalog.int4,
+            ${command.outputTokenCount}::pg_catalog.int4,
+            ${command.costMinor}::pg_catalog.int4,
+            ${command.preview === null ? null : JSON.stringify(command.preview)}::pg_catalog.jsonb,
+            ${JSON.stringify(command.webSources)}::pg_catalog.jsonb,
+            ${command.questions === null ? null : JSON.stringify(command.questions)}::pg_catalog.jsonb,
+            ${command.estimate === null ? null : JSON.stringify(command.estimate)}::pg_catalog.jsonb,
+            ${command.analysis === null ? null : JSON.stringify(command.analysis)}::pg_catalog.jsonb,
+            ${command.turnIntent}::pg_catalog.text,
+            ${command.envelopeVersion}::pg_catalog.int4,
+            ${command.components === null ? null : JSON.stringify(command.components)}::pg_catalog.jsonb,
+            ${command.promptText}::pg_catalog.text,
+            ${command.queryPlan === null || command.queryPlan === undefined ? null : JSON.stringify(command.queryPlan)}::pg_catalog.jsonb,
+            ${command.costMicroUsd}::pg_catalog.int8
+          )
+        `;
+        return mapComplete(rows);
+      } catch {
+        throw createError();
+      }
+    },
+
+    async recordSourcingSystemTurn(
+      command: Parameters<
+        SourcingChatTurnEnvelopeStore["recordSourcingSystemTurn"]
+      >[0],
+    ) {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const claimToken = normalizeUuid(command.claimToken);
+        const runId = normalizeUuid(command.runId);
+        if (jobId === null || claimToken === null || runId === null) {
+          return null;
+        }
+        const rows = await execute`
+          select private.record_sourcing_system_turn(
+            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+            ${runId}::pg_catalog.uuid,
+            ${JSON.stringify(command.components)}::pg_catalog.jsonb
+          ) as "turnId"
+        `;
+        if (!Array.isArray(rows) || rows.length !== 1) {
+          throw new Error("Invalid sourcing system turn result.");
+        }
+        const row: unknown = rows[0];
+        if (
+          !isRecord(row) ||
+          Object.keys(row).length !== 1 ||
+          !("turnId" in row)
+        ) {
+          throw new Error("Invalid sourcing system turn result.");
+        }
+        if (row.turnId === null) return null;
+        const turnId = readUuid(row.turnId);
+        if (turnId === null) {
+          throw new Error("Invalid sourcing system turn result.");
+        }
+        return turnId;
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}

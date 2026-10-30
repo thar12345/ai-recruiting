@@ -188,7 +188,7 @@ export type CandidateReviewRunSummary = Readonly<{
   threadNumber: number;
   /** PRO-462: a run requested by a LinkedIn import is reviewed like a search
    * run but is named by its source. */
-  source: "crust_search" | "linkedin_url_import";
+  source: "crust_search" | "exa_search" | "linkedin_url_import";
 }>;
 export type LoadUnfinishedCandidateReviewRunsCommand = CandidateReviewActor &
   Readonly<{

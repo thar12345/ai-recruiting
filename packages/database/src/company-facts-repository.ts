@@ -11,7 +11,10 @@ import type {
 
 /**
  * Adapts the S3 (PRO-302) worker-only company-facts doors in `private` to
- * the application `CompanyFactsStorePort`, following
+ * the application `CompanyFactsStorePort`. Since PRO-481 the doors are keyed
+ * by provider and a text company id; this adapter serves the Crust-keyed port,
+ * so it names `crust` and carries each id as text, which the port reads back
+ * as the integer it is, following
  * `sourcing-run-repository.ts`'s own `execute` tagged-template convention.
  */
 
@@ -173,7 +176,8 @@ function snapshotToWireRow(
     lastRoundType: snapshot.lastRoundType,
     name: snapshot.name,
     logoUrl: snapshot.logoUrl ?? null,
-    providerCompanyId: snapshot.providerCompanyId,
+    provider: "crust",
+    providerCompanyId: String(snapshot.providerCompanyId),
     totalInvestmentUsd: snapshot.totalInvestmentUsd,
     yearFounded: snapshot.yearFounded,
   });
@@ -237,7 +241,10 @@ export function createCompanyFactsRepository(
             last_round_type as "lastRoundType",
             last_fundraise_on as "lastFundraiseOn",
             funding_rounds as "fundingRounds"
-          from private.load_company_facts(${companyIds}::pg_catalog.int8[])
+          from private.load_company_facts(
+            'crust'::pg_catalog.text,
+            ${companyIds.map(String)}::pg_catalog.text[]
+          )
         `,
         );
         const result = new Map<number, CompanyFactsView>();
@@ -263,7 +270,8 @@ export function createCompanyFactsRepository(
           select private.record_company_history(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
-            ${params.companyId}::pg_catalog.int8,
+            'crust'::pg_catalog.text,
+            ${String(params.companyId)}::pg_catalog.text,
             ${JSON.stringify(write?.history ?? [])}::jsonb,
             ${JSON.stringify(write?.rounds ?? [])}::jsonb,
             ${params.status}::text
@@ -313,7 +321,8 @@ export function createCompanyFactsRepository(
           from private.reserve_company_fact_fetches(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
-            ${params.companyIds}::pg_catalog.int8[],
+            'crust'::pg_catalog.text,
+            ${params.companyIds.map(String)}::pg_catalog.text[],
             'history'::text,
             ${runId}::pg_catalog.uuid
           )
@@ -353,7 +362,8 @@ export function createCompanyFactsRepository(
           from private.reserve_company_fact_fetches(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
-            ${params.companyIds}::pg_catalog.int8[],
+            'crust'::pg_catalog.text,
+            ${params.companyIds.map(String)}::pg_catalog.text[],
             'snapshot'::text,
             null::pg_catalog.uuid
           )

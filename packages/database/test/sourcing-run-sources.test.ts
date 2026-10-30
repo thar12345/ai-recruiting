@@ -41,7 +41,7 @@ describe("readSourcingRunSources", () => {
               runId: ids.runA.toUpperCase(),
               source: "linkedin_url_import",
             },
-            { requestedByName: null, runId: ids.runB, source: "crust_search" },
+            { requestedByName: null, runId: ids.runB, source: "exa_search" },
           ],
         },
       ],
@@ -56,7 +56,7 @@ describe("readSourcingRunSources", () => {
     });
     expect(sources.get(ids.runB)).toEqual({
       requestedByName: null,
-      source: "crust_search",
+      source: "exa_search",
     });
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       ids.actorMember,
