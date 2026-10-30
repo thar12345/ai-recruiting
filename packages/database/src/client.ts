@@ -2222,6 +2222,14 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageDecisions.submitFromTriage(...arguments_);
     },
+    loadTriageSubmissionCardPreview: async (
+      ...arguments_: Parameters<
+        TriageDecisionStorePort["loadTriageSubmissionCardPreview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return triageDecisions.loadTriageSubmissionCardPreview(...arguments_);
+    },
     requestMessageDraft: async (
       ...arguments_: Parameters<MessageDraftStorePort["requestMessageDraft"]>
     ) => {

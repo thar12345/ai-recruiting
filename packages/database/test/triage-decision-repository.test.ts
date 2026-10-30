@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   CloseTriageThreadNotInterestedCommand,
   DeclineTriageThreadCommand,
+  LoadTriageSubmissionCardPreviewQuery,
   SubmitFromTriageCommand,
 } from "@provena/application";
 
@@ -299,6 +300,7 @@ describe("submitFromTriage", () => {
   const command: SubmitFromTriageCommand = Object.freeze({
     ...envelope,
     noteText: "Strong platform background.",
+    removeEmployerLogo: true,
     sourceDraftId: ids.draft.toUpperCase(),
   });
   const submitted = {
@@ -328,14 +330,19 @@ describe("submitFromTriage", () => {
       ids.correlation,
       "Strong platform background.",
       ids.draft,
+      true,
     ]);
   });
 
   it("sends a hand-written note without a source draft", async () => {
     const { execute, port } = repository([submitted]);
 
-    await port.submitFromTriage({ ...command, sourceDraftId: null });
-    expect(execute.mock.calls[0]?.at(-1)).toBeNull();
+    await port.submitFromTriage({
+      ...command,
+      removeEmployerLogo: false,
+      sourceDraftId: null,
+    });
+    expect(execute.mock.calls[0]?.slice(-2)).toStrictEqual([null, false]);
   });
 
   it("maps a conflict", async () => {
@@ -381,6 +388,8 @@ describe("submitFromTriage", () => {
     ["a malformed source draft", { sourceDraftId: "x" }],
     ["a note that is not text", { noteText: null }],
     ["a fractional version", { expectedLockVersion: 1.5 }],
+    ["a missing logo choice", { removeEmployerLogo: undefined }],
+    ["a logo choice that is not a boolean", { removeEmployerLogo: "true" }],
   ])("refuses %s without querying", async (_name, overrides) => {
     const { execute, port } = repository([]);
 
@@ -417,6 +426,132 @@ describe("submitFromTriage", () => {
     );
 
     await expect(port.submitFromTriage(command)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+});
+
+describe("loadTriageSubmissionCardPreview", () => {
+  const query: LoadTriageSubmissionCardPreviewQuery = Object.freeze({
+    actor,
+    conversationId: ids.conversation.toUpperCase(),
+  });
+  const card = {
+    candidateName: "Synthetic Candidate",
+    cplFirstName: "Sam",
+    headline: "Staff engineer",
+    linkedinUrl: "https://linkedin.com/in/synthetic",
+    presentation: {
+      employerLogoUrl: "https://tooling.example.test/favicon.ico",
+      employerName: "Example Tooling",
+      photoUrl: "https://media.example.test/person.jpg",
+    },
+    roleTitle: "Platform Engineer",
+  };
+  const loaded = { card, outcome: "loaded", schemaVersion: 1 };
+
+  it("maps the card and sends exact arguments", async () => {
+    const { execute, port } = repository([{ result: loaded }]);
+
+    await expect(
+      port.loadTriageSubmissionCardPreview(query),
+    ).resolves.toStrictEqual({ card, outcome: "loaded" });
+    expect(sql(execute)).toContain(
+      "private.load_triage_submission_card_preview(",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([
+      ids.member,
+      ids.authUser,
+      ids.conversation,
+    ]);
+  });
+
+  it("maps a card without visuals, headline or LinkedIn", async () => {
+    const bare = {
+      ...card,
+      headline: null,
+      linkedinUrl: null,
+      presentation: {
+        employerLogoUrl: null,
+        employerName: null,
+        photoUrl: null,
+      },
+    };
+    const { port } = repository([{ result: { ...loaded, card: bare } }]);
+
+    await expect(
+      port.loadTriageSubmissionCardPreview(query),
+    ).resolves.toStrictEqual({ card: bare, outcome: "loaded" });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "not_found",
+    "thread_unmatched",
+  ])("maps %s", async (outcome) => {
+    const { port } = repository([{ result: { outcome, schemaVersion: 1 } }]);
+
+    await expect(
+      port.loadTriageSubmissionCardPreview(query),
+    ).resolves.toStrictEqual({ outcome });
+  });
+
+  it("refuses a malformed conversation id without querying", async () => {
+    const { execute, port } = repository([]);
+
+    await expect(
+      port.loadTriageSubmissionCardPreview({ ...query, conversationId: "x" }),
+    ).resolves.toStrictEqual({ outcome: "not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "an http image",
+      {
+        ...card,
+        presentation: {
+          ...card.presentation,
+          photoUrl: "http://media.example.test/person.jpg",
+        },
+      },
+    ],
+    [
+      "an image with credentials",
+      {
+        ...card,
+        presentation: {
+          ...card.presentation,
+          employerLogoUrl: "https://user:secret@tooling.example.test/logo.png",
+        },
+      },
+    ],
+    ["a script link", { ...card, linkedinUrl: "javascript:alert(1)" }],
+    ["an extra card key", { ...card, noteText: "x" }],
+    [
+      "an extra presentation key",
+      { ...card, presentation: { ...card.presentation, version: 2 } },
+    ],
+  ])("fails closed on %s", async (_name, value) => {
+    const { port } = repository([{ result: { ...loaded, card: value } }]);
+
+    await expect(port.loadTriageSubmissionCardPreview(query)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it.each([
+    [
+      "a refusal carrying a card",
+      { card, outcome: "not_found", schemaVersion: 1 },
+    ],
+    ["an unknown outcome", { outcome: "thread_closed", schemaVersion: 1 }],
+    ["another schema version", { ...loaded, schemaVersion: 2 }],
+  ])("fails closed on %s", async (_name, result) => {
+    const { port } = repository([{ result }]);
+
+    await expect(port.loadTriageSubmissionCardPreview(query)).rejects.toThrow(
       safeDatabaseError,
     );
   });

@@ -541,6 +541,7 @@ function databaseHandle(
     declineTriageThread: vi.fn(),
     closeTriageThreadNotInterested: vi.fn(),
     submitFromTriage: vi.fn(),
+    loadTriageSubmissionCardPreview: vi.fn(),
     requestMessageDraft: vi.fn(),
     discardMessageDraft: vi.fn(),
     loadMessageDraftState: vi.fn(),

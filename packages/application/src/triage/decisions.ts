@@ -107,9 +107,57 @@ export type DeclineTriageThreadCommand = TriageDecisionCommand &
 
 export type CloseTriageThreadNotInterestedCommand = DeclineTriageThreadCommand;
 
-/** The note the CPL approved, and the draft it started from, if any. */
+/**
+ * The note the CPL approved, the draft it started from, if any, and whether
+ * the CPL removed the employer logo from this one card.
+ */
 export type SubmitFromTriageCommand = TriageDecisionCommand &
-  Readonly<{ noteText: string; sourceDraftId: string | null }>;
+  Readonly<{
+    noteText: string;
+    removeEmployerLogo: boolean;
+    sourceDraftId: string | null;
+  }>;
+
+/**
+ * `private.load_triage_submission_card_preview`: the facts and visuals Submit
+ * would freeze into the Slack card, read before submitting. It applies
+ * Submit's actor, thread and owner checks without Submit's lock.
+ */
+export const triageSubmissionCardPreviewOutcomes = Object.freeze([
+  "loaded",
+  "thread_unmatched",
+  "invalid_request",
+  "not_found",
+  "actor_forbidden",
+] as const);
+
+export type TriageSubmissionCardPreviewOutcome =
+  (typeof triageSubmissionCardPreviewOutcomes)[number];
+
+/** The card's images are the exact URLs Slack would be given. */
+export type TriageSubmissionCardPreview = Readonly<{
+  candidateName: string;
+  cplFirstName: string;
+  headline: string | null;
+  linkedinUrl: string | null;
+  presentation: Readonly<{
+    employerLogoUrl: string | null;
+    employerName: string | null;
+    photoUrl: string | null;
+  }>;
+  roleTitle: string;
+}>;
+
+export type LoadTriageSubmissionCardPreviewQuery = Readonly<{
+  actor: TriageActor;
+  conversationId: string;
+}>;
+
+export type LoadTriageSubmissionCardPreviewPortResult =
+  | Readonly<{ card: TriageSubmissionCardPreview; outcome: "loaded" }>
+  | Readonly<{
+      outcome: Exclude<TriageSubmissionCardPreviewOutcome, "loaded">;
+    }>;
 
 export type DeclineTriageThreadPortResult =
   | Readonly<{
@@ -165,6 +213,9 @@ export interface TriageDecisionStorePort {
   readonly declineTriageThread: (
     command: DeclineTriageThreadCommand,
   ) => Promise<DeclineTriageThreadPortResult>;
+  readonly loadTriageSubmissionCardPreview: (
+    query: LoadTriageSubmissionCardPreviewQuery,
+  ) => Promise<LoadTriageSubmissionCardPreviewPortResult>;
   readonly submitFromTriage: (
     command: SubmitFromTriageCommand,
   ) => Promise<SubmitFromTriagePortResult>;

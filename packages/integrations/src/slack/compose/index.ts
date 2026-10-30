@@ -19,6 +19,7 @@ export {
   type SubmissionCardDecision,
   type SubmissionCardInput,
   type SubmissionCardMessage,
+  type SubmissionCardVisuals,
 } from "./card.ts";
 export {
   composeAlreadyDecidedReply,
