@@ -142,8 +142,8 @@ function readSpans(text: string, links: readonly Link[]): MrkdwnToken[] {
 export function readMrkdwn(text: string): readonly MrkdwnToken[] {
   const links: Link[] = [];
   const marked = text
-    .replace(/[\uE000\uE001]/gu, "")
-    .replace(linkPattern, (_whole, address: string, label?: string) => {
+    .replaceAll(/[\uE000\uE001]/gu, "")
+    .replaceAll(linkPattern, (_whole, address: string, label?: string) => {
       links.push({
         kind: "link",
         label: decodeEntities(label ?? address),
