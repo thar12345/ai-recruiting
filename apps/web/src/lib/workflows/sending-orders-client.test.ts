@@ -37,6 +37,7 @@ const domainName = "northwindcareers.com";
 const domainRequest: SendingOrderRequest = { domainName, mode: "domain" };
 const simulateRequest: SendingOrderRequest = {
   domainName,
+  forwardingDomain: "northwind.example.test",
   mailboxes: [
     { firstName: "Synthetic", lastName: "Recruiter", localPart: "recruiting" },
   ],

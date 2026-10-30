@@ -606,14 +606,12 @@ select throws_ok(
   'a provisioning domain cannot be recorded under a different identifier'
 );
 
-select throws_ok(
+select lives_ok(
   $$select private.record_sending_domain_ordered(
       '00000000-0000-4000-8000-000000002342',
       'readyfixturecareers.example'
     )$$,
-  '55000',
-  null,
-  'a ready domain cannot be recorded as ordered'
+  'a ready domain observed before settlement can record its provider mapping'
 );
 
 -- The sync observed the first account before the order was recorded, so the
@@ -654,8 +652,8 @@ select is(
       and connection_row.scope_type = 'global'
       and connection_row.scope_key = 'global'
   ),
-  2,
-  'two recorded orders leave exactly two domain mappings'
+  3,
+  'requested, ready and provisioning orders leave exactly three domain mappings'
 );
 
 set local role provena_worker;

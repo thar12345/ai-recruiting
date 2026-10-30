@@ -26,16 +26,64 @@ describe("sending order request schema", () => {
     expect(
       sendingOrderRequestSchema.parse({
         domainName: "northwindcareers.com",
+        forwardingDomain: " https://Northwind.io/ ",
         mailboxes: [{ ...mailbox, localPart: " Sarah.Chen " }],
         mode: "simulate",
         product: "google",
       }),
     ).toEqual({
       domainName: "northwindcareers.com",
+      forwardingDomain: "https://northwind.io/",
       mailboxes: [{ ...mailbox, localPart: "sarah.chen" }],
       mode: "simulate",
       product: "google",
     });
+  });
+
+  it.each([
+    [
+      "https://Jobs.Example.test:8443/Careers?Team=Sales#Openings",
+      "https://jobs.example.test:8443/Careers?Team=Sales#Openings",
+    ],
+    ["jobs.example.test/careers", "https://jobs.example.test/careers"],
+    [
+      "http://jobs.example.test:8080/Careers",
+      "http://jobs.example.test:8080/Careers",
+    ],
+  ])(
+    "preserves external website destination %s",
+    (forwardingDomain, expected) => {
+      expect(
+        sendingOrderRequestSchema.parse({
+          domainName: "northwindcareers.com",
+          forwardingDomain,
+          mailboxes: [mailbox],
+          mode: "simulate",
+          product: "google",
+        }),
+      ).toMatchObject({ forwardingDomain: expected });
+    },
+  );
+
+  it.each([
+    ["missing", undefined],
+    ["null", null],
+    ["blank", " "],
+    ["local host", "localhost"],
+    ["self-forwarding", "https://NORTHWINDCAREERS.com/"],
+    ["self-forwarding path", "https://northwindcareers.com/careers"],
+    ["invalid port", "https://northwind.io:65536/careers"],
+    ["credentials", "https://person:password@northwind.io"],
+  ])("rejects a %s forwarding destination", (_label, forwardingDomain) => {
+    expect(
+      sendingOrderRequestSchema.safeParse({
+        domainName: "northwindcareers.com",
+        forwardingDomain,
+        mailboxes: [mailbox],
+        mode: "simulate",
+        product: "google",
+      }).success,
+    ).toBe(false);
   });
 
   it.each([
@@ -46,6 +94,7 @@ describe("sending order request schema", () => {
       "no mailboxes",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: [],
         mode: "simulate",
         product: "google",
@@ -55,6 +104,7 @@ describe("sending order request schema", () => {
       "six mailboxes",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: Array.from({ length: 6 }, (_, index) => ({
           ...mailbox,
           localPart: `inbox${String(index)}`,
@@ -67,6 +117,7 @@ describe("sending order request schema", () => {
       "a plus-addressed local part",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: [{ ...mailbox, localPart: "recruiting+tag" }],
         mode: "simulate",
         product: "google",
@@ -76,6 +127,7 @@ describe("sending order request schema", () => {
       "a blank first name",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: [{ ...mailbox, firstName: "  " }],
         mode: "simulate",
         product: "google",
@@ -85,6 +137,7 @@ describe("sending order request schema", () => {
       "an unknown product",
       {
         domainName: "a.com",
+        forwardingDomain: "northwind.io",
         mailboxes: [mailbox],
         mode: "simulate",
         product: "outlook",

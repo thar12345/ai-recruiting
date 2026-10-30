@@ -56,6 +56,10 @@ export {
 export { normalizePublicSourceUrl } from "./public-source-url.ts";
 export { normalizeCompanyWebsiteDomain } from "./company-website-domain.ts";
 export {
+  normalizeSendingForwardingDomain,
+  isSendingForwardingDomainSelfReference,
+} from "./sending-forwarding-domain.ts";
+export {
   calendarDayMonthsBefore,
   partialDateDayBounds,
   partialDateMonthSpan,

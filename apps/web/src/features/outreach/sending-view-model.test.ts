@@ -77,6 +77,7 @@ function domain(
   return Object.freeze({
     domainName: "warpcareers.com",
     failureCode: null,
+    forwardingDomain: "warp.example.test",
     id: "55555555-5555-4555-8555-555555555555",
     orderedAt: hoursBefore(600),
     provisioningStartedAt: hoursBefore(590),
@@ -100,6 +101,7 @@ function snapshot(
     }),
     companyId: "44444444-4444-4444-8444-444444444444",
     companyName: "Warp",
+    companyPrimaryDomain: "warp.example.test",
     companySlug: "warp",
     domain: domain(),
     hiringManagerEmail: "sarah@warp.example",
@@ -606,4 +608,23 @@ describe("the Outreach sending view model", () => {
       });
     });
   });
+});
+
+it("keeps the ordered forwarding destination separate from the company default", () => {
+  const projected = viewFor(
+    snapshot({
+      companyPrimaryDomain: "new.example.test",
+      domain: domain({ forwardingDomain: "original.example.test" }),
+    }),
+  );
+  expect(projected.companyPrimaryDomain).toBe("new.example.test");
+  expect(projected.domain?.forwardingDomain).toBe("original.example.test");
+  expect(
+    viewFor(
+      snapshot({
+        companyPrimaryDomain: null,
+        domain: domain({ forwardingDomain: null }),
+      }),
+    ).domain?.forwardingDomain,
+  ).toBeNull();
 });

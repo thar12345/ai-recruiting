@@ -86,6 +86,7 @@ export type OutreachDomainFailure = Readonly<{
 export type OutreachDomainView = Readonly<{
   failure: OutreachDomainFailure | null;
   failureCode: string | null;
+  forwardingDomain: string | null;
   name: string;
   orderedAt: string | null;
   provisioningStartedAt: string | null;
@@ -114,6 +115,7 @@ export type OutreachSendingView = Readonly<{
   /** Decimal string: a bigint cannot cross the server/client boundary. */
   campaignLockVersion: string | null;
   companyName: string;
+  companyPrimaryDomain: string | null;
   domain: OutreachDomainView | null;
   /**
    * When the view was projected. Relative times on the card are formatted
@@ -330,6 +332,7 @@ export function toOutreachSendingView(
             setup.domain.failureCode,
           ),
           failureCode: setup.domain.failureCode,
+          forwardingDomain: setup.domain.forwardingDomain,
           name: setup.domain.domainName,
           orderedAt: toIsoString(setup.domain.orderedAt),
           provisioningStartedAt: toIsoString(
@@ -348,6 +351,7 @@ export function toOutreachSendingView(
     campaignInboxId,
     campaignLockVersion: setup.campaign?.lockVersion.toString() ?? null,
     companyName: setup.companyName,
+    companyPrimaryDomain: setup.companyPrimaryDomain,
     domain,
     generatedAt: now.toISOString(),
     hiringManagerName: setup.hiringManagerName,

@@ -84,9 +84,11 @@ function snapshot(
     }),
     companyId: "44444444-4444-4444-8444-444444444444",
     companyName: "Warp",
+    companyPrimaryDomain: "warp.example",
     companySlug: "warp",
     domain: Object.freeze({
       domainName: "warpcareers.com",
+      forwardingDomain: "warp.example",
       failureCode: null,
       id: "55555555-5555-4555-8555-555555555555",
       orderedAt: hoursBefore(600),
@@ -354,6 +356,7 @@ describe("setting up a Role's sending", () => {
     ...actor,
     correlationId: "88888888-8888-4888-8888-888888888888",
     domainName: "WarpCareers.com",
+    forwardingDomain: "warp.example",
     idempotencyKey: "setup-1",
     inboxes: Object.freeze([draft()]),
     roleId: "66666666-6666-4666-8666-666666666666",
@@ -363,6 +366,7 @@ describe("setting up a Role's sending", () => {
     const sendingPort = port();
     const result = await setupRoleSending(sendingPort, {
       ...command,
+      forwardingDomain: " https://WWW.Client.Example.Test/ ",
       inboxes: Object.freeze([
         draft({
           firstName: " Sarah ",
@@ -376,6 +380,7 @@ describe("setting up a Role's sending", () => {
     expect(sendingPort.setupRoleSending).toHaveBeenCalledWith(
       expect.objectContaining({
         domainName: "warpcareers.com",
+        forwardingDomain: "https://www.client.example.test/",
         inboxes: [
           {
             firstName: "Sarah",
@@ -387,6 +392,52 @@ describe("setting up a Role's sending", () => {
       }),
     );
   });
+
+  it.each([
+    [
+      "https://Jobs.Example.test:8443/Careers?Team=Sales#Openings",
+      "https://jobs.example.test:8443/Careers?Team=Sales#Openings",
+    ],
+    ["jobs.example.test/careers", "https://jobs.example.test/careers"],
+    [
+      "http://jobs.example.test:8080/Careers",
+      "http://jobs.example.test:8080/Careers",
+    ],
+  ])(
+    "persists the complete normalized website destination %s",
+    async (forwardingDomain, expected) => {
+      const sendingPort = port();
+      expect(
+        await setupRoleSending(sendingPort, { ...command, forwardingDomain }),
+      ).toMatchObject({ ok: true });
+      expect(sendingPort.setupRoleSending).toHaveBeenCalledWith(
+        expect.objectContaining({ forwardingDomain: expected }),
+      );
+    },
+  );
+
+  it.each([
+    "",
+    "https://WarpCareers.com/careers",
+    "https://client.example.test:65536/",
+    "javascript:alert(1)",
+    "https://WarpCareers.com/",
+    "localhost",
+  ])(
+    "refuses forwarding destination %s before persisting an order",
+    async (forwardingDomain) => {
+      const sendingPort = port();
+      const result = await setupRoleSending(sendingPort, {
+        ...command,
+        forwardingDomain,
+      });
+      expect(result).toEqual({
+        error: { code: "invalid_order_request", kind: "validation" },
+        ok: false,
+      });
+      expect(sendingPort.setupRoleSending).not.toHaveBeenCalled();
+    },
+  );
 
   // Two mailboxes at one address is one mailbox, and the person the CPL typed
   // first is the one that survives.

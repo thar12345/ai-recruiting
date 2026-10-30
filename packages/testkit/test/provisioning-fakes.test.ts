@@ -91,6 +91,7 @@ describe("InMemoryProvisioningStore", () => {
     expect(intent).toEqual({
       companyId: expect.any(String),
       domainName,
+      forwardingDomain: "company.example.test",
       domainStatus: "requested",
       failureCode: null,
       mailboxes: [
@@ -204,14 +205,6 @@ describe("InMemoryProvisioningStore", () => {
         store.recordDomainOrdered({
           externalId: "other.example.invalid",
           sendingDomainId: domainId,
-        }),
-    ],
-    [
-      "domain_not_orderable",
-      () =>
-        store.recordDomainOrdered({
-          externalId: warmingDomainName,
-          sendingDomainId: warmingDomainId,
         }),
     ],
     [

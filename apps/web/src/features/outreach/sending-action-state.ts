@@ -29,6 +29,7 @@ export type SendingErrorCode =
   | "inbox-required"
   | "invalid-inbox-fields"
   | "invalid-order"
+  | "invalid-forwarding-domain"
   | "not-found"
   | "order-refused"
   | "unavailable";

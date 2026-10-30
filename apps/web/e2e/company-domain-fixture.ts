@@ -18,7 +18,9 @@ async function withOwner<T>(body: (owner: Client) => Promise<T>): Promise<T> {
 }
 
 export async function createCompanyDomainFixture(memberId: string) {
-  const source = await createOutreachFixture("no_domain", memberId);
+  const source = await createOutreachFixture("no_domain", memberId, {
+    companyPrimaryDomain: "client.example.test",
+  });
   const roleId = randomUUID();
   const domainName = `shared-${randomUUID().slice(0, 8)}.example.test`;
   await withOwner(async (owner) => {

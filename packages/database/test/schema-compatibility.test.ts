@@ -475,10 +475,13 @@ describe("schema compatibility", () => {
     // Initial reservation refinement preserves the existing helper contract.
     // Blank subjects require compatible readers and serializers before new
     // copy is written; both runtime minima and the ledger floor move together.
-    expect(MAX_SCHEMA_REVISION).toBe("20261028000544");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261028000544");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261028000544");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261028000544");
+    // Forwarding adds read doors used by both runtimes and an explicit setup
+    // overload. Older workers omit forwarding on paid orders, so both runtime
+    // minimums and the ledger floor advance before new orders can be admitted.
+    expect(MAX_SCHEMA_REVISION).toBe("20261030175501");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030175501");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030175501");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030175501");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);
