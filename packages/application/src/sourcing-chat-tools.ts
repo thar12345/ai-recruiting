@@ -57,8 +57,9 @@ import {
   sourcingChatToolMaximumWebSearchesPerTurn,
   isCanonicalWireLiteral,
   isSourcingChecklistSpec,
+  isSourcingChecklistV2Spec,
   sourcingExplorableFieldKeys,
-  sourcingSearchSpecSchema,
+  sourcingCrustSearchSpecSchema,
   type SourcingChatTurnEstimate,
   type SourcingChatTurnPreview,
   type SourcingChatTurnPreviewSample,
@@ -66,6 +67,7 @@ import {
   type SourcingChecklistRule,
   type SourcingChecklistSpec,
   type SourcingResolveKind,
+  type SourcingCrustSearchSpec,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 import { normalizePublicSourceUrl } from "@provena/domain";
@@ -379,7 +381,9 @@ export function knownSourcingSpecCompanyIds(
   spec: SourcingSearchSpec | null,
 ): ReadonlySet<number> {
   const ids = new Set<number>();
-  if (spec === null) return ids;
+  // A checklist v2 spec names companies by string id, so it holds none of the
+  // numeric ids this set is made of.
+  if (spec === null || isSourcingChecklistV2Spec(spec)) return ids;
   for (const filter of spec.filters) {
     if (filter.companyIds === null) continue;
     for (const id of filter.companyIds) ids.add(id);
@@ -421,7 +425,7 @@ function everyChecklistRuleEmployerIdKnown(
 }
 
 export function everySourcingSpecCompanyIdKnown(
-  spec: SourcingSearchSpec,
+  spec: SourcingCrustSearchSpec,
   known: ReadonlySet<number>,
 ): boolean {
   const filtersKnown = spec.filters.every(
@@ -450,7 +454,7 @@ export function everySourcingSpecCompanyIdKnown(
  * identifier).
  */
 export function ungroundedSourcingSpecCompanyIds(
-  spec: SourcingSearchSpec,
+  spec: SourcingCrustSearchSpec,
   known: ReadonlySet<number>,
 ): readonly number[] {
   const maximumReportedIds = 20;
@@ -506,9 +510,9 @@ function regroundedChecklistRule(
 }
 
 export function withGroundedSourcingSpecNames(
-  spec: SourcingSearchSpec,
+  spec: SourcingCrustSearchSpec,
   grounded: ReadonlyMap<number, string>,
-): SourcingSearchSpec {
+): SourcingCrustSearchSpec {
   if (grounded.size === 0) return spec;
   const rewrite = (
     companyIds: readonly number[] | null,
@@ -538,7 +542,7 @@ export function withGroundedSourcingSpecNames(
     ),
   };
   if (!isSourcingChecklistSpec(spec)) {
-    return withRewrittenFiltersAndRanking as SourcingSearchSpec;
+    return withRewrittenFiltersAndRanking as SourcingCrustSearchSpec;
   }
   return {
     ...withRewrittenFiltersAndRanking,
@@ -546,14 +550,14 @@ export function withGroundedSourcingSpecNames(
       ...requirement,
       rule: regroundedChecklistRule(requirement.rule, grounded),
     })),
-  } as SourcingSearchSpec;
+  } as SourcingCrustSearchSpec;
 }
 
 function baseSpecCompanyNames(
   baseSpec: SourcingSearchSpec | null,
 ): ReadonlyMap<number, string> {
   const known = new Map<number, string>();
-  if (baseSpec === null) return known;
+  if (baseSpec === null || isSourcingChecklistV2Spec(baseSpec)) return known;
   const collect = (
     companyIds: readonly number[] | null,
     values: readonly string[] | null,
@@ -1051,7 +1055,7 @@ export function createSourcingChatToolExecutor(config: {
       return toolResultText({ status: "ungrounded_company" });
     }
 
-    const regrounded = sourcingSearchSpecSchema.safeParse(
+    const regrounded = sourcingCrustSearchSpecSchema.safeParse(
       withGroundedSourcingSpecNames(
         parsedArguments.data.spec,
         groundedCompanies,
@@ -1180,7 +1184,7 @@ export function createSourcingChatToolExecutor(config: {
       return toolResultText({ status: "ungrounded_company" });
     }
 
-    const regrounded = sourcingSearchSpecSchema.safeParse(
+    const regrounded = sourcingCrustSearchSpecSchema.safeParse(
       withGroundedSourcingSpecNames(
         parsedArguments.data.spec,
         groundedCompanies,

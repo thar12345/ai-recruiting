@@ -27,11 +27,14 @@ import {
   sourcingChatWebSourcesSchema,
   sourcingChecklistAllowanceUnit,
   sourcingChecklistDefaultAllowance,
+  isSourcingChecklistV2Spec,
+  isSourcingCrustSearchSpec,
   sourcingRunFailureCodes,
   sourcingRunFindMoreUnavailableReasons,
   sourcingRunLineageKinds,
   sourcingRunStatuses,
   sourcingScanStopReasons,
+  sourcingCrustSearchSpecSchema,
   sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
   sourcingStrategyAnalysisRecordSchema,
@@ -44,6 +47,7 @@ import {
   type SourcingChecklistRequirement,
   type SourcingChecklistRule,
   type SourcingChecklistSpec,
+  type SourcingCrustSearchSpec,
   type SourcingRunFailureCode,
   type SourcingRunFindMoreUnavailableReason,
   type SourcingRunLineageKind,
@@ -1098,19 +1102,19 @@ export type RemoveSourcingSearchChipResult =
       kind: "filter";
       ok: true;
       removedChip: SourcingSearchChip;
-      spec: SourcingSearchSpec;
+      spec: SourcingCrustSearchSpec;
     }>
   | Readonly<{
       kind: "requirement";
       ok: true;
       removedRequirement: Readonly<{ id: string; label: string }>;
-      spec: SourcingSearchSpec;
+      spec: SourcingCrustSearchSpec;
     }>
   | Readonly<{
       kind: "preference";
       ok: true;
       removedPreference: Readonly<{ key: string; label: string }>;
-      spec: SourcingSearchSpec;
+      spec: SourcingCrustSearchSpec;
     }>
   | Readonly<{
       error: Readonly<{ code: "filter_not_found"; kind: "not_found" }>;
@@ -1149,7 +1153,9 @@ function pruneUnreferencedDefinitions(
  * ceiling) must keep them in lockstep with the requirements that produced
  * them. A
  * legacy spec has no requirements to derive from and is returned unchanged. */
-function withFreshSafeNarrowing(spec: SourcingSearchSpec): SourcingSearchSpec {
+function withFreshSafeNarrowing(
+  spec: SourcingCrustSearchSpec,
+): SourcingCrustSearchSpec {
   return isSourcingChecklistSpec(spec) ? deriveSafeNarrowing(spec) : spec;
 }
 
@@ -1183,6 +1189,8 @@ export function removeSourcingSearchChip(
   spec: SourcingSearchSpec,
   chipKey: string,
 ): RemoveSourcingSearchChipResult {
+  // A checklist v2 spec has a query plan, not chips.
+  if (isSourcingChecklistV2Spec(spec)) return chipNotFound;
   if (chipKey.startsWith(requirementChipPrefix)) {
     if (!isSourcingChecklistSpec(spec)) return chipNotFound;
     const id = chipKey.slice(requirementChipPrefix.length);
@@ -1204,7 +1212,7 @@ export function removeSourcingSearchChip(
           remainingRequirements,
         ),
         requirements: Object.freeze(remainingRequirements),
-      }) as SourcingSearchSpec,
+      }) as SourcingCrustSearchSpec,
     });
   }
 
@@ -1231,7 +1239,7 @@ export function removeSourcingSearchChip(
               sourcingSearchCriterionKey(criterion) !== criterionKey,
           ),
         ),
-      }) as SourcingSearchSpec,
+      }) as SourcingCrustSearchSpec,
     });
   }
 
@@ -1293,7 +1301,7 @@ export function removeSourcingSearchChip(
     spec: Object.freeze({
       ...spec,
       filters: Object.freeze(filters),
-    }) as SourcingSearchSpec,
+    }) as SourcingCrustSearchSpec,
   });
 }
 
@@ -1488,7 +1496,7 @@ function renderDefinitionsText(
  * since the stored audit has room for exactly two text columns.
  */
 export function renderSourcingStrategyText(
-  spec: SourcingSearchSpec,
+  spec: SourcingCrustSearchSpec,
 ): Readonly<{ criteriaDisplayText: string; filtersDisplayText: string }> {
   const filtersDisplayText =
     spec.filters.length === 0
@@ -1631,7 +1639,7 @@ export async function removeSourcingStrategyFilter(
   // Derive before the one validation: removing the requirement a derived
   // filter came from would otherwise fail the schema's check that a derived
   // filter names an existing requirement, before the orphan could be dropped.
-  const parsed = sourcingSearchSpecSchema.safeParse(
+  const parsed = sourcingCrustSearchSpecSchema.safeParse(
     withFreshSafeNarrowing(removed.spec),
   );
   if (!parsed.success) {
@@ -2007,11 +2015,11 @@ export async function saveSourcingChecklistTuning(
     return Object.freeze({ error: applied.error, ok: false });
   }
 
-  const parsedEdit = sourcingSearchSpecSchema.safeParse(applied.spec);
+  const parsedEdit = sourcingCrustSearchSpecSchema.safeParse(applied.spec);
   if (!parsedEdit.success) {
     return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }
-  const parsed = sourcingSearchSpecSchema.safeParse(
+  const parsed = sourcingCrustSearchSpecSchema.safeParse(
     withFreshSafeNarrowing(parsedEdit.data),
   );
   if (!parsed.success) {
@@ -2233,7 +2241,14 @@ export async function setSourcingStrategyApproval(
     return Object.freeze({ error: workspaceConflict, ok: false });
   }
 
-  if (command.approved && snapshot.currentVersion.spec.filters.length === 0) {
+  // A checklist v2 spec cannot be empty: its query plan has at least one
+  // variant.
+  const currentSpec = snapshot.currentVersion.spec;
+  if (
+    command.approved &&
+    isSourcingCrustSearchSpec(currentSpec) &&
+    currentSpec.filters.length === 0
+  ) {
     return Object.freeze({ error: workspaceStrategyEmpty, ok: false });
   }
 

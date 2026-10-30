@@ -475,10 +475,13 @@ describe("schema compatibility", () => {
     // Initial reservation refinement preserves the existing helper contract.
     // Blank subjects require compatible readers and serializers before new
     // copy is written; both runtime minima and the ledger floor move together.
-    // The Candidates found-by doors are additive and read only by web: the new
-    // web build needs them, while the ledger floor and the worker stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261030163102");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030163102");
+    // The Exa chat foundation is additive: every door a deployed build calls
+    // keeps its signature and shape as a wrapper or an in-place patch, so it
+    // moves no floor. The Candidates found-by doors are additive and read only
+    // by web: the new web build needs them, while the ledger floor and the
+    // worker stay put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261030180000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030180000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261028000544");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261028000544");
   });

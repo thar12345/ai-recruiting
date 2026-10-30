@@ -1310,6 +1310,37 @@ describe("loadSourcingRunResultsPage", () => {
       }
     });
 
+    it("passes a v7 row through unchanged and refuses one without evaluator version 2 or later", async () => {
+      const detail = {
+        ...v4NullDetail,
+        ...v3Detail,
+        companyRoundOn: "2026-03-15",
+        estimatedAge: 31,
+      };
+      const v7 = {
+        evaluatorVersion: 2,
+        profileSchemaVersion: 5,
+        provider: "exa",
+      };
+      const sample = stored(7, detail, { judgement: null }, v7);
+      expect(await loadEvidence(sample)).toEqual(sample.checklistEvidence);
+      for (const envelopeExtra of [
+        {},
+        { ...v7, evaluatorVersion: 1 },
+        { ...v7, evaluatorVersion: null },
+      ]) {
+        const { port } = repository(
+          envelope({
+            rowsJson: [stored(7, detail, { judgement: null }, envelopeExtra)],
+            runJson: checklistRun,
+          }),
+        );
+        await expect(
+          port.loadSourcingRunResultsPage({ ...command, band: "all" }),
+        ).rejects.toThrow();
+      }
+    });
+
     it("refuses a v6 row whose evaluator version is missing or not a positive integer", async () => {
       for (const envelopeExtra of [
         {},

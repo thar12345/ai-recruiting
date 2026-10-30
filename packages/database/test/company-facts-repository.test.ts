@@ -65,7 +65,8 @@ describe("recordSnapshots", () => {
         lastRoundType: "series_c",
         name: "Synthetic Anrok",
         logoUrl: "https://media.example.invalid/company.jpg",
-        providerCompanyId: 900101,
+        provider: "crust",
+        providerCompanyId: "900101",
         totalInvestmentUsd: 90_000_000,
         yearFounded: 2019,
       },
@@ -253,4 +254,67 @@ describe("loadCompanyFacts", () => {
 
     await expect(port.loadCompanyFacts([900101])).rejects.toThrow(safeError);
   });
+});
+
+describe("the provider-keyed doors (PRO-481)", () => {
+  it("loads by provider and text ids, and reads a text id back as the port's integer", async () => {
+    const { execute, port } = repository([
+      {
+        acquisitionStatus: null,
+        fundingRounds: [],
+        headcountGrowth12mBp: null,
+        headcountTotal: null,
+        historyPoints: [],
+        historyStatus: "none",
+        ipoOn: null,
+        lastFundraiseOn: null,
+        lastRoundType: null,
+        name: "Synthetic Anrok",
+        providerCompanyId: "900101",
+        snapshotObservedAt: null,
+        totalInvestmentUsd: null,
+        yearFounded: null,
+      },
+    ]);
+    const result = await port.loadCompanyFacts([900101]);
+    expect(result.get(900101)?.providerCompanyId).toBe(900101);
+    const call = execute.mock.calls[0]!;
+    expect(String(call[0].join("?"))).toContain(
+      "private.load_company_facts(\n            'crust'::pg_catalog.text,",
+    );
+    expect(call[1]).toEqual(["900101"]);
+  });
+
+  it("records history under the crust provider with the id as text", async () => {
+    const { execute, port } = repository([]);
+    await port.recordHistory({
+      claimToken: ids.claim,
+      companyId: 900101,
+      jobId: ids.job,
+      status: "unavailable",
+      write: null,
+    });
+    const call = execute.mock.calls[0]!;
+    expect(String(call[0].join("?"))).toContain("'crust'::pg_catalog.text");
+    expect(call.slice(1, 4)).toEqual([ids.job, ids.claim, "900101"]);
+  });
+
+  it.each(["reserveSnapshots", "reserveHistory"] as const)(
+    "%s reserves under the crust provider with text ids and reads the ids back as integers",
+    async (method) => {
+      const { execute, port } = repository([
+        { companyId: "900101", outcome: "reserve" },
+      ]);
+      const result = await port[method]({
+        claimToken: ids.claim,
+        companyIds: [900101],
+        jobId: ids.job,
+        runId: "55555555-5555-4555-8555-555555555555",
+      });
+      expect(result.get(900101)).toBe("reserve");
+      const call = execute.mock.calls[0]!;
+      expect(String(call[0].join("?"))).toContain("'crust'::pg_catalog.text");
+      expect(call).toContainEqual(["900101"]);
+    },
+  );
 });

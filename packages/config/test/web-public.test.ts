@@ -26,6 +26,7 @@ describe("web public environment", () => {
       ...hostedWebPublicEnv,
       DATABASE_URL: "must-not-enter-the-browser-bundle",
       CRUSTDATA_API_KEY: "synthetic-private-crust-key",
+      EXA_API_KEY: "synthetic-private-exa-key",
       PATH: "/usr/bin",
     });
 
@@ -42,6 +43,8 @@ describe("web public environment", () => {
     );
     expect(JSON.stringify(config)).not.toContain("synthetic-private-crust-key");
     expect(JSON.stringify(config)).not.toContain("CRUSTDATA_API_KEY");
+    expect(JSON.stringify(config)).not.toContain("synthetic-private-exa-key");
+    expect(JSON.stringify(config)).not.toContain("EXA_API_KEY");
     expect(Object.isFrozen(config)).toBe(true);
   });
 

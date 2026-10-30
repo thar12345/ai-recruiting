@@ -6,6 +6,7 @@ import {
   sourcingChatQuestionSchema,
   sourcingChatQuestionsSchema,
   sourcingChatTurnOutputSchema,
+  sourcingChatTurnOutputSchemaV6,
   sourcingFieldKeys,
   sourcingFilterModes,
   sourcingSearchCriterionKey,
@@ -944,5 +945,39 @@ describe("sourcingChatAnswerSchema / sourcingChatAnswersSchema", () => {
         answer(3),
       ]).success,
     ).toBe(false);
+  });
+});
+
+describe("a stored v5 envelope", () => {
+  const storedChecklistSpec = {
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [baseFilter()],
+    ranking: [],
+    sort: "stable",
+    requirements: [],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  };
+  const stored = {
+    assumptions: ['Read "senior" as the Senior seniority level.'],
+    questions: null,
+    reply: "I set up a search for account executives.",
+    spec: storedChecklistSpec,
+  };
+
+  it("still parses unchanged, with no schemaVersion key, and its checklist v1 spec parses through the public union", () => {
+    const envelope = sourcingChatTurnOutputSchema.parse(stored);
+    expect(envelope).toEqual(stored);
+    expect(Object.keys(envelope)).not.toContain("schemaVersion");
+    expect(sourcingSearchSpecSchema.parse(envelope.spec)).toEqual(
+      storedChecklistSpec,
+    );
+  });
+
+  it("is not mistaken for a v6 envelope", () => {
+    expect(sourcingChatTurnOutputSchemaV6.safeParse(stored).success).toBe(
+      false,
+    );
   });
 });

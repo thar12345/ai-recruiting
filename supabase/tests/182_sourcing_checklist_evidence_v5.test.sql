@@ -18,23 +18,23 @@ select ok(
 
 select ok(
   (
-    select pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ARRAY[1, 2, 3, 4, 5, 6]%'
-      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ANY (ARRAY[3, 4, 5, 6])%'
+    select pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ARRAY[1, 2, 3, 4, 5, 6, 7]%'
+      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ANY (ARRAY[3, 4, 5, 6, 7])%'
     from pg_catalog.pg_constraint as constraint_row
     where constraint_row.conrelid = 'app.candidate_evaluations'::regclass
       and constraint_row.conname = 'candidate_evaluations_kind_check'
   ),
-  'the evaluation constraint admits schema versions 1 to 6 and ties a judged AI run to v3 to v6'
+  'the evaluation constraint admits schema versions 1 to 7 and ties a judged AI run to v3 to v7'
 );
 
 select ok(
   pg_catalog.pg_get_functiondef(
     'private.settle_sourcing_judgement_batch(uuid,integer,uuid,uuid,jsonb,jsonb,text,boolean,integer,integer,bigint,integer)'::regprocedure
-  ) like '%schemaVersion%not in (3, 4, 5, 6)%'
+  ) like '%schemaVersion%not in (3, 4, 5, 6, 7)%'
   and pg_catalog.pg_get_functiondef(
     'private.sourcing_run_evaluation_completeness(uuid,uuid)'::regprocedure
-  ) like '%in (''3'',''4'',''5'',''6'')%',
-  'the settle door and the completeness check both accept evidence v3 to v6'
+  ) like '%in (''3'',''4'',''5'',''6'',''7'')%',
+  'the settle door and the completeness check both accept evidence v3 to v7'
 );
 
 -- ---------------------------------------------------------------------------

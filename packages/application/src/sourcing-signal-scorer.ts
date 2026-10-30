@@ -24,7 +24,7 @@ import {
   sourcingSearchCriterionKey,
   type SourcingSearchCriterion,
   type SourcingSearchSignal,
-  type SourcingSearchSpec,
+  type SourcingCrustSearchSpec,
 } from "@provena/contracts";
 import type {
   SourcingSignalCriterionScore,
@@ -465,7 +465,7 @@ export const weightMagnitude = Object.freeze({
  * path rather than a restated one.
  */
 export function scoreSourcingSignalsForRow(
-  spec: SourcingSearchSpec,
+  spec: SourcingCrustSearchSpec,
   profileJson: unknown,
   asOf: PartialCalendarDate,
   companyFacts: ReadonlyMap<number, CompanyFactsView> = new Map(),
@@ -539,7 +539,7 @@ export function matchScoreFromSignalScores(
  * degenerates to `providerRank`'s own order.
  */
 export function scoreSourcingRunRows(
-  spec: SourcingSearchSpec,
+  spec: SourcingCrustSearchSpec,
   rows: readonly SourcingSignalScorerInputRow[],
   options: ScoreSourcingRunRowsOptions,
 ): readonly SourcingSignalScorerOutputRow[] {

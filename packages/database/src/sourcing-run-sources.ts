@@ -12,7 +12,7 @@ export type SourcingRunSourceQueryExecutor = (
 
 export type SourcingRunSource = Readonly<{
   requestedByName: string | null;
-  source: "crust_search" | "linkedin_url_import";
+  source: "crust_search" | "exa_search" | "linkedin_url_import";
 }>;
 
 const canonicalUuidPattern =
@@ -92,6 +92,7 @@ export async function readSourcingRunSources(
       typeof entry.runId !== "string" ||
       !canonicalUuidPattern.test(entry.runId) ||
       (entry.source !== "crust_search" &&
+        entry.source !== "exa_search" &&
         entry.source !== "linkedin_url_import") ||
       (entry.requestedByName !== null &&
         (typeof entry.requestedByName !== "string" ||

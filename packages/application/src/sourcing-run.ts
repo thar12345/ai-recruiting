@@ -19,7 +19,7 @@ import {
   sourcingRunFailFunctionCodes,
   sourcingRunRequestedMatchCountSchema,
   sourcingScanStopReasons,
-  sourcingSearchSpecSchema,
+  sourcingCrustSearchSpecSchema,
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
   type SourcingRunBatchSize,
@@ -488,7 +488,7 @@ export async function runSourcingRun(
   // checklist spec is banded by the evaluator instead of the legacy code
   // scorer alone; a legacy spec's rows carry `band: null` and no evidence,
   // exactly as before S1.
-  const parsedSpec = sourcingSearchSpecSchema.parse(claim.specJson);
+  const parsedSpec = sourcingCrustSearchSpecSchema.parse(claim.specJson);
   const asOfDateUtc =
     compileOptions?.asOfDateUtc ?? now.toISOString().slice(0, 10);
   const inputRows = normalized.accepted.map((row) => ({
@@ -715,7 +715,7 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
   requestedByName: string | null;
   /** PRO-462: a LinkedIn import run is reviewed exactly like a search run
    * but is labelled by its source. */
-  source: "crust_search" | "linkedin_url_import";
+  source: "crust_search" | "exa_search" | "linkedin_url_import";
 }>;
 
 export type SourcingResultsPagination = Readonly<{

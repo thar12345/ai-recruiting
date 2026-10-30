@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sourcingSearchSpecSchema } from "@provena/contracts";
+import { sourcingCrustSearchSpecSchema } from "@provena/contracts";
 import type { PartialCalendarDate } from "@provena/domain";
 
 import {
@@ -237,7 +237,7 @@ describe("employerStintsForQuantifier", () => {
 
 describe("signal scorer is blind to the widened school entry", () => {
   it("returns deep-equal output with and without degree and dates", () => {
-    const spec = sourcingSearchSpecSchema.parse({
+    const spec = sourcingCrustSearchSpecSchema.parse({
       filters: [],
       ranking: [
         {

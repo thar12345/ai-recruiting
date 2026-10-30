@@ -122,7 +122,7 @@ select is((
     "criterion_verdict_corrections": ["actor_member_id", "candidate_evaluation_id", "criterion_evaluation_id", "human_verdict", "id", "judge_outcome", "note", "occurred_at", "review_action_id", "strategy_criterion_id", "strategy_version_id"],
     "feedback_events": ["actor_kind", "actor_member_id", "candidacy_id", "company_id", "id", "kind", "occurred_at", "reason_code", "reason_text", "role_brain_version_id", "role_id", "source_type", "strategy_version_id", "structured_feedback_json", "submission_id"],
     "messages": ["candidacy_id", "id"],
-    "person_profile_snapshots": ["content_checksum", "country_code", "evidence_scope", "first_name", "full_name", "id", "last_name", "observed_at", "person_id", "profile_json", "profile_redacted_at", "profile_schema_version"],
+    "person_profile_snapshots": ["content_checksum", "country_code", "evidence_scope", "first_name", "full_name", "id", "last_name", "observed_at", "person_id", "profile_json", "profile_redacted_at", "profile_schema_version", "provider"],
     "replies": ["classification_state", "current_label", "current_label_source", "message_id", "predicted_label", "received_at"],
     "reply_label_events": ["from_label", "id", "occurred_at", "reply_message_id", "source", "to_label"],
     "review_actions": ["action", "actor_member_id", "bulk_operation_id", "candidacy_id", "decision_context_json", "feedback_event_id", "id", "occurred_at", "recorded_at", "sourcing_run_result_id"],
@@ -130,10 +130,10 @@ select is((
     "roles": ["activated_at", "archived_at", "company_id", "created_at", "id", "status", "title"],
     "sourcing_label_samples": ["draw_seed", "drawn_at", "id", "labelled_at", "person_id", "profile_snapshot_id", "retain_until", "role_id", "sample_kind", "sourcing_run_id", "sourcing_run_result_id", "strategy_version_id"],
     "sourcing_run_results": ["band", "candidacy_id", "carried_from_result_id", "code_checklist_evidence_json", "created_at", "eligibility", "id", "is_net_new", "match_rank", "match_score", "person_id", "profile_snapshot_id", "provider_rank", "review_disposition", "role_id", "signal_scores_json", "sourcing_run_id", "strategy_version_id"],
-    "sourcing_runs": ["carried_result_count", "company_brain_version_id", "completed_at", "created_at", "hidden_count", "id", "label_samples_drawn_at", "lineage_kind", "lineage_root_run_id", "match_count", "near_miss_count", "net_new_count", "page_size", "parent_run_id", "pool_as_of_date", "pool_total_count", "qualified_count", "requested_batch_size", "requested_match_count", "returned_count", "role_brain_version_id", "role_id", "run_number", "scanned_count", "source", "started_at", "status", "strategy_id", "strategy_version_id"],
+    "sourcing_runs": ["carried_result_count", "company_brain_version_id", "completed_at", "cost_cap_micro_usd", "cost_micro_usd", "created_at", "hidden_count", "id", "label_samples_drawn_at", "lineage_kind", "lineage_root_run_id", "match_count", "near_miss_count", "net_new_count", "page_size", "parent_run_id", "pool_as_of_date", "pool_total_count", "qualified_count", "requested_batch_size", "requested_match_count", "returned_count", "role_brain_version_id", "role_id", "run_number", "scanned_count", "source", "started_at", "status", "strategy_id", "strategy_version_id"],
     "sourcing_sample_labels": ["actor_member_id", "id", "note", "occurred_at", "overall_would_approve", "sample_id", "strategy_criterion_id", "strategy_version_id", "verdict"],
     "strategy_criteria": ["criterion_key", "description", "effect", "id", "label", "ordinal", "source_role_brain_item_key", "strategy_version_id", "weight", "weight_label"],
-    "strategy_versions": ["ai_run_id", "company_brain_version_id", "created_at", "filters_json", "id", "parent_version_id", "role_brain_version_id", "source", "strategy_id", "version_number"],
+    "strategy_versions": ["ai_run_id", "company_brain_version_id", "created_at", "filters_json", "id", "parent_version_id", "prompt_text", "role_brain_version_id", "source", "strategy_id", "version_number"],
     "submission_decision_corrections": ["decision", "id", "occurred_at", "original_decision_id", "submission_id"],
     "submission_decisions": ["actor_kind", "decision", "decision_source", "feedback_event_id", "id", "occurred_at", "submission_id"],
     "submissions": ["attempt_number", "candidacy_id", "company_id", "decided_at", "id", "post_requested_at", "posted_at", "review_mode", "role_brain_version_id", "role_id", "status", "withdrawn_at"],
@@ -393,7 +393,7 @@ insert into reader_results values
 insert into reader_results
 select 'recorded', release.outcome || ' ' || release.release_id::text
 from private.record_training_dataset_release(pg_temp.tid(11), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261030163102', :code_sha, 1, 6, 1,
+  :project_ref, 'production', '20261030180000', :code_sha, 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{"asOf":"2026-10-12T00:00:00Z"}',
   '{"decisions":1}', :manifest) as release;
 insert into reader_results values
@@ -401,19 +401,19 @@ insert into reader_results values
     where release.manifest_checksum = :manifest and release.created_by_member_id = pg_temp.tid(11))),
   ('direct_insert', pg_temp.sqlstate_of(pg_catalog.format(
     'insert into app.training_dataset_releases (as_of, source_project_ref, source_environment, schema_revision, code_sha, projection_version, evaluator_version, redaction_version, consent_policy_rule, pseudonym_key_id, selection_json, row_counts_json, manifest_checksum, created_by_member_id) values (%L, %L, %L, %L, %L, 1, 1, 1, %L, %L, %L, %L, %L, %L)',
-    '2026-10-12 00:00:00+00', 'abcdefghij0123456789', 'production', '20261030163102',
+    '2026-10-12 00:00:00+00', 'abcdefghij0123456789', 'production', '20261030180000',
     '0123456789abcdef0123456789abcdef01234567', 'company_training_use_allowed_at:v1', '0123456789abcdef',
     '{}', '{}', pg_catalog.repeat('b', 64), pg_temp.tid(11))));
 insert into reader_results
 select 'replayed', release.outcome || ' ' || release.release_id::text
 from private.record_training_dataset_release(pg_temp.tid(11), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261030163102', :code_sha, 1, 6, 1,
+  :project_ref, 'production', '20261030180000', :code_sha, 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{"asOf": "2026-10-12T00:00:00Z"}',
   '{"decisions": 1}', :manifest) as release;
 insert into reader_results
 select 'conflict', release.outcome || ' ' || coalesce(release.release_id::text, 'none')
 from private.record_training_dataset_release(pg_temp.tid(11), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261030163102', 'fedcba9876543210fedcba9876543210fedcba98', 1, 6, 1,
+  :project_ref, 'production', '20261030180000', 'fedcba9876543210fedcba9876543210fedcba98', 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{"asOf":"2026-10-12T00:00:00Z"}',
   '{"decisions":1}', :manifest) as release;
 insert into reader_results
@@ -424,17 +424,17 @@ from private.record_training_dataset_release(pg_temp.tid(11), '2026-10-12 00:00:
 insert into reader_results
 select 'revoked_actor', release.outcome || ' ' || coalesce(release.release_id::text, 'none')
 from private.record_training_dataset_release(pg_temp.tid(12), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261030163102', :code_sha, 1, 6, 1,
+  :project_ref, 'production', '20261030180000', :code_sha, 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{}', '{}', pg_catalog.repeat('d', 64)) as release;
 insert into reader_results
 select 'unknown_actor', release.outcome || ' ' || coalesce(release.release_id::text, 'none')
 from private.record_training_dataset_release(pg_temp.tid(99), '2026-10-12 00:00:00+00',
-  :project_ref, 'production', '20261030163102', :code_sha, 1, 6, 1,
+  :project_ref, 'production', '20261030180000', :code_sha, 1, 6, 1,
   'company_training_use_allowed_at:v1', :key_id, '{}', '{}', pg_catalog.repeat('d', 64)) as release;
 insert into reader_results
 select malformed.name, pg_temp.sqlstate_of(pg_catalog.format(
   'select * from private.record_training_dataset_release(%L, %L, %L, %L, %L, %L, %s, 6, 1, %L, %L, %L, %L, %L)',
-  pg_temp.tid(11), malformed.as_of, 'abcdefghij0123456789', malformed.environment, '20261030163102',
+  pg_temp.tid(11), malformed.as_of, 'abcdefghij0123456789', malformed.environment, '20261030180000',
   malformed.code_sha, malformed.projection_version, malformed.consent_rule, malformed.key_id,
   malformed.selection, '{}', pg_catalog.repeat('e', 64)))
 from (values
@@ -476,7 +476,7 @@ select is((select value from reader_results where name = 'run_results'), '2',
   'the role reads unfiltered tables in full');
 select is((select value from reader_results where name = 'company_name'), 'Quill Dataset Co',
   'the role reads the Company name it needs to scrub');
-select is((select value from reader_results where name = 'head'), '20261030163102',
+select is((select value from reader_results where name = 'head'), '20261030180000',
   'the role reads the head through the backup schema state function');
 select is((select value from reader_results where name = 'consent'), 'false',
   'the role reads the consent helper, which is closed without a policy');
@@ -529,13 +529,13 @@ select throws_ok(pg_catalog.format('delete from app.training_dataset_releases wh
   '55000', null, 'a release cannot be deleted');
 select throws_ok(pg_catalog.format(
   'insert into app.training_dataset_releases (as_of, source_project_ref, source_environment, schema_revision, code_sha, projection_version, evaluator_version, redaction_version, consent_policy_rule, pseudonym_key_id, selection_json, row_counts_json, manifest_checksum, created_by_member_id) values (%L, %L, %L, %L, %L, 1, 1, 1, %L, %L, %L, %L, %L, %L)',
-  '2026-10-12 00:00:00+00', 'abcdefghij0123456789', 'staging', '20261030163102',
+  '2026-10-12 00:00:00+00', 'abcdefghij0123456789', 'staging', '20261030180000',
   '0123456789abcdef0123456789abcdef01234567', 'company_training_use_allowed_at:v1', '0123456789abcdef',
   '{}', '{}', pg_catalog.repeat('f', 64), pg_temp.tid(11)),
   '23514', null, 'the table refuses a non-production source even from the owner');
 select throws_ok(pg_catalog.format(
   'insert into app.training_dataset_releases (as_of, source_project_ref, source_environment, schema_revision, code_sha, projection_version, evaluator_version, redaction_version, consent_policy_rule, pseudonym_key_id, selection_json, row_counts_json, manifest_checksum, created_by_member_id) values (%L, %L, %L, %L, %L, 1, 1, 1, %L, %L, %L, %L, %L, %L)',
-  pg_catalog.now() + interval '1 day', 'abcdefghij0123456789', 'production', '20261030163102',
+  pg_catalog.now() + interval '1 day', 'abcdefghij0123456789', 'production', '20261030180000',
   '0123456789abcdef0123456789abcdef01234567', 'company_training_use_allowed_at:v1', '0123456789abcdef',
   '{}', '{}', pg_catalog.repeat('f', 64), pg_temp.tid(11)),
   '23514', null, 'the table refuses an as-of instant after the row');

@@ -2102,7 +2102,20 @@ export {
   type SourcingChecklistRescorePort,
 } from "./sourcing-checklist-rescore.ts";
 export {
+  unavailableExaSourcingRunSearch,
   unavailableSourcingRunSearch,
+  unknownExaCallMetadata,
+  type AnySourcingRunSearchPort,
+  type ExaCallMetadata,
+  type ExaCallOutcome,
+  type ExaDateRange,
+  type ExaPersonEducationEntry,
+  type ExaPersonEntity,
+  type ExaPersonWorkHistoryEntry,
+  type ExaSourcingRunSearchOutcome,
+  type ExaSourcingRunSearchPort,
+  type ExaSourcingRunSearchRequest,
+  type ExaSourcingRunSearchRow,
   type SourcingRunSearchCallContext,
   type SourcingRunSearchErrorCode,
   type SourcingRunSearchMetadata,
@@ -2110,6 +2123,13 @@ export {
   type SourcingRunSearchPort,
   type SourcingRunSearchRequest,
 } from "./sourcing-run-search-port.ts";
+export {
+  unavailableSourcingCompanyLookup,
+  type SourcingCompanyLookupCompany,
+  type SourcingCompanyLookupOutcome,
+  type SourcingCompanyLookupPort,
+  type SourcingCompanyLookupRequest,
+} from "./sourcing-company-lookup-port.ts";
 export {
   dismissUnmatchedReplyOutcomes,
   isUnmatchedLinkEligibleMembershipState,

@@ -51,6 +51,7 @@ import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run"
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
+import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createLinkedInProfileEnrich } from "../../../lib/linkedin-profile-enrich";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
@@ -179,6 +180,9 @@ function createHandlers(config: WorkflowsConfig) {
       : createOpenAISourcingProfileJudge(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
+  // Composed with no caller yet; the scan and chat-agent functions take these
+  // ports (PRO-484, PRO-485).
+  const exaSourcing = createExaSourcingPorts(config);
   const sourcingCompanyFactsProvider = createSourcingCompanyFacts(config);
   // S3 (PRO-302): `ensureCompanyFacts`'s own in-process admission wait needs
   // a real timer, not an Inngest step -- it runs inside one `step.run` and
@@ -311,6 +315,8 @@ function createHandlers(config: WorkflowsConfig) {
   );
   return {
     database,
+    // Handed back rather than dropped: no function consumes the Exa ports yet.
+    exaSourcing,
     handlers: serve({
       client,
       functions: [

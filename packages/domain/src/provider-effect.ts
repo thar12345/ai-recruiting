@@ -13,7 +13,13 @@
  * send.
  */
 
-export type OutreachProvider = "crust" | "heyreach" | "instantly" | "slack";
+/**
+ * `exa` is a paid read rather than a send. It shares the provider-effect
+ * fence (`provider_effect:exa`) because Exa documents no idempotency key, so a
+ * lost response after dispatch is as unrecoverable as a lost send.
+ */
+export type OutreachProvider =
+  "crust" | "exa" | "heyreach" | "instantly" | "slack";
 
 /**
  * `accepted` and `confirmed` are separate on purpose. `accepted` means the

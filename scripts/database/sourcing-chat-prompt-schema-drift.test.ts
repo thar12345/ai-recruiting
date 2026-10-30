@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import Ajv from "ajv";
 
 import {
   sourcingChatQuestionsJsonSchema,
+  sourcingChatTurnEnvelopeVersion,
+  sourcingChatTurnOutputJsonSchemaV6,
+  sourcingChatTurnOutputSchemaV6,
   sourcingChecklistSpecSchema,
   sourcingChecklistSpecJsonSchema,
+  sourcingChecklistSpecV2JsonSchema,
+  sourcingChecklistSpecV2Schema,
   sourcingSearchCriterionSchema,
   sourcingSearchSpecJsonSchema,
 } from "@provena/contracts";
@@ -503,4 +508,437 @@ test("legacy ranking provider schema admits the runtime judgement criterion", ()
     sourcingSearchCriterionSchema.safeParse(criterion).success,
     true,
   );
+});
+
+// The envelope version a stored prompt schema asks the model to produce: v6
+// puts `schemaVersion: 6` in the model output, v5 and earlier carry no such
+// property.
+const legacyEnvelopeVersion = 5;
+const migrationDirectory = new URL(
+  "../../supabase/migrations/",
+  import.meta.url,
+);
+
+async function newestPromptMigration(): Promise<
+  Readonly<{ file: string; schema: Record<string, unknown> }>
+> {
+  const pattern = /^\d+_sourcing_chat_prompt_v(\d+)\.sql$/u;
+  const candidates = (await readdir(migrationDirectory))
+    .map((file) => ({ file, version: Number(pattern.exec(file)?.[1]) }))
+    .filter(({ version }) => Number.isInteger(version));
+  assert.ok(
+    candidates.length > 0,
+    "a sourcing chat prompt migration must exist",
+  );
+  const newest = candidates.reduce((best, candidate) =>
+    candidate.version > best.version ? candidate : best,
+  );
+  const match = schemaPattern.exec(await readMigration(newest.file));
+  assert.ok(match, `${newest.file} must embed a $schema$-delimited schema`);
+  return { file: newest.file, schema: JSON.parse(match[1]!) };
+}
+
+function envelopeVersionOf(schema: Record<string, unknown>): number {
+  const properties = schema.properties as {
+    schemaVersion?: { const?: unknown };
+  };
+  return properties.schemaVersion?.const === undefined
+    ? legacyEnvelopeVersion
+    : Number(properties.schemaVersion.const);
+}
+
+test("the newest sourcing chat prompt migration embeds the schema its envelope version's contract defines", async () => {
+  const { file, schema } = await newestPromptMigration();
+  const version = envelopeVersionOf(schema);
+  if (version === sourcingChatTurnEnvelopeVersion) {
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(schema)),
+      JSON.parse(JSON.stringify(sourcingChatTurnOutputJsonSchemaV6)),
+      `${file} must embed sourcingChatTurnOutputJsonSchemaV6 exactly`,
+    );
+    return;
+  }
+  assert.equal(
+    version,
+    legacyEnvelopeVersion,
+    `${file} embeds envelope version ${String(version)}, which has no contract to compare against`,
+  );
+  const envelope = schema as {
+    readonly $defs: unknown;
+    readonly properties: {
+      readonly questions: unknown;
+      readonly spec: { readonly anyOf: readonly unknown[] };
+    };
+  };
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify({
+        ...(envelope.properties.spec.anyOf[1] as object),
+        $defs: envelope.$defs,
+      }),
+    ),
+    JSON.parse(JSON.stringify(sourcingChecklistSpecJsonSchema)),
+    `${file}'s checklist branch must match sourcingChecklistSpecJsonSchema`,
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(envelope.properties.questions)),
+    JSON.parse(JSON.stringify(sourcingChatQuestionsJsonSchema)),
+    `${file}'s questions must match sourcingChatQuestionsJsonSchema`,
+  );
+});
+
+const queryPlan = {
+  schemaVersion: 1,
+  variants: [
+    { query: "SDRs in New York at fintech startups", numResults: 25 },
+    { query: "sales development reps in NYC", numResults: 10 },
+  ],
+};
+
+function specV2(overrides: Record<string, unknown> = {}) {
+  return {
+    kind: "checklist",
+    schemaVersion: 2,
+    queryPlan,
+    ranking: [
+      {
+        kind: "signal",
+        signal: "named_company_experience",
+        text: null,
+        weight: "high",
+        values: ["Ramp"],
+        companyIds: ["ramp-com"],
+        min: null,
+        max: null,
+      },
+      {
+        kind: "judgement",
+        signal: null,
+        text: "Has built developer tools",
+        weight: "medium",
+        values: null,
+        companyIds: null,
+        min: null,
+        max: null,
+      },
+    ],
+    requirements: [
+      {
+        id: "worked-at-ramp",
+        label: "Worked at Ramp",
+        rule: {
+          kind: "employer",
+          quantifier: "any",
+          companyIds: ["ramp-com"],
+          values: ["Ramp"],
+          definitionId: null,
+          scope: null,
+          min: null,
+          max: null,
+          text: null,
+          minMonths: null,
+          value: null,
+        },
+        allowance: { min: null, max: null },
+        origin: "agent",
+      },
+      {
+        id: "growth-employer",
+        label: "Worked at a growth startup",
+        rule: {
+          kind: "employer_definition",
+          quantifier: "any",
+          companyIds: null,
+          values: null,
+          definitionId: "growth-startups",
+          scope: null,
+          min: null,
+          max: null,
+          text: null,
+          minMonths: 6,
+          value: null,
+        },
+        allowance: { min: 10, max: null },
+        origin: "assumed",
+      },
+    ],
+    definitions: [
+      {
+        id: "growth-startups",
+        name: "Growth startups",
+        kind: "company_class",
+        predicate: {
+          foundedAfter: 2015,
+          minTotalRaisedUsd: 10_000_000,
+          fundingStages: ["series_a", "series_b"],
+          minHeadcount: null,
+          maxHeadcount: 500,
+          raisedWithinMonths: 24,
+        },
+      },
+    ],
+    notes: { assumptions: ["Recent means the last two years."], answers: [] },
+    ...overrides,
+  };
+}
+
+const proposalPromptText = "SDRs in New York who worked at a growth startup.";
+
+function envelopeV6(overrides: Record<string, unknown> = {}) {
+  return {
+    schemaVersion: 6,
+    kind: "proposal",
+    reply: "Here is the persona I would search for.",
+    assumptions: ["Recent means the last two years."],
+    components: [
+      { kind: "text", paragraphs: ["I read this as a New York SDR search."] },
+      {
+        kind: "company_list",
+        title: null,
+        companies: [
+          {
+            providerCompanyId: "ramp-com",
+            name: "Ramp",
+            headcount: null,
+            note: "Spend management",
+          },
+        ],
+      },
+      {
+        kind: "fact_list",
+        title: "Search",
+        facts: [{ label: "Variants", value: "2" }],
+      },
+      {
+        kind: "suggested_actions",
+        actions: [
+          { id: "widen", label: "Widen it", message: "Widen the search." },
+        ],
+      },
+    ],
+    questions: null,
+    proposal: {
+      promptText: proposalPromptText,
+      additions: [{ start: 0, end: 4 }],
+      spec: specV2(),
+    },
+    ...overrides,
+  };
+}
+
+const optionQuestions = [
+  {
+    id: "location-scope",
+    prompt: "Which locations count?",
+    options: [
+      { id: "metro", label: "The metro area" },
+      { id: "city", label: "The city only" },
+    ],
+    defaultOptionId: null,
+    allowFreeText: true,
+  },
+];
+
+// The provider schema is what OpenAI enforces and the zod schema is what the
+// application enforces after it; each instance here is checked against both,
+// so a constraint written in one and forgotten in the other fails the test.
+test("envelope v6's provider schema and runtime schema agree on representative turns", () => {
+  const ajv = new Ajv({ strict: false });
+  const providerValidate = ajv.compile(sourcingChatTurnOutputJsonSchemaV6);
+  const withoutKey = (key: string) => {
+    const turn: Record<string, unknown> = envelopeV6();
+    delete turn[key];
+    return turn;
+  };
+  const cases: readonly (readonly [string, unknown, boolean])[] = [
+    ["a proposal turn", envelopeV6(), true],
+    [
+      "an answer turn",
+      envelopeV6({ kind: "answer", proposal: null, components: [] }),
+      true,
+    ],
+    [
+      "a clarify turn",
+      envelopeV6({
+        kind: "clarify",
+        proposal: null,
+        questions: optionQuestions,
+      }),
+      true,
+    ],
+    ["a turn missing a key", withoutKey("assumptions"), false],
+    ["a turn with an extra key", envelopeV6({ extra: true }), false],
+    [
+      "a turn carrying a code-written component",
+      envelopeV6({
+        components: [{ kind: "locked_notice", reason: "crust_era" }],
+      }),
+      false,
+    ],
+    [
+      "a turn with seven components",
+      envelopeV6({
+        components: Array(7).fill({ kind: "text", paragraphs: ["Hello."] }),
+      }),
+      false,
+    ],
+    [
+      "a plan of 26 variants",
+      envelopeV6({
+        proposal: {
+          promptText: proposalPromptText,
+          additions: [],
+          spec: specV2({
+            queryPlan: {
+              schemaVersion: 1,
+              variants: Array(26).fill({ query: "SDRs", numResults: 10 }),
+            },
+          }),
+        },
+      }),
+      false,
+    ],
+    [
+      "a variant of 101 results",
+      envelopeV6({
+        proposal: {
+          promptText: proposalPromptText,
+          additions: [],
+          spec: specV2({
+            queryPlan: {
+              schemaVersion: 1,
+              variants: [{ query: "SDRs", numResults: 101 }],
+            },
+          }),
+        },
+      }),
+      false,
+    ],
+    [
+      "a spec still carrying v1 pool filters",
+      envelopeV6({
+        proposal: {
+          promptText: proposalPromptText,
+          additions: [],
+          spec: specV2({ filters: [], sort: "stable" }),
+        },
+      }),
+      false,
+    ],
+    [
+      "a numeric company id",
+      envelopeV6({
+        proposal: {
+          promptText: proposalPromptText,
+          additions: [],
+          spec: specV2({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "company_set",
+                text: null,
+                weight: "high",
+                values: ["Ramp"],
+                companyIds: [4242],
+                min: null,
+                max: null,
+              },
+            ],
+          }),
+        },
+      }),
+      false,
+    ],
+    [
+      "the dropped employer_growth signal",
+      envelopeV6({
+        proposal: {
+          promptText: proposalPromptText,
+          additions: [],
+          spec: specV2({
+            ranking: [
+              {
+                kind: "signal",
+                signal: "employer_growth",
+                text: null,
+                weight: "high",
+                values: null,
+                companyIds: null,
+                min: null,
+                max: null,
+              },
+            ],
+          }),
+        },
+      }),
+      false,
+    ],
+  ];
+  for (const [name, instance, valid] of cases) {
+    assert.equal(
+      providerValidate(instance),
+      valid,
+      `${name}: provider schema ${JSON.stringify(providerValidate.errors)}`,
+    );
+    assert.equal(
+      sourcingChatTurnOutputSchemaV6.safeParse(instance).success,
+      valid,
+      `${name}: runtime schema`,
+    );
+  }
+});
+
+// What JSON Schema cannot express stays the runtime schema's to enforce; this
+// pins the cases the provider schema lets through so they are never mistaken
+// for a gap in the runtime schema.
+test("envelope v6's runtime schema enforces what the provider schema cannot", () => {
+  const providerValidate = new Ajv({ strict: false }).compile(
+    sourcingChatTurnOutputJsonSchemaV6,
+  );
+  const kindMismatch = envelopeV6({ kind: "clarify" });
+  assert.equal(providerValidate(kindMismatch), true);
+  assert.equal(
+    sourcingChatTurnOutputSchemaV6.safeParse(kindMismatch).success,
+    false,
+  );
+
+  const overlapping = envelopeV6({
+    proposal: {
+      promptText: proposalPromptText,
+      additions: [
+        { start: 0, end: 10 },
+        { start: 5, end: 12 },
+      ],
+      spec: specV2(),
+    },
+  });
+  assert.equal(providerValidate(overlapping), true);
+  assert.equal(
+    sourcingChatTurnOutputSchemaV6.safeParse(overlapping).success,
+    false,
+  );
+});
+
+test("checklist spec v2's provider schema and runtime schema agree", () => {
+  const providerValidate = new Ajv({ strict: false }).compile(
+    sourcingChecklistSpecV2JsonSchema,
+  );
+  assert.equal(
+    providerValidate(specV2()),
+    true,
+    JSON.stringify(providerValidate.errors),
+  );
+  assert.equal(sourcingChecklistSpecV2Schema.safeParse(specV2()).success, true);
+  const v1 = {
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [],
+    ranking: [],
+    sort: "stable",
+    requirements: [],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  };
+  assert.equal(providerValidate(v1), false);
+  assert.equal(sourcingChecklistSpecV2Schema.safeParse(v1).success, false);
 });

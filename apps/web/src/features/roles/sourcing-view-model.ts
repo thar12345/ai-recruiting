@@ -11,6 +11,7 @@ import {
 import {
   forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
+  isSourcingCrustSearchSpec,
   sourcingChecklistAllowanceUnit,
   sourcingChecklistDefaultAllowance,
   sourcingFilterDisplayGroups,
@@ -989,10 +990,17 @@ export function toSourcingWorkspaceView(
   roleId: string,
   options: Readonly<{ threadNotFound?: boolean }> = {},
 ): SourcingWorkspaceView {
-  const spec = snapshot.currentVersion?.spec ?? null;
+  const storedSpec = snapshot.currentVersion?.spec ?? null;
+  // A checklist v2 spec has a query plan instead of pool filters, chips and a
+  // sort, none of which this view shows.
+  const spec =
+    storedSpec !== null && isSourcingCrustSearchSpec(storedSpec)
+      ? storedSpec
+      : null;
   const chips = spec === null ? [] : describeSourcingSearchChips(spec);
   const turns = Object.freeze(snapshot.turns.map(toTurnView));
-  const hasFilters = (spec?.filters.length ?? 0) > 0;
+  const hasFilters =
+    spec === null ? storedSpec !== null : spec.filters.length > 0;
   const isChecklist = spec !== null && isSourcingChecklistSpec(spec);
   const isApproved =
     snapshot.approval !== null &&
