@@ -285,6 +285,7 @@ export {
   createCampaignPublicationRepository,
   type CampaignPublicationQueryExecutor,
 } from "./campaign-publication-repository.ts";
+export { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
 export {
   createCampaignMembersRepository,
   type CampaignMembersReadTransaction,

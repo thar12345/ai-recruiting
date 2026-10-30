@@ -53,6 +53,7 @@ import type {
   PublishCampaignMembersPort,
   ReadyPoolPort,
   PublicationBatchDismissalPort,
+  CampaignBounceAcknowledgementPort,
   CampaignMembersSnapshotPort,
   CampaignSequencePort,
   SourcingAnalysisPort,
@@ -306,6 +307,7 @@ import { verifiedPostgresConnection } from "./transport-security.ts";
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
 
 import { createCampaignPublicationRepository } from "./campaign-publication-repository.ts";
+import { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
 import {
   createCampaignMembersRepository,
   type CampaignMembersOptionalReaderFactories,
@@ -357,6 +359,7 @@ export interface Database
     PublishCampaignMembersPort,
     ReadyPoolPort,
     PublicationBatchDismissalPort,
+    CampaignBounceAcknowledgementPort,
     CampaignMembersSnapshotPort,
     CampaignSequencePort,
     SourcingAnalysisPort,
@@ -707,6 +710,10 @@ export function createDatabase(
     );
   };
   const publication = createCampaignPublicationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const bounceAcknowledgement = createCampaignBounceAcknowledgementRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3301,6 +3308,14 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return publication.dismissPublicationBatchSummary(...arguments_);
+    },
+    acknowledgeCampaignBounces: async (
+      ...arguments_: Parameters<
+        CampaignBounceAcknowledgementPort["acknowledgeCampaignBounces"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return bounceAcknowledgement.acknowledgeCampaignBounces(...arguments_);
     },
     loadExportReplay: async (
       ...arguments_: Parameters<HeyReachExportPorts["loadExportReplay"]>
