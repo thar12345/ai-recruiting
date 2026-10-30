@@ -133,8 +133,10 @@ update app.campaigns set current_version_id=pg_temp.ss(32),lock_version=lock_ver
 reset role;
 
 -- Original calendar remains immutable; only the effective timezone changes.
+-- A fixed offset keeps every original window below the grant's 24-hour limit,
+-- including when the three-day fixture crosses a daylight-saving fall-back.
 set local role provena_migrator;
-update app.sending_policy set send_time_zone='America/Chicago' where id;
+update app.sending_policy set send_time_zone='Etc/GMT+6' where id;
 update scoped_results set value=scoped_results.value||calendar.value from (
  select jsonb_build_object('days',jsonb_agg(jsonb_build_object('policyDay',day_value,'opensAt',to_char(window_start_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
  'closesAt',to_char(window_end_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'dailyAllowanceCeiling',30) order by day_value),
