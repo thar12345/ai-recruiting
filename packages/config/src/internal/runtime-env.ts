@@ -90,6 +90,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INSTANTLY_API_KEY",
   "INSTANTLY_WEBHOOK_SECRET",
   "CRUSTDATA_API_KEY",
+  "EXA_API_KEY",
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "SLACK_BOT_TOKEN",
   "SLACK_CORE_MEMBER_USER_IDS",
@@ -155,6 +156,7 @@ const workflowsSchema = z.object({
   INSTANTLY_API_KEY: optionalStringSchema,
   INSTANTLY_WEBHOOK_SECRET: optionalStringSchema,
   CRUSTDATA_API_KEY: optionalStringSchema,
+  EXA_API_KEY: optionalStringSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
@@ -253,6 +255,11 @@ export interface WorkflowsConfig
   readonly instantlyApiKey?: string;
   readonly instantlyWebhookSecret?: string;
   readonly crustDataApiKey?: string;
+  /**
+   * `EXA_API_KEY` alone selects the Exa people and company search adapters;
+   * there is no separate gate. Unset, both answer `provider_not_configured`.
+   */
+  readonly exaApiKey?: string;
   /**
    * Exact-`1` `SLACK_CLIENT_APPROVAL_ENABLED`. With `SLACK_BOT_TOKEN` it
    * selects the Slack Web API client for the Slack workers; otherwise every
@@ -574,6 +581,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
     INSTANTLY_WEBHOOK_SECRET: environment.INSTANTLY_WEBHOOK_SECRET,
     CRUSTDATA_API_KEY: environment.CRUSTDATA_API_KEY,
+    EXA_API_KEY: environment.EXA_API_KEY,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     SLACK_CORE_MEMBER_USER_IDS: environment.SLACK_CORE_MEMBER_USER_IDS,
@@ -734,6 +742,12 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  if (parsed.EXA_API_KEY !== undefined) {
+    pushIssue(
+      issues,
+      rejectPlaceholder(parsed.APP_ENV, "EXA_API_KEY", parsed.EXA_API_KEY),
+    );
+  }
   validateSlackClientApproval(
     parsed.APP_ENV,
     parsed.SLACK_CLIENT_APPROVAL_ENABLED,
@@ -791,6 +805,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.CRUSTDATA_API_KEY === undefined
       ? {}
       : { crustDataApiKey: parsed.CRUSTDATA_API_KEY }),
+    ...(parsed.EXA_API_KEY === undefined
+      ? {}
+      : { exaApiKey: parsed.EXA_API_KEY }),
     slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
     slackCoreMemberUserIds: Object.freeze(slackCoreMemberUserIds),
     ...(parsed.SLACK_SIGNING_SECRET === undefined

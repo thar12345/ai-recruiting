@@ -27,6 +27,14 @@
     "./sourcing-judgement/openai": "./src/sourcing-judgement/openai-sourcing-profile-judge.ts",
     "./triage/openai-message-drafter": "./src/triage/openai-message-drafter.ts",
     "./triage/openai-reply-classifier": "./src/triage/openai-reply-classifier.ts",
+    "./exa": {
+      "types": "./src/exa/index.ts",
+      "default": "./src/exa/index.ts"
+    },
+    "./exa/contract": {
+      "types": "./src/exa/contract.ts",
+      "default": "./src/exa/contract.ts"
+    },
     "./crust": {
       "types": "./src/crust/index.ts",
       "default": "./src/crust/index.ts"
