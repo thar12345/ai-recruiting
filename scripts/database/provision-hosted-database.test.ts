@@ -2425,6 +2425,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 355"]),
     version: "20261030202059",
   }),
+  Object.freeze({
+    filename: "20261030230042_settle_company_brain_prompt_switch.sql",
+    name: "settle_company_brain_prompt_switch",
+    statements: Object.freeze(["select 356"]),
+    version: "20261030230042",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4129,24 +4135,39 @@ test("retired production submission bridge stays closed once the head moves past
 });
 
 test("Company Brain maintenance accepts exact source and resumable boundaries only", () => {
-  const target = "20261030202059";
+  const target = "20261030230042";
   const accepted = [
     ["20261028000544", "20261028000544"],
     ["20261030175501", "20261030175501"],
     ["20261030183436", "20261030175501"],
-    [target, target],
+    ["20261030202059", "20261030202059"],
+    [target, "20261030202059"],
   ] as const;
   for (const [head, floor] of accepted) {
     assert.equal(
-      isReviewedOutreachContractBridge(head, floor, target, target),
+      isReviewedOutreachContractBridge(head, floor, target, "20261030202059"),
       true,
     );
     assert.equal(
-      isReviewedOutreachContractBridge(head, floor, "20261030202060", target),
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261030230043",
+        "20261030202059",
+      ),
       false,
     );
     assert.equal(
       isReviewedOutreachContractBridge(head, floor, target, "20261028000544"),
+      false,
+    );
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261030202059",
+        "20261030202059",
+      ),
       false,
     );
     assert.equal(
@@ -4166,10 +4187,10 @@ test("Company Brain maintenance accepts exact source and resumable boundaries on
     ["20261030183436", "20261030183436"],
     ["20261030183437", "20261030175501"],
     [target, "20261030175501"],
-    ["20261030202060", target],
+    ["20261030230043", "20261030202059"],
   ] as const)
     assert.equal(
-      isReviewedOutreachContractBridge(head, floor, target, target),
+      isReviewedOutreachContractBridge(head, floor, target, "20261030202059"),
       false,
     );
 });
@@ -4258,6 +4279,7 @@ test("Company Brain bridge confines source and runtime windows while older sourc
       ["20261028000544", "20261028000544"],
       ["20261030175501", "20261030175501"],
       ["20261030183436", "20261030175501"],
+      ["20261030202059", "20261030202059"],
       [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
     ] as const) {
       revision = head;
