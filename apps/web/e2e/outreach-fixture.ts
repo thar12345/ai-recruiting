@@ -1907,3 +1907,19 @@ export async function readLatestCampaignCopyDraft(
     },
   );
 }
+
+export async function readOrderedForwardingDomain(
+  roleId: string,
+): Promise<string | null> {
+  return withOwnerClient("provena_e2e_forwarding_read", async (owner) => {
+    const result = await owner.query<{ forwarding_domain: string | null }>(
+      `select company_domain.forwarding_domain::text
+       from app.sending_domains as domain
+       join app.company_sending_domains as company_domain
+         on company_domain.id = domain.company_sending_domain_id
+       where domain.role_id = $1::uuid and domain.status <> 'retired'`,
+      [roleId],
+    );
+    return result.rows[0]?.forwarding_domain ?? null;
+  });
+}

@@ -5323,12 +5323,13 @@ model submission_decision_corrections {
 }
 
 model company_sending_domains {
-  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id      String            @db.Uuid
-  domain_name     String            @unique(map: "company_sending_domains_name_key") @db.Citext
-  created_at      DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  companies       companies         @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "company_sending_domains_company_fkey")
-  sending_domains sending_domains[]
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id        String            @db.Uuid
+  domain_name       String            @unique(map: "company_sending_domains_name_key") @db.Citext
+  created_at        DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  forwarding_domain String?
+  companies         companies         @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "company_sending_domains_company_fkey")
+  sending_domains   sending_domains[]
 
   @@unique([id, company_id, domain_name], map: "company_sending_domains_identity_key")
   @@schema("app")

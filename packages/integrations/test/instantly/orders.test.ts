@@ -17,6 +17,7 @@ installNetworkGuard();
 
 const ORDER: DomainOrderRequest = Object.freeze({
   domainName: DOMAIN,
+  forwardingDomain: "northwind.io",
   mailboxes: Object.freeze([
     Object.freeze({ firstName: "Sarah", lastName: "Chen", localPart: "sarah" }),
     Object.freeze({
@@ -239,6 +240,7 @@ describe("simulateDomainOrder", () => {
     ["unavailable_domains", "domain_unavailable"],
     ["blacklist_domains", "domain_restricted"],
     ["invalid_domains", "domain_invalid"],
+    ["invalid_forwarding_domains", "domain_invalid"],
     ["payment_failed", "payment_failed"],
     ["provider_unavailable", "provider_unavailable"],
     ["unsupported_provider", "unsupported"],
@@ -444,6 +446,27 @@ describe("placeDomainOrder", () => {
 });
 
 describe("listOrderedDomains", () => {
+  it("preserves the complete forwarding destination for reconciliation", async () => {
+    const forwardingDomain =
+      "https://other-company.test/Careers?team=Engineering#OpenRoles";
+    const harness = createHarness(() =>
+      jsonResponse({
+        items: [orderedDomainRow({ forwarding_domain: forwardingDomain })],
+        next_starting_after: "",
+      }),
+    );
+
+    const outcome = await harness.adapter.listOrderedDomains(context());
+
+    expect(outcome).toMatchObject({
+      outcome: "accepted",
+      value: [{ forwardingDomain }],
+    });
+    expect(JSON.stringify(harness.events)).not.toMatch(
+      /other-company|Careers|Engineering|OpenRoles/u,
+    );
+  });
+
   it("maps an empty estate", async () => {
     const harness = createHarness(() =>
       jsonResponse(fixture("dfy-orders-empty.json")),

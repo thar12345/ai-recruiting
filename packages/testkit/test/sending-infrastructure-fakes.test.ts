@@ -48,6 +48,7 @@ const orderRequest: DomainOrderRequest = Object.freeze({
     }),
   ]),
   orderType: "dfy",
+  forwardingDomain: "company.example.test",
   product: "google",
 });
 

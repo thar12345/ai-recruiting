@@ -2408,10 +2408,16 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261028000544",
   }),
   Object.freeze({
-    filename: "20261030163627_chat_sourcing_exa_foundation.sql",
-    name: "chat_sourcing_exa_foundation",
+    filename: "20261030175501_ordered_domain_forwarding.sql",
+    name: "ordered_domain_forwarding",
     statements: Object.freeze(["select 353"]),
-    version: "20261030163627",
+    version: "20261030175501",
+  }),
+  Object.freeze({
+    filename: "20261030175700_chat_sourcing_exa_foundation.sql",
+    name: "chat_sourcing_exa_foundation",
+    statements: Object.freeze(["select 354"]),
+    version: "20261030175700",
   }),
 ]);
 
@@ -4215,31 +4221,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("retired Outreach bridge predicate refuses every once-reviewed boundary for the checked head", () => {
-  // The predicate is pinned to the October 28 target. The checked head has
-  // moved past it, so no boundary it once admitted is admitted for this head.
-  for (const [head, floor] of [
-    ["20261026070456", "20261021042258"],
-    ["20261026182753", "20261021042258"],
-    ["20261027234351", "20261021042258"],
-    ["20261027235255", "20261021042258"],
-    ["20261028000029", "20261021042258"],
-    ["20261028000544", "20261028000544"],
-    [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
-  ] as const) {
-    assert.equal(
-      isReviewedOutreachContractBridge(
-        head,
-        floor,
-        MAX_SCHEMA_REVISION,
-        MINIMUM_RUNTIME_SCHEMA_REVISION,
-      ),
-      false,
-    );
-  }
-});
-
-test("retired blank-subject bridge stays closed once the head moves past its pinned target while ordinary releases require the floor", async () => {
+test("blank-subject bridges stay retired and forwarding requires its runtime floor", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261026070456";
   let floor = "20261021042258";
@@ -4298,10 +4280,6 @@ test("retired blank-subject bridge stays closed once the head moves past its pin
       verifyHostedReleaseCompatibility(production, inventory),
     );
     statements.length = 0;
-    // The bridge was pinned to the October 28 blank-subject release it was
-    // reviewed for. Once the checked head moves past that release, every
-    // boundary it once admitted is refused on both projects. A later
-    // production contract transition needs its own reviewed bridge.
     for (const [head, minimum] of [
       ["20261026070456", "20261021042258"],
       ["20261026182753", "20261021042258"],
@@ -4324,8 +4302,10 @@ test("retired blank-subject bridge stays closed once the head moves past its pin
         ),
       );
     }
-    assert.ok(
-      !statements.some((sql) => sql.includes("private.current_schema_state")),
+    assert.equal(
+      statements.length,
+      0,
+      "retired bridges refuse before connecting",
     );
     await assert.rejects(
       verifyHostedReleaseCompatibility(

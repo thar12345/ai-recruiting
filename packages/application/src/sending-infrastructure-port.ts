@@ -79,9 +79,12 @@ export type MailboxOrderLine = Readonly<{
 export type DomainOrderRequest = Readonly<{
   domainName: string;
   mailboxes: readonly MailboxOrderLine[];
-  orderType: DomainOrderType;
   product: MailboxProduct;
-}>;
+}> &
+  (
+    | Readonly<{ orderType: "dfy"; forwardingDomain: string }>
+    | Readonly<{ orderType: "extra_accounts"; forwardingDomain?: never }>
+  );
 
 /**
  * Why an order cannot be placed, decided from the provider's enumerated
