@@ -54,6 +54,7 @@ import type { Translate } from "./results-evidence";
 import { ResultsFilters } from "./results-filters";
 import { ResultsPagination } from "./results-pagination";
 import { ResultsEmptyCard, ResultsPageEmpty } from "./results-empty";
+import { LinkedInImportDialog } from "./linkedin-import-dialog";
 import { ReviewFocusView } from "./review-focus-view";
 import {
   ReviewRunPicker,
@@ -242,6 +243,8 @@ type SourcingResultsProps = Readonly<{
   /** The `?candidate=` the server read: the Focus view's first selection. */
   candidateId: string | null;
   data: SourcingResultsData;
+  /** A LinkedIn import is running for this Role, so another cannot start. */
+  importActive?: boolean;
   reviewRuns: CandidateReviewRunsData;
   roleId: string;
   query: SourcingResultsPageQuery;
@@ -251,6 +254,7 @@ type SourcingResultsProps = Readonly<{
 function SourcingResultsContent({
   candidateId,
   data,
+  importActive = false,
   reviewRuns,
   roleId,
   query,
@@ -332,6 +336,7 @@ function SourcingResultsContent({
       : {
           runId: loadedView.run.id,
           runNumber: loadedView.run.runNumber,
+          source: loadedView.run.source,
           completedAt: loadedView.run.completedAt,
           undecidedCount:
             loadedView.run.status === "completed" && reviewRun !== null
@@ -495,6 +500,13 @@ function SourcingResultsContent({
           roleId={roleId}
           view={effectiveQuery.view}
         />
+        {threadId === null ? null : (
+          <LinkedInImportDialog
+            disabled={importActive}
+            roleId={roleId}
+            threadId={threadId}
+          />
+        )}
         {loadedView === null ? null : (
           <ReviewViewToggle
             choose={(view) =>
@@ -516,7 +528,7 @@ function SourcingResultsContent({
             )}
             href={`/roles/${roleId}/outreach` as Route}
           >
-            {t("reviewRuns.sendToOutreach", { count: readyCount })}
+            {t("reviewRuns.viewInOutreach", { count: readyCount })}
           </Link>
         ) : null}
       </div>
@@ -550,18 +562,33 @@ function SourcingResultsContent({
                     className="mr-1 inline size-3.5 animate-spin align-text-bottom motion-reduce:animate-none"
                   />
                 ) : null}
-                {data.view.run.kind === "checklist"
-                  ? t("results.summaryChecklist", {
-                      hiddenCount: data.view.run.hiddenCount,
-                      matchCount: data.view.run.matchCount,
-                      nearMissCount: data.view.run.nearMissCount,
-                      runNumber: data.view.run.runNumber,
-                    })
-                  : t("results.summary", {
-                      netNewCount: data.view.run.netNewCount,
-                      returnedCount: data.view.run.returnedCount,
-                      runNumber: data.view.run.runNumber,
-                    })}
+                {data.view.run.source === "linkedin_url_import"
+                  ? data.view.run.requestedByName === null
+                    ? t("results.summaryImportNoName", {
+                        date: new Date(data.view.run.createdAt),
+                        matchCount: data.view.run.matchCount,
+                        nearMissCount: data.view.run.nearMissCount,
+                        runNumber: data.view.run.runNumber,
+                      })
+                    : t("results.summaryImport", {
+                        date: new Date(data.view.run.createdAt),
+                        matchCount: data.view.run.matchCount,
+                        name: data.view.run.requestedByName,
+                        nearMissCount: data.view.run.nearMissCount,
+                        runNumber: data.view.run.runNumber,
+                      })
+                  : data.view.run.kind === "checklist"
+                    ? t("results.summaryChecklist", {
+                        hiddenCount: data.view.run.hiddenCount,
+                        matchCount: data.view.run.matchCount,
+                        nearMissCount: data.view.run.nearMissCount,
+                        runNumber: data.view.run.runNumber,
+                      })
+                    : t("results.summary", {
+                        netNewCount: data.view.run.netNewCount,
+                        returnedCount: data.view.run.returnedCount,
+                        runNumber: data.view.run.runNumber,
+                      })}
                 {data.view.run.status === "evaluating"
                   ? data.view.run.pendingJudgementCount > 0
                     ? t("results.scoringNoteJudgement", {
@@ -609,6 +636,7 @@ function SourcingResultsContent({
               data.view.run.status === "completed" &&
               totalCount > 0 ? (
                 <Progress
+                  aria-label={progressText}
                   aria-valuetext={progressText}
                   max={totalCount}
                   value={decidedCount}

@@ -1,6 +1,6 @@
 -- SND-20B exact effect admission. Synthetic rows only; no provider calls.
 begin;
-select plan(24);
+select plan(26);
 
 -- The real day-control loader reads the wall clock. Keep this positive fixture
 -- at least six hours from midnight; UTC 23:59 is outside a 0..1439 window.
@@ -267,12 +267,27 @@ update app.provider_campaigns set owner_claim_token=pg_temp.s20b(22),
 where id=pg_temp.s20b(10);
 reset role;
 set local session_replication_role = origin;
+set local role provena_release_operator;
+insert into s20b_results values('permanent-evidence',private.record_sending_release_capability_evidence(
+  pg_temp.s20b(2),'workspace-b','sha256:'||repeat('b',64),pg_temp.s20b_capabilities(),
+  clock_timestamp(),null,'sha256:'||repeat('d',64),pg_temp.s20b(1),pg_temp.s20b(201)));
+reset role;
+select is((select value->>'outcome' from s20b_results where name='permanent-evidence'),'recorded',
+  'non-expiring evidence is recorded through the protected operator');
+set local role provena_release_operator;
+insert into s20b_results values('permanent-authorization',private.authorize_sending_release(
+  (select (value->>'evidenceId')::uuid from s20b_results where name='permanent-evidence'),
+  pg_temp.s20b(1),'Synthetic non-expiring authority.',clock_timestamp()-interval '1 minute',
+  null,pg_temp.s20b(202),pg_temp.s20b(203)));
+reset role;
+select is((select value->>'outcome' from s20b_results where name='permanent-authorization'),'authorized',
+  'non-expiring approval supersedes the bounded approval');
 set local role provena_worker;
 insert into s20b_results values('resume',private.admit_sending_release_effect(
   pg_temp.s20b(52),pg_temp.s20b(22),3,pg_temp.s20b(82),1,
   'sha256:'||repeat('b',64),pg_temp.s20b(62)));
 select is((select value->>'outcome' from s20b_results where name='resume'),'admitted',
-  'individual lead resume is admitted from its exact claimed control');
+  'individual lead resume is admitted with non-expiring authority and its exact claimed control');
 select is(private.admit_sending_release_effect(pg_temp.s20b(53),pg_temp.s20b(24),4,
     pg_temp.s20b(84),1,'sha256:'||repeat('b',64),pg_temp.s20b(65))->>'outcome','operation_not_admitted',
   'campaign pause remains available without creating release admission');
@@ -288,7 +303,8 @@ select is((select pg_catalog.count(*)::integer from app.sending_release_effect_a
   'the ledger contains one row for each admitted spend-increasing effect');
 select ok((select bool_and(a.provider_connection_id=pg_temp.s20b(2)
     and a.provider_workspace_key='workspace-b'
-    and a.authorization_generation=1 and a.capability_evidence_id is not null
+    and a.authorization_generation=case when a.effect_kind='lead_resume' then 2 else 1 end
+    and a.capability_evidence_id is not null
     and a.effect_scope='provider_effect:instantly'
     and a.effect_claim_token is not null and a.effect_claim_generation=1)
   from app.sending_release_effect_admissions a),
@@ -302,7 +318,7 @@ select throws_ok($$delete from app.sending_release_effect_admissions$$,
 
 set local role provena_release_operator;
 insert into s20b_results values('revoked',private.revoke_sending_release_authorization(
-  (select (value->>'authorizationId')::uuid from s20b_results where name='authorization'),
+  (select (value->>'authorizationId')::uuid from s20b_results where name='permanent-authorization'),
   pg_temp.s20b(1),'Synthetic revocation.',pg_temp.s20b(70),pg_temp.s20b(71)));
 set local role provena_migrator;
 select is((select value->>'outcome' from s20b_results where name='revoked'),'revoked',
@@ -334,7 +350,7 @@ set local session_replication_role = origin;
 set local role provena_worker;
 select is(private.admit_sending_release_effect(pg_temp.s20b(55),pg_temp.s20b(26),6,
     pg_temp.s20b(83),1,'sha256:'||repeat('b',64),pg_temp.s20b(72))->>'outcome','authorization_revoked',
-  'a revocation committed before admission closes the effect boundary');
+  'revoking non-expiring approval closes the effect boundary without restoring bounded authority');
 set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.sending_release_effect_admissions),3,
   'failed and unauthorized attempts append no admission evidence');

@@ -29,9 +29,12 @@ import type {
   SourcingScanStopReason,
   SourcingSignalScores,
   SourcingChecklistEvidence,
+  StopSourcingRunCommand,
+  StopSourcingRunPortResult,
 } from "@provena/application";
 
 import { upgradeChecklistEvidenceToV6 } from "./sourcing-checklist-evidence-upgrade.ts";
+import { readSourcingRunSources } from "./sourcing-run-sources.ts";
 
 /**
  * Adapts the guarded sourcing-run doors in `private` to the application
@@ -229,6 +232,46 @@ function mapRequest(value: unknown): RequestSourcingRunPortResult {
     runNumber: row.runNumber,
     wasReplayed: row.wasReplayed,
   });
+}
+
+const stopOutcomes = [
+  "actor_forbidden",
+  "already_finished",
+  "already_stopped",
+  "invalid_request",
+  "not_found",
+  "not_stoppable",
+  "role_locked",
+  "role_not_found",
+  "stopped",
+] as const;
+
+function mapStop(
+  value: unknown,
+  command: StopSourcingRunCommand,
+): StopSourcingRunPortResult {
+  const rows = exactRows(value, ["outcome", "runId"]);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing run stop result.");
+  }
+  const row = rows[0]!;
+  const runId = readNullableUuid(row.runId);
+  if (
+    typeof row.outcome !== "string" ||
+    !stopOutcomes.includes(row.outcome as (typeof stopOutcomes)[number]) ||
+    runId === undefined
+  ) {
+    throw new Error("Invalid sourcing run stop result.");
+  }
+  const outcome = row.outcome as StopSourcingRunPortResult["outcome"];
+  if (outcome === "stopped" || outcome === "already_stopped") {
+    if (runId !== command.runId.toLowerCase()) {
+      throw new Error("Invalid sourcing run stop result.");
+    }
+  } else if (runId !== null && runId !== command.runId.toLowerCase()) {
+    throw new Error("Invalid sourcing run stop result.");
+  }
+  return Object.freeze({ outcome, runId });
 }
 
 function mapRescore(value: unknown): RequestSourcingRunRescorePortResult {
@@ -1056,6 +1099,8 @@ function mapResultsPage(
       nearMissCount: run.nearMissCount as number,
       hiddenCount: run.hiddenCount as number,
       pendingJudgementCount: run.pendingJudgementCount as number,
+      requestedByName: null,
+      source: "crust_search" as const,
     }),
   });
 }
@@ -1533,6 +1578,35 @@ export function createSourcingRunRepository(
         throw createError();
       }
     },
+    async stopSourcingRun(command: StopSourcingRunCommand) {
+      try {
+        const identifiers = [
+          command.actorMemberId,
+          command.actorAuthUserId,
+          command.roleId,
+          command.runId,
+          command.correlationId,
+        ].map(normalizeUuid);
+        if (identifiers.some((value) => value === null)) {
+          return Object.freeze({
+            outcome: "invalid_request" as const,
+            runId: null,
+          });
+        }
+        const rows = await execute`
+          select outcome, run_id as "runId"
+          from private.stop_sourcing_run(
+            ${identifiers[0]}::pg_catalog.uuid,
+            ${identifiers[1]}::pg_catalog.uuid,
+            ${identifiers[2]}::pg_catalog.uuid,
+            ${identifiers[3]}::pg_catalog.uuid,
+            ${identifiers[4]}::pg_catalog.uuid)
+        `;
+        return mapStop(rows, command);
+      } catch {
+        throw createError();
+      }
+    },
     async requestSourcingRunRescore(command: RequestSourcingRunRescoreCommand) {
       try {
         const identifiers = [
@@ -1857,7 +1931,27 @@ export function createSourcingRunRepository(
             ${identifiers[3]}::pg_catalog.uuid,
             ${command.review ?? "all"}::pg_catalog.text
           )`;
-        return mapResultsPage(rows, command.pageSize, identifiers[4] ?? null);
+        const page = mapResultsPage(
+          rows,
+          command.pageSize,
+          identifiers[4] ?? null,
+        );
+        if (page.outcome !== "loaded") return page;
+        // The run summary's source and requester come from their own read, so
+        // the results door keeps the shape an older web build decodes.
+        const sources = await readSourcingRunSources(execute, {
+          actorAuthUserId: command.actorAuthUserId,
+          actorMemberId: command.actorMemberId,
+          roleId: command.roleId,
+          runIds: [page.run.id],
+        });
+        const known = sources.get(page.run.id.toLowerCase());
+        return known === undefined
+          ? page
+          : Object.freeze({
+              ...page,
+              run: Object.freeze({ ...page.run, ...known }),
+            });
       } catch {
         throw createError();
       }

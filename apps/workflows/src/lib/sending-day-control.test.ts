@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SendingDayAuthorizationDatabaseStore } from "@provena/database";
+import * as application from "@provena/application";
 
 vi.mock("server-only", () => ({}));
 
@@ -16,6 +17,141 @@ const sanitizer = {
 };
 
 describe("SND-07 provider composition", () => {
+  it.each([
+    "held",
+    "review_required",
+    "day_authorization_required",
+    "lifecycle_unavailable",
+  ] as const)(
+    "keeps a protected %s refusal out of provider-failure exhaustion",
+    async (reason) => {
+      const ensure = vi
+        .spyOn(application, "ensureProviderCampaignDayAuthorization")
+        .mockResolvedValue({
+          outcome: "control_result",
+          result: { outcome: "blocked", reason },
+          intent: {
+            requestId: id(10),
+            providerCampaignId: id(1),
+            campaignId: id(11),
+            roleId: id(12),
+            companyId: id(13),
+            sendingInboxId: id(14),
+            providerConnectionId: id(15),
+            controlOrdinal: 1,
+            desiredGeneration: 1,
+            operation: "activate",
+            requestHash: "a".repeat(64),
+            subject: {
+              kind: "provider_campaign_transition",
+              id: id(2),
+              transitionKind: "authorize_day",
+            },
+          },
+        });
+      try {
+        const store: SendingDayAuthorizationDatabaseStore = {
+          loadNextSendingDayControl: vi.fn(),
+          listSendingDayRenewals: vi.fn(async () => [
+            { providerCampaignId: id(1), transitionId: id(2) },
+          ]),
+          failSendingDayCommand: vi.fn(async () => "failed" as const),
+          settleSendingDayControl: vi.fn(),
+          claimSendingDayControl: vi.fn(),
+          recheckSendingDayControl: vi.fn(),
+          readSendingDayControlSettlement: vi.fn(),
+          loadPauseSendingDayControl: vi.fn(),
+          loadSendingDayCommand: vi.fn(),
+        };
+        const runner = createProviderCampaignControlRunner({
+          store,
+          sanitizer,
+          provider: {
+            pauseCampaign: vi.fn(),
+            updateCampaignSequence: vi.fn(),
+            configureCampaignDay: vi.fn(),
+            activateCampaign: vi.fn(),
+            readCampaign: vi.fn(),
+          },
+        });
+        await expect(
+          runner.renew({
+            attempt: 8,
+            batchSize: 100,
+            correlationId: id(5),
+            now: new Date("2026-10-22T15:00:00Z"),
+            priorUnknownSettlement: null,
+          }),
+        ).resolves.toMatchObject({ outcome: "complete", failureCode: null });
+        expect(ensure).toHaveBeenCalledOnce();
+        expect(store.failSendingDayCommand).not.toHaveBeenCalled();
+      } finally {
+        ensure.mockRestore();
+      }
+    },
+  );
+
+  it("revisits both waiting mailboxes at opening without exhausting either day", async () => {
+    const opening = Date.parse("2026-10-22T13:00:00Z");
+    let now = opening - 8 * 60 * 60 * 1000;
+    const store: SendingDayAuthorizationDatabaseStore = {
+      loadNextSendingDayControl: vi.fn(async (request) => ({
+        request,
+        outcome:
+          now < opening ? ("waiting_window" as const) : ("complete" as const),
+      })),
+      listSendingDayRenewals: vi.fn(async () => [
+        { providerCampaignId: id(1), transitionId: id(2) },
+        { providerCampaignId: id(3), transitionId: id(4) },
+      ]),
+      failSendingDayCommand: vi.fn(async () => "failed" as const),
+      settleSendingDayControl: vi.fn(),
+      claimSendingDayControl: vi.fn(),
+      recheckSendingDayControl: vi.fn(),
+      readSendingDayControlSettlement: vi.fn(),
+      loadPauseSendingDayControl: vi.fn(),
+      loadSendingDayCommand: vi.fn(),
+    };
+    const provider = {
+      pauseCampaign: vi.fn(),
+      updateCampaignSequence: vi.fn(),
+      configureCampaignDay: vi.fn(),
+      activateCampaign: vi.fn(),
+      readCampaign: vi.fn(),
+    };
+    const runner = createProviderCampaignControlRunner({
+      store,
+      provider,
+      sanitizer,
+      now: () => new Date(now),
+    });
+    for (let attempt = 0; attempt <= 8; attempt++) {
+      await expect(
+        runner.renew({
+          attempt,
+          batchSize: 100,
+          correlationId: id(5),
+          now: new Date(now),
+          priorUnknownSettlement: null,
+        }),
+      ).resolves.toMatchObject({ outcome: "complete", failureCode: null });
+    }
+    expect(store.loadNextSendingDayControl).toHaveBeenCalledTimes(18);
+    expect(store.failSendingDayCommand).not.toHaveBeenCalled();
+    now = opening;
+    await expect(
+      runner.renew({
+        attempt: 0,
+        batchSize: 100,
+        correlationId: id(5),
+        now: new Date(now),
+        priorUnknownSettlement: null,
+      }),
+    ).resolves.toMatchObject({ outcome: "complete" });
+    expect(store.loadNextSendingDayControl).toHaveBeenCalledTimes(20);
+    expect(store.failSendingDayCommand).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     "resolves old liabilities before the current Resume loader (blocked=%s)",
     async (blocked) => {

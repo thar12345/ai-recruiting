@@ -7,8 +7,8 @@ import { verifiedPostgresConnection } from "@provena/database/transport-security
 const failureMessage = "Sending release authority operation failed.";
 const usageMessage = [
   "Usage:",
-  "  pnpm sending-release:authority record-capability --environment <local|staging|production> --provider-connection-id <uuid> --provider-workspace-key <key> --provider-credential-digest <sha256:hex> --evidence-digest <sha256:hex> --observed-at <timestamp> --valid-until <timestamp> --actor-member-id <uuid> --correlation-id <uuid>",
-  "  pnpm sending-release:authority authorize --environment <local|staging|production> --capability-evidence-id <uuid> --actor-member-id <uuid> --reason <reason> --valid-from <timestamp> --valid-until <timestamp> --idempotency-key <uuid> --correlation-id <uuid>",
+  "  pnpm sending-release:authority record-capability --environment <local|staging|production> --provider-connection-id <uuid> --provider-workspace-key <key> --provider-credential-digest <sha256:hex> --evidence-digest <sha256:hex> --observed-at <timestamp> --valid-until <timestamp|never> --actor-member-id <uuid> --correlation-id <uuid>",
+  "  pnpm sending-release:authority authorize --environment <local|staging|production> --capability-evidence-id <uuid> --actor-member-id <uuid> --reason <reason> --valid-from <timestamp> --valid-until <timestamp|never> --idempotency-key <uuid> --correlation-id <uuid>",
   "  pnpm sending-release:authority revoke --environment <local|staging|production> --authorization-id <uuid> --actor-member-id <uuid> --reason <reason> --idempotency-key <uuid> --correlation-id <uuid>",
 ].join("\n");
 const repository = "provena-eng/provena-os";
@@ -48,7 +48,7 @@ export type SendingReleaseAuthorityArguments =
       providerConnectionId: string;
       providerCredentialDigest: string;
       providerWorkspaceKey: string;
-      validUntil: string;
+      validUntil: string | null;
     }>
   | Readonly<{
       actorMemberId: string;
@@ -59,7 +59,7 @@ export type SendingReleaseAuthorityArguments =
       operation: "authorize";
       reason: string;
       validFrom: string;
-      validUntil: string;
+      validUntil: string | null;
     }>
   | Readonly<{
       actorMemberId: string;
@@ -115,6 +115,7 @@ interface EnvironmentVariables {
   readonly GITHUB_EVENT_NAME?: string | undefined;
   readonly GITHUB_REF?: string | undefined;
   readonly GITHUB_REPOSITORY?: string | undefined;
+  readonly GITHUB_SHA?: string | undefined;
   readonly PRODUCTION_SUPABASE_PROJECT_REF?: string | undefined;
   readonly PROVENA_GITHUB_ENVIRONMENT?: string | undefined;
   readonly STAGING_SUPABASE_PROJECT_REF?: string | undefined;
@@ -129,6 +130,7 @@ export function readEnvironment(): EnvironmentVariables {
     GITHUB_EVENT_NAME: process.env.GITHUB_EVENT_NAME,
     GITHUB_REF: process.env.GITHUB_REF,
     GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY,
+    GITHUB_SHA: process.env.GITHUB_SHA,
     PRODUCTION_SUPABASE_PROJECT_REF:
       process.env.PRODUCTION_SUPABASE_PROJECT_REF,
     PROVENA_GITHUB_ENVIRONMENT: process.env.PROVENA_GITHUB_ENVIRONMENT,
@@ -237,7 +239,10 @@ function approvedProductionInvocation(environment: EnvironmentVariables) {
   return (
     environment.GITHUB_ACTIONS === "true" &&
     environment.GITHUB_EVENT_NAME === "workflow_dispatch" &&
-    environment.GITHUB_REF === "refs/heads/main" &&
+    environment.GITHUB_SHA !== undefined &&
+    /^[a-f0-9]{40}$/u.test(environment.GITHUB_SHA) &&
+    environment.GITHUB_REF ===
+      `refs/heads/release-candidate/${environment.GITHUB_SHA}` &&
     environment.GITHUB_REPOSITORY === repository &&
     environment.PROVENA_GITHUB_ENVIRONMENT === "production"
   );
@@ -372,7 +377,7 @@ export function parseSendingReleaseAuthorityArguments(
       evidenceDigest === undefined ||
       !digestPattern.test(evidenceDigest) ||
       !validTimestamp(observedAt) ||
-      !validTimestamp(validUntil)
+      (validUntil !== "never" && !validTimestamp(validUntil))
     ) {
       return undefined;
     }
@@ -386,7 +391,7 @@ export function parseSendingReleaseAuthorityArguments(
       providerConnectionId,
       providerCredentialDigest,
       providerWorkspaceKey,
-      validUntil,
+      validUntil: validUntil === "never" ? null : validUntil,
     };
   }
   if (operation === "authorize") {
@@ -418,7 +423,7 @@ export function parseSendingReleaseAuthorityArguments(
       !validUuid(idempotencyKey) ||
       !validReason(reason) ||
       !validTimestamp(validFrom) ||
-      !validTimestamp(validUntil)
+      (validUntil !== "never" && !validTimestamp(validUntil))
     ) {
       return undefined;
     }
@@ -431,7 +436,7 @@ export function parseSendingReleaseAuthorityArguments(
       operation,
       reason,
       validFrom,
-      validUntil,
+      validUntil: validUntil === "never" ? null : validUntil,
     };
   }
   if (operation === "revoke") {

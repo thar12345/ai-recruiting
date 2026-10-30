@@ -16,8 +16,11 @@ import {
   ArrowRightIcon,
   CheckIcon,
   CircleAlertIcon,
+  LoaderCircleIcon,
   PlayIcon,
   PowerIcon,
+  SparklesIcon,
+  SquareIcon,
   Undo2Icon,
 } from "lucide-react";
 
@@ -53,20 +56,29 @@ import {
 
 import {
   activateRoleForSourcingAction,
+  analyzeSourcingStrategyAction,
   findMoreSourcingMatchesAction,
   runSourcingSearchAction,
   setSourcingStrategyApprovalAction,
+  stopSourcingRunAction,
 } from "@/features/roles/sourcing-actions";
 import {
   idleSourcingActivationActionState,
+  idleSourcingAnalysisActionState,
   idleSourcingApprovalActionState,
   idleSourcingRunActionState,
+  idleSourcingRunStopActionState,
+  type SourcingAnalysisActionErrorCode,
+  type SourcingAnalysisActionState,
   type SourcingApprovalActionState,
   type SourcingActivationActionState,
   type SourcingRunActionState,
+  type SourcingRunStopActionState,
 } from "@/features/roles/sourcing-action-state";
 import { sourcingStepHref } from "@/features/roles/sourcing-step-view-model";
 import type {
+  SourcingAnalysisView,
+  SourcingAnalyzeBlockedReason,
   SourcingApprovalBlockedReason,
   SourcingChatEstimateProjectionView,
   SourcingRunBlockedReason,
@@ -80,6 +92,7 @@ import {
   useSuggestedTimeZone,
 } from "@/features/roles/components/sourcing/role-time-zone-field";
 import { cn } from "@/lib/utils";
+import { SourcingAnalysisDialog } from "./sourcing-analysis-dialog";
 import { useSourcingPollHold } from "./sourcing-status-poller";
 
 // `useTranslations` is generic over the namespace it is called with; without
@@ -161,6 +174,82 @@ function ApprovalFeedback({
   );
 }
 
+const analysisErrorKeys = {
+  "invalid-request": "invalidRequest",
+  "not-found": "notFound",
+  "role-brain-not-approved": "roleBrainNotApproved",
+  "role-locked": "roleLocked",
+  "strategy-empty": "strategyEmpty",
+  "strategy-not-checklist": "strategyNotChecklist",
+  "turn-in-flight": "turnInFlight",
+  unavailable: "unavailable",
+} as const satisfies Record<SourcingAnalysisActionErrorCode, string>;
+
+/**
+ * A refusal from asking for an analysis. A queued analysis has no alert of
+ * its own: the dialog it opens shows it running and then its result, and the
+ * caption beside the button says where it stands.
+ */
+function AnalysisFeedback({
+  id,
+  state,
+  t,
+}: Readonly<{
+  id: string;
+  state: SourcingAnalysisActionState;
+  t: Translate;
+}>) {
+  if (state.status !== "error") return null;
+  return (
+    <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertTitle>{t("analysis.feedback.refusedTitle")}</AlertTitle>
+      <AlertDescription>
+        {t(`analysis.feedback.${analysisErrorKeys[state.code]}`)}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function analyzeBlockedText(
+  t: Translate,
+  reason: "archived" | "thread_archived" | SourcingAnalyzeBlockedReason,
+): string {
+  switch (reason) {
+    case "archived":
+      return t("analysis.blocked.archived");
+    case "thread_archived":
+      return t("analysis.blocked.threadArchived");
+    case "brain_not_approved":
+      return t("analysis.blocked.brainNotApproved");
+    case "empty_strategy":
+      return t("analysis.blocked.emptyStrategy");
+    case "not_checklist":
+      return t("analysis.blocked.notChecklist");
+    case "turn_active":
+      return t("analysis.blocked.turnActive");
+  }
+}
+
+/** The analysis a press of Analyze is about to create, shown in the dialog
+ * until the route carries the queued turn, so a finished analysis of an
+ * earlier checklist never stands in for the one being made. */
+function queuedAnalysisView(view: SourcingWorkspaceView): SourcingAnalysisView {
+  return {
+    appliedCount: 0,
+    baseVersionNumber: view.versionMeta?.versionNumber ?? null,
+    errorCode: null,
+    facts: null,
+    isCurrent: true,
+    progressLabel: "queued",
+    status: "running",
+    suggestions: [],
+    summary: null,
+    turnId: "queued",
+    verdict: null,
+  };
+}
+
 const runErrorKeys = {
   conflict: "conflict",
   "continuation-unavailable": "continuationUnavailable",
@@ -192,6 +281,46 @@ function RunRequestFeedback({
       <AlertDescription>
         {t(`run.error.${runErrorKeys[state.code]}`)}
       </AlertDescription>
+    </Alert>
+  );
+}
+
+const runStopErrorKeys = {
+  "already-finished": "alreadyFinished",
+  "invalid-request": "invalidRequest",
+  "not-found": "notFound",
+  "not-stoppable": "notStoppable",
+  "role-locked": "roleLocked",
+  unavailable: "unavailable",
+} as const;
+
+/**
+ * What pressing Stop search reported. A stopped search and one that had
+ * already finished are information, not failures, so they are a status; the
+ * status line itself has moved on to the previous run by the time they show.
+ */
+function RunStopFeedback({
+  id,
+  state,
+  t,
+}: Readonly<{ id: string; state: SourcingRunStopActionState; t: Translate }>) {
+  if (state.status === "idle") return null;
+  if (state.status === "stopped") {
+    return (
+      <Alert id={id} role="status">
+        <AlertDescription>{t("run.stopped")}</AlertDescription>
+      </Alert>
+    );
+  }
+  const text = t(`run.stopError.${runStopErrorKeys[state.code]}`);
+  return state.code === "already-finished" ? (
+    <Alert id={id} role="status">
+      <AlertDescription>{text}</AlertDescription>
+    </Alert>
+  ) : (
+    <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertDescription>{text}</AlertDescription>
     </Alert>
   );
 }
@@ -230,6 +359,7 @@ const stopReasonKeys = {
   pool_exhausted: "poolExhausted",
   credit_cap: "creditCap",
   page_cap: "pageCap",
+  import_complete: "importComplete",
   failed: "failed",
 } as const;
 
@@ -758,11 +888,13 @@ export function SourcingActionFooter({
   activation,
   archived: roleArchived,
   reviewCount,
+  roleTitle,
   view,
 }: Readonly<{
   activation: SourcingActivationData;
   archived: boolean;
   reviewCount: number;
+  roleTitle: string;
   view: SourcingWorkspaceView;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
@@ -780,20 +912,54 @@ export function SourcingActionFooter({
     view.runBlockedReason === "other_thread_run_active" ? view.activeRun : null;
   const ownRunActive =
     view.runActive && view.runBlockedReason !== "other_thread_run_active";
+  // A rescore spends no credit and a single-shot search has nothing to stop
+  // once it is running, so neither offers Stop; the door refuses both too.
+  const stoppableRun =
+    ownRunActive &&
+    !archived &&
+    view.activeRun !== null &&
+    view.activeRun.ownedByViewedThread &&
+    !(
+      view.latestRun?.id === view.activeRun.runId &&
+      (view.latestRun.lineageKind === "rescore" ||
+        (view.latestRun.requestedMatchCount === null &&
+          view.latestRun.status !== "queued"))
+    )
+      ? view.activeRun
+      : null;
   const statusId = useId();
   const approvalErrorId = useId();
   const activationErrorId = useId();
   const undoReasonId = useId();
   const approvalNoteId = useId();
+  const analyzeNoteId = useId();
+  const analyzeErrorId = useId();
   const otherThreadRunId = useId();
   const runReasonId = useId();
   const runErrorId = useId();
+  const runStopFeedbackId = useId();
   const batchSizeId = useId();
   const findMoreErrorId = useId();
   const findMoreSelectId = useId();
   const [approvalState, approvalFormAction, isApprovalPending] = useActionState(
     setSourcingStrategyApprovalAction,
     idleSourcingApprovalActionState,
+  );
+
+  // PRO-467. The key is minted per submission, following the chat's send: a
+  // key shared across presses would replay a finished analysis instead of
+  // asking for a new one. A refusal closes the dialog that opened with the
+  // press, so the footer's alert is the only thing on screen.
+  const [analysisDialogOpen, setAnalysisDialogOpen] = useState(false);
+  const [suggestionBusyId, setSuggestionBusyId] = useState<string | null>(null);
+  const [analyzeState, analyzeFormAction, isAnalyzePending] = useActionState(
+    async (previousState: SourcingAnalysisActionState, formData: FormData) => {
+      formData.set("idempotencyKey", crypto.randomUUID());
+      const next = await analyzeSourcingStrategyAction(previousState, formData);
+      if (next.status === "error") setAnalysisDialogOpen(false);
+      return next;
+    },
+    idleSourcingAnalysisActionState,
   );
 
   const activationRequestKey = useRef<{ fence: string; key: string } | null>(
@@ -827,17 +993,29 @@ export function SourcingActionFooter({
   const [batchSize, setBatchSize] = useState<SourcingRunBatchSize>(300);
   const [requestedMatchCount, setRequestedMatchCount] =
     useState<SourcingRunRequestedMatchCount>(50);
+  // What a stop reported belongs to the press that caused it, so asking for
+  // the next search clears it rather than leaving it beside an unrelated run.
+  const [stopNoteDismissed, setStopNoteDismissed] = useState(false);
   const [runState, runFormAction, isRunPending] = useActionState(
     (previousState: SourcingRunActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
+      setStopNoteDismissed(true);
       return runSourcingSearchAction(previousState, formData);
     },
     idleSourcingRunActionState,
+  );
+  const [stopRunState, stopRunFormAction, isStopRunPending] = useActionState(
+    (previousState: SourcingRunStopActionState, formData: FormData) => {
+      setStopNoteDismissed(false);
+      return stopSourcingRunAction(previousState, formData);
+    },
+    idleSourcingRunStopActionState,
   );
   // S4 (PRO-304). The credit-cap confirmation: Run opens this instead of
   // submitting directly whenever the re-projected estimate exceeds the cap.
   const [creditCapDialogOpen, setCreditCapDialogOpen] = useState(false);
   const runButtonRef = useRef<HTMLButtonElement>(null);
+  const analyzeButtonRef = useRef<HTMLButtonElement>(null);
   const reviewLinkRef = useRef<HTMLAnchorElement>(null);
   const roleActive =
     activation.status === "ready" &&
@@ -863,14 +1041,17 @@ export function SourcingActionFooter({
   const [findMoreState, findMoreFormAction, isFindMorePending] = useActionState(
     (previousState: SourcingRunActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
+      setStopNoteDismissed(true);
       return findMoreSourcingMatchesAction(previousState, formData);
     },
     idleSourcingRunActionState,
   );
   useSourcingPollHold(
     isApprovalPending ||
+      isAnalyzePending ||
       isActivationPending ||
       isRunPending ||
+      isStopRunPending ||
       isFindMorePending,
   );
   const [findMoreCreditCapDialogOpen, setFindMoreCreditCapDialogOpen] =
@@ -1022,6 +1203,44 @@ export function SourcingActionFooter({
   const runLabel =
     view.latestRun === null ? t("footer.runSearch") : t("run.runAgain");
 
+  // Analyze is optional and never gates Approve: it is blocked only by what
+  // the request door would refuse. A running, failed or current analysis
+  // reopens its dialog instead of asking for another one; only an analysis
+  // of an earlier checklist is replaced by a new one.
+  const analysis = view.analysis;
+  const analyzeBlockedReason = readOnlyReason ?? view.analyzeBlockedReason;
+  const analyzeRunning =
+    isAnalyzePending || (analysis !== null && analysis.status === "running");
+  const analyzeReopens =
+    !isAnalyzePending &&
+    analysis !== null &&
+    (analysis.status !== "ready" || analysis.isCurrent);
+  const analyzeDisabled =
+    isAnalyzePending || (analyzeBlockedReason !== null && !analyzeReopens);
+  const dialogAnalysis: SourcingAnalysisView | null = isAnalyzePending
+    ? queuedAnalysisView(view)
+    : analysis;
+  const analyzeCaption = analyzeRunning
+    ? t("footer.analyzing")
+    : analysis === null
+      ? analyzeBlockedReason !== null
+        ? analyzeBlockedText(t, analyzeBlockedReason)
+        : t("footer.analyzeHint")
+      : analysis.status === "failed"
+        ? t("footer.analysisFailed")
+        : !analysis.isCurrent
+          ? analysis.baseVersionNumber === null
+            ? t("footer.analyzeHint")
+            : t("footer.analysisOutdated", {
+                version: analysis.baseVersionNumber,
+              })
+          : analysis.appliedCount > 0
+            ? t("footer.analysisApplied", {
+                applied: analysis.appliedCount,
+                total: analysis.suggestions.length,
+              })
+            : t("footer.analysisReady", { count: analysis.suggestions.length });
+
   const reviewHref = sourcingStepHref(view.roleId, search, "review") as Route;
   const reviewPrimaryLink =
     primary === "review" ? (
@@ -1060,62 +1279,133 @@ export function SourcingActionFooter({
         >
           {statusLine}
         </p>
+        {stoppableRun === null ? null : (
+          <form action={stopRunFormAction} aria-busy={isStopRunPending}>
+            <input name="roleId" type="hidden" value={view.roleId} />
+            <input name="runId" type="hidden" value={stoppableRun.runId} />
+            <Button
+              aria-describedby={statusId}
+              className={touchTarget}
+              disabled={isStopRunPending}
+              type="submit"
+              variant="outline"
+            >
+              {isStopRunPending ? (
+                <LoaderCircleIcon
+                  aria-hidden="true"
+                  className="animate-spin motion-reduce:animate-none"
+                  data-icon="inline-start"
+                />
+              ) : (
+                <SquareIcon aria-hidden="true" data-icon="inline-start" />
+              )}
+              {isStopRunPending ? t("run.stopping") : t("run.stop")}
+            </Button>
+          </form>
+        )}
         {reviewPrimaryLink}
         {viewCandidatesLink}
       </div>
 
-      <form
-        action={approvalFormAction}
-        aria-busy={isApprovalPending}
-        {...(approvalState.status === "error"
-          ? { "aria-describedby": approvalErrorId }
-          : {})}
-        className="flex flex-wrap items-center gap-2"
-      >
-        <input name="roleId" type="hidden" value={view.roleId} />
-        <input name="threadId" type="hidden" value={view.threadId ?? ""} />
-        <input
-          name="versionId"
-          type="hidden"
-          value={view.currentVersionId ?? ""}
-        />
-        <input
-          name="lockVersion"
-          type="hidden"
-          value={view.lockVersion ?? ""}
-        />
-        <input
-          name="approved"
-          type="hidden"
-          value={isApproved ? "false" : "true"}
-        />
-        <Button
-          {...(approvalDescribedBy === undefined
-            ? {}
-            : { "aria-describedby": approvalDescribedBy })}
-          className={touchTarget}
-          disabled={approvalDisabled}
-          type="submit"
-          variant={approvalVariant}
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+        <form
+          action={approvalFormAction}
+          aria-busy={isApprovalPending}
+          {...(approvalState.status === "error"
+            ? { "aria-describedby": approvalErrorId }
+            : {})}
+          className="flex flex-wrap items-center gap-2"
         >
-          {isApproved ? (
-            <Undo2Icon aria-hidden="true" data-icon="inline-start" />
-          ) : (
-            <CheckIcon aria-hidden="true" data-icon="inline-start" />
+          <input name="roleId" type="hidden" value={view.roleId} />
+          <input name="threadId" type="hidden" value={view.threadId ?? ""} />
+          <input
+            name="versionId"
+            type="hidden"
+            value={view.currentVersionId ?? ""}
+          />
+          <input
+            name="lockVersion"
+            type="hidden"
+            value={view.lockVersion ?? ""}
+          />
+          <input
+            name="approved"
+            type="hidden"
+            value={isApproved ? "false" : "true"}
+          />
+          <Button
+            {...(approvalDescribedBy === undefined
+              ? {}
+              : { "aria-describedby": approvalDescribedBy })}
+            className={touchTarget}
+            disabled={approvalDisabled}
+            type="submit"
+            variant={approvalVariant}
+          >
+            {isApproved ? (
+              <Undo2Icon aria-hidden="true" data-icon="inline-start" />
+            ) : (
+              <CheckIcon aria-hidden="true" data-icon="inline-start" />
+            )}
+            {isApproved ? t("approval.undo") : approveLabel}
+          </Button>
+          {statusShowsApproval ? null : (
+            <p
+              className="type-caption text-muted-foreground"
+              id={approvalNoteId}
+            >
+              {approvalText}
+            </p>
           )}
-          {isApproved ? t("approval.undo") : approveLabel}
-        </Button>
-        {statusShowsApproval ? null : (
-          <p className="type-caption text-muted-foreground" id={approvalNoteId}>
-            {approvalText}
+          {secondaryReasonText === null ? null : (
+            <p className="type-caption text-muted-foreground" id={undoReasonId}>
+              {secondaryReasonText}
+            </p>
+          )}
+        </form>
+
+        <form
+          action={analyzeFormAction}
+          aria-busy={isAnalyzePending}
+          {...(analyzeState.status === "error"
+            ? { "aria-describedby": analyzeErrorId }
+            : {})}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input name="roleId" type="hidden" value={view.roleId} />
+          <input name="threadId" type="hidden" value={view.threadId ?? ""} />
+          <Button
+            aria-describedby={analyzeNoteId}
+            className={touchTarget}
+            disabled={analyzeDisabled}
+            ref={analyzeButtonRef}
+            onClick={(event) => {
+              setAnalysisDialogOpen(true);
+              if (analyzeReopens) event.preventDefault();
+            }}
+            type="submit"
+            variant="outline"
+          >
+            {analyzeRunning ? (
+              <LoaderCircleIcon
+                aria-hidden="true"
+                className="animate-spin motion-reduce:animate-none"
+                data-icon="inline-start"
+              />
+            ) : (
+              <SparklesIcon aria-hidden="true" data-icon="inline-start" />
+            )}
+            {t("footer.analyze")}
+          </Button>
+          <p
+            aria-live="polite"
+            className="type-caption text-muted-foreground"
+            id={analyzeNoteId}
+          >
+            {analyzeCaption}
           </p>
-        )}
-        {secondaryReasonText === null ? null : (
-          <p className="type-caption text-muted-foreground" id={undoReasonId}>
-            {secondaryReasonText}
-          </p>
-        )}
-      </form>
+        </form>
+      </div>
 
       {roleActive ? null : (
         <SourcingActivationRow
@@ -1335,13 +1625,37 @@ export function SourcingActionFooter({
       ) : null}
 
       <ApprovalFeedback id={approvalErrorId} state={approvalState} t={t} />
+      <AnalysisFeedback id={analyzeErrorId} state={analyzeState} t={t} />
       <ActivationFeedback
         id={activationErrorId}
         state={activationState}
         t={t}
       />
       <RunRequestFeedback id={runErrorId} state={runState} t={t} />
+      <RunStopFeedback
+        id={runStopFeedbackId}
+        state={
+          stopNoteDismissed ? idleSourcingRunStopActionState : stopRunState
+        }
+        t={t}
+      />
       <RunRequestFeedback id={findMoreErrorId} state={findMoreState} t={t} />
+
+      {view.threadId === null || dialogAnalysis === null ? null : (
+        <SourcingAnalysisDialog
+          analysis={dialogAnalysis}
+          analyzeAction={analyzeFormAction}
+          analyzePending={isAnalyzePending}
+          busyId={suggestionBusyId}
+          finalFocus={analyzeButtonRef}
+          onBusy={setSuggestionBusyId}
+          onOpenChange={setAnalysisDialogOpen}
+          open={analysisDialogOpen}
+          roleId={view.roleId}
+          roleTitle={roleTitle}
+          threadId={view.threadId}
+        />
+      )}
 
       <Dialog
         onOpenChange={setFindMoreCreditCapDialogOpen}

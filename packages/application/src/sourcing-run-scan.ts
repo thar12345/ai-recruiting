@@ -622,21 +622,7 @@ export async function runSourcingScanPage(
     evaluated,
   );
 
-  for (const rowsChunk of chunk(scoredRows, 100)) {
-    const chunkResult = await port.persistSourcingRunChunk({
-      claimToken: claim.claimToken,
-      jobId: claim.jobId,
-      rows: rowsChunk,
-    });
-    if (chunkResult.outcome !== "persisted") {
-      // A stale/expired lease mid-chunk: the paid call already ran, so this
-      // page's fate is left to onFailure's dead-letter or a later request's
-      // lazy recovery rather than resumed here.
-      return Object.freeze({ outcome: "busy" as const });
-    }
-  }
-
-  const settleResult = await port.settleSourcingScanPage({
+  const persistedSettlement = {
     claimToken: claim.claimToken,
     creditsUsedMilli: searchOutcome.metadata.creditsUsedMilli,
     cursorOut: searchOutcome.nextCursor,
@@ -648,7 +634,29 @@ export async function runSourcingScanPage(
     poolTotalCount: searchOutcome.totalCount,
     requirementPassCounts,
     returnedCount: searchOutcome.profiles.length,
-  });
+  };
+
+  for (const rowsChunk of chunk(scoredRows, 100)) {
+    const chunkResult = await port.persistSourcingRunChunk({
+      claimToken: claim.claimToken,
+      jobId: claim.jobId,
+      rows: rowsChunk,
+    });
+    if (chunkResult.outcome !== "persisted") {
+      // A stale/expired lease mid-chunk: the paid call already ran, so this
+      // page's fate is left to onFailure's dead-letter or a later request's
+      // lazy recovery rather than resumed here. A stale claim can also mean
+      // the Member stopped the run while the call was in flight; the provider
+      // charged for it all the same, so the settlement is still offered, and
+      // the database records the credits only for a stopped run.
+      if (chunkResult.outcome === "stale") {
+        await port.settleSourcingScanPage(persistedSettlement);
+      }
+      return Object.freeze({ outcome: "busy" as const });
+    }
+  }
+
+  const settleResult = await port.settleSourcingScanPage(persistedSettlement);
 
   if (
     settleResult.outcome === "stale" ||

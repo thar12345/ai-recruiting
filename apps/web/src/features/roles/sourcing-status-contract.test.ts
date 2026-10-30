@@ -15,6 +15,7 @@ const ids = {
 };
 
 const idle: SourcingStatusResponse = {
+  activeImport: null,
   activeRun: null,
   otherThreadTurnActive: false,
   run: null,
@@ -23,6 +24,13 @@ const idle: SourcingStatusResponse = {
   viewedTurn: null,
 };
 const busy: SourcingStatusResponse = {
+  activeImport: {
+    id: ids.job,
+    rowCount: 12,
+    runId: ids.run,
+    settledRowCount: 4,
+    status: "running",
+  },
   activeRun: { id: ids.active, status: "running" },
   otherThreadTurnActive: true,
   run: {
@@ -106,6 +114,19 @@ describe("sourcing status response schema", () => {
       },
     ],
     [
+      "an extra key inside an import",
+      { ...busy, activeImport: { ...busy.activeImport, rows: [] } },
+    ],
+    [
+      "a negative settled count in an import",
+      { ...busy, activeImport: { ...busy.activeImport, settledRowCount: -1 } },
+    ],
+    [
+      "an import with a bad identifier",
+      { ...busy, activeImport: { ...busy.activeImport, id: "x" } },
+    ],
+    ["a missing import key", { ...idle, activeImport: undefined }],
+    [
       "an extra key inside a run",
       { ...busy, run: { ...busy.run, candidateNames: [] } },
     ],
@@ -120,6 +141,18 @@ describe("sourcingStatusSignature", () => {
       sourcingStatusSignature(structuredClone(busy)),
     );
     const variants: SourcingStatusResponse[] = [
+      { ...busy, activeImport: null },
+      {
+        ...busy,
+        activeImport: { ...busy.activeImport!, status: "evaluating" },
+      },
+      {
+        ...busy,
+        activeImport: { ...busy.activeImport!, settledRowCount: 5 },
+      },
+      { ...busy, activeImport: { ...busy.activeImport!, rowCount: 13 } },
+      { ...busy, activeImport: { ...busy.activeImport!, id: ids.active } },
+      { ...busy, activeImport: { ...busy.activeImport!, runId: ids.active } },
       { ...busy, activeRun: null },
       { ...busy, activeRun: { id: ids.active, status: "evaluating" } },
       { ...busy, otherThreadTurnActive: false },
@@ -185,6 +218,7 @@ describe("sourcingStatusSignature", () => {
   it("names every field of the schema", () => {
     const keys = Object.keys(sourcingStatusResponseSchema.shape).sort();
     expect(keys).toEqual([
+      "activeImport",
       "activeRun",
       "otherThreadTurnActive",
       "run",

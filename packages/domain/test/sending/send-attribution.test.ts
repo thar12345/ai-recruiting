@@ -584,6 +584,31 @@ describe("binding a provisional send to the provider's own outbound history", ()
     });
   });
 
+  it("revalidates the same bound message after settlement but before acknowledgement", () => {
+    expect(bind({ boundExternalMessageId: "provider-message-1" })).toEqual({
+      decision: "bind",
+      evidence: record(),
+    });
+  });
+
+  it("does not use an out-of-scope bound candidate to admit another message", () => {
+    expect(
+      bind({
+        boundExternalMessageId: "bound-message",
+        candidates: [
+          record({
+            externalMessageId: "bound-message",
+            recipientAddress: "other@example.test",
+          }),
+          record(),
+        ],
+      }),
+    ).toEqual({
+      decision: "refuse",
+      reasonCode: "observation_already_bound",
+    });
+  });
+
   it("refuses a negative tolerance rather than treating it as exact", () => {
     expect(bind({ occurrenceToleranceMs: -1 })).toEqual({
       decision: "refuse",

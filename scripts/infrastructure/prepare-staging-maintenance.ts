@@ -196,6 +196,7 @@ export async function prepareStagingMaintenance(
       env.GITHUB_REF,
       profile,
       request.projectRef,
+      env.APP_VERSION,
     ) ||
     env.INNGEST_ENVIRONMENT !== env.APP_ENV ||
     !/^[a-f0-9]{40}$/.test(env.APP_VERSION ?? "") ||

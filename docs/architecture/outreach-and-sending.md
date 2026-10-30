@@ -45,9 +45,18 @@ after capture is in [triage.md](triage.md).
    `apps/web/src/features/outreach/campaign-review-actions.ts` records a review of
    an exact version. Launch and Resume require it.
 8. **Launch.** `launchCampaignAction` refuses unless `SENDING_RELEASE_ENABLED` is
-   on for web (`campaign-runtime-availability.server.ts`). It checks the launch
+   on for web (`campaign-runtime-availability.server.ts`). It also requires
+   recorded sending approval from the active-Member-scoped
+   `private.load_campaign_sending_state_v2` projection before persisting intent.
+   The projection reports current, unrevoked general or scoped approval for a
+   healthy connection. It does not replace credential-bound worker admission.
+   Missing or unreadable approval disables Launch and direct submission fails
+   closed. Sending progress distinguishes a launch request from provider facts.
+   It checks the launch
    gates in `CampaignLaunchGate` (`packages/domain/src/outreach-setup.ts`) and
-   persists launch intent with `provena/provider-campaign.launch.requested.v1`.
+   refuses if any `email_eligible` member lacks a usable first name. The web
+   shows the blocker count, and `private.launch_campaign` rechecks it before
+   persisting `provena/provider-campaign.launch.requested.v1`.
 9. **Inactive campaigns.** `launch-campaign-v1` serializes the pinned version
    (`packages/application/src/sending/serialize-campaign.ts`) and creates one
    inactive provider campaign per mailbox in `provider_campaigns`, with an
@@ -56,8 +65,12 @@ after capture is in [triage.md](triage.md).
 10. **Day authorization.** Campaign-level commands (`create`, `update`,
     `configure_day`, `activate`, `pause`) are ordered rows in
     `provider_campaign_control_requests`, executed by `execute-provider-command-v1`.
-    `renew-sending-days-v1` configures and activates each mailbox's day inside the
-    policy window using `mailbox_send_ledger`.
+    `renew-sending-days-v1` configures each mailbox's day using
+    `mailbox_send_ledger`. Configuration can finish before the policy window.
+    Outside the window, the candidate reader returns `waiting_window` before
+    allocating a new activation control. Renewal revisits this normal waiting
+    state without spending retries. Existing controls still pass through fenced
+    reconciliation and settlement.
 11. **Release.** `release-sends-v1` recovers unfinished batches, then calls
     `private.release_members`. One transaction freezes an immutable
     `send_release_batches` row and members, creates `pending` enrollments, debits
@@ -93,6 +106,7 @@ after capture is in [triage.md](triage.md).
 | Enrollments           | `sequence_enrollments`, `sequence_send_plans`, `sequence_step_executions`, `enrollment_control_transitions`, `enrollment_holds`                                                                                                              |
 | Suppression           | `company_suppressions`, `company_suppression_identifiers`, `suppression_events`, `triggered_suppression_applications`                                                                                                                        |
 | Observation           | `webhook_inbox`, `webhook_dedupe_keys`, `sending_observations`, `enrollment_conversations`, `reply_classification_handoffs`, `reply_handoff_dispatches`, `sending_outbound_evidence_acknowledgements`, `messages`, `message_delivery_events` |
+| History correction    | `sending_history_corrections`, immutable operator receipts for duplicate observations and their ledger debits                                                                                                                                |
 | Provider effects      | `idempotency_records`, `provider_object_mappings`, `provider_connections`                                                                                                                                                                    |
 | Release authority     | `sending_release_capability_evidence`, `sending_release_authorizations`, `sending_release_authorization_revocations`, `sending_release_effect_admissions`                                                                                    |
 | Scoped acceptance     | `scoped_sending_*` tables, `sending_mailbox_identity_alignments`                                                                                                                                                                             |
@@ -106,18 +120,48 @@ after capture is in [triage.md](triage.md).
 
 | Field               | Meaning                                                                                  |
 | ------------------- | ---------------------------------------------------------------------------------------- |
-| Time zone, weekdays | A fixed business time zone and weekday set.                                              |
+| Time zone, weekdays | America/Chicago every day; 08:00–19:00 is 09:00–20:00 Toronto.                           |
 | Window              | Start and end minutes of the sending day.                                                |
-| Inbox daily cap     | Maximum per mailbox. `sending_inboxes.daily_cap` may not exceed it.                      |
-| Ramp                | Starting allowance and daily step. Restarts after consecutive confirmed zero days.       |
+| Inbox daily cap     | 150 per mailbox, matching the configured provider capacity.                              |
+| Ramp                | Starts at the full provider capacity, including after confirmed inactivity.              |
 | Release interval    | Minimum minutes between releases.                                                        |
 | Halt thresholds     | Bounce and complaint rates that halt a mailbox.                                          |
 | Mailboxes per Role  | `maximumRoleInboxes` in `packages/application/src/outreach-sending.ts`, enforced in SQL. |
+
+The CPL controls outreach volume through candidate publication and campaign
+launch. Provena has no separate 30-email business limit. Its ledger still reserves
+capacity for initial emails and follow-ups within Instantly's configured
+150-email mailbox limit. Smaller explicit test grants retain their own budgets.
+Existing authorized days retain their original allowance; newly planned days use
+the current policy. Campaign new-lead ceilings grow with the authorized daily
+allowance. Smaller days retain their previous wire ceiling so stored request
+identities remain stable; the total daily limit still bounds all sends.
+
+A release operator can amend a paused campaign's current 30-email day to the
+150-email policy through `private.amend_current_sending_day_capacity`. It requires
+an active Member, a matching campaign version, confirmed provider pauses, observed
+mailbox capacity and no unresolved provider work. It preserves counters,
+reservations and prior authorization evidence, and records an idempotent audit
+receipt. Normal Resume creates a new generation whose provider limit must be
+confirmed before release. Scoped test grants cannot use this amendment.
+
+Mailbox synchronization sets both existing and newly provisioned Instantly
+accounts to 150 daily emails and disables the extra provider ramp through durable
+effect claims. A lower observed provider limit continues to constrain release
+until readback observes the change. Observe-only sync never configures accounts.
 
 Day allowance logic is `deriveSendingDayAllowance` and `deriveSendingRampCeiling`
 in `packages/domain/src/sending/day-policy.ts`, with `calendar.ts`. Provider
 evidence can only tighten limits. A missing historical day fails closed and is
 never treated as a measured zero.
+
+Mailbox setup disables Instantly's slow ramp; Provena owns the ramp above.
+`packages/application/src/sync-sending-infrastructure.ts` also aligns configured
+mailboxes whose provider observation reports slow ramp enabled, through the
+durable `instantly_mailbox_disable_slow_ramp` effect keyed by inbox.
+The effect patches only that setting. An ambiguous outcome is confirmed only
+by readback showing `false`. Stored observations come from provider reads,
+not the patch response. Observe-only sync performs no configuration.
 
 ## Runtime gates
 
@@ -201,9 +245,16 @@ environment-wide concurrency 1.
   renders `apps/web/src/features/roles/components/outreach-screen.tsx`.
 - The export download route is
   `apps/web/src/app/(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts`.
-  It serves a HeyReach CSV from Storage. No HeyReach adapter exists.
+  It serves immutable HeyReach CSV bytes from Storage. Regenerating a prior
+  export writes a new artifact from its same-campaign members who remain
+  unsuppressed and `linkedin_only`, using current canonical names. Original
+  downloads remain unchanged. No HeyReach adapter exists.
 - Components are in `apps/web/src/features/outreach/components/`. Settings sending
   health and enrichment are in `apps/web/src/features/settings/`.
+- `private.load_member_sending_facets_with_summary` returns campaign-wide
+  membership identifiers and sending status refinements separately from the
+  page's personal details. The repository computes bucket totals in the same
+  repeatable-read snapshot, so changing pages does not change sending totals.
 
 ## Invariants
 
@@ -215,6 +266,10 @@ environment-wide concurrency 1.
   duplicates become `address_conflict`.
 - Send-time eligibility requires: not suppressed, `email_eligible`, a usable first
   name, and a personal, verified, non-invalidated contact.
+- `private.populate_person_name_parts` fills missing `people` name parts on name
+  writes. Existing parts are preserved and must agree with a full name before its
+  missing part is filled. Full-only names use the first word and remainder;
+  mononyms have no surname. `packages/domain/src/candidate-names.ts` mirrors the rule for sourcing.
 - A Company domain can serve multiple Roles. Each inbox belongs to exactly one
   Role setup, and its address stays claimed after retirement. A company-domain
   lock serializes address claims. Reuse checks Company scope and the Role revision.

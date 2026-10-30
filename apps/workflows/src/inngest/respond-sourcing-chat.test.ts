@@ -89,6 +89,7 @@ function database(): SourcingChatTurnPort {
     failSourcingChatTurn: vi.fn().mockResolvedValue({ outcome: "failed" }),
     recordSourcingChatTurnProgress: vi.fn(),
     requestSourcingChatTurn: vi.fn(),
+    stopSourcingChatTurn: vi.fn(),
   };
 }
 
@@ -251,6 +252,46 @@ describe("respond-sourcing-chat-v1", () => {
       turn_id: ids.turn,
     });
     assertNoPersonalData("sourcing chat failure log", logged);
+  });
+
+  it("ends quietly, without retrying or running the agent, when the turn was stopped before it was claimed", async () => {
+    vi.mocked(db.claimSourcingChatTurn).mockResolvedValue({ outcome: "stale" });
+    const { agent, engine } = workflow(db, "canned");
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ outcome: "stale" });
+    expect(agent.requests).toHaveLength(0);
+    expect(db.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(db.failSourcingChatTurn).not.toHaveBeenCalled();
+    expect(logged).toEqual([]);
+  });
+
+  it("ends quietly when the turn is stopped while the agent answers", async () => {
+    vi.mocked(db.completeSourcingChatTurn).mockResolvedValue({
+      outcome: "stale",
+    });
+    const { engine } = workflow(db, "canned");
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ outcome: "stale" });
+    expect(db.failSourcingChatTurn).not.toHaveBeenCalled();
+    expect(logged).toEqual([]);
+  });
+
+  it("neither retries nor logs a failure when the agent fails after the stop", async () => {
+    vi.mocked(db.failSourcingChatTurn).mockResolvedValue({ outcome: "stale" });
+    const { engine } = workflow(db, {
+      errorCode: "provider_timeout",
+      kind: "failure",
+      retryable: true,
+    });
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ outcome: "stale" });
+    expect(logged).toEqual([]);
   });
 
   it("records a terminal provider failure with no retries left to spend", async () => {

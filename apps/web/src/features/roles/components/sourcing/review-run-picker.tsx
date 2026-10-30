@@ -41,6 +41,7 @@ import {
 export type ReviewRunPickerCurrentRun = Readonly<{
   runId: string;
   runNumber: number;
+  source: ReviewRunPickerItemView["source"];
   completedAt: string | null;
   undecidedCount: number | null;
 }>;
@@ -95,23 +96,37 @@ export function ReviewRunPicker({
       date: dayMonth(run.completedAt),
       count: run.undecidedCount,
     };
-    return run.strategyId === currentThreadId
-      ? t("reviewRuns.item", values)
-      : t("reviewRuns.itemOtherChat", {
-          ...values,
-          title: run.threadTitle ?? t("threads.untitled"),
-        });
+    const imported = run.source === "linkedin_url_import";
+    if (run.strategyId === currentThreadId) {
+      return imported
+        ? t("reviewRuns.itemImport", values)
+        : t("reviewRuns.item", values);
+    }
+    const otherValues = {
+      ...values,
+      title: run.threadTitle ?? t("threads.untitled"),
+    };
+    return imported
+      ? t("reviewRuns.itemImportOtherChat", otherValues)
+      : t("reviewRuns.itemOtherChat", otherValues);
   };
   const currentLabel =
     current === null
       ? t("reviewRuns.pickerLabel")
       : current.completedAt === null || current.undecidedCount === null
-        ? t("reviewRuns.run", { run: current.runNumber })
-        : t("reviewRuns.item", {
-            run: current.runNumber,
-            date: dayMonth(current.completedAt),
-            count: current.undecidedCount,
-          });
+        ? current.source === "linkedin_url_import"
+          ? t("reviewRuns.runImport", { run: current.runNumber })
+          : t("reviewRuns.run", { run: current.runNumber })
+        : t(
+            current.source === "linkedin_url_import"
+              ? "reviewRuns.itemImport"
+              : "reviewRuns.item",
+            {
+              run: current.runNumber,
+              date: dayMonth(current.completedAt),
+              count: current.undecidedCount,
+            },
+          );
 
   const opening =
     shownRunId === (current?.runId ?? null)

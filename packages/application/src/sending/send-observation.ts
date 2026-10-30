@@ -107,10 +107,10 @@ export interface SendingFactStore {
    * therefore ABSENT until `settleAttribution` writes it from the provider's own
    * outbound history, rather than being present and possibly wrong.
    *
-   * The same payload carries no message id, no subject and no body: `email_id`
-   * appears only on `reply_received`. So content is unresolved on every
-   * webhook-path send, not merely on some, and every one of them writes
-   * `body_text = ''` against a linked observation marking content unavailable.
+   * A send webhook may identify the provider email resource. That identity
+   * remains on its observation; it is not the email-server Message-ID supplied
+   * by outbound history. Webhook confirmation has no trusted subject or body
+   * and writes `body_text = ''` with content explicitly unavailable.
    *
    * The outbound `app.messages` row it writes MUST carry the link back to the
    * observation this send came from. `app.messages.body_text` is `not null`, and
@@ -236,15 +236,16 @@ export function createSendConfirmationHandler(
         candidates: snapshot.candidates,
         enrollment: snapshot.enrollment,
         fact: {
-          externalMessageId: context.envelope.providerEmailId,
+          // Webhook email_id identifies the provider resource, not the
+          // email-server Message-ID supplied by outbound history. The durable
+          // observation already retains that resource identity for deduplication.
+          externalMessageId: null,
           mailboxAddress: context.envelope.mailboxAddress,
           occurredAt: context.envelope.occurredAt,
           providerStepOrdinal: context.envelope.stepOrdinal,
           resourceCreatedAt: null,
-          // The observed `email_sent` payload carries no message identifier and
-          // no body — only `reply_received` carries one. So a webhook send is
-          // provisional with content explicitly unavailable, rather than an
-          // empty message a reader would show as the copy that was sent.
+          // A send callback does not prove which serialized copy was delivered.
+          // History supplies that evidence before an execution is completed.
           sentBodyText: null,
         },
         observationId: context.observationId,

@@ -84,6 +84,7 @@ const summaryKeys = Object.freeze([
   "policyMinimumHealthScore",
   "policyMinimumWarmupHours",
   "memberCounts",
+  "unusableRecipientNameCount",
   "roleId",
   "roleTitle",
   "sendingDomainId",
@@ -685,6 +686,11 @@ export function createOutreachSendingRepository(
             loaded.client_reviewed_version_id as "clientReviewedVersionId",
             loaded.campaign_sequence_sendable as "campaignSequenceSendable",
             loaded.member_counts_json as "memberCounts",
+            private.load_role_unusable_recipient_name_count(
+              ${actorMemberId}::pg_catalog.uuid,
+              ${actorAuthUserId}::pg_catalog.uuid,
+              ${normalizedRoleId}::pg_catalog.uuid
+            ) as "unusableRecipientNameCount",
             loaded.policy_minimum_warmup_hours as "policyMinimumWarmupHours",
             loaded.policy_minimum_health_score as "policyMinimumHealthScore",
             loaded.policy_inbox_daily_send_cap as "policyInboxDailySendCap"
@@ -701,6 +707,11 @@ export function createOutreachSendingRepository(
 
         const memberCounts = parseOutreachMemberCounts(row.memberCounts);
         if (memberCounts === null) fail();
+        const unusableRecipientNameCount = readSmallInt(
+          row.unusableRecipientNameCount,
+          0,
+          2_147_483_647,
+        );
         const domain = mapDomain(row);
         const inboxes =
           domain === null
@@ -739,6 +750,7 @@ export function createOutreachSendingRepository(
             ),
           }),
           memberCounts,
+          unusableRecipientNameCount,
           roleId: readUuid(row.roleId),
           roleTitle: readText(row.roleTitle),
         });

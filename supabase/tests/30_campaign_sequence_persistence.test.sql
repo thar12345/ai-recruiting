@@ -4,7 +4,7 @@
 -- through a direct insert, which is what a hand-crafted request would reach.
 begin;
 
-select plan(63);
+select plan(72);
 
 select ok(
   exists (
@@ -492,8 +492,8 @@ select is(
             {"dayOffset":3,"body":"<p>b</p><script>alert(1)</script>"}]'
         ),
         (
-          '08_no_opening_subject',
-          '[{"dayOffset":0,"subject":"   ","body":"<p>a</p>"},
+          '08_non_text_opening_subject',
+          '[{"dayOffset":0,"subject":123,"body":"<p>a</p>"},
             {"dayOffset":3,"body":"<p>b</p>"}]'
         ),
         (
@@ -525,7 +525,7 @@ select is(
     '05_day_fifteen:invalid_request',
     '06_blank_body:invalid_request',
     '07_markup_outside_the_five:invalid_request',
-    '08_no_opening_subject:invalid_request',
+    '08_non_text_opening_subject:invalid_request',
     '09_follow_up_subject:invalid_request',
     '10_fractional_day:invalid_request'
   ]::text[],
@@ -610,6 +610,43 @@ select is(
   ]::text[],
   'a request that does not say where the version came from, or cannot be replayed, is refused'
 );
+
+savepoint blank_subject_checks;
+select saved.* from private.save_campaign_sequence(
+  '00000000-0000-4000-8000-000000003011', '00000000-0000-4000-8000-000000003001',
+  '00000000-0000-4000-8000-000000003031', null, null,
+  '[{"dayOffset":0,"subject":"   ","body":"<p>Opening.</p>"},{"dayOffset":3,"body":"<p>Following up.</p>"}]',
+  'cpl_edited',null,null,'blank-subject-save','00000000-0000-4000-8000-0000000030f1'
+) saved
+\gset blank_
+select is(:'blank_outcome'::text, 'saved', 'a deliberately blank first subject can be saved');
+select is((select pg_catalog.array_agg(subject_template order by position) from app.campaign_steps
+  where campaign_version_id=:'blank_version_id'), array['',null]::text[], 'blank is canonical empty text; follow-ups remain null');
+select ok(private.campaign_sequence_is_sendable(:'blank_version_id'), 'blank subject does not block an otherwise sendable sequence');
+select is((select loaded.current_version_json->'steps'->0->>'subject' from private.load_campaign_sequence(
+  '00000000-0000-4000-8000-000000003011','00000000-0000-4000-8000-000000003001','00000000-0000-4000-8000-000000003031') loaded),
+  '', 'the member loader returns the deliberately empty subject');
+select ok((select client_reviewed_version_id is null from app.campaigns where id=:'blank_campaign_id'), 'saving a blank subject does not grant client review');
+select is((select saved.outcome from private.save_campaign_sequence(
+  '00000000-0000-4000-8000-000000003011', '00000000-0000-4000-8000-000000003001',
+  '00000000-0000-4000-8000-000000003031', null, null,
+  '[{"dayOffset":0,"subject":"","body":"<p>Opening.</p>"},{"dayOffset":3,"body":"<p>Following up.</p>"}]',
+  'cpl_edited',null,null,'blank-subject-save','00000000-0000-4000-8000-0000000030f1') saved),
+  'replayed', 'blank-subject retry is idempotent');
+select is((select saved.outcome from private.save_campaign_sequence(
+  '00000000-0000-4000-8000-000000003011', '00000000-0000-4000-8000-000000003001',
+  '00000000-0000-4000-8000-000000003031', :'blank_lock_version', :'blank_version_id',
+  '[{"dayOffset":0,"subject":null,"body":"<p>Opening.</p>"},{"dayOffset":3,"body":"<p>Following up.</p>"}]',
+  'cpl_edited',null,null,'blank-subject-unchanged','00000000-0000-4000-8000-0000000030f1') saved),
+  'unchanged', 'null input and blank text normalize to the same copy');
+select is((select saved.outcome from private.save_campaign_sequence(
+  '00000000-0000-4000-8000-000000003011', '00000000-0000-4000-8000-000000003001',
+  '00000000-0000-4000-8000-000000003031', :'blank_lock_version', :'blank_version_id',
+  '[{"dayOffset":0,"body":"<p>Opening.</p>"},{"dayOffset":3,"body":"<p>Following up.</p>"}]',
+  'cpl_edited',null,null,'blank-subject-omitted','00000000-0000-4000-8000-0000000030f1') saved),
+  'unchanged', 'an omitted first subject normalizes to empty text');
+select is((select pg_catalog.count(*)::integer from app.campaign_versions where campaign_id=:'blank_campaign_id'),1,'replay and normalization do not create extra versions');
+rollback to savepoint blank_subject_checks;
 
 -- ---------------------------------------------------------------------------
 -- The first save

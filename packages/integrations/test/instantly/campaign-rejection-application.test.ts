@@ -114,12 +114,12 @@ describe("campaign rejection across adapter and application", () => {
                 ...adapter,
                 createCampaign: ((input, context) =>
                   adapter.createCampaign(
-                    { ...input, day: { ...input.day, totalDailyLimit: 31 } },
+                    { ...input, day: { ...input.day, totalDailyLimit: 151 } },
                     context,
                   )) satisfies typeof adapter.createCampaign,
                 configureCampaignDay: ((input, context) =>
                   adapter.configureCampaignDay(
-                    { ...input, day: { ...input.day, totalDailyLimit: 31 } },
+                    { ...input, day: { ...input.day, totalDailyLimit: 151 } },
                     context,
                   )) satisfies typeof adapter.configureCampaignDay,
               }

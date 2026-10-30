@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { RequestSourcingRunCommand } from "@provena/application";
+import type {
+  RequestSourcingRunCommand,
+  StopSourcingRunCommand,
+} from "@provena/application";
 
 import {
   createSourcingRunRepository,
@@ -23,8 +26,14 @@ const ids = {
 
 const safeDatabaseError = "The runtime database is unavailable.";
 
-function repository(rows: unknown) {
-  const execute = vi.fn().mockResolvedValue(rows);
+const noRunSources = [{ outcome: "loaded", sourcesJson: [] }];
+
+/** Answers the run sources read (the results page's second query) separately
+ * from every other door, which answers `rows`. */
+function repository(rows: unknown, runSources: unknown = noRunSources) {
+  const execute = vi.fn<SourcingRunQueryExecutor>(async (strings) =>
+    strings.join("").includes("load_sourcing_run_sources") ? runSources : rows,
+  );
   return {
     execute,
     port: createSourcingRunRepository(
@@ -46,6 +55,109 @@ const requestCommand: RequestSourcingRunCommand = Object.freeze({
   strategyId: ids.strategy,
   versionId: ids.version,
   versionLockVersion: 1n,
+});
+
+const stopCommand: StopSourcingRunCommand = Object.freeze({
+  actorAuthUserId: ids.authUser,
+  actorMemberId: ids.member,
+  correlationId: ids.correlation,
+  roleId: ids.role,
+  runId: ids.run,
+});
+
+describe("stopSourcingRun", () => {
+  it.each(["stopped", "already_stopped"] as const)(
+    "maps %s and sends the identifiers in door order",
+    async (outcome) => {
+      const { execute, port } = repository([{ outcome, runId: ids.run }]);
+
+      expect(await port.stopSourcingRun(stopCommand)).toEqual({
+        outcome,
+        runId: ids.run,
+      });
+      expect(execute).toHaveBeenCalledOnce();
+      expect(execute.mock.calls[0]!.slice(1)).toEqual([
+        ids.member,
+        ids.authUser,
+        ids.role,
+        ids.run,
+        ids.correlation,
+      ]);
+    },
+  );
+
+  it.each(["already_finished", "not_stoppable"] as const)(
+    "maps %s, which names the run",
+    async (outcome) => {
+      const { port } = repository([{ outcome, runId: ids.run }]);
+
+      expect(await port.stopSourcingRun(stopCommand)).toEqual({
+        outcome,
+        runId: ids.run,
+      });
+    },
+  );
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "not_found",
+    "role_locked",
+    "role_not_found",
+  ] as const)("maps the %s refusal with no run", async (outcome) => {
+    const { port } = repository([{ outcome, runId: null }]);
+
+    expect(await port.stopSourcingRun(stopCommand)).toEqual({
+      outcome,
+      runId: null,
+    });
+  });
+
+  it("refuses a malformed identifier before sending anything", async () => {
+    const { execute, port } = repository([]);
+
+    expect(
+      await port.stopSourcingRun(
+        Object.freeze({ ...stopCommand, runId: "not-a-uuid" }),
+      ),
+    ).toEqual({ outcome: "invalid_request", runId: null });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [[]],
+    [[{ outcome: "stopped", runId: null }]],
+    [[{ outcome: "stopped", runId: "99999999-9999-4999-8999-999999999990" }]],
+    [[{ outcome: "something_else", runId: null }]],
+    [[{ outcome: "not_found", runId: "99999999-9999-4999-8999-999999999990" }]],
+    [[{ outcome: "stopped", runId: ids.run, extra: 1 }]],
+    [
+      [
+        { outcome: "stopped", runId: ids.run },
+        { outcome: "stopped", runId: ids.run },
+      ],
+    ],
+  ])("rejects a malformed result %#", async (rows) => {
+    const { port } = repository(rows);
+
+    await expect(port.stopSourcingRun(stopCommand)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it("raises the injected safe error when the query fails", async () => {
+    const execute = vi.fn<SourcingRunQueryExecutor>(async () => {
+      throw new Error("connection refused for secret-host");
+    });
+    const port = createSourcingRunRepository(
+      execute as unknown as SourcingRunQueryExecutor,
+      () => new Error(safeDatabaseError),
+    );
+
+    await expect(port.stopSourcingRun(stopCommand)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
 });
 
 describe("requestSourcingRun", () => {
@@ -465,9 +577,116 @@ describe("loadSourcingRunResultsPage", () => {
         },
       ],
     });
-    expect(execute).toHaveBeenCalledOnce();
+    // The results door, then the run sources read; nothing else.
+    expect(execute).toHaveBeenCalledTimes(2);
     expect(execute.mock.calls[0]).toContain("name:ramp");
+    expect(execute.mock.calls[1]?.[0].join("?")).toContain(
+      "private.load_sourcing_run_sources(",
+    );
+    expect(execute.mock.calls[1]?.slice(1)).toEqual([
+      ids.member,
+      ids.authUser,
+      ids.role,
+      [ids.run],
+    ]);
   });
+
+  it("reads a search run as a search run when the sources read names it", async () => {
+    const { port } = repository(envelope(), [
+      {
+        outcome: "loaded",
+        sourcesJson: [
+          { requestedByName: null, runId: ids.run, source: "crust_search" },
+        ],
+      },
+    ]);
+    await expect(
+      port.loadSourcingRunResultsPage(command),
+    ).resolves.toMatchObject({
+      run: { requestedByName: null, source: "crust_search" },
+    });
+  });
+
+  it("maps an import run's source and who requested it from the sources read", async () => {
+    const { port } = repository(envelope(), [
+      {
+        outcome: "loaded",
+        sourcesJson: [
+          {
+            requestedByName: "Synthetic Operator",
+            runId: ids.run,
+            source: "linkedin_url_import",
+          },
+        ],
+      },
+    ]);
+    await expect(
+      port.loadSourcingRunResultsPage(command),
+    ).resolves.toMatchObject({
+      outcome: "loaded",
+      run: {
+        id: ids.run,
+        requestedByName: "Synthetic Operator",
+        source: "linkedin_url_import",
+      },
+    });
+  });
+
+  it("keeps the results door's own run keys: a key it does not know is refused", async () => {
+    const { port } = repository(
+      envelope({ runJson: { ...run, source: "linkedin_url_import" } }),
+    );
+    await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow();
+  });
+
+  it.each([
+    ["a refusal", [{ outcome: "actor_forbidden", sourcesJson: null }]],
+    [
+      "an unknown source",
+      [
+        {
+          outcome: "loaded",
+          sourcesJson: [
+            { requestedByName: null, runId: ids.run, source: "csv_upload" },
+          ],
+        },
+      ],
+    ],
+    [
+      "an extra key",
+      [
+        {
+          outcome: "loaded",
+          sourcesJson: [
+            {
+              extra: 1,
+              requestedByName: null,
+              runId: ids.run,
+              source: "crust_search",
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      "an empty requester name",
+      [
+        {
+          outcome: "loaded",
+          sourcesJson: [
+            { requestedByName: "", runId: ids.run, source: "crust_search" },
+          ],
+        },
+      ],
+    ],
+    ["no row", []],
+  ])(
+    "refuses the page when the sources read answers %s",
+    async (_name, answer) => {
+      const { port } = repository(envelope(), answer);
+      await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow();
+    },
+  );
 
   describe("the overlap facet", () => {
     const duplicate = {

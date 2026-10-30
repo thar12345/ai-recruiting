@@ -44,6 +44,7 @@ import {
   readProductionBackupRowCounts,
   restoreProductionBackupLocally,
 } from "./verify-production-backup-recovery.js";
+import { verifyRecoveryForeignKeyTransactions } from "./recovery-foreign-keys.smoke.js";
 
 const smokeFailure = "Local production backup recovery smoke test failed.";
 
@@ -145,6 +146,7 @@ async function runSmoke(): Promise<void> {
   try {
     await source.connect();
     sourceConnected = true;
+    await verifyRecoveryForeignKeyTransactions(source);
     if (await backupLoginExists(source)) fail();
     snapshotLoginOwned = true;
     const snapshotLoginPassword = `local-${randomUUID()}`;

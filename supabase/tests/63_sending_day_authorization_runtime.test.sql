@@ -1,12 +1,12 @@
 -- SND-07 worker-only runtime doors. Provider calls are not part of this test.
 begin;
-select plan(54);
+select plan(58);
 grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20261018213944',
-  'the combined head includes Sending, Triage, Candidate Review, Sourcing through the contact summary correction, and the final Slack intro, inactive-owner, scheduling, and weekly approval migrations, and the checklist evidence v4, chat prompt v15, company facts stage and size and teaching chat prompt v16, and the checklist scan page cap migrations, and the checklist evidence v5 migration and the schema-only chat prompt v17 migration, and the teaching chat prompt v18 migration, and the forty-page checklist scan cap migration, and the chat prompt v19 migration, and the sourcing chat threads migration and the results overlap facet migration, and the sourcing review facets migration, and the candidate review Skip retirement migration, and the starting mailbox allowance migration, and the judgement lineage versions migration, and the review decision context migration, and the candidate decision lineage migration, and the post-introduction stage doors migration, and the approval reasons migration, and the criterion verdict corrections migration, and the company data-use policy migration, and the sourcing label samples migration, and the protected attribute rule usage migration, and the terminal candidate outcomes migration, and the sourcing sample labels migration, and scoped submission link normalization, and the training dataset reader migration, and the decision context focus view migration, and the pre-opt-in company creation revocation migration, and the reasonless approve wrapper retirement migration, and the nullable judgement signal prompt migration, and the sourcing judgement fail-closed migration, and the location routing chat prompt v21 migration, and the atomic Role intake suppression CSV migration, and formatted Slack submissions and client notes, and the sourcing read path indexes migration, and the bounded unfinished review runs read migration, and the sourcing results page scale migration, and the sourcing status read migration, and the company logo migration, and shared company sending domains, and the archive Role migration, and nine-section Company Brain research, and the inactive CPL editorial and native citation and source-coherent prompts'
+  '20261028000544',
+  'the combined head includes Sending, Triage, Candidate Review, Sourcing through the contact summary correction, and the final Slack intro, inactive-owner, scheduling, and weekly approval migrations, and the checklist evidence v4, chat prompt v15, company facts stage and size and teaching chat prompt v16, and the checklist scan page cap migrations, and the checklist evidence v5 migration and the schema-only chat prompt v17 migration, and the teaching chat prompt v18 migration, and the forty-page checklist scan cap migration, and the chat prompt v19 migration, and the sourcing chat threads migration and the results overlap facet migration, and the sourcing review facets migration, and the candidate review Skip retirement migration, and the starting mailbox allowance migration, and the judgement lineage versions migration, and the review decision context migration, and the candidate decision lineage migration, and the post-introduction stage doors migration, and the approval reasons migration, and the criterion verdict corrections migration, and the company data-use policy migration, and the sourcing label samples migration, and the protected attribute rule usage migration, and the terminal candidate outcomes migration, and the sourcing sample labels migration, and scoped submission link normalization, and the training dataset reader migration, and the decision context focus view migration, and the pre-opt-in company creation revocation migration, and the reasonless approve wrapper retirement migration, and the nullable judgement signal prompt migration, and the sourcing judgement fail-closed migration, and the location routing chat prompt v21 migration, and the atomic Role intake suppression CSV migration, and formatted Slack submissions and client notes, and the sourcing read path indexes migration, and the bounded unfinished review runs read migration, and the sourcing results page scale migration, and the sourcing status read migration, and the company logo migration, and shared company sending domains, and the archive Role migration, and the job-fit chat prompt v22 migration, and the named employer chat prompt v23 migration, and the sourcing scan resume after judgement migration, and canonical candidate name population, and sending approval readiness, and explicit non-expiring sending approval, and activation of the reviewed triage reply draft prompt, and the LinkedIn profile imports migration, physical send identity and correction, and provider text-space comparison, and the role candidates read migration, and the role candidate detail read migration, and the sourcing chat turn stop migration, and the sourcing run stop migration, and the stopped search candidacy adoption migration, and retained send attribution retries, provider text ampersand comparison, and bounced send history acknowledgement'
 );
 
 select is(
@@ -396,6 +396,19 @@ select ok((select authorization_state='confirmed' and observed_state='inactive'
   from app.provider_campaigns where id=pg_temp.s7(91)),
   'pre-window configuration persists exact inactive authorization evidence');
 set local role provena_worker;
+insert into s7_day_results select 'before-opening-load',private.load_sending_day_control_candidate(
+  pg_temp.s7(91),(select (value->>'transition_id')::uuid from s7_day_results where name='authorization'),
+  'daily_opening',pg_temp.s7(307),pg_temp.s7(398),clock_timestamp());
+select is((select value->>'outcome' from s7_day_results where name='before-opening-load'),
+  'waiting_window','a configured healthy day waits before allocating an activation');
+set local role provena_migrator;
+select ok(not exists(select 1 from app.provider_campaign_control_requests
+  where provider_campaign_id=pg_temp.s7(91) and operation='activate'),
+  'overnight waiting creates no activation control or effect');
+select ok((select state not in ('failed','ambiguous','superseded') from app.provider_campaign_transitions
+  where id=(select (value->>'transition_id')::uuid from s7_day_results where name='authorization')),
+  'normal waiting leaves the day authorization resumable');
+set local role provena_worker;
 insert into s7_day_results select 'activate-enqueued',pg_catalog.to_jsonb(enqueued)
 from private.enqueue_provider_campaign_control(pg_temp.s7(304),pg_temp.s7(91),
   'provider_campaign_transition',
@@ -403,6 +416,10 @@ from private.enqueue_provider_campaign_control(pg_temp.s7(304),pg_temp.s7(91),
   'activate',pg_temp.s7_sha('activate-before'),1) enqueued;
 insert into s7_day_results select 'activate-claim',pg_catalog.to_jsonb(claimed)
 from private.claim_provider_campaign_control(pg_temp.s7(304),pg_temp.s7(305),pg_temp.s7(306),120) claimed;
+select is(private.load_sending_day_control_candidate(
+  pg_temp.s7(91),(select (value->>'transition_id')::uuid from s7_day_results where name='authorization'),
+  'daily_opening',pg_temp.s7(307),pg_temp.s7(399),clock_timestamp())->>'outcome',
+  'candidate','an existing activation claim still reaches fenced reconciliation before opening');
 insert into s7_day_results select 'activate-deferred',private.settle_sending_day_control(
   pg_temp.s7(304),pg_temp.s7(305),1,pg_temp.s7(306),1,
   'not_dispatched','not_dispatched',null,null);

@@ -187,6 +187,49 @@ export type RequestSourcingRunRescorePortResult = Readonly<{
   outboxEventId: string | null;
 }>;
 
+export type StopSourcingRunCommand = SourcingRunActor &
+  Readonly<{
+    correlationId: string;
+    roleId: string;
+    runId: string;
+  }>;
+
+export type StopSourcingRunPortResult = Readonly<{
+  outcome:
+    | "actor_forbidden"
+    | "already_finished"
+    | "already_stopped"
+    | "invalid_request"
+    | "not_found"
+    | "not_stoppable"
+    | "role_locked"
+    | "role_not_found"
+    | "stopped";
+  runId: string | null;
+}>;
+
+export type StopSourcingRunResult =
+  | Readonly<{
+      ok: true;
+      /** `already_stopped` means another press, tab or retry stopped it
+       * first; the Member gets the same answer either way. */
+      outcome: "already_stopped" | "stopped";
+      runId: string;
+    }>
+  | Readonly<{
+      error: Readonly<{
+        code:
+          | "role_locked"
+          | "sourcing_run_already_finished"
+          | "sourcing_run_forbidden"
+          | "sourcing_run_invalid"
+          | "sourcing_run_not_found"
+          | "sourcing_run_not_stoppable";
+        kind: "conflict" | "forbidden" | "not_found";
+      }>;
+      ok: false;
+    }>;
+
 // -----------------------------------------------------------------------
 // Running one search (worker)
 // -----------------------------------------------------------------------
@@ -292,6 +335,9 @@ export interface SourcingRunPort {
   readonly requestSourcingRunRescore: (
     command: RequestSourcingRunRescoreCommand,
   ) => Promise<RequestSourcingRunRescorePortResult>;
+  readonly stopSourcingRun: (
+    command: StopSourcingRunCommand,
+  ) => Promise<StopSourcingRunPortResult>;
 }
 
 export type RunSourcingRunClock = Readonly<{ now: () => Date }>;
@@ -664,6 +710,12 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
    * drop once judging resolves them. Always 0 for a "legacy" run or a run
    * with no judgement criteria. */
   pendingJudgementCount: number;
+  /** PRO-462: who requested the run, for the "Manual LinkedIn import"
+   * provenance line. Null only if the Member row can no longer be read. */
+  requestedByName: string | null;
+  /** PRO-462: a LinkedIn import run is reviewed exactly like a search run
+   * but is labelled by its source. */
+  source: "crust_search" | "linkedin_url_import";
 }>;
 
 export type SourcingResultsPagination = Readonly<{
@@ -888,6 +940,66 @@ export async function requestSourcingRun(
 
   return Object.freeze({
     error: Object.freeze(requestErrors[result.outcome]),
+    ok: false,
+  });
+}
+
+const stopErrors = {
+  actor_forbidden: { code: "sourcing_run_forbidden", kind: "forbidden" },
+  already_finished: {
+    code: "sourcing_run_already_finished",
+    kind: "conflict",
+  },
+  invalid_request: { code: "sourcing_run_invalid", kind: "conflict" },
+  not_found: { code: "sourcing_run_not_found", kind: "not_found" },
+  not_stoppable: { code: "sourcing_run_not_stoppable", kind: "conflict" },
+  role_locked: { code: "role_locked", kind: "conflict" },
+  role_not_found: { code: "sourcing_run_not_found", kind: "not_found" },
+} as const;
+
+/**
+ * PRO-454. Stop a search before it finishes. A stopped search is as if it was
+ * never started: it is never the Role's newest run, adds no review candidates,
+ * and the provider is asked for nothing more after the step in flight.
+ * Credits already spent stay on its row. Stopping a search that finished first
+ * is refused, never undone, and stopping twice is the same as once.
+ */
+export async function stopSourcingRun(
+  port: SourcingRunPort,
+  command: StopSourcingRunCommand,
+): Promise<StopSourcingRunResult> {
+  if (
+    ![
+      command.actorAuthUserId,
+      command.actorMemberId,
+      command.correlationId,
+      command.roleId,
+      command.runId,
+    ].every((value) => uuidPattern.test(value))
+  ) {
+    return Object.freeze({
+      error: Object.freeze(stopErrors.invalid_request),
+      ok: false,
+    });
+  }
+
+  const result = await port.stopSourcingRun(command);
+  if (
+    (result.outcome === "stopped" || result.outcome === "already_stopped") &&
+    result.runId !== null
+  ) {
+    return Object.freeze({
+      ok: true,
+      outcome: result.outcome,
+      runId: result.runId,
+    });
+  }
+  if (result.outcome === "stopped" || result.outcome === "already_stopped") {
+    throw new Error("Invalid sourcing run stop result.");
+  }
+
+  return Object.freeze({
+    error: Object.freeze(stopErrors[result.outcome]),
     ok: false,
   });
 }

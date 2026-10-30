@@ -375,25 +375,34 @@ function validateFacet<
     }
   }
   const summary = publicationRecord(value.summary);
-  const ids = new Set<string>();
   let failedCount = 0;
-  for (const row of publicationRows(value.members)) {
-    const id = publicationUuid(row.membershipId);
-    const base = members.find((member) => member.membershipId === id);
-    if (!base || ids.has(id) || base.status !== row.baseStatus)
-      throw new TypeError("Incoherent publication facet.");
-    if (row.summary !== null) {
-      const projection = projectCampaignMemberBucket({
-        member: { status: base.status, blockedReason: base.blockedReason },
-        campaignStatus: "launched",
-        enrichment: kind === "enrichment" ? row.summary : null,
-        sending: kind === "sending" ? row.summary : null,
-      });
-      if (projection.refinement !== "available")
-        throw new TypeError("Invalid publication refinement.");
-      if (projection.bucket === "failed") failedCount += 1;
+  const rows = publicationRows(
+    kind === "sending" ? value.summaryMembers : value.members,
+  );
+  if (kind === "sending" && rows.length !== members.length)
+    throw new TypeError("Incomplete sending summary population.");
+  for (const collection of kind === "sending"
+    ? [rows, publicationRows(value.members)]
+    : [rows]) {
+    const ids = new Set<string>();
+    for (const row of collection) {
+      const id = publicationUuid(row.membershipId);
+      const base = members.find((member) => member.membershipId === id);
+      if (!base || ids.has(id) || base.status !== row.baseStatus)
+        throw new TypeError("Incoherent publication facet.");
+      if (row.summary !== null) {
+        const projection = projectCampaignMemberBucket({
+          member: { status: base.status, blockedReason: base.blockedReason },
+          campaignStatus: "launched",
+          enrichment: kind === "enrichment" ? row.summary : null,
+          sending: kind === "sending" ? row.summary : null,
+        });
+        if (projection.refinement !== "available")
+          throw new TypeError("Invalid publication refinement.");
+        if (projection.bucket === "failed") failedCount += 1;
+      }
+      ids.add(id);
     }
-    ids.add(id);
   }
   if (kind === "enrichment") {
     const pendingCount = members.filter(
@@ -526,7 +535,7 @@ export function createCampaignMembersRepository(
                     : null,
                 sending:
                   sending.kind === "available"
-                    ? (sending.value.members.find(
+                    ? (sending.value.summaryMembers?.find(
                         (row) => row.membershipId === member.membershipId,
                       )?.summary ?? null)
                     : null,

@@ -166,9 +166,8 @@ export type MailboxWarmupStatus =
   "active" | "banned" | "paused" | "spam_folder_unknown" | "suspended";
 
 /**
- * One mailbox as the provider currently sees it. `dailyLimit` is read for
- * display only; Provena's per-mailbox cap is a stored policy row and is never
- * written to the provider through this port.
+ * One mailbox as the provider currently sees it. The observed daily limit also
+ * bounds release allowance until mailbox configuration is confirmed.
  */
 export type MailboxObservation = Readonly<{
   accountStatus: MailboxAccountStatus;
@@ -196,16 +195,15 @@ export type WarmupAnalytics = Readonly<{
 }>;
 
 /**
- * A partial update. An omitted field is left as the provider has it; the daily
- * limit is not settable here by design, and neither is the account signature:
- * Provena composes the closing into the message, so the provider's signature is
- * left at the null it starts as.
+ * A partial update. An omitted field is left as the provider has it. The
+ * account signature remains unset because Provena composes the closing.
  */
 export type MailboxConfiguration = Readonly<{
   email: string;
   firstName?: string;
   lastName?: string;
   slowRamp?: boolean;
+  dailyLimit?: 150;
 }>;
 
 export type WarmupEnablement = Readonly<{ jobId: string }>;

@@ -1,8 +1,9 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { expectViewedChat } from "./sourcing-chat-locators";
 import { sourcingWorkspace } from "./sourcing-review-locators";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
@@ -15,6 +16,9 @@ import {
   markSourcingChatTurnLookingUp,
   markSourcingChatTurnPreviewing,
   readNewestSourcingChatTurnJob,
+  readSourcingChatTurnKinds,
+  readSourcingStrategyFootprint,
+  readSourcingThreads,
   seedSourcingChatTurn,
   settleSourcingChatTurn,
 } from "./sourcing-fixture";
@@ -944,6 +948,192 @@ test.describe("the Sourcing tab's chat failure states", () => {
         }),
       ).toBeVisible();
     }
+  });
+});
+
+/**
+ * PRO-454. A Member stops a message before the agent finishes it. Stopping is
+ * as if the message was never sent: no filters, nothing in the conversation,
+ * the words back in the composer and the chat unnamed again.
+ */
+test.describe("stopping a chat message", () => {
+  const message = "Find founding account executives who worked at Ramp";
+
+  async function sendAndWaitForStop(page: Page, roleId: string) {
+    const input = page.getByLabel(sourcing.chat.inputLabel, { exact: true });
+    await input.fill(message);
+    const sendResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith(`/roles/${roleId}/sourcing`),
+    );
+    await page
+      .getByRole("button", { name: sourcing.chat.send, exact: true })
+      .click();
+    expect((await sendResponse).ok()).toBe(true);
+    return input;
+  }
+
+  test("returns the words to the composer and leaves nothing behind", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    const input = await sendAndWaitForStop(page, fixture.roleId);
+
+    const stop = page.getByRole("button", {
+      name: sourcing.chat.stop,
+      exact: true,
+    });
+    await expect(stop).toBeEnabled();
+    await expect(
+      page.getByRole("button", { name: sourcing.chat.send, exact: true }),
+    ).toHaveCount(0);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-chat-stop-axe-results",
+      page,
+      testInfo,
+    });
+
+    const stopResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith(
+          `/roles/${fixture.roleId}/sourcing`,
+        ),
+    );
+    await stop.click();
+    expect((await stopResponse).ok()).toBe(true);
+
+    await expect(input).toBeEnabled();
+    await expect(input).toHaveValue(message);
+    await expect(input).toBeFocused();
+    const transcript = page.getByRole("log", {
+      name: sourcing.chat.transcriptLabel,
+    });
+    await expect(transcript.getByText(message, { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText(sourcing.chat.thinking.queued, { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: sourcing.chat.send, exact: true }),
+    ).toBeEnabled();
+    await expectViewedChat(page, sourcing.threads.untitled);
+
+    const turns = await readSourcingChatTurnKinds(fixture.roleId);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({
+      kind: "message",
+      resultVersionId: null,
+      status: "cancelled",
+    });
+    const [thread] = await readSourcingThreads(fixture.roleId);
+    expect(thread?.title).toBeNull();
+    const footprint = await readSourcingStrategyFootprint(thread!.id);
+    expect(footprint.versionCount).toBe(0);
+    expect(footprint.currentVersionId).toBeNull();
+
+    // The slot is free: the same words can be sent again straight away.
+    await page.reload();
+    await expect(
+      page.getByLabel(sourcing.chat.inputLabel, { exact: true }),
+    ).toBeEnabled();
+    await expect(transcript.getByText(message, { exact: true })).toHaveCount(0);
+    await sendAndWaitForStop(page, fixture.roleId);
+    await expect(
+      page.getByRole("button", { name: sourcing.chat.stop, exact: true }),
+    ).toBeEnabled();
+    await expect(
+      page.getByText(sourcing.chat.thinking.queued, { exact: true }),
+    ).toBeVisible();
+    expect(
+      (await readSourcingChatTurnKinds(fixture.roleId)).map(
+        (turn) => turn.status,
+      ),
+    ).toEqual(["cancelled", "pending"]);
+  });
+
+  test("says the agent had already answered when its answer wins the race", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      message,
+    );
+    const reply = "I added a title filter for founding account executives.";
+
+    // Freeze the poller so the page still shows Stop when the answer lands.
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    const stop = page.getByRole("button", {
+      name: sourcing.chat.stop,
+      exact: true,
+    });
+    await expect(stop).toBeEnabled();
+
+    await settleSourcingChatTurn(
+      turn.jobId,
+      cannedSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+      reply,
+    );
+    await stop.click();
+
+    await expect(
+      page.getByText(sourcing.chat.stopError.alreadyFinished, { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(reply, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.chat.stop, exact: true }),
+    ).toHaveCount(0);
+    expect(
+      (await readSourcingChatTurnKinds(fixture.roleId)).map(
+        (stored) => stored.status,
+      ),
+    ).toEqual(["succeeded"]);
+  });
+});
+
+test.describe("stopping a chat message at phone width", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("keeps Stop inside the composer without horizontal overflow", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    const stop = page.getByRole("button", {
+      name: sourcing.chat.stop,
+      exact: true,
+    });
+    await stop.scrollIntoViewIfNeeded();
+    await expect(stop).toBeInViewport();
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-chat-stop-phone-axe-results",
+      page,
+      testInfo,
+    });
   });
 });
 

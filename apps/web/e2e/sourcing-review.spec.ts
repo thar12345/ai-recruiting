@@ -30,6 +30,7 @@ import {
   openReviewStep,
   rejectedStatus,
   reviewCandidateList,
+  sourcingWorkspace,
   switchReviewView,
   undecidedEligibleStatus,
 } from "./sourcing-review-locators";
@@ -374,7 +375,7 @@ test.describe("the Review step's Focus view", () => {
       approvedStatus(),
     );
     const send = candidateDetail(page).getByRole("link", {
-      name: "Send 2 to Outreach",
+      name: sourcing.reviewRuns.viewInOutreach.replace("{count, number}", "2"),
     });
     await expect(send).toHaveAttribute("href", `/roles/${roleId}/outreach`);
     await expect(
@@ -526,7 +527,9 @@ test.describe("the Review step's Focus view", () => {
         detail.getByRole("button", { exact: true, name }).locator("kbd"),
       ).toHaveText(letter);
     }
-    await expect(page.getByText(shortcuts.description)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(shortcuts.description),
+    ).toBeVisible();
     await expect(
       candidateItem(page, "Candidate 1"),
     ).toHaveAccessibleDescription(shortcuts.description);
@@ -570,6 +573,7 @@ test.describe("the Review step's Focus view", () => {
       detail.getByRole("heading", { level: 3, name: "Candidate 2" }),
     ).toBeVisible();
     await expect(page).toHaveURL(/[?&]candidate=/u);
+    const secondCandidateAddress = await address(page);
     await page.keyboard.press("k");
     await expect(candidateItem(page, "Candidate 1")).toHaveAttribute(
       "aria-current",
@@ -579,6 +583,7 @@ test.describe("the Review step's Focus view", () => {
     await expect(
       detail.getByRole("heading", { level: 3, name: "Candidate 1" }),
     ).toBeVisible();
+    await expect(page).not.toHaveURL(secondCandidateAddress);
 
     // A shortcut never fires with a modifier held.
     await page.keyboard.press("Shift+A");
@@ -640,9 +645,10 @@ test.describe("the Review step's Focus view", () => {
         reviewActions: approvalBefore.reviewActions + 1,
       });
 
-    // The address follows the decision only once the refreshed page carries
-    // it, so wait for that page before reading the address the dialog must keep.
+    // Counts are optimistic; the address waits for the save's response.
+    // Let that advance settle before reading the address the dialog must keep.
     await expectReviewProgress(page, { undecided: 2 });
+    await expect(page).toHaveURL(secondCandidateAddress);
 
     // R opens the rejection dialog, where the page's shortcuts are off: the
     // letters are typed into the field and do nothing on its buttons.
@@ -1281,7 +1287,9 @@ test.describe("the Review step's Focus view at phone width", () => {
 
     await expect(reviewCandidateList(page)).toBeVisible();
     await expect(candidateDetail(page)).toBeHidden();
-    await expect(page.getByText(review.selectPrompt)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(review.selectPrompt),
+    ).toBeVisible();
     await noHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-review-focus-list-390-axe",

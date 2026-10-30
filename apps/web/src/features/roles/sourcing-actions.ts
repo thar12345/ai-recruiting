@@ -5,6 +5,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  applySourcingAnalysisSuggestion,
   archiveSourcingChatThread,
   compileSourcingSearch,
   activateRoleForSourcing,
@@ -18,7 +19,10 @@ import {
   requestSourcingRunRescore,
   restoreSourcingChatThread,
   saveSourcingChecklistTuning,
+  setSourcingAnalysisSuggestionStatus,
   setSourcingStrategyApproval,
+  stopSourcingChatTurn,
+  stopSourcingRun,
   type SourcingChecklistTuningEdit,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -42,12 +46,16 @@ import { z } from "zod";
 import type {
   SourcingActionState,
   SourcingActivationActionState,
+  SourcingAnalysisActionState,
+  SourcingAnalysisSuggestionActionState,
   SourcingApprovalActionState,
   SourcingChatActionState,
   SourcingChatAnswerActionState,
+  SourcingChatStopActionState,
   SourcingChecklistTuningActionState,
   SourcingRunActionState,
   SourcingRescoreActionState,
+  SourcingRunStopActionState,
   SourcingThreadActionState,
 } from "@/features/roles/sourcing-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
@@ -896,6 +904,10 @@ export async function sendSourcingMessageAction(
       // to the `ok: true` branch below.
       case "sourcing_chat_turn_answers_invalid":
       case "sourcing_chat_turn_question_stale":
+      // A message turn is never refused for an empty strategy; only an
+      // analysis is. Fails closed like the two above.
+      case "sourcing_chat_turn_strategy_empty":
+      case "sourcing_chat_turn_strategy_not_checklist":
         return chatState({ code: "invalid-request", status: "error" });
     }
   }
@@ -906,6 +918,343 @@ export async function sendSourcingMessageAction(
   });
   refresh();
   return chatState({ status: "sent" });
+}
+
+const stopMessageInputSchema = z
+  .object({
+    roleId: z.uuid(),
+    threadId: z.uuid(),
+    turnId: z.uuid(),
+  })
+  .strict();
+
+function chatStopState(
+  value: Exclude<SourcingChatStopActionState, { status: "idle" }>,
+): SourcingChatStopActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * PRO-454. Stop a message before the agent finishes it.
+ *
+ * The browser names the Role, the chat and the turn and nothing else; the door
+ * checks that the turn belongs to that chat and Role and that the Member may
+ * act on it. Success returns the Member's own words so the composer can put
+ * them back, and refreshes the page so the turn leaves the conversation.
+ * Pressing Stop on a turn that finished first is refused rather than undone;
+ * the refresh then shows its answer.
+ */
+export async function stopSourcingMessageAction(
+  _previousState: SourcingChatStopActionState,
+  formData: FormData,
+): Promise<SourcingChatStopActionState> {
+  const actor = await requireActiveMember();
+  const input = stopMessageInputSchema.safeParse(
+    exactFormData(formData, new Set(["roleId", "threadId", "turnId"])),
+  );
+  if (!input.success) {
+    return chatStopState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    stopSourcingChatTurn(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      roleId: input.data.roleId,
+      strategyId: input.data.threadId,
+      turnId: input.data.turnId,
+    }),
+  );
+  if (result === null) {
+    return chatStopState({ code: "unavailable", status: "error" });
+  }
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_chat_turn_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_chat_turn_already_settled":
+        refresh();
+        return chatStopState({ code: "already-finished", status: "error" });
+      case "sourcing_chat_turn_not_found":
+        return chatStopState({ code: "not-found", status: "error" });
+      case "role_locked":
+        return chatStopState({ code: "role-locked", status: "error" });
+      case "sourcing_chat_turn_invalid":
+        return chatStopState({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  refresh();
+  return chatStopState({
+    memberMessage: result.memberMessage,
+    status: "stopped",
+  });
+}
+
+const analyzeInputSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    roleId: z.uuid(),
+    threadId: z.uuid(),
+  })
+  .strict();
+
+function analysisState(
+  value: Exclude<SourcingAnalysisActionState, { status: "idle" }>,
+): SourcingAnalysisActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * PRO-467. Ask for an AI analysis of the chat's current strategy before the
+ * Member approves it.
+ *
+ * The browser names the chat and a per-submission idempotency key and nothing
+ * else: the analysis is a sourcing chat turn of kind `analysis`, so the words
+ * of the turn are fixed in the database and no version is ever written. It
+ * hands off exactly like `sendSourcingMessageAction` -- the persisted turn is
+ * woken through the outbox -- but it is not conversation: the Sourcing tab's
+ * poller follows it and the analysis dialog shows its progress and result.
+ */
+export async function analyzeSourcingStrategyAction(
+  _previousState: SourcingAnalysisActionState,
+  formData: FormData,
+): Promise<SourcingAnalysisActionState> {
+  const actor = await requireActiveMember();
+  const input = analyzeInputSchema.safeParse(
+    exactFormData(formData, new Set(["idempotencyKey", "roleId", "threadId"])),
+  );
+  if (!input.success) {
+    return analysisState({ code: "invalid-request", status: "error" });
+  }
+
+  const correlationId = randomUUID();
+  const result = await executeSourcingCommand((database) =>
+    requestSourcingChatTurn(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId,
+      idempotencyKey: input.data.idempotencyKey,
+      kind: "analysis",
+      message: "",
+      roleId: input.data.roleId,
+      strategyId: input.data.threadId,
+    }),
+  );
+  if (result === null) {
+    return analysisState({ code: "unavailable", status: "error" });
+  }
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_chat_turn_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_chat_turn_conflict":
+        return analysisState({ code: "turn-in-flight", status: "error" });
+      case "role_brain_not_approved":
+        return analysisState({
+          code: "role-brain-not-approved",
+          status: "error",
+        });
+      case "role_locked":
+        return analysisState({ code: "role-locked", status: "error" });
+      case "sourcing_chat_turn_strategy_empty":
+        return analysisState({ code: "strategy-empty", status: "error" });
+      case "sourcing_chat_turn_strategy_not_checklist":
+        return analysisState({
+          code: "strategy-not-checklist",
+          status: "error",
+        });
+      case "sourcing_chat_turn_role_not_found":
+      case "sourcing_chat_turn_thread_not_found":
+      case "sourcing_chat_turn_thread_archived":
+        return analysisState({ code: "not-found", status: "error" });
+      case "sourcing_chat_turn_unavailable":
+        return analysisState({ code: "unavailable", status: "error" });
+      // An analysis posts neither a question turn nor answers, so these two
+      // cannot occur; they fail closed rather than fall through to success.
+      case "sourcing_chat_turn_answers_invalid":
+      case "sourcing_chat_turn_question_stale":
+        return analysisState({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  scheduleCommittedOutboxWake({
+    correlationId,
+    outboxEventId: result.turn.outboxEventId,
+  });
+  refresh();
+  return analysisState({ status: "sent" });
+}
+
+const analysisSuggestionInputSchema = z
+  .object({
+    roleId: z.uuid(),
+    suggestionId: z.uuid(),
+    threadId: z.uuid(),
+  })
+  .strict();
+
+function suggestionState(
+  value: Exclude<SourcingAnalysisSuggestionActionState, { status: "idle" }>,
+): SourcingAnalysisSuggestionActionState {
+  return Object.freeze(value);
+}
+
+type SuggestionWorkspaceErrorCode =
+  | "sourcing_analysis_suggestion_applied"
+  | "sourcing_analysis_suggestion_dismissed"
+  | "sourcing_analysis_suggestion_not_found"
+  | "sourcing_analysis_suggestion_stale"
+  | "sourcing_workspace_conflict"
+  | "sourcing_workspace_forbidden"
+  | "sourcing_workspace_invalid_spec"
+  | "sourcing_workspace_role_brain_not_approved"
+  | "sourcing_workspace_role_locked"
+  | "sourcing_workspace_role_not_found"
+  | "sourcing_workspace_thread_archived"
+  | "sourcing_workspace_thread_not_found";
+
+/** One place maps a refusal of either suggestion command, so the two cannot
+ * disagree about what a Member is told. */
+function suggestionRefusal(
+  code: SuggestionWorkspaceErrorCode,
+): SourcingAnalysisSuggestionActionState {
+  switch (code) {
+    case "sourcing_workspace_forbidden":
+      return redirect("/not-authorized");
+    case "sourcing_analysis_suggestion_stale":
+      // The checklist moved since the analysis: refresh so the Member sees
+      // the version that is actually current.
+      refresh();
+      return suggestionState({ code: "stale", status: "error" });
+    case "sourcing_workspace_conflict":
+    case "sourcing_workspace_thread_archived":
+      refresh();
+      return suggestionState({ code: "conflict", status: "error" });
+    case "sourcing_analysis_suggestion_dismissed":
+      refresh();
+      return suggestionState({ code: "dismissed", status: "error" });
+    case "sourcing_analysis_suggestion_applied":
+      refresh();
+      return suggestionState({ code: "applied", status: "error" });
+    case "sourcing_analysis_suggestion_not_found":
+    case "sourcing_workspace_role_not_found":
+    case "sourcing_workspace_thread_not_found":
+      return suggestionState({ code: "not-found", status: "error" });
+    case "sourcing_workspace_role_locked":
+      return suggestionState({ code: "role-locked", status: "error" });
+    case "sourcing_workspace_role_brain_not_approved":
+      return suggestionState({
+        code: "role-brain-not-approved",
+        status: "error",
+      });
+    case "sourcing_workspace_invalid_spec":
+      return suggestionState({ code: "invalid-request", status: "error" });
+  }
+}
+
+/**
+ * PRO-467. Apply one suggestion of an analysis to the chat's strategy.
+ *
+ * The browser names the Role, the chat and the suggestion and nothing else:
+ * `applySourcingAnalysisSuggestion` re-reads the workspace, re-derives the
+ * change onto the version that is current now, validates it as a chat turn's
+ * spec is validated, and saves it as a new version through the edit door.
+ * Applying to an approved strategy withdraws the approval, as any edit does.
+ */
+export async function applySourcingAnalysisSuggestionAction(
+  _previousState: SourcingAnalysisSuggestionActionState,
+  formData: FormData,
+): Promise<SourcingAnalysisSuggestionActionState> {
+  const actor = await requireActiveMember();
+  const input = analysisSuggestionInputSchema.safeParse(
+    exactFormData(formData, new Set(["roleId", "suggestionId", "threadId"])),
+  );
+  if (!input.success) {
+    return suggestionState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    applySourcingAnalysisSuggestion(
+      database,
+      { now: () => new Date() },
+      {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        correlationId: randomUUID(),
+        roleId: input.data.roleId,
+        strategyId: input.data.threadId,
+        suggestionId: input.data.suggestionId,
+      },
+    ),
+  );
+  if (result === null) {
+    return suggestionState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) return suggestionRefusal(result.error.code);
+
+  refresh();
+  return suggestionState({
+    result: "applied",
+    status: "success",
+    versionNumber: result.versionNumber,
+  });
+}
+
+const analysisSuggestionStatusInputSchema = z
+  .object({
+    roleId: z.uuid(),
+    status: z.enum(["dismissed", "pending"]),
+    suggestionId: z.uuid(),
+    threadId: z.uuid(),
+  })
+  .strict();
+
+/**
+ * PRO-467. Dismiss one suggestion of an analysis, or undo a dismissal. A
+ * dismissed suggestion changes nothing in the strategy; it only stops asking.
+ */
+export async function setSourcingAnalysisSuggestionStatusAction(
+  _previousState: SourcingAnalysisSuggestionActionState,
+  formData: FormData,
+): Promise<SourcingAnalysisSuggestionActionState> {
+  const actor = await requireActiveMember();
+  const input = analysisSuggestionStatusInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set(["roleId", "status", "suggestionId", "threadId"]),
+    ),
+  );
+  if (!input.success) {
+    return suggestionState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    setSourcingAnalysisSuggestionStatus(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      roleId: input.data.roleId,
+      status: input.data.status,
+      strategyId: input.data.threadId,
+      suggestionId: input.data.suggestionId,
+    }),
+  );
+  if (result === null) {
+    return suggestionState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) return suggestionRefusal(result.error.code);
+
+  refresh();
+  return suggestionState({
+    result: result.status === "dismissed" ? "dismissed" : "restored",
+    status: "success",
+  });
 }
 
 const maximumAnswersJsonLength = 2_000;
@@ -1036,6 +1385,11 @@ export async function answerSourcingChatQuestionsAction(
         });
       case "sourcing_chat_turn_answers_invalid":
         return chatAnswerState({ code: "answers-invalid", status: "error" });
+      // Only an analysis is refused for an empty strategy; an answer always
+      // follows a turn that asked, so this cannot occur. Fails closed.
+      case "sourcing_chat_turn_strategy_empty":
+      case "sourcing_chat_turn_strategy_not_checklist":
+        return chatAnswerState({ code: "invalid-request", status: "error" });
     }
   }
 
@@ -1590,6 +1944,71 @@ export async function requestSourcingRunRescoreAction(
     conflict: "conflict",
   } as const;
   return Object.freeze({ status: "error", code: codes[result.outcome] });
+}
+
+const stopRunInputSchema = z
+  .object({ roleId: z.uuid(), runId: z.uuid() })
+  .strict();
+
+function runStopState(
+  value: Exclude<SourcingRunStopActionState, { status: "idle" }>,
+): SourcingRunStopActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * PRO-454. Stop a search before it finishes, to save the provider credits the
+ * rest of it would spend.
+ *
+ * The browser names the Role and the run; the door checks that the run belongs
+ * to the Role and that the Member may act on it. A search that finished first
+ * is refused rather than undone, and the refresh then shows its results.
+ */
+export async function stopSourcingRunAction(
+  _previousState: SourcingRunStopActionState,
+  formData: FormData,
+): Promise<SourcingRunStopActionState> {
+  const actor = await requireActiveMember();
+  const input = stopRunInputSchema.safeParse(
+    exactFormData(formData, new Set(["roleId", "runId"])),
+  );
+  if (!input.success) {
+    return runStopState({ code: "invalid-request", status: "error" });
+  }
+
+  const result = await executeSourcingCommand((database) =>
+    stopSourcingRun(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      roleId: input.data.roleId,
+      runId: input.data.runId,
+    }),
+  );
+  if (result === null) {
+    return runStopState({ code: "unavailable", status: "error" });
+  }
+
+  if (!result.ok) {
+    switch (result.error.code) {
+      case "sourcing_run_forbidden":
+        return redirect("/not-authorized");
+      case "sourcing_run_already_finished":
+        refresh();
+        return runStopState({ code: "already-finished", status: "error" });
+      case "sourcing_run_not_found":
+        return runStopState({ code: "not-found", status: "error" });
+      case "sourcing_run_not_stoppable":
+        return runStopState({ code: "not-stoppable", status: "error" });
+      case "role_locked":
+        return runStopState({ code: "role-locked", status: "error" });
+      case "sourcing_run_invalid":
+        return runStopState({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  refresh();
+  return runStopState({ status: "stopped" });
 }
 
 // ---------------------------------------------------------------------------

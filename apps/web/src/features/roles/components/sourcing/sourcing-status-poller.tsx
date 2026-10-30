@@ -136,6 +136,8 @@ function sameRegistration(
 
 /** What the render shows of the facts the status carries. */
 export type SourcingStatusRender = Readonly<{
+  /** PRO-462. The Role's LinkedIn import in flight, as the page shows it. */
+  activeImport: Readonly<{ id: string; status: string }> | null;
   activeRun: Readonly<{ id: string; status: string }> | null;
   currentVersionId: string | null;
   otherChatBusy: boolean;
@@ -161,6 +163,16 @@ function differsFromRender(
   status: SourcingStatusResponse,
   render: SourcingStatusRender,
 ): boolean {
+  if ((render.activeImport === null) !== (status.activeImport === null)) {
+    return true;
+  }
+  if (
+    render.activeImport !== null &&
+    (status.activeImport?.id !== render.activeImport.id ||
+      status.activeImport.status !== render.activeImport.status)
+  ) {
+    return true;
+  }
   if (render.runActive !== (status.activeRun !== null)) return true;
   if (
     render.activeRun !== null &&
@@ -219,6 +231,7 @@ function differsFromRender(
  * build expects. A 5xx or a network failure tries again on the next tick.
  */
 export function SourcingStatusPoller({
+  activeImport,
   activeRun,
   children,
   currentVersionId,
@@ -228,6 +241,8 @@ export function SourcingStatusPoller({
   threadId,
   turn,
 }: Readonly<{
+  /** The Role's one LinkedIn import in flight, as the page shows it. */
+  activeImport: SourcingStatusRender["activeImport"];
   /** The Role's one active search, as the page shows it. */
   activeRun: SourcingStatusRender["activeRun"];
   children: ReactNode;
@@ -253,6 +268,7 @@ export function SourcingStatusPoller({
 
   const active =
     runActive ||
+    activeImport !== null ||
     turn !== null ||
     otherChatBusy ||
     run?.status === "evaluating" ||
@@ -263,6 +279,8 @@ export function SourcingStatusPoller({
   // never leaves new work unwatched. Progress figures and labels are not part
   // of it: they come back through the answers.
   const watchedFacts = JSON.stringify([
+    activeImport?.id ?? null,
+    activeImport?.status ?? null,
     activeRun?.id ?? null,
     activeRun?.status ?? null,
     turn?.id ?? null,
@@ -277,6 +295,7 @@ export function SourcingStatusPoller({
   // The loop below outlives the renders a refresh causes, so it reads the
   // render it last saw through this ref rather than restarting on each one.
   const latest = useRef({
+    activeImport,
     activeRun,
     currentVersionId,
     otherChatBusy,
@@ -289,6 +308,7 @@ export function SourcingStatusPoller({
   });
   useLayoutEffect(() => {
     latest.current = {
+      activeImport,
       activeRun,
       currentVersionId,
       otherChatBusy,

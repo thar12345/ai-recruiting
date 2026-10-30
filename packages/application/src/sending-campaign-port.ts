@@ -41,6 +41,11 @@ export type SendingCampaignDay = Readonly<{
   /** Total first emails + follow-ups, including already spent. Never headroom. */
   totalDailyLimit: number;
 }>;
+/** Keep existing small-day payloads stable while larger days can use their full allowance. */
+export function campaignNewLeadCeiling(totalDailyLimit: number): number {
+  return Math.max(30, totalDailyLimit);
+}
+
 export type SendingCampaignSnapshot = Readonly<{
   id: string;
   name: string;

@@ -6,7 +6,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(289);
+select plan(305);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -3574,6 +3574,61 @@ reset role; set local role provena_migrator;
 select is((select count(*)::integer from app.enrollment_control_transitions
   where sequence_enrollment_id=pg_temp.ob(20009) and kind='stop'),1,
   'recovery replay cannot append a second compensating Stop');
+
+
+-- A confirmed reply stop can emit a mailbox-less notification after the reply.
+set local role provena_migrator;
+update app.enrollment_control_transitions set observed_lead_state='stopped'
+where id=pg_temp.ob(810);
+update app.sequence_enrollments set status='replied' where id=(select enrollment_id from ob_slot where slot=5);
+with key_row as (
+ insert into app.webhook_dedupe_keys(provider_connection_id,event_type,payload_sha256,dedupe_key,expires_at)
+ values(pg_temp.ob(30),'lead_not_interested',pg_temp.sha('missing-mailbox-stop'),pg_temp.sha('missing-mailbox-stop-delivery'),now()+interval '7 days') returning id
+)
+insert into app.webhook_inbox(id,provider_connection_id,provider,webhook_dedupe_key_id,event_type,payload_json,payload_sha256,signature_verified_at,received_at,next_attempt_at,retention_expires_at,correlation_id)
+select pg_temp.ob(9800),pg_temp.ob(30),'instantly',key_row.id,'lead_not_interested',
+ pg_catalog.jsonb_build_object('event_type','lead_not_interested','campaign_id','provider-campaign-5','lead_email',slot.lead_email,'provena_enrollment_id',slot.enrollment_id),
+ pg_temp.sha('missing-mailbox-stop'),now(),now(),now(),now()+interval '30 days',pg_temp.ob(900)
+from key_row,ob_slot slot where slot=5;
+insert into ob_obs
+select 'missing-mailbox-stop',recorded.observation_id from private.record_sending_observation(
+ pg_temp.ob(30),'stop_echo','webhook',pg_temp.ob(9800),null,null,now(),null,pg_temp.sha('missing-mailbox-stop-observation'),null,'sending_identity_conflict',pg_temp.ob(900),null,'provider-campaign-5',null,
+ (select lead_email from ob_slot where slot=5),(select enrollment_id from ob_slot where slot=5)) recorded;
+select is((select outcome from private.record_stop_echo((select observation_id from ob_obs where label='missing-mailbox-stop'),pg_temp.ob(900))), 'not_found', 'unattributed stop echo cannot be applied by the normal reducer');
+select is(private.reconcile_missing_mailbox_stop_echo((select observation_id from ob_obs where label='missing-mailbox-stop')), 'reconciled', 'unique identity plus confirmed reply-stop repairs the false conflict');
+select is((select association_state from app.sending_observations where id=(select observation_id from ob_obs where label='missing-mailbox-stop')), 'attributed', 'the false conflict is cleared from canonical evidence');
+select is((select application_state from app.sending_observations where id=(select observation_id from ob_obs where label='missing-mailbox-stop')), 'applied', 'the stop echo is consumed rather than left pending');
+select is((select status::text from app.sequence_enrollments where id=(select enrollment_id from ob_slot where slot=5)), 'replied', 'repair preserves the replied status');
+select is((select state from app.enrollment_control_transitions where id=pg_temp.ob(810)), 'done', 'repair does not reopen the confirmed stop');
+select is(private.reconcile_missing_mailbox_stop_echo((select observation_id from ob_obs where label='missing-mailbox-stop')), 'not_applicable', 'repair replay has no effect');
+select is((select count(*)::integer from app.audit_events where action='sending.stop_echo_identity_reconciled' and resource_id=(select observation_id from ob_obs where label='missing-mailbox-stop')), 1, 'repair writes one audit receipt');
+
+-- Genuine contradictions and missing stop proof remain visible.
+create function pg_temp.stop_case(n integer, mailbox text default null, custom_id uuid default null,
+  transport_patch jsonb default '{}'::jsonb, occurred timestamptz default now(), redacted boolean default false)
+returns uuid language plpgsql as $fn$
+declare key_id uuid; result_id uuid; slot_row record;
+begin
+ select * into slot_row from ob_slot where slot=5;
+ insert into app.webhook_dedupe_keys(provider_connection_id,event_type,payload_sha256,dedupe_key,expires_at)
+ values(pg_temp.ob(30),'lead_not_interested',pg_temp.sha(n::text),pg_temp.sha('stop-'||n::text),now()+interval '7 days') returning id into key_id;
+ insert into app.webhook_inbox(id,provider_connection_id,provider,webhook_dedupe_key_id,event_type,payload_json,payload_sha256,signature_verified_at,received_at,next_attempt_at,retention_expires_at,correlation_id,payload_redacted_at)
+ values(pg_temp.ob(n),pg_temp.ob(30),'instantly',key_id,'lead_not_interested',
+   pg_catalog.jsonb_build_object('event_type','lead_not_interested','campaign_id','provider-campaign-5','lead_email',slot_row.lead_email,'email_account',mailbox,'provena_enrollment_id',coalesce(custom_id,slot_row.enrollment_id))||transport_patch,
+   pg_temp.sha(n::text),now(),now(),now(),now()+interval '30 days',pg_temp.ob(900),case when redacted then now() end);
+ select observation_id into result_id from private.record_sending_observation(
+   pg_temp.ob(30),'stop_echo','webhook',pg_temp.ob(n),null,null,occurred,null,pg_temp.sha('observation-'||n::text),null,'sending_identity_conflict',pg_temp.ob(900),null,'provider-campaign-5',mailbox,
+   slot_row.lead_email,coalesce(custom_id,slot_row.enrollment_id));
+ return result_id;
+end $fn$;
+select is(private.reconcile_missing_mailbox_stop_echo(pg_temp.stop_case(9801,transport_patch=>'{"workspace":"other-workspace"}')), 'identity_conflict', 'workspace disagreement is not repaired');
+select is(private.reconcile_missing_mailbox_stop_echo(pg_temp.stop_case(9802,mailbox=>'other@example.test')), 'not_applicable', 'an explicitly contradictory mailbox stays conflicted');
+select is(private.reconcile_missing_mailbox_stop_echo(pg_temp.stop_case(9803,custom_id=>pg_temp.ob(9999))), 'identity_conflict', 'a contradictory custom enrollment stays conflicted');
+select is(private.reconcile_missing_mailbox_stop_echo(pg_temp.stop_case(9804,occurred=>now()-interval '1 day')), 'stop_unconfirmed', 'a stop request alone cannot justify historical repair');
+select is(private.reconcile_missing_mailbox_stop_echo(pg_temp.stop_case(9805,redacted=>true)), 'evidence_unavailable', 'redacted transport evidence prevents repair');
+select ok(not pg_catalog.has_function_privilege('provena_worker','private.reconcile_missing_mailbox_stop_echo(uuid)','execute'), 'workers cannot invoke historical repair');
+select ok(not pg_catalog.has_function_privilege('provena_web','private.reconcile_missing_mailbox_stop_echo(uuid)','execute'), 'web cannot invoke historical repair');
+select ok(pg_catalog.has_function_privilege('provena_worker','private.record_stop_echo(uuid,uuid)','execute'), 'worker retains the narrow stop-echo reducer');
 
 select * from finish();
 rollback;

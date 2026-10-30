@@ -138,6 +138,7 @@ values
   ('sending_address_current_owners'),
   ('sending_address_ownership'),
   ('sending_domains'),
+  ('sending_history_corrections'),
   ('sending_inboxes'),
   ('sending_mailbox_identity_alignment_receipts'),
   ('sending_mailbox_identity_alignments'),
@@ -166,6 +167,7 @@ values
   ('sourcing_run_results'),
   ('sourcing_runs'),
   ('sourcing_sample_labels'),
+  ('sourcing_strategy_analysis_suggestions'),
   ('strategies'),
   ('strategy_approvals'),
   ('strategy_criteria'),
@@ -1683,6 +1685,7 @@ values
   ('strategy_criteria'),
   ('strategy_feedback_review_inputs'),
   ('strategy_versions'),
+  ('sending_history_corrections'),
   ('slack_thread_events'),
   ('sourcing_sample_labels'),
   ('submission_decisions'),
@@ -1820,7 +1823,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 52 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 53 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

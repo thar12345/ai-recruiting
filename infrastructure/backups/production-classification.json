@@ -522,6 +522,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sending_history_corrections",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sending_inboxes",
       "disposition": "exported"
     },
@@ -631,6 +635,10 @@
     },
     {
       "name": "app.sourcing_sample_labels",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_strategy_analysis_suggestions",
       "disposition": "exported"
     },
     {

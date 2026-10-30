@@ -1,0 +1,149 @@
+name: Manage production sending authority
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Verify credential identity, record reviewed evidence, authorize sending, or revoke authorization
+        required: true
+        type: choice
+        options:
+          - verify-credential
+          - record-capability
+          - authorize
+          - revoke
+      request_json:
+        description: Reviewed operation fields as JSON; IDs, digests and timestamps only, with a reason for authorize or revoke
+        required: true
+        type: string
+      confirm_production_project_ref:
+        description: Type the production Supabase project ref to confirm the target
+        required: true
+        type: string
+      reviewed_capability_evidence:
+        description: For record-capability, attest that all seven required capabilities have actual reviewed evidence for this connection
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+  deployments: read
+
+concurrency:
+  group: ${{ inputs.operation == 'revoke' && 'production-sending-revocation' || 'release-lane' }}
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  verify-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable merged source
+        run: |
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = provena-eng/provena-os
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$GITHUB_REF" = "refs/heads/release-candidate/${GITHUB_SHA}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+  manage:
+    needs: verify-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify production target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRM_PRODUCTION_PROJECT_REF: ${{ inputs.confirm_production_project_ref }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+        run: |
+          test "$GITHUB_REF" = "refs/heads/release-candidate/${GITHUB_SHA}"
+          test "$GITHUB_REPOSITORY" = provena-eng/provena-os
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$PRODUCTION_SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]]
+          [[ "$STAGING_SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]]
+          test "$PRODUCTION_SUPABASE_PROJECT_REF" != "$STAGING_SUPABASE_PROJECT_REF"
+          test "$SUPABASE_PROJECT_REF" = "$PRODUCTION_SUPABASE_PROJECT_REF"
+          test "$CONFIRM_PRODUCTION_PROJECT_REF" = "$PRODUCTION_SUPABASE_PROJECT_REF"
+          test "$SUPABASE_REGION" = us-east-1
+      - name: Require successful main for new authority
+        if: inputs.operation != 'revoke'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&event=push&per_page=100" | jq --exit-status --arg sha "$GITHUB_SHA" '
+            [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")] as $runs |
+            all(["CI", "Database"][]; . as $name |
+              [$runs[] | select(.name == $name)] | sort_by(.created_at, .run_attempt) | last |
+              .status == "completed" and .conclusion == "success")
+          ' > /dev/null
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install checked dependencies
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+          pnpm install --frozen-lockfile
+      - name: Require an unheld or paused blocked release lane
+        if: inputs.operation != 'revoke'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
+        run: |
+          node scripts/infrastructure/release-batches-cli.ts manual "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" "${RELEASE_BATCHES_ENABLED}"
+      - name: Verify production credential identity
+        if: inputs.operation == 'verify-credential'
+        env:
+          PROVENA_SENDING_AUTHORITY_OPERATION: ${{ inputs.operation }}
+          PROVENA_SENDING_AUTHORITY_REQUEST: ${{ inputs.request_json }}
+          PROVENA_GITHUB_ENVIRONMENT: production
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
+        run: node --conditions=react-server --import tsx scripts/operators/production-sending-credential.ts "${RUNNER_TEMP}/production-sending-credential-binding.json"
+      - name: Retain credential identity receipt without the credential
+        if: inputs.operation == 'verify-credential'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: production-sending-credential-binding
+          path: ${{ runner.temp }}/production-sending-credential-binding.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Apply the reviewed authority operation
+        if: inputs.operation != 'verify-credential'
+        env:
+          PROVENA_SENDING_AUTHORITY_OPERATION: ${{ inputs.operation }}
+          PROVENA_SENDING_AUTHORITY_REQUEST: ${{ inputs.request_json }}
+          PROVENA_SENDING_EVIDENCE_REVIEWED: ${{ inputs.reviewed_capability_evidence }}
+          PROVENA_GITHUB_ENVIRONMENT: production
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
+        run: node --conditions=react-server --import tsx scripts/operators/production-sending-authority.ts

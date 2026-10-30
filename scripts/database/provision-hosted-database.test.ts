@@ -16,6 +16,7 @@ import type { MigrationFile } from "./migration-contract.js";
 import {
   connectHostedRuntime,
   hostedRuntimeProvisioningSql,
+  isReviewedOutreachContractBridge,
   runHostedDatabaseProvisioningCli,
   sslEnforcementIsEnabled,
   verifyHostedMigrationState,
@@ -2261,6 +2262,193 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 328"]),
     version: "20261018213944",
   }),
+  Object.freeze({
+    filename: "20261019032012_sourcing_chat_prompt_v22.sql",
+    name: "sourcing_chat_prompt_v22",
+    statements: Object.freeze(["select 329"]),
+    version: "20261019032012",
+  }),
+  Object.freeze({
+    filename: "20261019035514_sourcing_chat_prompt_v23.sql",
+    name: "sourcing_chat_prompt_v23",
+    statements: Object.freeze(["select 330"]),
+    version: "20261019035514",
+  }),
+  Object.freeze({
+    filename: "20261019064524_sourcing_scan_resumes_after_judgement.sql",
+    name: "sourcing_scan_resumes_after_judgement",
+    statements: Object.freeze(["select 331"]),
+    version: "20261019064524",
+  }),
+  Object.freeze({
+    filename: "20261019162524_populate_candidate_names.sql",
+    name: "populate_candidate_names",
+    statements: Object.freeze(["select 332"]),
+    version: "20261019162524",
+  }),
+  Object.freeze({
+    filename: "20261019172537_expose_sending_approval_readiness.sql",
+    name: "expose_sending_approval_readiness",
+    statements: Object.freeze(["select 333"]),
+    version: "20261019172537",
+  }),
+  Object.freeze({
+    filename: "20261020042521_support_non_expiring_sending_approval.sql",
+    name: "support_non_expiring_sending_approval",
+    statements: Object.freeze(["select 334"]),
+    version: "20261020042521",
+  }),
+  Object.freeze({
+    filename: "20261020142140_activate_triage_reply_draft_prompt.sql",
+    name: "activate_triage_reply_draft_prompt",
+    statements: Object.freeze(["select 335"]),
+    version: "20261020142140",
+  }),
+  Object.freeze({
+    filename: "20261020145703_linkedin_profile_imports.sql",
+    name: "linkedin_profile_imports",
+    statements: Object.freeze(["select 336"]),
+    version: "20261020145703",
+  }),
+  Object.freeze({
+    filename: "20261020164250_deduplicate_provider_send_observations.sql",
+    name: "deduplicate_provider_send_observations",
+    statements: Object.freeze(["select 337"]),
+    version: "20261020164250",
+  }),
+  Object.freeze({
+    filename: "20261020164441_restore_sent_sequence_attribution.sql",
+    name: "restore_sent_sequence_attribution",
+    statements: Object.freeze(["select 338"]),
+    version: "20261020164441",
+  }),
+  Object.freeze({
+    filename: "20261020164531_correct_duplicate_physical_send_history.sql",
+    name: "correct_duplicate_physical_send_history",
+    statements: Object.freeze(["select 339"]),
+    version: "20261020164531",
+  }),
+  Object.freeze({
+    filename: "20261020221139_normalize_provider_nonbreaking_spaces.sql",
+    name: "normalize_provider_nonbreaking_spaces",
+    statements: Object.freeze(["select 340"]),
+    version: "20261020221139",
+  }),
+  Object.freeze({
+    filename: "20261021003621_load_role_candidates.sql",
+    name: "load_role_candidates",
+    statements: Object.freeze(["select 341"]),
+    version: "20261021003621",
+  }),
+  Object.freeze({
+    filename: "20261021003749_sourcing_strategy_analysis.sql",
+    name: "sourcing_strategy_analysis",
+    statements: Object.freeze(["select 342"]),
+    version: "20261021003749",
+  }),
+  Object.freeze({
+    filename: "20261021003753_sourcing_strategy_analysis_prompt_v1.sql",
+    name: "sourcing_strategy_analysis_prompt_v1",
+    statements: Object.freeze(["select 343"]),
+    version: "20261021003753",
+  }),
+  Object.freeze({
+    filename: "20261021042027_reconcile_stop_notification_identity.sql",
+    name: "reconcile_stop_notification_identity",
+    statements: Object.freeze(["select 344"]),
+    version: "20261021042027",
+  }),
+  Object.freeze({
+    filename: "20261021042258_expand_weekly_sending_policy.sql",
+    name: "expand_weekly_sending_policy",
+    statements: Object.freeze(["select 345"]),
+    version: "20261021042258",
+  }),
+  Object.freeze({
+    filename: "20261021083725_amend_current_sending_day_capacity.sql",
+    name: "amend_current_sending_day_capacity",
+    statements: Object.freeze(["select 346"]),
+    version: "20261021083725",
+  }),
+  Object.freeze({
+    filename: "20261021165008_load_role_candidate_detail.sql",
+    name: "load_role_candidate_detail",
+    statements: Object.freeze(["select 347"]),
+    version: "20261021165008",
+  }),
+  Object.freeze({
+    filename: "20261021233100_sourcing_stop_chat_turn.sql",
+    name: "sourcing_stop_chat_turn",
+    statements: Object.freeze(["select 348"]),
+    version: "20261021233100",
+  }),
+  Object.freeze({
+    filename: "20261021233200_sourcing_stop_run.sql",
+    name: "sourcing_stop_run",
+    statements: Object.freeze(["select 349"]),
+    version: "20261021233200",
+  }),
+  Object.freeze({
+    filename: "20261021233300_sourcing_adopt_cancelled_candidacies.sql",
+    name: "sourcing_adopt_cancelled_candidacies",
+    statements: Object.freeze(["select 350"]),
+    version: "20261021233300",
+  }),
+  Object.freeze({
+    filename:
+      "20261022191504_wait_for_sending_window_and_complete_member_summaries.sql",
+    name: "wait_for_sending_window_and_complete_member_summaries",
+    statements: Object.freeze(["select 351"]),
+    version: "20261022191504",
+  }),
+  Object.freeze({
+    filename: "20261023154803_retry_retained_sending_attribution.sql",
+    name: "retry_retained_sending_attribution",
+    statements: Object.freeze(["select 352"]),
+    version: "20261023154803",
+  }),
+  Object.freeze({
+    filename: "20261023202918_normalize_provider_text_ampersands.sql",
+    name: "normalize_provider_text_ampersands",
+    statements: Object.freeze(["select 353"]),
+    version: "20261023202918",
+  }),
+  Object.freeze({
+    filename: "20261026070456_acknowledge_bounced_send_history.sql",
+    name: "acknowledge_bounced_send_history",
+    statements: Object.freeze(["select 354"]),
+    version: "20261026070456",
+  }),
+  Object.freeze({
+    filename: "20261026182753_readable_slack_submission_profiles.sql",
+    name: "readable_slack_submission_profiles",
+    statements: Object.freeze(["select 355"]),
+    version: "20261026182753",
+  }),
+  Object.freeze({
+    filename: "20261027234351_defer_expected_sending_day_reconciliation.sql",
+    name: "defer_expected_sending_day_reconciliation",
+    statements: Object.freeze(["select 356"]),
+    version: "20261027234351",
+  }),
+  Object.freeze({
+    filename: "20261027235255_reconcile_mailboxless_completion_identity.sql",
+    name: "reconcile_mailboxless_completion_identity",
+    statements: Object.freeze(["select 357"]),
+    version: "20261027235255",
+  }),
+  Object.freeze({
+    filename: "20261028000029_anchor_initial_reservations_to_first_send.sql",
+    name: "anchor_initial_reservations_to_first_send",
+    statements: Object.freeze(["select 358"]),
+    version: "20261028000029",
+  }),
+  Object.freeze({
+    filename: "20261028000544_allow_blank_first_email_subjects.sql",
+    name: "allow_blank_first_email_subjects",
+    statements: Object.freeze(["select 359"]),
+    version: "20261028000544",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2365,13 +2553,14 @@ test("accepts a pristine hosted project without querying an absent migration led
   }
 });
 
-test("reads an existing hosted schema as the restricted migrator role", async () => {
+test("accepts the version-2 schema before and after the additive Slack reader rollout", async () => {
   const descriptors = {
     connect: Object.getOwnPropertyDescriptor(Client.prototype, "connect"),
     end: Object.getOwnPropertyDescriptor(Client.prototype, "end"),
     query: Object.getOwnPropertyDescriptor(Client.prototype, "query"),
   };
   const queries: string[] = [];
+  let currentRevision = "20261026070456";
 
   Object.defineProperties(Client.prototype, {
     connect: {
@@ -2403,7 +2592,7 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: MAX_SCHEMA_REVISION,
+                current_revision: currentRevision,
                 minimum_runtime_revision: MINIMUM_RUNTIME_SCHEMA_REVISION,
               },
             ],
@@ -2416,19 +2605,23 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
   });
 
   try {
-    await assert.doesNotReject(() =>
-      verifyHostedReleaseCompatibility(config, inventory),
-    );
-    assert.deepEqual(
-      queries.map((query) => query.trim().replace(/\s+/gu, " ")),
-      [
-        "select pg_catalog.to_regclass( 'supabase_migrations.schema_migrations' ) is not null as has_migration_ledger, pg_catalog.to_regclass('app.schema_revisions') is not null as has_revision_table, pg_catalog.to_regprocedure('private.current_schema_state()') is not null as has_state_function",
-        "begin transaction read only",
-        "set local role provena_migrator",
-        "select state.current_revision, state.minimum_runtime_revision from private.current_schema_state() as state",
-        "commit",
-      ],
-    );
+    for (const revision of ["20261026070456", MAX_SCHEMA_REVISION]) {
+      currentRevision = revision;
+      queries.length = 0;
+      await assert.doesNotReject(() =>
+        verifyHostedReleaseCompatibility(config, inventory),
+      );
+      assert.deepEqual(
+        queries.map((query) => query.trim().replace(/\s+/gu, " ")),
+        [
+          "select pg_catalog.to_regclass( 'supabase_migrations.schema_migrations' ) is not null as has_migration_ledger, pg_catalog.to_regclass('app.schema_revisions') is not null as has_revision_table, pg_catalog.to_regprocedure('private.current_schema_state()') is not null as has_state_function",
+          "begin transaction read only",
+          "set local role provena_migrator",
+          "select state.current_revision, state.minimum_runtime_revision from private.current_schema_state() as state",
+          "commit",
+        ],
+      );
+    }
   } finally {
     for (const [name, descriptor] of Object.entries(descriptors)) {
       if (descriptor === undefined)
@@ -2854,9 +3047,8 @@ test("retired scoped staging bridge and prior-floor normal staging stay closed",
   }
 });
 
-// The current staging bridge starts at the exact October 1 source and may
-// recover only from the floor transitions on its way to the October 8 head.
-test("current staging bridge accepts reviewed boundaries only", async () => {
+// A historical maintenance selector cannot admit a later additive target.
+test("retired staging bridge rejects every prior reviewed boundary", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261001030000";
   let floor = "20261001020000";
@@ -2952,16 +3144,35 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261018184351", "20261018084503"],
       ["20261018185034", "20261018084503"],
       ["20261018213944", "20261018084503"],
+      ["20261019032012", "20261019032012"],
+      ["20261019035514", "20261019035514"],
+      ["20261019064524", "20261019064524"],
+      ["20261019162524", "20261019064524"],
+      ["20261019172537", "20261019064524"],
+      ["20261020042521", "20261019064524"],
+      ["20261020142140", "20261019064524"],
+      ["20261020145703", "20261019064524"],
+      ["20261020164250", "20261019064524"],
+      ["20261020164441", "20261019064524"],
+      ["20261020164531", "20261019064524"],
+      ["20261020221139", "20261019064524"],
+      ["20261021003621", "20261019064524"],
+      ["20261021003749", "20261021003749"],
+      ["20261021003753", "20261021003753"],
+      ["20261021042027", "20261021003753"],
+      ["20261021042258", "20261021042258"],
     ]) {
       revision = head!;
       floor = minimum!;
-      await verifyHostedReleaseCompatibility(
-        config,
-        inventory,
-        false,
-        false,
-        false,
-        true,
+      await assert.rejects(
+        verifyHostedReleaseCompatibility(
+          config,
+          inventory,
+          false,
+          false,
+          false,
+          true,
+        ),
       );
     }
     for (const [head, minimum] of [
@@ -3038,6 +3249,9 @@ test("staging exception previews cannot mutate and production cannot select them
   const dependencies = {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       assert.fail("preview must not provision");
     },
@@ -3136,6 +3350,9 @@ test("runs the complete hosted staging provisioning sequence", async () => {
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => time,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async (received, receivedInventory) => {
       assert.equal(received, config);
       assert.equal(receivedInventory, inventory);
@@ -3279,6 +3496,9 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
       return { ...config, environment };
     },
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => undefined,
     readInventory: async () => inventory,
     runSupabase: (arguments_: readonly string[]) => {
@@ -3327,7 +3547,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
     ),
   ]);
 });
@@ -3338,6 +3558,9 @@ test("stops before contacting Supabase when config resolves another target", asy
   const exitCode = await runHostedDatabaseProvisioningCli(["production"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => undefined,
     readInventory: async () => inventory,
     runSupabase: () => {
@@ -3363,6 +3586,9 @@ test("stops before mutation when the hosted target is not exact", async () => {
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       provisioned = true;
     },
@@ -3387,6 +3613,9 @@ test("stops before contacting Supabase when migration inputs are unavailable", a
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => undefined,
     readInventory: () => Promise.reject(new Error("uncommitted")),
     runSupabase: () => {
@@ -3409,6 +3638,9 @@ test("rejects an incompatible hosted schema before any mutable command", async (
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       provisioned = true;
     },
@@ -3438,6 +3670,9 @@ test("stops when TLS enforcement cannot be proved", async () => {
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => time,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       provisioned = true;
     },
@@ -3481,6 +3716,9 @@ test("stops when migration or runtime verification fails", async () => {
     const exitCode = await runHostedDatabaseProvisioningCli([environment], {
       loadConfig: () => ({ ...config, environment }),
       nowMilliseconds: () => 0,
+      applyOutreachIndexMigration: async () => {
+        assert.fail("unexpected index migration outside Outreach apply");
+      },
       provisionAndVerify: async () => {
         provisioned = true;
         if (failurePoint === "runtime") throw new Error("unavailable");
@@ -3763,6 +4001,9 @@ test("production Sourcing preview reads project and compatibility without changi
   const dependencies = {
     loadConfig: () => production,
     nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      assert.fail("unexpected index migration outside Outreach apply");
+    },
     provisionAndVerify: async () => {
       assert.fail("preview must not provision");
     },
@@ -3782,7 +4023,7 @@ test("production Sourcing preview reads project and compatibility without changi
       _inventory: readonly MigrationFile[],
       ...flags: (boolean | undefined)[]
     ) => {
-      assert.deepEqual(flags, [false, false, false, false, true, false]);
+      assert.deepEqual(flags, [false, false, false, false, true, false, false]);
     },
     waitForSsl: async () => {
       assert.fail("preview must not change SSL");
@@ -3801,7 +4042,15 @@ test("production Sourcing preview reads project and compatibility without changi
       {
         ...dependencies,
         verifyReleaseCompatibility: async (_config, _inventory, ...flags) => {
-          assert.deepEqual(flags, [false, false, false, false, false, true]);
+          assert.deepEqual(flags, [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+          ]);
         },
       },
     ),
@@ -3938,4 +4187,354 @@ test("retired production submission bridge stays closed once the head moves past
   } finally {
     Object.defineProperties(Client.prototype, descriptors);
   }
+});
+
+test("Outreach bridge accepts only the reviewed source and resumable migration boundaries", () => {
+  for (const [head, floor] of [
+    ["20261026070456", "20261021042258"],
+    ["20261026182753", "20261021042258"],
+    ["20261027234351", "20261021042258"],
+    ["20261027235255", "20261021042258"],
+    ["20261028000029", "20261021042258"],
+    ["20261028000544", "20261028000544"],
+  ] as const) {
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261028000544",
+        "20261028000544",
+      ),
+      true,
+    );
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261028000545",
+        "20261028000544",
+      ),
+      false,
+    );
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261028000544",
+        "20261021042258",
+      ),
+      false,
+    );
+  }
+  for (const [head, floor] of [
+    [null, null],
+    ["20261026070456", "20261026070456"],
+    ["20261026182753", "20261028000544"],
+    ["20261027234350", "20261021042258"],
+    ["20261028000544", "20261021042258"],
+    ["20261028000545", "20261028000544"],
+    ["20261021003621", "20261021003621"],
+    ["20261021003749", "20261019064524"],
+    ["20261021042027", "20261021042027"],
+    ["20261021042258", "20261021003753"],
+    ["20261017021311", "20261014222656"],
+    ["20261017021311", "20261017021311"],
+    ["20261014222656", "20261014222656"],
+    ["20261019162524", "20261014222656"],
+    ["20261019162524", "20261019032012"],
+    ["20261019172537", "20261019032012"],
+    ["20261019064524", "20261019035514"],
+    ["20261019172538", "20261019064524"],
+  ] as const) {
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        "20261028000544",
+        "20261028000544",
+      ),
+      false,
+    );
+  }
+});
+
+test("blank-subject bridge admits only the reviewed boundaries while ordinary releases require the floor", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20261026070456";
+  let floor = "20261021042258";
+  let ledger = true;
+  let stateFunction = true;
+  const statements: string[] = [];
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        statements.push(sql);
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: ledger,
+                has_revision_table: true,
+                has_state_function: stateFunction,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              { current_revision: revision, minimum_runtime_revision: floor },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const verify = (
+    target: HostedDatabaseProvisioningConfig = production,
+    migrations = inventory,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      migrations,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+  try {
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    statements.length = 0;
+    for (const [head, minimum] of [
+      ["20261026070456", "20261021042258"],
+      ["20261026182753", "20261021042258"],
+      ["20261027234351", "20261021042258"],
+      ["20261027235255", "20261021042258"],
+      ["20261028000029", "20261021042258"],
+      ["20261028000544", "20261028000544"],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      await verify();
+      await verifyHostedReleaseCompatibility(
+        { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
+        inventory,
+        false,
+        false,
+        false,
+        true,
+      );
+    }
+    assert.ok(
+      statements.some((sql) => sql.includes("private.current_schema_state")),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        config,
+        inventory,
+        false,
+        false,
+        false,
+        true,
+      ),
+    );
+    revision = "20261021042258";
+    floor = "20261021042258";
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    revision = MAX_SCHEMA_REVISION;
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+    await verifyHostedReleaseCompatibility(production, inventory);
+    assert.ok(
+      statements.some((sql) => sql.includes("private.current_schema_state")),
+    );
+    assert.ok(
+      !statements.some((sql) =>
+        /\b(insert|update|delete|alter|create)\b/iu.test(sql),
+      ),
+    );
+    for (const [head, minimum] of [
+      ["20261017021311", "20261017021311"],
+      ["20261014222656", "20261014222656"],
+      ["20261019162524", "20261014222656"],
+      ["20261019162524", "20261019032012"],
+      ["20261019172537", "20261019032012"],
+      ["20261019064524", "20261019035514"],
+      ["20261019172538", "20261019064524"],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      await assert.rejects(verify());
+    }
+    revision = "20261021003621";
+    floor = "20261019064524";
+    await assert.rejects(verify({ ...production, projectRef }));
+    await assert.rejects(verify({ ...production, environment: "staging" }));
+    await assert.rejects(
+      verify(
+        production,
+        inventory.filter(({ version }) => version !== MAX_SCHEMA_REVISION),
+      ),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        production,
+        inventory,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+      ),
+    );
+    ledger = false;
+    await assert.rejects(verify());
+    ledger = true;
+    stateFunction = false;
+    await assert.rejects(verify());
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
+test("Outreach CLI preview is read-only and apply provisions once after project and compatibility checks", async () => {
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => production,
+    nowMilliseconds: () => 0,
+    applyOutreachIndexMigration: async () => {
+      calls.push("outreach-index");
+    },
+    provisionAndVerify: async () => {
+      calls.push("provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (args: readonly string[]) => {
+      calls.push(
+        args.slice(0, 2).join(" ") +
+          (args.includes("--dry-run") ? " --dry-run" : ""),
+      );
+      if (args[0] === "projects")
+        return {
+          status: 0,
+          stdout: projectOutput({ id: production.projectRef }),
+        };
+      if (args[0] === "db" && args[1] === "push") return { status: 0 };
+      assert.equal(args[0], "ssl-enforcement");
+      assert.equal(args[1], "get");
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          currentConfig: { database: true },
+          appliedSuccessfully: true,
+        }),
+      };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      _config: HostedDatabaseProvisioningConfig,
+      _inventory: readonly MigrationFile[],
+      ...flags: (boolean | undefined)[]
+    ) => {
+      calls.push("compatibility");
+      assert.deepEqual(flags, [false, false, false, false, false, false, true]);
+    },
+    waitForSsl: async () => {
+      assert.fail("SSL is already enforced");
+    },
+  };
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--verify-outreach-contract-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, ["projects list", "compatibility"]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--apply-outreach-contract-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "outreach-index",
+    "db push",
+    "provision",
+  ]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--apply-outreach-contract-bridge"],
+      {
+        ...dependencies,
+        applyOutreachIndexMigration: async () => {
+          calls.push("outreach-index");
+          throw new Error("synthetic execution failure");
+        },
+      },
+    ),
+    1,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "outreach-index",
+  ]);
+  calls.length = 0;
+  for (const mode of [
+    "--verify-outreach-contract-bridge",
+    "--apply-outreach-contract-bridge",
+  ]) {
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(["staging", mode], dependencies),
+      2,
+    );
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--apply-outreach-contract-bridge"],
+      {
+        ...dependencies,
+        verifyReleaseCompatibility: async () => {
+          throw new Error("incompatible");
+        },
+      },
+    ),
+    1,
+  );
+  assert.deepEqual(calls, ["projects list"]);
 });

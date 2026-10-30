@@ -69,6 +69,20 @@ async function processId(database: Client): Promise<number> {
   return value as number;
 }
 
+async function databaseNow(database: Client): Promise<Date> {
+  // The acceptance door rejects future issue times, so even slight host/VM
+  // clock skew must not decide whether this fixture reaches its intended lock.
+  const result = await database.query<{ readonly now: Date }>(
+    "select pg_catalog.clock_timestamp() as now",
+  );
+  const value = result.rows[0]?.now;
+  assert.ok(
+    value instanceof Date && Number.isFinite(value.getTime()),
+    failureMessage,
+  );
+  return value;
+}
+
 async function requireBlockedBy(
   observer: Client,
   blockedProcessId: number,
@@ -446,7 +460,7 @@ async function verifyConcurrency(connectionString: string): Promise<void> {
       personId: candidate.personId,
       testRecipientHash: `hmac-sha256:${String(index + 1).repeat(64)}`,
     }));
-    const issuedAt = new Date();
+    const issuedAt = await databaseNow(owner);
     const expiresAt = new Date(issuedAt.getTime() + 10 * 60 * 1_000);
     const parameters = [
       databaseIdentity,
@@ -667,7 +681,7 @@ async function verifyConcurrency(connectionString: string): Promise<void> {
       failureMessage,
     );
     const expiryRunId = randomUUID();
-    const expiryIssuedAt = new Date();
+    const expiryIssuedAt = await databaseNow(owner);
     const expiryExpiresAt = new Date(expiryIssuedAt.getTime() + 3_000);
     const expiryParameters = [
       ...parameters.slice(0, 1),
@@ -695,11 +709,11 @@ async function verifyConcurrency(connectionString: string): Promise<void> {
     );
     pending.add(expiryCreate);
     await requireBlockedBy(owner, firstPid, blockerPid);
-    await new Promise<void>((resolve) =>
-      setTimeout(
-        resolve,
-        Math.max(0, expiryExpiresAt.getTime() - Date.now() + 100),
-      ),
+    await blocker.query(
+      `select pg_catalog.pg_sleep(greatest(0,
+         extract(epoch from ($1::timestamptz-pg_catalog.clock_timestamp()))
+       ))`,
+      [expiryExpiresAt.toISOString()],
     );
     await blocker.query("select pg_catalog.pg_advisory_unlock($1::bigint)", [
       expiryLockKey,

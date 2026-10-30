@@ -24,6 +24,7 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import type {
   LoadReplyDraftStateActionState,
   ReplyDraftView,
+  RequestReplyDraftActionState,
 } from "../triage-action-state";
 import {
   toTriageThreadView,
@@ -407,6 +408,59 @@ describe("drafting a reply (TS43, flows R2–R4)", () => {
     await waitFor(() =>
       expect(actions.requestReplyDraftAction).toHaveBeenCalledOnce(),
     );
+    expect(body(composer)).toHaveValue("");
+  });
+
+  it("keeps Write it myself editable when a pending draft request settles", async () => {
+    let answer: (state: RequestReplyDraftActionState) => void = () => undefined;
+    actions.loadReplyDraftStateAction.mockResolvedValueOnce(
+      loaded({ draft: null, kind: "idle" }),
+    );
+    actions.requestReplyDraftAction.mockReturnValue(
+      new Promise<RequestReplyDraftActionState>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { composer } = renderComposer();
+    await waitFor(() =>
+      expect(actions.requestReplyDraftAction).toHaveBeenCalledOnce(),
+    );
+    fireEvent.click(
+      within(composer).getByRole("button", { name: "Write it myself" }),
+    );
+    await act(async () => answer({ status: "drafting" }));
+    expect(body(composer)).not.toHaveAttribute("readonly");
+    expect(body(composer)).toHaveValue("");
+    expect(body(composer)).toHaveFocus();
+
+    fireEvent.change(body(composer), { target: { value: "Tuesday works." } });
+    actions.loadReplyDraftStateAction.mockResolvedValue(
+      loaded({ draft: draftA, kind: "idle" }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(replyDraftPollIntervalMs * 2));
+    expect(body(composer)).toHaveValue("Tuesday works.");
+    expect(sendButton(composer)).toBeEnabled();
+    expect(actions.loadReplyDraftStateAction).toHaveBeenCalledOnce();
+  });
+
+  it("does not request a draft when a pending read settles after Write it myself", async () => {
+    let answer: (state: LoadReplyDraftStateActionState) => void = () =>
+      undefined;
+    actions.loadReplyDraftStateAction.mockReturnValue(
+      new Promise<LoadReplyDraftStateActionState>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { composer } = renderComposer();
+    await waitFor(() =>
+      expect(actions.loadReplyDraftStateAction).toHaveBeenCalledOnce(),
+    );
+    fireEvent.click(
+      within(composer).getByRole("button", { name: "Write it myself" }),
+    );
+    await act(async () => answer(loaded({ draft: null, kind: "idle" })));
+    expect(actions.requestReplyDraftAction).not.toHaveBeenCalled();
+    expect(body(composer)).not.toHaveAttribute("readonly");
     expect(body(composer)).toHaveValue("");
   });
 

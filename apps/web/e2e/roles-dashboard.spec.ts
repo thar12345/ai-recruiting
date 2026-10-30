@@ -69,7 +69,7 @@ async function expectRoleDependencies(
     ],
     [
       role.overview.checklist.items.warmedInbox,
-      role.overview.checklist.unavailable,
+      role.overview.checklist.incomplete,
     ],
   ]) {
     await expect(

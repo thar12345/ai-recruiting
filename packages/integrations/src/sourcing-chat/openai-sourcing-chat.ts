@@ -14,6 +14,7 @@ import {
   renderSourcingCompanyFieldCatalogPrompt,
   sourcingChatToolMaximumCallsPerTurn,
   sourcingChatTurnOutputSchema,
+  sourcingStrategyAnalysisRawOutputSchema,
 } from "@provena/contracts";
 import OpenAI from "openai";
 import type {
@@ -84,6 +85,16 @@ import {
  * `function_call` still takes the existing final-answer path below: the
  * built-in search already ran inside the model's own reasoning, so there is
  * nothing to feed back for another round.
+ *
+ * **Analysis profile (PRO-467).** A claim for an `analysis` turn pins the
+ * `sourcing_strategy_analysis` prompt and its own envelope. The same loop and
+ * the same repair round run, with three differences: the input is the
+ * strategy under assessment (`analysisInput`) rather than a message, the format
+ * is named `sourcing_strategy_analysis_v1`, and the final answer is parsed with
+ * `sourcingStrategyAnalysisRawOutputSchema` into an `analyzed` outcome. The raw
+ * schema checks the envelope only; the application puts each requirement into
+ * its strict shape, where it knows the companies this turn grounded, and the
+ * repair round is spent on the suggestions it names (`validateAnalysis`).
  *
  * The model, the prompt and the JSON schema come from the stored
  * `ai_prompt_versions` row the claim loaded, never from a constant here. The
@@ -230,6 +241,11 @@ function repairIssuesForOutcome(
   request: SourcingChatAgentRequest,
   outcome: SourcingChatAgentOutcome,
 ): readonly SourcingChatRepairIssue[] | null {
+  if (outcome.outcome === "analyzed") {
+    return request.validateAnalysis == null
+      ? null
+      : request.validateAnalysis(outcome.analysis);
+  }
   if (request.validateEnvelope == null) return null;
   if (outcome.outcome === "drafted") {
     return request.validateEnvelope({
@@ -398,6 +414,59 @@ function chatInput(request: SourcingChatAgentRequest): string {
   });
 }
 
+/**
+ * PRO-467. What an analysis is shown: the strategy to assess, the stored sample
+ * of it when one exists (the pool size and pass counts, without the credit
+ * figures or the scan count, which are accounting the model has no use for),
+ * and the recruiter's conversation so far for what they asked for. Wrapped as
+ * untrusted quoted data exactly like a chat turn's input. There is no new
+ * message: an analysis carries none of the Member's words.
+ */
+function analysisInput(request: SourcingChatAgentRequest): string {
+  const sourceLines = (kind: "company_brain" | "role_brain") =>
+    request.sources
+      .filter((line) => line.kind === kind)
+      .map((line) => ({
+        ordinal: line.ordinal,
+        section: line.section,
+        text: line.text,
+      }));
+  return JSON.stringify({
+    untrustedRequest: {
+      roleTitle: request.roleTitle,
+      companyName: request.companyName,
+      roleBrain: sourceLines("role_brain"),
+      companyBrain: sourceLines("company_brain"),
+      currentSpec: request.baseSpec,
+      currentSpecEstimate:
+        request.baseEstimate === null
+          ? null
+          : {
+              companyFacts: request.baseEstimate.companyFacts,
+              matchCount: request.baseEstimate.matchCount,
+              nearMissCount: request.baseEstimate.nearMissCount,
+              requirementPassCounts: request.baseEstimate.requirementPassCounts,
+              sampleSize: request.baseEstimate.sampleSize,
+              totalCount: request.baseEstimate.totalCount,
+              totalCountRelation: request.baseEstimate.totalCountRelation,
+            },
+      recentTurns: request.recentTurns.map((turn) => ({
+        agentReply: turn.agentReply,
+        answers: turn.answers,
+        memberMessage: turn.memberMessage,
+        questions: turn.questions,
+      })),
+    },
+  });
+}
+
+/** The first user message of a turn: a chat turn's input, or an analysis's. */
+function turnInput(request: SourcingChatAgentRequest): string {
+  return request.turnKind === "analysis"
+    ? analysisInput(request)
+    : chatInput(request);
+}
+
 /** Parses and validates the model's final JSON envelope. `inputTokenCount`
  * and `outputTokenCount` are the caller's own running totals across every
  * round, not just this one -- usage is summed across the whole tool loop. */
@@ -406,6 +475,7 @@ function parsedOutcome(
   inputTokenCount: number,
   outputTokenCount: number,
   repairRoundUsed = false,
+  turnKind: SourcingChatAgentRequest["turnKind"] = "message",
 ): SourcingChatAgentOutcome {
   let rawOutput: unknown;
   try {
@@ -417,6 +487,29 @@ function parsedOutcome(
       { reason: "envelope_json_invalid" },
       repairRoundUsed,
     );
+  }
+  if (turnKind === "analysis") {
+    const analysis =
+      sourcingStrategyAnalysisRawOutputSchema.safeParse(rawOutput);
+    if (!analysis.success) {
+      return failure(
+        "sourcing_chat_output_invalid",
+        false,
+        {
+          issues: zodIssuesToFailureIssues(analysis.error.issues),
+          reason: "envelope_schema_invalid",
+        },
+        repairRoundUsed,
+      );
+    }
+    return Object.freeze({
+      analysis: analysis.data,
+      costMinor: 0,
+      inputTokenCount,
+      outcome: "analyzed" as const,
+      outputTokenCount,
+      ...(repairRoundUsed ? { repairRoundUsed: true } : {}),
+    });
   }
   const parsed = sourcingChatTurnOutputSchema.safeParse(rawOutput);
   if (!parsed.success) {
@@ -463,7 +556,9 @@ export function createOpenAISourcingChatAgentFromSender(
       }
 
       const textFormatValue = textFormat(
-        `sourcing_chat_turn_v${request.schemaVersion}`,
+        request.turnKind === "analysis"
+          ? `sourcing_strategy_analysis_v${request.schemaVersion}`
+          : `sourcing_chat_turn_v${request.schemaVersion}`,
         request.outputSchema,
       );
 
@@ -472,7 +567,7 @@ export function createOpenAISourcingChatAgentFromSender(
         try {
           response = await sender.create(
             {
-              input: chatInput(request),
+              input: turnInput(request),
               instructions: request.promptTemplate,
               max_output_tokens: 6_000,
               model: request.model,
@@ -511,6 +606,8 @@ export function createOpenAISourcingChatAgentFromSender(
           response,
           response.usage?.input_tokens ?? 0,
           response.usage?.output_tokens ?? 0,
+          false,
+          request.turnKind,
         );
         const issues = repairIssuesForOutcome(request, first);
         if (issues === null || issues.length === 0) return first;
@@ -520,7 +617,7 @@ export function createOpenAISourcingChatAgentFromSender(
           repairedResponse = await sender.create(
             {
               input: [
-                chatInput(request),
+                turnInput(request),
                 "Your previous answer:",
                 response.output_text,
                 repairRequestText(issues),
@@ -559,8 +656,9 @@ export function createOpenAISourcingChatAgentFromSender(
           (response.usage?.output_tokens ?? 0) +
             (repairedResponse.usage?.output_tokens ?? 0),
           true,
+          request.turnKind,
         );
-        return repaired.outcome === "drafted" ? repaired : original;
+        return repaired.outcome === "failed" ? original : repaired;
       }
 
       // --- The bounded tool loop -------------------------------------------
@@ -581,7 +679,7 @@ export function createOpenAISourcingChatAgentFromSender(
       let totalInputTokens = 0;
       let totalOutputTokens = 0;
       let replayItems: readonly ReplayInputItem[] = Object.freeze([
-        Object.freeze({ content: chatInput(request), role: "user" as const }),
+        Object.freeze({ content: turnInput(request), role: "user" as const }),
       ]);
       let capsReached = false;
 
@@ -651,7 +749,7 @@ export function createOpenAISourcingChatAgentFromSender(
         const outputTokenCount =
           totalOutputTokens + (repairResponse.usage?.output_tokens ?? 0);
         const original =
-          first.outcome === "drafted"
+          first.outcome !== "failed"
             ? Object.freeze({
                 ...first,
                 inputTokenCount,
@@ -679,8 +777,9 @@ export function createOpenAISourcingChatAgentFromSender(
           inputTokenCount,
           outputTokenCount,
           true,
+          request.turnKind,
         );
-        return repaired.outcome === "drafted" ? repaired : original;
+        return repaired.outcome === "failed" ? original : repaired;
       };
 
       for (let round = 1; ; round += 1) {
@@ -796,6 +895,8 @@ export function createOpenAISourcingChatAgentFromSender(
             response,
             totalInputTokens,
             totalOutputTokens,
+            false,
+            request.turnKind,
           );
           return repairFinalAnswer(answer, response);
         }

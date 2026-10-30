@@ -228,6 +228,121 @@ function port(
   });
 }
 
+describe("loading a succeeded analysis turn (PRO-467)", () => {
+  const analysisTurn = (analysis: unknown, kind = "analysis") =>
+    Object.freeze({
+      agentReply: "The search is broad.",
+      analysis,
+      answers: null,
+      assumptions: Object.freeze([]),
+      baseVersionId: versionId,
+      baseVersionNumber: 1,
+      completedAt: new Date("2026-10-20T00:01:00.000Z"),
+      createdAt: new Date("2026-10-20T00:00:00.000Z"),
+      errorCode: null,
+      estimate: null,
+      id: "77777777-7777-4777-8777-777777777777",
+      kind,
+      memberMessage: "Analyze the current sourcing strategy.",
+      preview: null,
+      progressDetail: null,
+      progressLabel: "drafting_filters",
+      questions: null,
+      resultVersionId: null,
+      status: "succeeded",
+      webSources: [],
+    });
+  const record = {
+    facts: {
+      droppedSuggestionCount: 0,
+      poolSize: 18000,
+      quantified: true,
+      requirementCount: 0,
+      sampleSize: 100,
+      samplePassCount: 100,
+      totalCountRelation: "exact",
+    },
+    suggestions: [
+      {
+        appliedVersionId: null,
+        appliedVersionNumber: null,
+        change: {
+          addValues: null,
+          definition: null,
+          filterField: null,
+          filterMode: null,
+          preference: null,
+          removePreferenceSignal: null,
+          removePreferenceText: null,
+          removeRequirementId: "old-one",
+          removeValues: null,
+          requirement: null,
+        },
+        grounded: [],
+        id: "88888888-8888-4888-8888-888888888888",
+        impact: "widens",
+        kind: "remove_requirement",
+        ordinal: 1,
+        status: "pending",
+        title: "Drop an over-narrow requirement",
+        why: "It costs more people than it should.",
+      },
+    ],
+    summary: "The search is broad.",
+    verdict: "too_broad",
+  };
+
+  async function load(turn: ReturnType<typeof analysisTurn>) {
+    return loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(
+            loadedResult(specWithTwoTitles, { turns: Object.freeze([turn]) }),
+          ),
+      }),
+      actor,
+      roleId,
+      null,
+    );
+  }
+
+  it("parses a succeeded analysis into the turn snapshot", async () => {
+    const result = await load(analysisTurn(record));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const turn = result.snapshot.turns[0]!;
+    expect(turn.kind).toBe("analysis");
+    expect(turn.analysis?.verdict).toBe("too_broad");
+    expect(turn.analysis?.suggestions[0]).toMatchObject({
+      kind: "remove_requirement",
+      ordinal: 1,
+      status: "pending",
+    });
+  });
+
+  it("gives a message turn and an unfinished analysis no analysis", async () => {
+    const message = await load(analysisTurn(null, "message"));
+    expect(message.ok && message.snapshot.turns[0]?.analysis).toBeNull();
+    const unfinished = await load(analysisTurn(null));
+    expect(unfinished.ok && unfinished.snapshot.turns[0]?.analysis).toBeNull();
+  });
+
+  it("refuses a stored analysis it can no longer describe", async () => {
+    await expect(
+      load(analysisTurn({ ...record, verdict: "unsure" })),
+    ).rejects.toThrow();
+    await expect(
+      load(
+        analysisTurn({
+          ...record,
+          suggestions: [{ ...record.suggestions[0], kind: "rewrite" }],
+        }),
+      ),
+    ).rejects.toThrow();
+  });
+});
+
 describe("loadSourcingWorkspace", () => {
   it("returns an empty strategy for a Role with no root", async () => {
     const result = await loadSourcingWorkspace(port(), actor, roleId, null);
@@ -676,6 +791,57 @@ function ageCeilingFixture(
   });
 }
 
+// PRO-460: a checklist with a Ramp employer requirement and, optionally, the
+// company filter `deriveSafeNarrowing` stores for it.
+function rampCompanyFixture(withDerivedCompany: boolean) {
+  return parseChecklistFixture({
+    definitions: [],
+    filters: [
+      ...specWithTwoTitles.filters,
+      ...(withDerivedCompany
+        ? [
+            {
+              companyIds: [689494],
+              derived: { fromRequirementIds: ["worked-at-ramp"] },
+              field: "any_company",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: ["Ramp"],
+            },
+          ]
+        : []),
+    ],
+    kind: "checklist",
+    notes: { answers: [], assumptions: [] },
+    ranking: [],
+    requirements: [
+      {
+        allowance: { max: null, min: null },
+        id: "worked-at-ramp",
+        label: "Worked at Ramp",
+        origin: "agent",
+        rule: {
+          companyIds: [689494],
+          kind: "employer",
+          quantifier: "any",
+          values: ["Ramp"],
+        },
+      },
+      {
+        allowance: { max: null, min: null },
+        id: "under-26",
+        label: "Under 26",
+        origin: "agent",
+        rule: { kind: "estimated_age", max: 25, min: null },
+      },
+    ],
+    schemaVersion: 1,
+    sort: "stable",
+  });
+}
+
 describe("removeSourcingStrategyFilter", () => {
   const [firstChip] = describeSourcingSearchChips(specWithTwoTitles);
 
@@ -875,6 +1041,59 @@ describe("removeSourcingStrategyFilter", () => {
     expect(
       saved.filters.some((filter) => filter.field === "years_of_experience"),
     ).toBe(false);
+  });
+
+  it("refuses to remove the derived company chip as filter_not_found", async () => {
+    const save = vi.fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>();
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(rampCompanyFixture(true))),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ chipKey: "any_company|include|Ramp" }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_filter_not_found",
+          kind: "not_found",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves no derived company filter once the employer requirement is removed", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }),
+      );
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(rampCompanyFixture(true))),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ chipKey: "requirement|worked-at-ramp" }),
+    );
+    expect(result.ok).toBe(true);
+    const saved = save.mock.calls[0]?.[0].spec;
+    expect(saved !== undefined && isSourcingChecklistSpec(saved)).toBe(true);
+    if (saved === undefined || !isSourcingChecklistSpec(saved)) return;
+    expect(saved.filters.some((filter) => filter.field === "any_company")).toBe(
+      false,
+    );
   });
 
   it("refuses to remove the derived experience chip as filter_not_found", async () => {
@@ -1505,6 +1724,50 @@ describe("saveSourcingChecklistTuning", () => {
     );
     // 25 - 16 + 5 + 2: the ceiling moved from 13 to 16.
     expect(experience?.max).toBe(16);
+  });
+
+  it("derives the company filter for a version saved before company filters existed (no backfill, next save)", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    const result = await saveSourcingChecklistTuning(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(rampCompanyFixture(false))),
+        saveSourcingChecklistTuning: save,
+      }),
+      command({
+        edit: Object.freeze({
+          kind: "allowance" as const,
+          max: 5,
+          min: null,
+          requirementId: "under-26",
+        }),
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const saved = save.mock.calls[0]![0].spec;
+    expect(isSourcingChecklistSpec(saved)).toBe(true);
+    if (!isSourcingChecklistSpec(saved)) return;
+    const company = saved.filters.find(
+      (filter) => filter.field === "any_company",
+    );
+    expect(company).toMatchObject({
+      companyIds: [689494],
+      derived: { fromRequirementIds: ["worked-at-ramp"] },
+      values: ["Ramp"],
+    });
   });
 
   it("refuses run_active without writing a version", async () => {

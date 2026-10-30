@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { verifySourcingProductionMaintenance } from "./verify-sourcing-production-maintenance.js";
+import {
+  verifySourcingProductionMaintenance,
+  verifyOutreachProductionMaintenance,
+} from "./verify-sourcing-production-maintenance.js";
 import {
   maintenanceEnvironmentMatches,
   stagingMaintenanceSourceFromLedger,
@@ -92,7 +95,7 @@ test("release requires a fresh successful backup, restore evidence and maintenan
     "utf8",
   );
   const preflight = workflow.indexOf(
-    "name: Verify exact candidate review maintenance boundary",
+    "name: Verify exact Outreach maintenance boundary",
   );
   assert.ok(
     preflight > 0 &&
@@ -100,8 +103,8 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   );
   assert.match(workflow, /SOURCING_MAINTENANCE_BACKUP_RUN_ID/u);
   assert.match(workflow, /SOURCING_MAINTENANCE_RESTORE_EVIDENCE/u);
-  assert.match(workflow, /--verify-review-contract-bridge/u);
-  assert.match(workflow, /--apply-review-contract-bridge/u);
+  assert.match(workflow, /--verify-outreach-contract-bridge/u);
+  assert.match(workflow, /--apply-outreach-contract-bridge/u);
   assert.match(workflow, /fromdateiso8601/u);
   for (const name of [
     "prepare-production-sourcing-maintenance.yml",
@@ -112,9 +115,53 @@ test("release requires a fresh successful backup, restore evidence and maintenan
       "utf8",
     );
     assert.match(maintenance, /environment: production/u);
-    assert.match(maintenance, /refs\/heads\/production-release/u);
-    assert.match(maintenance, /git diff --exit-code/u);
+    assert.match(
+      maintenance,
+      /bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
+    );
     assert.match(maintenance, /WORKERS_DRAINED/u);
     assert.doesNotMatch(maintenance, /db:hosted:provision/u);
+  }
+  const admission = readFileSync(
+    new URL("./verify-production-maintenance-source.sh", import.meta.url),
+    "utf8",
+  );
+  assert.match(admission, /refs\/heads\/production-release/u);
+  assert.match(admission, /git diff --exit-code/u);
+});
+
+test("blank-subject maintenance admits the exact candidate with every sending gate closed", async () => {
+  let calls = 0;
+  const candidate = {
+    ...environment,
+    APP_VERSION: "a".repeat(40),
+    GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
+  };
+  await verifyOutreachProductionMaintenance(candidate, async () => {
+    calls++;
+  });
+  assert.equal(calls, 1);
+  for (const patch of [
+    { APP_ENV: "staging" },
+    { APP_VERSION: "b".repeat(40) },
+    { GITHUB_REF: "refs/heads/main" },
+    { SUPABASE_PROJECT_REF: "awlmdhtbmdygijyshhyp" },
+    { INNGEST_ENVIRONMENT: "staging" },
+    ...[
+      "SENDING_RELEASE_ENABLED",
+      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
+      "SND06_INACTIVE_CAMPAIGN_ENABLED",
+      "TRIAGE_REPLY_SEND_ENABLED",
+      "SLACK_CLIENT_APPROVAL_ENABLED",
+    ].map((name) => ({ [name]: "1" })),
+  ]) {
+    await assert.rejects(
+      verifyOutreachProductionMaintenance(
+        { ...candidate, ...patch },
+        async () => {
+          assert.fail("invalid maintenance must refuse before platform access");
+        },
+      ),
+    );
   }
 });

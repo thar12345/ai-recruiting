@@ -175,7 +175,9 @@ export type BeginSourcingJudgementBatchPortResult =
        * it did not load. */
       reasoningEffort: "high" | "low" | "medium" | "minimal" | null;
       rows: readonly SourcingJudgementBatchRow[];
-      runKind: "checklist" | "legacy";
+      /** PRO-462: `checklist_import` is a LinkedIn import run, which resolves
+       * like a checklist run except that no person is ever hidden. */
+      runKind: "checklist" | "checklist_import" | "legacy";
     }>;
 
 type SourcingJudgementRowAssessment = Readonly<{
@@ -236,6 +238,12 @@ export type SettleSourcingJudgementBatchPortResult = Readonly<{
   scoredCount: number | null;
 }>;
 
+/**
+ * `scan_resumed`: a scan that paused on provisional matches ended with fewer
+ * judged matches than the Member asked for, so the same run returned to
+ * running under a new scan job. The evaluation is finished and nothing more
+ * is owed to it.
+ */
 export type FinalizeSourcingRunEvaluationPortResult = Readonly<{
   eligibleCount: number | null;
   outcome:
@@ -245,7 +253,8 @@ export type FinalizeSourcingRunEvaluationPortResult = Readonly<{
     | "busy"
     | "not_found"
     | "replayed"
-    | "role_inactive";
+    | "role_inactive"
+    | "scan_resumed";
   runId: string | null;
   scoredCount: number | null;
 }>;
@@ -386,10 +395,11 @@ export async function runSourcingJudgementBatch(
         });
       });
 
-      if (runKind === "checklist") {
+      if (runKind === "checklist" || runKind === "checklist_import") {
         const resolution = resolveSourcingChecklistJudgement({
           assessments: assessmentInputs,
           codeEvidence: row.codeChecklistEvidence!,
+          hiddenFloor: runKind === "checklist_import",
           signalScores: row.signalScoresJson,
         });
         commandRows.push(

@@ -197,7 +197,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 60,
+      function_count: 62,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -382,6 +382,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-generate-role-brain-diff-v1-failure", 1],
         ["provena-workflows-generate-role-brain-v1", 1],
         ["provena-workflows-generate-role-brain-v1-failure", 1],
+        ["provena-workflows-import-linkedin-profiles-v1", 1],
+        ["provena-workflows-import-linkedin-profiles-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
         ["provena-workflows-invite-slack-channel-member-v1", 1],
         ["provena-workflows-invite-slack-channel-member-v1-failure", 1],

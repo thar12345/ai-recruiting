@@ -1,6 +1,6 @@
 -- SND-15: provider-free campaign drift/absence and suppressed-lead recovery.
 begin;
-select plan(58);
+select plan(62);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -202,6 +202,50 @@ reset role;
 select is((select status::text from app.sequence_enrollments
   where id=pg_temp.s67(21)),'suppressed',
   'real confirmed Stop settlement projects canonical suppressed status');
+
+-- Roll back each capacity scenario without rolling back pgTAP's own result counter.
+create function pg_temp.capacity_recovery_case() returns jsonb language plpgsql as $case$
+declare result jsonb; recovered text;
+begin
+ begin
+  set local role provena_worker;
+  select outcome into recovered from private.record_provider_campaign_recovery(
+    pg_temp.s67(13),'observed','provider-campaign-67','active',10,30,
+    '2026-09-10','UTC','09:00','17:00','2026-09-10T11:00:00Z',pg_temp.s67(300));
+  result:=pg_catalog.jsonb_build_object('legacy',recovered);
+  set local role provena_migrator;
+  insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+    policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+    ramp_day,sent_count,released_count,projected_followup_count)
+  select company_id,sending_inbox_id,date '2026-09-11',
+    pg_catalog.jsonb_set(pg_catalog.jsonb_set(pg_catalog.jsonb_set(policy_snapshot_json,'{readiness,inboxDailySendCap}','150'),'{dayPolicy,dailyCap}','150'),'{dayPolicy,rampStart}','150'),
+    send_time_zone,window_start_at+interval '1 day',window_end_at+interval '1 day',150,
+    ramp_day,0,0,0 from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s67(7);
+  update app.provider_campaigns set authorized_ledger_day='2026-09-11',confirmed_daily_limit=150,
+    confirmed_window_start_at='2026-09-11T09:00:00Z',confirmed_window_end_at='2026-09-11T17:00:00Z'
+  where id=pg_temp.s67(13);
+  set local role provena_worker;
+  select outcome into recovered from private.record_provider_campaign_recovery(
+    pg_temp.s67(13),'observed','provider-campaign-67','active',150,150,
+    '2026-09-11','UTC','09:00','17:00','2026-09-11T11:00:00Z',pg_temp.s67(301));
+  result:=result||pg_catalog.jsonb_build_object('expanded',recovered);
+  set local role provena_migrator;
+  result:=result||pg_catalog.jsonb_build_object('authorization',(select authorization_state from app.provider_campaigns where id=pg_temp.s67(13)));
+  set local role provena_worker;
+  select outcome into recovered from private.record_provider_campaign_recovery(
+    pg_temp.s67(13),'observed','provider-campaign-67','active',150,30,
+    '2026-09-11','UTC','09:00','17:00','2026-09-11T11:01:00Z',pg_temp.s67(302));
+  result:=result||pg_catalog.jsonb_build_object('drift',recovered);
+  raise exception using errcode='PT006',message='Rollback capacity case';
+ exception when sqlstate 'PT006' then null;
+ end;
+ return result;
+end $case$;
+create temporary table capacity_result as select pg_temp.capacity_recovery_case() value;
+select is((select value->>'legacy' from capacity_result),'observed','existing smaller-day provider ceilings remain valid');
+select is((select value->>'expanded' from capacity_result),'observed','a matching 150-email provider campaign is not drift');
+select is((select value->>'authorization' from capacity_result),'confirmed','expanded capacity does not pause the campaign');
+select is((select value->>'drift' from capacity_result),'drift_paused','a stale 30-lead ceiling on an expanded day still triggers recovery');
 
 set local role provena_worker;
 select is((select count(*)::integer from

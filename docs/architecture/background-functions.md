@@ -30,6 +30,7 @@ Schedules are in each function definition.
 | `respond-sourcing-chat-v1` F           | `sourcing-chat.turn.requested.v1`      | One AI chat turn with tools.                        |
 | `execute-sourcing-run-v1` F            | `sourcing-run.requested.v1`            | Single-shot paid people search, retries 0.          |
 | `execute-sourcing-scan-v1` F           | `sourcing-scan.requested.v1`           | Checklist scan, one step per provider page.         |
+| `import-linkedin-profiles-v1` F        | `linkedin-import.requested.v1`         | Import named LinkedIn profiles, one step per URL.   |
 | `evaluate-sourcing-run-v1` F           | `sourcing-run.evaluation.requested.v1` | AI judgement of survivors in batches.               |
 | `rescore-sourcing-run-v1` F            | `sourcing-run.rescore.requested.v1`    | Re-evaluate a parent run from stored data.          |
 | `redact-filtered-profile-snapshots-v1` | cron                                   | Redact profile JSON referenced only by hidden rows. |
@@ -50,7 +51,7 @@ Schedules are in each function definition.
 | `release-sends-v1`                | cron                                       | Recover open batches, then release new leads.                                                                        |
 | `stop-enrollment-v1`              | `enrollment.stop` and `.resume` events     | Lead-level stop or resume at the provider.                                                                           |
 | `recover-scoped-sending-stops-v1` | cron                                       | Recover scoped-sending stop obligations.                                                                             |
-| `reconcile-provider-v1`           | `provider.reconcile.requested.v1`, cron    | Provider probes, mailbox observation, enrichment recovery.                                                           |
+| `reconcile-provider-v1`           | `provider.reconcile.requested.v1`, cron    | Provider probes, mailbox observation and configuration alignment, enrichment recovery.                               |
 | `reconcile-sending-v1`            | `sending.reconcile.requested.v1`, cron     | Full sending recovery owner, including triage sweeps.                                                                |
 | `process-webhook-inbox-v1`        | `webhook.process.requested.v1`, cron       | Reduce Instantly deliveries from `app.webhook_inbox`.                                                                |
 | `redact-webhook-payloads-v1`      | cron                                       | Redact expired webhook payloads and outbound evidence.                                                               |

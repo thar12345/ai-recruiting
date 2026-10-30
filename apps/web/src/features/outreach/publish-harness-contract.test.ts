@@ -37,7 +37,7 @@ describe("synthetic Publish executor boundary", () => {
         "test:e2e:publish":
           "playwright test --config=playwright.publish.config.ts",
       },
-      devDependencies: { vite: "8.2.2" },
+      devDependencies: { vite: "8.2.4" },
     });
     const production = await readFile(`${web}playwright.config.ts`, "utf8");
     expect(production).toContain('"**/publish-candidates.spec.ts"');

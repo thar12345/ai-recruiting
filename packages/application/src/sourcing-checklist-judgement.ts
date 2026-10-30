@@ -106,6 +106,10 @@ export function resolveSourcingChecklistJudgement(
   input: Readonly<{
     assessments: readonly SourcingChecklistJudgementAssessmentInput[];
     codeEvidence: SourcingChecklistEvidence;
+    /** PRO-462. A LinkedIn import run's rows are never hidden: a verdict that
+     * would hide one floors it at Near miss instead (see `floorImportBand`).
+     * The evidence keeps every verdict and requirement status as judged. */
+    hiddenFloor?: boolean;
     signalScores: SourcingSignalScores;
   }>,
 ): SourcingChecklistJudgementResolution {
@@ -138,7 +142,12 @@ export function resolveSourcingChecklistJudgement(
     },
   );
 
-  const { band, closeness } = computeBand(results);
+  const computed = computeBand(results);
+  const closeness = computed.closeness;
+  const band: SourcingChecklistBand =
+    input.hiddenFloor === true && computed.band === "hidden"
+      ? "near_miss"
+      : computed.band;
 
   // A hidden row is never admitted (no Candidacy, no evaluation), so its
   // preferences are never blended or reported -- resolveSourcingChecklistJudgement's

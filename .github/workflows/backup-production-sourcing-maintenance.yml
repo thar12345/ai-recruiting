@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_profile:
-        description: Exact reviewed source or completed submission contract
+        description: Exact reviewed maintenance source contract
         required: true
         default: sourcing
         type: choice
@@ -15,6 +15,9 @@ on:
           - judgement
           - focus
           - submissions
+          - outreach
+          - weekly_sending
+          - blank_subjects
       confirm_project_ref:
         description: Exact production Supabase project reference
         required: true
@@ -61,21 +64,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WORKERS_DRAINED: ${{ inputs.workers_drained }}
+          SOURCE_PROFILE: ${{ inputs.source_profile }}
         run: |
-          test "${GITHUB_REF}" = "refs/heads/production-release"
           test "${WORKERS_DRAINED}" = "true"
-          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
-          source_sha="$(jq --exit-status --raw-output '.releaseSha' infrastructure/vercel/production-release.json)"
-          [[ "${source_sha}" =~ ^[a-f0-9]{40}$ ]]
-          test "$(gh api repos/${GITHUB_REPOSITORY}/git/ref/heads/main --jq '.object.sha')" = "${source_sha}"
-          test "$(gh api repos/${GITHUB_REPOSITORY}/git/ref/heads/production-release --jq '.object.sha')" = "${GITHUB_SHA}"
-          git diff --exit-code "${source_sha}" "${GITHUB_SHA}" -- . ':!infrastructure/vercel/production-release.json'
-          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${source_sha}&event=push&per_page=100" | jq --exit-status --arg sha "${source_sha}" '
-            [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")] as $runs |
-            all(["CI", "Database"][]; . as $name |
-              [$runs[] | select(.name == $name)] | sort_by(.created_at) | last |
-              .status == "completed" and .conclusion == "success")
-          ' > /dev/null
+          bash scripts/infrastructure/verify-production-maintenance-source.sh
       - name: Set up Docker
         uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
         with:

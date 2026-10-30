@@ -200,6 +200,24 @@ describe("sourcing search spec contract", () => {
       ).toBe(false);
     });
 
+    it("refuses an any_company exclude and accepts the include (PRO-460)", () => {
+      const company = {
+        companyIds: [689494],
+        field: "any_company",
+        values: ["Ramp"],
+      };
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({ filters: [baseFilter({ ...company, mode: "exclude" })] }),
+        ).success,
+      ).toBe(false);
+      expect(
+        sourcingSearchSpecSchema.safeParse(
+          baseSpec({ filters: [baseFilter(company)] }),
+        ).success,
+      ).toBe(true);
+    });
+
     it("refuses a non-canonical wire literal", () => {
       expect(
         sourcingSearchSpecSchema.safeParse(

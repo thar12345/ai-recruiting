@@ -28,6 +28,7 @@ import type {
   CompatibilityRevision,
 } from "./local-database-state.js";
 import type { MigrationFile } from "./migration-contract.js";
+import { provisionOutreachIndexMigration } from "./outreach-maintenance-index.js";
 import { repositoryRoot, supabaseCliEntrypoint } from "./supabase-cli.js";
 
 const failureMessage = "Hosted database provisioning failed.";
@@ -41,6 +42,10 @@ interface SupabaseCommandResult {
 }
 
 interface HostedDatabaseProvisioningDependencies {
+  readonly applyOutreachIndexMigration: (
+    config: HostedDatabaseProvisioningConfig,
+    inventory: readonly MigrationFile[],
+  ) => Promise<void>;
   readonly loadConfig: (
     environmentName: HostedEnvironment,
   ) => HostedDatabaseProvisioningConfig;
@@ -66,6 +71,7 @@ interface HostedDatabaseProvisioningDependencies {
     slackContractBridge?: boolean,
     sourcingContractBridge?: boolean,
     reviewContractBridge?: boolean,
+    outreachContractBridge?: boolean,
   ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
@@ -365,87 +371,18 @@ function isReviewedScopedSendingContractBridge(
   );
 }
 
+// Retain the staging selector while pinning its admission to the current bridge.
 function isReviewedSlackContractBridge(
   fromCurrent: string | null,
   fromMinimum: string | null,
   toCurrent: string,
   toMinimum: string,
 ): boolean {
-  if (
-    toCurrent !== "20261018213944" ||
-    toMinimum !== "20261018084503" ||
-    fromCurrent === null ||
-    fromMinimum === null ||
-    fromCurrent < "20261001030000" ||
-    fromCurrent > toCurrent
-  )
-    return false;
-  // Only the exact reviewed source and forward-recovery boundaries are valid.
-  const boundaries = [
-    ["20261001030000", "20261001020000"],
-    ["20261002020000", "20261001020000"],
-    ["20261002030000", "20261001020000"],
-    ["20261002040000", "20261002040000"],
-    ["20261002050000", "20261002040000"],
-    ["20261002060000", "20261002040000"],
-    ["20261002070000", "20261002070000"],
-    ["20261002080000", "20261002070000"],
-    ["20261002090000", "20261002070000"],
-    ["20261003000000", "20261003000000"],
-    ["20261003010000", "20261003010000"],
-    ["20261004000000", "20261004000000"],
-    ["20261004050000", "20261004050000"],
-    ["20261005000000", "20261005000000"],
-    ["20261005010000", "20261005010000"],
-    ["20261005020000", "20261005020000"],
-    ["20261005030000", "20261005030000"],
-    ["20261006000000", "20261006000000"],
-    ["20261007000000", "20261007000000"],
-    ["20261008000000", "20261008000000"],
-    ["20261008010000", "20261008010000"],
-    ["20261009000000", "20261009000000"],
-    ["20261010000000", "20261010000000"],
-    ["20261012063651", "20261010000000"],
-    ["20261012150000", "20261012150000"],
-    ["20261012150100", "20261012150000"],
-    ["20261012150200", "20261012150000"],
-    ["20261012150300", "20261012150000"],
-    ["20261012150400", "20261012150000"],
-    ["20261012150500", "20261012150000"],
-    ["20261012150600", "20261012150000"],
-    ["20261012150700", "20261012150000"],
-    ["20261012150800", "20261012150000"],
-    ["20261012150900", "20261012150000"],
-    ["20261012151000", "20261012150000"],
-    ["20261012204026", "20261012150000"],
-    ["20261012204221", "20261012204221"],
-    ["20261012220000", "20261012204221"],
-    ["20261012231252", "20261012204221"],
-    ["20261013070000", "20261012204221"],
-    ["20261013071000", "20261012204221"],
-    ["20261013194934", "20261013194934"],
-    ["20261013221711", "20261013194934"],
-    ["20261013221715", "20261013221715"],
-    ["20261014175208", "20261013221715"],
-    ["20261014222656", "20261014222656"],
-    ["20261015033448", "20261014222656"],
-    ["20261015034200", "20261014222656"],
-    ["20261015034938", "20261014222656"],
-    ["20261015035609", "20261014222656"],
-    ["20261015231424", "20261014222656"],
-    ["20261016054857", "20261014222656"],
-    ["20261017021311", "20261014222656"],
-    ["20261017233725", "20261017233725"],
-    ["20261018075038", "20261017233725"],
-    ["20261018084503", "20261018084503"],
-    ["20261018091412", "20261018084503"],
-    ["20261018184351", "20261018084503"],
-    ["20261018185034", "20261018084503"],
-    ["20261018213944", "20261018084503"],
-  ] as const;
-  return boundaries.some(
-    ([revision, minimum]) =>
-      revision === fromCurrent && minimum === fromMinimum,
+  return isReviewedOutreachContractBridge(
+    fromCurrent,
+    fromMinimum,
+    toCurrent,
+    toMinimum,
   );
 }
 
@@ -467,6 +404,30 @@ export function isReviewedCandidateReviewContractBridge(
   );
 }
 
+export function isReviewedOutreachContractBridge(
+  currentRevision: string | null,
+  minimumRuntimeRevision: string | null,
+  targetRevision: string,
+  targetMinimumRuntimeRevision: string,
+): boolean {
+  if (
+    targetRevision !== "20261028000544" ||
+    targetMinimumRuntimeRevision !== "20261028000544"
+  )
+    return false;
+  return [
+    ["20261026070456", "20261021042258"],
+    ["20261026182753", "20261021042258"],
+    ["20261027234351", "20261021042258"],
+    ["20261027235255", "20261021042258"],
+    ["20261028000029", "20261021042258"],
+    ["20261028000544", "20261028000544"],
+  ].some(
+    ([revision, floor]) =>
+      currentRevision === revision && minimumRuntimeRevision === floor,
+  );
+}
+
 export async function verifyHostedReleaseCompatibility(
   config: HostedDatabaseProvisioningConfig,
   inventory: readonly MigrationFile[],
@@ -476,6 +437,7 @@ export async function verifyHostedReleaseCompatibility(
   slackContractBridge = false,
   sourcingContractBridge = false,
   reviewContractBridge = false,
+  outreachContractBridge = false,
 ): Promise<void> {
   if (
     (emptyStagingUpgrade ||
@@ -493,6 +455,7 @@ export async function verifyHostedReleaseCompatibility(
       slackContractBridge,
       sourcingContractBridge,
       reviewContractBridge,
+      outreachContractBridge,
     ].filter(Boolean).length > 1
   )
     fail();
@@ -509,7 +472,9 @@ export async function verifyHostedReleaseCompatibility(
     fail();
   if (
     slackContractBridge &&
-    (checkedHead !== "20261018213944" || checkedFloor !== "20261018084503")
+    (config.projectRef !== "awlmdhtbmdygijyshhyp" ||
+      checkedHead !== "20261028000544" ||
+      checkedFloor !== "20261028000544")
   )
     fail();
   if (
@@ -526,6 +491,14 @@ export async function verifyHostedReleaseCompatibility(
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
       checkedHead !== "20261014222656" ||
       checkedFloor !== "20261014222656")
+  )
+    fail();
+  if (
+    outreachContractBridge &&
+    (config.environment !== "production" ||
+      config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
+      checkedHead !== "20261028000544" ||
+      checkedFloor !== "20261028000544")
   )
     fail();
   const versions = inventory.map(({ version }) => version);
@@ -560,7 +533,8 @@ export async function verifyHostedReleaseCompatibility(
       (scopedSendingContractBridge ||
         slackContractBridge ||
         sourcingContractBridge ||
-        reviewContractBridge) &&
+        reviewContractBridge ||
+        outreachContractBridge) &&
       (!discovered.has_migration_ledger ||
         !discovered.has_revision_table ||
         !discovered.has_state_function)
@@ -640,6 +614,13 @@ export async function verifyHostedReleaseCompatibility(
               MAX_SCHEMA_REVISION,
               MINIMUM_RUNTIME_SCHEMA_REVISION,
             )) ||
+          (outreachContractBridge &&
+            !isReviewedOutreachContractBridge(
+              row.current_revision,
+              row.minimum_runtime_revision,
+              MAX_SCHEMA_REVISION,
+              MINIMUM_RUNTIME_SCHEMA_REVISION,
+            )) ||
           (slackContractBridge &&
             !isReviewedSlackContractBridge(
               row.current_revision,
@@ -686,6 +667,15 @@ export async function verifyHostedReleaseCompatibility(
             !(
               reviewContractBridge &&
               isReviewedCandidateReviewContractBridge(
+                row.current_revision,
+                row.minimum_runtime_revision,
+                MAX_SCHEMA_REVISION,
+                MINIMUM_RUNTIME_SCHEMA_REVISION,
+              )
+            ) &&
+            !(
+              outreachContractBridge &&
+              isReviewedOutreachContractBridge(
                 row.current_revision,
                 row.minimum_runtime_revision,
                 MAX_SCHEMA_REVISION,
@@ -1692,6 +1682,9 @@ export async function runHostedDatabaseProvisioningCli(
   const reviewContractBridge =
     mode === "--verify-review-contract-bridge" ||
     mode === "--apply-review-contract-bridge";
+  const outreachContractBridge =
+    mode === "--verify-outreach-contract-bridge" ||
+    mode === "--apply-outreach-contract-bridge";
   const stagingException =
     emptyStagingUpgrade ||
     stagingContractBridge ||
@@ -1706,13 +1699,15 @@ export async function runHostedDatabaseProvisioningCli(
       ) &&
       !(
         normalized.length === 2 &&
-        (sourcingContractBridge || reviewContractBridge) &&
+        (sourcingContractBridge ||
+          reviewContractBridge ||
+          outreachContractBridge) &&
         environmentName === "production"
       )) ||
     (environmentName !== "staging" && environmentName !== "production")
   ) {
     dependencies.stderr(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
     );
     return 2;
   }
@@ -1739,7 +1734,14 @@ export async function runHostedDatabaseProvisioningCli(
       slackContractBridge,
       sourcingContractBridge,
       reviewContractBridge,
+      outreachContractBridge,
     );
+    if (mode === "--verify-outreach-contract-bridge") {
+      dependencies.stdout(
+        "Production Outreach contract preflight passed; no database changes made.",
+      );
+      return 0;
+    }
     if (mode === "--verify-review-contract-bridge") {
       dependencies.stdout(
         "Production candidate review contract preflight passed; no database changes made.",
@@ -1825,11 +1827,15 @@ export async function runHostedDatabaseProvisioningCli(
     if (
       !successful(
         dependencies.runSupabase([...migrationArguments, "--dry-run"], false),
-      ) ||
-      !successful(dependencies.runSupabase(migrationArguments, false))
+      )
     ) {
       fail();
     }
+    if (mode === "--apply-outreach-contract-bridge") {
+      await dependencies.applyOutreachIndexMigration(config, inventory);
+    }
+    if (!successful(dependencies.runSupabase(migrationArguments, false)))
+      fail();
 
     await dependencies.provisionAndVerify(config, inventory);
     dependencies.stdout(
@@ -1888,6 +1894,7 @@ if (
   import.meta.url === pathToFileURL(invokedModule).href
 ) {
   void runHostedDatabaseProvisioningCli(process.argv.slice(2), {
+    applyOutreachIndexMigration: provisionOutreachIndexMigration,
     loadConfig: (environmentName) =>
       loadHostedDatabaseProvisioningConfig(environmentName),
     nowMilliseconds: () => performance.now(),

@@ -77,6 +77,13 @@ const facet = {
       },
     },
   ],
+  summaryMembers: [
+    {
+      membershipId: id(10),
+      baseStatus: "enrolled",
+      summary: { baseStatus: "enrolled", bucket: "in_sequence" },
+    },
+  ],
   summary: {
     unmatchedReplyCount: 2,
     pendingAttributionCount: 1,
@@ -87,6 +94,43 @@ const facet = {
 };
 
 describe("Sending member facet boundary", () => {
+  it.each([
+    null,
+    [{ membershipId: id(10), baseStatus: "enrolled", summary: null }],
+    [
+      {
+        membershipId: id(10),
+        baseStatus: "completed",
+        summary: { baseStatus: "completed", bucket: "replied" },
+      },
+    ],
+    [
+      {
+        membershipId: id(10),
+        baseStatus: "enrolled",
+        summary: { baseStatus: "enrolled", bucket: "in_sequence" },
+        fullName: "Unexpected personal data",
+      },
+    ],
+    [...facet.summaryMembers, ...facet.summaryMembers],
+  ])(
+    "refuses malformed or page-inconsistent whole-campaign refinements %#",
+    (summaryMembers) => {
+      expect(
+        parseSendingMemberFacets({ ...facet, summaryMembers }, query),
+      ).toBeNull();
+    },
+  );
+
+  it("retains complete status operands when the personal-detail page is empty", () => {
+    expect(
+      parseSendingMemberFacets(
+        { ...facet, members: [], pageMembershipIds: [] },
+        { ...query, pageMembershipIds: [] },
+      ),
+    ).toMatchObject({ members: [], summaryMembers: facet.summaryMembers });
+  });
+
   it("keeps schema-v1 compatibility while requiring exact delivery evidence on schema-v2", () => {
     expect(
       parseSendingMemberFacets(facet, query)?.members[0]?.clientDelivery,

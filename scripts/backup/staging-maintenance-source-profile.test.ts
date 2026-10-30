@@ -8,6 +8,68 @@ import {
   stagingMaintenanceSources,
 } from "./staging-maintenance-source-profile.js";
 
+test("Outreach production maintenance accepts only an exact immutable candidate", () => {
+  const sha = "a".repeat(40);
+  const ref = `refs/heads/release-candidate/${sha}`;
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      ref,
+      "outreach",
+      "rnhlaavrhzcjalzhsomi",
+      sha,
+    ),
+    true,
+  );
+  for (const [candidateRef, version] of [
+    [ref, undefined],
+    [ref, "b".repeat(40)],
+    ["refs/heads/release-candidate/main", sha],
+    ["refs/heads/main", sha],
+  ]) {
+    assert.equal(
+      maintenanceEnvironmentMatches(
+        "production",
+        candidateRef,
+        "outreach",
+        "rnhlaavrhzcjalzhsomi",
+        version,
+      ),
+      false,
+    );
+  }
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      ref,
+      "review",
+      "rnhlaavrhzcjalzhsomi",
+      sha,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      ref,
+      "outreach",
+      "awlmdhtbmdygijyshhyp",
+      sha,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "staging",
+      ref,
+      "outreach",
+      "awlmdhtbmdygijyshhyp",
+      sha,
+    ),
+    false,
+  );
+});
+
 test("review source pins the hosted October 8 contract without changing older profiles", () => {
   assert.deepEqual(stagingMaintenanceSources.review, {
     head: "20261008010000",
@@ -24,6 +86,9 @@ test("review source pins the hosted October 8 contract without changing older pr
     "judgement",
     "focus",
     "submissions",
+    "outreach",
+    "weekly_sending",
+    "blank_subjects",
   ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];
@@ -160,5 +225,234 @@ test("Focus source pins both canonical runtimes after the failed production cuto
   assert.equal(
     stagingMaintenanceSourceFromLedger("20261014222656", "20261014222656"),
     "submissions",
+  );
+});
+
+test("Outreach source admits only its exact ledger, runtime windows and hosted targets", () => {
+  assert.deepEqual(stagingMaintenanceSources.outreach, {
+    head: "20261017021311",
+    floor: "20261014222656",
+    webMinimum: "20261017021311",
+    workerMinimum: "20261017021311",
+  });
+  for (const [environment, ref, project] of [
+    ["production", "refs/heads/production-release", "rnhlaavrhzcjalzhsomi"],
+    ["staging", "refs/heads/main", "awlmdhtbmdygijyshhyp"],
+  ]) {
+    assert.equal(
+      maintenanceEnvironmentMatches(environment, ref, "outreach", project),
+      true,
+    );
+    for (const worker of [false, true]) {
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          "outreach",
+          environment,
+          worker,
+          "20261017021311",
+          "20261017021311",
+        ),
+        true,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          "outreach",
+          environment,
+          worker,
+          "20261014222656",
+          "20261017021311",
+        ),
+        false,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          "outreach",
+          environment,
+          worker,
+          "20261017021311",
+          "20261019032012",
+        ),
+        false,
+      );
+    }
+    assert.equal(
+      maintenanceEnvironmentMatches(environment, ref, "outreach", "unexpected"),
+      false,
+    );
+    assert.equal(
+      maintenanceEnvironmentMatches(
+        environment,
+        "refs/heads/feature",
+        "outreach",
+        project,
+      ),
+      false,
+    );
+  }
+  assert.throws(() =>
+    stagingMaintenanceSourceFromLedger("20261017021311", "20261017021311"),
+  );
+  assert.throws(() =>
+    stagingMaintenanceSourceFromLedger("20261017021312", "20261014222656"),
+  );
+});
+
+test("weekly sending source pins the serving ledger and distinct runtime windows", () => {
+  const profile = "weekly_sending";
+  const sha = "a".repeat(40);
+  assert.deepEqual(stagingMaintenanceSources[profile], {
+    head: "20261021003621",
+    floor: "20261019064524",
+    webMinimum: "20261021003621",
+    workerMinimum: "20261020221139",
+  });
+  for (const [environment, ref, project] of [
+    ["staging", "refs/heads/main", "awlmdhtbmdygijyshhyp"],
+    [
+      "production",
+      `refs/heads/release-candidate/${sha}`,
+      "rnhlaavrhzcjalzhsomi",
+    ],
+  ]) {
+    assert.equal(
+      maintenanceEnvironmentMatches(environment, ref, profile, project, sha),
+      true,
+    );
+    assert.equal(
+      maintenanceEnvironmentMatches(
+        environment,
+        ref,
+        profile,
+        "unexpected",
+        sha,
+      ),
+      false,
+    );
+    for (const worker of [false, true]) {
+      const minimum = worker ? "20261020221139" : "20261021003621";
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          profile,
+          environment,
+          worker,
+          minimum,
+          "20261021003621",
+        ),
+        true,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          profile,
+          environment,
+          worker,
+          "20261019064524",
+          "20261021003621",
+        ),
+        false,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          profile,
+          environment,
+          worker,
+          minimum,
+          "20261021003753",
+        ),
+        false,
+      );
+    }
+  }
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      `refs/heads/release-candidate/${sha}`,
+      profile,
+      "rnhlaavrhzcjalzhsomi",
+      "b".repeat(40),
+    ),
+    false,
+  );
+  assert.throws(() =>
+    stagingMaintenanceSourceFromLedger("20261021003621", "20261021003621"),
+  );
+});
+
+test("blank-subject source pins the serving ledger and distinct runtime windows", () => {
+  const profile = "blank_subjects";
+  const sha = "a".repeat(40);
+  assert.deepEqual(stagingMaintenanceSources[profile], {
+    head: "20261026070456",
+    floor: "20261021042258",
+    webMinimum: "20261022191504",
+    workerMinimum: "20261023154803",
+  });
+  for (const [environment, ref, project] of [
+    ["staging", "refs/heads/main", "awlmdhtbmdygijyshhyp"],
+    [
+      "production",
+      `refs/heads/release-candidate/${sha}`,
+      "rnhlaavrhzcjalzhsomi",
+    ],
+  ]) {
+    assert.equal(
+      maintenanceEnvironmentMatches(environment, ref, profile, project, sha),
+      true,
+    );
+    assert.equal(
+      maintenanceEnvironmentMatches(
+        environment,
+        ref,
+        profile,
+        "unexpected",
+        sha,
+      ),
+      false,
+    );
+    for (const worker of [false, true]) {
+      const minimum = worker ? "20261023154803" : "20261022191504";
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          profile,
+          environment,
+          worker,
+          minimum,
+          "20261026070456",
+        ),
+        true,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          profile,
+          environment,
+          worker,
+          "20261021042258",
+          "20261026070456",
+        ),
+        false,
+      );
+      assert.equal(
+        maintenanceRuntimeWindowMatches(
+          profile,
+          environment,
+          worker,
+          minimum,
+          "20261021003753",
+        ),
+        false,
+      );
+    }
+  }
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      `refs/heads/release-candidate/${sha}`,
+      profile,
+      "rnhlaavrhzcjalzhsomi",
+      "b".repeat(40),
+    ),
+    false,
+  );
+  assert.throws(() =>
+    stagingMaintenanceSourceFromLedger("20261026070456", "20261026070456"),
   );
 });

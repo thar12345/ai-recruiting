@@ -368,16 +368,117 @@ describe("schema compatibility", () => {
     // 20261014222656. This web build calls the door and this worker needs the
     // columns, so both minimums advance with the head.
     //
-    // Nine-section Company Brain versions require both runtimes to understand
-    // schema 3; older readers reject its sections.
-    // The inactive editorial-only prompt preserved the schema and runtime doors.
-    // Native cited transport needs a new worker; older workers would send JSON.
-    // The ledger and worker minimum advance, while web reads unchanged schema 3.
-    // Retired talent research retains its stored slot, preserving reader compatibility.
-    expect(MAX_SCHEMA_REVISION).toBe("20261018213944");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261017233725");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261018084503");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261018084503");
+    // 20261019032012 is sourcing chat prompt v22 (PRO-461): the title-family and
+    // routing paragraphs add a job-fit judgement requirement for a type-of-job
+    // search. Every sourcing chat prompt activation sets the runtime floor to
+    // its own revision, so the head and every floor move here together.
+    //
+    // 20261019035514 is sourcing chat prompt v23 (PRO-460): the pool and requirements
+    // paragraphs say code narrows the pool by a named employer. Every sourcing
+    // chat prompt activation sets the runtime floor to its own revision, so the
+    // head and every floor move here together.
+    //
+    // 20261019064524 resumes a paused sourcing scan after judgement
+    // (PRO-449). It replaces three worker-called doors with the same
+    // signatures and shapes: the page claim activates a pending job on an
+    // already running run, the paged completion numbers evaluation attempts,
+    // and the evaluation finalize answers scan_resumed and re-opens the run
+    // under a new scan job. A worker that predates it would complete a paused
+    // run target_reached on provisional matches and could not claim the
+    // re-opened job's pages, so the stored ledger floor and the worker minimum
+    // move to this revision. The web runtime calls none of them and keeps its
+    // minimum.
+    // Name repair and export regeneration are additive. Only the new web
+    // calls the name-blocker read; existing worker doors and return shapes stay valid.
+    // Sending approval adds a versioned web read. Existing interfaces remain
+    // available, so only the web minimum and checked head advance.
+    // Explicit non-expiring approval changes no runtime door signature or shape.
+    // Existing web/worker builds accept it; only the checked head advances.
+    // Activating the existing triage reply prompt changes no runtime contract.
+    // All floors stay unchanged.
+    //
+    // 20261020145703 adds the LinkedIn import doors (PRO-462). The web build
+    // calls the request and read doors and the worker calls the row claim,
+    // settle, complete and dead-letter doors, so both runtime minimums advance
+    // with the head. No existing read answers a new key, no door is dropped
+    // or re-signed, and the stored ledger floor stays 20261019064524: the
+    // review, rescore, approval and judgement doors are widened in place to
+    // admit an import run without changing a shape an older build decodes, and
+    // an older build never sees an import run because only a build that calls
+    // the new request door can create one.
+    // Physical-send deduplication preserves the recording door and accepts older
+    // callback arguments; the LinkedIn import runtime minimums remain required.
+    // Outbound HTML comparison requires the matching protected settlement
+    // functions. Only the worker minimum advances; older runtimes remain valid
+    // against the additive database revision.
+    // The operator correction is additive; only the checked head moves.
+    // Provider text-space comparison must agree with the protected SQL helper.
+    // Only the worker minimum advances; the stored floor remains compatible.
+    //
+    // 20261021003621 adds private.load_role_candidates (PRO-468), the web-only
+    // read behind the Candidates tab. It is purely additive, so the stored
+    // ledger floor and the worker minimum stay. The web build now draws that
+    // tab from the door, so its minimum follows the head: against a database
+    // without the door the tab would fail at a Member's visit, so readiness
+    // fails first.
+    //
+    // 20261021003749 adds the analysis kind of sourcing chat turn and the strategy
+    // analysis suggestions (PRO-467). The web workspace read gives every turn
+    // object kind and analysis keys that the previous web decoder, which checks
+    // turn keys exactly, would reject, and the worker claim returns the turn
+    // kind and the stored base estimate the previous worker never read and
+    // completes through a 17-argument door. The head and every floor move to
+    // 20261021003753, the analysis prompt v1 activation, whose request door pins the
+    // new capability and so needs both runtimes to know it.
+    // Older workers reject allowances above 30. Raise the database floor so they fail readiness,
+    // and require the new policy/recovery contract before the new worker starts.
+    // The operator-only capacity amendment is additive; deployed runtimes keep their floor.
+    //
+    // 20261021165008 adds private.load_role_candidate_detail (PRO-469), the web-only
+    // read behind the Candidates tab slide-over. It is purely additive, so the stored
+    // ledger floor and the worker minimum stay. The web build now draws the slide-over
+    // from the door, so its minimum follows the head: against a database without the
+    // door the slide-over would fail at a Member's click, so readiness fails first.
+    //
+    // 20261021233100 adds private.stop_sourcing_chat_turn (PRO-454), a web-only
+    // door, and patches two reads to leave a cancelled turn out. Nothing a
+    // deployed build reads or writes changes shape, and an older build never
+    // sees a cancelled turn because only the new door writes one, so the stored
+    // ledger floor and the worker minimum stay.
+    //
+    // 20261021233200 adds private.stop_sourcing_run (PRO-454), a web-only door,
+    // and patches three reads to leave a cancelled run out, and the worker's
+    // settlement doors to record a stopped page's spend. It is additive in the
+    // same way. The web build calls both stop doors, so its minimum follows
+    // this revision: against a database without them a Stop button would fail
+    // at a Member's click, so readiness fails first.
+    //
+    // 20261021233300 re-creates the internal admission helper
+    // private.admit_checklist_survivor and patches three reads (PRO-454) so a
+    // Candidacy only stopped searches hold is taken over by the next search and
+    // left out of the Candidates tab. Every signature and row is unchanged and
+    // no runtime calls the helper directly, so no minimum moves.
+    // The complete sending-summary read is a new web door. Existing workers
+    // retain their contracts; the additive migration keeps the runtime floor.
+    // Retained attribution adds worker-only retry doors. The new worker requires
+    // this head; existing runtimes remain compatible, so the database floor stays.
+    // Text ampersand normalization replaces an internal helper in place without
+    // changing any door or row shape, so all runtime minimums stay unchanged.
+    // Bounce acknowledgement accepts the separately proven send while preserving
+    // its bounce link. Door signatures and rows remain compatible.
+    // The readable-transcript reader accepts versions 2 and 3, but the database
+    // still emits version 2 while that reader rolls out. Profile lookup and
+    // identity indexes preserve the existing contracts, so every floor stays.
+    // Pending day reconciliation preserves the existing worker signature and
+    // outcomes; no runtime depends on a new door or row shape.
+    // Completion identity repair adds no runtime door or state shape.
+    // Initial reservation refinement preserves the existing helper contract.
+    // Blank subjects require compatible readers and serializers before new
+    // copy is written; both runtime minima and the ledger floor move together.
+    expect(MAX_SCHEMA_REVISION).toBe("20261028000544");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261028000544");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261028000544");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261028000544");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

@@ -4,6 +4,7 @@ import type {
   SendingIdentityResolution,
   SendingObservationKind,
   SendingObservationMarkerStore,
+  SendingStopEchoStore,
 } from "@provena/application";
 import type { SendingEnrollmentStatus } from "@provena/domain";
 
@@ -42,7 +43,10 @@ export type ClaimedSendingWebhook = Readonly<{
 export type SendingWebhookFinalizationOutcome = "claim_lost" | "finalized";
 
 export interface SendingWebhookStore
-  extends HardBounceEvidenceStore, SendingObservationMarkerStore {
+  extends
+    HardBounceEvidenceStore,
+    SendingObservationMarkerStore,
+    SendingStopEchoStore {
   readonly acceptInstantlyWebhook: (
     request: Readonly<{
       authenticatedAt: Date;
@@ -214,6 +218,38 @@ export function createSendingWebhookRepository(
   createError: ErrorFactory = defaultErrorFactory,
 ): SendingWebhookStore & SendingWebhookMaintenanceStore & SendingFactStore {
   return Object.freeze({
+    async recordStopEcho(
+      input: Parameters<SendingStopEchoStore["recordStopEcho"]>[0],
+    ) {
+      const observationId = uuid(input.observationId);
+      const correlationId = uuid(input.correlationId);
+      if (observationId === null || correlationId === null)
+        throw createError("invalid_input");
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select result.outcome from private.record_stop_echo(
+          ${observationId}::pg_catalog.uuid, ${correlationId}::pg_catalog.uuid
+        ) as result
+      `,
+      );
+      const row = oneRow(rows, createError);
+      if (
+        Object.keys(row).length !== 1 ||
+        ![
+          "matched_open_control",
+          "stale_control",
+          "unrequested",
+          "not_found",
+          "observation_mismatch",
+        ].some((value) => value === row.outcome)
+      )
+        throw createError("invalid_result");
+      return row.outcome as Awaited<
+        ReturnType<SendingStopEchoStore["recordStopEcho"]>
+      >;
+    },
     async hasInstantlyWebhookConnection(
       connectionPublicId: Parameters<
         SendingWebhookStore["hasInstantlyWebhookConnection"]

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import {
   afterEach,
   beforeEach,
@@ -30,6 +31,9 @@ vi.mock("./sourcing-status-poller", () => ({
 vi.mock("@/features/roles/sourcing-actions", () => ({
   requestSourcingRunRescoreAction: mocks.requestSourcingRunRescoreAction,
 }));
+vi.mock("@/features/roles/linkedin-import-actions", () => ({
+  importLinkedInProfilesAction: vi.fn(),
+}));
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
   approveCandidateFromResultsAction: mocks.approve,
   rejectCandidateFromResultsAction: mocks.reject,
@@ -51,7 +55,7 @@ import {
   sourcingResultsQuerySignature,
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
-import { renderWithIntl } from "@/test/render-with-intl";
+import { IntlTestProvider, renderWithIntl } from "@/test/render-with-intl";
 import { decisionActor } from "./results-test-harness";
 import { approveThroughDialog } from "./approve-through-dialog";
 import { SourcingResults } from "./sourcing-results";
@@ -90,6 +94,7 @@ const otherRun: CandidateReviewRunSummary = {
   strategyId: otherChat,
   threadTitle: "Fintech ICs",
   threadNumber: 2,
+  source: "crust_search",
 };
 const otherRunsLoaded: CandidateReviewRunsData = {
   status: "ready",
@@ -101,12 +106,14 @@ function render(
   state = query,
   reviewRuns: CandidateReviewRunsData = noOtherRuns,
   candidateId: string | null = null,
+  importActive = false,
 ) {
   return renderWithIntl(
     <SourcingResults
       actor={decisionActor}
       candidateId={candidateId}
       data={dataValue}
+      importActive={importActive}
       reviewRuns={reviewRuns}
       roleId={roleId}
       query={state}
@@ -144,6 +151,23 @@ describe("SourcingResults", () => {
   });
   afterEach(() => {
     replaceState.mockRestore();
+  });
+  it("names review progress in the initial server markup before hydration", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(
+      <IntlTestProvider>
+        <SourcingResults
+          actor={decisionActor}
+          candidateId={null}
+          data={data({}, {}, reviewReady())}
+          reviewRuns={noOtherRuns}
+          roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
+        />
+      </IntlTestProvider>,
+    );
+    expect(within(container).getByRole("progressbar")).toHaveAccessibleName();
   });
   it("renders exact persisted score near the Tier threshold in the list and the detail pane", () => {
     render(data());
@@ -852,13 +876,13 @@ describe("SourcingResults inline review (PRO-329)", () => {
     mocks.reject.mockReset();
   });
 
-  it("shows the run picker and Send to Outreach from the review facet", () => {
+  it("shows the run picker and View in Outreach from the review facet", () => {
     render(data({ rows: [reviewableRow] }));
     expect(
       screen.getByRole("button", { name: /· 2 undecided$/u }),
     ).toHaveTextContent("Run 2 · Sep 18 · 2 undecided");
     expect(
-      screen.getByRole("link", { name: "Send 1 to Outreach" }),
+      screen.getByRole("link", { name: "View 1 in Outreach" }),
     ).toHaveAttribute("href", `/roles/${roleId}/outreach`);
     expect(screen.queryByRole("link", { name: /Review/u })).toBeNull();
     expect(screen.queryByText(/approved/u)).toBeNull();
@@ -1223,7 +1247,7 @@ describe("SourcingResults inline review (PRO-329)", () => {
         }),
       ).toHaveFocus();
       expect(
-        panel.getByRole("link", { name: "Send 1 to Outreach" }),
+        panel.getByRole("link", { name: "View 1 in Outreach" }),
       ).toHaveAttribute("href", `/roles/${roleId}/outreach`);
       expect(panel.queryByRole("link", { name: "Next page" })).toBeNull();
     });
@@ -1645,7 +1669,7 @@ describe("SourcingResults Focus view (PRO-370)", () => {
     ).toBeInTheDocument();
     // Who is ready for Outreach is the server's to say, once it has saved.
     expect(
-      screen.getByRole("link", { name: "Send 1 to Outreach" }),
+      screen.getByRole("link", { name: "View 1 in Outreach" }),
     ).toBeInTheDocument();
 
     await act(async () => {
@@ -2060,7 +2084,7 @@ describe("SourcingResults card view (PRO-331)", () => {
         screen.getByRole("button", { name: "Run 2 · Sep 18 · 2 undecided" }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("link", { name: "Send 1 to Outreach" }),
+        screen.getByRole("link", { name: "View 1 in Outreach" }),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("heading", { level: 3, name: "Jane Doe" }),
@@ -2275,6 +2299,71 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     ).toBeInTheDocument();
   });
 
+  it("labels an import run by its source, who ran it and when", () => {
+    render(
+      data(
+        {
+          rows: [checklistRow],
+          run: {
+            ...checklistRun,
+            requestedByName: "Pat Operator",
+            source: "linkedin_url_import",
+          },
+        },
+        requirementLabels,
+      ),
+    );
+    expect(
+      screen.getByText(
+        /^Import 2 · Manual LinkedIn import by Pat Operator on .+ · 2 matches · 1 near misses$/u,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/hidden/u)).not.toBeInTheDocument();
+  });
+
+  it("labels an import run without a name when the Member who ran it has none", () => {
+    render(
+      data(
+        {
+          rows: [checklistRow],
+          run: {
+            ...checklistRun,
+            requestedByName: null,
+            source: "linkedin_url_import",
+          },
+        },
+        requirementLabels,
+      ),
+    );
+    expect(
+      screen.getByText(
+        /^Import 2 · Manual LinkedIn import on .+ · 2 matches · 1 near misses$/u,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("offers Import LinkedIn profiles in the Review header for the chat in view", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+    );
+    expect(
+      screen.getByRole("button", { name: "Import LinkedIn profiles" }),
+    ).toBeEnabled();
+  });
+
+  it("disables Import LinkedIn profiles while an import is running", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+      query,
+      noOtherRuns,
+      null,
+      true,
+    );
+    expect(
+      screen.getByRole("button", { name: "Import LinkedIn profiles" }),
+    ).toBeDisabled();
+  });
+
   it("shows Score in the list and the requirements against the checklist in the detail pane", () => {
     render(
       data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
@@ -2457,6 +2546,8 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             run: {
               ...judgedRun,
               pendingJudgementCount: 1,
+              requestedByName: null,
+              source: "crust_search" as const,
               status: "evaluating",
             },
           },

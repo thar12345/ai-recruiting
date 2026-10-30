@@ -47,6 +47,8 @@ const versionId = "22222222-2222-4222-8222-222222222222";
 
 const view: SourcingWorkspaceView = Object.freeze({
   ...soleThreadView,
+  analysis: null,
+  analyzeBlockedReason: null,
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,
@@ -842,6 +844,51 @@ describe("SourcingChecklist", () => {
       screen.queryByRole("button", { name: /^Remove Up to 9 years/u }),
     ).toBeNull();
   });
+
+  it.each([
+    ["current_company", "currentCompany", "Currently at Rippling"],
+    ["past_company", "pastCompany", "Previously at Rippling"],
+    ["any_company", "anyCompany", "Worked at Rippling"],
+  ] as const)(
+    "shows a derived %s chip's text, Safe narrowing badge and no remove control (PRO-460)",
+    (field, displayGroup, text) => {
+      renderWithIntl(
+        <SourcingChecklist
+          archived={false}
+          view={{
+            ...view,
+            filterGroups: Object.freeze([
+              Object.freeze({
+                chips: Object.freeze([
+                  Object.freeze({
+                    derived: true,
+                    displayGroup,
+                    field,
+                    format: "value" as const,
+                    key: `${field}|include|Rippling`,
+                    max: null,
+                    min: null,
+                    mode: "include" as const,
+                    origin: null,
+                    radiusKm: null,
+                    value: "Rippling",
+                  }),
+                ]),
+                group: displayGroup,
+              }),
+            ]),
+          }}
+        />,
+      );
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.getByText("Safe narrowing")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", {
+          name: new RegExp(`^Remove ${text}`, "u"),
+        }),
+      ).toBeNull();
+    },
+  );
 
   it("shows a min-only derived pool chip's before-date text (S4, PRO-304)", () => {
     vi.useFakeTimers();

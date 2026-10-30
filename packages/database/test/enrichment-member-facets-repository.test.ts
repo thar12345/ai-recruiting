@@ -232,7 +232,11 @@ function factories(handles: CampaignPublicationQueryExecutor[]) {
         await execute`select true as sending_sibling`;
         return {
           kind: "available" as const,
-          value: { members: [], summary: { unmatchedReplyCount: 0 } },
+          value: {
+            members: [],
+            summaryMembers: [],
+            summary: { unmatchedReplyCount: 0 },
+          },
         };
       },
     }),

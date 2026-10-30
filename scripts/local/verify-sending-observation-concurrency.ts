@@ -3,6 +3,9 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 
+import { verifyCapacityAmendmentRace } from "./sending-capacity-amendment-concurrency.ts";
+import { verifyHistoryRepairRace } from "./sending-history-repair-concurrency.ts";
+
 const databasePortArgument = "--database-port=";
 const failureMessage = "SND-12 observation concurrency verification failed.";
 
@@ -322,6 +325,76 @@ async function seed(
   };
 }
 
+async function verifyPhysicalSendRace(
+  owner: Client,
+  first: Client,
+  second: Client,
+  id: Ids,
+  fixture: Awaited<ReturnType<typeof seed>>,
+): Promise<void> {
+  const resourceId = `physical-email-${id.enrollment}`;
+  const firstAt = new Date();
+  const secondAt = new Date(firstAt.getTime() + 1_482);
+  await owner.query("set role provena_worker");
+  const observations: string[] = [];
+  for (const occurredAt of [firstAt, secondAt]) {
+    const result = await owner.query<{ observation_id: string }>(
+      `select observation_id from private.record_sending_observation(
+        $1,'send','reconcile',null,'email',$2,$3,$3,$4,$5,null,$6,
+        null,$7,'sender@example.test','candidate@example.test',null)`,
+      [
+        fixture.connectionId,
+        resourceId,
+        occurredAt,
+        createHash("sha256").update(occurredAt.toISOString()).digest("hex"),
+        id.enrollment,
+        id.correlation,
+        id.providerCampaign,
+      ],
+    );
+    assert(typeof result.rows[0]?.observation_id === "string");
+    observations.push(result.rows[0].observation_id);
+  }
+  await owner.query("reset role");
+
+  const recordSql = `select outcome,message_id,ledger_counted
+    from private.record_send_confirmed($1,$2,null,null,null,$3,null,$4)`;
+  await first.query("begin");
+  const winner = await first.query<{
+    outcome: string;
+    message_id: string;
+  }>(recordSql, [id.enrollment, observations[0], firstAt, id.correlation]);
+  assert.equal(winner.rows[0]?.outcome, "recorded");
+  const secondPid = await second.query<{ pid: number }>(
+    "select pg_backend_pid() as pid",
+  );
+  const pending = second.query<{
+    outcome: string;
+    message_id: string;
+    ledger_counted: boolean;
+  }>(recordSql, [id.enrollment, observations[1], secondAt, id.correlation]);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const blocked = await owner.query<{ blocked: boolean }>(
+    "select cardinality(pg_blocking_pids($1::integer)) > 0 as blocked",
+    [secondPid.rows[0]?.pid],
+  );
+  assert.equal(blocked.rows[0]?.blocked, true);
+  await first.query("commit");
+  const duplicate = await pending;
+  assert.equal(duplicate.rows[0]?.outcome, "duplicate");
+  assert.equal(duplicate.rows[0]?.message_id, winner.rows[0]?.message_id);
+  assert.equal(duplicate.rows[0]?.ledger_counted, false);
+  const state = await owner.query<{ deliveries: number; handled: number }>(
+    `select
+      (select count(*)::integer from app.message_delivery_events
+        where sending_observation_id=any($1::uuid[]) and status='sent') deliveries,
+      (select count(*)::integer from app.sending_observations
+        where id=any($1::uuid[]) and application_state='applied') handled`,
+    [observations],
+  );
+  assert.deepEqual(state.rows[0], { deliveries: 1, handled: 2 });
+}
+
 async function main(): Promise<void> {
   const port = databasePort();
   const id = ids();
@@ -440,8 +513,17 @@ async function main(): Promise<void> {
     assert.equal(state.rows[0]?.winner_external_message_id, externalMessageId);
     assert.equal(state.rows[0]?.loser_external_message_id, null);
     assert.equal(state.rows[0]?.loser_execution_id, null);
+    await verifyPhysicalSendRace(owner, first, second, id, fixture);
+    await verifyHistoryRepairRace(
+      owner,
+      first,
+      second,
+      id,
+      fixture.connectionId,
+    );
+    await verifyCapacityAmendmentRace(owner, first, second, id);
     console.log(
-      "SND-12 observation concurrency verification passed: duplicate evidence converged after blocking; one settlement won, the competing external-message identity blocked then returned conflict, and the loser stayed provisional.",
+      "SND-12 observation concurrency verification passed: duplicate evidence converged; conflicting attribution stayed provisional; two reports of one physical email blocked then converged to one delivery; concurrent historical repairs debit once; current-day capacity amendments serialize and replay once.",
     );
   } catch (cause) {
     await first.query("rollback").catch(() => undefined);

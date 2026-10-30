@@ -43,7 +43,7 @@ export const day = z
       }),
     from: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-    totalDailyLimit: z.number().int().min(1).max(30),
+    totalDailyLimit: z.number().int().min(1).max(150),
   })
   .refine((s) => s.from < s.to);
 export const sequences = z.tuple([

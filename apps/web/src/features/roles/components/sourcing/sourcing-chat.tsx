@@ -1,6 +1,13 @@
 "use client";
 
-import { useActionState, useOptimistic, useState, useTransition } from "react";
+import {
+  useActionState,
+  useEffect,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { useTranslations } from "next-intl";
 import {
   AlertCircleIcon,
@@ -9,6 +16,7 @@ import {
   ExternalLinkIcon,
   LoaderCircleIcon,
   SparklesIcon,
+  SquareIcon,
 } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -31,14 +39,18 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   answerSourcingChatQuestionsAction,
   sendSourcingMessageAction,
+  stopSourcingMessageAction,
 } from "@/features/roles/sourcing-actions";
 import {
   idleSourcingChatActionState,
   idleSourcingChatAnswerActionState,
+  idleSourcingChatStopActionState,
   type SourcingChatActionErrorCode,
   type SourcingChatActionState,
   type SourcingChatAnswerActionErrorCode,
   type SourcingChatAnswerActionState,
+  type SourcingChatStopActionErrorCode,
+  type SourcingChatStopActionState,
 } from "@/features/roles/sourcing-action-state";
 import type {
   SourcingChatAnswerView,
@@ -96,6 +108,14 @@ const sendErrorKeys = {
   "turn-in-flight": "chat.sendError.turnInFlight",
   unavailable: "chat.sendError.unavailable",
 } as const satisfies Record<SourcingChatActionErrorCode, string>;
+
+const stopErrorKeys = {
+  "already-finished": "chat.stopError.alreadyFinished",
+  "invalid-request": "chat.stopError.invalidRequest",
+  "not-found": "chat.stopError.notFound",
+  "role-locked": "chat.stopError.roleLocked",
+  unavailable: "chat.stopError.unavailable",
+} as const satisfies Record<SourcingChatStopActionErrorCode, string>;
 
 function MemberBubble({ message, t }: { message: string; t: Translate }) {
   return (
@@ -657,6 +677,28 @@ export function SourcingChat({
   );
 
   const pendingMessage = optimisticMessage;
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const restoreFocusRef = useRef(false);
+  // A stop refusal belongs to the press that caused it, so the next send
+  // clears it rather than leaving it beside an unrelated turn.
+  const [stopFeedbackDismissed, setStopFeedbackDismissed] = useState(false);
+  const [stopState, stopAction, isStopPending] = useActionState(
+    async (previousState: SourcingChatStopActionState, formData: FormData) => {
+      setStopFeedbackDismissed(false);
+      const result = await stopSourcingMessageAction(previousState, formData);
+      if (result.status === "stopped") {
+        // A stopped message is as if it was never sent: its words go back to
+        // the composer, unless the Member has already started something new.
+        if (result.memberMessage !== null) {
+          const restored = result.memberMessage;
+          setMessage((current) => (current.trim() === "" ? restored : current));
+        }
+        restoreFocusRef.current = true;
+      }
+      return result;
+    },
+    idleSourcingChatStopActionState,
+  );
 
   const canSend =
     !archived &&
@@ -665,10 +707,19 @@ export function SourcingChat({
     !isPending &&
     pendingMessage === null;
 
+  // The composer is disabled while a turn runs, so focus can only return to it
+  // once the stopped turn has left the page.
+  useEffect(() => {
+    if (canSend && restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      composerRef.current?.focus();
+    }
+  }, [canSend]);
+
   // The request action refreshes the route when it queues the work, but the
   // workflow answers it later: the tab's status poller watches the turn, and
-  // waits while this send is pending.
-  useSourcingPollHold(isPending || pendingMessage !== null);
+  // waits while this send or stop is pending.
+  useSourcingPollHold(isPending || pendingMessage !== null || isStopPending);
 
   const resend = (previousMessage: string) => {
     const formData = new FormData();
@@ -694,9 +745,20 @@ export function SourcingChat({
     formData.set("message", trimmed);
     formData.set("idempotencyKey", crypto.randomUUID());
     setMessage("");
+    setStopFeedbackDismissed(true);
     startMessageTransition(() => {
       setOptimisticMessage(trimmed);
       formAction(formData);
+    });
+  };
+
+  const stopMessage = (turnId: string) => {
+    const formData = new FormData();
+    formData.set("roleId", view.roleId);
+    formData.set("threadId", view.threadId ?? "");
+    formData.set("turnId", turnId);
+    startMessageTransition(() => {
+      stopAction(formData);
     });
   };
 
@@ -709,16 +771,33 @@ export function SourcingChat({
     }
   };
 
-  const activeTurn = view.turns.find((turn) => turn.isActive) ?? null;
+  // PRO-467. An analysis is not conversation: it never appears in the
+  // transcript, and while it runs the composer is closed instead of showing a
+  // thinking bubble for a reply that will never be written here.
+  const messageTurns = view.turns.filter((turn) => turn.kind === "message");
+  const analysisRunning = view.turns.some(
+    (turn) => turn.isActive && turn.kind === "analysis",
+  );
+  const activeTurn = messageTurns.find((turn) => turn.isActive) ?? null;
   const sendFeedback =
     state.status === "error" ? t(sendErrorKeys[state.code]) : null;
+  const stopFeedback =
+    stopState.status === "error" && !stopFeedbackDismissed
+      ? { code: stopState.code, text: t(stopErrorKeys[stopState.code]) }
+      : null;
+  // Only a message turn that has been persisted can be stopped; before that
+  // the send is still on its way and keeps its spinner.
+  const stoppableTurn =
+    !archived && pendingMessage === null ? activeTurn : null;
   const disabledReason = roleArchived
     ? t("chat.notEditableArchived")
     : view.threadArchived
       ? t("chat.notEditableThreadArchived")
       : !view.brainApproved
         ? t("chat.notEditableBrainNotApproved")
-        : null;
+        : analysisRunning
+          ? t("chat.notEditableAnalysisRunning")
+          : null;
 
   return (
     <Card className="gap-0 py-0">
@@ -739,15 +818,15 @@ export function SourcingChat({
         className="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto p-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset lg:max-h-[70vh]"
         tabIndex={0}
       >
-        {view.turns.length === 0 && pendingMessage === null ? (
+        {messageTurns.length === 0 && pendingMessage === null ? (
           <p className="m-auto max-w-sm text-center type-body text-muted-foreground">
             {t("chat.emptyState")}
           </p>
         ) : (
           <ul className="flex flex-col gap-3">
-            {view.turns.map((turn, index) => {
-              const nextTurn = view.turns[index + 1] ?? null;
-              const isNewestTurn = index === view.turns.length - 1;
+            {messageTurns.map((turn, index) => {
+              const nextTurn = messageTurns[index + 1] ?? null;
+              const isNewestTurn = index === messageTurns.length - 1;
               return (
                 <TurnBubbles
                   key={turn.id}
@@ -814,6 +893,20 @@ export function SourcingChat({
         </div>
       )}
 
+      {stopFeedback === null ? null : (
+        <div className="px-3 pb-2">
+          {stopFeedback.code === "already-finished" ? (
+            <Alert role="status">
+              <AlertDescription>{stopFeedback.text}</AlertDescription>
+            </Alert>
+          ) : (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>{stopFeedback.text}</AlertDescription>
+            </Alert>
+          )}
+        </div>
+      )}
+
       <form
         onSubmit={(event) => event.preventDefault()}
         className="border-t bg-muted/30 p-3"
@@ -825,6 +918,7 @@ export function SourcingChat({
           <Textarea
             id="sourcing-chat-input"
             name="message"
+            ref={composerRef}
             disabled={!canSend}
             rows={2}
             placeholder={t("chat.inputPlaceholder")}
@@ -837,22 +931,44 @@ export function SourcingChat({
             <span className="type-caption text-muted-foreground">
               {disabledReason ?? t("chat.inputHint")}
             </span>
-            <Button
-              type="button"
-              size="icon-sm"
-              onClick={sendMessage}
-              disabled={!canSend || message.trim().length === 0}
-            >
-              {pendingMessage !== null ? (
-                <LoaderCircleIcon
-                  aria-hidden="true"
-                  className="animate-spin motion-reduce:animate-none"
-                />
-              ) : (
-                <ArrowUpIcon aria-hidden="true" />
-              )}
-              <span className="sr-only">{t("chat.send")}</span>
-            </Button>
+            {stoppableTurn !== null ? (
+              <Button
+                type="button"
+                size="icon-sm"
+                aria-busy={isStopPending}
+                onClick={() => stopMessage(stoppableTurn.id)}
+                disabled={isStopPending}
+              >
+                {isStopPending ? (
+                  <LoaderCircleIcon
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none"
+                  />
+                ) : (
+                  <SquareIcon aria-hidden="true" />
+                )}
+                <span className="sr-only">
+                  {isStopPending ? t("chat.stopping") : t("chat.stop")}
+                </span>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="icon-sm"
+                onClick={sendMessage}
+                disabled={!canSend || message.trim().length === 0}
+              >
+                {pendingMessage !== null ? (
+                  <LoaderCircleIcon
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none"
+                  />
+                ) : (
+                  <ArrowUpIcon aria-hidden="true" />
+                )}
+                <span className="sr-only">{t("chat.send")}</span>
+              </Button>
+            )}
           </div>
         </div>
       </form>

@@ -39,7 +39,7 @@ import {
 
 /** The reviewed `triage_submission_note` v3 seed remains active. */
 const submissionNotePromptId = "b7000000-0000-4000-8000-000000000005";
-/** The `triage_reply_draft` prompt is seeded inactive. */
+/** The reviewed reply prompt is activated by the checked migration chain. */
 const replyDraftPromptId = "b7000000-0000-4000-8000-000000000003";
 
 export type TriageFixtureThread = Readonly<{
@@ -1032,11 +1032,25 @@ export function withSubmissionNotePromptActive<T>(
   return withPromptActive(submissionNotePromptId, operation);
 }
 
-/** A Reply draft needs the seeded `triage_reply_draft` prompt. */
-export function withReplyDraftPromptActive<T>(
+/** Check deployment readiness without repairing the prompt's lifecycle. */
+export async function withReplyDraftPromptActive<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
-  return withPromptActive(replyDraftPromptId, operation);
+  await withMigrator(async (owner) => {
+    const result = only(
+      (
+        await owner.query<{ active: boolean }>(
+          `select activated_at is not null and retired_at is null as active
+             from app.ai_prompt_versions where id = $1::uuid`,
+          [replyDraftPromptId],
+        )
+      ).rows,
+      "reply prompt",
+    );
+    if (!result.active)
+      throw new Error("The migrated reply prompt is inactive");
+  });
+  return operation();
 }
 
 /**
@@ -1056,6 +1070,59 @@ export async function recordFollowUpReply(
     contentUnavailable: false,
     occurredAt: new Date(),
     subject: "Re: quick one",
+  });
+}
+
+/** A sent callback whose full email content has not arrived from history yet. */
+export async function recordTriageOutboundWithoutContent(
+  conversationId: string,
+): Promise<void> {
+  const scope = threadScopes.get(conversationId);
+  if (scope === undefined)
+    throw new Error("Outbound history needs a fixture thread");
+  const externalId = `triage-e2e-sent-${randomUUID()}`;
+  const correlationId = randomUUID();
+  const occurredAt = minutesAgo(1);
+  await withWorker(async (worker) => {
+    const observed = only(
+      (
+        await worker.query<{ observation_id: string }>(
+          `select observation_id from private.record_sending_observation(
+        $1::uuid, 'send', 'reconcile', null, 'email', $2::text,
+        $3::timestamptz, $3::timestamptz, $4::text, $5::uuid, null, $6::uuid, null,
+        $7::text, $8::text, $9::text, null)`,
+          [
+            scope.provider_connection_id,
+            externalId,
+            occurredAt,
+            sha256(externalId),
+            scope.enrollment_id,
+            correlationId,
+            scope.campaign_external_id,
+            scope.mailbox_address,
+            scope.lead_email,
+          ],
+        )
+      ).rows,
+      "outbound observation",
+    );
+    const result = only(
+      (
+        await worker.query<{ outcome: string }>(
+          `select outcome from private.record_send_confirmed(
+        $1::uuid,$2::uuid,null,null,null,$3::timestamptz,$3::timestamptz,$4::uuid)`,
+          [
+            scope.enrollment_id,
+            observed.observation_id,
+            occurredAt,
+            correlationId,
+          ],
+        )
+      ).rows,
+      "outbound callback",
+    );
+    if (result.outcome !== "recorded")
+      throw new Error("Synthetic outbound callback was not recorded");
   });
 }
 

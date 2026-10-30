@@ -19,6 +19,11 @@ export type TriageQuotedTextSplit = Readonly<{
 }>;
 
 const attributionPattern = /^On\s.+\swrote:$/u;
+// Some providers flatten the mail client's quoted tail onto the reply line.
+// Require its quote marker, dated sender attribution and another quote marker;
+// an ordinary comparison or an inline answer must not disappear.
+const flattenedAttributionPattern =
+  /[ \t]+(?=>[ \t]+On[ \t][^\r\n<>]{0,300}\d[^\r\n<>]{0,100}<[^<>\s]+@[^<>\s]+>[ \t]+wrote:[ \t]*>)/u;
 
 function isQuoteLine(line: string): boolean {
   return line.trimStart().startsWith(">");
@@ -61,7 +66,19 @@ export function splitTriageQuotedText(body: string): TriageQuotedTextSplit {
   const lines = body.split(/\r\n|\r|\n/u);
   const start = quotedTailStart(lines);
   const unsplit = Object.freeze({ quoted: null, visible: body });
-  if (start === null) return unsplit;
+  if (start === null) {
+    const flattened =
+      lines.length === 1 ? flattenedAttributionPattern.exec(body) : null;
+    if (
+      flattened === null ||
+      body.slice(0, flattened.index).trim().length === 0
+    )
+      return unsplit;
+    return Object.freeze({
+      quoted: body.slice(flattened.index).trim(),
+      visible: body.slice(0, flattened.index).trimEnd(),
+    });
+  }
 
   const visible = lines.slice(0, start).join("\n").trimEnd();
   if (visible.trim().length === 0) return unsplit;

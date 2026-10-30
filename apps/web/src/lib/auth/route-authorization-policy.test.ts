@@ -68,6 +68,7 @@ describe("web authorization inventory", () => {
       "api/companies/[companyId]/logo/route.ts",
       "api/health/route.ts",
       "api/ready/route.ts",
+      "api/roles/[roleId]/candidates/detail/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
       "api/roles/[roleId]/sourcing/status/route.ts",
       "api/sending-domain-suggestions/route.ts",
@@ -157,6 +158,22 @@ describe("web authorization inventory", () => {
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
+  it("guards the candidate detail read before parsing params, the query or opening the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/roles/[roleId]/candidates/detail/route.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await context.params"));
+    expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
+  });
+
   it("guards the sourcing profile read before parsing params, the query or opening the database", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/roles/[roleId]/sourcing/profile/route.ts"),
@@ -215,6 +232,7 @@ describe("web authorization inventory", () => {
       "features/outreach/sequence-actions.ts",
       "features/roles/candidate-decision-actions.ts",
       "features/roles/candidate-stage-actions.ts",
+      "features/roles/linkedin-import-actions.ts",
       "features/roles/role-archive-actions.ts",
       "features/roles/role-brain/diff-actions.ts",
       "features/roles/role-brain/generation-actions.ts",
@@ -259,6 +277,7 @@ describe("web authorization inventory", () => {
       "features/outreach/sending-actions.ts",
       "features/outreach/sequence-actions.ts",
       "features/roles/candidate-stage-actions.ts",
+      "features/roles/linkedin-import-actions.ts",
       "features/roles/role-archive-actions.ts",
       "features/roles/role-brain/diff-actions.ts",
       "features/roles/role-brain/generation-actions.ts",

@@ -338,3 +338,50 @@ describe("policy timezone, windows and calendar projections", () => {
     ).toMatchObject({ reason: "invalid_day" });
   });
 });
+
+describe("seven-day provider capacity", () => {
+  const expanded = {
+    ...policy,
+    dailyCap: 150,
+    rampStart: 150,
+    weekdays: [1, 2, 3, 4, 5, 6, 7],
+    windowStartMinute: 480,
+    windowEndMinute: 1140,
+  };
+  it.each(["2026-10-24", "2026-10-25", "2026-11-01", "2027-03-14"])(
+    "opens %s at 9am and closes at 8pm Toronto including DST weekends",
+    (day) => {
+      const window = available(resolveSendingDayWindow(day, expanded));
+      expect(window).not.toBeNull();
+      const clock = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "America/Toronto",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      expect(clock.format(window!.opensAt)).toBe("09:00");
+      expect(clock.format(window!.closesAt)).toBe("20:00");
+      expect(
+        available(
+          deriveSendingDayAllowance({
+            policy: expanded,
+            policyDay: day,
+            firstPossibleSendDay: day,
+            history: [],
+            providerReportedCap: 150,
+          }),
+        ).totalAllowance,
+      ).toBe(150);
+      expect(
+        available(
+          deriveSendingDayAllowance({
+            policy: expanded,
+            policyDay: day,
+            firstPossibleSendDay: day,
+            history: [],
+            providerReportedCap: 30,
+          }),
+        ).totalAllowance,
+      ).toBe(30);
+    },
+  );
+});

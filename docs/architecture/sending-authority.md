@@ -32,7 +32,41 @@ A positive, spend-increasing provider effect needs all of the following:
 5. Authority records are written only by operators.
    `scripts/operators/sending-release-authority.ts` runs as the non-login role
    `provena_release_operator`. Ledgers are append-only and empty by default. A
-   migration creates no authority.
+   migration creates no authority. The production entry point is
+   `.github/workflows/production-sending-authority.yml`, a manual workflow on
+   `release-candidate/<full-source-sha>`. A source preflight without production
+   environment access requires the branch suffix, workflow SHA and checkout
+   commit to match an exact 40-character lowercase hexadecimal SHA merged into
+   main. Only then does the protected production job validate its target.
+   New authority also requires successful CI and Database main-push runs for
+   that exact commit and the release-lane guard. Revocation has its own
+   concurrency group and skips those positive checks, while retaining source
+   and target validation. The operator runtime rejects main and candidate refs
+   that do not match `GITHUB_SHA`.
+   `scripts/operators/production-sending-authority.ts` validates bounded JSON,
+   requires an explicit evidence-review attestation, and matches the supplied
+   credential digest to the configured credential before recording evidence.
+   It delegates to the existing operator and cannot open runtime gates.
+
+General evidence and authorization can have a finite expiry or an explicit
+non-expiring lifetime. The operator requires a timestamp or the literal `never`;
+missing values are rejected. Non-expiring authorization requires non-expiring
+evidence. Finite records retain their existing duration limits and are never
+extended by a migration. A null `valid_until` represents the explicit non-expiring
+choice in `supabase/migrations/20261020042521_support_non_expiring_sending_approval.sql`.
+Revocation, provider binding, fresh connection health and every campaign check
+still apply. The highest authorization generation is selected before validity
+checks, so revoking it never restores an older approval. Scoped grants retain
+their fixed expiry.
+
+The same workflow's `verify-credential` operation retains the source, target,
+CI, Database and release-lane checks. It runs
+`scripts/operators/production-sending-credential.ts`, which makes one bounded
+`GET /api/v2/workspaces/current` and requires the expected workspace. Its
+GitHub artifact contains the workspace key, credential SHA-256 and observation
+time, with one-day retention; it never contains the credential. The probe
+makes no database writes, records no capability evidence and grants no sending
+authority.
 
 Negative effects (pause, lead stop, reads, reconciliation) bypass admission and
 stay available after revocation. Fail closed therefore means no new spend or
@@ -127,6 +161,42 @@ uuid>`, for example `v1|instantly_leads_add|<batch id>`. Orders use
 - `reconcile-sending-v1` is the polling backstop. It ensures webhooks, reads
   history, and recovers controls, campaigns, leads, reply handoffs and Triage
   reply sends.
+- Retained outbound evidence has a local retry queue independent of provider
+  history watermarks. The reconciler calls the bounded pass in
+  `packages/application/src/sending/retained-attribution.ts` before scanning
+  provider history, with its own bounded share of the run budget. Worker-only database doors recheck one resource per
+  transaction through the existing identity, copy and acknowledgement guards.
+  Earlier sends establish subject evidence for later threaded follow-ups.
+  Matching historical copies can fulfill one physical position while their
+  exact execution remains unknown. Retries preserve evidence retention and
+  send counts; they create no message, send intent or provider call. Only
+  identifiers and aggregate outcomes leave PostgreSQL.
+- Historical duplicate sends are corrected only through
+  `private.correct_duplicate_physical_send_history`, granted to
+  `provena_release_operator`. The door is defined in
+  `supabase/migrations/20261020164531_correct_duplicate_physical_send_history.sql`.
+  It requires an active Member identity, a webhook and history pair for the
+  same provider email and scope, retained outbound evidence, and a matching
+  expected ledger count proved by delivery facts. It removes one ledger debit
+  and writes an immutable `sending_history_corrections` receipt plus an audit
+  event. An identical request replays the receipt. Original observations,
+  messages and delivery events remain intact. Send reduction, attribution,
+  Triage thread reads and draft grounding exclude the corrected duplicate.
+  Neither migration nor workers invoke this correction automatically. It
+  creates no send intent or outbox event.
+- Stop notifications may omit the mailbox when the connection, campaign and
+  historical recipient ownership uniquely identify the enrollment. Supplied
+  mailbox evidence must still agree. The application handler in
+  `packages/application/src/sending/stop-echo.ts` calls the protected
+  `private.record_stop_echo` reducer. It records an echo without confirming a
+  control, changing an enrollment or creating a suppression. Unrequested stops
+  remain operator evidence.
+- `private.reconcile_missing_mailbox_stop_echo` repairs historical false
+  conflicts only with retained matching transport evidence and an earlier
+  confirmed reply-stop readback. The migration invokes it for the affected
+  shape. It retains the observation, clears its false conflict, records an audit
+  event and completes the corresponding operator task. Neither runtime can
+  invoke the repair directly.
 - Reply bodies are stored as inert text in `app.messages.body_text` by
   `record_reply_content`. HTML conversion is
   `packages/integrations/src/outreach/reply-content.ts`.

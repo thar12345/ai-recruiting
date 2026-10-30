@@ -6,9 +6,10 @@ import {
 } from "@provena/domain";
 
 import type { CampaignBodySanitizerPort } from "./campaign-copy.ts";
-import type {
-  SendingCampaignDay,
-  SendingCampaignPort,
+import {
+  campaignNewLeadCeiling,
+  type SendingCampaignDay,
+  type SendingCampaignPort,
 } from "./sending-campaign-port.ts";
 import {
   executeSendingControl,
@@ -140,7 +141,7 @@ function parseDay(value: unknown): SendingCampaignDay | null {
     typeof item.totalDailyLimit !== "number" ||
     !Number.isSafeInteger(item.totalDailyLimit) ||
     item.totalDailyLimit < 1 ||
-    item.totalDailyLimit > 30
+    item.totalDailyLimit > 150
   )
     return null;
   const date = new Date(`${item.policyDay}T00:00:00Z`);
@@ -357,7 +358,7 @@ export async function prepareSendingLaunchInput(
       openTracking: false,
       linkTracking: false,
       unsubscribeHeader: false,
-      dailyMaxLeads: 30,
+      dailyMaxLeads: campaignNewLeadCeiling(source.day.totalDailyLimit),
     }),
   );
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -465,7 +466,8 @@ export function inactiveCampaignReadbackMismatchFields(
     mismatches.push("mailboxEmails");
   if (item.dailyLimit !== input.day.totalDailyLimit)
     mismatches.push("dailyLimit");
-  if (item.dailyMaxLeads !== 30) mismatches.push("dailyMaxLeads");
+  if (item.dailyMaxLeads !== campaignNewLeadCeiling(input.day.totalDailyLimit))
+    mismatches.push("dailyMaxLeads");
   if (Object.hasOwn(item, "evergreen") && item.evergreen !== false)
     mismatches.push("evergreen");
   if (!sameValue(item.day, input.day)) mismatches.push("day");

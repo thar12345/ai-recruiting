@@ -21,9 +21,10 @@ import {
 } from "@provena/domain";
 
 import type { CampaignBodySanitizerPort } from "./campaign-copy.ts";
-import type {
-  SendingCampaignDay,
-  SendingCampaignPort,
+import {
+  campaignNewLeadCeiling,
+  type SendingCampaignDay,
+  type SendingCampaignPort,
 } from "./sending-campaign-port.ts";
 import {
   executeSendingControl,
@@ -294,7 +295,7 @@ function parseCopy(
       !uuid(step.id) ||
       !natural(step.position) ||
       !natural(step.dayOffset) ||
-      (step.subject !== null && !text(step.subject)) ||
+      (step.subject !== null && step.subject !== "" && !text(step.subject)) ||
       !text(step.body)
     )
       return null;
@@ -375,13 +376,13 @@ function parseSource(
     typeof item.firstPossibleSendDay !== "string" ||
     !Array.isArray(item.history) ||
     !natural(item.totalAllowance) ||
-    item.totalAllowance > 30 ||
+    item.totalAllowance > 150 ||
     (item.providerReportedCap !== null && !natural(item.providerReportedCap))
   )
     return null;
   const policy = parseSendingDayPolicy(item.policy),
     copy = parseCopy(item.copy, intent.sendingInboxId);
-  // The existing SND03 adapter accepts HH:mm through 23:59 and totals <=30.
+  // The existing SND03 adapter accepts HH:mm through 23:59 and totals <=150.
   // Never produce a wider wire input than that reviewed port can represent.
   if (
     policy.status !== "available" ||
@@ -447,7 +448,7 @@ function parseAuthorization(
     !natural(item.generation) ||
     item.generation === 0 ||
     !natural(item.totalAllowance) ||
-    item.totalAllowance > 30 ||
+    item.totalAllowance > 150 ||
     item.totalAllowance === 0 ||
     !natural(item.verifiedAt) ||
     item.verifiedAt === 0 ||
@@ -604,7 +605,9 @@ export async function prepareSendingDayControlInput(
         openTracking: false,
         linkTracking: false,
         unsubscribeHeader: false,
-        dailyMaxLeads: 30,
+        dailyMaxLeads: campaignNewLeadCeiling(
+          "totalAllowance" in source ? source.totalAllowance : 0,
+        ),
       }),
     ),
   );
@@ -837,7 +840,7 @@ function snapshotMatches(
   if (intent.operation === "update" || !requireDayConfiguration) return true;
   return (
     value.dailyLimit === source.totalAllowance &&
-    value.dailyMaxLeads === 30 &&
+    value.dailyMaxLeads === campaignNewLeadCeiling(source.totalAllowance) &&
     sameValue(value.day, dayInput(source)) &&
     value.stopOnReply === true &&
     value.openTracking === false &&
@@ -1314,6 +1317,26 @@ export async function ensureProviderCampaignDayAuthorization(
         },
         clock,
       );
+      // An existing undispatched activation can predate the window-aware
+      // loader. Its refusal is settled before reporting an ordinary wait;
+      // reconciliation and unknown settlements must retain their liabilities.
+      if (
+        result.outcome === "blocked" &&
+        result.reason === "day_authorization_required" &&
+        intent.operation === "activate" &&
+        "copy" in prepared.source
+      ) {
+        const window = model(prepared.source, safety?.scopedAuthority);
+        const now = clock.now();
+        const day = sendingPolicyDayAt(now, prepared.source.policy.timeZone);
+        if (
+          window !== null &&
+          day.status === "available" &&
+          day.value === prepared.source.policyDay &&
+          now.valueOf() < window.opensAt
+        )
+          return { outcome: "waiting_window" };
+      }
       if (
         result.outcome !== "settled" ||
         result.resolution !== "confirmed" ||

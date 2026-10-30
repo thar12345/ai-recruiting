@@ -1032,6 +1032,156 @@ export async function readNewestSourcingChatTurnJob(
   );
 }
 
+/** PRO-467. What an analysis must leave alone on a chat: its pointers, lock
+ * and version count. */
+export type SourcingStrategyFootprint = Readonly<{
+  currentVersionId: string | null;
+  latestApprovedVersionId: string | null;
+  lockVersion: string;
+  versionCount: number;
+}>;
+
+export async function readSourcingStrategyFootprint(
+  strategyId: string,
+): Promise<SourcingStrategyFootprint> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_strategy_footprint",
+    async (owner) => {
+      const found = await owner.query<SourcingStrategyFootprint>(
+        `select strategy_row.current_version_id as "currentVersionId",
+           strategy_row.latest_approved_version_id as "latestApprovedVersionId",
+           strategy_row.lock_version::text as "lockVersion",
+           (select count(*)::integer from app.strategy_versions as version_row
+             where version_row.strategy_id = strategy_row.id) as "versionCount"
+         from app.strategies as strategy_row
+         where strategy_row.id = $1::uuid`,
+        [strategyId],
+      );
+      const row = found.rows[0];
+      if (row === undefined) {
+        fail(new Error(`Strategy ${strategyId} does not exist`));
+      }
+      return Object.freeze(row);
+    },
+  );
+}
+
+/** PRO-467. The kind, status and stored sentence of every turn of a Role,
+ * oldest first. */
+export async function readSourcingChatTurnKinds(roleId: string): Promise<
+  readonly Readonly<{
+    kind: string;
+    memberMessage: string;
+    resultVersionId: string | null;
+    status: string;
+  }>[]
+> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_chat_turn_kinds",
+    async (owner) => {
+      const found = await owner.query<{
+        kind: string;
+        memberMessage: string;
+        resultVersionId: string | null;
+        status: string;
+      }>(
+        `select kind, member_message as "memberMessage",
+           result_version_id as "resultVersionId", status
+         from app.sourcing_chat_turns
+         where role_id = $1::uuid
+         order by created_at, id`,
+        [roleId],
+      );
+      return Object.freeze(found.rows.map((row) => Object.freeze(row)));
+    },
+  );
+}
+
+/** PRO-467. Each suggestion of a Role's analyses, oldest first, with where it
+ * stands and the version it was applied as. */
+export async function readSourcingAnalysisSuggestions(roleId: string): Promise<
+  readonly Readonly<{
+    appliedVersionNumber: number | null;
+    kind: string;
+    ordinal: number;
+    status: string;
+  }>[]
+> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_analysis_suggestions",
+    async (owner) => {
+      const found = await owner.query<{
+        appliedVersionNumber: number | null;
+        kind: string;
+        ordinal: number;
+        status: string;
+      }>(
+        `select suggestion_row.kind, suggestion_row.ordinal,
+           suggestion_row.status,
+           version_row.version_number as "appliedVersionNumber"
+         from app.sourcing_strategy_analysis_suggestions as suggestion_row
+         left join app.strategy_versions as version_row
+           on version_row.id = suggestion_row.applied_version_id
+         where suggestion_row.role_id = $1::uuid
+         order by suggestion_row.created_at, suggestion_row.ordinal`,
+        [roleId],
+      );
+      return Object.freeze(found.rows.map((row) => Object.freeze(row)));
+    },
+  );
+}
+
+/** PRO-467. Every version of a chat's strategy, oldest first: how it was made,
+ * why, and the requirement labels it holds. */
+export async function readSourcingStrategyVersions(strategyId: string): Promise<
+  readonly Readonly<{
+    changeReason: string | null;
+    createdByMemberId: string | null;
+    requirementLabels: readonly string[];
+    requirementOrigins: readonly string[];
+    source: string;
+    versionNumber: number;
+  }>[]
+> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_strategy_versions",
+    async (owner) => {
+      const found = await owner.query<{
+        changeReason: string | null;
+        createdByMemberId: string | null;
+        filters: { requirements?: { label: string; origin: string }[] };
+        source: string;
+        versionNumber: number;
+      }>(
+        `select version_number as "versionNumber", source::text as source,
+           change_reason as "changeReason",
+           created_by_member_id as "createdByMemberId",
+           filters_json as filters
+         from app.strategy_versions
+         where strategy_id = $1::uuid
+         order by version_number`,
+        [strategyId],
+      );
+      return Object.freeze(
+        found.rows.map((row) =>
+          Object.freeze({
+            changeReason: row.changeReason,
+            createdByMemberId: row.createdByMemberId,
+            requirementLabels: (row.filters.requirements ?? []).map(
+              (requirement) => requirement.label,
+            ),
+            requirementOrigins: (row.filters.requirements ?? []).map(
+              (requirement) => requirement.origin,
+            ),
+            source: row.source,
+            versionNumber: row.versionNumber,
+          }),
+        ),
+      );
+    },
+  );
+}
+
 /**
  * S1 (PRO-300). Whether a Candidacy exists for this Role and full name --
  * `sourcing-checklist.spec.ts` uses this to prove a Hidden row never opens
@@ -1290,6 +1440,52 @@ export function scoreSourcingFixtureRows(
   );
 }
 
+type SourcingFixturePageClaim = Readonly<{
+  claimToken: string | null;
+  nextEligibleAt: Date | null;
+  outcome: string;
+  pageId: string | null;
+  stopReason: string | null;
+}>;
+
+async function claimSourcingFixturePage(
+  worker: Client,
+  jobId: string,
+  ordinal: number,
+): Promise<SourcingFixturePageClaim | undefined> {
+  for (let wait = 0; wait <= 5; wait += 1) {
+    const claimed = await worker.query<SourcingFixturePageClaim>(
+      `select outcome, page_id as "pageId", claim_token as "claimToken",
+         stop_reason as "stopReason", next_eligible_at as "nextEligibleAt"
+       from private.claim_sourcing_run_page($1::uuid, $2::integer)
+       limit 1`,
+      [jobId, ordinal],
+    );
+    const claim = claimed.rows[0];
+    if (claim?.outcome !== "waiting") return claim;
+    if (
+      wait === 5 ||
+      !(claim.nextEligibleAt instanceof Date) ||
+      !Number.isFinite(claim.nextEligibleAt.getTime())
+    ) {
+      fail(new Error("Sourcing fixture rate admission remained unavailable."));
+    }
+    // Match the worker's bounded wait policy without clearing shared rate
+    // state. A fresh transaction is required after the database's deadline.
+    await worker.query("rollback");
+    await worker.query(
+      `select pg_catalog.pg_sleep(greatest(0,
+         extract(epoch from ($1::timestamptz-pg_catalog.clock_timestamp()))
+       ))`,
+      [claim.nextEligibleAt.toISOString()],
+    );
+    await worker.query("begin");
+  }
+  return fail(
+    new Error("Sourcing fixture rate admission remained unavailable."),
+  );
+}
+
 /**
  * F6. Claim the newest run the real Run button just queued, persist its
  * result rows and complete it through the exact worker-only doors
@@ -1348,17 +1544,7 @@ export async function settleQueuedSourcingRun(
       let claimToken: string;
       let pageId: string | null = null;
       if (isChecklist) {
-        const paged = await worker.query<{
-          claimToken: string | null;
-          outcome: string;
-          pageId: string | null;
-        }>(
-          `select outcome, page_id as "pageId", claim_token as "claimToken"
-           from private.claim_sourcing_run_page($1::uuid, 1)
-           limit 1`,
-          [jobId],
-        );
-        const claim = paged.rows[0];
+        const claim = await claimSourcingFixturePage(worker, jobId, 1);
         if (
           claim === undefined ||
           claim.outcome !== "page" ||
@@ -1536,19 +1722,7 @@ export async function settleSourcingScanPage(
           "provena_e2e_sourcing_scan_page_lookup",
           (owner) => newestSourcingRunJob(owner, roleId),
         );
-        const claimed = await worker.query<{
-          claimToken: string | null;
-          outcome: string;
-          pageId: string | null;
-          stopReason: string | null;
-        }>(
-          `select outcome, page_id as "pageId", claim_token as "claimToken",
-             stop_reason as "stopReason"
-           from private.claim_sourcing_run_page($1::uuid, $2::integer)
-           limit 1`,
-          [jobId, ordinal],
-        );
-        const claim = claimed.rows[0];
+        const claim = await claimSourcingFixturePage(worker, jobId, ordinal);
         if (claim === undefined) {
           fail(
             new Error(`Could not claim sourcing scan page ${String(ordinal)}`),
@@ -2282,6 +2456,79 @@ export async function failSourcingChatTurn(
 }
 
 /**
+ * PRO-467. Settle an analysis turn through the real worker-only claim and
+ * completion doors, as `provena_worker`: the 17-argument door carries the
+ * analysis payload, saves no spec and stores the summary as the turn's reply,
+ * exactly as the worker completes one. Pass the `claim` of a turn the caller
+ * already moved to a progress label to complete it under that claim instead of
+ * claiming it again.
+ */
+export async function settleSourcingAnalysisTurn(
+  jobId: string,
+  analysis: Readonly<{ summary: string }>,
+  claim: SourcingChatTurnLookingUpClaim | null = null,
+): Promise<void> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_analysis_turn_settle",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        let held = claim;
+        if (held === null) {
+          const claimed = await worker.query<{
+            aiRunId: string;
+            claimToken: string;
+            outcome: string;
+          }>(
+            `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+             from private.claim_sourcing_chat_turn($1::uuid)
+             limit 1`,
+            [jobId],
+          );
+          const row = claimed.rows[0];
+          if (row === undefined || row.outcome !== "claimed") {
+            fail(new Error(`Could not claim sourcing analysis job ${jobId}`));
+          }
+          held = Object.freeze({
+            aiRunId: row.aiRunId,
+            claimToken: row.claimToken,
+          });
+        }
+        const completed = await worker.query<{ outcome: string }>(
+          `select outcome from private.complete_sourcing_chat_turn(
+             $1::uuid, $2::uuid, $3::uuid, null::jsonb, $4::text, null::text,
+             null::text, '[]'::jsonb, '{}'::jsonb, 0, 0, 0, null::jsonb,
+             '[]'::jsonb, null::jsonb, null::jsonb, $5::jsonb
+           )`,
+          [
+            jobId,
+            held.aiRunId,
+            held.claimToken,
+            analysis.summary,
+            JSON.stringify(analysis),
+          ],
+        );
+        // An analysis saves no version, which the door reports as unchanged.
+        if (
+          completed.rows[0] === undefined ||
+          !["completed", "unchanged"].includes(completed.rows[0].outcome)
+        ) {
+          fail(
+            new Error(
+              `Sourcing analysis completion refused: ${completed.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
  * Dead-letter a seeded turn through the real worker-only door, as
  * `provena_worker`. Unlike every other named failure, `workflow_retries_exhausted`
  * is never a `fail_sourcing_chat_turn` argument -- it is the code that door's
@@ -3003,5 +3250,234 @@ export async function suppressSourcingSamplePerson(
           fail(new Error("Suppression not written"));
         }
       }),
+  );
+}
+
+/**
+ * PRO-462. Puts one Company suppression on a LinkedIn profile of the Role's
+ * Company, the way a Member's do-not-contact entry does, so an import that
+ * names that profile is stopped before any fetch. `slug` is the profile's
+ * `/in/<slug>` segment.
+ */
+export async function suppressLinkedInProfileForRole(
+  roleId: string,
+  memberId: string,
+  displayName: string,
+  slug: string,
+): Promise<void> {
+  await withOwnerClient(
+    "provena_e2e_linkedin_import_suppress",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const company = await owner.query<{ companyId: string }>(
+          `select company_id as "companyId" from app.roles where id = $1::uuid`,
+          [roleId],
+        );
+        const companyId = company.rows[0]?.companyId;
+        if (companyId === undefined) fail(new Error("Role was not found"));
+        const suppressionId = randomUUID();
+        await owner.query(
+          `insert into app.company_suppressions (
+           id, company_id, display_name, reason, source_type,
+           created_by_actor_kind, created_by_member_id
+         )
+         values ($1::uuid, $2::uuid, $3::text, 'client_dnc', 'client_list',
+           'member'::app.actor_kind, $4::uuid)`,
+          [suppressionId, companyId, displayName, memberId],
+        );
+        await owner.query(
+          `insert into app.company_suppression_identifiers (
+           suppression_id, company_id, kind, raw_value, normalized_value
+         )
+         values ($1::uuid, $2::uuid, 'linkedin_url', $3::text, $3::text)`,
+          [suppressionId, companyId, `linkedin.com/in/${slug}`],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * PRO-462. What the worker is to do with one URL of an import. `imported` is
+ * a profile the provider returned; its address and rank come from the claim.
+ * `failed` settles the row with the stored failure code, as a provider answer
+ * of not found would. `stopped` is a URL the claim door settles itself --
+ * a person already on the Role, or a suppressed one -- so the worker makes no
+ * call for it.
+ */
+export type LinkedInImportWorkerScenario =
+  | Readonly<{
+      kind: "imported";
+      row: Omit<SourcingRunResultFixtureRow, "linkedinUrl" | "providerRank">;
+    }>
+  | Readonly<{ errorCode: string; kind: "failed" }>
+  | Readonly<{ kind: "stopped" }>;
+
+/**
+ * PRO-462. Settles the Role's newest import the way the Inngest function does,
+ * one claim per URL through the real worker login and doors, then claims the
+ * stop past the last URL and completes the import. Returns what each claim
+ * answered, so a spec can prove which URLs the worker was never asked to
+ * fetch, and how the completion ended.
+ */
+export async function settleLinkedInImport(
+  roleId: string,
+  scenarios: readonly LinkedInImportWorkerScenario[],
+): Promise<
+  Readonly<{ claims: readonly string[]; completion: string; runId: string }>
+> {
+  const { jobId, runId } = await withOwnerClient(
+    "provena_e2e_linkedin_import_lookup",
+    (owner) => newestSourcingRunJob(owner, roleId),
+  );
+  return withWorkerClient(
+    "provena_e2e_linkedin_import_settle",
+    async (worker) => {
+      const claims: string[] = [];
+      try {
+        for (const [index, scenario] of scenarios.entries()) {
+          const ordinal = index + 1;
+          // The shared Crust pacing gate can hold a row, as it does in
+          // production: the function sleeps until the gate's own wake time and
+          // claims the same row again.
+          let claimed;
+          for (let wait = 0; ; wait += 1) {
+            claimed = await worker.query<{
+              claimToken: string | null;
+              importRowId: string | null;
+              linkedinUrl: string | null;
+              nextEligibleAt: Date | null;
+              outcome: string;
+              specJson: unknown;
+            }>(
+              `select outcome, claim_token as "claimToken",
+               import_row_id as "importRowId", linkedin_url as "linkedinUrl",
+               next_eligible_at as "nextEligibleAt", spec_json as "specJson"
+             from private.claim_linkedin_import_row($1::uuid, $2::integer)`,
+              [jobId, ordinal],
+            );
+            const held = claimed.rows[0];
+            if (held?.outcome !== "waiting" || held.nextEligibleAt === null) {
+              break;
+            }
+            if (wait >= 5)
+              fail(new Error(`Import row ${ordinal} stayed gated`));
+            await new Promise((resolve) =>
+              setTimeout(
+                resolve,
+                Math.max(0, held.nextEligibleAt!.getTime() - Date.now()) + 100,
+              ),
+            );
+          }
+          const claim = claimed.rows[0];
+          if (claim === undefined) {
+            fail(new Error(`Could not claim LinkedIn import row ${ordinal}`));
+          }
+          claims.push(claim.outcome);
+          if (claim.outcome !== "row") {
+            if (scenario.kind !== "stopped") {
+              fail(
+                new Error(
+                  `LinkedIn import row ${ordinal} was ${claim.outcome}, not claimable`,
+                ),
+              );
+            }
+            continue;
+          }
+          if (
+            claim.claimToken === null ||
+            claim.importRowId === null ||
+            claim.linkedinUrl === null ||
+            scenario.kind === "stopped"
+          ) {
+            fail(new Error(`LinkedIn import row ${ordinal} was claimed`));
+          }
+
+          if (scenario.kind === "failed") {
+            const settled = await worker.query<{ outcome: string }>(
+              `select outcome from private.settle_linkedin_import_row(
+               $1::uuid, $2::uuid, $3::uuid, 'failed', $4::text, 1000::bigint,
+               null::bigint)`,
+              [jobId, claim.claimToken, claim.importRowId, scenario.errorCode],
+            );
+            if (settled.rows[0]?.outcome !== "settled") {
+              fail(new Error(`Failed row ${ordinal} was not settled`));
+            }
+            continue;
+          }
+
+          const fixtureRow: SourcingRunResultFixtureRow = {
+            ...scenario.row,
+            linkedinUrl: claim.linkedinUrl,
+            providerRank: ordinal,
+          };
+          const [score] = scoreSourcingFixtureRows(claim.specJson, [
+            fixtureRow,
+          ]);
+          if (score === undefined) {
+            fail(new Error("The import fixture scorer dropped its row."));
+          }
+          const scored = {
+            ...fixtureNormalizedRow(fixtureRow),
+            // The worker floors a Hidden verdict at Near miss; the evidence is
+            // kept exactly as the evaluator wrote it.
+            band: score.band === "hidden" ? "near_miss" : score.band,
+            checklistEvidence: score.checklistEvidence,
+            matchRank: ordinal,
+            matchScore: score.matchScore,
+            signalScores: score.signalScores,
+          };
+          const persisted = await worker.query<{ outcome: string }>(
+            `select outcome
+           from private.persist_sourcing_run_chunk($1::uuid, $2::uuid, $3::jsonb)`,
+            [jobId, claim.claimToken, JSON.stringify([scored])],
+          );
+          if (persisted.rows[0]?.outcome !== "persisted") {
+            fail(new Error(`Import row ${ordinal} chunk was refused`));
+          }
+          const settled = await worker.query<{ outcome: string }>(
+            `select outcome from private.settle_linkedin_import_row(
+             $1::uuid, $2::uuid, $3::uuid, 'imported', null::text,
+             1000::bigint, null::bigint)`,
+            [jobId, claim.claimToken, claim.importRowId],
+          );
+          if (settled.rows[0]?.outcome !== "settled") {
+            fail(new Error(`Imported row ${ordinal} was not settled`));
+          }
+        }
+
+        const stop = await worker.query<{
+          claimToken: string | null;
+          outcome: string;
+        }>(
+          `select outcome, claim_token as "claimToken"
+         from private.claim_linkedin_import_row($1::uuid, $2::integer)`,
+          [jobId, scenarios.length + 1],
+        );
+        const stopClaim = stop.rows[0];
+        if (stopClaim?.outcome !== "stop" || stopClaim.claimToken === null) {
+          fail(
+            new Error(`Unexpected import stop claim: ${stopClaim?.outcome}`),
+          );
+        }
+        const completed = await worker.query<{ outcome: string }>(
+          `select outcome from private.complete_linkedin_import($1::uuid, $2::uuid)`,
+          [jobId, stopClaim.claimToken],
+        );
+        return Object.freeze({
+          claims: Object.freeze(claims),
+          completion: completed.rows[0]?.outcome ?? "none",
+          runId,
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
   );
 }

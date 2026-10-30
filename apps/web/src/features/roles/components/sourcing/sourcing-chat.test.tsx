@@ -1,10 +1,17 @@
 import { soleThreadView } from "@/test/sourcing-thread-view";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   SourcingChatActionState,
   SourcingChatAnswerActionState,
+  SourcingChatStopActionState,
 } from "@/features/roles/sourcing-action-state";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -23,6 +30,13 @@ const answerSourcingChatQuestionsAction = vi.fn<
   ) => Promise<SourcingChatAnswerActionState>
 >(async () => ({ status: "sent" }));
 
+const stopSourcingMessageAction = vi.fn<
+  (
+    previous: SourcingChatStopActionState,
+    formData: FormData,
+  ) => Promise<SourcingChatStopActionState>
+>(async () => ({ memberMessage: "Find founding AEs", status: "stopped" }));
+
 const pollHold = vi.fn<(pending: boolean) => void>();
 
 vi.mock("@/features/roles/sourcing-actions", () => ({
@@ -34,6 +48,10 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
     previous: SourcingChatActionState,
     formData: FormData,
   ) => sendSourcingMessageAction(previous, formData),
+  stopSourcingMessageAction: (
+    previous: SourcingChatStopActionState,
+    formData: FormData,
+  ) => stopSourcingMessageAction(previous, formData),
 }));
 
 vi.mock("./sourcing-status-poller", () => ({
@@ -49,6 +67,8 @@ function baseView(
 ): SourcingWorkspaceView {
   return Object.freeze({
     ...soleThreadView,
+    analysis: null,
+    analyzeBlockedReason: "empty_strategy" as const,
     approval: Object.freeze({ kind: "unavailable" as const }),
     approveBlockedReason: "empty_strategy" as const,
     brainApproved: true,
@@ -88,6 +108,7 @@ function assumptionsTurn(
     errorCode: null,
     id,
     isActive: false,
+    kind: "message",
     memberMessage: "Find founding AEs",
     preview: null,
     webSources: [],
@@ -96,6 +117,462 @@ function assumptionsTurn(
     status: "succeeded",
   };
 }
+
+function analysisTurn(
+  overrides: Partial<SourcingWorkspaceView["turns"][number]> = {},
+): SourcingWorkspaceView["turns"][number] {
+  return {
+    agentReply:
+      "The title filter alone is too broad.\n\n1. Add a requirement for go-to-market work.",
+    answers: null,
+    assumptions: [],
+    createdAt: "2026-09-18T00:00:00.000Z",
+    errorCode: null,
+    estimate: null,
+    id: "analysis-turn-1",
+    isActive: false,
+    kind: "analysis",
+    memberMessage: "Analyze the current sourcing strategy.",
+    preview: null,
+    progressDetail: null,
+    progressLabel: "drafting_filters",
+    questions: null,
+    status: "succeeded",
+    webSources: [],
+    ...overrides,
+  };
+}
+
+describe("SourcingChat analysis turns (PRO-467)", () => {
+  beforeEach(() => {
+    sendSourcingMessageAction.mockClear();
+  });
+
+  it("shows nothing of an analysis in the transcript, finished or failed", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            analysisTurn({ id: "analysis-turn-1" }),
+            analysisTurn({
+              agentReply: null,
+              errorCode: "provider_timeout",
+              id: "analysis-turn-2",
+              status: "failed",
+            }),
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      screen.queryByText("Analyze the current sourcing strategy."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/The title filter alone is too broad\./u),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("The sourcing agent took too long to answer."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Describe who you want, and the agent will set up a search strategy.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the ordinary turns around an analysis", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            analysisTurn({
+              agentReply: "I added a title filter.",
+              id: "message-turn-1",
+              kind: "message",
+              memberMessage: "Find founding AEs",
+            }),
+            analysisTurn({ id: "analysis-turn-1" }),
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Find founding AEs")).toBeInTheDocument();
+    expect(screen.getByText("I added a title filter.")).toBeInTheDocument();
+    expect(screen.queryByText("Analysis")).not.toBeInTheDocument();
+  });
+
+  it("closes the composer with its own caption and shows no thinking bubble while an analysis runs", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            analysisTurn({
+              agentReply: null,
+              isActive: true,
+              status: "processing",
+            }),
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message the sourcing agent" }),
+    ).toBeDisabled();
+    expect(screen.getByText("Analysis running…")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting to start/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Drafting filters/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Estimating pool/u)).not.toBeInTheDocument();
+  });
+
+  it("does not claim the analysis is running when a message turn is", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            analysisTurn({
+              agentReply: null,
+              id: "message-turn-1",
+              isActive: true,
+              kind: "message",
+              status: "processing",
+            }),
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.queryByText("Analysis running…")).not.toBeInTheDocument();
+    expect(screen.getByText(/Drafting filters/u)).toBeInTheDocument();
+  });
+
+  it("reopens the composer once the analysis has finished", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ turns: [analysisTurn()] })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message the sourcing agent" }),
+    ).toBeEnabled();
+    expect(screen.queryByText("Analysis running…")).not.toBeInTheDocument();
+  });
+});
+
+function runningTurn(
+  overrides: Partial<SourcingWorkspaceView["turns"][number]> = {},
+): SourcingWorkspaceView["turns"][number] {
+  return {
+    agentReply: null,
+    answers: null,
+    assumptions: [],
+    createdAt: "2026-09-18T00:00:00.000Z",
+    errorCode: null,
+    estimate: null,
+    id: "turn-1",
+    isActive: true,
+    kind: "message",
+    memberMessage: "Find founding AEs",
+    preview: null,
+    progressDetail: null,
+    progressLabel: "drafting_filters",
+    questions: null,
+    status: "processing",
+    webSources: [],
+    ...overrides,
+  };
+}
+
+describe("SourcingChat stopping a message (PRO-454)", () => {
+  beforeEach(() => {
+    sendSourcingMessageAction.mockClear();
+    stopSourcingMessageAction.mockClear();
+    stopSourcingMessageAction.mockResolvedValue({
+      memberMessage: "Find founding AEs",
+      status: "stopped",
+    });
+    pollHold.mockClear();
+  });
+
+  it("offers Stop instead of Send while a message is being answered", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ hasActiveTurn: true, turns: [runningTurn()] })}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Send" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers Stop for a message that is still queued", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [runningTurn({ progressLabel: "queued", status: "pending" })],
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+  });
+
+  it("offers Send, not Stop, when nothing is running", () => {
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
+
+    expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Stop" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the sending spinner until the turn is persisted", async () => {
+    let resolveAction: (state: SourcingChatActionState) => void = () => {};
+    sendSourcingMessageAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAction = resolve;
+        }),
+    );
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
+    fireEvent.change(screen.getByLabelText("Message the sourcing agent"), {
+      target: { value: "Find founding AEs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled(),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Stop" }),
+    ).not.toBeInTheDocument();
+
+    await act(async () => resolveAction({ status: "sent" }));
+  });
+
+  it("does not offer Stop for an analysis, which has no stop control", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [analysisTurn({ isActive: true, status: "processing" })],
+        })}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Stop" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer Stop on an archived chat or Role", () => {
+    const view = baseView({ hasActiveTurn: true, turns: [runningTurn()] });
+    const { rerender } = renderWithIntl(
+      <SourcingChat archived={true} view={view} />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Stop" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <SourcingChat
+        archived={false}
+        view={{ ...view, threadArchived: true }}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Stop" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("posts only the Role, chat and turn, and holds the poller while stopping", async () => {
+    let resolveAction: (state: SourcingChatStopActionState) => void = () => {};
+    stopSourcingMessageAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAction = resolve;
+        }),
+    );
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ hasActiveTurn: true, turns: [runningTurn()] })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    await waitFor(() => expect(pollHold).toHaveBeenLastCalledWith(true));
+    const stopButton = screen.getByRole("button", { name: "Stopping…" });
+    expect(stopButton).toBeDisabled();
+    expect(stopButton).toHaveAttribute("aria-busy", "true");
+    const formData = stopSourcingMessageAction.mock.calls[0]![1];
+    expect(Object.fromEntries(formData.entries())).toEqual({
+      roleId,
+      threadId: soleThreadView.threadId,
+      turnId: "turn-1",
+    });
+
+    await act(async () =>
+      resolveAction({ memberMessage: "Find founding AEs", status: "stopped" }),
+    );
+    await waitFor(() => expect(pollHold).toHaveBeenLastCalledWith(false));
+  });
+
+  it("puts the stopped message back in the composer and focuses it once the turn has left", async () => {
+    const { rerender } = renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ hasActiveTurn: true, turns: [runningTurn()] })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(stopSourcingMessageAction).toHaveBeenCalled());
+
+    // The action refreshed the page: the stopped turn is no longer in it.
+    rerender(<SourcingChat archived={false} view={baseView()} />);
+
+    const composer = screen.getByLabelText("Message the sourcing agent");
+    await waitFor(() => expect(composer).toBeEnabled());
+    expect(composer).toHaveValue("Find founding AEs");
+    await waitFor(() => expect(composer).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(
+      within(screen.getByRole("log")).queryByText("Find founding AEs"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("leaves the composer as it is when the stopped turn hands back no words", async () => {
+    stopSourcingMessageAction.mockResolvedValueOnce({
+      memberMessage: null,
+      status: "stopped",
+    });
+    const { rerender } = renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ hasActiveTurn: true, turns: [runningTurn()] })}
+      />,
+    );
+    const composer = screen.getByLabelText("Message the sourcing agent");
+    fireEvent.change(composer, { target: { value: "Actually, seed stage" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(stopSourcingMessageAction).toHaveBeenCalled());
+    rerender(<SourcingChat archived={false} view={baseView()} />);
+
+    expect(screen.getByLabelText("Message the sourcing agent")).toHaveValue(
+      "Actually, seed stage",
+    );
+  });
+
+  it("restores nothing for a turn that carried no words of the Member's", async () => {
+    stopSourcingMessageAction.mockResolvedValueOnce({
+      memberMessage: null,
+      status: "stopped",
+    });
+    const { rerender } = renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ hasActiveTurn: true, turns: [runningTurn()] })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(stopSourcingMessageAction).toHaveBeenCalled());
+    rerender(<SourcingChat archived={false} view={baseView()} />);
+
+    expect(screen.getByLabelText("Message the sourcing agent")).toHaveValue("");
+  });
+
+  it("says the agent had already answered when the answer won the race", async () => {
+    stopSourcingMessageAction.mockResolvedValueOnce({
+      code: "already-finished",
+      status: "error",
+    });
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ hasActiveTurn: true, turns: [runningTurn()] })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    const notice = await screen.findByText(
+      "The agent had already answered, so nothing was stopped.",
+    );
+    expect(notice.closest("[role='status']")).not.toBeNull();
+    expect(screen.getByLabelText("Message the sourcing agent")).toHaveValue("");
+  });
+
+  it("reports a stop that could not be made and leaves the turn stoppable", async () => {
+    stopSourcingMessageAction.mockResolvedValueOnce({
+      code: "unavailable",
+      status: "error",
+    });
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ hasActiveTurn: true, turns: [runningTurn()] })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The message could not be stopped. Try again.",
+    );
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+  });
+
+  it("clears an old stop refusal when the Member sends the next message", async () => {
+    stopSourcingMessageAction.mockResolvedValueOnce({
+      code: "already-finished",
+      status: "error",
+    });
+    const { rerender } = renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ hasActiveTurn: true, turns: [runningTurn()] })}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await screen.findByText(
+      "The agent had already answered, so nothing was stopped.",
+    );
+
+    rerender(<SourcingChat archived={false} view={baseView()} />);
+    fireEvent.change(screen.getByLabelText("Message the sourcing agent"), {
+      target: { value: "Try again" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          "The agent had already answered, so nothing was stopped.",
+        ),
+      ).not.toBeInTheDocument(),
+    );
+  });
+});
 
 describe("SourcingChat", () => {
   beforeEach(() => {
@@ -248,6 +725,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -281,6 +759,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs who worked at Ramp",
               preview: null,
               webSources: [],
@@ -312,6 +791,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -342,6 +822,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -475,6 +956,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -527,6 +1009,7 @@ describe("SourcingChat", () => {
                 errorCode,
                 id: "turn-1",
                 isActive: false,
+                kind: "message",
                 memberMessage: "Find founding AEs",
                 preview: null,
                 webSources: [],
@@ -561,6 +1044,7 @@ describe("SourcingChat", () => {
               errorCode: "provider_timeout",
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs who worked at Ramp",
               preview: null,
               webSources: [],
@@ -600,6 +1084,7 @@ describe("SourcingChat", () => {
               errorCode: "provider_timeout",
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -617,6 +1102,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-2",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs who worked at Ramp",
               preview: null,
               webSources: [],
@@ -675,6 +1161,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -706,6 +1193,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -739,6 +1227,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find engineers from high-growth startups",
               preview: null,
               webSources: [],
@@ -769,6 +1258,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: {
                 matchCount: 1_240,
@@ -826,6 +1316,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find engineers at YC W21 companies",
               preview: null,
               progressDetail: null,
@@ -878,6 +1369,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               progressDetail: null,
@@ -908,6 +1400,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -939,6 +1432,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: true,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -994,6 +1488,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1046,6 +1541,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1096,6 +1592,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs at high-growth startups",
               preview: null,
               webSources: [],
@@ -1138,6 +1635,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1183,6 +1681,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1222,6 +1721,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1246,6 +1746,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-2",
               isActive: false,
+              kind: "message",
               memberMessage: "",
               preview: null,
               webSources: [],
@@ -1281,6 +1782,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],
@@ -1298,6 +1800,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-2",
               isActive: false,
+              kind: "message",
               memberMessage: "Never mind, focus on seniority",
               preview: null,
               webSources: [],
@@ -1339,6 +1842,7 @@ describe("SourcingChat", () => {
               errorCode: null,
               id: "turn-1",
               isActive: false,
+              kind: "message",
               memberMessage: "Find founding AEs",
               preview: null,
               webSources: [],

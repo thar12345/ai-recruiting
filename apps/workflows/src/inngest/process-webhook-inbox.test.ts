@@ -108,6 +108,9 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     SendingWebhookStore["markSendingObservationApplied"]
   >[0][] = [];
   readonly markedObservationIds: string[] = [];
+  recordStopEcho = vi.fn<SendingWebhookStore["recordStopEcho"]>(
+    async () => "stale_control",
+  );
   readonly sends: Parameters<SendingFactStore["recordSendConfirmed"]>[0][] = [];
   readonly completions: Parameters<
     SendingFactStore["recordSequenceCompleted"]
@@ -393,73 +396,91 @@ describe("process webhook inbox", () => {
     ]);
   });
 
-  it("applies an exact per-lead completion through the production reducer seam", async () => {
-    database.deliveries = [
-      claimed({
-        eventType: "campaign_completed_for_lead_without_reply",
-        payload: payload("campaign_completed_for_lead_without_reply"),
-      }),
-    ];
+  it.each(["sender@example.com", null])(
+    "applies an exact per-lead completion through the production reducer seam (mailbox %s)",
+    async (mailbox) => {
+      database.deliveries = [
+        claimed({
+          eventType: "campaign_completed_for_lead_without_reply",
+          payload: {
+            ...payload("campaign_completed_for_lead_without_reply"),
+            email_account: mailbox,
+          },
+        }),
+      ];
 
-    const result = await run();
+      const result = await run();
 
-    expect(result.error).toBeUndefined();
-    expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
-    expect(database.completions).toEqual([
-      {
-        correlationId,
-        observationId: testUuid(0x5114),
-        occurredAt: new Date(occurredAt),
-        sequenceEnrollmentId: enrollmentId,
-      },
-    ]);
-    expect(database.finalized).toEqual([
-      { claimToken, id: inboxId, now, outcome: "applied" },
-    ]);
-  });
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
+      expect(database.completions).toEqual([
+        {
+          correlationId,
+          observationId: testUuid(0x5114),
+          occurredAt: new Date(occurredAt),
+          sequenceEnrollmentId: enrollmentId,
+        },
+      ]);
+      expect(database.finalized).toEqual([
+        { claimToken, id: inboxId, now, outcome: "applied" },
+      ]);
+    },
+  );
 
-  it("keeps an early completion claimable until exact send evidence arrives", async () => {
-    database.allStepsSent = false;
-    database.deliveries = [
-      claimed({
-        eventType: "campaign_completed_for_lead_without_reply",
-        payload: payload("campaign_completed_for_lead_without_reply"),
-      }),
-    ];
+  it.each(["sender@example.com", null])(
+    "keeps an early completion claimable until exact send evidence arrives (mailbox %s)",
+    async (mailbox) => {
+      database.allStepsSent = false;
+      database.deliveries = [
+        claimed({
+          eventType: "campaign_completed_for_lead_without_reply",
+          payload: {
+            ...payload("campaign_completed_for_lead_without_reply"),
+            email_account: mailbox,
+          },
+        }),
+      ];
 
-    const result = await run();
+      const result = await run();
 
-    expect(result.error).toBeUndefined();
-    expect(result.result).toMatchObject({ applied: 0, pendingConsumer: 1 });
-    expect(database.completions).toEqual([]);
-    expect(database.finalized).toEqual([]);
-    expect(database.failures).toEqual([]);
-    expect(telemetry[0]).toMatchObject({
-      outcome: "accepted_without_state_change",
-      reason_code: "sending_completion_final_step_evidence_unsupported",
-    });
-  });
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ applied: 0, pendingConsumer: 1 });
+      expect(database.completions).toEqual([]);
+      expect(database.finalized).toEqual([]);
+      expect(database.failures).toEqual([]);
+      expect(telemetry[0]).toMatchObject({
+        outcome: "accepted_without_state_change",
+        reason_code: "sending_completion_final_step_evidence_unsupported",
+      });
+    },
+  );
 
-  it("finalizes a replied completion no-op instead of reclaiming it forever", async () => {
-    database.completionStatus = "replied";
-    database.completionHasReply = true;
-    database.deliveries = [
-      claimed({
-        eventType: "campaign_completed_for_lead_without_reply",
-        payload: payload("campaign_completed_for_lead_without_reply"),
-      }),
-    ];
+  it.each(["sender@example.com", null])(
+    "finalizes a replied completion no-op instead of reclaiming it forever (mailbox %s)",
+    async (mailbox) => {
+      database.completionStatus = "replied";
+      database.completionHasReply = true;
+      database.deliveries = [
+        claimed({
+          eventType: "campaign_completed_for_lead_without_reply",
+          payload: {
+            ...payload("campaign_completed_for_lead_without_reply"),
+            email_account: mailbox,
+          },
+        }),
+      ];
 
-    const result = await run();
+      const result = await run();
 
-    expect(result.error).toBeUndefined();
-    expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
-    expect(database.completions).toEqual([]);
-    expect(database.markedObservationIds).toEqual([testUuid(0x5114)]);
-    expect(database.finalized).toEqual([
-      { claimToken, id: inboxId, now, outcome: "applied" },
-    ]);
-  });
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
+      expect(database.completions).toEqual([]);
+      expect(database.markedObservationIds).toEqual([testUuid(0x5114)]);
+      expect(database.finalized).toEqual([
+        { claimToken, id: inboxId, now, outcome: "applied" },
+      ]);
+    },
+  );
 
   it("records a bounce campaign as routing evidence, not a message identifier", async () => {
     database.deliveries = [
@@ -528,6 +549,58 @@ describe("process webhook inbox", () => {
     });
     expect(database.finalized[0]).toMatchObject({ outcome: "applied" });
   });
+
+  it("settles a matched mailbox-less stop echo without replaying reply or send effects", async () => {
+    database.deliveries = [
+      claimed({
+        eventType: "lead_not_interested",
+        payload: { ...payload("lead_not_interested"), email_account: null },
+      }),
+    ];
+    const result = await run();
+    expect(result.result).toMatchObject({
+      applied: 1,
+      pendingConsumer: 0,
+      unmatched: 0,
+    });
+    expect(database.recordStopEcho).toHaveBeenCalledWith({
+      observationId,
+      correlationId,
+    });
+    expect(database.observations[0]).toMatchObject({
+      kind: "stop_echo",
+      conflictReason: null,
+      sequenceEnrollmentId: enrollmentId,
+    });
+    expect(database.finalized[0]).toMatchObject({ outcome: "applied" });
+    expect(database.sends).toHaveLength(0);
+    expect(database.replies).toHaveLength(0);
+    expect(database.completions).toHaveLength(0);
+  });
+
+  it.each(["not_found", "observation_mismatch"] as const)(
+    "refuses a stop echo rejected by the protected reducer (%s)",
+    async (outcome) => {
+      database.recordStopEcho.mockResolvedValueOnce(outcome);
+      database.deliveries = [
+        claimed({
+          eventType: "lead_not_interested",
+          payload: { ...payload("lead_not_interested"), email_account: null },
+        }),
+      ];
+      const result = await run();
+      expect(result.result).toMatchObject({ deadLettered: 1 });
+      expect(database.finalized).toEqual([]);
+      expect(database.alerts).toEqual([
+        expect.objectContaining({
+          reasonCode: "stop_echo_observation_mismatch",
+        }),
+      ]);
+      expect(database.sends).toHaveLength(0);
+      expect(database.replies).toHaveLength(0);
+      expect(database.completions).toHaveLength(0);
+    },
+  );
 
   it("never dispatches a matched reply through the generic handler registry", async () => {
     const applyMatched = vi.fn(async () => ({ outcome: "applied" as const }));

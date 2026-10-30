@@ -259,6 +259,7 @@ function turnClaim(
   return Object.freeze({
     aiRunId: randomUUID(),
     answers: conversation.answers,
+    baseEstimate: null,
     baseSpec: conversation.baseSpec,
     baseVersionEstimated: false,
     baseVersionId: conversation.baseSpec === null ? null : randomUUID(),
@@ -266,6 +267,7 @@ function turnClaim(
     companyId: randomUUID(),
     companyName: fixture.companyName,
     jobId,
+    kind: "message",
     memberMessage: conversation.message ?? fixture.message,
     model: prompt.model,
     outputSchema: prompt.outputSchema,
@@ -500,6 +502,7 @@ function createCanaryRunPort(
     },
     requestSourcingRun: unreachable,
     requestSourcingRunRescore: unreachable,
+    stopSourcingRun: unreachable,
     rows: () => Object.freeze([...persisted]),
   };
 }

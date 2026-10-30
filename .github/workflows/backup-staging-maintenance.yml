@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_profile:
-        description: Exact reviewed source or completed submission contract
+        description: Exact reviewed maintenance source contract
         required: true
         default: sending
         type: choice
@@ -17,6 +17,9 @@ on:
           - judgement
           - focus
           - submissions
+          - outreach
+          - weekly_sending
+          - blank_subjects
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true

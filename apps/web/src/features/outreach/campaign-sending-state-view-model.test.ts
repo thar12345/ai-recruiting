@@ -51,10 +51,20 @@ const state = (
   currentVersionId: crypto.randomUUID(),
   launchedVersionId: crypto.randomUUID(),
   observedAt: new Date().toISOString(),
+  sendingApprovalRecorded: true,
   providerCampaigns: rows,
 });
 
 describe("campaign Sending aggregate", () => {
+  it("explains a queued campaign without recorded approval", () => {
+    expect(
+      aggregateCampaignSendingState({
+        ...state([row("created")]),
+        sendingApprovalRecorded: false,
+      }),
+    ).toBe("approval_required");
+  });
+
   it("does not equate local launch or absent rows with provider success", () => {
     expect(aggregateCampaignSendingState(state([], null))).toBe("not_launched");
     expect(aggregateCampaignSendingState(state([]))).toBe("missing");

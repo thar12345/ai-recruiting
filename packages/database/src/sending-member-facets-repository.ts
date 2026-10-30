@@ -29,7 +29,7 @@ export function createSendingMemberFacetsRepository(
       if (query === null) return unavailable;
       try {
         const rows =
-          await execute`select private.load_member_sending_facets_with_client_delivery(
+          await execute`select private.load_member_sending_facets_with_summary(
           ${query.actorMemberId}::uuid,${query.actorAuthUserId}::uuid,
           ${query.campaignId}::uuid,${query.pageMembershipIds}::uuid[]
         ) as result`;
@@ -44,7 +44,7 @@ export function createSendingMemberFacetsRepository(
         )
           return unavailable;
         const parsed = parseSendingMemberFacets(row.result, query);
-        return parsed === null
+        return parsed === null || parsed.summaryMembers === undefined
           ? unavailable
           : Object.freeze({ kind: "available" as const, value: parsed });
       } catch (error) {

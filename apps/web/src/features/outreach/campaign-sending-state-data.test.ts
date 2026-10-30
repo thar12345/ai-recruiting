@@ -41,6 +41,7 @@ describe("campaign Sending state DAL", () => {
         currentVersionId: null,
         launchedVersionId: null,
         observedAt: "2026-09-10T12:00:00.000Z",
+        sendingApprovalRecorded: true,
         providerCampaigns: [],
       },
     });

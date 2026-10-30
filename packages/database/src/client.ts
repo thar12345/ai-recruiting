@@ -39,9 +39,13 @@ import type {
   RetryEnrichmentBatchPort,
   CampaignCopyDraftPort,
   CandidateReviewPort,
+  LinkedInImportReadPort,
+  LinkedInImportRequestPort,
+  LinkedInImportRunPort,
   SourcingReviewFacetsPort,
   SourcingStatusPort,
   CandidateStagePort,
+  RoleCandidatesPort,
   SourcingLabelCalibrationPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
@@ -51,6 +55,7 @@ import type {
   PublicationBatchDismissalPort,
   CampaignMembersSnapshotPort,
   CampaignSequencePort,
+  SourcingAnalysisPort,
   SourcingWorkspacePort,
   RoleSourcingActivationPort,
   SourcingChatTurnPort,
@@ -75,6 +80,7 @@ import type {
   CompanySendingDomainsPort,
   OperatorAlertPort,
   OutboundEvidenceAcknowledgementPort,
+  RetainedSendingAttributionPort,
   ProvisionalSendPort,
   OutboxDispatchPort,
   ProviderIdempotencyPort,
@@ -178,9 +184,11 @@ import {
   type SourcingProfileRedactionStore,
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
+import { createLinkedInImportRepository } from "./linkedin-import-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
 import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
+import { createRoleCandidatesRepository } from "./role-candidates-repository.ts";
 import { createSourcingLabelCalibrationRepository } from "./sourcing-label-calibration-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
@@ -351,17 +359,22 @@ export interface Database
     PublicationBatchDismissalPort,
     CampaignMembersSnapshotPort,
     CampaignSequencePort,
+    SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleSourcingActivationPort,
     SourcingChatTurnPort,
     SourcingChecklistRescorePort,
     SourcingRunPort,
     SourcingRunScanPort,
+    LinkedInImportRequestPort,
+    LinkedInImportReadPort,
+    Omit<LinkedInImportRunPort, "persistSourcingRunChunk">,
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingReviewFacetsPort,
     SourcingStatusPort,
     CandidateStagePort,
+    RoleCandidatesPort,
     SourcingLabelCalibrationPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
@@ -438,6 +451,7 @@ export interface Database
     Partial<SendingWebhookRecoveryStore>,
     SendingWebhookDeliveryHealthStore,
     OutboundEvidenceAcknowledgementPort,
+    RetainedSendingAttributionPort,
     SendingOutboundEvidenceMaintenanceStore,
     SendingReplyStore,
     SendingFactStore,
@@ -788,6 +802,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const linkedInImport = createLinkedInImportRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const companyFacts = createCompanyFactsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -805,6 +823,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const candidateStage = createCandidateStageRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const roleCandidates = createRoleCandidatesRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1815,6 +1837,28 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return sendingProvisionalSends.listRelevant(...arguments_);
     },
+    listRetryableSendingAttribution: async (
+      ...arguments_: Parameters<
+        RetainedSendingAttributionPort["listRetryableSendingAttribution"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingOutboundEvidence.listRetryableSendingAttribution(
+        ...arguments_,
+      );
+    },
+    retryRetainedSendingAttribution: async (
+      ...arguments_: Parameters<
+        RetainedSendingAttributionPort["retryRetainedSendingAttribution"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingOutboundEvidence.retryRetainedSendingAttribution(
+        ...arguments_,
+      );
+    },
     redactExpiredSendingOutboundEvidence: async (
       ...arguments_: Parameters<
         SendingOutboundEvidenceMaintenanceStore["redactExpiredSendingOutboundEvidence"]
@@ -1887,6 +1931,13 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sendingWebhooks.recordSendingObservation(...arguments_);
+    },
+    recordStopEcho: async (
+      ...arguments_: Parameters<SendingWebhookStore["recordStopEcho"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingWebhooks.recordStopEcho(...arguments_);
     },
     recordHardBounceEvidence: async (
       ...arguments_: Parameters<SendingWebhookStore["recordHardBounceEvidence"]>
@@ -3371,6 +3422,28 @@ export function createDatabase(
       }
       return sourcingWorkspace.setSourcingStrategyApproval(...arguments_);
     },
+    applySourcingAnalysisSuggestion: async (
+      ...arguments_: Parameters<
+        SourcingAnalysisPort["applySourcingAnalysisSuggestion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.applySourcingAnalysisSuggestion(...arguments_);
+    },
+    setSourcingAnalysisSuggestionStatus: async (
+      ...arguments_: Parameters<
+        SourcingAnalysisPort["setSourcingAnalysisSuggestionStatus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.setSourcingAnalysisSuggestionStatus(
+        ...arguments_,
+      );
+    },
     createSourcingChatThread: async (
       ...arguments_: Parameters<
         SourcingWorkspacePort["createSourcingChatThread"]
@@ -3418,6 +3491,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingChatTurn.requestSourcingChatTurn(...arguments_);
+    },
+    stopSourcingChatTurn: async (
+      ...arguments_: Parameters<SourcingChatTurnPort["stopSourcingChatTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurn.stopSourcingChatTurn(...arguments_);
     },
     claimSourcingChatTurn: async (
       ...arguments_: Parameters<SourcingChatTurnPort["claimSourcingChatTurn"]>
@@ -3481,6 +3562,14 @@ export function createDatabase(
       }
       return sourcingRun.requestSourcingRun(...arguments_);
     },
+    stopSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunPort["stopSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.stopSourcingRun(...arguments_);
+    },
     requestSourcingRunRescore: async (
       ...arguments_: Parameters<SourcingRunPort["requestSourcingRunRescore"]>
     ) => {
@@ -3522,6 +3611,18 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return candidateStage.loadRoleCandidateStages(...arguments_);
+    },
+    loadRoleCandidates: async (
+      ...arguments_: Parameters<RoleCandidatesPort["loadRoleCandidates"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleCandidates.loadRoleCandidates(...arguments_);
+    },
+    loadRoleCandidateDetail: async (
+      ...arguments_: Parameters<RoleCandidatesPort["loadRoleCandidateDetail"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleCandidates.loadRoleCandidateDetail(...arguments_);
     },
     loadSourcingLabelQueue: async (
       ...arguments_: Parameters<
@@ -3632,6 +3733,64 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.deadLetterSourcingScan(...arguments_);
+    },
+    requestLinkedInImport: async (
+      ...arguments_: Parameters<
+        LinkedInImportRequestPort["requestLinkedInImport"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInImport.requestLinkedInImport(...arguments_);
+    },
+    loadLinkedInImports: async (
+      ...arguments_: Parameters<LinkedInImportReadPort["loadLinkedInImports"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInImport.loadLinkedInImports(...arguments_);
+    },
+    loadLinkedInImportStatus: async (
+      ...arguments_: Parameters<
+        LinkedInImportReadPort["loadLinkedInImportStatus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInImport.loadLinkedInImportStatus(...arguments_);
+    },
+    claimLinkedInImportRow: async (
+      ...arguments_: Parameters<LinkedInImportRunPort["claimLinkedInImportRow"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return linkedInImport.claimLinkedInImportRow(...arguments_);
+    },
+    settleLinkedInImportRow: async (
+      ...arguments_: Parameters<
+        LinkedInImportRunPort["settleLinkedInImportRow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return linkedInImport.settleLinkedInImportRow(...arguments_);
+    },
+    completeLinkedInImport: async (
+      ...arguments_: Parameters<LinkedInImportRunPort["completeLinkedInImport"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return linkedInImport.completeLinkedInImport(...arguments_);
+    },
+    deadLetterLinkedInImport: async (
+      ...arguments_: Parameters<
+        LinkedInImportRunPort["deadLetterLinkedInImport"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return linkedInImport.deadLetterLinkedInImport(...arguments_);
     },
     claimSourcingChecklistRescore: async (
       ...arguments_: Parameters<

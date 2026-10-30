@@ -48,8 +48,8 @@ select is(
     'end', window_end_minute,
     'cap', inbox_daily_send_cap
   ) from app.sending_policy where id),
-  '{"weekdays":[1,2,3,4,5],"start":480,"end":1140,"cap":30}'::jsonb,
-  'only the requested weekday hours changed; the cap remains 30'
+  '{"weekdays":[1,2,3,4,5,6,7],"start":480,"end":1140,"cap":150}'::jsonb,
+  'the expanded weekly policy retains the requested hours at provider capacity'
 );
 
 set local role provena_migrator;

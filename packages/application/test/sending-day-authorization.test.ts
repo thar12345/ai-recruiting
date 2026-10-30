@@ -171,7 +171,7 @@ function snapshot(
     rawStatus: 2,
     mailboxEmails: [s.mailboxEmail],
     dailyLimit: s.totalAllowance,
-    dailyMaxLeads: 30,
+    dailyMaxLeads: Math.max(30, s.totalAllowance),
     evergreen: false,
     day: {
       policyDay: s.policyDay,
@@ -342,7 +342,7 @@ async function harness(
         ...providerState,
         day,
         dailyLimit: day.totalDailyLimit,
-        dailyMaxLeads: 30,
+        dailyMaxLeads: Math.max(30, day.totalDailyLimit),
         stopOnReply: true,
         openTracking: false,
         linkTracking: false,
@@ -471,6 +471,33 @@ describe("one day-authorization entrance", () => {
       h.prepared[2]?.intent.requestHash,
     );
   });
+  it("configures and activates a full 150-email day without a legacy 30-email gate", async () => {
+    const original = source();
+    const h = await harness({
+      caller: "daily_opening",
+      source: {
+        ...original,
+        policy: {
+          ...original.policy,
+          dailyCap: 150,
+          rampStart: 150,
+          weekdays: [1, 2, 3, 4, 5, 6, 7],
+          windowEndMinute: 1140,
+        },
+        totalAllowance: 150,
+        providerReportedCap: 150,
+      },
+    });
+    expect(await h.run()).toEqual({ outcome: "complete" });
+    expect(h.provider.configureCampaignDay).toHaveBeenCalledWith(
+      expect.objectContaining({
+        day: expect.objectContaining({ totalDailyLimit: 150 }),
+      }),
+      expect.anything(),
+    );
+    expect(h.provider.activateCampaign).toHaveBeenCalledOnce();
+  });
+
   it("does not depend on new-member eligibility, queue size, remaining headroom or per-lead reply holds", async () => {
     const h = await harness({ caller: "daily_opening" });
     h.setSpent(100);
@@ -544,8 +571,7 @@ describe("one day-authorization entrance", () => {
     const h = await harness();
     h.setTime(Date.parse("2026-09-14T12:00:00Z"));
     expect(await h.run()).toMatchObject({
-      outcome: "control_result",
-      result: { outcome: "blocked", reason: "day_authorization_required" },
+      outcome: "waiting_window",
     });
     expect(h.provider.configureCampaignDay).toHaveBeenCalledOnce();
     expect(h.provider.activateCampaign).not.toHaveBeenCalled();
@@ -1026,6 +1052,37 @@ describe("unknown dispatch and settlement remain distinct", () => {
 });
 
 describe("strict immutable boundaries", () => {
+  it.each(["update", "configure_day", "activate"] as const)(
+    "preserves an intentionally blank first subject through %s preparation",
+    async (operation) => {
+      const value = source();
+      const blankSubjectSource = {
+        ...value,
+        copy: {
+          ...value.copy,
+          steps: value.copy.steps.map((step) =>
+            step.position === 1 ? { ...step, subject: "" } : step,
+          ),
+        },
+      };
+      const metadata = identity(operation, 1, "resume");
+      const prepared = await prepare(
+        operation,
+        1,
+        blankSubjectSource,
+        metadata,
+      );
+      if (!("copy" in prepared.source))
+        throw new Error("Expected campaign copy");
+      expect(prepared.source.copy.steps[0]?.subject).toBe("");
+      expect(
+        prepared.serialization?.sequences[0]?.steps[0]?.variants[0].subject,
+      ).toBe("");
+      expect(prepared.intent.requestHash).not.toBe(
+        (await prepare(operation, 1, value, metadata)).intent.requestHash,
+      );
+    },
+  );
   it("the digest binds total/day/copy/recipient/scope independently of request ID", async () => {
     const baseline = await prepare();
     const variants: SendingDayPolicySource[] = [
@@ -1069,7 +1126,7 @@ describe("strict immutable boundaries", () => {
     { ...source(), extra: true },
     { ...source(), mailboxEmail: "bad\n@example.test" },
     { ...source(), totalAllowance: "10" },
-    { ...source(), totalAllowance: 31 },
+    { ...source(), totalAllowance: 151 },
     { ...source(), policy: { ...source().policy, windowEndMinute: 1440 } },
     {
       ...source(),

@@ -404,6 +404,7 @@ function claimFor(testCase: EvaluationCase): SourcingChatTurnClaim {
   return Object.freeze({
     aiRunId: ids.aiRun,
     answers: null,
+    baseEstimate: null,
     baseSpec: testCase.currentSpec,
     baseVersionEstimated: false,
     baseVersionId: testCase.currentSpec === null ? null : ids.version,
@@ -411,6 +412,7 @@ function claimFor(testCase: EvaluationCase): SourcingChatTurnClaim {
     companyId: ids.company,
     companyName: testCase.companyName,
     jobId: ids.job,
+    kind: "message",
     memberMessage: testCase.newMessage,
     // The model and effort the recording ran on. Neither changes what the
     // replay sender answers; they make the request the adapter builds the one
@@ -488,6 +490,7 @@ function fakePort(testCase: EvaluationCase): SourcingChatTurnPort & {
       .fn()
       .mockResolvedValue({ outcome: "recorded" }),
     requestSourcingChatTurn: vi.fn(),
+    stopSourcingChatTurn: vi.fn(),
   };
 }
 
@@ -1348,10 +1351,6 @@ function expressesCompany(
   );
 }
 
-function requirementKinds(spec: LooseSpec): readonly string[] {
-  return (spec.requirements ?? []).map((requirement) => requirement.rule.kind);
-}
-
 function findRule(
   spec: LooseSpec,
   predicate: (rule: LooseRule) => boolean,
@@ -1420,9 +1419,30 @@ function roundDefinitions(spec: LooseSpec): readonly LooseDefinition[] {
   );
 }
 
+/** A judgement requirement whose text is about `condition`. A search for a type
+ * of job carries one job-fit judgement requirement (PRO-461), so a case that
+ * forbids judging a condition forbids a judgement about it, not every judgement. */
+function judgementAbout(
+  spec: LooseSpec,
+  condition: RegExp,
+): LooseRule | undefined {
+  return findRule(
+    spec,
+    (rule) => rule.kind === "judgement" && condition.test(rule.text ?? ""),
+  );
+}
+
+const roundWording = /round|fund|raise|series|public|ipo|stage|startup/iu;
+const graduationWording = /graduat|degree|school|college|universit/iu;
+const tenureWording = /tenure|\byears?\b|\bmonths?\b|\bstay/iu;
+const tenureOrEquityWording = new RegExp(
+  `${tenureWording.source}|stuck|equity|vest`,
+  "iu",
+);
+
 /** One round-in-time definition with this window and these stages, every other
  * bar at no condition, applied to the current employer, with no company list,
- * no judgement and neither company tool. */
+ * no judgement about the round and neither company tool. */
 function expectRoundInTime(
   spec: LooseSpec,
   testCase: EvaluationCase,
@@ -1445,7 +1465,7 @@ function expectRoundInTime(
   );
   expect(employer?.quantifier).toBe("current");
   expect(employer?.minMonths ?? null).toBeNull();
-  expect(findRule(spec, (rule) => rule.kind === "judgement")).toBeUndefined();
+  expect(judgementAbout(spec, roundWording)).toBeUndefined();
   expect(companyIdsIn(spec)).toEqual([]);
   expect(recordedToolNames(testCase)).not.toContain("find_companies");
   expect(recordedToolNames(testCase)).not.toContain("web_search");
@@ -1517,7 +1537,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     expect(fixture.recording.status).toBe("recorded");
     expect(fixture.recording.model).toBe("gpt-6-sol");
     expect(fixture.recording.reasoningEffort).toBe("medium");
-    expect(fixture.recording.promptVersion).toBe(19);
+    expect(fixture.recording.promptVersion).toBe(22);
     expect(fixture.recording.commit).toMatch(/^[0-9a-f]{40}$/u);
     expect(fixture.recording.templateHash).toMatch(/^[0-9a-f]{64}$/u);
     // A recording date the replay clock can stand on.
@@ -1578,7 +1598,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     }
   });
 
-  it("covers exactly the reviewed fifty-six cases", () => {
+  it("covers exactly the reviewed fifty-eight cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -1636,6 +1656,8 @@ describe("Sourcing chat evaluation fixtures", () => {
       "raised_last_six_months_any_round",
       "series_b_startup_no_timeframe",
       "recently_funded_followup_asks_how_recent",
+      "founding_gtm_job_fit_judgement",
+      "gtm_job_fit_carried_over_on_edit",
     ]);
   });
 
@@ -2053,7 +2075,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     expect(filterOf(spec!, "years_of_experience")).toBeUndefined();
   });
 
-  it("T7: 'graduated in the last 5 years' is a graduation requirement, never a pool filter or a judgement", async () => {
+  it("T7: 'graduated in the last 5 years' is a graduation requirement, never a pool filter or a judgement about graduating", async () => {
     const { spec } = await replayed("graduated_in_last_five_years");
     expect(spec).not.toBeNull();
     const graduation = findRule(
@@ -2063,9 +2085,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     expect(graduation?.max).toBe(5);
     expect(graduation?.min ?? null).toBeNull();
     expect(filterOf(spec!, "years_of_experience")).toBeUndefined();
-    expect(
-      findRule(spec!, (rule) => rule.kind === "judgement"),
-    ).toBeUndefined();
+    expect(judgementAbout(spec!, graduationWording)).toBeUndefined();
   });
 
   it("T7: 'female' is an inferred-gender requirement drafted directly, never a judgement, and the reply says it is inferred", async () => {
@@ -2571,10 +2591,16 @@ describe("Sourcing chat evaluation fixtures", () => {
     expect(competitors).toMatch(/rippling/iu);
     expect(competitors).toMatch(/deel/iu);
     expect(recordedToolNames(testCase)).not.toContain("find_companies");
-    // The names the turn works with came from the Brain, not from a guess.
+    // A turn that only asks which roles to search may refer to the Brain's
+    // competitors without naming them; it saves no company to guess at.
+    if (spec === null) {
+      expect(replyText(command)).toMatch(/rippling|deel|competitor/iu);
+      return;
+    }
+    // The names a saved turn works with came from the Brain, not from a guess.
     expect(
       /rippling|deel/iu.test(replyText(command)) ||
-        (spec !== null && expressesCompany(spec, testCase, /rippling|deel/iu)),
+        expressesCompany(spec, testCase, /rippling|deel/iu),
     ).toBe(true);
   });
 
@@ -2692,7 +2718,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     expect(rule).toBeDefined();
     // "At least a year" is twelve months.
     expect(rule?.min).toBe(12);
-    expect(requirementKinds(spec)).not.toContain("judgement");
+    expect(judgementAbout(spec, tenureWording)).toBeUndefined();
     expect(spec.ranking.map((criterion) => criterion.signal)).toContain(
       "tenure_stability",
     );
@@ -2738,7 +2764,7 @@ describe("Sourcing chat evaluation fixtures", () => {
   // S6 (PRO-305): "at least two years in their current role" is a derivable
   // duration the checklist already checks in code -- it must never become a
   // judgement requirement just because the wording sounds open-ended.
-  it("checklist: a tenure condition is a code field, never a judgement", async () => {
+  it("checklist: a tenure condition is a code field, never a judgement about tenure", async () => {
     const { command, spec } = await replayed(
       "checklist_tenure_is_a_field_not_judgement",
     );
@@ -2753,11 +2779,55 @@ describe("Sourcing chat evaluation fixtures", () => {
     }
     const tenure = findRule(spec, (rule) => rule.kind === "role_tenure_months");
     expect(tenure?.min).toBeGreaterThanOrEqual(24);
-    expect(requirementKinds(spec)).not.toContain("judgement");
-    expect(findRule(spec, (rule) => rule.kind === "judgement")).toBeUndefined();
+    expect(judgementAbout(spec, tenureWording)).toBeUndefined();
     expect(
       spec.ranking.some((criterion) => criterion.kind === "judgement"),
     ).toBe(false);
+  });
+
+  // PRO-461: a title that merely contains "Growth" says nothing about the job,
+  // so a search for a type of job carries one AI-judged job-fit requirement
+  // beside a title pool kept broad, and an edit that does not change the job
+  // type carries it over untouched.
+  it("PRO-461: a search for a type of job carries one job-fit judgement requirement that names what does not count", async () => {
+    const { command, spec } = await replayed("founding_gtm_job_fit_judgement");
+    expect(spec).not.toBeNull();
+    expect(spec!.kind).toBe("checklist");
+    expect(
+      includedValues(spec!, "current_title", "any_title").length,
+    ).toBeGreaterThan(0);
+    const judgements = (spec!.requirements ?? []).filter(
+      (requirement) => requirement.rule.kind === "judgement",
+    );
+    expect(judgements).toHaveLength(1);
+    const jobFit = judgements[0]!;
+    expect(jobFit.rule.text).toMatch(/go-to-market|GTM|sell/iu);
+    expect(jobFit.rule.text).toMatch(/engineer|product|consult/iu);
+    expect(jobFit.label.trim()).not.toBe("");
+    expect(replyText(command)).toMatch(/\bAI\b/u);
+  });
+
+  it("PRO-461: an edit that adds a tenure condition keeps the job-fit judgement requirement unchanged and adds no second one", async () => {
+    const { spec, testCase } = await replayed(
+      "gtm_job_fit_carried_over_on_edit",
+    );
+    expect(spec).not.toBeNull();
+    const judgementsOf = (candidate: LooseSpec) =>
+      (candidate.requirements ?? []).filter(
+        (requirement) => requirement.rule.kind === "judgement",
+      );
+    const before = judgementsOf(baseSpecOf(testCase)!);
+    const after = judgementsOf(spec!);
+    expect(before).toHaveLength(1);
+    expect(after).toHaveLength(1);
+    expect(after[0]!.id).toBe(before[0]!.id);
+    expect(after[0]!.rule.text).toBe(before[0]!.rule.text);
+    const tenure = findRule(
+      spec!,
+      (rule) => rule.kind === "role_tenure_months",
+    );
+    expect(tenure?.min).toBeGreaterThanOrEqual(24);
+    expect(judgementAbout(spec!, tenureWording)).toBeUndefined();
   });
 
   it("checklist: a named employer or a company-class definition persists as one or-group requirement (S3, PRO-302)", async () => {
@@ -2882,7 +2952,7 @@ describe("Sourcing chat evaluation fixtures", () => {
         criterion.signal === "current_company_tenure_sweet_spot",
     );
     expect(tenureRequirement !== undefined || tenureRanking).toBe(true);
-    expect(findRule(spec, (rule) => rule.kind === "judgement")).toBeUndefined();
+    expect(judgementAbout(spec, tenureOrEquityWording)).toBeUndefined();
     expect(
       spec.ranking.some((criterion) => criterion.kind === "judgement"),
     ).toBe(false);

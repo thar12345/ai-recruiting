@@ -65,12 +65,12 @@ function observation(
 ): MailboxObservation {
   return Object.freeze({
     accountStatus: "active",
-    dailyLimit: 30,
+    dailyLimit: 150,
     email: firstEmail,
     firstName: "Sample",
     lastName: "Mailbox",
     setupPending: false,
-    slowRampEnabled: true,
+    slowRampEnabled: false,
     warmupScore: 80,
     warmupStartedAt: hoursBefore(10),
     warmupStatus: "active",
@@ -432,8 +432,8 @@ describe("syncSendingInfrastructure", () => {
     expect(store.inboxes.get(firstId)).toMatchObject({
       healthStatus: "healthy",
       lastHealthSyncAt: start,
-      providerReportedDailyCap: 30,
-      slowRampEnabled: true,
+      providerReportedDailyCap: 150,
+      slowRampEnabled: false,
       warmupHealthScore: 50,
       warmupInboxCount: 19,
       warmupSentCount: 20,
@@ -460,10 +460,10 @@ describe("syncSendingInfrastructure", () => {
       health_status: "healthy",
       inbox_status: "warming",
       observed_at: start.toISOString(),
-      provider_reported_daily_cap: 30,
+      provider_reported_daily_cap: 150,
       sending_inbox_id: firstId,
       setup_pending: "false",
-      slow_ramp_enabled: "true",
+      slow_ramp_enabled: "false",
       warmup_health_score: 50,
       warmup_inbox_count: 19,
       warmup_sent_count: 20,
@@ -476,6 +476,7 @@ describe("syncSendingInfrastructure", () => {
   it("configures a newly set-up mailbox once across runs and records the mapping", async () => {
     await provisioned(secondId, secondEmail);
     report({ slowRampEnabled: null });
+    const configure = vi.spyOn(provider, "configureMailbox");
     const recordProvisioned = vi
       .spyOn(store, "recordProvisioned")
       .mockRejectedValueOnce(new Error("connection reset"));
@@ -483,6 +484,14 @@ describe("syncSendingInfrastructure", () => {
     // The provider accepts the whole configuration, then the process dies
     // before the mapping is written.
     await expect(run()).rejects.toThrow("connection reset");
+    expect(configure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: firstEmail,
+        slowRamp: false,
+        dailyLimit: 150,
+      }),
+      expect.anything(),
+    );
     expect(providerCalls()).toEqual([
       "probe",
       "readMailboxes",
@@ -529,6 +538,93 @@ describe("syncSendingInfrastructure", () => {
     ).toEqual(["configureMailbox"]);
     expect(alerts.alerts).toEqual([]);
     assertTelemetryClean();
+  });
+
+  it("aligns existing mailbox capacity once without changing its identity or warmup", async () => {
+    await provisioned(firstId, firstEmail);
+    await provisioned(secondId, secondEmail);
+    store.inboxes.get(firstId)!.hasSent = true;
+    report({ slowRampEnabled: true, lastName: "Existing sender" });
+    const configure = vi.spyOn(provider, "configureMailbox");
+
+    expect(await run()).toMatchObject({ configured: 1 });
+    expect(configure).toHaveBeenCalledExactlyOnceWith(
+      { email: firstEmail, slowRamp: false, dailyLimit: 150 },
+      expect.anything(),
+    );
+    expect(providerCalls()).not.toContain("enableWarmup");
+    expect(store.inboxes.get(firstId)?.slowRampEnabled).toBe(true);
+
+    report({ slowRampEnabled: true });
+    clock.advanceMs(60_000);
+    expect(await run()).toMatchObject({ configured: 0 });
+    expect(configure).toHaveBeenCalledTimes(1);
+
+    report({ slowRampEnabled: false });
+    clock.advanceMs(60_000);
+    await run();
+    expect(store.inboxes.get(firstId)?.slowRampEnabled).toBe(false);
+    assertTelemetryClean();
+  });
+
+  it("raises an existing 30-email mailbox to 150 without waiting for a ramp difference", async () => {
+    await provisioned(firstId, firstEmail);
+    await provisioned(secondId, secondEmail);
+    report({ dailyLimit: 30, slowRampEnabled: false });
+    const configure = vi.spyOn(provider, "configureMailbox");
+    expect(await run()).toMatchObject({ configured: 1 });
+    expect(configure).toHaveBeenCalledExactlyOnceWith(
+      { email: firstEmail, dailyLimit: 150, slowRamp: false },
+      expect.anything(),
+    );
+    expect(providerCalls()).not.toContain("enableWarmup");
+    report({ dailyLimit: 150, slowRampEnabled: false });
+    clock.advanceMs(60_000);
+    await run();
+    expect(configure).toHaveBeenCalledTimes(1);
+    expect(store.inboxes.get(firstId)?.providerReportedDailyCap).toBe(150);
+  });
+
+  it.each([true, false, null])(
+    "settles an ambiguous ramp change only from a confirmed disabled ramp (%s)",
+    async (slowRampEnabled) => {
+      await provisioned(firstId, firstEmail);
+      await provisioned(secondId, secondEmail);
+      report({ slowRampEnabled: true });
+      provider.script("configureMailbox", {
+        outcome: "ambiguous",
+        reasonCode: "provider_timeout",
+      });
+      provider.script("readMailboxes", {
+        outcome: "accepted",
+        value: [observation({ slowRampEnabled })],
+      });
+
+      const result = await run();
+
+      expect(result.configured).toBe(0);
+      const effect = [...idempotency.records.values()].find((record) =>
+        record.requestFingerprint.includes(
+          "instantly_mailbox_align_sending_limits_v1",
+        ),
+      );
+      expect(effect?.status === "completed").toBe(slowRampEnabled === false);
+      expect(
+        providerCalls().filter((call) => call === "configureMailbox"),
+      ).toHaveLength(1);
+      if (slowRampEnabled === null) expect(result.ambiguous).toBe(1);
+      assertTelemetryClean();
+    },
+  );
+
+  it("does not change the provider ramp in observe-only mode", async () => {
+    await provisioned(firstId, firstEmail);
+    await provisioned(secondId, secondEmail);
+    report({ slowRampEnabled: true });
+
+    expect(await run({ observeOnly: true })).toMatchObject({ configured: 0 });
+    expect(providerCalls()).not.toContain("configureMailbox");
+    expect(idempotency.records.size).toBe(0);
   });
 
   it("does not configure a mailbox whose setup is still pending", async () => {

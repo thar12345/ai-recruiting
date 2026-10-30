@@ -33,6 +33,14 @@ const members = [
   { membershipId: id(11), status: "blocked", blockedReason: "email_bounced" },
   { membershipId: id(12), status: "completed", blockedReason: null },
 ];
+const summaryMembers = members.map((member) => ({
+  membershipId: member.membershipId,
+  baseStatus: member.status as "pending_enrichment" | "blocked" | "completed",
+  summary:
+    member.status === "completed"
+      ? { baseStatus: "completed" as const, bucket: "replied" as const }
+      : null,
+}));
 const summary = {
   companyId: id(4),
   roleId: id(3),
@@ -209,6 +217,7 @@ describe("one-handle publication snapshot", () => {
         },
       },
     ],
+    summaryMembers,
     summary: { unmatchedReplyCount: null, providerStatus: "unknown" },
   });
   it.each([
@@ -396,6 +405,7 @@ describe("one-handle publication snapshot", () => {
                   summary: { baseStatus: "completed", bucket: "replied" },
                 },
               ],
+              summaryMembers,
               summary: { unmatchedReplyCount: 0 },
             },
           };
@@ -501,7 +511,11 @@ describe("one-handle publication snapshot", () => {
         sending: () => ({
           loadMemberSendingFacets: async () => ({
             kind: "available",
-            value: { members: [claimed], summary: { unmatchedReplyCount: 0 } },
+            value: {
+              members: [claimed],
+              summaryMembers,
+              summary: { unmatchedReplyCount: 0 },
+            },
           }),
         }),
       });
@@ -651,6 +665,7 @@ describe("M7 bounded detail and declared scope seam", () => {
         },
       },
     ],
+    summaryMembers,
     summary: { unmatchedReplyCount: 2 },
   };
 
@@ -928,6 +943,16 @@ describe("mock-only cross-project member projection seam", () => {
                         },
                       },
                     ],
+              summaryMembers: [
+                {
+                  membershipId: id(10),
+                  baseStatus: expectedStatus,
+                  summary:
+                    sendingBucket === null || sendingStatus === null
+                      ? null
+                      : { baseStatus: sendingStatus, bucket: sendingBucket },
+                },
+              ],
               summary: { unmatchedReplyCount: 0 },
             },
           };
@@ -1026,4 +1051,147 @@ describe("mock-only cross-project member projection seam", () => {
     });
     expect(order).toEqual(["publish", "enrichment", "sending"]);
   });
+});
+
+describe("whole-campaign sending totals", () => {
+  it.each([0, 50, 100])(
+    "keeps 66-member totals while paginating details at offset %s",
+    async (offset) => {
+      const population = Array.from({ length: 66 }, (_, n) => ({
+        membershipId: id(1000 + n),
+        status:
+          n < 47
+            ? ("enrolled" as const)
+            : n < 55
+              ? ("email_eligible" as const)
+              : n === 55
+                ? ("completed" as const)
+                : ("linkedin_only" as const),
+        blockedReason: null,
+      }));
+      const refinements = population.map((member) => ({
+        membershipId: member.membershipId,
+        baseStatus: member.status,
+        summary:
+          member.status === "enrolled"
+            ? {
+                baseStatus: "enrolled" as const,
+                bucket: "in_sequence" as const,
+              }
+            : member.status === "email_eligible"
+              ? {
+                  baseStatus: "email_eligible" as const,
+                  bucket: "queued" as const,
+                }
+              : member.status === "completed"
+                ? {
+                    baseStatus: "completed" as const,
+                    bucket: "replied" as const,
+                  }
+                : null,
+      }));
+      const page = population.slice(offset, offset + 50);
+      const h = setup(
+        [
+          {
+            outcome: "loaded",
+            row: null,
+            summary: {
+              ...summary,
+              members: population,
+              statusCounts: {
+                pending_enrichment: 0,
+                email_eligible: 8,
+                linkedin_only: 10,
+                blocked: 0,
+                enrolled: 47,
+                completed: 1,
+              },
+              totalMembers: 66,
+              pageCount: 2,
+              offset,
+              limit: 50,
+            },
+          },
+          ...page.map((member) => ({
+            outcome: "loaded",
+            summary: null,
+            row: { ...row, ...member },
+          })),
+        ],
+        {
+          sending: () => ({
+            loadMemberSendingFacets: async (scoped) => ({
+              kind: "available",
+              value: {
+                members: refinements.filter((member) =>
+                  scoped.pageMembershipIds?.includes(member.membershipId),
+                ),
+                summaryMembers: refinements,
+                summary: { unmatchedReplyCount: 0 },
+              },
+            }),
+          }),
+        },
+      );
+      const result = await h.port.loadCampaignMembersSnapshot({
+        ...query,
+        offset,
+        limit: 50,
+      });
+      expect(result).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          buckets: {
+            in_sequence: 47,
+            queued: 8,
+            replied: 1,
+            linkedin_only: 10,
+            status_unavailable: 0,
+          },
+          base: {
+            rows: page.map((member) =>
+              expect.objectContaining({ membershipId: member.membershipId }),
+            ),
+          },
+        },
+      });
+    },
+  );
+
+  it.each(["missing", "duplicate", "foreign"])(
+    "refuses a %s whole-campaign summary instead of guessing totals",
+    async (fault) => {
+      const invalid =
+        fault === "missing"
+          ? summaryMembers.slice(1)
+          : fault === "duplicate"
+            ? [summaryMembers[0], summaryMembers[0], summaryMembers[2]]
+            : summaryMembers.map((member, n) =>
+                n === 0 ? { ...member, membershipId: id(999) } : member,
+              );
+      const h = setup(base, {
+        sending: () => ({
+          loadMemberSendingFacets: async () => ({
+            kind: "available",
+            value: {
+              members: [],
+              summaryMembers: invalid.filter(
+                (member): member is NonNullable<typeof member> =>
+                  member !== undefined,
+              ),
+              summary: { unmatchedReplyCount: 0 },
+            },
+          }),
+        }),
+      });
+      expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          sending: { kind: "unavailable" },
+          buckets: { replied: 0, status_unavailable: 1 },
+        },
+      });
+    },
+  );
 });

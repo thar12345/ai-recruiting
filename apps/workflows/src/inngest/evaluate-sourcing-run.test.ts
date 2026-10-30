@@ -249,6 +249,27 @@ describe("evaluate-sourcing-run-v1", () => {
     expect(JSON.stringify(result)).not.toContain("payments infrastructure");
   });
 
+  it("ends on a scan_resumed finalization without judging again or failing", async () => {
+    const db = database(2);
+    (
+      db.finalizeSourcingRunEvaluation as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({
+      eligibleCount: 2,
+      outcome: "scan_resumed",
+      runId: ids.run,
+      scoredCount: 2,
+    });
+    const judge = { judge: vi.fn().mockResolvedValue(met) };
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ outcome: "scan_resumed" });
+    expect(batchIndexes(db)).toEqual([0, 1]);
+    expect(judge.judge).toHaveBeenCalledTimes(2);
+    expect(db.finalizeSourcingRunEvaluation).toHaveBeenCalledWith(ids.job);
+  });
+
   it("saves successful peer batches but fails the run when one exhausts retries", async () => {
     const db = database(2);
     // Batch 0 always times out; batch 1 scores.
@@ -346,6 +367,24 @@ describe("evaluate-sourcing-run-v1", () => {
     expect(judge.judge).not.toHaveBeenCalled();
     expect(db.finalizeSourcingRunEvaluation).not.toHaveBeenCalled();
   });
+
+  it.each(["not_found", "stale"] as const)(
+    "judges nothing when the run was stopped and the begin answers %s",
+    async (outcome) => {
+      const db = database(3);
+      (
+        db.beginSourcingRunEvaluation as ReturnType<typeof vi.fn>
+      ).mockResolvedValue({ outcome });
+      const judge = { judge: vi.fn() };
+
+      const result = await workflow(db, judge).execute({ events: [event()] });
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toEqual({ outcome });
+      expect(judge.judge).not.toHaveBeenCalled();
+      expect(db.finalizeSourcingRunEvaluation).not.toHaveBeenCalled();
+    },
+  );
 
   it("does not judge an evaluation fenced by inactive Role admission", async () => {
     const db = database(3);

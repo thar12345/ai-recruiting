@@ -10,6 +10,8 @@ import {
   createOtherTriageMember,
   createTriageFixture,
   readTriageThread,
+  recordFollowUpReply,
+  recordTriageOutboundWithoutContent,
   removeOtherTriageMember,
   tagThreadAsOtherMember,
   type TriageFixture,
@@ -104,6 +106,7 @@ function rowLink(scope: Locator, name: string): Locator {
 
 async function openTriage(page: Page, path = "/triage"): Promise<Locator> {
   await page.goto(path);
+  await expect(page).toHaveTitle(englishMessages.App.name);
   const main = await waitForLandmark(workspaceMain(page));
   await expect(
     main.getByRole("heading", { level: 1, name: triage.title }),
@@ -180,6 +183,55 @@ test.describe("Triage tab", () => {
   test.beforeEach(async ({ syntheticSession }) => {
     fixture = await createTriageFixture(syntheticSession.ids.memberId);
   });
+
+  for (const width of [1440, 390]) {
+    test(`renders flattened replies and pending sent content at ${width}px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      const { interested } = fixture.threads;
+      const response = "No thanks Sent from my phone";
+      const quotation =
+        "> On Oct 25, 2026, at 11:17 AM, Alex <alex@example.test> wrote: > Following up. > Earlier message.";
+      await recordTriageOutboundWithoutContent(interested.conversationId);
+      await recordFollowUpReply(
+        interested.conversationId,
+        `${response} ${quotation}`,
+      );
+      const thread = await openThread(
+        page,
+        interested.conversationId,
+        interested.candidateName,
+      );
+      const history = thread.getByRole("group", {
+        name: triage.messages.region,
+      });
+      await expect(history.getByText(response, { exact: true })).toBeVisible();
+      await expect(history.getByText(quotation, { exact: true })).toBeHidden();
+      await expect(
+        history.getByText(triage.messages.bodyUnavailable, { exact: true }),
+      ).toBeVisible();
+      await history
+        .getByRole("button", { name: triage.messages.showQuoted, exact: true })
+        .click();
+      await expect(history.getByText(quotation, { exact: true })).toBeVisible();
+      await history
+        .getByRole("button", { name: triage.messages.hideQuoted, exact: true })
+        .click();
+      await page.reload();
+      await waitForLandmark(threadRegion(page, interested.candidateName));
+      await expect(history.getByText(response, { exact: true })).toBeVisible();
+      await expect(history.getByText(quotation, { exact: true })).toBeHidden();
+      await expect(
+        history.getByText(triage.messages.bodyUnavailable, { exact: true }),
+      ).toBeVisible();
+      await auditState(page, testInfo, `triage-message-content-${width}`);
+      await testInfo.attach(`triage-message-content-${width}`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    });
+  }
 
   test("opens on My roles, selects the first unread thread without reading it, and an explicit open marks it read", async ({
     page,
@@ -813,6 +865,15 @@ test.describe("Triage tab", () => {
       await page.setViewportSize(viewport);
       await openTriage(page);
       await waitForLandmark(listRegion(page));
+      if (viewport.width > 768) {
+        // Automatic selection navigates after hydration; audit its completed
+        // page, including streamed metadata, rather than the replaced route.
+        await expect(page).toHaveURL(
+          new RegExp(`[?&]thread=${interested.conversationId}`, "u"),
+        );
+        await waitForLandmark(threadRegion(page, interested.candidateName));
+        await expect(page).toHaveTitle(englishMessages.App.name);
+      }
       await auditState(page, testInfo, `triage-list-${viewport.width}-axe`);
 
       await openThread(

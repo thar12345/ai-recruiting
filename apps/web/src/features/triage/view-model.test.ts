@@ -1022,6 +1022,9 @@ describe("§F action row, §C label control and §K footer", () => {
       off({ kind: "recipient_unverified" }),
     );
     expect(
+      reply({ replyComposer: { ...replyReady.replyComposer, subject: "" } }),
+    ).toEqual({ enabled: true });
+    expect(
       reply({ replyComposer: { ...replyReady.replyComposer, subject: null } }),
     ).toEqual(off({ kind: "no_inbound_to_answer" }));
     for (const status of ["queued", "claimed"] as const) {

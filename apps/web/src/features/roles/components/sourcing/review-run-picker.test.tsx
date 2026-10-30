@@ -33,6 +33,7 @@ const pendingRun: CandidateReviewRunSummary = {
   unavailableCount: 0,
   entryPass: "pending",
   entryResultId: "33333333-3333-4333-8333-333333333333",
+  source: "crust_search",
   strategyId: chatId,
   threadTitle: null,
   threadNumber: 1,
@@ -51,6 +52,7 @@ const skippedRun: CandidateReviewRunSummary = {
 const currentRun: ReviewRunPickerCurrentRun = {
   runId: "99999999-9999-4999-8999-999999999999",
   runNumber: 14,
+  source: "crust_search",
   completedAt: "2026-09-25T09:00:00.000Z",
   undecidedCount: 4,
 };
@@ -107,6 +109,54 @@ describe("review run picker", () => {
     expect(
       screen.queryByRole("menuitem", { name: "Show older runs" }),
     ).toBeNull();
+  });
+
+  it("labels an import run as an import, in this chat and in another", async () => {
+    const importRun: CandidateReviewRunSummary = {
+      ...pendingRun,
+      runNumber: 5,
+      source: "linkedin_url_import",
+    };
+    renderPicker({
+      reviewRuns: loaded([
+        importRun,
+        {
+          ...importRun,
+          runId: "77777777-7777-4777-8777-777777777777",
+          runNumber: 6,
+          strategyId: otherChatId,
+          threadTitle: "Fintech SDRs",
+        },
+      ]),
+    });
+
+    const items = await openMenu("Choose a run");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Import 5 · Sep 21 · 60 undecided",
+      "Import 6 · Sep 21 · 60 undecided · Chat: Fintech SDRs",
+    ]);
+  });
+
+  it("labels the run in view as an import, with and without its counts", () => {
+    const view = renderPicker({
+      currentRun: { ...currentRun, source: "linkedin_url_import" },
+    });
+    expect(
+      screen.getByRole("button", { name: "Import 14 · Sep 25 · 4 undecided" }),
+    ).toBeInTheDocument();
+    view.unmount();
+
+    renderPicker({
+      currentRun: {
+        ...currentRun,
+        completedAt: null,
+        source: "linkedin_url_import",
+        undecidedCount: null,
+      },
+    });
+    expect(
+      screen.getByRole("button", { name: "Import 14" }),
+    ).toBeInTheDocument();
   });
 
   it("carries the Cards view to every run it opens (PRO-370)", async () => {

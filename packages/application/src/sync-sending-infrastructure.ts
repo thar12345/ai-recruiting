@@ -50,10 +50,9 @@ import {
  * The run keys on the address rather than a provider mapping so a hand-placed
  * order is observed the same way as an ordered one, and it writes nothing for
  * a mailbox the provider does not report: a sync failure leaves the last
- * observation standing. The two provider writes it can make — the one-time
- * configuration and the identity carry — go through the durable effect
- * executor, so a lost response is reconciled rather than retried and a
- * mailbox is never configured twice behind an operator's back.
+ * observation standing. Configuration, legacy ramp alignment and identity
+ * carry go through the durable effect executor, so a lost response is
+ * reconciled before the same configuration can be attempted again.
  */
 
 export type SendingSyncTelemetryEventName =
@@ -113,6 +112,8 @@ export type SendingSyncCounts = Readonly<{
 
 export const mailboxConfigureEffectName = "instantly_mailbox_configure";
 export const mailboxIdentityEffectName = "instantly_mailbox_identity";
+const mailboxSendingLimitsEffectName =
+  "instantly_mailbox_align_sending_limits_v1";
 const mailboxResourceType = "email_account";
 /**
  * The name under which the identity carry derives its subject. Part of every
@@ -265,7 +266,7 @@ async function readBack(
 }
 
 /**
- * Configure a mailbox the provider has finished setting up: slow ramp on, the
+ * Configure a mailbox the provider has finished setting up: slow ramp off, the
  * stored names, and warm-up enabled and seen to succeed. The whole sequence is
  * one effect because a mailbox that has half of it is not one Provena will send
  * from. No signature is written: Provena composes the closing into the message,
@@ -282,7 +283,8 @@ async function performConfigure(
       email: candidate.email,
       firstName: candidate.firstName,
       lastName: candidate.lastName,
-      slowRamp: true,
+      slowRamp: false,
+      dailyLimit: 150,
     },
     context,
   );
@@ -336,7 +338,8 @@ async function reconcileConfigure(
   const observedAt = run.command.now();
   if (
     result.mailbox === null ||
-    result.mailbox.slowRampEnabled !== true ||
+    result.mailbox.slowRampEnabled !== false ||
+    result.mailbox.dailyLimit !== 150 ||
     identityDiffers(candidate, result.mailbox)
   ) {
     return Object.freeze({ observedAt, state: "absent" });
@@ -506,6 +509,48 @@ async function carryIdentity(
   if (done === "done") run.counts.identityPatched += 1;
 }
 
+async function alignProviderSendingLimits(
+  run: Run,
+  candidate: SyncMailboxCandidate,
+): Promise<void> {
+  const done = await runEffect(
+    run,
+    {
+      effectName: mailboxSendingLimitsEffectName,
+      provider: "instantly",
+      subjectId: candidate.sendingInboxId,
+    },
+    candidate,
+    async (identity) => {
+      const configured = await run.provider.configureMailbox(
+        { email: candidate.email, slowRamp: false, dailyLimit: 150 },
+        effectContext(run.command, identity),
+      );
+      return configured.outcome === "accepted"
+        ? { externalId: candidate.email, outcome: "accepted" }
+        : configured;
+    },
+    async (identity) => {
+      const result = await readBack(run, candidate, identity);
+      if (!result.ok) return indeterminate(result.failure);
+      if (
+        result.mailbox?.slowRampEnabled == null ||
+        result.mailbox.dailyLimit == null
+      ) {
+        return {
+          state: "indeterminate",
+          reasonCode: "mailbox_sending_limits_unobserved",
+        };
+      }
+      const observedAt = run.command.now();
+      return result.mailbox.slowRampEnabled || result.mailbox.dailyLimit !== 150
+        ? { observedAt, state: "absent" }
+        : { externalId: candidate.email, observedAt, state: "confirmed" };
+    },
+  );
+  if (done === "done") run.counts.configured += 1;
+}
+
 async function observeCandidate(
   run: Run,
   candidate: SyncMailboxCandidate,
@@ -545,8 +590,18 @@ async function observeCandidate(
     // run holds is stale by the time it could be compared; the next run reads
     // the provider again and carries any remaining difference.
     await configureOnce(run, candidate);
-  } else if (!candidate.hasSent && identityDiffers(candidate, observation)) {
-    await carryIdentity(run, candidate);
+  } else {
+    // Align existing accounts with the canonical provider capacity and avoid a
+    // second, lower ramp after the policy starts at its full daily allowance.
+    if (
+      !observation.setupPending &&
+      (observation.slowRampEnabled === true || observation.dailyLimit !== 150)
+    ) {
+      await alignProviderSendingLimits(run, candidate);
+    }
+    if (!candidate.hasSent && identityDiffers(candidate, observation)) {
+      await carryIdentity(run, candidate);
+    }
   }
 }
 

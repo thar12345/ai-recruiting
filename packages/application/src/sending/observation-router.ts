@@ -121,6 +121,7 @@ function matcherEvidenceAgrees(
   envelope: SendingObservationEnvelope,
   match: SendingEnrollmentMatch,
 ): boolean {
+  const kind = sendingObservationKindForEventType(envelope.eventType);
   return (
     match.channel === "email" &&
     match.providerConnectionId === connectionId &&
@@ -128,8 +129,12 @@ function matcherEvidenceAgrees(
     match.providerCampaignId === envelope.providerCampaignId &&
     envelope.leadEmail !== null &&
     normalizedEmail(match.leadEmail) === envelope.leadEmail &&
-    envelope.mailboxAddress !== null &&
-    normalizedEmail(match.mailboxAddress) === envelope.mailboxAddress &&
+    // Lead-scoped stop and completion notifications can omit the mailbox.
+    // Completion still needs confirmed send facts in its reducer; this match
+    // cannot establish a send, reply or bounce.
+    (envelope.mailboxAddress === null
+      ? kind === "stop_echo" || kind === "sequence_completed"
+      : normalizedEmail(match.mailboxAddress) === envelope.mailboxAddress) &&
     (envelope.provenaEnrollmentId === null ||
       match.sequenceEnrollmentId === envelope.provenaEnrollmentId)
   );

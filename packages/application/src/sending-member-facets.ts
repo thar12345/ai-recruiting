@@ -1,5 +1,7 @@
 import {
   replyClassificationStates,
+  isCampaignMembershipStatus,
+  projectCampaignMemberBucket,
   type ReplyClassificationState,
 } from "@provena/domain";
 import type {
@@ -545,6 +547,34 @@ function parseClientDelivery(
       });
 }
 
+function parseSummaryMember(
+  value: unknown,
+): CampaignMemberSendingSummaryRow | null {
+  const row = record(value);
+  if (
+    row === null ||
+    !exact(row, ["membershipId", "baseStatus", "summary"]) ||
+    !uuid(row.membershipId) ||
+    !isCampaignMembershipStatus(row.baseStatus)
+  )
+    return null;
+  if (
+    row.summary !== null &&
+    projectCampaignMemberBucket({
+      member: { status: row.baseStatus, blockedReason: null },
+      campaignStatus: "launched",
+      enrichment: null,
+      sending: row.summary,
+    }).refinement !== "available"
+  )
+    return null;
+  return Object.freeze({
+    membershipId: row.membershipId,
+    baseStatus: row.baseStatus,
+    summary: row.summary as CampaignMemberSendingSummaryRow["summary"],
+  });
+}
+
 export function parseSendingMemberFacets(
   value: unknown,
   query: SendingMemberFacetsQuery,
@@ -561,6 +591,7 @@ export function parseSendingMemberFacets(
       "observedAt",
       "pageMembershipIds",
       "members",
+      ...(Object.hasOwn(item, "summaryMembers") ? ["summaryMembers"] : []),
       "summary",
     ]) ||
     item.outcome !== "loaded" ||
@@ -577,6 +608,23 @@ export function parseSendingMemberFacets(
     !Array.isArray(item.members)
   )
     return null;
+  if (
+    Object.hasOwn(item, "summaryMembers") &&
+    !Array.isArray(item.summaryMembers)
+  )
+    return null;
+  const summaryMembers: CampaignMemberSendingSummaryRow[] = [];
+  for (const raw of Array.isArray(item.summaryMembers)
+    ? item.summaryMembers
+    : []) {
+    const member = parseSummaryMember(raw);
+    if (member === null) return null;
+    summaryMembers.push(member);
+  }
+  const summaries = new Map(
+    summaryMembers.map((member) => [member.membershipId, member]),
+  );
+  if (summaries.size !== summaryMembers.length) return null;
   const members: SendingMemberFacetRow[] = [];
   for (const raw of item.members) {
     const row = record(raw);
@@ -629,6 +677,14 @@ export function parseSendingMemberFacets(
         return null;
       summary = projection as CampaignMemberSendingSummaryRow["summary"];
     }
+    const fullSummary = summaries.get(row.membershipId);
+    if (
+      Object.hasOwn(item, "summaryMembers") &&
+      (fullSummary === undefined ||
+        fullSummary.baseStatus !== row.baseStatus ||
+        fullSummary.summary?.bucket !== summary?.bucket)
+    )
+      return null;
     const enrollment = nullable(row.enrollment, parseEnrollment);
     if (row.enrollment !== null && enrollment === null) return null;
     const clientDelivery =
@@ -687,6 +743,9 @@ export function parseSendingMemberFacets(
     observedAt: item.observedAt,
     pageMembershipIds: Object.freeze([...query.pageMembershipIds]),
     members: Object.freeze(members),
+    ...(Object.hasOwn(item, "summaryMembers")
+      ? { summaryMembers: Object.freeze(summaryMembers) }
+      : {}),
     summary: Object.freeze({
       unmatchedReplyCount: summary.unmatchedReplyCount as number | null,
       pendingAttributionCount: summary.pendingAttributionCount,

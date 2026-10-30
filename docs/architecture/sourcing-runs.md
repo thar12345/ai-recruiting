@@ -20,6 +20,7 @@ under a Role row lock across threads.
 | --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                     |
 | `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
+| `import-linkedin-profiles-v1`           | `apps/workflows/src/inngest/import-linkedin-profiles.ts`          | Crash retries only. One per Role.    | One step per URL. A `waiting` pacing gate sleeps, within a bounded horizon, then the import dead-letters with `provider_rate_limited`.       |
 | `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. One per Role.       | Judgement batches, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.       |
 | `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                    |
 | `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.  |
@@ -48,7 +49,9 @@ cursors, credits, counts and per-requirement pass counts.
   still `dispatched` after a crash becomes `ambiguous`. The run then fails with
   `sourcing_search_outcome_unknown`, and the page is never reissued.
 - The scan stops with `target_reached`, `pool_exhausted`, `credit_cap`,
-  `page_cap` or `failed`.
+  `page_cap` or `failed`. The `target_reached` check counts the run's
+  provisional matches, rows awaiting judgement included, so it only pauses the
+  scan. Only judged matches confirm it. See Scoring and judgement.
 - The page cap is defined in SQL by the newest scan page cap migration and
   mirrored by `sourcingScanPageCap` in
   `packages/application/src/sourcing-company-facts.ts`. The worker loop stops a
@@ -136,6 +139,68 @@ Tables `app.company_facts` (key `provider_company_id`),
   provisional band, and the run fails with `sourcing_scoring_incomplete` and
   valid evidence kept, for a missing-only repair through
   `requestSourcingRunRescoreAction`.
+- Only judged matches count toward the requested match count. A scan that
+  pauses on `target_reached` while rows await judgement keeps that stop reason
+  and moves to `evaluating`. `finalize_sourcing_run_evaluation_unchecked` then
+  completes the run as `target_reached` when the rows with band `match` reach
+  the requested count. When they fall short it answers `scan_resumed`: the same
+  run returns to `running` with no stop reason, counts recomputed from judged
+  bands, and a new `execute-sourcing-scan-v1` job and outbox row. The new job
+  starts at page ordinal 1, reads each persisted page as `already_persisted`
+  and continues from the stored cursor. The page cap, credit cap and pool
+  exhaustion bound every pass. A strategy without judgement requirements has no
+  awaiting rows and completes at its first stop.
+- Each pause appends the next numbered `evaluate-sourcing-run-v1` job for the
+  run, and each resume appends the next numbered scan job under the original
+  idempotency key. `sourcing_runs.job_run_id` always names the newest scan job.
+
+## LinkedIn imports
+
+A Member can import named profiles into a Role instead of searching. The request
+door `request_linkedin_import` is called by `requestLinkedInImport` in
+`packages/application/src/linkedin-import.ts`. It accepts at most
+`linkedInImportMaximumRows` canonical URLs (`packages/contracts/src/linkedin-import.ts`)
+and refuses a second import while one is in flight for the Role (`import_active`).
+It writes one `app.imports` row of type `linkedin_urls`, one `app.import_rows`
+row per URL, a job run, a `linkedin_url_import` sourcing run with
+`source_import_id` and an outbox row. The run is pinned to the chat's approved
+checklist version. It needs no active search and does not block one.
+
+`runLinkedInImportRow` handles one URL per Inngest step:
+
+- `claim_linkedin_import_row` leases the row and decides before any paid call. A
+  person who already holds a Candidacy on the Role settles `already_in_role`. A
+  matching Company suppression settles `suppressed`. Neither is fetched, and no
+  decision, lock version or state of an existing Candidacy changes.
+- The fetch is one Crust person enrich through the provider-effect fence and the
+  shared Crust pacing gate, so a retried step never bills a URL twice. The
+  profile passes the same normalizer as a search row. A profile that reports a
+  different address than the one requested fails `profile_mismatch`.
+- The row is evaluated with the pinned checklist and persisted through
+  `private.persist_sourcing_run_chunk`, which owns identity, duplicate and
+  suppression admission. A Hidden band is floored to Near miss, because the
+  Member asked for this person. The evidence is stored as evaluated.
+- `settle_linkedin_import_row` records `imported`, `failed` with a closed error
+  code, or `ambiguous` when a paid call's outcome is unknown. An ambiguous row is
+  never retried automatically.
+- The stop claim past the last row calls `complete_linkedin_import`, which
+  completes the run with stop reason `import_complete` and re-ranks it. A version
+  with judgement criteria goes to `evaluating`, and `evaluate-sourcing-run-v1`
+  resolves the rows with the same Hidden floor (`runKind` `checklist_import`).
+
+A row's result is not stored on the row. `load_linkedin_imports` joins
+`app.sourcing_run_results.provider_rank` to `app.import_rows.row_number`. Retry
+failed in the web app submits only the failed URLs as a new import with a new
+idempotency key. Persisted people enter the Review step like a searched run and
+are labelled by source. An import never approves, publishes or sends. Approval is
+the Member's separate decision.
+
+A run's `source` and requester name are not keys of the existing results, review
+and unfinished-run reads, whose key sets an older web build checks exactly. The
+web-only door `private.load_sourcing_run_sources` returns them for up to 50 runs
+of one Role, and `readSourcingRunSources` in `packages/database/src` merges them
+into the run summaries. The ledger floor is therefore unchanged, and only the
+head and the two runtime minimums move with this feature.
 
 ## Continuation and rescore
 
@@ -149,7 +214,73 @@ Tables `app.company_facts` (key `provider_company_id`),
   carries every parent row forward, including decisions. Decisions on a
   superseded run are refused with `run_superseded`.
 - Candidates found by another thread appear as `eligibility = 'duplicate'` with
-  `exclusion_reason = 'existing_candidacy'`.
+  `exclusion_reason = 'existing_candidacy'`. A Candidacy that only stopped
+  searches refer to is the exception: `private.admit_checklist_survivor` takes it
+  over (`private.candidacy_held_only_by_stopped_searches`) when it is still
+  `surfaced` and no `review_actions` row names it, so the next search's row is
+  `eligible` and `pending` on that same Candidacy. A person suppressed since is
+  `suppressed`, not taken over. A person a kept search also found, one past
+  `surfaced` and one no search refers to stay duplicates. A duplicate's "also in" facet skips stopped runs when it names the
+  run that opened the Candidacy.
+
+## Stopping a run
+
+A Member can stop a search that is queued, running or evaluating, to save the
+provider credits the rest of it would spend. A stopped search is as if it was
+never started: it is never the Role's newest run, adds no review candidates and
+spends nothing more once the step in flight ends.
+
+- Request: `stopSourcingRunAction` in
+  `apps/web/src/features/roles/sourcing-actions.ts` posts the Role and the run.
+  `stopSourcingRun` in `packages/application/src/sourcing-run.ts` calls
+  `private.stop_sourcing_run`, a web-only door that checks the active Member
+  pair, an active Company, a Role that is not archived (`role_locked`) and a
+  `crust_search` run of that Role.
+- Effect: the door locks the Role row `for share`, then the run's job, the
+  evaluation jobs and the run, the order the scan and judgement doors take. It sets the run and
+  its live jobs to `cancelled`, clears the job's claim token and lease, fails a
+  `claimed` page and releases its provider effect, and marks a `dispatched` page
+  `ambiguous` with the effect `ambiguous`, so a page whose call may have been
+  made is never issued again. A judgement batch a worker holds goes back to
+  `pending` and its AI run is cancelled. Credits and counts already recorded stay
+  on the run. The audit event is `sourcing.run_stopped`, with identifiers only.
+- Outcomes: `stopped`, `already_stopped` (idempotent), `already_finished` (the
+  run completed or failed first, so it is left alone), `not_stoppable`, `not_found`
+  and the scope refusals. Stop and the request door serialize on the Role lock. A
+  scan or judgement completion racing a stop resolves to one terminal state,
+  because both lock the job first. The evaluation finalizer's scan-resume path and
+  the request door lock in other orders, so a stop racing one of them can
+  deadlock; PostgreSQL aborts one side with `40P01` and the Member sees the
+  retryable unavailable message.
+- Not stoppable: a rescore, which spends no credit, and a single-shot search once
+  its runner has claimed the job, because its one provider call has no step to
+  stop at.
+- Worker: every worker door fences on the claim token or on the job and run
+  status. After a stop the page claim answers `already_settled`, and the
+  dispatch, persist, settle and completion doors answer `stale`, so
+  `runSourcingScanPage` ends `busy` and the scan function returns without
+  another provider call. The company-facts admission and
+  `begin_sourcing_judgement_batch` refuse, and `finalize_sourcing_run_evaluation`
+  and `begin_sourcing_run_evaluation` answer `already_settled`. A provider call
+  already in flight is not interrupted and its rows are dropped, but the provider
+  charged for it: `settle_sourcing_run_page` and `record_company_credits_used`
+  still answer `stale` or `false`, and hand the reported credits to
+  `private.record_stopped_scan_page_spend`, which adds them once to the page the
+  stop left `ambiguous` and to the stopped run. `runSourcingScanPage` offers that
+  settlement after a stale persist for this reason. No status, claim, cursor or
+  result changes.
+- Reads: `private.load_sourcing_workspace`, `private.load_sourcing_status` and
+  `private.request_sourcing_run_unchecked` skip a cancelled run, so the previous
+  run is current again, Run again and Find more stay available on it, and a
+  continuation never takes a stopped run as its parent. A run named by id still
+  reads as `cancelled`.
+- Candidacies: a stopped run keeps the Candidacies it opened. The Candidates tab and
+  its slide-over leave them out, and [Continuation and rescore](#continuation-and-rescore)
+  covers how the next search takes them over.
+- The control is Stop search in
+  `apps/web/src/features/roles/components/sourcing/sourcing-action-footer.tsx`.
+  It shows only in the thread that owns the run and not for a rescore or a
+  running single-shot search. There is no confirmation step.
 
 ## Candidate review and the Ready pool
 
@@ -315,7 +446,11 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
 
 ## Known gaps
 
-- `person-enrich.ts` and `company-facts.ts` in `packages/integrations/src/crust/`
-  are exported and composed nowhere in `apps/`.
+- A failed run's Candidacies are never taken over by the next search, and the
+  Candidates tab keeps listing them. Only the Candidacies a stopped run opened
+  are taken over and hidden from `private.load_role_candidates` and
+  `private.load_role_candidate_detail` until then.
+- `company-facts.ts` in `packages/integrations/src/crust/` is exported and
+  composed nowhere in `apps/`.
 - Crust sourcing has no execution flag beyond `CRUSTDATA_API_KEY`. Spend control
   relies on database gates and credit caps.

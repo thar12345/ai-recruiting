@@ -11,9 +11,18 @@ export {
 } from "./candidate-stage-repository.ts";
 
 export {
+  createRoleCandidatesRepository,
+  type RoleCandidatesQueryExecutor,
+} from "./role-candidates-repository.ts";
+
+export {
   createSourcingReviewFacetsRepository,
   type SourcingReviewFacetsQueryExecutor,
 } from "./sourcing-review-facets-repository.ts";
+export {
+  createLinkedInImportRepository,
+  type LinkedInImportQueryExecutor,
+} from "./linkedin-import-repository.ts";
 export {
   createSourcingStatusRepository,
   type SourcingStatusQueryExecutor,

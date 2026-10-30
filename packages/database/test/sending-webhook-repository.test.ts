@@ -492,3 +492,50 @@ describe("sending webhook repository", () => {
     ).rejects.toMatchObject({ code: "invalid_result" });
   });
 });
+
+describe("stop notification recording", () => {
+  it.each([
+    "matched_open_control",
+    "stale_control",
+    "unrequested",
+    "not_found",
+    "observation_mismatch",
+  ])("reads %s through the protected command", async (outcome) => {
+    const execute = vi.fn<
+      (
+        strings: TemplateStringsArray,
+        ...values: readonly unknown[]
+      ) => Promise<{ outcome: string }[]>
+    >(async () => [{ outcome }]);
+    const repository = createSendingWebhookRepository(execute);
+    expect(
+      await repository.recordStopEcho({ observationId, correlationId }),
+    ).toBe(outcome);
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.record_stop_echo",
+    );
+  });
+  it("rejects malformed inputs before executing SQL", async () => {
+    const execute = vi.fn(async () => []);
+    await expect(
+      createSendingWebhookRepository(execute).recordStopEcho({
+        observationId: "invalid",
+        correlationId,
+      }),
+    ).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
+  });
+  it("rejects unknown result fields and outcomes", async () => {
+    for (const row of [
+      { outcome: "invented" },
+      { outcome: "stale_control", extra: true },
+    ]) {
+      await expect(
+        createSendingWebhookRepository(async () => [row]).recordStopEcho({
+          observationId,
+          correlationId,
+        }),
+      ).rejects.toThrow();
+    }
+  });
+});

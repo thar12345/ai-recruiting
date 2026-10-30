@@ -181,6 +181,27 @@ export function createProviderCampaignControlRunner(
       );
     if (
       result.outcome === "control_result" &&
+      result.result.outcome === "blocked"
+    ) {
+      workflowsLogger.info(
+        {
+          provider_campaign_id: request.providerCampaignId,
+          transition_id: transitionId,
+          reason_code: result.result.reason,
+        },
+        "sending_day_control_blocked",
+      );
+      if (
+        (result.intent.operation === "activate" &&
+          result.result.reason === "day_authorization_required") ||
+        ["held", "review_required", "lifecycle_unavailable"].includes(
+          result.result.reason,
+        )
+      )
+        return summary(command, "blocked", visited);
+    }
+    if (
+      result.outcome === "control_result" &&
       result.result.outcome === "settled"
     ) {
       if (result.result.resolution === "rejected_permanently") {

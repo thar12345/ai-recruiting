@@ -216,6 +216,42 @@ describe("campaign contracts over the pinned SDK", () => {
     expect(h.requests[0]?.url.pathname).toBe("/api/v2/campaigns");
     expect(JSON.stringify(h.requests[0]?.body)).not.toContain("_1");
   });
+  it("preserves an empty first subject through create, update and readback", async () => {
+    const copy: ProviderCampaignSerialization = {
+      ...COPY,
+      sequences: [
+        {
+          steps: COPY.sequences[0].steps.map((step) => ({
+            ...step,
+            variants: [{ ...step.variants[0], subject: "" }],
+          })),
+        },
+      ],
+    };
+    const h = harness(() =>
+      jsonResponse(campaign({ sequences: copy.sequences })),
+    );
+    expect(
+      await h.adapter.createCampaign(
+        { name: NAME, mailboxEmail: MAILBOX, copy, day: DAY },
+        context(),
+      ),
+    ).toMatchObject({ outcome: "accepted" });
+    expect(
+      await h.adapter.updateCampaignSequence(
+        { campaignId: CAMPAIGN, copy },
+        context(),
+      ),
+    ).toMatchObject({ outcome: "accepted" });
+    for (const request of h.requests) {
+      expect(request.body).toMatchObject({ sequences: copy.sequences });
+    }
+    expect(h.requests.map((request) => request.method)).toEqual([
+      "POST",
+      "PATCH",
+    ]);
+  });
+
   it.each([1, 2, 3, 999])(
     "does not certify an unexpectedly non-draft create response %i",
     async (status) => {
@@ -229,7 +265,7 @@ describe("campaign contracts over the pinned SDK", () => {
       expect(h.requests).toHaveLength(1);
     },
   );
-  it.each([10, 14, 18, 22, 26, 30, 7])(
+  it.each([10, 14, 18, 22, 26, 30, 7, 60, 150])(
     "configures total allowance %i unchanged, never account limits or headroom",
     async (limit) => {
       const h = harness(() => jsonResponse(campaign({ daily_limit: limit })));
@@ -239,7 +275,7 @@ describe("campaign contracts over the pinned SDK", () => {
       );
       expect(h.requests[0]).toMatchObject({
         method: "PATCH",
-        body: { daily_limit: limit, daily_max_leads: 30 },
+        body: { daily_limit: limit, daily_max_leads: Math.max(30, limit) },
       });
       expect(h.requests[0]?.url.pathname).toBe(`/api/v2/campaigns/${CAMPAIGN}`);
     },
@@ -338,7 +374,7 @@ describe("campaign contracts over the pinned SDK", () => {
     });
     expect(h.requests).toHaveLength(0);
   });
-  it.each([0, -1, 31, 2.5, NaN])(
+  it.each([0, -1, 151, 2.5, NaN])(
     "refuses an unsupported total allowance %s before HTTP",
     async (limit) => {
       const h = harness(() => jsonResponse(campaign()));

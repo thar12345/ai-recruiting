@@ -147,11 +147,11 @@ function PreviewEmail({
 
   let subjectValue: string;
   if (step.position === 1) {
-    subjectValue = resolvedSubject ?? t("preview.subjectPending");
+    subjectValue = resolvedSubject ?? t("preview.noSubject");
   } else {
     subjectValue =
       resolvedSubject === null
-        ? t("preview.replySubjectPending")
+        ? t("preview.replyNoSubject")
         : t("preview.replySubject", { subject: resolvedSubject });
   }
 

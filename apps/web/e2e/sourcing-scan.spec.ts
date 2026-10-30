@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { waitForLandmark } from "./landmarks";
 import {
   candidateItem,
   footerStatus,
@@ -21,6 +22,7 @@ import {
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
+const candidatesTable = englishMessages.Product.Role.candidates.table;
 
 /**
  * S2 (PRO-301). One `title_held` requirement is enough to make every
@@ -437,6 +439,180 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     // found them first, with the Candidacy's decision (PRO-327).
     await expect(repeated).toContainText("Also in Run 1 · Pending");
     await expect(candidateItem(page, "Match Person 2")).toBeVisible();
+  });
+});
+
+test.describe("the Sourcing tab's Stop search (PRO-454)", () => {
+  test("stops a first search as if it never ran, and a new search can start", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRole(page, fixture.roleId, fixture.memberId);
+
+    await requestRun(page);
+    await settleSourcingScanPage(
+      fixture.roleId,
+      1,
+      [matchRow(1), matchRow(2)],
+      null,
+    );
+    await page.reload();
+
+    const workspace = await sourcingWorkspace(page);
+    await expect(
+      workspace.getByText("Scanning… scanned 2 · 2 matches", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.run.runAgain }),
+    ).toBeDisabled();
+
+    const stopResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.stop }).click();
+    expect((await stopResponse).ok()).toBe(true);
+
+    await expect(page.getByText(sourcing.run.stopped)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.run.stop }),
+    ).toHaveCount(0);
+    await expect(workspace.getByText(/Scanning…/u)).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
+    ).toBeEnabled();
+
+    await page.reload();
+    await openReviewStep(page);
+    await expect(candidateItem(page, "Match Person 1")).toHaveCount(0);
+    await expect(candidateItem(page, "Match Person 2")).toHaveCount(0);
+
+    await openSetupStep(page);
+    await requestRun(page);
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Queued…", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("returns to the previous search and keeps its candidates when a later search is stopped", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRole(page, fixture.roleId, fixture.memberId);
+
+    await requestRun(page);
+    await settleSourcingScanPage(fixture.roleId, 1, [matchRow(1)], null);
+    await finishSourcingScanRun(fixture.roleId, 2);
+    await page.reload();
+    await openSetupStep(page);
+
+    const rerun = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.runAgain }).click();
+    expect((await rerun).ok()).toBe(true);
+    // The account-wide Crust gate spaces search admissions two seconds apart,
+    // so the second run's page can be refused as `waiting`; the fixture rolls
+    // a refused claim back, and the worker would retry it too.
+    await expect(async () => {
+      await settleSourcingScanPage(fixture.roleId, 1, [matchRow(2)], null);
+    }).toPass({ intervals: [1_000] });
+    await page.reload();
+
+    const workspace = await sourcingWorkspace(page);
+    await expect(
+      workspace.getByText("Scanning… scanned 1 · 1 matches", { exact: true }),
+    ).toBeVisible();
+
+    const stopResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.stop }).click();
+    expect((await stopResponse).ok()).toBe(true);
+    await expect(page.getByText(sourcing.run.stopped)).toBeVisible();
+
+    await page.reload();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(
+        /^Scanned 1 · 1 matches, 0 near misses/u,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.run.runAgain }),
+    ).toBeEnabled();
+
+    await openReviewStep(page);
+    await expect(candidateItem(page, "Match Person 1")).toBeVisible();
+    await expect(candidateItem(page, "Match Person 2")).toHaveCount(0);
+  });
+
+  test("reviews a person a stopped search surfaced in the next search, not as a duplicate", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRole(page, fixture.roleId, fixture.memberId);
+
+    await requestRun(page);
+    await settleSourcingScanPage(
+      fixture.roleId,
+      1,
+      [matchRow(1), matchRow(2)],
+      null,
+    );
+    await page.reload();
+    const stopResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.stop }).click();
+    expect((await stopResponse).ok()).toBe(true);
+    await expect(page.getByText(sourcing.run.stopped)).toBeVisible();
+
+    // The people the stopped search surfaced are not on the Role's pipeline.
+    await page.goto(`/roles/${fixture.roleId}/candidates`);
+    await waitForLandmark(
+      page.getByRole("region", { exact: true, name: candidatesTable.title }),
+    );
+    await expect(page.getByText("Match Person 1")).toHaveCount(0);
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await openSetupStep(page);
+    await requestRun(page);
+    // The account-wide Crust gate spaces search admissions two seconds apart,
+    // so the new search's page can be refused as `waiting`; the fixture rolls
+    // a refused claim back, and the worker would retry it too.
+    await expect(async () => {
+      await settleSourcingScanPage(
+        fixture.roleId,
+        1,
+        [matchRow(1), matchRow(3)],
+        null,
+      );
+    }).toPass({ intervals: [1_000] });
+    await finishSourcingScanRun(fixture.roleId, 2);
+    await page.reload();
+    await openReviewStep(page);
+
+    const taken = candidateItem(page, "Match Person 1");
+    await expect(taken).toBeVisible();
+    await expect(taken).not.toContainText("Also in Run");
+    await expect(candidateItem(page, "Match Person 3")).toBeVisible();
+    await expect(candidateItem(page, "Match Person 2")).toHaveCount(0);
+
+    await page.goto(`/roles/${fixture.roleId}/candidates`);
+    await waitForLandmark(
+      page.getByRole("region", { exact: true, name: candidatesTable.title }),
+    );
+    await expect(page.getByText("Match Person 1")).toBeVisible();
   });
 });
 

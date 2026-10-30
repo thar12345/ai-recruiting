@@ -633,16 +633,37 @@ export async function launchCampaignAction(
     return state({ code: "unavailable", status: "error" });
   }
 
-  const result = await executeSendingCommand((database) =>
-    launchCampaign(database, {
+  const result = await executeSendingCommand(async (database) => {
+    const readiness = await database.loadCampaignSendingState({
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId: input.data.roleId,
+    });
+    if (readiness.kind !== "available")
+      return { readiness: "unavailable" } as const;
+    if (readiness.value.campaignId !== input.data.campaignId)
+      return { readiness: "mismatch" } as const;
+    if (!readiness.value.sendingApprovalRecorded)
+      return { readiness: "missing" } as const;
+    return launchCampaign(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       campaignId: input.data.campaignId,
       correlationId: randomUUID(),
       expectedLockVersion: input.data.lockVersion,
-    }),
-  );
+    });
+  });
   if (result === null) return state({ code: "unavailable", status: "error" });
+  if ("readiness" in result)
+    return state({
+      code:
+        result.readiness === "missing"
+          ? "sending-approval-required"
+          : result.readiness === "mismatch"
+            ? "not-found"
+            : "unavailable",
+      status: "error",
+    });
 
   if (!result.ok) {
     if (result.error.kind === "forbidden") redirect("/not-authorized");

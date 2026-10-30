@@ -315,7 +315,7 @@ export type SendingReplyOperationsOptions = Readonly<{
 const replyRequestSchema = z.object({
   eaccount: address,
   reply_to_uuid: providerId,
-  subject: z.string().trim().min(1).max(1000),
+  subject: z.string().trim().max(1000),
   body: z.object({ text: z.string().trim().min(1).max(8000) }),
 });
 

@@ -62,6 +62,49 @@ A disposable local `local:setup` and `db:test`
 run precedes hosted provisioning. Slack secrets reach web only when the Slack gate
 is exactly `1`.
 
+The production `outreachContractBridge` request selects one project-pinned
+maintenance transition. Its read-only preflight requires closed provider gates,
+archived workflow admission, canonical maintenance deployments, a fresh encrypted
+snapshot and restore evidence. The provisioner admits only the reviewed source,
+committed intermediate migration boundaries and exact target head/floor.
+It refuses later targets and retired production bridge requests. Provisioning
+rechecks maintenance immediately before applying once. The workflow requires
+operator unarchive after canonical worker readiness and before registry sync.
+Changing a bridge does not create sending authority or enable provider execution.
+
+The production Outreach bridge gives the checked LinkedIn suppression index
+build a bounded maintenance execution budget through
+`scripts/database/outreach-maintenance-index.ts`.
+The executor requires the exact migration fingerprint, source schema and ledger
+prefix. It retains the original lock limit and every other statement budget.
+The complete migration and its original ledger statements commit atomically;
+an already applied migration is verified and never replayed. Production snapshot
+rehearsal uses the same budget. Ordinary releases and read-only preflight do not
+invoke this executor.
+
+Blank first-email subjects use the retained staging `slack_contract_bridge` and
+production `outreach_contract_bridge` selectors. Both admit the same finite source
+and intermediate migration boundaries, with separate project pins. Staging requires
+both canonical domains to already use the recorded maintenance deployments before
+the bridge proceeds. The `blank_subjects` source profile preserves the distinct web
+and worker serving windows in `scripts/backup/staging-maintenance-source-profile.ts`.
+
+Outreach maintenance also accepts an immutable `release-candidate/<source-sha>`
+through explicit dispatch. Preparation, snapshot and deployment require the exact
+current main commit with successful CI and Database runs. The shared source check
+is `scripts/infrastructure/verify-production-maintenance-source.sh`.
+The deployment input `outreach_contract_bridge` is mutually exclusive with a
+release batch and retains staging proof and all maintenance checks. Snapshot proof
+must match the dispatch branch and commit. This path uses the existing candidate
+environment policy; it does not grant production access to main or enable automatic
+maintenance transitions.
+
+The explicit `restore_outreach_gates` operation performs an ordinary compatible
+redeployment after the same candidate has a successful production release. It is
+mutually exclusive with the bridge and batch paths and repeats the current-main,
+CI, Database, staging and release-lane checks. The ordinary serving-runtime
+compatibility gate applies; this operation cannot select a schema bridge.
+
 Maintenance and operator workflows, all manual:
 
 | Workflow                                                                         | Purpose                                                                                                       |

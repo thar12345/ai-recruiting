@@ -12,6 +12,17 @@ const timestamp = z.iso.datetime({ offset: true });
 const count = z.number().int().min(0);
 
 export const sourcingStatusResponseSchema = z.strictObject({
+  /** PRO-462. The Role's one LinkedIn import in flight, with how many of its
+   * URLs have settled. A search is separate: an import never counts as one. */
+  activeImport: z
+    .strictObject({
+      id: uuid,
+      rowCount: count,
+      runId: uuid,
+      settledRowCount: count,
+      status: z.string().min(1),
+    })
+    .nullable(),
   activeRun: z.strictObject({ id: uuid, status: z.string().min(1) }).nullable(),
   otherThreadTurnActive: z.boolean(),
   run: z
@@ -70,6 +81,15 @@ export type SourcingStatusResponse = z.infer<
  */
 export function sourcingStatusSignature(status: SourcingStatusResponse) {
   return JSON.stringify([
+    status.activeImport === null
+      ? null
+      : [
+          status.activeImport.id,
+          status.activeImport.runId,
+          status.activeImport.status,
+          status.activeImport.settledRowCount,
+          status.activeImport.rowCount,
+        ],
     status.activeRun === null
       ? null
       : [status.activeRun.id, status.activeRun.status],

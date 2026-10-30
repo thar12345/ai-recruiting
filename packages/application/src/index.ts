@@ -1053,6 +1053,7 @@ export type {
   SendingMailObservation,
   SendingMailPageResult,
 } from "./sending-campaign-port.ts";
+export { campaignNewLeadCeiling } from "./sending-campaign-port.ts";
 export {
   createHeyReachExport,
   parseHeyReachExportArtifact,
@@ -1189,6 +1190,10 @@ export {
   type SendingObservationKind,
   type SendingObservationRoute,
 } from "./sending/observation-router.ts";
+export {
+  createStopEchoHandler,
+  type SendingStopEchoStore,
+} from "./sending/stop-echo.ts";
 export {
   applyHardBounceObservation,
   createHardBounceFactHandler,
@@ -1790,14 +1795,43 @@ export {
   type SourcingWorkspaceTurnInFlight,
 } from "./sourcing-workspace.ts";
 export {
+  applySourcingAnalysisChange,
+  applySourcingAnalysisSuggestion,
+  buildSourcingAnalysisFacts,
+  checkSourcingAnalysisChange,
+  checkSourcingAnalysisSuggestions,
+  setSourcingAnalysisSuggestionStatus,
+  sourcingAnalysisChangeRefusals,
+  storeSourcingAnalysisSuggestions,
+  type ApplySourcingAnalysisSuggestionCommand,
+  type ApplySourcingAnalysisSuggestionPortCommand,
+  type ApplySourcingAnalysisSuggestionPortResult,
+  type ApplySourcingAnalysisSuggestionResult,
+  type SetSourcingAnalysisSuggestionStatusCommand,
+  type SetSourcingAnalysisSuggestionStatusPortCommand,
+  type SetSourcingAnalysisSuggestionStatusPortResult,
+  type SetSourcingAnalysisSuggestionStatusResult,
+  type SourcingAnalysisChangeCheck,
+  type SourcingAnalysisChangeRefusal,
+  type SourcingAnalysisChangeResult,
+  type SourcingAnalysisPort,
+  type SourcingAnalysisSuggestionApplied,
+  type SourcingAnalysisSuggestionDismissed,
+  type SourcingAnalysisSuggestionNotFound,
+  type SourcingAnalysisSuggestionScopeError,
+  type SourcingAnalysisSuggestionStale,
+} from "./sourcing-strategy-analysis.ts";
+export { zodIssuesToFailureIssues } from "./sourcing-spec-check.ts";
+export {
   describeSourcingChatTurnFailure,
   requestSourcingChatTurn,
   runSourcingChatTurn,
   sourcingChatTurnErrorCodes,
   sourcingChatTurnFailureReasons,
+  sourcingChatTurnKinds,
   sourcingChatTurnProgressLabels,
   sourcingChatTurnStatuses,
-  zodIssuesToFailureIssues,
+  stopSourcingChatTurn,
   type ClaimSourcingChatTurnPortResult,
   type CompleteSourcingChatTurnCommand,
   type CompleteSourcingChatTurnPortResult,
@@ -1818,10 +1852,13 @@ export {
   type SourcingChatTurnErrorCode,
   type SourcingChatTurnFailureCode,
   type SourcingChatTurnFailureDetail,
+  type SourcingChatAnalysisValidator,
   type SourcingChatEnvelopeValidator,
   type SourcingChatRepairIssue,
+  type SourcingChatTurnAnalysisPayload,
   type SourcingChatTurnFailureIssue,
   type SourcingChatTurnFailureReason,
+  type SourcingChatTurnKind,
   type SourcingChatTurnPort,
   type SourcingChatTurnProgressLabel,
   type SourcingChatTurnSnapshot,
@@ -1832,6 +1869,9 @@ export {
   type RecordSourcingChatTurnProgressCommand,
   type RecordSourcingChatTurnProgressPortResult,
   type SourcingChatTurnTools,
+  type StopSourcingChatTurnCommand,
+  type StopSourcingChatTurnPortResult,
+  type StopSourcingChatTurnResult,
 } from "./sourcing-chat-turn.ts";
 export {
   createSourcingChatToolExecutor,
@@ -1917,6 +1957,22 @@ export {
   type RoleCandidateStage,
 } from "./candidate-stage.ts";
 export {
+  loadRoleCandidateDetail,
+  loadRoleCandidates,
+  roleCandidateHistoryActorKinds,
+  roleCandidatesMaximumPageSize,
+  type LoadRoleCandidateDetailCommand,
+  type LoadRoleCandidateDetailOutcome,
+  type LoadRoleCandidatesCommand,
+  type LoadRoleCandidatesOutcome,
+  type RoleCandidateDetail,
+  type RoleCandidateHistoryActorKind,
+  type RoleCandidateHistoryEvent,
+  type RoleCandidateRow,
+  type RoleCandidatesPort,
+  type RoleCandidatesSummary,
+} from "./role-candidates.ts";
+export {
   loadSourcingRunReviewFacets,
   sourcingReviewCriterionOutcomes,
   sourcingReviewDispositions,
@@ -1977,6 +2033,7 @@ export {
   runSourcingRun,
   sourcingRunFailFunctionCodes,
   sourcingScanStopReasons,
+  stopSourcingRun,
   type ClaimSourcingRunPortResult,
   type CompleteSourcingRunPortResult,
   type LoadSourcingRunResultsPagePortResult,
@@ -2007,6 +2064,9 @@ export {
   type SourcingSignalScores,
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
+  type StopSourcingRunCommand,
+  type StopSourcingRunPortResult,
+  type StopSourcingRunResult,
 } from "./sourcing-run.ts";
 export {
   normalizeSourcingSearchRow,
@@ -2366,3 +2426,49 @@ export {
   type ReuseCompanySendingDomainCommand,
   type ReuseCompanySendingDomainResult,
 } from "./company-sending-domains.ts";
+export {
+  linkedInImportRowErrorCodes,
+  linkedInImportRowOutcomes,
+  sourcingChecklistBands,
+  floorImportBand,
+  isCanonicalLinkedInImportUrl,
+  linkedInImportCompanyFactsBudgetMilli,
+  loadLinkedInImports,
+  loadLinkedInImportStatus,
+  requestLinkedInImport,
+  runLinkedInImportRow,
+  unavailableLinkedInProfileEnrich,
+  type ClaimLinkedInImportRowPortResult,
+  type CompleteLinkedInImportPortResult,
+  type LinkedInImportActor,
+  type LinkedInImportDeadLetterCode,
+  type LinkedInImportReadCommand,
+  type LinkedInImportReadPort,
+  type LinkedInImportRequestErrorCode,
+  type LinkedInImportRequestPort,
+  type LinkedInImportRowView,
+  type LinkedInImportRunPort,
+  type LinkedInImportStatusView,
+  type LinkedInImportView,
+  type LinkedInProfileEnrichCallContext,
+  type LinkedInProfileEnrichErrorCode,
+  type LinkedInProfileEnrichOutcome,
+  type LinkedInProfileEnrichPort,
+  type LinkedInProfileEnrichRequest,
+  type LoadLinkedInImportsPortResult,
+  type LoadLinkedInImportsResult,
+  type LoadLinkedInImportStatusPortResult,
+  type LoadLinkedInImportStatusResult,
+  type RequestedLinkedInImport,
+  type RequestLinkedInImportCommand,
+  type RequestLinkedInImportPortResult,
+  type RequestLinkedInImportResult,
+  type RunLinkedInImportRowOutcome,
+  type SettleLinkedInImportRowCommand,
+  type SettleLinkedInImportRowPortResult,
+} from "./linkedin-import.ts";
+
+export {
+  retryRetainedSendingAttribution,
+  type RetainedSendingAttributionPort,
+} from "./sending/retained-attribution.ts";

@@ -281,7 +281,9 @@ function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
     typeof row.model !== "string" ||
     row.outputSchemaJson === null ||
     row.outputSchemaJson === undefined ||
-    (row.runKind !== "checklist" && row.runKind !== "legacy") ||
+    (row.runKind !== "checklist" &&
+      row.runKind !== "checklist_import" &&
+      row.runKind !== "legacy") ||
     (row.reasoningEffort !== null &&
       (typeof row.reasoningEffort !== "string" ||
         !reasoningEfforts.has(row.reasoningEffort)))
@@ -359,7 +361,8 @@ function mapFinalize(value: unknown): FinalizeSourcingRunEvaluationPortResult {
     row.outcome !== "busy" &&
     row.outcome !== "not_found" &&
     row.outcome !== "replayed" &&
-    row.outcome !== "role_inactive"
+    row.outcome !== "role_inactive" &&
+    row.outcome !== "scan_resumed"
   ) {
     throw new Error("Invalid sourcing run evaluation finalize result.");
   }

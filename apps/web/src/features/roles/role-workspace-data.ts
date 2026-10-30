@@ -4,6 +4,7 @@ import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 import {
   loadRoleBrainApproval,
   loadRoleIdentity,
+  loadRoleOutreachSetup,
   type RoleIdentity,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -38,7 +39,7 @@ const unavailable = Object.freeze({ availability: "unavailable" as const });
 /**
  * Resolve a persisted Role identity without leaking the database record.
  * Memoised per request on the Role id: the Role layout and every tab page ask
- * for the same view, and the two reads below run once for all of them.
+ * for the same view, and the reads below run once for all of them.
  */
 export const loadRoleWorkspaceData = cache(async function loadRoleWorkspaceData(
   roleId: string,
@@ -47,6 +48,7 @@ export const loadRoleWorkspaceData = cache(async function loadRoleWorkspaceData(
   let database: Database | undefined;
   let result: Awaited<ReturnType<typeof loadRoleIdentity>>;
   let brainApproval: Awaited<ReturnType<typeof loadRoleBrainApproval>>;
+  let sending: Awaited<ReturnType<typeof loadRoleOutreachSetup>> | null;
 
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
@@ -62,9 +64,18 @@ export const loadRoleWorkspaceData = cache(async function loadRoleWorkspaceData(
       actorMemberId: actor.id,
       roleId,
     };
-    [result, brainApproval] = await Promise.all([
+    [result, brainApproval, sending] = await Promise.all([
       loadRoleIdentity(database, session),
       loadRoleBrainApproval(database, session),
+      // Sending failures leave this prerequisite unavailable without hiding
+      // the Role's identity, intake details or Brain approval.
+      loadRoleOutreachSetup(
+        database,
+        { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+        roleId,
+        new Date(),
+        () => null,
+      ).catch(() => null),
     ]);
     await database.close();
   } catch {
@@ -97,7 +108,12 @@ export const loadRoleWorkspaceData = cache(async function loadRoleWorkspaceData(
       availability: "available",
       met: result.identity.setup.slackChannelConfigured,
     },
-    warmedInbox: unavailable,
+    warmedInbox: sending?.ok
+      ? {
+          availability: "available",
+          met: sending.setup.inboxes.some((inbox) => inbox.sendable),
+        }
+      : unavailable,
   });
 
   return Object.freeze({

@@ -22,10 +22,10 @@
   },
   "dependencies": {
     "server-only": "0.0.1",
-    "zod": "4.4.3"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   }
 }

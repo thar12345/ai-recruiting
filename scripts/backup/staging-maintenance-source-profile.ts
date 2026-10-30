@@ -42,6 +42,24 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261014222656",
     workerMinimum: "20261014222656",
   },
+  outreach: {
+    head: "20261017021311",
+    floor: "20261014222656",
+    webMinimum: "20261017021311",
+    workerMinimum: "20261017021311",
+  },
+  blank_subjects: {
+    head: "20261026070456",
+    floor: "20261021042258",
+    webMinimum: "20261022191504",
+    workerMinimum: "20261023154803",
+  },
+  weekly_sending: {
+    head: "20261021003621",
+    floor: "20261019064524",
+    webMinimum: "20261021003621",
+    workerMinimum: "20261020221139",
+  },
   slack: {
     head: "20261004050000",
     floor: "20261004050000",
@@ -64,7 +82,10 @@ export function stagingMaintenanceSourceProfile(
     value === "lineage" ||
     value === "judgement" ||
     value === "focus" ||
-    value === "submissions"
+    value === "submissions" ||
+    value === "outreach" ||
+    value === "weekly_sending" ||
+    value === "blank_subjects"
   )
     return value;
   throw new Error("staging_maintenance_source_profile_invalid");
@@ -83,6 +104,9 @@ export function stagingMaintenanceSourceFromLedger(
     "judgement",
     "focus",
     "submissions",
+    "outreach",
+    "weekly_sending",
+    "blank_subjects",
   ] as const) {
     const source = stagingMaintenanceSources[profile];
     if (head === source.head && floor === source.floor) return profile;
@@ -96,6 +120,7 @@ export function maintenanceEnvironmentMatches(
   ref: string | undefined,
   profile: StagingMaintenanceSourceProfile,
   projectRef: string | undefined,
+  sourceSha?: string,
 ): boolean {
   return (
     (environment === "staging" &&
@@ -105,16 +130,27 @@ export function maintenanceEnvironmentMatches(
         profile !== "lineage" &&
         profile !== "judgement" &&
         profile !== "focus" &&
-        profile !== "submissions") ||
+        profile !== "submissions" &&
+        profile !== "outreach" &&
+        profile !== "weekly_sending" &&
+        profile !== "blank_subjects") ||
         projectRef === "awlmdhtbmdygijyshhyp")) ||
     (environment === "production" &&
-      ref === "refs/heads/production-release" &&
+      (ref === "refs/heads/production-release" ||
+        ((profile === "outreach" ||
+          profile === "weekly_sending" ||
+          profile === "blank_subjects") &&
+          /^[a-f0-9]{40}$/.test(sourceSha ?? "") &&
+          ref === `refs/heads/release-candidate/${sourceSha}`)) &&
       (profile === "sourcing" ||
         profile === "review" ||
         profile === "lineage" ||
         profile === "judgement" ||
         profile === "focus" ||
-        profile === "submissions") &&
+        profile === "submissions" ||
+        profile === "outreach" ||
+        profile === "weekly_sending" ||
+        profile === "blank_subjects") &&
       projectRef === "rnhlaavrhzcjalzhsomi")
   );
 }

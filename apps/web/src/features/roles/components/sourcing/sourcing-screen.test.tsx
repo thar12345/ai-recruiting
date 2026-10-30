@@ -85,6 +85,8 @@ function ready(isChecklist: boolean): SourcingWorkspaceData {
     status: "ready",
     view: {
       ...soleThreadView,
+      analysis: null,
+      analyzeBlockedReason: "empty_strategy",
       approval: { kind: "unavailable" },
       approveBlockedReason: "empty_strategy",
       brainApproved: true,
@@ -113,13 +115,16 @@ function ready(isChecklist: boolean): SourcingWorkspaceData {
 function renderScreen(
   step: "setup" | "review",
   data: SourcingWorkspaceData = ready(true),
+  extra: Partial<Parameters<typeof SourcingScreen>[0]> = {},
 ) {
   return renderWithIntl(
     <SourcingScreen
+      roleTitle="Founding Go-To-Market Hire"
       activation={{ status: "unavailable" }}
       archived={false}
       calibrationSection={step === "review" ? <p>calibration</p> : null}
       data={data}
+      {...extra}
       pinStep={false}
       reviewCount={2}
       resultsSection={step === "review" ? <p>results</p> : null}
@@ -141,6 +146,7 @@ describe("SourcingScreen", () => {
     expect(poller).toContainElement(screen.getByText("chat selector"));
     expect(poller).toContainElement(screen.getByText("shell:setup"));
     expect(pollerProps[0]).toEqual({
+      activeImport: null,
       activeRun: null,
       currentVersionId: null,
       otherChatBusy: false,
@@ -149,6 +155,40 @@ describe("SourcingScreen", () => {
       threadId: soleThreadViewId,
       turn: null,
     });
+  });
+
+  it("tells the poller about the import in flight", () => {
+    const activeImport = {
+      id: "99999999-9999-4999-8999-999999999999",
+      status: "running",
+    };
+    renderScreen("review", ready(true), { activeImport });
+
+    expect(pollerProps[0]).toMatchObject({ activeImport });
+  });
+
+  it("places the Imports section between the results and Calibration on Review", () => {
+    renderScreen("review", ready(true), {
+      importsSection: <p>imports</p>,
+    });
+
+    const order = ["results", "imports", "calibration"].map((text) =>
+      screen.getByText(text),
+    );
+    expect(
+      order[0]!.compareDocumentPosition(order[1]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      order[1]!.compareDocumentPosition(order[2]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("draws no Imports section on Set up", () => {
+    renderScreen("setup", ready(true), { importsSection: <p>imports</p> });
+
+    expect(screen.queryByText("imports")).not.toBeInTheDocument();
   });
 
   it("tells the poller what the render shows in flight", () => {
@@ -161,6 +201,7 @@ describe("SourcingScreen", () => {
     });
     renderWithIntl(
       <SourcingScreen
+        roleTitle="Founding Go-To-Market Hire"
         activation={{ status: "unavailable" }}
         archived={false}
         calibrationSection={null}
@@ -225,6 +266,7 @@ describe("SourcingScreen", () => {
     if (base.status !== "ready") throw new Error("fixture");
     renderWithIntl(
       <SourcingScreen
+        roleTitle="Founding Go-To-Market Hire"
         activation={{ status: "unavailable" }}
         archived={false}
         calibrationSection={null}

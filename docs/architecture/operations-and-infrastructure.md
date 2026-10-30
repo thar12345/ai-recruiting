@@ -111,6 +111,13 @@ database then Storage then verify, always a cleanup, and evidence only on succes
 `recovery-cleanup.yml` resets the recovery project. Configuration requires
 production, staging and recovery project references.
 
+Local and hosted recovery use `scripts/backup/recovery-foreign-keys.ts` on the
+verified isolated target. It temporarily makes `app` foreign keys initially
+deferred so circular references can load in one `pg_restore` transaction.
+Triggers stay enabled, and foreign keys are checked at commit. After a successful
+or failed load, the helper restores each constraint's original timing and rejects
+any mismatch in the foreign-key timing inventory.
+
 Staging maintenance custody (`scripts/backup/staging-maintenance-*.ts`): snapshot
 inside a quiesced transaction including Auth and Storage inventory, operator
 custody download, rehearsal with decryption, and an Auth-preserving restore into a

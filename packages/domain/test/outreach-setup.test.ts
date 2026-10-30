@@ -89,6 +89,7 @@ describe("sending inbox readiness", () => {
       expect(readiness.sendable).toBe(false);
       expect(
         evaluateCampaignLaunch({
+          unusableRecipientNameCount: 0,
           clientReviewedVersionId: "current",
           currentVersionId: "current",
           inbox: readiness,
@@ -531,6 +532,7 @@ describe("the campaign launch decision", () => {
       ).toBe("published");
       expect(
         evaluateCampaignLaunch({
+          unusableRecipientNameCount: 0,
           clientReviewedVersionId: versionId,
           currentVersionId: versionId,
           inbox: warm(),
@@ -541,9 +543,26 @@ describe("the campaign launch decision", () => {
     },
   );
 
+  it.each([1, -1, Number.NaN])(
+    "blocks launch with an unusable name count of %s",
+    (unusableRecipientNameCount) => {
+      expect(
+        evaluateCampaignLaunch({
+          unusableRecipientNameCount,
+          clientReviewedVersionId: versionId,
+          currentVersionId: versionId,
+          inbox: warm(),
+          memberCounts: { ...emptyMemberCounts, eligible: 2 },
+          sequenceIsSendable: true,
+        }),
+      ).toEqual({ ok: false, unmet: ["published_members"] });
+    },
+  );
+
   it("opens the member gate for one eligible member in a mixed campaign", () => {
     expect(
       evaluateCampaignLaunch({
+        unusableRecipientNameCount: 0,
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
         inbox: warm(),
@@ -563,6 +582,7 @@ describe("the campaign launch decision", () => {
   it("does not treat an invalid eligible count as a satisfied gate", () => {
     expect(
       evaluateCampaignLaunch({
+        unusableRecipientNameCount: 0,
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
         inbox: warm(),
@@ -575,6 +595,7 @@ describe("the campaign launch decision", () => {
   it("passes only when every independent precondition is met", () => {
     expect(
       evaluateCampaignLaunch({
+        unusableRecipientNameCount: 0,
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
         inbox: warm(),
@@ -588,6 +609,7 @@ describe("the campaign launch decision", () => {
   it("launches a mailbox whose sample counts the provider has not reported", () => {
     expect(
       evaluateCampaignLaunch({
+        unusableRecipientNameCount: 0,
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
         inbox: evaluateSendingInbox(
@@ -605,6 +627,7 @@ describe("the campaign launch decision", () => {
   // refusal that named only the warm-up gate would misdescribe the situation.
   it("names every unmet gate, not only the warm-up one", () => {
     const result = evaluateCampaignLaunch({
+      unusableRecipientNameCount: 0,
       clientReviewedVersionId: null,
       currentVersionId: versionId,
       inbox: evaluateSendingInbox(
@@ -630,6 +653,7 @@ describe("the campaign launch decision", () => {
   // as met there would be a false green on the screen.
   it("blocks the review gate when there is no version to have reviewed", () => {
     const result = evaluateCampaignLaunch({
+      unusableRecipientNameCount: 0,
       clientReviewedVersionId: null,
       currentVersionId: null,
       inbox: warm(),
@@ -645,6 +669,7 @@ describe("the campaign launch decision", () => {
 
   it("blocks a launch when the reviewed version is not the current one", () => {
     const result = evaluateCampaignLaunch({
+      unusableRecipientNameCount: 0,
       clientReviewedVersionId: "44444444-4444-4444-8444-444444444444",
       currentVersionId: versionId,
       inbox: warm(),
@@ -657,6 +682,7 @@ describe("the campaign launch decision", () => {
 
   it("blocks a launch with no sequence version and no inbox", () => {
     const result = evaluateCampaignLaunch({
+      unusableRecipientNameCount: 0,
       clientReviewedVersionId: null,
       currentVersionId: null,
       inbox: null,
@@ -680,6 +706,7 @@ describe("the campaign launch decision", () => {
   // written the two agreed only because no step row had ever existed.
   it("blocks a campaign whose current version holds no sendable sequence", () => {
     const result = evaluateCampaignLaunch({
+      unusableRecipientNameCount: 0,
       clientReviewedVersionId: versionId,
       currentVersionId: versionId,
       inbox: warm(),
@@ -692,6 +719,7 @@ describe("the campaign launch decision", () => {
 
   it("blocks a launch from a paused inbox even when the gate operands pass", () => {
     const result = evaluateCampaignLaunch({
+      unusableRecipientNameCount: 0,
       clientReviewedVersionId: versionId,
       currentVersionId: versionId,
       inbox: evaluateSendingInbox(

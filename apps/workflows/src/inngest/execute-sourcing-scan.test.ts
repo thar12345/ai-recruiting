@@ -236,6 +236,57 @@ describe("execute-sourcing-scan-v1", () => {
     expect(serialized).not.toContain("Acme");
   });
 
+  it("walks the pages an earlier job persisted without searching, then scans the next fresh page", async () => {
+    vi.mocked(db.claimSourcingScanPage).mockImplementation(
+      async (_jobId: string, pageOrdinal: number) => {
+        if (pageOrdinal <= 2) {
+          return { outcome: "already_persisted" as const };
+        }
+        if (pageOrdinal === 3) {
+          return {
+            claimToken: ids.claim,
+            companyId: ids.company,
+            cursorIn: "cursor-3",
+            jobId: ids.job,
+            outcome: "page" as const,
+            pageId: ids.page1,
+            pageOrdinal,
+            pageSize: 100,
+            poolAsOfDate: null,
+            remainingCreditMilli: 30_000,
+            roleId: ids.role,
+            runId: ids.run,
+            specJson: spec,
+          };
+        }
+        return {
+          claimToken: ids.claim2,
+          jobId: ids.job,
+          outcome: "stop" as const,
+          runId: ids.run,
+          stopReason: "pool_exhausted" as const,
+        };
+      },
+    );
+    const search = new FakeSourcingRunSearch("accepted");
+    const engine = workflow(db, search);
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      outcome: "completed",
+      stopReason: "pool_exhausted",
+    });
+    expect(vi.mocked(db.claimSourcingScanPage).mock.calls).toEqual([
+      [ids.job, 1],
+      [ids.job, 2],
+      [ids.job, 3],
+      [ids.job, 4],
+    ]);
+    expect(search.requests).toHaveLength(1);
+    expect(db.persistSourcingRunChunk).toHaveBeenCalledTimes(1);
+  });
+
   it("scans past twenty pages and stops on the forty-first claim", async () => {
     vi.mocked(db.claimSourcingScanPage).mockImplementation(
       async (_jobId: string, pageOrdinal: number) =>
@@ -287,6 +338,53 @@ describe("execute-sourcing-scan-v1", () => {
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({ outcome: "already_settled" });
     expect(search.requests).toHaveLength(0);
+  });
+
+  it("stops scanning after the page in flight when the run is stopped between pages", async () => {
+    vi.mocked(db.claimSourcingScanPage)
+      .mockResolvedValueOnce({
+        claimToken: ids.claim,
+        companyId: ids.company,
+        cursorIn: null,
+        jobId: ids.job,
+        outcome: "page",
+        pageId: ids.page1,
+        pageOrdinal: 1,
+        pageSize: 100,
+        roleId: ids.role,
+        runId: ids.run,
+        poolAsOfDate: null,
+        remainingCreditMilli: 30_000,
+        specJson: spec,
+      })
+      .mockResolvedValueOnce({ outcome: "already_settled" });
+    const search = new FakeSourcingRunSearch("accepted");
+    const engine = workflow(db, search);
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ outcome: "already_settled" });
+    expect(search.requests).toHaveLength(1);
+    expect(db.claimSourcingScanPage).toHaveBeenCalledTimes(2);
+    expect(db.completeSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("ends without another provider call when the run is stopped during the page", async () => {
+    vi.mocked(db.settleSourcingScanPage).mockResolvedValue({
+      hiddenCount: null,
+      matchCount: null,
+      nearMissCount: null,
+      outcome: "stale",
+      scannedCount: null,
+    });
+    const search = new FakeSourcingRunSearch("accepted");
+    const engine = workflow(db, search);
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ outcome: "busy" });
+    expect(search.requests).toHaveLength(1);
+    expect(db.claimSourcingScanPage).toHaveBeenCalledOnce();
   });
 
   it("ends on a page marked ambiguous by the resume matrix, never calling search", async () => {

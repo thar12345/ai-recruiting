@@ -23,6 +23,7 @@ const result = {
   observedAt: "2026-09-10T12:00:00.000Z",
   pageMembershipIds: [],
   members: [],
+  summaryMembers: [],
   summary: {
     unmatchedReplyCount: 4,
     pendingAttributionCount: 0,
@@ -33,6 +34,19 @@ const result = {
 };
 
 describe("same-handle Sending member facet repository", () => {
+  it("refuses a legacy page-only response from the complete-summary door", async () => {
+    const legacy: Partial<typeof result> = { ...result };
+    delete legacy.summaryMembers;
+    const execute: CampaignPublicationQueryExecutor = vi.fn(async () => [
+      { result: legacy },
+    ]);
+    expect(
+      await createSendingMemberFacetsRepository(
+        execute,
+      ).loadMemberSendingFacets(query),
+    ).toEqual({ kind: "unavailable" });
+  });
+
   it("uses one protected four-argument read and retains summary on an empty page", async () => {
     const execute: CampaignPublicationQueryExecutor = vi.fn(async () => [
       { result },
@@ -53,7 +67,7 @@ describe("same-handle Sending member facet repository", () => {
       [],
     ]);
     expect(vi.mocked(execute).mock.calls[0]?.[0].join("?")).toMatch(
-      /private\.load_member_sending_facets_with_client_delivery\(/u,
+      /private\.load_member_sending_facets_with_summary\(/u,
     );
   });
 
