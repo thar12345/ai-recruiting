@@ -555,8 +555,8 @@ jobs:
           if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            test "${TARGET_SCHEMA_HEAD}" = "20261028000544"
-            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261028000544"
+            test "${TARGET_SCHEMA_HEAD}" = "20261030230042"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261030202059"
             test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"
             test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
             test "${EXPECTED_SENDING_RELEASE_ENABLED}" != "1"

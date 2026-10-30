@@ -130,20 +130,17 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("blank-subject maintenance retires before platform access when the checked head advances", async () => {
+test("Company Brain maintenance admits its exact project and closed gates before platform access", async () => {
   let calls = 0;
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  await assert.rejects(
-    verifyOutreachProductionMaintenance(candidate, async () => {
-      calls++;
-    }),
-    /outreach_production_maintenance_preflight_failed/u,
-  );
-  assert.equal(calls, 0);
+  await verifyOutreachProductionMaintenance(candidate, async () => {
+    calls++;
+  });
+  assert.equal(calls, 1);
   for (const patch of [
     { APP_ENV: "staging" },
     { APP_VERSION: "b".repeat(40) },
