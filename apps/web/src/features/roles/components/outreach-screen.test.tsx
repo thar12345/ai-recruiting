@@ -84,9 +84,11 @@ function sending(
       campaignInboxId: inbox.id,
       campaignLockVersion: "0",
       companyName: "Nimbus",
+      companyPrimaryDomain: "nimbus.example.test",
       domain: Object.freeze({
         failure: null,
         failureCode: null,
+        forwardingDomain: "nimbus.example.test",
         name: "nimbuscareers.com",
         orderedAt: now.toISOString(),
         provisioningStartedAt: now.toISOString(),

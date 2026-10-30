@@ -76,7 +76,7 @@ async function main(): Promise<void> {
       [member, auth, `shared-${member}@example.test`],
     );
     await owner.query(
-      `insert into app.companies(id,name,slug,time_zone,created_by_member_id) values($1,'Synthetic domain company',$2,'UTC',$3)`,
+      `insert into app.companies(id,name,slug,time_zone,primary_domain,created_by_member_id) values($1,'Synthetic domain company',$2,'UTC','client.example.test',$3)`,
       [company, `shared-${company}`, member],
     );
     await owner.query(

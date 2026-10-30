@@ -922,6 +922,13 @@ export function SendingSetupCard({
                 </AlertDescription>
               </Alert>
             ) : null}
+            {domain.forwardingDomain === null ? null : (
+              <p className="text-sm wrap-anywhere">
+                {t("forwardingDescription", {
+                  domain: domain.forwardingDomain,
+                })}
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
               {domain.orderedAt === null
                 ? t("orderedUnknown")

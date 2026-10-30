@@ -16,7 +16,11 @@ import {
   XIcon,
 } from "lucide-react";
 
-import { normalizeSendingDomainName } from "@provena/domain";
+import {
+  isSendingForwardingDomainSelfReference,
+  normalizeSendingDomainName,
+  normalizeSendingForwardingDomain,
+} from "@provena/domain";
 import { loadSendingDomainSuggestions } from "@/features/outreach/sending-domain-suggestions";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -195,6 +199,9 @@ function OrderFeedback({
       case "domain-already-ordered":
         message = t("order.feedback.domainTaken");
         break;
+      case "invalid-forwarding-domain":
+        message = t("order.fields.forwardingInvalid");
+        break;
       case "inbox-local-part-invalid":
         message = t("order.feedback.localPartInvalid");
         break;
@@ -354,6 +361,12 @@ export function SetupSendingDialog({
   const [domainName, setDomainName] = useState<string>(
     view.proposedDomainName ?? "",
   );
+  const [forwardingDomain, setForwardingDomain] = useState(
+    normalizeSendingForwardingDomain(view.companyPrimaryDomain) ?? "",
+  );
+  const [forwardingTouched, setForwardingTouched] = useState(false);
+  const normalizedForwardingDomain =
+    normalizeSendingForwardingDomain(forwardingDomain);
   const domainInputRef = useRef<HTMLInputElement>(null);
   const [availability, setAvailability] =
     useState<DomainAvailability>(idleAvailability);
@@ -395,8 +408,19 @@ export function SetupSendingDialog({
   // whole order and reports its refusals per field. A settled `taken` or
   // `restricted` verdict is a refusal with a message attached, so it still
   // holds the order.
+  const forwardingIsSelf =
+    normalizedDomain.ok &&
+    isSendingForwardingDomainSelfReference(
+      normalizedForwardingDomain,
+      normalizedDomain.value,
+    );
+  const forwardingInvalid =
+    normalizedForwardingDomain === null || forwardingIsSelf;
   const canSubmit =
-    normalizedDomain.ok && complete.length === inboxes.length && !domainRefused;
+    normalizedDomain.ok &&
+    complete.length === inboxes.length &&
+    !domainRefused &&
+    !forwardingInvalid;
 
   const domainRefusal =
     state.status === "error" &&
@@ -691,6 +715,38 @@ export function SetupSendingDialog({
                       ))}
                     </div>
                   ) : null}
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor={`${fieldId}-forwarding`}>
+                    {t("order.fields.forwardingDomain")}
+                  </FieldLabel>
+                  <Input
+                    id={`${fieldId}-forwarding`}
+                    name="forwardingDomain"
+                    value={forwardingDomain}
+                    onChange={(event) =>
+                      setForwardingDomain(event.target.value)
+                    }
+                    onBlur={() => {
+                      setForwardingTouched(true);
+                      if (normalizedForwardingDomain !== null)
+                        setForwardingDomain(normalizedForwardingDomain);
+                    }}
+                    disabled={pending}
+                    aria-invalid={forwardingInvalid && forwardingTouched}
+                    aria-describedby={`${fieldId}-forwarding-description`}
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                  />
+                  <FieldDescription id={`${fieldId}-forwarding-description`}>
+                    {forwardingInvalid && forwardingTouched
+                      ? forwardingIsSelf
+                        ? t("order.fields.forwardingSelf")
+                        : t("order.fields.forwardingInvalid")
+                      : t("order.fields.forwardingDescription")}
+                  </FieldDescription>
                 </Field>
 
                 <Field>

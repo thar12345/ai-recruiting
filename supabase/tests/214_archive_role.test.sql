@@ -51,6 +51,8 @@ update app.members set status = 'revoked'::app.member_status,
   revoked_at = pg_catalog.transaction_timestamp() where id = pg_temp.u(12);
 insert into app.companies(id, name, slug, time_zone, created_by_member_id)
 values (pg_temp.u(21), 'Archive Role Company', 'archive-role-company', 'America/New_York', pg_temp.u(11));
+update app.companies set primary_domain = slug::text || '.example.test' where primary_domain is null;
+
 insert into app.roles(id, company_id, title, status, time_zone, hiring_manager_name,
   hiring_manager_email, created_by_member_id)
 select pg_temp.u(n), pg_temp.u(21), 'Archive role ' || n,

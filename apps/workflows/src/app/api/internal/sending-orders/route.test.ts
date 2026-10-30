@@ -79,6 +79,7 @@ const mailboxes = [
 const domainRequest = { domainName, mode: "domain" } as const;
 const simulateRequest = {
   domainName,
+  forwardingDomain: "northwind.io",
   mailboxes,
   mode: "simulate",
   product: "google",
@@ -213,6 +214,28 @@ describe("POST /api/internal/sending-orders", () => {
       ["malformed JSON", "{"],
       ["an unknown mode", JSON.stringify({ domainName, mode: "order" })],
       ["an extra key", JSON.stringify({ ...domainRequest, price: 1 })],
+      [
+        "a missing forwarding domain",
+        JSON.stringify({ ...simulateRequest, forwardingDomain: undefined }),
+      ],
+      [
+        "an invalid forwarding domain",
+        JSON.stringify({ ...simulateRequest, forwardingDomain: "localhost" }),
+      ],
+      [
+        "a self-forwarding domain",
+        JSON.stringify({
+          ...simulateRequest,
+          forwardingDomain: `https://${domainName}`,
+        }),
+      ],
+      [
+        "a self-forwarding page URL",
+        JSON.stringify({
+          ...simulateRequest,
+          forwardingDomain: `https://${domainName}/Careers?team=Engineering#OpenRoles`,
+        }),
+      ],
       [
         "an invalid local part",
         JSON.stringify({
@@ -368,10 +391,21 @@ describe("POST /api/internal/sending-orders", () => {
 
   describe("simulate mode", () => {
     it("answers valid", async () => {
+      const simulate = vi.spyOn(fake, "simulateDomainOrder");
       const body = await completed(await post(JSON.stringify(simulateRequest)));
 
       expect(body).toEqual({ outcome: "valid" });
       expect(fake.calls).toHaveLength(1);
+      expect(simulate).toHaveBeenCalledWith(
+        {
+          domainName,
+          forwardingDomain: "northwind.io",
+          mailboxes,
+          orderType: "dfy",
+          product: "google",
+        },
+        expect.objectContaining({ correlationId }),
+      );
       expect(fake.calls[0]?.description).toEqual({
         call: "simulate_domain_order",
         domainNameLength: domainName.length,
@@ -379,6 +413,42 @@ describe("POST /api/internal/sending-orders", () => {
       });
       expectSanitizedLogs();
     });
+
+    it.each([
+      ["https://Northwind.io/", "https://northwind.io/"],
+      [
+        "https://Other-Company.test/Careers?team=Engineering#OpenRoles",
+        "https://other-company.test/Careers?team=Engineering#OpenRoles",
+      ],
+      [
+        "http://Other-Company.test:8080/Careers?team=Engineering#OpenRoles",
+        "http://other-company.test:8080/Careers?team=Engineering#OpenRoles",
+      ],
+      ["Other-Company.test/Careers", "https://other-company.test/Careers"],
+    ])(
+      "passes the normalized destination %s to the provider",
+      async (forwardingDomain, expectedDestination) => {
+        const simulate = vi.spyOn(fake, "simulateDomainOrder");
+
+        await completed(
+          await post(
+            JSON.stringify({
+              ...simulateRequest,
+              forwardingDomain,
+            }),
+          ),
+        );
+
+        expect(simulate).toHaveBeenCalledWith(
+          expect.objectContaining({ forwardingDomain: expectedDestination }),
+          expect.objectContaining({ correlationId }),
+        );
+        expectSanitizedLogs();
+        expect(JSON.stringify(loggedRecords())).not.toMatch(
+          /other-company|Careers|Engineering|OpenRoles/u,
+        );
+      },
+    );
 
     it("answers invalid with the per-mailbox reasons", async () => {
       fake.behaveOnSimulate({

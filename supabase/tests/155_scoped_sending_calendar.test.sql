@@ -133,10 +133,15 @@ update app.campaigns set current_version_id=pg_temp.ss(32),lock_version=lock_ver
 reset role;
 
 -- Original calendar remains immutable; only the effective timezone changes.
+-- A fixed offset keeps every original window below the grant's 24-hour limit,
+-- including when the three-day fixture crosses a daylight-saving fall-back.
 set local role provena_migrator;
--- A zone without daylight saving: the three-day calendar built from the real clock
--- must never straddle a transition, which makes one day 23 or 25 hours long.
-update app.sending_policy set send_time_zone='America/Phoenix' where id;
+update app.sending_policy set send_time_zone='Etc/GMT+6' where id;
+select is((select bool_and(w.window_end_at-w.window_start_at=interval '23 hours 59 minutes')
+ from app.sending_policy policy cross join (values(date '2026-03-08'),(date '2026-11-01')) boundary(policy_day)
+ cross join lateral private.sending_day_window(boundary.policy_day,policy.send_time_zone,
+  policy.window_start_minute,policy.window_end_minute,policy.send_weekdays) w where policy.id),true,
+ 'original calendar fixture preserves bounded windows across daylight-saving dates');
 update scoped_results set value=scoped_results.value||calendar.value from (
  select jsonb_build_object('days',jsonb_agg(jsonb_build_object('policyDay',day_value,'opensAt',to_char(window_start_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
  'closesAt',to_char(window_end_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'dailyAllowanceCeiling',30) order by day_value),
@@ -173,7 +178,7 @@ begin
  if p_case='wrong_zone' then request:=jsonb_set(request,'{timeZone}','"UTC"');end if;
  if p_case='prior_ledger' then
   insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,ramp_day)
-  select pg_temp.ss(10),pg_temp.ss(22),policy_day,'{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,"minimumHealthScore":80,"inboxDailySendCap":30},"dayPolicy":{"dailyCap":30,"rampStart":10,"rampIncrement":4,"rampRestartDays":7,"timeZone":"America/Phoenix","weekdays":[1,2,3,4,5,6,7],"windowStartMinute":0,"windowEndMinute":1439},"releaseIntervalMinutes":30,"bounceRateHalt":0.02,"complaintRateHalt":0.001,"rateMinimumSends":50}'::jsonb,'America/Phoenix',opens_at,closes_at,10,1 from app.scoped_sending_grant_days where grant_id=(request->>'grantId')::uuid order by policy_day limit 1;
+  select pg_temp.ss(10),pg_temp.ss(22),policy_day,'{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,"minimumHealthScore":80,"inboxDailySendCap":30},"dayPolicy":{"dailyCap":30,"rampStart":10,"rampIncrement":4,"rampRestartDays":7,"timeZone":"Etc/GMT+6","weekdays":[1,2,3,4,5,6,7],"windowStartMinute":0,"windowEndMinute":1439},"releaseIntervalMinutes":30,"bounceRateHalt":0.02,"complaintRateHalt":0.001,"rateMinimumSends":50}'::jsonb,'Etc/GMT+6',opens_at,closes_at,10,1 from app.scoped_sending_grant_days where grant_id=(request->>'grantId')::uuid order by policy_day limit 1;
  end if;
  if p_case='pending_control' then
   insert into app.provider_campaign_control_requests(id,provider_campaign_id,control_ordinal,subject_kind,subject_id,operation,request_hash,desired_generation)
@@ -240,7 +245,7 @@ select is(pg_temp.calendar_case('happy'),'{"prepare":"ready","finish":"amended",
 select is(pg_temp.calendar_case(name),'{"prepare":"refused"}'::jsonb,'calendar preflight refuses '||name) from unnest(array['wrong_credential','wrong_zone','prior_ledger','pending_control']) name;
 select is(pg_temp.calendar_case(name),'{"prepare":"ready","finish":"refused"}'::jsonb,'calendar finalization refuses '||name) from unnest(array['sent','incomplete','leads','wrong_snapshot','policy_changed','generation_changed','copy_changed','actor_revoked','expired','admission_race','contact_changed']) name;
 select is(pg_temp.calendar_case('restore')->>'restore','restored','expiry restores original timezone through worker door');
-select is(pg_temp.calendar_case('restore')->>'restoredZone','America/Phoenix','restoration recovers original timezone');
+select is(pg_temp.calendar_case('restore')->>'restoredZone','Etc/GMT+6','restoration recovers original timezone');
 select is(pg_temp.calendar_case('restore')->>'expiredAuthority','true','restoration cannot reopen original later-expiring grant');
 select is(pg_temp.calendar_case('restore_conflict')->>'restore','conflict','changed policy refuses destructive restoration');
 select is(pg_temp.calendar_case('restore_conflict')->>'expiredAuthority','true','restoration conflict still leaves expired grant closed');

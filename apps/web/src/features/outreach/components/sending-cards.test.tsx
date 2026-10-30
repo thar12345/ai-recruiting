@@ -69,6 +69,9 @@ vi.mock("../company-sending-actions", () => ({
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
+import englishMessages from "../../../../messages/en.json";
+
+const sendingCopy = englishMessages.Product.Outreach.sending;
 
 import { LaunchCard } from "./launch-card";
 import {
@@ -142,6 +145,7 @@ function domain(
   return Object.freeze({
     failure: null,
     failureCode: null,
+    forwardingDomain: "warp.example.test",
     name: "warpcareers.com",
     orderedAt: isoHoursBefore(600),
     provisioningStartedAt: isoHoursBefore(590),
@@ -166,6 +170,7 @@ function view(
     campaignInboxId: "11111111-1111-4111-8111-111111111111",
     campaignLockVersion: "0",
     companyName: "Warp",
+    companyPrimaryDomain: "warp.example.test",
     domain: domain(),
     generatedAt: now.toISOString(),
     hiringManagerName: "Sarah Chen",
@@ -1729,6 +1734,7 @@ describe("SetupSendingDialog", () => {
 
   function openSetupDialog(
     onOrdered?: (note: "confirmed_at_order" | null) => void,
+    overrides: Partial<OutreachSendingView> = {},
   ) {
     return renderWithIntl(
       <SetupSendingDialog
@@ -1742,6 +1748,7 @@ describe("SetupSendingDialog", () => {
           inboxes: Object.freeze([]),
           sendingCapacity: null,
           state: "no_domain",
+          ...overrides,
         })}
       />,
     );
@@ -1772,6 +1779,105 @@ describe("SetupSendingDialog", () => {
       target: { value: person.title },
     });
   }
+
+  it("prefills the company website and retains an edited destination after a refusal", async () => {
+    mocks.setupRoleSendingAction.mockResolvedValue({
+      status: "error",
+      code: "domain-already-ordered",
+    });
+    openSetupDialog();
+    const forwarding = screen.getByLabelText(
+      sendingCopy.order.fields.forwardingDomain,
+    );
+    expect(forwarding).toHaveValue("warp.example.test");
+    fireEvent.change(forwarding, {
+      target: {
+        value: "https://Jobs.Example.test/Careers?Team=Product#Openings",
+      },
+    });
+    fireEvent.blur(forwarding);
+    expect(forwarding).toHaveValue(
+      "https://jobs.example.test/Careers?Team=Product#Openings",
+    );
+    typePerson(1, {
+      firstName: "Jamie",
+      lastName: "Example",
+      localPart: "jamie",
+      title: "Founder",
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: sendingCopy.order.confirm }),
+    );
+    await waitFor(() =>
+      expect(mocks.setupRoleSendingAction).toHaveBeenCalledTimes(1),
+    );
+    const submitted = mocks.setupRoleSendingAction.mock
+      .calls[0]?.[1] as FormData;
+    expect(submitted.get("forwardingDomain")).toBe(
+      "https://jobs.example.test/Careers?Team=Product#Openings",
+    );
+    expect(
+      await screen.findByText(sendingCopy.order.feedback.domainTaken),
+    ).toBeVisible();
+    expect(forwarding).toHaveValue(
+      "https://jobs.example.test/Careers?Team=Product#Openings",
+    );
+  });
+
+  it("requires the company website when the company has no domain", () => {
+    openSetupDialog(undefined, { companyPrimaryDomain: null });
+    typePerson(1, {
+      firstName: "Jamie",
+      lastName: "Example",
+      localPart: "jamie",
+      title: "Founder",
+    });
+    const forwarding = screen.getByLabelText(
+      sendingCopy.order.fields.forwardingDomain,
+    );
+    expect(forwarding).toHaveValue("");
+    expect(
+      screen.getByRole("button", { name: sendingCopy.order.confirm }),
+    ).toBeDisabled();
+    fireEvent.blur(forwarding);
+    expect(forwarding).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByText(sendingCopy.order.fields.forwardingInvalid),
+    ).toBeVisible();
+    fireEvent.change(forwarding, { target: { value: "client.example.test" } });
+    expect(
+      screen.getByRole("button", { name: sendingCopy.order.confirm }),
+    ).toBeEnabled();
+  });
+
+  it.each([
+    ["warpcareers.com", sendingCopy.order.fields.forwardingSelf],
+    [
+      "https://warpcareers.com/careers",
+      sendingCopy.order.fields.forwardingSelf,
+    ],
+    [
+      "ftp://client.example.test/careers",
+      sendingCopy.order.fields.forwardingInvalid,
+    ],
+  ])("refuses the forwarding destination %s", (destination, message) => {
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Jamie",
+      lastName: "Example",
+      localPart: "jamie",
+      title: "Founder",
+    });
+    const forwarding = screen.getByLabelText(
+      sendingCopy.order.fields.forwardingDomain,
+    );
+    fireEvent.change(forwarding, { target: { value: destination } });
+    fireEvent.blur(forwarding);
+    expect(screen.getByText(message)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: sendingCopy.order.confirm }),
+    ).toBeDisabled();
+  });
 
   // The mailbox fields travel to the action as one JSON value, so an address
   // can never be paired with a different mailbox's person.
