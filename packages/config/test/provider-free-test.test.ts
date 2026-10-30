@@ -44,6 +44,7 @@ describe("provider-free test environment", () => {
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
       INSTANTLY_WEBHOOK_SECRET: "",
       CRUSTDATA_API_KEY: "",
+      EXA_API_KEY: "",
       OPENAI_API_KEY: "",
       SLACK_CLIENT_APPROVAL_ENABLED: "",
       SLACK_SIGNING_SECRET: "",
@@ -60,6 +61,7 @@ describe("provider-free test environment", () => {
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
       INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
       CRUSTDATA_API_KEY: "synthetic-crust-key",
+      EXA_API_KEY: "synthetic-exa-key",
       OPENAI_API_KEY: "synthetic-openai-key",
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       SLACK_BOT_TOKEN: "synthetic-slack-bot-token",
@@ -80,6 +82,8 @@ describe("provider-free test environment", () => {
     expect(parsed.instantlyProviderExecutionEnabled).toBe(false);
     expect(parsed.crustDataApiKey).toBeUndefined();
     expect(inherited.CRUSTDATA_API_KEY).toBe("synthetic-crust-key");
+    expect(parsed.exaApiKey).toBeUndefined();
+    expect(inherited.EXA_API_KEY).toBe("synthetic-exa-key");
     expect(parsed.snd06InactiveCampaignEnabled).toBe(false);
     expect(parsed.sendingReleaseEnabled).toBe(false);
     expect(parsed.contactEnrichmentEnabled).toBe(false);

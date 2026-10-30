@@ -465,20 +465,20 @@ where criterion.value ->> 'role' = 'requirement'
 \gset pref_
 
 -- T1 (PRO-308), M1 (PRO-316), PRO-343: the settle door admits evidence v3 to
--- v6 only. The eligible row below settles as v6 while the other rows stay v3 or v5,
--- as a batch staged before the deploy would; a v7 row is refused whole.
+-- v7 only. The eligible row below settles as v6 while the other rows stay v3 or v5,
+-- as a batch staged before the deploy would; a v8 row is refused whole.
 select throws_ok(
   pg_catalog.format(
     $sql$select * from private.settle_sourcing_judgement_batch(
       %L::uuid, 0, %L::uuid, %L::uuid,
-      '[{"resultId":"%s","band":"hidden","checklistEvidenceJson":{"schemaVersion":7,"closeness":0,"judgement":{"state":"complete"},"requirements":[]},"score":null,"tier":null,"assessments":[]}]'::jsonb,
+      '[{"resultId":"%s","band":"hidden","checklistEvidenceJson":{"schemaVersion":8,"closeness":0,"judgement":{"state":"complete"},"requirements":[]},"score":null,"tier":null,"assessments":[]}]'::jsonb,
       '{"expectedCount":5,"validCount":1,"missingCount":4,"invalidCount":0,"reasons":{"response_incomplete":4}}'::jsonb,
       'provider_refused', false, 0, 0, 0)$sql$,
     :'eval_evaluation_job_id', :'batch_ai_run_id', :'batch_claim_token', :'eligible_id'
   ),
   '22023',
   'invalid_sourcing_batch_candidate',
-  'a schemaVersion 7 settle row is refused'
+  'a schemaVersion 8 settle row is refused'
 );
 
 select (

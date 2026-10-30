@@ -6,7 +6,9 @@ import type {
 } from "@provena/application";
 
 import {
+  createSourcingChatTurnEnvelopeRepository,
   createSourcingChatTurnRepository,
+  type SourcingChatTurnEnvelopeCompletion,
   type SourcingChatTurnQueryExecutor,
 } from "../src/sourcing-chat-turn-repository.js";
 
@@ -968,6 +970,280 @@ describe("admitting a resolve-tool lookup (F8)", () => {
         claimToken: ids.claim,
         endpoint: "identify",
         jobId: ids.job,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("the envelope doors (PRO-481)", () => {
+  function envelopeRepository(rows: unknown) {
+    const execute = vi.fn().mockResolvedValue(rows);
+    return {
+      execute,
+      store: createSourcingChatTurnEnvelopeRepository(
+        execute as unknown as SourcingChatTurnQueryExecutor,
+        () => new Error(safeDatabaseError),
+      ),
+    };
+  }
+
+  const threadColumns = {
+    jobDescriptionText: "Hire a founding AE.",
+    locked: false,
+    newestRunSource: "exa_search",
+    promptText: "Senior AEs from Ramp.",
+    queryPlan: { schemaVersion: 1, variants: [{ numResults: 10, query: "q" }] },
+  };
+
+  it("claims through the v2 door and splits the thread context from the claim", async () => {
+    const { execute, store } = envelopeRepository([
+      {
+        ...claimedRowBase,
+        ...threadColumns,
+        sourceKind: "role_brain",
+        sourceOrdinal: 0,
+        sourceSection: "must_have",
+        sourceText: "Owns pipeline",
+      },
+      {
+        ...claimedRowBase,
+        ...threadColumns,
+        sourceKind: "company_brain",
+        sourceOrdinal: 0,
+        sourceSection: "mission",
+        sourceText: "Warp builds the modern terminal.",
+      },
+    ]);
+    const result = await store.claimSourcingChatTurnV2(ids.job);
+    expect(result.claim.outcome).toBe("claimed");
+    expect(result.thread).toEqual(threadColumns);
+    expect(String(execute.mock.calls[0]?.[0]?.join("?"))).toContain(
+      "private.claim_sourcing_chat_turn_v2(",
+    );
+    if (result.claim.outcome !== "claimed") return;
+    expect(result.claim.claim.sources).toHaveLength(2);
+  });
+
+  it("answers a refusal with no thread context", async () => {
+    const refusal = Object.fromEntries([
+      ...Object.keys(claimedRowBase).map((key) => [key, null]),
+      ["sourceKind", null],
+      ["sourceOrdinal", null],
+      ["sourceSection", null],
+      ["sourceText", null],
+      ...Object.keys(threadColumns).map((key) => [key, null]),
+    ]);
+    const { store } = envelopeRepository([
+      { ...refusal, outcome: "already_completed", jobId: ids.job },
+    ]);
+    const result = await store.claimSourcingChatTurnV2(ids.job);
+    expect(result).toEqual({
+      claim: { outcome: "already_completed" },
+      thread: null,
+    });
+  });
+
+  it("refuses a claim row that lacks a thread column or carries an extra one", async () => {
+    const missing: Record<string, unknown> = { ...threadColumns };
+    delete missing.jobDescriptionText;
+    for (const row of [
+      { ...claimedRowBase, ...missing },
+      { ...claimedRowBase, ...threadColumns, surprise: 1 },
+    ]) {
+      const { store } = envelopeRepository([
+        {
+          ...row,
+          sourceKind: null,
+          sourceOrdinal: null,
+          sourceSection: null,
+          sourceText: null,
+        },
+      ]);
+      await expect(store.claimSourcingChatTurnV2(ids.job)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    }
+  });
+
+  it("refuses a thread context that differs between rows of one claim", async () => {
+    const { store } = envelopeRepository([
+      {
+        ...claimedRowBase,
+        ...threadColumns,
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+      {
+        ...claimedRowBase,
+        ...threadColumns,
+        locked: true,
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    await expect(store.claimSourcingChatTurnV2(ids.job)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it("refuses an unknown run source", async () => {
+    const { store } = envelopeRepository([
+      {
+        ...claimedRowBase,
+        ...threadColumns,
+        newestRunSource: "candidate_csv",
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    await expect(store.claimSourcingChatTurnV2(ids.job)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it("answers not_found for a job id that is not a UUID without a query", async () => {
+    const { execute, store } = envelopeRepository([]);
+    expect(await store.claimSourcingChatTurnV2("nope")).toEqual({
+      claim: { outcome: "not_found" },
+      thread: null,
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  const envelopeCommand: SourcingChatTurnEnvelopeCompletion = Object.freeze({
+    agentReply: "Here is a proposal.",
+    aiRunId: ids.aiRun,
+    analysis: null,
+    assumptions: Object.freeze([]),
+    claimToken: ids.claim,
+    components: Object.freeze([{ kind: "proposal" }]),
+    costMicroUsd: 1500,
+    costMinor: 0,
+    criteriaDisplayText: "Criteria",
+    envelopeVersion: 6,
+    estimate: null,
+    filtersDisplayText: "Filters",
+    inputTokenCount: 10,
+    jobId: ids.job,
+    output: { reply: "ok" },
+    outputTokenCount: 20,
+    preview: null,
+    promptText: "The refined prompt.",
+    queryPlan: Object.freeze({ schemaVersion: 1, variants: [] }),
+    questions: null,
+    spec: Object.freeze({ kind: "checklist" }) as never,
+    turnIntent: "proposal",
+    webSources: Object.freeze([]),
+  });
+
+  it("completes through the 23-argument door with the envelope columns last", async () => {
+    const { execute, store } = envelopeRepository([
+      {
+        outcome: "completed",
+        resultVersionId: ids.version,
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+        versionNumber: 2,
+      },
+    ]);
+    const result =
+      await store.completeSourcingChatTurnEnvelope(envelopeCommand);
+    expect(result).toMatchObject({ outcome: "completed" });
+    const values = execute.mock.calls[0]!.slice(1);
+    expect(values).toHaveLength(23);
+    expect(values.slice(17)).toEqual([
+      "proposal",
+      6,
+      JSON.stringify([{ kind: "proposal" }]),
+      "The refined prompt.",
+      JSON.stringify({ schemaVersion: 1, variants: [] }),
+      1500,
+    ]);
+  });
+
+  it("sends nulls for an envelope a turn did not write", async () => {
+    const { execute, store } = envelopeRepository([
+      {
+        outcome: "unchanged",
+        resultVersionId: null,
+        strategyId: ids.strategy,
+        turnId: ids.turn,
+        versionNumber: 1,
+      },
+    ]);
+    await store.completeSourcingChatTurnEnvelope({
+      ...envelopeCommand,
+      components: null,
+      envelopeVersion: null,
+      promptText: null,
+      queryPlan: null,
+      turnIntent: null,
+    });
+    expect(execute.mock.calls[0]!.slice(18)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      1500,
+    ]);
+  });
+
+  it.each([
+    ["a negative dollar cost", { costMicroUsd: -1 }],
+    ["a fractional dollar cost", { costMicroUsd: 0.5 }],
+    ["an envelope version of zero", { envelopeVersion: 0 }],
+    ["a bad job id", { jobId: "nope" }],
+  ])("refuses %s before sending anything", async (_label, override) => {
+    const { execute, store } = envelopeRepository([]);
+    expect(
+      await store.completeSourcingChatTurnEnvelope({
+        ...envelopeCommand,
+        ...override,
+      }),
+    ).toEqual({ outcome: "stale" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("records a system turn and returns its id, or null when the fence fails", async () => {
+    const { execute, store } = envelopeRepository([{ turnId: ids.turn }]);
+    const components = [{ kind: "run_status" as const }];
+    expect(
+      await store.recordSourcingSystemTurn({
+        claimToken: ids.claim,
+        components,
+        jobId: ids.job,
+        runId: ids.strategy,
+      }),
+    ).toBe(ids.turn);
+    expect(execute.mock.calls[0]!.slice(1)).toEqual([
+      ids.job,
+      ids.claim,
+      ids.strategy,
+      JSON.stringify(components),
+    ]);
+    const stale = envelopeRepository([{ turnId: null }]);
+    expect(
+      await stale.store.recordSourcingSystemTurn({
+        claimToken: ids.claim,
+        components,
+        jobId: ids.job,
+        runId: ids.strategy,
+      }),
+    ).toBeNull();
+    const bad = envelopeRepository([{ turnId: "nope" }]);
+    await expect(
+      bad.store.recordSourcingSystemTurn({
+        claimToken: ids.claim,
+        components,
+        jobId: ids.job,
+        runId: ids.strategy,
       }),
     ).rejects.toThrow(safeDatabaseError);
   });

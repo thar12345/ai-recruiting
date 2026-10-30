@@ -2407,6 +2407,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 352"]),
     version: "20261028000544",
   }),
+  Object.freeze({
+    filename: "20261030163627_chat_sourcing_exa_foundation.sql",
+    name: "chat_sourcing_exa_foundation",
+    statements: Object.freeze(["select 353"]),
+    version: "20261030163627",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4209,7 +4215,31 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("blank-subject bridge admits only the reviewed boundaries while ordinary releases require the floor", async () => {
+test("retired Outreach bridge predicate refuses every once-reviewed boundary for the checked head", () => {
+  // The predicate is pinned to the October 28 target. The checked head has
+  // moved past it, so no boundary it once admitted is admitted for this head.
+  for (const [head, floor] of [
+    ["20261026070456", "20261021042258"],
+    ["20261026182753", "20261021042258"],
+    ["20261027234351", "20261021042258"],
+    ["20261027235255", "20261021042258"],
+    ["20261028000029", "20261021042258"],
+    ["20261028000544", "20261028000544"],
+    [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
+  ] as const) {
+    assert.equal(
+      isReviewedOutreachContractBridge(
+        head,
+        floor,
+        MAX_SCHEMA_REVISION,
+        MINIMUM_RUNTIME_SCHEMA_REVISION,
+      ),
+      false,
+    );
+  }
+});
+
+test("retired blank-subject bridge stays closed once the head moves past its pinned target while ordinary releases require the floor", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261026070456";
   let floor = "20261021042258";
@@ -4268,6 +4298,10 @@ test("blank-subject bridge admits only the reviewed boundaries while ordinary re
       verifyHostedReleaseCompatibility(production, inventory),
     );
     statements.length = 0;
+    // The bridge was pinned to the October 28 blank-subject release it was
+    // reviewed for. Once the checked head moves past that release, every
+    // boundary it once admitted is refused on both projects. A later
+    // production contract transition needs its own reviewed bridge.
     for (const [head, minimum] of [
       ["20261026070456", "20261021042258"],
       ["20261026182753", "20261021042258"],
@@ -4278,18 +4312,20 @@ test("blank-subject bridge admits only the reviewed boundaries while ordinary re
     ] as const) {
       revision = head;
       floor = minimum;
-      await verify();
-      await verifyHostedReleaseCompatibility(
-        { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
-        inventory,
-        false,
-        false,
-        false,
-        true,
+      await assert.rejects(verify());
+      await assert.rejects(
+        verifyHostedReleaseCompatibility(
+          { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
+          inventory,
+          false,
+          false,
+          false,
+          true,
+        ),
       );
     }
     assert.ok(
-      statements.some((sql) => sql.includes("private.current_schema_state")),
+      !statements.some((sql) => sql.includes("private.current_schema_state")),
     );
     await assert.rejects(
       verifyHostedReleaseCompatibility(

@@ -144,6 +144,13 @@ vi.mock("@provena/integrations/triage/openai-reply-classifier", () => ({
   unavailableReplyClassifier: { classify: vi.fn() },
 }));
 
+vi.mock("../../../lib/exa-sourcing-search", () => ({
+  createExaSourcingPorts: vi.fn(() => ({
+    companyLookup: { lookup: vi.fn(), provider: "exa" },
+    peopleSearch: { provider: "exa", search: vi.fn() },
+  })),
+}));
+
 vi.mock("../../../inngest/accept-reply", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../inngest/accept-reply")>();
@@ -177,6 +184,7 @@ vi.mock("../../../observability", () => {
 });
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
+import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { GET, PUT } from "./route";
 
@@ -315,6 +323,32 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createSendTriageReply).mock.lastCall?.[1].available).toBe(
       true,
     );
+  });
+
+  it("composes the Exa sourcing ports from the loaded config, with and without the key", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+
+    expect((await get()).status).toBe(200);
+    const withoutKey = vi.mocked(createExaSourcingPorts).mock.lastCall?.[0];
+    expect(withoutKey).toBeDefined();
+    expect(withoutKey).not.toHaveProperty("exaApiKey");
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        exaApiKey: "synthetic-exa-key",
+      }),
+    );
+    expect((await get()).status).toBe(200);
+    expect(vi.mocked(createExaSourcingPorts).mock.lastCall?.[0]).toMatchObject({
+      exaApiKey: "synthetic-exa-key",
+    });
   });
 
   it("registers exactly the function ids the deploy workflows assert", async () => {

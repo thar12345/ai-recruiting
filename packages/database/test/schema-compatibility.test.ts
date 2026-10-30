@@ -475,7 +475,10 @@ describe("schema compatibility", () => {
     // Initial reservation refinement preserves the existing helper contract.
     // Blank subjects require compatible readers and serializers before new
     // copy is written; both runtime minima and the ledger floor move together.
-    expect(MAX_SCHEMA_REVISION).toBe("20261028000544");
+    // The Exa chat foundation is additive: every door a deployed build calls
+    // keeps its signature and shape as a wrapper or an in-place patch, so only
+    // the head moves and every floor stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261030163627");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261028000544");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261028000544");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261028000544");

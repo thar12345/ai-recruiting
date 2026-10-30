@@ -264,7 +264,7 @@ export type SourcingResultsRunView = Readonly<{
   requestedByName: string | null;
   /** PRO-462: a run requested by a LinkedIn import is reviewed like a search
    * run but is labelled by its source. */
-  source: "crust_search" | "linkedin_url_import";
+  source: "crust_search" | "exa_search" | "linkedin_url_import";
 }>;
 
 export type SourcingResultsPaginationView = Readonly<{
