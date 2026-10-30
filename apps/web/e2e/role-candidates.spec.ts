@@ -702,7 +702,9 @@ test.describe("the Found by column", () => {
       `/roles/${fixture.roleId}/sourcing?thread=${hal.threadId}`,
     );
     const imported = pipeline.getByRole("row", { name: /Gus Imported/u });
-    await expect(imported.getByText(candidates.foundBy.import)).toBeVisible();
+    await expect(
+      imported.getByText(candidates.foundBy.import, { exact: true }),
+    ).toBeVisible();
     await expect(imported.getByRole("link")).toHaveCount(0);
     for (const name of [/Ivy Spreadsheet/u, /Jon Nowhere/u]) {
       const row = pipeline.getByRole("row", { name });
