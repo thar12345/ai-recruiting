@@ -282,7 +282,7 @@ export interface SourcingExaRunStore {
     jobId: string,
     pageOrdinal: number,
   ) => Promise<ExaSourcingPageClaim>;
-  readonly globalProviderConnectionId: (
+  readonly ensureGlobalProviderConnectionId: (
     provider: "crust" | "exa",
   ) => Promise<string | null>;
   readonly persistExaSourcingRunChunk: (
@@ -624,11 +624,11 @@ export function createSourcingExaRunRepository(
       }
     },
 
-    async globalProviderConnectionId(provider) {
+    async ensureGlobalProviderConnectionId(provider) {
       try {
         if (provider !== "crust" && provider !== "exa") return null;
         const rows = await execute`
-          select private.global_provider_connection_id(${provider}::pg_catalog.text) as "connectionId"
+          select private.ensure_global_provider_connection_id(${provider}::pg_catalog.text) as "connectionId"
         `;
         if (!Array.isArray(rows) || rows.length !== 1) {
           throw new Error("Invalid provider connection result.");
