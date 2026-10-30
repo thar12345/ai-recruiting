@@ -17,6 +17,7 @@ on:
           - submissions
           - outreach
           - weekly_sending
+          - blank_subjects
       confirm_project_ref:
         description: Exact production Supabase project reference
         required: true

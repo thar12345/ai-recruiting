@@ -212,6 +212,37 @@ grant execute on function pg_temp.s112_member_facet() to provena_web;
 select is((select count(*)::integer from private.sequence_current_plan_steps(pg_temp.s112(120))),2,
   'legacy enrollment reads original plan without a migration backfill');
 savepoint before_first_send;
+select is(private.refine_sequence_plan_horizon(pg_temp.s112(120)),0,
+  'an initial plan without first-send evidence keeps its release estimate');
+select pg_temp.confirm_execution(pg_temp.s112(123),'initial-delayed-first-send',now()-interval '1 day');
+select private.record_sequence_slot_fulfillment(
+  (select id from app.sending_observations where provider_resource_id='initial-delayed-first-send'),1,array[pg_temp.s112(123)]);
+select is((select r.ledger_day from app.send_execution_reservations r
+  where r.sequence_step_execution_id=pg_temp.s112(202)
+    and r.superseded_at is null and r.consumed_at is null and r.released_at is null),
+  (select ledger_day from private.plan_remaining_sequence_execution(
+    (select policy_snapshot_json from app.send_release_batches where id=pg_temp.s112(117)),
+    (now()-interval '1 day')::date,3,now())),
+  'initial release follow-up re-anchors to the actual first send without an explicit plan');
+select is((select count(*)::integer from app.sequence_send_plans where sequence_enrollment_id=pg_temp.s112(120)),0,
+  'first-send refinement preserves the initial plan source and version lineage');
+select is((select count(*)::integer from app.send_execution_reservations
+  where sequence_step_execution_id=pg_temp.s112(202) and superseded_at is not null),1,
+  'initial stale estimate is superseded rather than deleted');
+select is((select ledger_day from app.send_release_batches where id=pg_temp.s112(117)),date '2026-09-10',
+  'initial refinement never rewrites the original release day');
+select is(private.refine_sequence_plan_horizon(pg_temp.s112(120)),0,
+  'repeated first-send refinement does not add another future reservation');
+savepoint after_initial_refinement;
+update app.sequence_enrollments set status='stopped',completed_at=now() where id=pg_temp.s112(120);
+select is(private.refine_sequence_plan_horizon(pg_temp.s112(120)),0,
+  'a terminal enrollment cannot gain new reservations');
+rollback to after_initial_refinement;
+update app.send_execution_reservations set released_at=now()
+where sequence_step_execution_id=pg_temp.s112(202) and superseded_at is null;
+select is(private.refine_sequence_plan_horizon(pg_temp.s112(120)),0,
+  'a released obligation is never resurrected by initial refinement');
+rollback to before_first_send;
 select pg_temp.confirm_execution(pg_temp.s112(123),'before-resume','2026-09-10T12:00:00Z');
 select is((select status::text from app.sequence_enrollments where id=pg_temp.s112(120)),'active',
   'one old-version send leaves the enrollment active');
@@ -572,5 +603,9 @@ select is((select status::text from app.sequence_enrollments where id=pg_temp.s1
   'active','confirmed Member Resume returns the same enrollment to active');
 select is((select campaign_version_id from app.sequence_enrollments where id=pg_temp.s112(120)),
   pg_temp.s112(101),'Member Resume never rewrites the original enrollment version');
+select ok(exists(select 1 from app.schema_revisions where revision='20261028000029' and minimum_runtime_revision='20261021042258'),
+  'initial reservation refinement preserves the runtime floor');
+select ok(not has_function_privilege('provena_worker','private.refine_sequence_plan_horizon(uuid)','EXECUTE'),
+  'runtime cannot fabricate reservation refinements directly');
 select * from finish();
 rollback;

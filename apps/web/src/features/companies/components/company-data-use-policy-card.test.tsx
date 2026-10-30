@@ -91,6 +91,15 @@ describe("CompanyDataUsePolicyCard", () => {
     renderWithIntl(<CompanyDataUsePolicyCard view={view()} />);
 
     const region = card();
+    expect(
+      within(region).getByRole("heading", { level: 2, name: copy.title }),
+    ).toBeVisible();
+    expect(
+      within(region).getByRole("heading", {
+        level: 3,
+        name: copy.history.title,
+      }),
+    ).toBeVisible();
     expect(within(region).getByText(copy.status.unknown)).toBeVisible();
     expect(within(region).getByText(copy.excludedBadge)).toBeVisible();
     expect(within(region).getByText(copy.statusNote.unknown)).toBeVisible();

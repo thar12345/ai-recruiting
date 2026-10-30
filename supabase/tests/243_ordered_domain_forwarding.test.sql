@@ -2,7 +2,7 @@ begin;
 select plan(44);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
-select ok(exists(select 1 from app.schema_revisions where revision='20261023192643' and minimum_runtime_revision='20261023192643'), 'forwarding closes older worker runtimes before new purchases');
+select ok(exists(select 1 from app.schema_revisions where revision='20261030175501' and minimum_runtime_revision='20261030175501'), 'forwarding closes older worker runtimes before new purchases');
 select has_column('app','company_sending_domains','forwarding_domain','physical company domains keep the forwarding snapshot');
 select ok(pg_catalog.has_function_privilege('provena_web','private.setup_role_sending(uuid,uuid,uuid,extensions.citext,text,jsonb,text,uuid)','EXECUTE'), 'web can submit explicit forwarding');
 select ok(not exists(select 1 from unnest(array['anon','authenticated','service_role','authenticator','supabase_auth_admin','provena_worker','provena_backup','provena_release_operator']) r where pg_catalog.has_function_privilege(r,'private.setup_role_sending(uuid,uuid,uuid,extensions.citext,text,jsonb,text,uuid)','EXECUTE')), 'other runtimes cannot order domains');

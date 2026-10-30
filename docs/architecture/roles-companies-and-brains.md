@@ -194,6 +194,12 @@ None has a UI. They are migration-recreated in backups.
 - Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
   locks tabs other than Overview unless `role_brains.current_version_id` equals
   `latest_approved_version_id`.
+- The publish checklist reads the Role's sending setup through
+  `loadRoleOutreachSetup` in `apps/web/src/features/roles/role-workspace-data.ts`.
+  A sendable mailbox satisfies the warmed-mailbox prerequisite using the same
+  warm-up, health, usability and sender-identity checks as Outreach. If none is
+  sendable, the prerequisite is incomplete. A failed read is unavailable without
+  hiding the Role.
 
 ## Job description extraction
 
@@ -343,5 +349,3 @@ pipeline including a Ready pool. Reference data is in
   baseline migration.
 - `provider_failure`, `sending_attention` and `manual_triage` tasks are written
   but not shown on `/tasks`.
-- `warmed_inbox` in the publish readiness checklist is passed as `unavailable`
-  in `apps/web/src/features/roles/role-workspace-data.ts`.

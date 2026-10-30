@@ -295,7 +295,7 @@ function parseCopy(
       !uuid(step.id) ||
       !natural(step.position) ||
       !natural(step.dayOffset) ||
-      (step.subject !== null && !text(step.subject)) ||
+      (step.subject !== null && step.subject !== "" && !text(step.subject)) ||
       !text(step.body)
     )
       return null;

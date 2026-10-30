@@ -69,7 +69,9 @@ export function CompanyDataUsePolicyCard({
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
-        <CardTitle id={titleId}>{t("title")}</CardTitle>
+        <CardTitle>
+          <h2 id={titleId}>{t("title")}</h2>
+        </CardTitle>
         <CardDescription>
           {t("description", { company: view.companyName })}
         </CardDescription>

@@ -56,7 +56,7 @@ insert into app.campaign_versions(id,campaign_id,company_id,version_number,schem
 insert into app.campaign_steps(id,campaign_version_id,position,day_offset,
   subject_template,body_template,template_variables_json) values
   (pg_temp.s23(102),pg_temp.s23(101),1,0,'Hello {first_name}',
-    '<p>Hello' || pg_catalog.chr(160) || '{first_name}</p>','["{first_name}"]'),
+    '<p>Hello' || pg_catalog.chr(160) || '{first_name} &amp; team</p>','["{first_name}"]'),
   (pg_temp.s23(103),pg_temp.s23(101),2,3,null,'<p>Following up</p>','[]');
 update app.campaigns set current_version_id=pg_temp.s23(101) where id=pg_temp.s23(71);
 insert into app.people(id,full_name) values(pg_temp.s23(111),'Ada Synthetic');
@@ -91,7 +91,7 @@ insert into app.provider_campaign_serializations(id,provider_campaign_id,campaig
   transition_id,source_version_id,payload_hash,step_mapping_json,desired_generation,
   requested_at,acknowledged_at,prepared_request_hash,pinned_source_json) values
   (pg_temp.s23(116),pg_temp.s23(81),pg_temp.s23(71),pg_temp.s23(115),pg_temp.s23(101),
-    repeat('3',64),jsonb_build_array(jsonb_build_object('body','<p>Hello' || pg_catalog.chr(160) || '{{firstName}}</p>',
+    repeat('3',64),jsonb_build_array(jsonb_build_object('body','<p>Hello' || pg_catalog.chr(160) || '{{firstName}} &amp; team</p>',
       'position',1,'providerDelay',3,'providerStep','0_0_0','sourceStepId',pg_temp.s23(102),
       'sourcePosition',1,'subject','Hello {{firstName}}'),jsonb_build_object('body','<p>Following up</p>',
       'position',2,'providerDelay',0,'providerStep','0_1_0','sourceStepId',pg_temp.s23(103),
@@ -193,7 +193,7 @@ select pg_temp.webhook('retained-followup','2026-09-13T12:00:00Z',repeat('b',64)
 select is(pg_temp.confirm((select id from followup_report)),'recorded','follow-up send is recorded');
 select is((select outcome from private.acknowledge_sending_outbound_evidence(pg_temp.s23(51),
   'retained-first','first-rfc',pg_temp.s23(91)::text,'sender@example.test','ada@example.test',
-  '0_0_0','Hello Ada','<p>Hello Ada</p>','2026-09-10T12:00:00Z','2026-09-10T12:00:05Z',
+  '0_0_0','Hello Ada','<p>Hello Ada & team</p>','2026-09-10T12:00:00Z','2026-09-10T12:00:05Z',
   'unresolved',array[(select id from first_report)],'execution_evidence_not_found','2026-09-10T12:02:00Z')),
   'acknowledged','retain the historical refusal before comparison was corrected');
 select is((select outcome from private.acknowledge_sending_outbound_evidence(pg_temp.s23(51),
@@ -202,8 +202,8 @@ select is((select outcome from private.acknowledge_sending_outbound_evidence(pg_
   'unresolved',array[(select id from followup_report)],'execution_evidence_not_found','2026-09-13T12:02:00Z')),
   'acknowledged','follow-up also remains unresolved without the original subject proof');
 select is((select count(*) from private.sending_outbound_execution_candidates((select id from first_report)) c
-  where c.provider_position=1 and c.subject='Hello Ada' and private.sending_bodies_match(c.body_text,'<p>Hello Ada</p>')),
-  1::bigint,'current comparison can prove the retained first send');
+  where c.provider_position=1 and c.subject='Hello Ada' and private.sending_bodies_match(c.body_text,'<p>Hello Ada & team</p>')),
+  1::bigint,'current comparison proves retained first-send text with provider ampersand and space conversion');
 select ok(private.sequence_slot_send_time(pg_temp.s23(120),2) is null,
   'reproduces the stale progress despite two recorded sends');
 select is((select count(*) from private.sending_outbound_execution_candidates((select id from followup_report)) where provider_position=2),
@@ -218,6 +218,7 @@ create temporary table retained_before as select id,evidence_sha256,acknowledged
   from app.sending_outbound_evidence_acknowledgements where provider_connection_id=pg_temp.s23(51);
 create temporary table message_count_before as select count(*) n from app.messages;
 create temporary table ledger_before as select sum(sent_count) n from app.mailbox_send_ledger;
+create temporary table outbox_before as select count(*) n from app.outbox_events;
 grant select on first_report,followup_report,retained_before,message_count_before,ledger_before to provena_worker;
 set local role provena_worker;
 select is((select outcome from private.retry_retained_sending_attribution(
@@ -240,6 +241,7 @@ select is((select sequence_step_execution_id from app.sending_observations where
   pg_temp.s23(124),'the exact second-step execution is linked');
 select is((select count(*) from app.messages),(select n from message_count_before),'repair creates no additional message');
 select is((select sum(sent_count) from app.mailbox_send_ledger),(select n from ledger_before),'repair never counts or sends another email');
+select is((select count(*) from app.outbox_events),(select n from outbox_before),'repair schedules no new provider side effect');
 select ok(not exists(select 1 from retained_before before join app.sending_outbound_evidence_acknowledgements after using(id)
   where before.evidence_sha256<>after.evidence_sha256 or before.acknowledged_at<>after.acknowledged_at
     or before.retention_expires_at<>after.retention_expires_at),'immutable evidence and retention stay unchanged');

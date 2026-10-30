@@ -13,9 +13,12 @@ export function composeTranscriptMessages(
   return chunkTranscript(input);
 }
 
+import { slackEmailText } from "./email-text.ts";
+
 import {
   bold,
   context,
+  literalTextBlock,
   plainText,
   section,
   type SlackBlock,
@@ -25,6 +28,10 @@ import {
 export function composeFormattedTranscriptMessages(
   input: TranscriptMessagesInput,
 ): readonly Readonly<{ text: string; blocks: readonly SlackBlock[] }>[] {
+  return formatTranscript(input, false);
+}
+
+function formatTranscript(input: TranscriptMessagesInput, readable: boolean) {
   const title = `Email thread with ${input.candidate.slice(0, 300)}, as of ${input.date.slice(0, 64)}`;
   const messages: { text: string; blocks: SlackBlock[] }[] = [];
   let current: { text: string; blocks: SlackBlock[] } = {
@@ -38,6 +45,10 @@ export function composeFormattedTranscriptMessages(
     let continuation = false;
     do {
       let cut = Math.min(body.length, 2400);
+      if (readable && cut < body.length) {
+        const boundary = body.slice(0, cut).match(/\s+\S*$/u)?.index;
+        if (boundary !== undefined && boundary > cut / 2) cut = boundary + 1;
+      }
       if (
         cut < body.length &&
         body.charCodeAt(cut - 1) >= 0xd800 &&
@@ -46,11 +57,11 @@ export function composeFormattedTranscriptMessages(
         cut--;
       const part = body.slice(0, cut);
       body = body.slice(cut);
-      // Slack can collapse newlines inside one plain-text section. Separate
-      // paragraph blocks preserve the email's spacing without interpreting markup.
-      const paragraphs = part.match(/[\s\S]+?(?:\r?\n[ \t]*\r?\n|$)/gu) ?? [
-        "—",
-      ];
+      // Literal rich text retains single line breaks without adding section
+      // spacing. Frozen version 2 deliveries keep their original boundaries.
+      const paragraphs = readable
+        ? [part || "—"]
+        : (part.match(/[\s\S]+?(?:\r?\n[ \t]*\r?\n|$)/gu) ?? ["—"]);
       for (let offset = 0; offset < paragraphs.length; offset += 47) {
         const batch = paragraphs.slice(offset, offset + 47);
         const suffix = continuation ? " · continued" : "";
@@ -66,10 +77,11 @@ export function composeFormattedTranscriptMessages(
         current.blocks.push(
           { type: "divider" },
           section(`${bold(author)} · ${bold(at)}${suffix}`),
-          ...batch.map((paragraph) => ({
-            type: "section" as const,
-            text: plainText(paragraph),
-          })),
+          ...batch.map((paragraph) =>
+            readable
+              ? literalTextBlock(paragraph)
+              : { type: "section" as const, text: plainText(paragraph) },
+          ),
         );
         continuation = true;
       }
@@ -77,4 +89,20 @@ export function composeFormattedTranscriptMessages(
   }
   messages.push(current);
   return messages;
+}
+
+/** Version 3 cleans provider bodies; older frozen deliveries keep their original chunk boundaries. */
+export function composeReadableTranscriptMessages(
+  input: TranscriptMessagesInput,
+) {
+  return formatTranscript(
+    {
+      ...input,
+      lines: input.lines.map((line) => ({
+        ...line,
+        body: slackEmailText(line.body),
+      })),
+    },
+    true,
+  );
 }

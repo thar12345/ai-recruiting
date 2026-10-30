@@ -462,13 +462,26 @@ describe("schema compatibility", () => {
     // retain their contracts; the additive migration keeps the runtime floor.
     // Retained attribution adds worker-only retry doors. The new worker requires
     // this head; existing runtimes remain compatible, so the database floor stays.
+    // Text ampersand normalization replaces an internal helper in place without
+    // changing any door or row shape, so all runtime minimums stay unchanged.
+    // Bounce acknowledgement accepts the separately proven send while preserving
+    // its bounce link. Door signatures and rows remain compatible.
+    // The readable-transcript reader accepts versions 2 and 3, but the database
+    // still emits version 2 while that reader rolls out. Profile lookup and
+    // identity indexes preserve the existing contracts, so every floor stays.
+    // Pending day reconciliation preserves the existing worker signature and
+    // outcomes; no runtime depends on a new door or row shape.
+    // Completion identity repair adds no runtime door or state shape.
+    // Initial reservation refinement preserves the existing helper contract.
+    // Blank subjects require compatible readers and serializers before new
+    // copy is written; both runtime minima and the ledger floor move together.
     // Forwarding adds read doors used by both runtimes and an explicit setup
     // overload. Older workers omit forwarding on paid orders, so both runtime
     // minimums and the ledger floor advance before new orders can be admitted.
-    expect(MAX_SCHEMA_REVISION).toBe("20261023192643");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261023192643");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261023192643");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261023192643");
+    expect(MAX_SCHEMA_REVISION).toBe("20261030175501");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030175501");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030175501");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030175501");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

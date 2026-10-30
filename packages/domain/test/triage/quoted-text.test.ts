@@ -112,4 +112,29 @@ describe("splitTriageQuotedText", () => {
       visible: "Sounds good.",
     });
   });
+
+  it("collapses an attributed quoted tail in flattened provider text", () => {
+    const visible = "No thanks Sent from my phone";
+    const quoted =
+      "> On Oct 25, 2026, at 11:17 AM, Alex <alex@example.test> wrote: > Following up. > Earlier message.";
+    expect(splitTriageQuotedText(`${visible} ${quoted}`)).toEqual({
+      visible,
+      quoted,
+    });
+  });
+
+  it("does not collapse an inline comparison or a sentence about writing", () => {
+    for (const body of [
+      "My target is > 200. On reflection, I wrote: no thanks.",
+      "You wrote: > Is this interesting? Yes, please send details.",
+      "> On reflection, I wrote: no thanks for now.",
+      "> On Oct 25, 2026, at 11:17 AM, Alex <alex@example.test> wrote: > Earlier message.",
+      "My response\n> On Oct 25, 2026, Alex <alex@example.test> wrote: > Question\nAn inline answer.",
+    ]) {
+      expect(splitTriageQuotedText(body)).toEqual({
+        visible: body,
+        quoted: null,
+      });
+    }
+  });
 });

@@ -381,6 +381,13 @@ describe("claimTriageReplySend", () => {
     expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([ids.send, ids.send]);
   });
 
+  it("retains an evidenced empty subject for a reply", async () => {
+    const { port } = repository([{ ...claimed, subject: "" }]);
+    await expect(
+      port.claimTriageReplySend({ now, sendId: ids.send }),
+    ).resolves.toMatchObject({ outcome: "claimed", claim: { subject: "" } });
+  });
+
   it.each([
     [{ ...emptyClaim }, { outcome: "not_found" }],
     [

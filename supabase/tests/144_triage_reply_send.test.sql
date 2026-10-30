@@ -31,7 +31,7 @@
 --   same way);
 -- - an elapsed lease and a send queued a day ago (time passing).
 begin;
-select plan(160);
+select plan(165);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -812,6 +812,27 @@ select ok(
     "recipientSuppressed": null, "recipientUnverified": null, "replyComposer": null,
     "replySendBlockedBySiblingThread": null, "submissionInFlight": null}'::jsonb,
   'reply sending is available, and an unmatched thread has no reply-send facts');
+
+savepoint blank_reply_subject;
+update app.messages set subject='' where conversation_id=pg_temp.k('c1');
+update app.conversations set subject_snapshot='' where id=pg_temp.k('c1');
+select is(private.triage_reply_subject(pg_temp.k('c1'),pg_temp.m('r1')), '', 'known empty thread subject remains empty for a reply');
+set local role provena_web;
+insert into tr select 'rs-blank', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c1'), pg_temp.kn('c1'), pg_temp.tid(6190), pg_temp.tid(900),
+  'Thanks for asking.', null, true) as r;
+set local role provena_migrator;
+select is(pg_temp.dv('rs-blank','outcome'),'queued','an authorized reply can be queued on a subjectless thread');
+select is((select subject from app.triage_reply_sends where id=pg_temp.du('rs-blank','send_id')),'','the frozen reply intent preserves the empty subject');
+set local role provena_worker;
+select is((select subject from private.claim_triage_reply_send(pg_temp.du('rs-blank','send_id'))),'','the claimed reply carries the same empty subject');
+set local role provena_migrator;
+rollback to savepoint blank_reply_subject;
+savepoint missing_reply_subject;
+update app.messages set subject=null where conversation_id=pg_temp.k('c1');
+update app.conversations set subject_snapshot=null where id=pg_temp.k('c1');
+select is(private.triage_reply_subject(pg_temp.k('c1'),pg_temp.m('r1')), null::text, 'unknown subject evidence still fails closed');
+rollback to savepoint missing_reply_subject;
 
 set local role provena_web;
 insert into tr select 'rs-1', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),

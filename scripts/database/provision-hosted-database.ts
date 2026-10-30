@@ -28,6 +28,7 @@ import type {
   CompatibilityRevision,
 } from "./local-database-state.js";
 import type { MigrationFile } from "./migration-contract.js";
+import { provisionOutreachIndexMigration } from "./outreach-maintenance-index.js";
 import { repositoryRoot, supabaseCliEntrypoint } from "./supabase-cli.js";
 
 const failureMessage = "Hosted database provisioning failed.";
@@ -41,6 +42,10 @@ interface SupabaseCommandResult {
 }
 
 interface HostedDatabaseProvisioningDependencies {
+  readonly applyOutreachIndexMigration: (
+    config: HostedDatabaseProvisioningConfig,
+    inventory: readonly MigrationFile[],
+  ) => Promise<void>;
   readonly loadConfig: (
     environmentName: HostedEnvironment,
   ) => HostedDatabaseProvisioningConfig;
@@ -366,97 +371,18 @@ function isReviewedScopedSendingContractBridge(
   );
 }
 
+// Retain the staging selector while pinning its admission to the current bridge.
 function isReviewedSlackContractBridge(
   fromCurrent: string | null,
   fromMinimum: string | null,
   toCurrent: string,
   toMinimum: string,
 ): boolean {
-  if (
-    toCurrent !== "20261021042258" ||
-    toMinimum !== "20261021042258" ||
-    fromCurrent === null ||
-    fromMinimum === null ||
-    fromCurrent < "20261001030000" ||
-    fromCurrent > toCurrent
-  )
-    return false;
-  // Only the exact reviewed source and forward-recovery boundaries are valid.
-  const boundaries = [
-    ["20261001030000", "20261001020000"],
-    ["20261002020000", "20261001020000"],
-    ["20261002030000", "20261001020000"],
-    ["20261002040000", "20261002040000"],
-    ["20261002050000", "20261002040000"],
-    ["20261002060000", "20261002040000"],
-    ["20261002070000", "20261002070000"],
-    ["20261002080000", "20261002070000"],
-    ["20261002090000", "20261002070000"],
-    ["20261003000000", "20261003000000"],
-    ["20261003010000", "20261003010000"],
-    ["20261004000000", "20261004000000"],
-    ["20261004050000", "20261004050000"],
-    ["20261005000000", "20261005000000"],
-    ["20261005010000", "20261005010000"],
-    ["20261005020000", "20261005020000"],
-    ["20261005030000", "20261005030000"],
-    ["20261006000000", "20261006000000"],
-    ["20261007000000", "20261007000000"],
-    ["20261008000000", "20261008000000"],
-    ["20261008010000", "20261008010000"],
-    ["20261009000000", "20261009000000"],
-    ["20261010000000", "20261010000000"],
-    ["20261012063651", "20261010000000"],
-    ["20261012150000", "20261012150000"],
-    ["20261012150100", "20261012150000"],
-    ["20261012150200", "20261012150000"],
-    ["20261012150300", "20261012150000"],
-    ["20261012150400", "20261012150000"],
-    ["20261012150500", "20261012150000"],
-    ["20261012150600", "20261012150000"],
-    ["20261012150700", "20261012150000"],
-    ["20261012150800", "20261012150000"],
-    ["20261012150900", "20261012150000"],
-    ["20261012151000", "20261012150000"],
-    ["20261012204026", "20261012150000"],
-    ["20261012204221", "20261012204221"],
-    ["20261012220000", "20261012204221"],
-    ["20261012231252", "20261012204221"],
-    ["20261013070000", "20261012204221"],
-    ["20261013071000", "20261012204221"],
-    ["20261013194934", "20261013194934"],
-    ["20261013221711", "20261013194934"],
-    ["20261013221715", "20261013221715"],
-    ["20261014175208", "20261013221715"],
-    ["20261014222656", "20261014222656"],
-    ["20261015033448", "20261014222656"],
-    ["20261015034200", "20261014222656"],
-    ["20261015034938", "20261014222656"],
-    ["20261015035609", "20261014222656"],
-    ["20261015231424", "20261014222656"],
-    ["20261016054857", "20261014222656"],
-    ["20261017021311", "20261014222656"],
-    ["20261019032012", "20261019032012"],
-    ["20261019035514", "20261019035514"],
-    ["20261019064524", "20261019064524"],
-    ["20261019162524", "20261019064524"],
-    ["20261019172537", "20261019064524"],
-    ["20261020042521", "20261019064524"],
-    ["20261020142140", "20261019064524"],
-    ["20261020145703", "20261019064524"],
-    ["20261020164250", "20261019064524"],
-    ["20261020164441", "20261019064524"],
-    ["20261020164531", "20261019064524"],
-    ["20261020221139", "20261019064524"],
-    ["20261021003621", "20261019064524"],
-    ["20261021003749", "20261021003749"],
-    ["20261021003753", "20261021003753"],
-    ["20261021042027", "20261021003753"],
-    ["20261021042258", "20261021042258"],
-  ] as const;
-  return boundaries.some(
-    ([revision, minimum]) =>
-      revision === fromCurrent && minimum === fromMinimum,
+  return isReviewedOutreachContractBridge(
+    fromCurrent,
+    fromMinimum,
+    toCurrent,
+    toMinimum,
   );
 }
 
@@ -485,16 +411,17 @@ export function isReviewedOutreachContractBridge(
   targetMinimumRuntimeRevision: string,
 ): boolean {
   if (
-    targetRevision !== "20261021042258" ||
-    targetMinimumRuntimeRevision !== "20261021042258"
+    targetRevision !== "20261028000544" ||
+    targetMinimumRuntimeRevision !== "20261028000544"
   )
     return false;
   return [
-    ["20261021003621", "20261019064524"],
-    ["20261021003749", "20261021003749"],
-    ["20261021003753", "20261021003753"],
-    ["20261021042027", "20261021003753"],
-    ["20261021042258", "20261021042258"],
+    ["20261026070456", "20261021042258"],
+    ["20261026182753", "20261021042258"],
+    ["20261027234351", "20261021042258"],
+    ["20261027235255", "20261021042258"],
+    ["20261028000029", "20261021042258"],
+    ["20261028000544", "20261028000544"],
   ].some(
     ([revision, floor]) =>
       currentRevision === revision && minimumRuntimeRevision === floor,
@@ -545,7 +472,9 @@ export async function verifyHostedReleaseCompatibility(
     fail();
   if (
     slackContractBridge &&
-    (checkedHead !== "20261021042258" || checkedFloor !== "20261021042258")
+    (config.projectRef !== "awlmdhtbmdygijyshhyp" ||
+      checkedHead !== "20261028000544" ||
+      checkedFloor !== "20261028000544")
   )
     fail();
   if (
@@ -568,8 +497,8 @@ export async function verifyHostedReleaseCompatibility(
     outreachContractBridge &&
     (config.environment !== "production" ||
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261021042258" ||
-      checkedFloor !== "20261021042258")
+      checkedHead !== "20261028000544" ||
+      checkedFloor !== "20261028000544")
   )
     fail();
   const versions = inventory.map(({ version }) => version);
@@ -1898,11 +1827,15 @@ export async function runHostedDatabaseProvisioningCli(
     if (
       !successful(
         dependencies.runSupabase([...migrationArguments, "--dry-run"], false),
-      ) ||
-      !successful(dependencies.runSupabase(migrationArguments, false))
+      )
     ) {
       fail();
     }
+    if (mode === "--apply-outreach-contract-bridge") {
+      await dependencies.applyOutreachIndexMigration(config, inventory);
+    }
+    if (!successful(dependencies.runSupabase(migrationArguments, false)))
+      fail();
 
     await dependencies.provisionAndVerify(config, inventory);
     dependencies.stdout(
@@ -1961,6 +1894,7 @@ if (
   import.meta.url === pathToFileURL(invokedModule).href
 ) {
   void runHostedDatabaseProvisioningCli(process.argv.slice(2), {
+    applyOutreachIndexMigration: provisionOutreachIndexMigration,
     loadConfig: (environmentName) =>
       loadHostedDatabaseProvisioningConfig(environmentName),
     nowMilliseconds: () => performance.now(),

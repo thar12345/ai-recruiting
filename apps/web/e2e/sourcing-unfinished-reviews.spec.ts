@@ -146,8 +146,8 @@ test("picks an unfinished run from the run picker and opens it on Review", async
     "pro-365-b",
   );
   const { roleId } = fixture;
-  const sendToOutreach = page.getByRole("link", {
-    name: /^Send \d+ to Outreach$/u,
+  const viewInOutreach = page.getByRole("link", {
+    name: sourcing.reviewRuns.viewInOutreach.replace("{count, number}", "1"),
   });
 
   // The newest chat's run has people to decide, so the tab opens on Review
@@ -156,7 +156,7 @@ test("picks an unfinished run from the run picker and opens it on Review", async
   await openReviewStep(page);
   await expectViewedChat(page, "NYC sellers");
   await expect(reviewRunPicker(page)).toHaveText(/^Run 2 · .+ · 2 undecided$/u);
-  await expect(sendToOutreach).toHaveCount(0);
+  await expect(viewInOutreach).toHaveCount(0);
 
   // The run on screen comes first, then the Role's other unfinished runs,
   // each named for its chat when it is another one.
@@ -184,7 +184,7 @@ test("picks an unfinished run from the run picker and opens it on Review", async
 
   await approveCandidate(page, approveAndNextButton(page));
   await expectReviewProgress(page, { undecided: 2, ready: 1 });
-  await expect(sendToOutreach).toHaveAttribute(
+  await expect(viewInOutreach).toHaveAttribute(
     "href",
     `/roles/${roleId}/outreach`,
   );

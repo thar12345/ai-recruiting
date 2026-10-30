@@ -130,26 +130,41 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("weekly sending maintenance retires after its pinned target", async () => {
+test("blank-subject maintenance retires before platform access when the checked head advances", async () => {
   let calls = 0;
-  for (const target of [
-    environment,
-    {
-      ...environment,
-      APP_VERSION: "a".repeat(40),
-      GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
-    },
+  const candidate = {
+    ...environment,
+    APP_VERSION: "a".repeat(40),
+    GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
+  };
+  await assert.rejects(
+    verifyOutreachProductionMaintenance(candidate, async () => {
+      calls++;
+    }),
+    /outreach_production_maintenance_preflight_failed/u,
+  );
+  assert.equal(calls, 0);
+  for (const patch of [
+    { APP_ENV: "staging" },
+    { APP_VERSION: "b".repeat(40) },
+    { GITHUB_REF: "refs/heads/main" },
+    { SUPABASE_PROJECT_REF: "awlmdhtbmdygijyshhyp" },
+    { INNGEST_ENVIRONMENT: "staging" },
+    ...[
+      "SENDING_RELEASE_ENABLED",
+      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
+      "SND06_INACTIVE_CAMPAIGN_ENABLED",
+      "TRIAGE_REPLY_SEND_ENABLED",
+      "SLACK_CLIENT_APPROVAL_ENABLED",
+    ].map((name) => ({ [name]: "1" })),
   ]) {
     await assert.rejects(
-      verifyOutreachProductionMaintenance(target, async () => {
-        calls++;
-      }),
-      /outreach_production_maintenance_preflight_failed/u,
+      verifyOutreachProductionMaintenance(
+        { ...candidate, ...patch },
+        async () => {
+          assert.fail("invalid maintenance must refuse before platform access");
+        },
+      ),
     );
   }
-  assert.equal(
-    calls,
-    0,
-    "an additive release cannot reuse the retired maintenance exception",
-  );
 });

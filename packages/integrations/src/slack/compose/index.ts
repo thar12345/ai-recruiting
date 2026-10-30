@@ -35,6 +35,7 @@ export {
 export {
   composeTranscriptMessages,
   composeFormattedTranscriptMessages,
+  composeReadableTranscriptMessages,
   type TranscriptMessagesInput,
 } from "./transcript.ts";
 export {

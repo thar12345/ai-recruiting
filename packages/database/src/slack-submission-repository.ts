@@ -158,7 +158,7 @@ export function createSlackSubmissionRepository(
           "employerName",
           "employerLogoUrl",
         ]);
-        if (visual.version !== 2) return fail();
+        if (visual.version !== 2 && visual.version !== 3) return fail();
         const image = (value: unknown): string => {
           const parsed = text(value, 2048);
           try {
@@ -175,7 +175,7 @@ export function createSlackSubmissionRepository(
           return fail();
         };
         presentation = Object.freeze({
-          version: 2,
+          version: visual.version,
           photoUrl: nullable(visual.photoUrl, image),
           employerName: nullable(visual.employerName, text),
           employerLogoUrl: nullable(visual.employerLogoUrl, image),

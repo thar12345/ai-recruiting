@@ -45,32 +45,54 @@ const document = {
 };
 
 describe("Slack submission repository", () => {
-  it("reads frozen visuals and rejects invalid image addresses", async () => {
-    const presentation = {
-      version: 2,
-      photoUrl: "https://media.example.invalid/photo.jpg",
-      employerName: "Example Labs",
-      employerLogoUrl: "https://media.example.invalid/logo.jpg",
-    };
+  it("refuses unknown transcript formatter versions", async () => {
     const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
-      { loaded: { ...document, presentation } },
-    ]);
-    const store = createSlackSubmissionRepository(execute, fail);
-    await expect(store.loadSubmissionDelivery(id)).resolves.toMatchObject({
-      presentation,
-    });
-    execute.mockResolvedValueOnce([
       {
         loaded: {
           ...document,
-          presentation: { ...presentation, photoUrl: "javascript:alert(1)" },
+          presentation: {
+            version: 4,
+            photoUrl: null,
+            employerName: null,
+            employerLogoUrl: null,
+          },
         },
       },
     ]);
-    await expect(store.loadSubmissionDelivery(id)).rejects.toThrow(
-      "safe database error",
-    );
+    await expect(
+      createSlackSubmissionRepository(execute, fail).loadSubmissionDelivery(id),
+    ).rejects.toThrow();
   });
+
+  it.each([2, 3])(
+    "reads version %i visuals and rejects invalid image addresses",
+    async (version) => {
+      const presentation = {
+        version,
+        photoUrl: "https://media.example.invalid/photo.jpg",
+        employerName: "Example Labs",
+        employerLogoUrl: "https://media.example.invalid/logo.jpg",
+      };
+      const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
+        { loaded: { ...document, presentation } },
+      ]);
+      const store = createSlackSubmissionRepository(execute, fail);
+      await expect(store.loadSubmissionDelivery(id)).resolves.toMatchObject({
+        presentation,
+      });
+      execute.mockResolvedValueOnce([
+        {
+          loaded: {
+            ...document,
+            presentation: { ...presentation, photoUrl: "javascript:alert(1)" },
+          },
+        },
+      ]);
+      await expect(store.loadSubmissionDelivery(id)).rejects.toThrow(
+        "safe database error",
+      );
+    },
+  );
   it("loads exact frozen sensitive content, original destination and partial progress", async () => {
     const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
       { loaded: document },

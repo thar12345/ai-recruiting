@@ -1052,6 +1052,37 @@ describe("unknown dispatch and settlement remain distinct", () => {
 });
 
 describe("strict immutable boundaries", () => {
+  it.each(["update", "configure_day", "activate"] as const)(
+    "preserves an intentionally blank first subject through %s preparation",
+    async (operation) => {
+      const value = source();
+      const blankSubjectSource = {
+        ...value,
+        copy: {
+          ...value.copy,
+          steps: value.copy.steps.map((step) =>
+            step.position === 1 ? { ...step, subject: "" } : step,
+          ),
+        },
+      };
+      const metadata = identity(operation, 1, "resume");
+      const prepared = await prepare(
+        operation,
+        1,
+        blankSubjectSource,
+        metadata,
+      );
+      if (!("copy" in prepared.source))
+        throw new Error("Expected campaign copy");
+      expect(prepared.source.copy.steps[0]?.subject).toBe("");
+      expect(
+        prepared.serialization?.sequences[0]?.steps[0]?.variants[0].subject,
+      ).toBe("");
+      expect(prepared.intent.requestHash).not.toBe(
+        (await prepare(operation, 1, value, metadata)).intent.requestHash,
+      );
+    },
+  );
   it("the digest binds total/day/copy/recipient/scope independently of request ID", async () => {
     const baseline = await prepare();
     const variants: SendingDayPolicySource[] = [
