@@ -28,7 +28,6 @@ import type {
   CompatibilityRevision,
 } from "./local-database-state.js";
 import type { MigrationFile } from "./migration-contract.js";
-import { provisionOutreachIndexMigration } from "./outreach-maintenance-index.js";
 import { repositoryRoot, supabaseCliEntrypoint } from "./supabase-cli.js";
 
 const failureMessage = "Hosted database provisioning failed.";
@@ -42,10 +41,6 @@ interface SupabaseCommandResult {
 }
 
 interface HostedDatabaseProvisioningDependencies {
-  readonly applyOutreachIndexMigration: (
-    config: HostedDatabaseProvisioningConfig,
-    inventory: readonly MigrationFile[],
-  ) => Promise<void>;
   readonly loadConfig: (
     environmentName: HostedEnvironment,
   ) => HostedDatabaseProvisioningConfig;
@@ -411,17 +406,15 @@ export function isReviewedOutreachContractBridge(
   targetMinimumRuntimeRevision: string,
 ): boolean {
   if (
-    targetRevision !== "20261028000544" ||
-    targetMinimumRuntimeRevision !== "20261028000544"
+    targetRevision !== "20261030202059" ||
+    targetMinimumRuntimeRevision !== "20261030202059"
   )
     return false;
   return [
-    ["20261026070456", "20261021042258"],
-    ["20261026182753", "20261021042258"],
-    ["20261027234351", "20261021042258"],
-    ["20261027235255", "20261021042258"],
-    ["20261028000029", "20261021042258"],
     ["20261028000544", "20261028000544"],
+    ["20261030175501", "20261030175501"],
+    ["20261030183436", "20261030175501"],
+    ["20261030202059", "20261030202059"],
   ].some(
     ([revision, floor]) =>
       currentRevision === revision && minimumRuntimeRevision === floor,
@@ -473,8 +466,8 @@ export async function verifyHostedReleaseCompatibility(
   if (
     slackContractBridge &&
     (config.projectRef !== "awlmdhtbmdygijyshhyp" ||
-      checkedHead !== "20261028000544" ||
-      checkedFloor !== "20261028000544")
+      checkedHead !== "20261030202059" ||
+      checkedFloor !== "20261030202059")
   )
     fail();
   if (
@@ -497,8 +490,8 @@ export async function verifyHostedReleaseCompatibility(
     outreachContractBridge &&
     (config.environment !== "production" ||
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261028000544" ||
-      checkedFloor !== "20261028000544")
+      checkedHead !== "20261030202059" ||
+      checkedFloor !== "20261030202059")
   )
     fail();
   const versions = inventory.map(({ version }) => version);
@@ -1831,9 +1824,6 @@ export async function runHostedDatabaseProvisioningCli(
     ) {
       fail();
     }
-    if (mode === "--apply-outreach-contract-bridge") {
-      await dependencies.applyOutreachIndexMigration(config, inventory);
-    }
     if (!successful(dependencies.runSupabase(migrationArguments, false)))
       fail();
 
@@ -1894,7 +1884,6 @@ if (
   import.meta.url === pathToFileURL(invokedModule).href
 ) {
   void runHostedDatabaseProvisioningCli(process.argv.slice(2), {
-    applyOutreachIndexMigration: provisionOutreachIndexMigration,
     loadConfig: (environmentName) =>
       loadHostedDatabaseProvisioningConfig(environmentName),
     nowMilliseconds: () => performance.now(),

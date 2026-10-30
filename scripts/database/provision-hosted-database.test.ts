@@ -3218,9 +3218,6 @@ test("staging exception previews cannot mutate and production cannot select them
   const dependencies = {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
-    applyOutreachIndexMigration: async () => {
-      assert.fail("unexpected index migration outside Outreach apply");
-    },
     provisionAndVerify: async () => {
       assert.fail("preview must not provision");
     },
@@ -3319,9 +3316,6 @@ test("runs the complete hosted staging provisioning sequence", async () => {
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => time,
-    applyOutreachIndexMigration: async () => {
-      assert.fail("unexpected index migration outside Outreach apply");
-    },
     provisionAndVerify: async (received, receivedInventory) => {
       assert.equal(received, config);
       assert.equal(receivedInventory, inventory);
@@ -3465,9 +3459,6 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
       return { ...config, environment };
     },
     nowMilliseconds: () => 0,
-    applyOutreachIndexMigration: async () => {
-      assert.fail("unexpected index migration outside Outreach apply");
-    },
     provisionAndVerify: async () => undefined,
     readInventory: async () => inventory,
     runSupabase: (arguments_: readonly string[]) => {
@@ -3527,9 +3518,6 @@ test("stops before contacting Supabase when config resolves another target", asy
   const exitCode = await runHostedDatabaseProvisioningCli(["production"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
-    applyOutreachIndexMigration: async () => {
-      assert.fail("unexpected index migration outside Outreach apply");
-    },
     provisionAndVerify: async () => undefined,
     readInventory: async () => inventory,
     runSupabase: () => {
@@ -3555,9 +3543,6 @@ test("stops before mutation when the hosted target is not exact", async () => {
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
-    applyOutreachIndexMigration: async () => {
-      assert.fail("unexpected index migration outside Outreach apply");
-    },
     provisionAndVerify: async () => {
       provisioned = true;
     },
@@ -3582,9 +3567,6 @@ test("stops before contacting Supabase when migration inputs are unavailable", a
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
-    applyOutreachIndexMigration: async () => {
-      assert.fail("unexpected index migration outside Outreach apply");
-    },
     provisionAndVerify: async () => undefined,
     readInventory: () => Promise.reject(new Error("uncommitted")),
     runSupabase: () => {
@@ -3607,9 +3589,6 @@ test("rejects an incompatible hosted schema before any mutable command", async (
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => 0,
-    applyOutreachIndexMigration: async () => {
-      assert.fail("unexpected index migration outside Outreach apply");
-    },
     provisionAndVerify: async () => {
       provisioned = true;
     },
@@ -3639,9 +3618,6 @@ test("stops when TLS enforcement cannot be proved", async () => {
   const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
     loadConfig: () => config,
     nowMilliseconds: () => time,
-    applyOutreachIndexMigration: async () => {
-      assert.fail("unexpected index migration outside Outreach apply");
-    },
     provisionAndVerify: async () => {
       provisioned = true;
     },
@@ -3685,9 +3661,6 @@ test("stops when migration or runtime verification fails", async () => {
     const exitCode = await runHostedDatabaseProvisioningCli([environment], {
       loadConfig: () => ({ ...config, environment }),
       nowMilliseconds: () => 0,
-      applyOutreachIndexMigration: async () => {
-        assert.fail("unexpected index migration outside Outreach apply");
-      },
       provisionAndVerify: async () => {
         provisioned = true;
         if (failurePoint === "runtime") throw new Error("unavailable");
@@ -3970,9 +3943,6 @@ test("production Sourcing preview reads project and compatibility without changi
   const dependencies = {
     loadConfig: () => production,
     nowMilliseconds: () => 0,
-    applyOutreachIndexMigration: async () => {
-      assert.fail("unexpected index migration outside Outreach apply");
-    },
     provisionAndVerify: async () => {
       assert.fail("preview must not provision");
     },
@@ -4158,31 +4128,25 @@ test("retired production submission bridge stays closed once the head moves past
   }
 });
 
-test("Outreach bridge accepts only the reviewed source and resumable migration boundaries", () => {
-  for (const [head, floor] of [
-    ["20261026070456", "20261021042258"],
-    ["20261026182753", "20261021042258"],
-    ["20261027234351", "20261021042258"],
-    ["20261027235255", "20261021042258"],
-    ["20261028000029", "20261021042258"],
+test("Company Brain maintenance accepts exact source and resumable boundaries only", () => {
+  const target = "20261030202059";
+  const accepted = [
     ["20261028000544", "20261028000544"],
-  ] as const) {
+    ["20261030175501", "20261030175501"],
+    ["20261030183436", "20261030175501"],
+    [target, target],
+  ] as const;
+  for (const [head, floor] of accepted) {
     assert.equal(
-      isReviewedOutreachContractBridge(
-        head,
-        floor,
-        "20261028000544",
-        "20261028000544",
-      ),
+      isReviewedOutreachContractBridge(head, floor, target, target),
       true,
     );
     assert.equal(
-      isReviewedOutreachContractBridge(
-        head,
-        floor,
-        "20261028000545",
-        "20261028000544",
-      ),
+      isReviewedOutreachContractBridge(head, floor, "20261030202060", target),
+      false,
+    );
+    assert.equal(
+      isReviewedOutreachContractBridge(head, floor, target, "20261028000544"),
       false,
     );
     assert.equal(
@@ -4190,44 +4154,27 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
         head,
         floor,
         "20261028000544",
-        "20261021042258",
+        "20261028000544",
       ),
       false,
     );
   }
   for (const [head, floor] of [
     [null, null],
-    ["20261026070456", "20261026070456"],
-    ["20261026182753", "20261028000544"],
-    ["20261027234350", "20261021042258"],
-    ["20261028000544", "20261021042258"],
-    ["20261028000545", "20261028000544"],
-    ["20261021003621", "20261021003621"],
-    ["20261021003749", "20261019064524"],
-    ["20261021042027", "20261021042027"],
-    ["20261021042258", "20261021003753"],
-    ["20261017021311", "20261014222656"],
-    ["20261017021311", "20261017021311"],
-    ["20261014222656", "20261014222656"],
-    ["20261019162524", "20261014222656"],
-    ["20261019162524", "20261019032012"],
-    ["20261019172537", "20261019032012"],
-    ["20261019064524", "20261019035514"],
-    ["20261019172538", "20261019064524"],
-  ] as const) {
+    ["20261026070456", "20261021042258"],
+    ["20261030175501", "20261028000544"],
+    ["20261030183436", "20261030183436"],
+    ["20261030183437", "20261030175501"],
+    [target, "20261030175501"],
+    ["20261030202060", target],
+  ] as const)
     assert.equal(
-      isReviewedOutreachContractBridge(
-        head,
-        floor,
-        "20261028000544",
-        "20261028000544",
-      ),
+      isReviewedOutreachContractBridge(head, floor, target, target),
       false,
     );
-  }
 });
 
-test("blank-subject bridges stay retired and forwarding requires its runtime floor", async () => {
+test("Company Brain bridge confines source and runtime windows while older sources stay retired", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261026070456";
   let floor = "20261021042258";
@@ -4292,7 +4239,6 @@ test("blank-subject bridges stay retired and forwarding requires its runtime flo
       ["20261027234351", "20261021042258"],
       ["20261027235255", "20261021042258"],
       ["20261028000029", "20261021042258"],
-      ["20261028000544", "20261028000544"],
     ] as const) {
       revision = head;
       floor = minimum;
@@ -4308,21 +4254,24 @@ test("blank-subject bridges stay retired and forwarding requires its runtime flo
         ),
       );
     }
-    assert.equal(
-      statements.length,
-      0,
-      "retired bridges refuse before connecting",
-    );
-    await assert.rejects(
-      verifyHostedReleaseCompatibility(
-        config,
+    for (const [head, minimum] of [
+      ["20261028000544", "20261028000544"],
+      ["20261030175501", "20261030175501"],
+      ["20261030183436", "20261030175501"],
+      [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      await verify();
+      await verifyHostedReleaseCompatibility(
+        { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
         inventory,
         false,
         false,
         false,
         true,
-      ),
-    );
+      );
+    }
     revision = "20261021042258";
     floor = "20261021042258";
     await assert.rejects(
@@ -4398,9 +4347,6 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
   const dependencies = {
     loadConfig: () => production,
     nowMilliseconds: () => 0,
-    applyOutreachIndexMigration: async () => {
-      calls.push("outreach-index");
-    },
     provisionAndVerify: async () => {
       calls.push("provision");
     },
@@ -4461,7 +4407,6 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
     "compatibility",
     "ssl-enforcement get",
     "db push --dry-run",
-    "outreach-index",
     "db push",
     "provision",
   ]);
@@ -4471,9 +4416,11 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
       ["production", "--apply-outreach-contract-bridge"],
       {
         ...dependencies,
-        applyOutreachIndexMigration: async () => {
-          calls.push("outreach-index");
-          throw new Error("synthetic execution failure");
+        runSupabase: (args: readonly string[]) => {
+          const result = dependencies.runSupabase(args);
+          return args[0] === "db" && !args.includes("--dry-run")
+            ? { status: 1 }
+            : result;
         },
       },
     ),
@@ -4484,7 +4431,7 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
     "compatibility",
     "ssl-enforcement get",
     "db push --dry-run",
-    "outreach-index",
+    "db push",
   ]);
   calls.length = 0;
   for (const mode of [
