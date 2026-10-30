@@ -283,23 +283,140 @@ values (
 
 reset role;
 
-create function pg_temp.listed_found_by(person_name text)
+-- The doors are granted to the web runtime only, so every read below is made as
+-- provena_web. The results are kept in psql variables, which the postgres role
+-- asserts on after the role is reset.
+select
+  (select candidacy_id from found_by_candidacy where person_number = 1) as c1,
+  (select candidacy_id from found_by_candidacy where person_number = 2) as c2,
+  (select candidacy_id from found_by_candidacy where person_number = 3) as c3,
+  (select candidacy_id from found_by_candidacy where person_number = 4) as c4,
+  (select candidacy_id from found_by_candidacy where person_number = 5) as c5
+\gset
+
+grant provena_web to postgres with inherit false, set true;
+set local role provena_web;
+
+select pg_catalog.jsonb_agg(loaded.row_json) as listed
+from private.load_role_candidates_v2(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031',
+  null, 0, 100
+) as loaded
+where loaded.row_json is not null
+\gset
+
+select loaded.summary_json as summary
+from private.load_role_candidates_v2(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031',
+  null, 0, 100
+) as loaded
+where loaded.summary_json is not null
+\gset
+
+select pg_catalog.jsonb_agg(loaded.row_json) as listed_v1
+from private.load_role_candidates(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031',
+  null, 0, 100
+) as loaded
+where loaded.row_json is not null
+\gset
+
+select loaded.outcome as forbidden_list
+from private.load_role_candidates_v2(
+  '00000000-0000-4000-8000-000000243011',
+  pg_catalog.gen_random_uuid(),
+  '00000000-0000-4000-8000-000000243031',
+  null, 0, 100
+) as loaded
+\gset
+
+select loaded.outcome as invalid_list
+from private.load_role_candidates_v2(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031',
+  null, 0, 0
+) as loaded
+\gset
+
+select detail.detail_json as d1
+from private.load_role_candidate_detail_v2(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031', :'c1') as detail
+\gset
+
+select detail.detail_json as d2
+from private.load_role_candidate_detail_v2(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031', :'c2') as detail
+\gset
+
+select detail.outcome as o3
+from private.load_role_candidate_detail_v2(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031', :'c3') as detail
+\gset
+
+select detail.detail_json as d4
+from private.load_role_candidate_detail_v2(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031', :'c4') as detail
+\gset
+
+select detail.detail_json as d5
+from private.load_role_candidate_detail_v2(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031', :'c5') as detail
+\gset
+
+select detail.detail_json as d1_v1
+from private.load_role_candidate_detail(
+  '00000000-0000-4000-8000-000000243011',
+  '00000000-0000-4000-8000-000000243001',
+  '00000000-0000-4000-8000-000000243031', :'c1') as detail
+\gset
+
+select detail.outcome as forbidden_detail
+from private.load_role_candidate_detail_v2(
+  '00000000-0000-4000-8000-000000243011',
+  pg_catalog.gen_random_uuid(),
+  '00000000-0000-4000-8000-000000243031', :'c1') as detail
+\gset
+
+reset role;
+
+create function pg_temp.listed_found_by(listed_rows jsonb, person_name text)
 returns jsonb
 language sql
 stable
 as $function$
   select pg_catalog.jsonb_build_object(
-    'strategyId', loaded.row_json -> 'foundByStrategyId',
-    'threadNumber', loaded.row_json -> 'foundByThreadNumber',
-    'threadTitle', loaded.row_json -> 'foundByThreadTitle',
-    'runSource', loaded.row_json -> 'foundByRunSource')
-  from private.load_role_candidates_v2(
-    '00000000-0000-4000-8000-000000243011',
-    '00000000-0000-4000-8000-000000243001',
-    '00000000-0000-4000-8000-000000243031',
-    null, 0, 100
-  ) as loaded
-  where loaded.row_json ->> 'fullName' = person_name
+    'strategyId', listed.value -> 'foundByStrategyId',
+    'threadNumber', listed.value -> 'foundByThreadNumber',
+    'threadTitle', listed.value -> 'foundByThreadTitle',
+    'runSource', listed.value -> 'foundByRunSource')
+  from pg_catalog.jsonb_array_elements(listed_rows) as listed(value)
+  where listed.value ->> 'fullName' = person_name
+$function$;
+
+create function pg_temp.keys_of(document jsonb)
+returns text[]
+language sql
+immutable
+as $function$
+  select pg_catalog.array_agg(key order by key collate pg_catalog."C")
+  from pg_catalog.jsonb_object_keys(document) as key
 $function$;
 
 -- ---------------------------------------------------------------------------
@@ -309,38 +426,23 @@ $function$;
 select is(
   (
     select pg_catalog.string_agg(
-      loaded.row_json ->> 'fullName', ',' order by loaded.row_json ->> 'fullName'
+      listed.value ->> 'fullName', ',' order by listed.value ->> 'fullName'
     )
-    from private.load_role_candidates_v2(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      null, 0, 100
-    ) as loaded
-    where loaded.row_json is not null
+    from pg_catalog.jsonb_array_elements(:'listed'::jsonb) as listed(value)
   ),
   'Found By Person 1,Found By Person 2,Found By Person 4,Found By Person 5,Found By Person 6,Found By Person 7',
   'a candidacy only a stopped search holds is not listed'
 );
 
 select is(
-  (
-    select (loaded.summary_json ->> 'total') || ':'
-      || (loaded.summary_json -> 'stateCounts' ->> 'surfaced')
-    from private.load_role_candidates_v2(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      null, 0, 100
-    ) as loaded
-    where loaded.summary_json is not null
-  ),
+  (:'summary'::jsonb ->> 'total') || ':'
+    || (:'summary'::jsonb -> 'stateCounts' ->> 'surfaced'),
   '6:6',
   'and is not counted'
 );
 
 select is(
-  (select found_by from (select pg_temp.listed_found_by('Found By Person 1') as found_by) as read),
+  pg_temp.listed_found_by(:'listed'::jsonb, 'Found By Person 1'),
   pg_catalog.jsonb_build_object(
     'strategyId', '00000000-0000-4000-8000-000000243061',
     'threadNumber', 1, 'threadTitle', 'SDRs from competitors',
@@ -349,7 +451,7 @@ select is(
 );
 
 select is(
-  (select found_by from (select pg_temp.listed_found_by('Found By Person 2') as found_by) as read),
+  pg_temp.listed_found_by(:'listed'::jsonb, 'Found By Person 2'),
   pg_catalog.jsonb_build_object(
     'strategyId', '00000000-0000-4000-8000-000000243063',
     'threadNumber', 3, 'threadTitle', 'Kept chat',
@@ -358,7 +460,7 @@ select is(
 );
 
 select is(
-  (select found_by from (select pg_temp.listed_found_by('Found By Person 7') as found_by) as read),
+  pg_temp.listed_found_by(:'listed'::jsonb, 'Found By Person 7'),
   pg_catalog.jsonb_build_object(
     'strategyId', '00000000-0000-4000-8000-000000243061',
     'threadNumber', 1, 'threadTitle', 'SDRs from competitors',
@@ -367,7 +469,7 @@ select is(
 );
 
 select is(
-  (select found_by from (select pg_temp.listed_found_by('Found By Person 4') as found_by) as read),
+  pg_temp.listed_found_by(:'listed'::jsonb, 'Found By Person 4'),
   pg_catalog.jsonb_build_object(
     'strategyId', '00000000-0000-4000-8000-000000243064',
     'threadNumber', 4, 'threadTitle', null,
@@ -376,31 +478,21 @@ select is(
 );
 
 select is(
-  (select found_by from (select pg_temp.listed_found_by('Found By Person 5') as found_by) as read),
+  pg_temp.listed_found_by(:'listed'::jsonb, 'Found By Person 5'),
   pg_catalog.jsonb_build_object(
     'strategyId', null, 'threadNumber', null, 'threadTitle', null, 'runSource', null),
   'a candidate_csv run names no chat'
 );
 
 select is(
-  (select found_by from (select pg_temp.listed_found_by('Found By Person 6') as found_by) as read),
+  pg_temp.listed_found_by(:'listed'::jsonb, 'Found By Person 6'),
   pg_catalog.jsonb_build_object(
     'strategyId', null, 'threadNumber', null, 'threadTitle', null, 'runSource', null),
   'a candidacy no run holds names no chat'
 );
 
 select is(
-  (
-    select pg_catalog.array_agg(key order by key collate pg_catalog."C")
-    from private.load_role_candidates_v2(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      null, 0, 100
-    ) as loaded,
-    pg_catalog.jsonb_object_keys(loaded.row_json) as key
-    where loaded.row_json ->> 'fullName' = 'Found By Person 1'
-  ),
+  pg_temp.keys_of((:'listed'::jsonb) -> 0),
   array['candidacyId', 'currentCompanyName', 'currentState', 'currentTitle',
     'foundByRunSource', 'foundByStrategyId', 'foundByThreadNumber',
     'foundByThreadTitle', 'fullName', 'linkedinOnly', 'lockVersion', 'personId',
@@ -409,82 +501,32 @@ select is(
 );
 
 select is(
-  (
-    select pg_catalog.array_agg(key order by key collate pg_catalog."C")
-    from private.load_role_candidates(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      null, 0, 100
-    ) as loaded,
-    pg_catalog.jsonb_object_keys(loaded.row_json) as key
-    where loaded.row_json ->> 'fullName' = 'Found By Person 1'
-  ),
+  pg_temp.keys_of((:'listed_v1'::jsonb) -> 0),
   array['candidacyId', 'currentCompanyName', 'currentState', 'currentTitle',
     'fullName', 'linkedinOnly', 'lockVersion', 'personId', 'score', 'stateSince',
     'tier'],
   'the v1 door keeps its key set'
 );
 
-select is(
-  (
-    select loaded.outcome
-    from private.load_role_candidates_v2(
-      '00000000-0000-4000-8000-000000243011',
-      pg_catalog.gen_random_uuid(),
-      '00000000-0000-4000-8000-000000243031',
-      null, 0, 100
-    ) as loaded
-  ),
-  'actor_forbidden',
-  'a wrong auth user is forbidden'
-);
+select is(:'forbidden_list'::text, 'actor_forbidden', 'a wrong auth user is forbidden');
 
-select is(
-  (
-    select loaded.outcome
-    from private.load_role_candidates_v2(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      null, 0, 0
-    ) as loaded
-  ),
-  'invalid_request',
-  'a limit of zero is an invalid request'
-);
+select is(:'invalid_list'::text, 'invalid_request', 'a limit of zero is an invalid request');
 
 -- ---------------------------------------------------------------------------
 -- The detail door
 -- ---------------------------------------------------------------------------
 
 select is(
-  (
-    select detail.detail_json -> 'foundByThreadTitle'
-    from private.load_role_candidate_detail_v2(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      (select candidacy_id from found_by_candidacy where person_number = 2)
-    ) as detail
-  ),
+  (:'d2'::jsonb) -> 'foundByThreadTitle',
   '"Kept chat"'::jsonb,
   'the detail names the same chat as the list'
 );
 
 select is(
-  (
-    select pg_catalog.jsonb_build_object(
-      'strategyId', detail.detail_json -> 'foundByStrategyId',
-      'threadNumber', detail.detail_json -> 'foundByThreadNumber',
-      'runSource', detail.detail_json -> 'foundByRunSource')
-    from private.load_role_candidate_detail_v2(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      (select candidacy_id from found_by_candidacy where person_number = 4)
-    ) as detail
-  ),
+  pg_catalog.jsonb_build_object(
+    'strategyId', (:'d4'::jsonb) -> 'foundByStrategyId',
+    'threadNumber', (:'d4'::jsonb) -> 'foundByThreadNumber',
+    'runSource', (:'d4'::jsonb) -> 'foundByRunSource'),
   pg_catalog.jsonb_build_object(
     'strategyId', '00000000-0000-4000-8000-000000243064',
     'threadNumber', 4, 'runSource', 'linkedin_url_import'),
@@ -492,35 +534,18 @@ select is(
 );
 
 select is(
-  (
-    select pg_catalog.jsonb_build_object(
-      'strategyId', detail.detail_json -> 'foundByStrategyId',
-      'threadNumber', detail.detail_json -> 'foundByThreadNumber',
-      'threadTitle', detail.detail_json -> 'foundByThreadTitle',
-      'runSource', detail.detail_json -> 'foundByRunSource')
-    from private.load_role_candidate_detail_v2(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      (select candidacy_id from found_by_candidacy where person_number = 5)
-    ) as detail
-  ),
+  pg_catalog.jsonb_build_object(
+    'strategyId', (:'d5'::jsonb) -> 'foundByStrategyId',
+    'threadNumber', (:'d5'::jsonb) -> 'foundByThreadNumber',
+    'threadTitle', (:'d5'::jsonb) -> 'foundByThreadTitle',
+    'runSource', (:'d5'::jsonb) -> 'foundByRunSource'),
   pg_catalog.jsonb_build_object(
     'strategyId', null, 'threadNumber', null, 'threadTitle', null, 'runSource', null),
   'the detail of a candidate_csv candidacy names no chat'
 );
 
 select is(
-  (
-    select pg_catalog.array_agg(key order by key collate pg_catalog."C")
-    from private.load_role_candidate_detail_v2(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      (select candidacy_id from found_by_candidacy where person_number = 1)
-    ) as detail,
-    pg_catalog.jsonb_object_keys(detail.detail_json) as key
-  ),
+  pg_temp.keys_of(:'d1'::jsonb),
   array['candidacyId', 'currentCompanyName', 'currentState', 'currentTitle',
     'foundByRunSource', 'foundByStrategyId', 'foundByThreadNumber',
     'foundByThreadTitle', 'fullName', 'headline', 'history', 'linkedinOnly',
@@ -529,16 +554,7 @@ select is(
 );
 
 select is(
-  (
-    select pg_catalog.array_agg(key order by key collate pg_catalog."C")
-    from private.load_role_candidate_detail(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      (select candidacy_id from found_by_candidacy where person_number = 1)
-    ) as detail,
-    pg_catalog.jsonb_object_keys(detail.detail_json) as key
-  ),
+  pg_temp.keys_of(:'d1_v1'::jsonb),
   array['candidacyId', 'currentCompanyName', 'currentState', 'currentTitle',
     'fullName', 'headline', 'history', 'linkedinOnly', 'profile', 'score',
     'stateSince', 'tier'],
@@ -546,29 +562,13 @@ select is(
 );
 
 select is(
-  (
-    select detail.outcome
-    from private.load_role_candidate_detail_v2(
-      '00000000-0000-4000-8000-000000243011',
-      '00000000-0000-4000-8000-000000243001',
-      '00000000-0000-4000-8000-000000243031',
-      (select candidacy_id from found_by_candidacy where person_number = 3)
-    ) as detail
-  ),
+  :'o3'::text,
   'not_found',
   'the detail of a candidacy only a stopped search holds is not found'
 );
 
 select is(
-  (
-    select detail.outcome
-    from private.load_role_candidate_detail_v2(
-      '00000000-0000-4000-8000-000000243011',
-      pg_catalog.gen_random_uuid(),
-      '00000000-0000-4000-8000-000000243031',
-      (select candidacy_id from found_by_candidacy where person_number = 1)
-    ) as detail
-  ),
+  :'forbidden_detail'::text,
   'actor_forbidden',
   'a wrong auth user cannot read the detail'
 );
