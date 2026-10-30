@@ -55,6 +55,7 @@ export class InMemoryProvisioningStoreError extends Error {
 export type ProvisioningDomainRow = {
   companyId: string;
   domainName: string;
+  forwardingDomain: string | null;
   failureCode: string | null;
   providerConnectionId: string | null;
   providerMappingId: string | null;
@@ -88,6 +89,7 @@ export type ProvisioningMappingRow = {
 export type ProvisioningDomainSeed = Readonly<{
   companyId?: string;
   domainName: string;
+  forwardingDomain?: string | null;
   failureCode?: string | null;
   roleArchived?: boolean;
   roleId?: string;
@@ -157,6 +159,10 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       this.domains.set(seed.sendingDomainId, {
         companyId: seed.companyId ?? fakeCompanyId,
         domainName: seed.domainName,
+        forwardingDomain:
+          seed.forwardingDomain === undefined
+            ? "company.example.test"
+            : seed.forwardingDomain,
         failureCode: seed.failureCode ?? null,
         providerConnectionId: null,
         providerMappingId: null,
@@ -240,6 +246,7 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
     return Object.freeze({
       companyId: domain.companyId,
       domainName: domain.domainName,
+      forwardingDomain: domain.forwardingDomain,
       domainStatus: domain.status,
       failureCode: domain.failureCode,
       mailboxes: Object.freeze(mailboxes),
@@ -294,7 +301,10 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       }
       this.#refuse("query_failed", "mapping_conflict");
     }
-    if (!orderableStatuses.has(domain.status)) {
+    if (
+      !orderableStatuses.has(domain.status) &&
+      !mappedStatuses.has(domain.status)
+    ) {
       this.#refuse("query_failed", "domain_not_orderable");
     }
     if (normalize(domain.domainName) !== wanted) {
@@ -319,7 +329,7 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       providerMappingId,
       sendingDomainId: domain.sendingDomainId,
     });
-    domain.status = "provisioning";
+    if (domain.status === "requested") domain.status = "provisioning";
     domain.provisioningStartedAt ??= this.#now();
     domain.providerConnectionId = fakeConnectionId;
     domain.providerMappingId = providerMappingId;

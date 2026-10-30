@@ -475,15 +475,19 @@ describe("schema compatibility", () => {
     // Initial reservation refinement preserves the existing helper contract.
     // Blank subjects require compatible readers and serializers before new
     // copy is written; both runtime minima and the ledger floor move together.
+    // Forwarding adds read doors used by both runtimes and an explicit setup
+    // overload. Older workers omit forwarding on paid orders, so both runtime
+    // minimums and the ledger floor advance before new orders can be admitted.
     // The Exa chat foundation is additive: every door a deployed build calls
-    // keeps its signature and shape as a wrapper or an in-place patch, so it
-    // moves no floor. The Candidates found-by doors are additive and read only
-    // by web: the new web build needs them, while the ledger floor and the
-    // worker stay put.
+    // keeps its signature and shape as a wrapper or an in-place patch, so only
+    // the head moves and every floor stays at the forwarding revision. The
+    // Candidates found-by doors are additive and read only by web: the new web
+    // build needs them, so its minimum moves to their revision, while the
+    // ledger floor and the worker stay at the forwarding revision.
     expect(MAX_SCHEMA_REVISION).toBe("20261030180000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030180000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261028000544");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261028000544");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030175501");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030175501");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

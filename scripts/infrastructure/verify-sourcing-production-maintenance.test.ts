@@ -130,17 +130,13 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("retired blank-subject maintenance refuses once the checked head moves past the pinned target", async () => {
+test("blank-subject maintenance retires before platform access when the checked head advances", async () => {
   let calls = 0;
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  // The exact candidate with every sending gate closed is what the preflight
-  // once admitted. It is pinned to the October 28 head, so the moved head is
-  // refused before any platform access. A later production contract
-  // transition needs its own reviewed bridge.
   await assert.rejects(
     verifyOutreachProductionMaintenance(candidate, async () => {
       calls++;

@@ -11,7 +11,11 @@ import {
   type RoleSendingMailboxIntent,
   type SendingDomainStatus,
 } from "@provena/application";
-import { inboxWarmupStatuses, type InboxWarmupStatus } from "@provena/domain";
+import {
+  inboxWarmupStatuses,
+  normalizeSendingForwardingDomain,
+  type InboxWarmupStatus,
+} from "@provena/domain";
 
 export type ProvisioningQueryExecutor = (
   query: TemplateStringsArray,
@@ -64,7 +68,7 @@ const maximumTextLength = 2_000;
 const warmupStatuses: ReadonlySet<string> = new Set(inboxWarmupStatuses);
 const domainStatuses: ReadonlySet<string> = new Set(sendingDomainStatuses);
 
-const intentKeys = Object.freeze([
+const mailboxIntentKeys = Object.freeze([
   "companyId",
   "domainName",
   "domainStatus",
@@ -80,6 +84,7 @@ const intentKeys = Object.freeze([
   "roleId",
   "sendingDomainId",
 ]);
+const intentKeys = Object.freeze([...mailboxIntentKeys, "forwardingDomain"]);
 const orderKeys = Object.freeze(["providerMappingId"]);
 const recordedKeys = Object.freeze(["recorded"]);
 
@@ -192,7 +197,17 @@ function readMember<T extends string>(
   return value as T;
 }
 
-type IntentDomain = Omit<RoleSendingIntent, "mailboxes">;
+type IntentDomain = Omit<RoleSendingIntent, "mailboxes" | "forwardingDomain">;
+
+function readForwardingDomain(
+  createError: ErrorFactory,
+  value: unknown,
+): string | null {
+  if (value === null) return null;
+  const domain = normalizeSendingForwardingDomain(value);
+  if (domain === null || domain !== value) throw createError("invalid_result");
+  return domain;
+}
 
 function mapDomain(
   createError: ErrorFactory,
@@ -265,9 +280,17 @@ function mapIntent(
   const [first] = rows;
   if (first === undefined) return null;
   const domain = mapDomain(createError, first);
+  const forwardingDomain = readForwardingDomain(
+    createError,
+    first.forwardingDomain,
+  );
   const mailboxes: RoleSendingIntentMailbox[] = [];
   for (const row of rows) {
-    if (!sameDomain(domain, mapDomain(createError, row))) {
+    if (
+      !sameDomain(domain, mapDomain(createError, row)) ||
+      readForwardingDomain(createError, row.forwardingDomain) !==
+        forwardingDomain
+    ) {
       throw createError("invalid_result");
     }
     const mailbox = mapMailbox(createError, row);
@@ -279,7 +302,11 @@ function mapIntent(
     }
     mailboxes.push(mailbox);
   }
-  return Object.freeze({ ...domain, mailboxes: Object.freeze(mailboxes) });
+  return Object.freeze({
+    ...domain,
+    forwardingDomain,
+    mailboxes: Object.freeze(mailboxes),
+  });
 }
 
 function mapMailboxIntent(
@@ -318,6 +345,7 @@ export function createProvisioningRepository(
             loaded.company_id as "companyId",
             loaded.role_id as "roleId",
             loaded.domain_name as "domainName",
+            loaded.forwarding_domain as "forwardingDomain",
             loaded.domain_status as "domainStatus",
             loaded.failure_code as "failureCode",
             loaded.mailbox_id as "mailboxId",
@@ -328,7 +356,7 @@ export function createProvisioningRepository(
             loaded.mailbox_warmup_status as "mailboxWarmupStatus",
             loaded.mailbox_released as "mailboxReleased",
             loaded.role_archived as "roleArchived"
-          from private.load_role_sending_intent(
+          from private.load_role_sending_intent_with_forwarding(
             ${query.sendingDomainId}::pg_catalog.uuid
           ) as loaded
         `,
@@ -366,7 +394,7 @@ export function createProvisioningRepository(
       );
       return mapMailboxIntent(
         createError,
-        readRows(createError, rows, intentKeys),
+        readRows(createError, rows, mailboxIntentKeys),
       );
     },
     async recordSendingDomainOrdered(

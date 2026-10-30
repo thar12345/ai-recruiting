@@ -19,8 +19,8 @@ select plan(136);
 select ok(
   exists (
     select 1 from app.schema_revisions as revision
-    where revision.revision = '20261030163627'
-      and revision.minimum_runtime_revision = '20261028000544'
+    where revision.revision = '20261030175700'
+      and revision.minimum_runtime_revision = '20261030175501'
       and revision.release_sha is null
   ),
   'the Exa foundation revision keeps the previous runtime floor: every deployed door survives'

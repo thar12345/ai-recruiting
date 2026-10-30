@@ -3465,6 +3465,7 @@
         "domainTitle": "Sending domain · {domain}",
         "orderedDescription": "Ordered {date}",
         "orderedUnknown": "Order date not recorded",
+        "forwardingDescription": "Website forwarding destination: {domain}",
         "provisioningSince": "Provider accepted the order {date}",
         "domain": {
           "states": {
@@ -3579,6 +3580,10 @@
             "domain": "Domain",
             "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Availability is checked when you leave the field and the whole order is checked when you confirm.",
             "domainInvalid": "Enter a domain name such as warprecruiting.com — lowercase letters, numbers and hyphens, with at least one dot and no scheme.",
+            "forwardingDomain": "Forward to website",
+            "forwardingDescription": "Defaults to the company website. You can change it to any website domain or page URL, such as example.com/careers. Visitors to the new domain will be forwarded there.",
+            "forwardingInvalid": "Enter a website domain or a valid http:// or https:// URL.",
+            "forwardingSelf": "Choose a destination outside the domain you are ordering to avoid a forwarding loop.",
             "inboxes": "Mailboxes",
             "inboxesDescription": "Each mailbox is one person, and every email closes with their name and title. Up to three, at fifteen emails a day each.",
             "localPartLabel": "Mailbox address",

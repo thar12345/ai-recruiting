@@ -16,7 +16,7 @@ select ok(
     select 1
     from app.schema_revisions as revision
     where revision.revision = '20261030180000'
-      and revision.minimum_runtime_revision = '20261028000544'
+      and revision.minimum_runtime_revision = '20261030175501'
       and revision.release_sha is null
   ),
   'the found-by revision keeps the previous runtime floor'
