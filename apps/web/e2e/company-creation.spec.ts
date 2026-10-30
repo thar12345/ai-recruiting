@@ -22,7 +22,7 @@ for (const width of [1440, 320]) {
       name: copy.create.title,
       exact: true,
     });
-    const name = `Preparation ${randomUUID().slice(0, 8)}`;
+    const name = `000 Preparation ${randomUUID().slice(0, 8)}`;
     await dialog.getByLabel(copy.create.name, { exact: true }).fill(name);
     await dialog
       .getByLabel(copy.create.domain, { exact: true })
@@ -43,7 +43,7 @@ for (const width of [1440, 320]) {
     await dialog
       .getByRole("button", { name: copy.create.submit, exact: true })
       .click();
-    await expect(page).toHaveURL(/\/companies\/preparation-[a-z0-9-]+$/u);
+    await expect(page).toHaveURL(/\/companies\/000-preparation-[a-z0-9-]+$/u);
     const slug = new URL(page.url()).pathname.split("/").at(-1);
     if (slug === undefined) throw new Error("Synthetic Company URL missing.");
     await waitForLandmark(
