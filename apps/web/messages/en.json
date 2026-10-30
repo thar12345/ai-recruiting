@@ -2062,11 +2062,30 @@
       },
       "empty": {
         "title": "No companies yet",
-        "description": "Create a company while starting the first role."
+        "description": "Create a company to prepare its Company Brain before starting a role."
       },
       "unavailable": {
         "title": "Companies are temporarily unavailable",
         "description": "The live company register could not be loaded. Try again."
+      },
+      "create": {
+        "trigger": "New company",
+        "title": "New company",
+        "description": "Add a company and start its Company Brain research before your role kickoff.",
+        "name": "Company name",
+        "domain": "Company domain (optional)",
+        "domainPlaceholder": "example.com",
+        "domainHelp": "Use the company’s domain without https:// or a page path. This helps research find the right business.",
+        "submit": "Create company",
+        "pending": "Creating company…",
+        "errors": {
+          "invalid": "Enter a company name and a valid domain, or leave the domain blank.",
+          "forbidden": "Your account cannot create a company.",
+          "duplicate": "This company already exists. Find it in Companies to open its Brain.",
+          "inactive": "This company exists but is inactive. Contact your administrator.",
+          "conflict": "This request changed. Edit a field and try again.",
+          "unavailable": "The company could not be created. Try again."
+        }
       }
     },
     "Company": {

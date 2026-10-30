@@ -379,6 +379,7 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     startCompanyBrainGeneration: vi.fn(),
+    createCompany: vi.fn(),
     editCompanyBrain: vi.fn(),
     publishCampaignMembers: vi
       .fn()

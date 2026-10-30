@@ -11,7 +11,7 @@ $f$;
 grant execute on function pg_temp.bid(integer) to provena_web;
 
 insert into auth.users(id) values
-  (pg_temp.bid(244001)), (pg_temp.bid(244002)), (pg_temp.bid(244003));
+  (pg_temp.bid(245001)), (pg_temp.bid(245002)), (pg_temp.bid(245003));
 set local role provena_migrator;
 
 select ok(exists(select 1 from app.schema_revisions as revision
@@ -72,116 +72,116 @@ select is((
 
 -- Fixtures: one live Role with five members and one archived Role with a bounce.
 insert into app.members(id, auth_user_id, email, display_name) values
-  (pg_temp.bid(244011), pg_temp.bid(244001), 'bounce-ack-first@example.test', 'First synthetic CPL'),
-  (pg_temp.bid(244012), pg_temp.bid(244002), 'bounce-ack-second@example.test', 'Second synthetic CPL'),
-  (pg_temp.bid(244013), pg_temp.bid(244003), 'bounce-ack-revoked@example.test', 'Revoked synthetic CPL');
+  (pg_temp.bid(245011), pg_temp.bid(245001), 'bounce-ack-first@example.test', 'First synthetic CPL'),
+  (pg_temp.bid(245012), pg_temp.bid(245002), 'bounce-ack-second@example.test', 'Second synthetic CPL'),
+  (pg_temp.bid(245013), pg_temp.bid(245003), 'bounce-ack-revoked@example.test', 'Revoked synthetic CPL');
 update app.members set status = 'revoked', revoked_at = pg_catalog.now()
-  where id = pg_temp.bid(244013);
+  where id = pg_temp.bid(245013);
 insert into app.companies(id, name, slug, time_zone, created_by_member_id) values
-  (pg_temp.bid(244021), 'Bounce Acknowledgement Company', 'bounce-ack-test', 'UTC', pg_temp.bid(244011));
+  (pg_temp.bid(245021), 'Bounce Acknowledgement Company', 'bounce-ack-test', 'UTC', pg_temp.bid(245011));
 insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id)
-select pg_temp.bid(244100 + n), pg_temp.bid(244021), 'Bounce role ' || n, 'active', 'UTC', pg_temp.bid(244011)
+select pg_temp.bid(245100 + n), pg_temp.bid(245021), 'Bounce role ' || n, 'active', 'UTC', pg_temp.bid(245011)
 from pg_catalog.generate_series(1, 2) as s(n);
 insert into app.campaigns(id, company_id, role_id, created_by_member_id)
-select pg_temp.bid(244400 + n), pg_temp.bid(244021), pg_temp.bid(244100 + n), pg_temp.bid(244011)
+select pg_temp.bid(245400 + n), pg_temp.bid(245021), pg_temp.bid(245100 + n), pg_temp.bid(245011)
 from pg_catalog.generate_series(1, 2) as s(n);
 insert into app.campaign_versions(id, campaign_id, company_id, version_number, schema_version,
   created_by_member_id, origin, content_hash)
-select pg_temp.bid(244500 + n), pg_temp.bid(244400 + n), pg_temp.bid(244021), 1, 1,
-  pg_temp.bid(244011), 'cpl_edited', pg_catalog.repeat('a', 64)
+select pg_temp.bid(245500 + n), pg_temp.bid(245400 + n), pg_temp.bid(245021), 1, 1,
+  pg_temp.bid(245011), 'cpl_edited', pg_catalog.repeat('a', 64)
 from pg_catalog.generate_series(1, 2) as s(n);
 insert into app.campaign_publication_batches(id, campaign_id, campaign_version_id,
   published_by_member_id, idempotency_key, confirmed_at, request_hash)
-select pg_temp.bid(244600 + n), pg_temp.bid(244400 + n), pg_temp.bid(244500 + n),
-  pg_temp.bid(244011), 'bounce-ack-fixture-' || n, pg_catalog.now(), pg_catalog.repeat('b', 64)
+select pg_temp.bid(245600 + n), pg_temp.bid(245400 + n), pg_temp.bid(245500 + n),
+  pg_temp.bid(245011), 'bounce-ack-fixture-' || n, pg_catalog.now(), pg_catalog.repeat('b', 64)
 from pg_catalog.generate_series(1, 2) as s(n);
 create temporary table bounce_members(slot integer primary key, role_slot integer,
   person_id uuid, candidacy_id uuid, membership_id uuid) on commit drop;
 insert into bounce_members
-select n, case when n = 6 then 2 else 1 end, pg_temp.bid(243000 + n), null, pg_temp.bid(244700 + n)
+select n, case when n = 6 then 2 else 1 end, pg_temp.bid(245800 + n), null, pg_temp.bid(245700 + n)
 from pg_catalog.generate_series(1, 6) as s(n);
 insert into app.people(id, full_name)
 select person_id, 'Synthetic bounce candidate ' || slot from bounce_members;
 update bounce_members as fixture set candidacy_id = opened.candidacy_id from (
   select fixture.slot, result.candidacy_id from bounce_members as fixture
-  cross join lateral private.open_candidacy(pg_temp.bid(244100 + fixture.role_slot), fixture.person_id,
+  cross join lateral private.open_candidacy(pg_temp.bid(245100 + fixture.role_slot), fixture.person_id,
     'system', null, null, null, null, 'bounce_ack_fixture', null, pg_catalog.now(), null, null) as result
 ) as opened where fixture.slot = opened.slot;
 -- Members 1, 2 and 6 bounce on insert; 3, 4 and 5 are still being enriched.
 insert into app.campaign_memberships(id, campaign_id, campaign_version_id, publication_batch_id,
   candidacy_id, role_id, person_id, status, blocked_reason, published_at)
-select membership_id, pg_temp.bid(244400 + role_slot), pg_temp.bid(244500 + role_slot),
-  pg_temp.bid(244600 + role_slot), candidacy_id, pg_temp.bid(244100 + role_slot), person_id,
+select membership_id, pg_temp.bid(245400 + role_slot), pg_temp.bid(245500 + role_slot),
+  pg_temp.bid(245600 + role_slot), candidacy_id, pg_temp.bid(245100 + role_slot), person_id,
   case when slot in (1, 2, 6) then 'blocked' else 'pending_enrichment' end::app.campaign_member_status,
   case when slot in (1, 2, 6) then 'email_bounced' end, pg_catalog.now()
 from bounce_members;
 update app.roles set status = 'archived', archived_at = pg_catalog.now()
-  where id = pg_temp.bid(244102);
+  where id = pg_temp.bid(245102);
 
 -- Bounce generations.
 select is((select pg_catalog.array_agg(bounce_generation order by id) from app.campaign_memberships
-  where id in (pg_temp.bid(244701), pg_temp.bid(244702), pg_temp.bid(244703))),
+  where id in (pg_temp.bid(245701), pg_temp.bid(245702), pg_temp.bid(245703))),
   array[1, 1, 0]::bigint[], 'a bounced insert starts at generation one and others at zero');
-update app.campaign_memberships set bounce_generation = 99 where id = pg_temp.bid(244703);
-select is((select bounce_generation from app.campaign_memberships where id = pg_temp.bid(244703)),
+update app.campaign_memberships set bounce_generation = 99 where id = pg_temp.bid(245703);
+select is((select bounce_generation from app.campaign_memberships where id = pg_temp.bid(245703)),
   0::bigint, 'no writer can set the bounce generation directly');
-update app.campaign_memberships set published_at = published_at where id = pg_temp.bid(244701);
-select is((select bounce_generation from app.campaign_memberships where id = pg_temp.bid(244701)),
+update app.campaign_memberships set published_at = published_at where id = pg_temp.bid(245701);
+select is((select bounce_generation from app.campaign_memberships where id = pg_temp.bid(245701)),
   1::bigint, 'an unrelated update keeps a bounce at its generation');
 
 create temporary table membership_before on commit drop as
 select id, status, blocked_reason, selected_contact_method_id, bounce_generation
-from app.campaign_memberships where campaign_id = pg_temp.bid(244401);
+from app.campaign_memberships where campaign_id = pg_temp.bid(245401);
 
 -- Reads.
 set local role provena_web;
 select is((select outcome from private.load_campaign_bounce_acknowledgements(
-  pg_temp.bid(244011), pg_temp.bid(244002), pg_temp.bid(244101))),
+  pg_temp.bid(245011), pg_temp.bid(245002), pg_temp.bid(245101))),
   'actor_forbidden', 'a forged actor pair cannot read acknowledgements');
 select is((select outcome from private.load_campaign_bounce_acknowledgements(
-  pg_temp.bid(244013), pg_temp.bid(244003), pg_temp.bid(244101))),
+  pg_temp.bid(245013), pg_temp.bid(245003), pg_temp.bid(245101))),
   'actor_forbidden', 'a revoked Member cannot read acknowledgements');
 select is((select outcome from private.load_campaign_bounce_acknowledgements(
-  pg_temp.bid(244011), pg_temp.bid(244001), pg_temp.bid(244199))),
+  pg_temp.bid(245011), pg_temp.bid(245001), pg_temp.bid(245199))),
   'role_not_found', 'an unknown Role is not found');
 select acknowledgement_json as first_read, acknowledgement_json ->> 'token' as first_token
 from private.load_campaign_bounce_acknowledgements(
-  pg_temp.bid(244011), pg_temp.bid(244001), pg_temp.bid(244101)) \gset
+  pg_temp.bid(245011), pg_temp.bid(245001), pg_temp.bid(245101)) \gset
 select is(:'first_read'::jsonb - 'token', pg_catalog.jsonb_build_object(
-  'campaignId', pg_temp.bid(244401),
+  'campaignId', pg_temp.bid(245401),
   'bounces', pg_catalog.jsonb_build_array(
-    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(244701), 'acknowledged', false),
-    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(244702), 'acknowledged', false))),
+    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(245701), 'acknowledged', false),
+    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(245702), 'acknowledged', false))),
   'the read lists exactly the current bounces, unacknowledged');
 select ok(:'first_token' ~ '^[0-9a-f]{64}$', 'the read names the unacknowledged bounces with a token');
 
 -- Refusals write nothing.
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244011),
-  pg_temp.bid(244002), pg_temp.bid(244101), :'first_token', pg_temp.bid(244901))),
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245011),
+  pg_temp.bid(245002), pg_temp.bid(245101), :'first_token', pg_temp.bid(245901))),
   'actor_forbidden', 'a forged actor pair cannot acknowledge');
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244013),
-  pg_temp.bid(244003), pg_temp.bid(244101), :'first_token', pg_temp.bid(244901))),
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245013),
+  pg_temp.bid(245003), pg_temp.bid(245101), :'first_token', pg_temp.bid(245901))),
   'actor_forbidden', 'a revoked Member cannot acknowledge');
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244011),
-  pg_temp.bid(244001), pg_temp.bid(244101), 'not-a-token', pg_temp.bid(244901))),
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245011),
+  pg_temp.bid(245001), pg_temp.bid(245101), 'not-a-token', pg_temp.bid(245901))),
   'invalid_request', 'a malformed token is refused');
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244011),
-  pg_temp.bid(244001), pg_temp.bid(244101), :'first_token', null)),
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245011),
+  pg_temp.bid(245001), pg_temp.bid(245101), :'first_token', null)),
   'invalid_request', 'a missing correlation id is refused');
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244011),
-  pg_temp.bid(244001), pg_temp.bid(244199), :'first_token', pg_temp.bid(244901))),
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245011),
+  pg_temp.bid(245001), pg_temp.bid(245199), :'first_token', pg_temp.bid(245901))),
   'not_found', 'an unknown Role is not found');
 select acknowledgement_json ->> 'token' as archived_token
 from private.load_campaign_bounce_acknowledgements(
-  pg_temp.bid(244011), pg_temp.bid(244001), pg_temp.bid(244102)) \gset
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244011),
-  pg_temp.bid(244001), pg_temp.bid(244102), :'archived_token', pg_temp.bid(244901))),
+  pg_temp.bid(245011), pg_temp.bid(245001), pg_temp.bid(245102)) \gset
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245011),
+  pg_temp.bid(245001), pg_temp.bid(245102), :'archived_token', pg_temp.bid(245901))),
   'archived', 'an archived Role cannot be acknowledged even with its own token');
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244011),
-  pg_temp.bid(244001), pg_temp.bid(244101), pg_catalog.repeat('0', 64), pg_temp.bid(244901))),
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245011),
+  pg_temp.bid(245001), pg_temp.bid(245101), pg_catalog.repeat('0', 64), pg_temp.bid(245901))),
   'stale', 'a token that names other bounces is stale');
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244011),
-  pg_temp.bid(244001), pg_temp.bid(244101), :'archived_token', pg_temp.bid(244901))),
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245011),
+  pg_temp.bid(245001), pg_temp.bid(245101), :'archived_token', pg_temp.bid(245901))),
   'stale', 'another Role''s token cannot acknowledge this Role');
 set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.campaign_bounce_acknowledgements), 0,
@@ -190,20 +190,20 @@ select is((select pg_catalog.count(*)::integer from app.campaign_bounce_acknowle
 -- The first CPL acknowledges; the second presses with the same token.
 set local role provena_web;
 select is((select row(outcome, acknowledged_count)::text
-  from private.acknowledge_campaign_bounces(pg_temp.bid(244011), pg_temp.bid(244001),
-    pg_temp.bid(244101), :'first_token', pg_temp.bid(244902))),
+  from private.acknowledge_campaign_bounces(pg_temp.bid(245011), pg_temp.bid(245001),
+    pg_temp.bid(245101), :'first_token', pg_temp.bid(245902))),
   '(acknowledged,2)', 'the rendered token acknowledges both bounces');
 select is((select row(outcome, acknowledged_count)::text
-  from private.acknowledge_campaign_bounces(pg_temp.bid(244012), pg_temp.bid(244002),
-    pg_temp.bid(244101), :'first_token', pg_temp.bid(244903))),
+  from private.acknowledge_campaign_bounces(pg_temp.bid(245012), pg_temp.bid(245002),
+    pg_temp.bid(245101), :'first_token', pg_temp.bid(245903))),
   '(already_acknowledged,0)', 'a second CPL pressing the same control is idempotent');
 select is((select acknowledgement_json from private.load_campaign_bounce_acknowledgements(
-  pg_temp.bid(244012), pg_temp.bid(244002), pg_temp.bid(244101))),
+  pg_temp.bid(245012), pg_temp.bid(245002), pg_temp.bid(245101))),
   pg_catalog.jsonb_build_object(
-    'campaignId', pg_temp.bid(244401),
+    'campaignId', pg_temp.bid(245401),
     'bounces', pg_catalog.jsonb_build_array(
-      pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(244701), 'acknowledged', true),
-      pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(244702), 'acknowledged', true)),
+      pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(245701), 'acknowledged', true),
+      pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(245702), 'acknowledged', true)),
     'token', null),
   'every Member sees the shared acknowledgement and no token');
 set local role provena_migrator;
@@ -211,102 +211,102 @@ select is((select pg_catalog.array_agg(row(campaign_membership_id, bounce_genera
     acknowledged_by_member_id, correlation_id)::text order by campaign_membership_id)
   from app.campaign_bounce_acknowledgements),
   array[
-    row(pg_temp.bid(244701), 1, pg_temp.bid(244011), pg_temp.bid(244902))::text,
-    row(pg_temp.bid(244702), 1, pg_temp.bid(244011), pg_temp.bid(244902))::text],
+    row(pg_temp.bid(245701), 1, pg_temp.bid(245011), pg_temp.bid(245902))::text,
+    row(pg_temp.bid(245702), 1, pg_temp.bid(245011), pg_temp.bid(245902))::text],
   'each acknowledgement records the bounce generation, who acknowledged and the correlation');
 select is((select pg_catalog.array_agg(row(action, resource_type, resource_id, member_id,
     correlation_id, after_json)::text)
   from app.audit_events where action = 'campaign.bounces_acknowledged'),
-  array[row('campaign.bounces_acknowledged', 'campaign', pg_temp.bid(244401),
-    pg_temp.bid(244011), pg_temp.bid(244902),
-    pg_catalog.jsonb_build_object('roleId', pg_temp.bid(244101), 'acknowledgedCount', 2))::text],
+  array[row('campaign.bounces_acknowledged', 'campaign', pg_temp.bid(245401),
+    pg_temp.bid(245011), pg_temp.bid(245902),
+    pg_catalog.jsonb_build_object('roleId', pg_temp.bid(245101), 'acknowledgedCount', 2))::text],
   'one audit event records the acknowledgement; the idempotent repeat writes none');
 select is((select pg_catalog.count(*)::integer from (
     select id, status, blocked_reason, selected_contact_method_id, bounce_generation
-    from app.campaign_memberships where campaign_id = pg_temp.bid(244401)
+    from app.campaign_memberships where campaign_id = pg_temp.bid(245401)
     except select * from membership_before) as changed),
   0, 'acknowledging changes no membership');
 
 -- A new bounce brings the tag back and the earlier token cannot hide it.
 update app.campaign_memberships set status = 'blocked', blocked_reason = 'email_bounced'
-  where id = pg_temp.bid(244703);
+  where id = pg_temp.bid(245703);
 set local role provena_web;
 select acknowledgement_json as second_read, acknowledgement_json ->> 'token' as second_token
 from private.load_campaign_bounce_acknowledgements(
-  pg_temp.bid(244011), pg_temp.bid(244001), pg_temp.bid(244101)) \gset
+  pg_temp.bid(245011), pg_temp.bid(245001), pg_temp.bid(245101)) \gset
 select is((select pg_catalog.jsonb_agg(bounce order by bounce ->> 'membershipId')
   from pg_catalog.jsonb_array_elements(:'second_read'::jsonb -> 'bounces') as bounce),
   pg_catalog.jsonb_build_array(
-    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(244701), 'acknowledged', true),
-    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(244702), 'acknowledged', true),
-    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(244703), 'acknowledged', false)),
+    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(245701), 'acknowledged', true),
+    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(245702), 'acknowledged', true),
+    pg_catalog.jsonb_build_object('membershipId', pg_temp.bid(245703), 'acknowledged', false)),
   'a bounce after the acknowledgement is unacknowledged');
 select ok(:'second_token' ~ '^[0-9a-f]{64}$' and :'second_token' <> :'first_token',
   'the new bounce has a new token');
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244011),
-  pg_temp.bid(244001), pg_temp.bid(244101), :'first_token', pg_temp.bid(244904))),
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245011),
+  pg_temp.bid(245001), pg_temp.bid(245101), :'first_token', pg_temp.bid(245904))),
   'stale', 'the earlier token cannot acknowledge the new bounce');
 
 -- A bounce that commits after the page rendered its token is never hidden.
 set local role provena_migrator;
 update app.campaign_memberships set status = 'blocked', blocked_reason = 'email_bounced'
-  where id = pg_temp.bid(244704);
+  where id = pg_temp.bid(245704);
 set local role provena_web;
-select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(244011),
-  pg_temp.bid(244001), pg_temp.bid(244101), :'second_token', pg_temp.bid(244905))),
+select is((select outcome from private.acknowledge_campaign_bounces(pg_temp.bid(245011),
+  pg_temp.bid(245001), pg_temp.bid(245101), :'second_token', pg_temp.bid(245905))),
   'stale', 'a bounce arriving after the render makes the rendered token stale');
 select is((select pg_catalog.count(*)::integer
-  from private.load_campaign_bounce_acknowledgements(pg_temp.bid(244011), pg_temp.bid(244001),
-    pg_temp.bid(244101)) as read
+  from private.load_campaign_bounce_acknowledgements(pg_temp.bid(245011), pg_temp.bid(245001),
+    pg_temp.bid(245101)) as read
   cross join pg_catalog.jsonb_array_elements(read.acknowledgement_json -> 'bounces') as bounce
   where not (bounce ->> 'acknowledged')::boolean),
   2, 'both newer bounces remain unacknowledged after the stale press');
 select acknowledgement_json ->> 'token' as third_token
 from private.load_campaign_bounce_acknowledgements(
-  pg_temp.bid(244011), pg_temp.bid(244001), pg_temp.bid(244101)) \gset
+  pg_temp.bid(245011), pg_temp.bid(245001), pg_temp.bid(245101)) \gset
 select is((select row(outcome, acknowledged_count)::text
-  from private.acknowledge_campaign_bounces(pg_temp.bid(244012), pg_temp.bid(244002),
-    pg_temp.bid(244101), :'third_token', pg_temp.bid(244906))),
+  from private.acknowledge_campaign_bounces(pg_temp.bid(245012), pg_temp.bid(245002),
+    pg_temp.bid(245101), :'third_token', pg_temp.bid(245906))),
   '(acknowledged,2)', 'a refreshed token acknowledges exactly the two newer bounces');
 
 -- The count falls and rises again; a member who bounces again is new.
 set local role provena_migrator;
 update app.campaign_memberships set status = 'pending_enrichment', blocked_reason = null
-  where id = pg_temp.bid(244701);
+  where id = pg_temp.bid(245701);
 set local role provena_web;
 select is((select acknowledgement_json -> 'token' from private.load_campaign_bounce_acknowledgements(
-  pg_temp.bid(244011), pg_temp.bid(244001), pg_temp.bid(244101))),
+  pg_temp.bid(245011), pg_temp.bid(245001), pg_temp.bid(245101))),
   'null'::jsonb, 'a bounce leaving the bounced state leaves nothing to acknowledge');
 set local role provena_migrator;
 update app.campaign_memberships set status = 'blocked', blocked_reason = 'email_bounced'
-  where id = pg_temp.bid(244701);
-select is((select bounce_generation from app.campaign_memberships where id = pg_temp.bid(244701)),
+  where id = pg_temp.bid(245701);
+select is((select bounce_generation from app.campaign_memberships where id = pg_temp.bid(245701)),
   2::bigint, 'bouncing again advances the generation');
 set local role provena_web;
 select is((select pg_catalog.array_agg(bounce ->> 'membershipId')
-  from private.load_campaign_bounce_acknowledgements(pg_temp.bid(244011), pg_temp.bid(244001),
-    pg_temp.bid(244101)) as read
+  from private.load_campaign_bounce_acknowledgements(pg_temp.bid(245011), pg_temp.bid(245001),
+    pg_temp.bid(245101)) as read
   cross join pg_catalog.jsonb_array_elements(read.acknowledgement_json -> 'bounces') as bounce
   where not (bounce ->> 'acknowledged')::boolean),
-  array[pg_temp.bid(244701)::text],
+  array[pg_temp.bid(245701)::text],
   'the re-bounce is unacknowledged although the bounced total returned to its acknowledged count');
 
 -- Another blocked reason never counts as a bounce.
 set local role provena_migrator;
 update app.campaign_memberships set status = 'blocked', blocked_reason = 'suppressed'
-  where id = pg_temp.bid(244705);
+  where id = pg_temp.bid(245705);
 set local role provena_web;
 select is((select pg_catalog.jsonb_array_length(acknowledgement_json -> 'bounces')
-  from private.load_campaign_bounce_acknowledgements(pg_temp.bid(244011), pg_temp.bid(244001),
-    pg_temp.bid(244101))),
+  from private.load_campaign_bounce_acknowledgements(pg_temp.bid(245011), pg_temp.bid(245001),
+    pg_temp.bid(245101))),
   4, 'a suppressed member is not a bounce');
 
 set local role provena_migrator;
 select throws_ok($sql$
   insert into app.campaign_bounce_acknowledgements(campaign_membership_id, bounce_generation,
     acknowledged_by_member_id, correlation_id)
-  values ('00000000-0000-4000-8000-000000244702', 0,
-    '00000000-0000-4000-8000-000000244011', '00000000-0000-4000-8000-000000244907')
+  values ('00000000-0000-4000-8000-000000245702', 0,
+    '00000000-0000-4000-8000-000000245011', '00000000-0000-4000-8000-000000245907')
 $sql$, '23514', null, 'an acknowledgement names a real bounce generation');
 
 select * from finish();

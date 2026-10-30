@@ -321,6 +321,8 @@ authenticatedTest(
       exact: true,
     });
     await expect(navigationTrigger).toBeVisible();
+    // CSS hides the server's desktop branch; its removal proves mobile hydration settled.
+    await expect(page.locator('aside[data-slot="sidebar"]')).toHaveCount(0);
     await expect(memberMenu).not.toBeVisible();
     await expectNoHorizontalOverflow(page, mobileViewport.width);
 

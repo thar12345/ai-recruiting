@@ -375,3 +375,8 @@ export {
   createCompanySendingDomainsRepository,
   type CompanySendingDomainsQueryExecutor,
 } from "./company-sending-domains-repository.ts";
+
+export {
+  createCompanyCreationRepository,
+  type CompanyCreationQueryExecutor,
+} from "./company-creation-repository.ts";

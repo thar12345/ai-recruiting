@@ -478,6 +478,7 @@ describe("schema compatibility", () => {
     // Forwarding adds read doors used by both runtimes and an explicit setup
     // overload. Older workers omit forwarding on paid orders, so both runtime
     // minimums and the ledger floor advance before new orders can be admitted.
+    // Standalone Company creation adds a web door; existing worker and runtime contracts remain valid.
     // Bounce acknowledgement adds a table, a membership generation column and
     // two web-only doors. The new web build reads and calls them, so only the
     // web minimum moves; older runtimes never call them and the floor stays.
