@@ -102,14 +102,10 @@ alter table app.provider_connections
     provider in ('slack', 'crust', 'instantly', 'heyreach', 'clay', 'openai', 'granola', 'exa')
   );
 
-insert into app.provider_connections (
-  provider, scope_type, scope_key, display_name, status, config_json,
-  capabilities_json
-) values (
-  'exa', 'global', 'global', 'Exa', 'pending'::app.connection_status,
-  '{}'::jsonb, '{}'::jsonb
-)
-on conflict (provider, scope_type, scope_key) do nothing;
+-- The global Exa connection row is created by the worker's first use, through
+-- private.ensure_global_provider_connection_id, exactly as the Crust row is: a
+-- migration-seeded row in an exported table would collide with the restored
+-- backup, which is loaded into a freshly migrated database.
 
 -- The active suppression that covers a LinkedIn profile URL: a known person is
 -- answered through the person's own identifiers, an unknown profile through the
@@ -710,31 +706,49 @@ begin
 end
 $function$;
 
--- The worker names the connection it persists against, so it reads the id of
--- the provider's global row through a door rather than a table.
-create function private.global_provider_connection_id(p_provider text)
+-- The worker names the connection it persists against. It asks for the id of
+-- the provider's global row, which is created on first use like the Crust row.
+create function private.ensure_global_provider_connection_id(p_provider text)
 returns uuid
-language sql
-stable
+language plpgsql
 security definer
 set search_path = ''
 as $function$
-  select connection_row.id
+declare
+  connection_id_value uuid;
+begin
+  if p_provider is null or p_provider not in ('crust', 'exa') then
+    return null;
+  end if;
+
+  insert into app.provider_connections (
+    provider, scope_type, scope_key, display_name, status, config_json,
+    capabilities_json
+  ) values (
+    p_provider, 'global', 'global',
+    case p_provider when 'exa' then 'Exa' else 'Crust Data' end,
+    'pending'::app.connection_status, '{}'::jsonb, '{}'::jsonb
+  )
+  on conflict (provider, scope_type, scope_key) do nothing;
+
+  select connection_row.id into connection_id_value
   from app.provider_connections as connection_row
   where connection_row.provider = p_provider
     and connection_row.scope_type = 'global'
     and connection_row.scope_key = 'global'
-    and connection_row.status <> 'revoked'::app.connection_status
-    and p_provider in ('crust', 'exa');
+    and connection_row.status <> 'revoked'::app.connection_status;
+
+  return connection_id_value;
+end
 $function$;
 
-comment on function private.global_provider_connection_id(text) is
-  'PRO-481: the id of the crust or exa global provider connection, or null when it is missing or revoked. Worker-only.';
+comment on function private.ensure_global_provider_connection_id(text) is
+  'PRO-481: the id of the crust or exa global provider connection, created pending on first use, or null when it is revoked or the provider is neither. Worker-only.';
 
-revoke all privileges on function private.global_provider_connection_id(text)
+revoke all privileges on function private.ensure_global_provider_connection_id(text)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_backup;
-grant execute on function private.global_provider_connection_id(text)
+grant execute on function private.ensure_global_provider_connection_id(text)
 to provena_worker;
 
 -- ---------------------------------------------------------------------------
@@ -4217,21 +4231,12 @@ begin
     raise exception 'The one-active-search index or the Exa rate gate is missing.';
   end if;
 
-  if not exists (
-    select 1 from app.provider_connections as connection_row
-    where connection_row.provider = 'exa'
-      and connection_row.scope_type = 'global'
-      and connection_row.scope_key = 'global'
-  ) then
-    raise exception 'The global Exa provider connection is missing.';
-  end if;
-
   foreach signature in array array[
     'private.is_search_run_source(app.run_source)',
     'private.find_suppression_by_linkedin_url(uuid, text)',
     'private.persist_sourcing_run_chunk(uuid, uuid, jsonb, uuid)',
     'private.persist_sourcing_run_chunk(uuid, uuid, jsonb)',
-    'private.global_provider_connection_id(text)',
+    'private.ensure_global_provider_connection_id(text)',
     'private.request_sourcing_run(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)',
     'private.request_sourcing_run_unchecked(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)',
     'private.request_sourcing_run(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid)',

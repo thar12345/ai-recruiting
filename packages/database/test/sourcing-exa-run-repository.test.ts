@@ -487,14 +487,16 @@ describe("the Exa gate and the connection door", () => {
 
   it("reads a provider connection id, or null", async () => {
     const found = repository([{ connectionId: ids.connection }]);
-    expect(await found.store.globalProviderConnectionId("exa")).toBe(
+    expect(await found.store.ensureGlobalProviderConnectionId("exa")).toBe(
       ids.connection,
     );
     const missing = repository([{ connectionId: null }]);
-    expect(await missing.store.globalProviderConnectionId("crust")).toBeNull();
+    expect(
+      await missing.store.ensureGlobalProviderConnectionId("crust"),
+    ).toBeNull();
     const bad = repository([{ connectionId: "nope" }]);
-    await expect(bad.store.globalProviderConnectionId("exa")).rejects.toThrow(
-      safeError,
-    );
+    await expect(
+      bad.store.ensureGlobalProviderConnectionId("exa"),
+    ).rejects.toThrow(safeError);
   });
 });

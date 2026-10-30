@@ -10,7 +10,7 @@
 -- the only search.
 begin;
 
-select plan(117);
+select plan(118);
 
 -- ---------------------------------------------------------------------------
 -- Structure
@@ -43,16 +43,11 @@ select hasnt_index('app', 'sourcing_runs', 'sourcing_runs_one_active_crust_idx',
 select has_index('app', 'sourcing_runs', 'sourcing_runs_one_active_search_idx',
   array['role_id'], 'the one-active-search index covers both providers');
 
-select ok(
-  exists (
-    select 1 from app.provider_connections as connection_row
-    where connection_row.provider = 'exa'
-      and connection_row.scope_type = 'global'
-      and connection_row.scope_key = 'global'
-      and connection_row.display_name = 'Exa'
-      and connection_row.status = 'pending'::app.connection_status
-  ),
-  'the global Exa provider connection exists, pending like the Crust row'
+select is(
+  (select pg_catalog.count(*)::integer from app.provider_connections as connection_row
+    where connection_row.provider = 'exa'),
+  0,
+  'the migration seeds no connection row: a backup restores into a freshly migrated database'
 );
 
 -- Every new door, with the one runtime that calls it and no other role.
@@ -64,7 +59,7 @@ create temporary table expected_door_grants (
 insert into expected_door_grants (signature, runtime_role) values
   ('private.persist_sourcing_run_chunk(uuid, uuid, jsonb, uuid)', 'provena_worker'),
   ('private.persist_sourcing_run_chunk(uuid, uuid, jsonb)', 'provena_worker'),
-  ('private.global_provider_connection_id(text)', 'provena_worker'),
+  ('private.ensure_global_provider_connection_id(text)', 'provena_worker'),
   ('private.request_sourcing_run(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)', 'provena_web'),
   ('private.request_sourcing_run(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid)', 'provena_web'),
   ('private.claim_sourcing_run_page_v2(uuid, integer)', 'provena_worker'),
@@ -478,12 +473,23 @@ insert into app.provider_connections (
   '{}'::jsonb, '{}'::jsonb)
 on conflict (provider, scope_type, scope_key) do nothing;
 
-select private.global_provider_connection_id('exa') as exa_connection_id
-\gset
-select private.global_provider_connection_id('crust') as crust_connection_id
+select private.ensure_global_provider_connection_id('exa') as exa_connection_id
 \gset
 
-select is(private.global_provider_connection_id('instantly'), null::uuid,
+select ok(
+  exists (
+    select 1 from app.provider_connections as connection_row
+    where connection_row.id = :'exa_connection_id'::uuid
+      and connection_row.provider = 'exa' and connection_row.scope_type = 'global'
+      and connection_row.scope_key = 'global' and connection_row.display_name = 'Exa'
+      and connection_row.status = 'pending'::app.connection_status
+  ) and private.ensure_global_provider_connection_id('exa') = :'exa_connection_id'::uuid,
+  'the first use creates the global Exa connection, pending like the Crust row, and later uses return it'
+);
+select private.ensure_global_provider_connection_id('crust') as crust_connection_id
+\gset
+
+select is(private.ensure_global_provider_connection_id('instantly'), null::uuid,
   'the connection door answers only for crust and exa');
 
 select outcome, persisted_count, identity_conflict_count, run_duplicate_count,
