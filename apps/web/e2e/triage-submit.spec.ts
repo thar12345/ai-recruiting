@@ -13,11 +13,13 @@ import {
   readLatestNoteDraftJob,
   readSubmitFacts,
   readTriageSubmissions,
+  readCardLogoState,
   readTriageThread,
   recordFollowUpReply,
   removeOtherTriageMember,
   seedPersonLinkedIn,
   seedProfileSnapshot,
+  seedProfileSnapshotWithVisuals,
   setRoleClientReview,
   tagThreadAsOtherMember,
   withSubmissionNotePromptActive,
@@ -134,6 +136,34 @@ function submitButton(dialog: Locator): Locator {
   return dialog.getByRole("button", { exact: true, name: submitCopy.confirm });
 }
 
+function cardPreview(dialog: Locator): Locator {
+  return dialog.getByRole("region", {
+    exact: true,
+    name: submitCopy.card.title,
+  });
+}
+
+const cardCopy = submitCopy.card;
+const pixel = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64",
+);
+
+/**
+ * Card images load the exact addresses Slack is given. The synthetic hosts
+ * are answered here, so no browser request leaves the machine.
+ */
+async function serveCardImages(
+  page: Page,
+  failing: readonly string[] = [],
+): Promise<void> {
+  await page.route("https://*.example.test/**", (route) =>
+    failing.includes(route.request().url())
+      ? route.fulfill({ status: 404 })
+      : route.fulfill({ body: pixel, contentType: "image/png" }),
+  );
+}
+
 function noProfileSentence(): string {
   return submitCopy.noProfile;
 }
@@ -229,17 +259,13 @@ test.describe("Triage submit", () => {
       await expect(note).toHaveValue(firstDraftText, {
         timeout: draftPollTimeout,
       });
-      const preview = dialog.getByRole("region", {
-        exact: true,
-        name: submitCopy.notePreview,
-      });
+      const preview = cardPreview(dialog);
       await expect(
-        preview.getByRole("heading", { name: "Relevant experience" }),
+        preview.getByText("Relevant experience", { exact: true }),
       ).toBeVisible();
       await expect(
-        preview.getByRole("heading", { name: "Candidate interest" }),
+        preview.getByText("Candidate interest", { exact: true }),
       ).toBeVisible();
-      await expect(preview.getByRole("listitem")).toHaveCount(2);
       await expect(
         dialog.getByText(submitCopy.groundedIn, { exact: true }),
       ).toBeVisible();
@@ -415,7 +441,9 @@ test.describe("Triage submit", () => {
       .getByRole("button", { exact: true, name: submitCopy.included.title })
       .click();
     await expect(
-      dialog.getByText(submitCopy.included.noLinkedin, { exact: true }),
+      dialog
+        .getByRole("listitem")
+        .getByText(submitCopy.included.noLinkedin, { exact: true }),
     ).toBeVisible();
     await expect(
       dialog.getByText(submitCopy.clientReviewOff, { exact: true }),
@@ -448,6 +476,169 @@ test.describe("Triage submit", () => {
     await expect(submit).toHaveAccessibleDescription(
       triage.actions.reason.submission_in_flight,
     );
+  });
+
+  test("previews the Slack card with its photo and logo, and removes the logo for this submission only", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ height: 900, width: 1280 });
+    const { interested } = fixture.threads;
+    const visuals = await seedProfileSnapshotWithVisuals(
+      interested.personId,
+      interested.candidateName,
+      "Senior SDR at Plaid",
+      {
+        employerLogoUrl: `https://logos.example.test/${interested.personId}.png`,
+        employerName: "Plaid Synthetic",
+        photoUrl: `https://photos.example.test/${interested.personId}.png`,
+      },
+    );
+    await serveCardImages(page);
+    const region = await openThread(page, interested);
+    const dialog = await openSubmit(page, region, interested, fixture);
+    const preview = cardPreview(dialog);
+
+    const photo = preview.getByRole("img", {
+      exact: true,
+      name: message(cardCopy.photoAlt, { name: interested.candidateName }),
+    });
+    const logo = preview.getByRole("img", {
+      exact: true,
+      name: message(cardCopy.logoAlt, { employer: visuals.employerName }),
+    });
+    await expect(photo).toHaveAttribute("src", visuals.photoUrl);
+    await expect(logo).toHaveAttribute("src", visuals.employerLogoUrl);
+    await expect(
+      preview.getByText(visuals.employerName, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview.getByText("Senior SDR at Plaid", { exact: false }),
+    ).toBeVisible();
+    await expect(
+      preview.getByRole("button", { exact: true, name: "Approve intro" }),
+    ).toBeDisabled();
+    await expect(
+      preview.getByRole("button", { exact: true, name: "Pass" }),
+    ).toBeDisabled();
+
+    // Candidate text stays inert: it is drawn, never parsed as markup.
+    const typed =
+      '## Why they fit\n- <img src=x onerror="alert(1)"> & ran outbound';
+    await dialog
+      .getByRole("button", { exact: true, name: submitCopy.writeItMyself })
+      .click();
+    await noteField(dialog).fill(typed);
+    await expect(
+      preview.getByText("Why they fit", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview.getByText('<img src=x onerror="alert(1)"> & ran outbound', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(preview.getByRole("img")).toHaveCount(2);
+
+    await auditDialog(page, testInfo, "submit-card-preview-desktop");
+    await testInfo.attach("submit-card-preview-desktop", {
+      body: await dialog.screenshot(),
+      contentType: "image/png",
+    });
+
+    // Remove, undo from the keyboard, then remove again.
+    const remove = preview.getByRole("button", {
+      exact: true,
+      name: cardCopy.removeLogo,
+    });
+    await remove.click();
+    await expect(logo).toHaveCount(0);
+    await expect(
+      preview.getByText(
+        message(cardCopy.logoRemoved, { employer: visuals.employerName }),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const keep = preview.getByRole("button", {
+      exact: true,
+      name: cardCopy.keepLogo,
+    });
+    await keep.focus();
+    await page.keyboard.press("Enter");
+    await expect(logo).toBeVisible();
+    await remove.focus();
+    await page.keyboard.press("Space");
+    await expect(logo).toHaveCount(0);
+
+    await page.setViewportSize({ height: 800, width: 375 });
+    await expect(photo).toBeVisible();
+    await auditDialog(page, testInfo, "submit-card-preview-narrow");
+    await testInfo.attach("submit-card-preview-narrow", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+
+    await submitButton(dialog).click();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(() =>
+        readCardLogoState(interested.conversationId, visuals.providerCompanyId),
+      )
+      .toEqual({ logoUrl: visuals.employerLogoUrl, removals: [true] });
+  });
+
+  test("marks an employer logo that does not load and keeps the card's layout", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ height: 900, width: 1280 });
+    const { interested } = fixture.threads;
+    const visuals = await seedProfileSnapshotWithVisuals(
+      interested.personId,
+      interested.candidateName,
+      "Senior SDR at Plaid",
+      {
+        employerLogoUrl: `https://logos.example.test/${interested.personId}.ico`,
+        employerName: "Plaid Synthetic",
+        photoUrl: `https://photos.example.test/${interested.personId}.png`,
+      },
+    );
+    await serveCardImages(page, [visuals.employerLogoUrl]);
+    const region = await openThread(page, interested);
+    const dialog = await openSubmit(page, region, interested, fixture);
+    const preview = cardPreview(dialog);
+
+    const failed = preview.getByRole("img", {
+      exact: true,
+      name: message(cardCopy.imageFailed, {
+        image: message(cardCopy.logoAlt, { employer: visuals.employerName }),
+      }),
+    });
+    await expect(failed).toBeVisible();
+    await expect(
+      preview.getByText(
+        message(cardCopy.logoFailed, { employer: visuals.employerName }),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const box = await failed.boundingBox();
+    expect(box?.width).toBeGreaterThan(0);
+    await expect(
+      preview.getByRole("img", {
+        exact: true,
+        name: message(cardCopy.photoAlt, { name: interested.candidateName }),
+      }),
+    ).toBeVisible();
+    await auditDialog(page, testInfo, "submit-card-preview-image-failed");
+
+    await dialog
+      .getByRole("button", { exact: true, name: submitCopy.writeItMyself })
+      .click();
+    await noteField(dialog).fill("Keeps the logo the Member saw.");
+    await submitButton(dialog).click();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(() =>
+        readCardLogoState(interested.conversationId, visuals.providerCompanyId),
+      )
+      .toEqual({ logoUrl: visuals.employerLogoUrl, removals: [false] });
   });
 
   test("flow S8: a conflict keeps the note, names the Member and reloads to continue", async ({

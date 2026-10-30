@@ -1,4 +1,7 @@
-import type { TriageInboxCursor } from "@provena/application";
+import type {
+  TriageInboxCursor,
+  TriageSubmissionCardPreview,
+} from "@provena/application";
 import type { ReplyLabel, TriageEdgeTag } from "@provena/domain";
 
 import type {
@@ -231,6 +234,17 @@ export type LoadSubmitNoteDraftStateActionState =
       status: "loaded";
     }>
   /** The thread became unmatched: the pane refreshes and the dialog goes. */
+  | TriageStaleActionState
+  | Refusal<CommonRefusalCode>;
+
+/**
+ * The Slack card Submit would post, before the note: what the server would
+ * freeze, with the image URLs Slack would be given.
+ */
+export type SubmitCardPreview = TriageSubmissionCardPreview;
+
+export type LoadSubmitCardPreviewActionState =
+  | Readonly<{ card: SubmitCardPreview; status: "loaded" }>
   | TriageStaleActionState
   | Refusal<CommonRefusalCode>;
 

@@ -1194,6 +1194,100 @@ export async function seedProfileSnapshot(
   return snapshotId;
 }
 
+export type TriageCardVisuals = Readonly<{
+  employerLogoUrl: string;
+  employerName: string;
+  photoUrl: string;
+  providerCompanyId: number;
+}>;
+
+/**
+ * A saved profile with the visuals a Slack card shows: a photo, and a current
+ * job whose provider company carries a stored logo. The company facts row is
+ * keyed by a fresh synthetic provider id so no other fixture shares it.
+ */
+export async function seedProfileSnapshotWithVisuals(
+  personId: string,
+  fullName: string,
+  headline: string,
+  visuals: Omit<TriageCardVisuals, "providerCompanyId">,
+): Promise<TriageCardVisuals> {
+  const providerCompanyId =
+    900_000_000 + Math.floor(Math.random() * 99_999_999);
+  await withMigrator(async (owner) => {
+    const profile = JSON.stringify({
+      currentEmployment: [
+        { companyId: providerCompanyId, employerName: visuals.employerName },
+      ],
+      headline: { value: headline },
+    });
+    await owner.query(
+      `insert into app.company_facts (provider_company_id, name, logo_url)
+       values ($1::bigint, $2::text, $3::text)`,
+      [providerCompanyId, visuals.employerName, visuals.employerLogoUrl],
+    );
+    const snapshotId = randomUUID();
+    await owner.query(
+      `insert into app.person_profile_snapshots (
+         id, person_id, profile_schema_version, full_name, current_headline,
+         current_company_name, profile_json, content_checksum, observed_at,
+         photo_url)
+       values ($1::uuid, $2::uuid, 1, $3::text, $4::text, $5::text, $6::jsonb,
+         $7::text, now(), $8::text)`,
+      [
+        snapshotId,
+        personId,
+        fullName,
+        headline,
+        visuals.employerName,
+        profile,
+        sha256(profile),
+        visuals.photoUrl,
+      ],
+    );
+    await owner.query(
+      `update app.people set current_profile_snapshot_id = $1::uuid
+        where id = $2::uuid`,
+      [snapshotId, personId],
+    );
+  });
+  return Object.freeze({ ...visuals, providerCompanyId });
+}
+
+/** The stored logo and each submission's removal choice, oldest first. */
+export async function readCardLogoState(
+  conversationId: string,
+  providerCompanyId: number,
+): Promise<Readonly<{ logoUrl: string | null; removals: readonly boolean[] }>> {
+  return withMigrator(async (owner) => {
+    const facts = only(
+      (
+        await owner.query<{ logo_url: string | null }>(
+          `select logo_url from app.company_facts
+            where provider_company_id = $1::bigint`,
+          [providerCompanyId],
+        )
+      ).rows,
+      "company facts",
+    );
+    const removals = await owner.query<{ employer_logo_removed: boolean }>(
+      `select submission.employer_logo_removed
+         from app.submissions as submission
+         join app.conversations as conversation
+           on conversation.candidacy_id = submission.candidacy_id
+        where conversation.id = $1::uuid
+        order by submission.attempt_number`,
+      [conversationId],
+    );
+    return Object.freeze({
+      logoUrl: facts.logo_url,
+      removals: Object.freeze(
+        removals.rows.map((row) => row.employer_logo_removed),
+      ),
+    });
+  });
+}
+
 type DraftClaim = Readonly<{
   ai_run_id: string;
   claim_token: string;
