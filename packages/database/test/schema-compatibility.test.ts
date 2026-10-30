@@ -478,8 +478,12 @@ describe("schema compatibility", () => {
     // Forwarding adds read doors used by both runtimes and an explicit setup
     // overload. Older workers omit forwarding on paid orders, so both runtime
     // minimums and the ledger floor advance before new orders can be admitted.
-    expect(MAX_SCHEMA_REVISION).toBe("20261030175501");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030175501");
+    // The Slack card preview adds a web-only read door and a Submit overload
+    // carrying logo removal. The original Submit signature remains a wrapper
+    // and the frozen presentation keeps its version, so older runtimes stay
+    // served: only the web minimum moves, and the ledger floor stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261030202717");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030202717");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030175501");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030175501");
   });
