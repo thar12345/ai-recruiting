@@ -233,6 +233,8 @@ export function sendingFacetsFixture(
   };
 }
 
+export const membersBounceToken = "9".repeat(64);
+
 export function membersSnapshot(
   rows: readonly CampaignMemberRow[] = [memberFixture(1)],
   overrides: Partial<CampaignMembersSnapshot> = {},
@@ -305,6 +307,15 @@ export function membersSnapshot(
     enrichment: { kind: "unavailable" },
     sending: { kind: "unavailable" },
     buckets,
+    // Every fixture bounce starts unacknowledged, so the tag keeps its control.
+    bounceAcknowledgement: {
+      kind: "available",
+      value: {
+        acknowledgedCount: 0,
+        unacknowledgedCount: buckets.bounced,
+        token: buckets.bounced > 0 ? membersBounceToken : null,
+      },
+    },
     ...overrides,
   };
 }

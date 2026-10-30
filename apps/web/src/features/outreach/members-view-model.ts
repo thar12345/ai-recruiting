@@ -9,6 +9,7 @@ import type {
 import {
   campaignMemberSummaryBuckets,
   projectCampaignMemberBucket,
+  projectCampaignMembersAttention,
   type CampaignMemberBlockedReason,
   type CampaignMemberSummaryBucket,
   type CampaignMembershipStatus,
@@ -119,6 +120,8 @@ export type MembersSummary =
       total: number;
       counts: readonly MembersCount[];
       phase: "working" | "enriched" | "attention" | "live" | "unavailable";
+      /** The rendered bounce set; non-null only when acknowledging clears Attention. */
+      acknowledgeBouncesToken: string | null;
     }>;
 export type MembersView = Readonly<{
   roleId: string;
@@ -260,6 +263,14 @@ export function toMembersView(
         : { clientDeliveryObservedAt: sendingFacet.observedAt }),
     };
   });
+  const attention = projectCampaignMembersAttention({
+    counts: snapshot.buckets,
+    bounces:
+      snapshot.bounceAcknowledgement.kind === "available"
+        ? { kind: "available", ...snapshot.bounceAcknowledgement.value }
+        : { kind: "unavailable" },
+    roleArchived: base.roleArchived,
+  });
   const summary: MembersSummary = base.roleArchived
     ? { kind: "archived", total: base.summary.totalMembers }
     : base.summary.totalMembers === 0
@@ -272,18 +283,16 @@ export function toMembersView(
           kind: "members",
           total: base.summary.totalMembers,
           counts,
-          phase:
-            snapshot.buckets.failed > 0 ||
-            snapshot.buckets.blocked > 0 ||
-            snapshot.buckets.bounced > 0
-              ? "attention"
-              : snapshot.buckets.status_unavailable > 0
-                ? "unavailable"
-                : !preLaunch
-                  ? "live"
-                  : base.summary.statusCounts.pending_enrichment > 0
-                    ? "working"
-                    : "enriched",
+          phase: attention.attention
+            ? "attention"
+            : snapshot.buckets.status_unavailable > 0
+              ? "unavailable"
+              : !preLaunch
+                ? "live"
+                : base.summary.statusCounts.pending_enrichment > 0
+                  ? "working"
+                  : "enriched",
+          acknowledgeBouncesToken: attention.acknowledgeToken,
         };
   return {
     roleId: base.roleId,
