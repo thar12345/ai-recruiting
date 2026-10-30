@@ -15,6 +15,13 @@ vi.mock("@/components/ui/avatar", () => ({
   AvatarImage: (props: ComponentProps<"img">) => createElement("img", props),
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+vi.mock("@/features/companies/company-creation-actions", () => ({
+  createCompanyAction: vi.fn(),
+}));
+
 import { CompaniesScreen } from "./companies-screen";
 
 describe("CompaniesScreen", () => {
