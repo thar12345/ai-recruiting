@@ -42,6 +42,8 @@ export {
 export {
   companyBrainResearchCoverageSchema,
   companyBrainResearchJsonSchema,
+  legacyCompanyBrainResearchJsonSchema,
+  legacyCompanyBrainResearchOutputSchema,
   companyBrainResearchOutputSchema,
   companyBrainResearchSectionNames,
   type CompanyBrainResearchCoverage,

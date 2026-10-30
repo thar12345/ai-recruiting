@@ -13,7 +13,10 @@ import {
   type RequestCompanyBrainRefreshResult,
   type EditCompanyBrainResult,
 } from "@provena/application";
-import { companyBrainSections } from "@provena/domain";
+import {
+  companyBrainSections,
+  companyBrainLegacySections,
+} from "@provena/domain";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase } from "@provena/database";
 import { revalidatePath } from "next/cache";
@@ -78,7 +81,7 @@ const editFormSchema = z
     expectedCurrentVersionId: z.uuid(),
     expectedLockVersion: lockVersionSchema,
     idempotencyKey: z.uuid(),
-    snapshot: z.string().max(100_000),
+    snapshot: z.string().max(200_000),
   })
   .strict();
 const refreshSchema = startSchema
@@ -104,15 +107,24 @@ const editSnapshotSchema = z
       })
       .strict(),
   )
-  .length(companyBrainSections.length)
+  .min(companyBrainLegacySections.length)
+  .max(companyBrainSections.length)
   .superRefine((snapshot, context) => {
+    const expectedSections =
+      snapshot.length === companyBrainLegacySections.length
+        ? companyBrainLegacySections
+        : companyBrainSections;
+    if (snapshot.length !== expectedSections.length) {
+      context.addIssue({ code: "custom", message: "Invalid section count." });
+    }
     snapshot.forEach((section, index) => {
-      if (section.section !== companyBrainSections[index]) {
+      if (section.section !== expectedSections[index]) {
         context.addIssue({ code: "custom", message: "Invalid section order." });
       }
       const cap =
-        section.section === "what_they_do" ||
-        section.section === "stage_and_funding"
+        snapshot.length === companyBrainLegacySections.length &&
+        (section.section === "what_they_do" ||
+          section.section === "stage_and_funding")
           ? 1
           : 10;
       if (

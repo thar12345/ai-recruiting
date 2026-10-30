@@ -2168,7 +2168,7 @@
           "states": {
             "not_started": {
               "title": "Research has not started",
-              "description": "The five sections remain unavailable until bounded public-web research runs."
+              "description": "Start research to prepare this Company Brain from public sources."
             },
             "pending": {
               "title": "Research queued",
@@ -2234,6 +2234,11 @@
               "not_due": "Research is not due yet.",
               "retryable": "The last refresh did not apply. Retry against the current version."
             }
+          },
+          "preparing": {
+            "title": "Preparing your Company Brain",
+            "description": "We’re researching public sources and putting your Company Brain together. This may take a few minutes. Refresh this page to see the latest results.",
+            "sections": "Company Brain research loading"
           }
         },
         "sections": {
@@ -2241,7 +2246,11 @@
           "stageFunding": "Stage and funding",
           "competitors": "Competitors",
           "talentPool": "Talent pool",
-          "sellPoints": "Candidate sell-points"
+          "sellPoints": "Candidate sell-points",
+          "customersBusinessModel": "Customers and business model",
+          "technologyEngineering": "Technology and engineering",
+          "growthMomentum": "Growth and momentum",
+          "foundersTeam": "Founders and team"
         }
       },
       "roles": {
