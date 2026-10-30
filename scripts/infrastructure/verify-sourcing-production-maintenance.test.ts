@@ -130,7 +130,7 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("blank-subject maintenance refuses a later additive build even with every sending gate closed", async () => {
+test("blank-subject maintenance retires before platform access when the checked head advances", async () => {
   let calls = 0;
   const candidate = {
     ...environment,
@@ -141,6 +141,7 @@ test("blank-subject maintenance refuses a later additive build even with every s
     verifyOutreachProductionMaintenance(candidate, async () => {
       calls++;
     }),
+    /outreach_production_maintenance_preflight_failed/u,
   );
   assert.equal(calls, 0);
   for (const patch of [

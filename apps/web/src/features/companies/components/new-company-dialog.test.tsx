@@ -85,6 +85,26 @@ describe("NewCompanyDialog", () => {
       screen.getByRole("checkbox", { name: training.label }),
     ).not.toBeChecked();
   });
+  it("identifies the invalid domain without marking the valid company name", async () => {
+    mocks.create.mockResolvedValue({ status: "error", code: "invalid" });
+    await fill();
+    fireEvent.change(screen.getByLabelText(copy.domain), {
+      target: { value: "https://acme.example/path" },
+    });
+    submit();
+    await screen.findByText(copy.errors.invalid);
+    expect(screen.getByLabelText(copy.domain)).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.getByLabelText(copy.name)).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    );
+    expect(screen.getByLabelText(copy.domain)).toHaveAccessibleDescription(
+      `${copy.domainHelp} ${copy.errors.invalid}`,
+    );
+  });
   it("keeps failed input and reuses its key for an unchanged retry", async () => {
     mocks.create.mockResolvedValue({ status: "error", code: "unavailable" });
     await fill();

@@ -475,11 +475,14 @@ describe("schema compatibility", () => {
     // Initial reservation refinement preserves the existing helper contract.
     // Blank subjects require compatible readers and serializers before new
     // copy is written; both runtime minima and the ledger floor move together.
+    // Forwarding adds read doors used by both runtimes and an explicit setup
+    // overload. Older workers omit forwarding on paid orders, so both runtime
+    // minimums and the ledger floor advance before new orders can be admitted.
     // Standalone Company creation adds a web door; existing worker and runtime contracts remain valid.
     expect(MAX_SCHEMA_REVISION).toBe("20261030183436");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030183436");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261028000544");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261028000544");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030175501");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030175501");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

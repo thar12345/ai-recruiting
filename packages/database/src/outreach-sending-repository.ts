@@ -17,6 +17,8 @@ import {
   isCampaignLaunchGate,
   parseOutreachMemberCounts,
   sendingDomainStatuses,
+  normalizeSendingForwardingDomain,
+  isSendingForwardingDomainSelfReference,
   type CampaignLaunchGate,
   type InboxWarmupStatus,
   type SendingInboxSnapshot,
@@ -70,10 +72,12 @@ const summaryKeys = Object.freeze([
   "clientReviewedVersionId",
   "companyId",
   "companyName",
+  "companyPrimaryDomain",
   "companySlug",
   "currentVersionId",
   "domainFailureCode",
   "domainName",
+  "domainForwardingDomain",
   "domainOrderedAt",
   "domainProvisioningStartedAt",
   "domainStatus",
@@ -241,6 +245,13 @@ function readNullableText(value: unknown): string | null {
   return readText(value);
 }
 
+function readForwardingDomain(value: unknown): string | null {
+  if (value === null) return null;
+  const domain = normalizeSendingForwardingDomain(value);
+  if (domain === null || domain !== value) fail();
+  return domain;
+}
+
 function readDate(value: unknown): Date {
   if (!(value instanceof Date) || Number.isNaN(value.getTime())) fail();
   return value;
@@ -320,6 +331,7 @@ function mapDomain(
   return Object.freeze({
     failureCode: readNullableText(row.domainFailureCode),
     domainName: readText(row.domainName),
+    forwardingDomain: readForwardingDomain(row.domainForwardingDomain),
     id,
     orderedAt: readNullableDate(row.domainOrderedAt),
     provisioningStartedAt: readNullableDate(row.domainProvisioningStartedAt),
@@ -668,11 +680,13 @@ export function createOutreachSendingRepository(
             loaded.role_title as "roleTitle",
             loaded.company_id as "companyId",
             loaded.company_name as "companyName",
+            loaded.company_primary_domain as "companyPrimaryDomain",
             loaded.company_slug as "companySlug",
             loaded.hiring_manager_name as "hiringManagerName",
             loaded.hiring_manager_email as "hiringManagerEmail",
             loaded.sending_domain_id as "sendingDomainId",
             loaded.domain_name as "domainName",
+            loaded.forwarding_domain as "domainForwardingDomain",
             loaded.domain_status as "domainStatus",
             loaded.domain_ordered_at as "domainOrderedAt",
             loaded.domain_provisioning_started_at
@@ -694,7 +708,7 @@ export function createOutreachSendingRepository(
             loaded.policy_minimum_warmup_hours as "policyMinimumWarmupHours",
             loaded.policy_minimum_health_score as "policyMinimumHealthScore",
             loaded.policy_inbox_daily_send_cap as "policyInboxDailySendCap"
-          from private.load_role_outreach_summary(
+          from private.load_role_outreach_summary_with_forwarding(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
             ${normalizedRoleId}::pg_catalog.uuid
@@ -727,6 +741,7 @@ export function createOutreachSendingRepository(
           campaign: mapCampaign(row),
           companyId: readUuid(row.companyId),
           companyName: readText(row.companyName),
+          companyPrimaryDomain: readNullableText(row.companyPrimaryDomain),
           companySlug: readText(row.companySlug),
           domain,
           hiringManagerEmail: readNullableText(row.hiringManagerEmail),
@@ -821,6 +836,13 @@ export function createOutreachSendingRepository(
           command.idempotencyKey.length > maximumIdempotencyKeyLength ||
           command.domainName === "" ||
           command.domainName.length > maximumTextLength ||
+          command.forwardingDomain == null ||
+          normalizeSendingForwardingDomain(command.forwardingDomain) !==
+            command.forwardingDomain ||
+          isSendingForwardingDomainSelfReference(
+            command.forwardingDomain,
+            command.domainName,
+          ) ||
           inboxes.some(
             (inbox) =>
               inbox.localPart.trim() === "" ||
@@ -849,6 +871,7 @@ export function createOutreachSendingRepository(
             ${actorAuthUserId}::pg_catalog.uuid,
             ${roleId}::pg_catalog.uuid,
             ${command.domainName}::extensions.citext,
+            ${command.forwardingDomain}::pg_catalog.text,
             ${JSON.stringify(inboxes)}::pg_catalog.jsonb,
             ${command.idempotencyKey}::pg_catalog.text,
             ${correlationId}::pg_catalog.uuid

@@ -2408,9 +2408,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261028000544",
   }),
   Object.freeze({
+    filename: "20261030175501_ordered_domain_forwarding.sql",
+    name: "ordered_domain_forwarding",
+    statements: Object.freeze(["select 353"]),
+    version: "20261030175501",
+  }),
+  Object.freeze({
     filename: "20261030183436_create_company_before_role.sql",
     name: "create_company_before_role",
-    statements: Object.freeze(["select 353"]),
+    statements: Object.freeze(["select 354"]),
     version: "20261030183436",
   }),
 ]);
@@ -4215,7 +4221,7 @@ test("Outreach bridge accepts only the reviewed source and resumable migration b
   }
 });
 
-test("historical blank-subject bridges retire at a later additive head while ordinary releases require the floor", async () => {
+test("blank-subject bridges stay retired and forwarding requires its runtime floor", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261026070456";
   let floor = "20261021042258";
@@ -4296,7 +4302,11 @@ test("historical blank-subject bridges retire at a later additive head while ord
         ),
       );
     }
-    assert.equal(statements.length, 0);
+    assert.equal(
+      statements.length,
+      0,
+      "retired bridges refuse before connecting",
+    );
     await assert.rejects(
       verifyHostedReleaseCompatibility(
         config,

@@ -1,6 +1,10 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
+import {
+  isValidRoleCompanyName,
+  isValidOptionalRoleCompanyPrimaryDomain,
+} from "@provena/domain";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
 import { useTranslations } from "next-intl";
@@ -54,6 +58,10 @@ export function NewCompanyDialog() {
     },
     idleCompanyCreationActionState,
   );
+  const invalid = state.status === "error" && state.code === "invalid";
+  const invalidName = invalid && !isValidRoleCompanyName(name);
+  const invalidDomain =
+    invalid && !isValidOptionalRoleCompanyPrimaryDomain(domain);
   return (
     <Dialog
       open={open}
@@ -88,6 +96,8 @@ export function NewCompanyDialog() {
               <Input
                 id={`${id}-name`}
                 name="name"
+                aria-invalid={invalidName}
+                aria-describedby={invalidName ? `${id}-error` : undefined}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 required
@@ -106,7 +116,12 @@ export function NewCompanyDialog() {
                 placeholder={t("domainPlaceholder")}
                 autoCapitalize="none"
                 autoCorrect="off"
-                aria-describedby={`${id}-domain-help`}
+                aria-invalid={invalidDomain}
+                aria-describedby={
+                  invalidDomain
+                    ? `${id}-domain-help ${id}-error`
+                    : `${id}-domain-help`
+                }
               />
               <FieldDescription id={`${id}-domain-help`}>
                 {t("domainHelp")}
@@ -132,7 +147,7 @@ export function NewCompanyDialog() {
               </div>
             </Field>
             {state.status === "error" ? (
-              <Alert variant="destructive">
+              <Alert variant="destructive" id={`${id}-error`}>
                 <AlertDescription>{t(`errors.${state.code}`)}</AlertDescription>
               </Alert>
             ) : null}

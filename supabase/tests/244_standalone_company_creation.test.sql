@@ -3,7 +3,7 @@ select plan(33);
 select has_function('private','create_company',array['uuid','uuid','text','text','text','uuid','uuid'],'standalone Company creation has one guarded door');
 select function_privs_are('private','create_company',array['uuid','uuid','text','text','text','uuid','uuid'],'provena_web',array['EXECUTE'],'only the web can request Company creation');
 select ok(not exists (select 1 from pg_catalog.unnest(array['anon','authenticated','service_role','provena_worker','provena_backup']) as roles(name) where pg_catalog.has_function_privilege(roles.name,'private.create_company(uuid,uuid,text,text,text,uuid,uuid)','EXECUTE')),'provider and public roles cannot create Companies');
-select ok(exists(select 1 from app.schema_revisions where revision='20261030183436' and minimum_runtime_revision='20261028000544'),'the additive door preserves existing runtime compatibility');
+select ok(exists(select 1 from app.schema_revisions where revision='20261030183436' and minimum_runtime_revision='20261030175501'),'the additive door preserves existing runtime compatibility');
 insert into auth.users(id) values ('00000000-0000-4000-8000-000000024301');
 set local role provena_migrator;
 insert into app.members(id,auth_user_id,email,display_name,status) values ('00000000-0000-4000-8000-000000024311','00000000-0000-4000-8000-000000024301','company-preparation@example.test','Company Preparation','active');

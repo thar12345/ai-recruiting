@@ -11,10 +11,10 @@ import {
 } from "./outreach-maintenance-index.js";
 
 test("Outreach maintenance index execution", async (t) => {
-  const currentInventory = await readCheckedMigrationInventory();
-  // Exercise the retained release helper with the exact history it reviewed.
-  const inventory = currentInventory.filter(
-    (entry) => entry.version <= "20261028000544",
+  const checkedInventory = await readCheckedMigrationInventory();
+  const targetRevision = "20261028000544";
+  const inventory = checkedInventory.filter(
+    (migration) => migration.version <= targetRevision,
   );
   const index = inventory.findIndex(
     (migration) => migration.version === outreachIndexMigrationVersion,
@@ -85,17 +85,6 @@ test("Outreach maintenance index execution", async (t) => {
     });
     return { client, calls };
   }
-
-  await t.test(
-    "refuses the later Company creation head before any database work",
-    async () => {
-      const { client, calls } = harness();
-      await assert.rejects(
-        applyOutreachIndexMigration(client, currentInventory),
-      );
-      assert.deepEqual(calls, []);
-    },
-  );
 
   await t.test(
     "only the immutable LinkedIn index receives the bounded execution budget",
@@ -275,6 +264,7 @@ test("Outreach maintenance index execution", async (t) => {
     "does not admit a later target or a modified migration",
     async () => {
       for (const changed of [
+        checkedInventory,
         inventory.slice(0, -1),
         inventory.map((entry) =>
           entry.version === migration.version

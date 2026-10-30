@@ -18,6 +18,8 @@ values('00000000-0000-4000-8000-000000018902','00000000-0000-4000-8000-000000018
 insert into app.companies(id,name,slug,time_zone,created_by_member_id)
 values('00000000-0000-4000-8000-000000018903','Shared Domain Company','shared-domain-company','America/New_York','00000000-0000-4000-8000-000000018902'),
 ('00000000-0000-4000-8000-000000018904','Other Domain Company','other-domain-company','America/New_York','00000000-0000-4000-8000-000000018902');
+update app.companies set primary_domain = slug::text || '.example.test' where primary_domain is null;
+
 insert into app.roles(id,company_id,title,status,time_zone,hiring_manager_name,hiring_manager_email,created_by_member_id)
 select ('00000000-0000-4000-8000-0000000189' || n::text)::uuid,
   case when n=14 then '00000000-0000-4000-8000-000000018904'::uuid else '00000000-0000-4000-8000-000000018903'::uuid end,
