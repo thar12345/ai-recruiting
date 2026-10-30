@@ -7,8 +7,8 @@
  * `step.run` and its result carries identifiers and counts only -- never a
  * fragment of the message or the spec, because Inngest persists step outputs.
  *
- * The agent's returned spec is parsed against the same closed
- * `sourcingSearchSpecSchema` a human edit writes through; there is one
+ * The agent's returned spec is parsed against the same closed spec schema a
+ * human edit writes through; there is one
  * definition of a legal strategy and the agent is not a privileged writer, so
  * output the schema refuses is `sourcing_chat_output_invalid` and no version
  * is persisted.
@@ -17,13 +17,14 @@
 import {
   sourcingChatQuestionsSchema,
   sourcingChatTurnEstimateSchema,
-  sourcingSearchSpecSchema,
+  sourcingCrustSearchSpecSchema,
   type SourcingChatAnswer,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
   type SourcingChatTurnEstimate,
   type SourcingChatTurnPreview,
   type SourcingChatWebSource,
+  type SourcingCrustSearchSpec,
   type SourcingSearchSpec,
   type SourcingStrategyAnalysisFacts,
   type SourcingStrategyAnalysisRawOutput,
@@ -1051,10 +1052,11 @@ function completedRunResult(
 /**
  * The base spec if it parses, or null. The claim's `baseSpec` is either a
  * previously stored, previously validated spec or null for a first turn, so
- * a parse failure is treated exactly like "no base" rather than thrown.
+ * a parse failure is treated exactly like "no base" rather than thrown. A
+ * checklist v2 spec is not one this turn can build on, so it reads as no base.
  */
-function parsedBaseSpec(baseSpec: unknown): SourcingSearchSpec | null {
-  const parsed = sourcingSearchSpecSchema.safeParse(baseSpec);
+function parsedBaseSpec(baseSpec: unknown): SourcingCrustSearchSpec | null {
+  const parsed = sourcingCrustSearchSpecSchema.safeParse(baseSpec);
   return parsed.success ? parsed.data : null;
 }
 

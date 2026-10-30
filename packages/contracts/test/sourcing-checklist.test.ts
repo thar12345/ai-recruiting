@@ -3,13 +3,18 @@ import { describe, expect, it } from "vitest";
 import {
   estimateChecklistToolJsonSchema,
   isSourcingChecklistSpec,
+  isSourcingChecklistV2Spec,
+  isSourcingCrustSearchSpec,
+  queryPlanMentionsProtectedAttribute,
   sourcingChecklistAllowanceUnit,
   sourcingChecklistDefaultAllowance,
   sourcingChecklistEvaluatorVersion,
   sourcingChecklistEvidenceSchema,
   sourcingChecklistEvidenceV4Schema,
   sourcingChecklistEvidenceV5Schema,
+  sourcingChecklistEvidenceProviders,
   sourcingChecklistEvidenceV6Schema,
+  sourcingChecklistEvidenceV7Schema,
   sourcingChecklistFundingStages,
   sourcingChecklistInferredGenders,
   sourcingChecklistDerivedPoolFieldKeys,
@@ -19,12 +24,23 @@ import {
   sourcingChecklistRuleKinds,
   sourcingChecklistSpecJsonSchema,
   sourcingChecklistSpecSchema,
+  sourcingChecklistSpecV2JsonSchema,
+  sourcingChecklistSpecV2Schema,
+  sourcingChecklistV2Signals,
+  sourcingCrustSearchSpecSchema,
+  sourcingQueryPlanMaximumVariants,
+  sourcingQueryPlanProjectedCostMicroUsd,
+  sourcingQueryPlanSchema,
   sourcingSearchSignals,
   sourcingSearchSorts,
   sourcingSearchSpecSchema,
   type SourcingChecklistRequirement,
   type SourcingChecklistSpec,
 } from "../src/index.js";
+import {
+  propertyKeys,
+  strictJsonSchemaProblems,
+} from "./strict-json-schema.js";
 
 function baseRequirement(
   overrides: Partial<SourcingChecklistRequirement> = {},
@@ -1920,10 +1936,983 @@ describe("evidence v6 and the evaluator version (PRO-343)", () => {
     expect(sourcingChecklistEvidenceSchema.safeParse(v5Row).success).toBe(true);
   });
 
-  it("refuses schemaVersion 7", () => {
+  it("refuses a v6 row relabelled v7, which lacks the provider fields", () => {
     expect(
       sourcingChecklistEvidenceSchema.safeParse({ ...v6(), schemaVersion: 7 })
         .success,
     ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Checklist spec v2: query plan, string company ids, evidence v7
+// ---------------------------------------------------------------------------
+
+function v2Requirement(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "worked-at-ramp",
+    label: "Worked at Ramp",
+    rule: {
+      kind: "employer",
+      quantifier: "any",
+      companyIds: ["ramp-com"],
+      values: ["Ramp"],
+    },
+    allowance: { min: null, max: null },
+    origin: "agent",
+    ...overrides,
+  };
+}
+
+function v2Criterion(overrides: Record<string, unknown> = {}) {
+  return {
+    kind: "signal",
+    signal: "title_match",
+    text: null,
+    weight: "medium",
+    values: ["SDR"],
+    companyIds: null,
+    min: null,
+    max: null,
+    ...overrides,
+  };
+}
+
+function v2Definition(predicate: Record<string, unknown> = {}) {
+  return {
+    id: "growth-startups",
+    name: "Growth startups",
+    kind: "company_class",
+    predicate: {
+      foundedAfter: 2015,
+      minTotalRaisedUsd: 10_000_000,
+      fundingStages: ["series_a", "series_b"],
+      minHeadcount: 20,
+      maxHeadcount: 500,
+      raisedWithinMonths: 24,
+      ...predicate,
+    },
+  };
+}
+
+function v2Spec(overrides: Record<string, unknown> = {}) {
+  return {
+    kind: "checklist",
+    schemaVersion: 2,
+    queryPlan: {
+      schemaVersion: 1,
+      variants: [
+        { query: "SDRs in New York at fintech startups", numResults: 25 },
+        { query: "sales development reps in NYC", numResults: 10 },
+      ],
+    },
+    ranking: [v2Criterion()],
+    requirements: [
+      v2Requirement(),
+      v2Requirement({
+        id: "role-tenure",
+        label: "12-24 months in current role",
+        rule: { kind: "role_tenure_months", min: 12, max: 24 },
+      }),
+    ],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+    ...overrides,
+  };
+}
+
+const queryPlanOf = (
+  variants: readonly { numResults: number; query: string }[],
+) => ({ schemaVersion: 1, variants });
+const variantOf = (query: string, numResults = 10) => ({ query, numResults });
+
+describe("sourcingChecklistSpecV2Schema", () => {
+  it("accepts a spec with a query plan, string company ids and string-id preferences", () => {
+    const spec = v2Spec({
+      ranking: [
+        v2Criterion(),
+        v2Criterion({
+          signal: "company_set",
+          values: ["Ramp"],
+          companyIds: ["ramp-com"],
+          weight: "high",
+        }),
+      ],
+    });
+    const result = sourcingChecklistSpecV2Schema.safeParse(spec);
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    expect(result.data).toEqual(spec);
+  });
+
+  it("is reached through the public union and detected by its own guard only", () => {
+    const parsed = sourcingSearchSpecSchema.parse(v2Spec());
+    expect(isSourcingChecklistV2Spec(parsed)).toBe(true);
+    expect(isSourcingChecklistSpec(parsed)).toBe(false);
+    expect(isSourcingCrustSearchSpec(parsed)).toBe(false);
+    expect(sourcingCrustSearchSpecSchema.safeParse(v2Spec()).success).toBe(
+      false,
+    );
+  });
+
+  it("parses a stored v1 checklist spec and a legacy spec through the union unchanged", () => {
+    const v1 = sdrChecklistSpec();
+    const parsedV1 = sourcingSearchSpecSchema.parse(v1);
+    expect(parsedV1).toEqual(sourcingChecklistSpecSchema.parse(v1));
+    expect(isSourcingChecklistSpec(parsedV1)).toBe(true);
+    expect(isSourcingChecklistV2Spec(parsedV1)).toBe(false);
+    expect(isSourcingCrustSearchSpec(parsedV1)).toBe(true);
+    expect(sourcingCrustSearchSpecSchema.parse(v1)).toEqual(parsedV1);
+
+    const legacy = {
+      filters: [
+        {
+          companyIds: null,
+          field: "current_title",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["Account Executive"],
+        },
+      ],
+      ranking: [],
+      sort: "stable",
+    };
+    const parsedLegacy = sourcingSearchSpecSchema.parse(legacy);
+    expect(parsedLegacy).toEqual(legacy);
+    expect(isSourcingChecklistSpec(parsedLegacy)).toBe(false);
+    expect(isSourcingChecklistV2Spec(parsedLegacy)).toBe(false);
+    expect(isSourcingCrustSearchSpec(parsedLegacy)).toBe(true);
+  });
+
+  it("keeps v1 refusing a v2 spec, and v2 refusing a v1 spec", () => {
+    expect(sourcingChecklistSpecSchema.safeParse(v2Spec()).success).toBe(false);
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(sdrChecklistSpec()).success,
+    ).toBe(false);
+  });
+
+  it("refuses the pool filters and sort that v2 dropped", () => {
+    const { filters } = sdrChecklistSpec();
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse({ ...v2Spec(), filters }).success,
+    ).toBe(false);
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse({ ...v2Spec(), sort: "stable" })
+        .success,
+    ).toBe(false);
+    const withoutPlan: Record<string, unknown> = v2Spec();
+    delete withoutPlan.queryPlan;
+    expect(sourcingChecklistSpecV2Schema.safeParse(withoutPlan).success).toBe(
+      false,
+    );
+  });
+
+  it("takes company ids as strings of one to 64 characters", () => {
+    const employer = (companyIds: unknown[]) =>
+      v2Spec({
+        requirements: [
+          v2Requirement({
+            rule: {
+              kind: "employer",
+              quantifier: "any",
+              companyIds,
+              values: companyIds.map(() => "Ramp"),
+            },
+          }),
+        ],
+      });
+    const parse = (companyIds: unknown[]) =>
+      sourcingChecklistSpecV2Schema.safeParse(employer(companyIds)).success;
+    expect(parse(["a"])).toBe(true);
+    expect(parse(["a".repeat(64)])).toBe(true);
+    expect(parse([""])).toBe(false);
+    expect(parse(["a".repeat(65)])).toBe(false);
+    expect(parse([4242])).toBe(false);
+    expect(parse(["ramp", "ramp"])).toBe(false);
+  });
+
+  it("refuses an employer rule whose ids and names differ in length", () => {
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({
+          requirements: [
+            v2Requirement({
+              rule: {
+                kind: "employer",
+                quantifier: "any",
+                companyIds: ["a", "b"],
+                values: ["Ramp"],
+              },
+            }),
+          ],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("takes string ids in named_company_experience and company_set preferences", () => {
+    const criterion = (companyIds: unknown) =>
+      v2Criterion({
+        signal: "named_company_experience",
+        values: ["Ramp"],
+        companyIds,
+      });
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({ ranking: [criterion(["ramp-com"])] }),
+      ).success,
+    ).toBe(true);
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({ ranking: [criterion([4242])] }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("drops employer_growth from the ranking signals", () => {
+    expect([...sourcingChecklistV2Signals]).toEqual(
+      sourcingSearchSignals.filter((signal) => signal !== "employer_growth"),
+    );
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({
+          ranking: [v2Criterion({ signal: "employer_growth", values: null })],
+        }),
+      ).success,
+    ).toBe(false);
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({
+          ranking: [
+            v2Criterion({
+              signal: "current_company_tenure_sweet_spot",
+              values: null,
+            }),
+          ],
+        }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("applies the same ranking rules as v1: a signal needs a signal, a duplicate signal is refused", () => {
+    const parse = (ranking: unknown[]) =>
+      sourcingChecklistSpecV2Schema.safeParse(v2Spec({ ranking })).success;
+    expect(parse([v2Criterion({ signal: null })])).toBe(false);
+    expect(parse([v2Criterion(), v2Criterion()])).toBe(false);
+    expect(
+      parse([
+        v2Criterion({
+          kind: "judgement",
+          signal: null,
+          text: "Has built developer tools",
+          values: null,
+        }),
+      ]),
+    ).toBe(true);
+    expect(
+      parse([
+        v2Criterion({ signal: "tenure_stability", values: ["not allowed"] }),
+      ]),
+    ).toBe(false);
+  });
+
+  it("keeps the duplicate-id, definition and judgement-count refinements", () => {
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({ requirements: [v2Requirement(), v2Requirement()] }),
+      ).success,
+    ).toBe(false);
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({
+          definitions: [v2Definition(), v2Definition()],
+        }),
+      ).success,
+    ).toBe(false);
+    const definitionRequirement = (
+      allowance: unknown = { min: 10, max: null },
+    ) =>
+      v2Requirement({
+        id: "growth-employer",
+        rule: {
+          kind: "employer_definition",
+          quantifier: "any",
+          definitionId: "growth-startups",
+          minMonths: null,
+        },
+        allowance,
+      });
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({ requirements: [definitionRequirement()] }),
+      ).success,
+    ).toBe(false);
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({
+          definitions: [v2Definition()],
+          requirements: [definitionRequirement()],
+        }),
+      ).success,
+    ).toBe(true);
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({
+          definitions: [v2Definition()],
+          requirements: [definitionRequirement({ min: 10, max: 5 })],
+        }),
+      ).success,
+    ).toBe(false);
+
+    const judgement = (index: number) =>
+      v2Requirement({
+        id: `judgement-${String(index)}`,
+        rule: { kind: "judgement", text: `Question ${String(index)}?` },
+      });
+    const many = (count: number) =>
+      v2Spec({
+        requirements: Array.from({ length: count }, (_, index) =>
+          judgement(index),
+        ),
+        ranking: [],
+      });
+    expect(sourcingChecklistSpecV2Schema.safeParse(many(12)).success).toBe(
+      true,
+    );
+    const rankedJudgement = v2Criterion({
+      kind: "judgement",
+      signal: null,
+      text: "Another question?",
+      values: null,
+    });
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse({
+        ...many(12),
+        ranking: [rankedJudgement],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps the age and gender rule kinds, which only the query-plan guard polices", () => {
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({
+          requirements: [
+            v2Requirement({
+              id: "age",
+              rule: { kind: "estimated_age", min: null, max: 30 },
+            }),
+            v2Requirement({
+              id: "gender",
+              rule: { kind: "inferred_gender", value: "female" },
+            }),
+          ],
+        }),
+      ).success,
+    ).toBe(true);
+  });
+
+  describe("definition predicate", () => {
+    const parse = (predicate: Record<string, unknown>) =>
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({ definitions: [v2Definition(predicate)] }),
+      ).success;
+
+    it("keeps stage, size, raise and founding conditions, each nullable", () => {
+      expect(parse({})).toBe(true);
+      expect(
+        parse({
+          foundedAfter: null,
+          fundingStages: null,
+          minHeadcount: null,
+          maxHeadcount: null,
+          raisedWithinMonths: null,
+        }),
+      ).toBe(true);
+    });
+
+    it("drops notAcquired, notPublic, headcount growth and measured", () => {
+      for (const dropped of [
+        { notAcquired: true },
+        { notPublic: true },
+        { minHeadcountGrowthPctPerYear: 20 },
+        { measured: "today" },
+      ]) {
+        expect(parse(dropped), JSON.stringify(dropped)).toBe(false);
+      }
+    });
+
+    it("keeps the stage, headcount and window rules", () => {
+      expect(parse({ fundingStages: [] })).toBe(false);
+      expect(parse({ fundingStages: ["series_a", "series_a"] })).toBe(false);
+      expect(parse({ fundingStages: ["series_z"] })).toBe(false);
+      expect(parse({ minHeadcount: 600, maxHeadcount: 500 })).toBe(false);
+      expect(parse({ raisedWithinMonths: 0 })).toBe(false);
+      expect(parse({ raisedWithinMonths: 121 })).toBe(false);
+    });
+
+    it("requires every predicate key: nothing is defaulted", () => {
+      const definition = v2Definition();
+      for (const key of Object.keys(definition.predicate)) {
+        const predicate: Record<string, unknown> = {
+          ...definition.predicate,
+        };
+        delete predicate[key];
+        expect(
+          sourcingChecklistSpecV2Schema.safeParse(
+            v2Spec({ definitions: [{ ...definition, predicate }] }),
+          ).success,
+          key,
+        ).toBe(false);
+      }
+    });
+  });
+
+  it("lists judgement criteria for v2 exactly as for v1", () => {
+    expect(
+      sourcingChecklistJudgementCriteria(
+        sourcingChecklistSpecV2Schema.parse(
+          v2Spec({
+            requirements: [
+              v2Requirement({
+                id: "payments",
+                rule: { kind: "judgement", text: "Worked on payments?" },
+              }),
+            ],
+            ranking: [
+              v2Criterion({
+                kind: "judgement",
+                signal: null,
+                text: "Built developer tools",
+                values: null,
+                weight: "low",
+              }),
+            ],
+          }),
+        ),
+      ),
+    ).toEqual([
+      {
+        key: "requirement|Worked on payments?",
+        role: "requirement",
+        text: "Worked on payments?",
+        weight: null,
+      },
+      {
+        key: "judgement|Built developer tools",
+        role: "preference",
+        text: "Built developer tools",
+        weight: "low",
+      },
+    ]);
+  });
+});
+
+describe("checklist v2 predicates as the model emits them", () => {
+  const padding = {
+    quantifier: null,
+    definitionId: null,
+    companyIds: null,
+    values: null,
+    scope: null,
+    min: null,
+    max: null,
+    text: null,
+    minMonths: null,
+    value: null,
+  };
+  const padded = (rule: Record<string, unknown>) => ({ ...padding, ...rule });
+  const parseRule = (rule: Record<string, unknown>) =>
+    sourcingChecklistSpecV2Schema.safeParse(
+      v2Spec({ requirements: [v2Requirement({ rule })] }),
+    );
+
+  it.each([
+    [
+      "employer",
+      { kind: "employer", quantifier: "any", companyIds: ["a"], values: ["A"] },
+    ],
+    ["role_tenure_months", { kind: "role_tenure_months", min: 12, max: null }],
+    ["title_held", { kind: "title_held", values: ["SDR"], scope: "any" }],
+    ["school", { kind: "school", values: ["MIT"] }],
+    ["inferred_gender", { kind: "inferred_gender", value: "male" }],
+    ["judgement", { kind: "judgement", text: "Has led a team?" }],
+  ])(
+    "reads a null-padded %s predicate as the shape it stores",
+    (_kind, rule) => {
+      const result = parseRule(padded(rule));
+      expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+      expect(result.data?.requirements[0]?.rule).toEqual(rule);
+    },
+  );
+
+  it("keeps a null minMonths on a padded employer_definition predicate", () => {
+    const result = sourcingChecklistSpecV2Schema.safeParse(
+      v2Spec({
+        definitions: [v2Definition()],
+        requirements: [
+          v2Requirement({
+            rule: padded({
+              kind: "employer_definition",
+              quantifier: "past",
+              definitionId: "growth-startups",
+            }),
+          }),
+        ],
+      }),
+    );
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    expect(result.data?.requirements[0]?.rule).toEqual({
+      kind: "employer_definition",
+      quantifier: "past",
+      definitionId: "growth-startups",
+      minMonths: null,
+    });
+  });
+
+  it("keeps a null the kind uses, and refuses a non-null key the kind does not use", () => {
+    expect(
+      parseRule(padded({ kind: "role_tenure_months", min: null, max: null }))
+        .success,
+    ).toBe(false);
+    expect(
+      parseRule(padded({ kind: "school", values: ["MIT"], scope: "current" }))
+        .success,
+    ).toBe(false);
+    expect(
+      parseRule(
+        padded({
+          kind: "employer",
+          quantifier: "any",
+          companyIds: ["a"],
+          values: ["A"],
+          definitionId: "growth-startups",
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("pads nested predicates and leaves group rules alone", () => {
+    const result = parseRule({
+      kind: "group",
+      op: "or",
+      rules: [
+        padded({ kind: "school", values: ["MIT"] }),
+        padded({ kind: "title_held", values: ["SDR"], scope: "current" }),
+      ],
+    });
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    expect(result.data?.requirements[0]?.rule).toEqual({
+      kind: "group",
+      op: "or",
+      rules: [
+        { kind: "school", values: ["MIT"] },
+        { kind: "title_held", values: ["SDR"], scope: "current" },
+      ],
+    });
+  });
+
+  it("is only v2: the v1 rule schema still refuses a null-padded predicate", () => {
+    expect(
+      sourcingChecklistSpecSchema.safeParse({
+        ...sdrChecklistSpec(),
+        requirements: [
+          {
+            ...baseRequirement(),
+            rule: padded({ kind: "school", values: ["MIT"] }),
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("query plan", () => {
+  const variants = (count: number, numResults = 10) =>
+    Array.from({ length: count }, (_, index) =>
+      variantOf(`Query variant ${String(index)}`, numResults),
+    );
+
+  it("takes one to twenty-five variants", () => {
+    expect(sourcingQueryPlanMaximumVariants).toBe(25);
+    expect(
+      sourcingQueryPlanSchema.safeParse(queryPlanOf(variants(1))).success,
+    ).toBe(true);
+    expect(
+      sourcingQueryPlanSchema.safeParse(queryPlanOf(variants(25))).success,
+    ).toBe(true);
+    expect(sourcingQueryPlanSchema.safeParse(queryPlanOf([])).success).toBe(
+      false,
+    );
+    expect(
+      sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({ queryPlan: queryPlanOf(variants(26)) }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("takes one to a hundred results per variant", () => {
+    const parse = (numResults: unknown) =>
+      sourcingQueryPlanSchema.safeParse(
+        queryPlanOf([variantOf("SDRs in New York", numResults as number)]),
+      ).success;
+    expect(parse(1)).toBe(true);
+    expect(parse(100)).toBe(true);
+    expect(parse(0)).toBe(false);
+    expect(parse(101)).toBe(false);
+    expect(parse(10.5)).toBe(false);
+    expect(parse("10")).toBe(false);
+  });
+
+  it("trims each query and bounds it to 500 characters without control characters", () => {
+    const parse = (query: string) =>
+      sourcingQueryPlanSchema.safeParse(queryPlanOf([variantOf(query)]));
+    expect(parse("  SDRs in New York  ").data?.variants[0]?.query).toBe(
+      "SDRs in New York",
+    );
+    expect(parse("q".repeat(500)).success).toBe(true);
+    expect(parse("q".repeat(501)).success).toBe(false);
+    expect(parse("   ").success).toBe(false);
+    expect(parse("SDRs\nin New York").success).toBe(false);
+    expect(parse("SDRs\u0000in New York").success).toBe(false);
+  });
+
+  it("refuses an unknown key and a schema version other than 1", () => {
+    expect(
+      sourcingQueryPlanSchema.safeParse({
+        ...queryPlanOf(variants(1)),
+        extra: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingQueryPlanSchema.safeParse({
+        ...queryPlanOf(variants(1)),
+        schemaVersion: 2,
+      }).success,
+    ).toBe(false);
+  });
+
+  describe("projected cost", () => {
+    it("prices twenty-five variants of a hundred results at 2,425,000 micro-USD", () => {
+      expect(
+        sourcingQueryPlanProjectedCostMicroUsd(queryPlanOf(variants(25, 100))),
+      ).toBe(2_425_000);
+    });
+
+    it("charges the base price up to ten results and a thousandth of a dollar for each more", () => {
+      const cost = (numResults: number) =>
+        sourcingQueryPlanProjectedCostMicroUsd({
+          variants: [variantOf("q", numResults)],
+        });
+      expect(cost(1)).toBe(7_000);
+      expect(cost(10)).toBe(7_000);
+      expect(cost(11)).toBe(8_000);
+      expect(cost(100)).toBe(97_000);
+    });
+
+    it("sums over variants and is zero for none", () => {
+      expect(
+        sourcingQueryPlanProjectedCostMicroUsd({
+          variants: [variantOf("a", 10), variantOf("b", 20), variantOf("c", 5)],
+        }),
+      ).toBe(7_000 + 17_000 + 7_000);
+      expect(sourcingQueryPlanProjectedCostMicroUsd({ variants: [] })).toBe(0);
+    });
+  });
+});
+
+describe("queryPlanMentionsProtectedAttribute", () => {
+  const mentions = (...queries: string[]) =>
+    queryPlanMentionsProtectedAttribute({
+      variants: queries.map((query) => ({ query })),
+    });
+
+  it.each([
+    "SDRs under 28 in New York",
+    "sales reps over 40 in Chicago",
+    "account executives aged 35 in Austin",
+    "engineers below the age of 30",
+    "founders 25-35 years old",
+    "a 29 year old sales rep",
+    "a 30yo designer",
+    "people born in 1995",
+    "young sales professionals",
+    "younger candidates for an SDR role",
+    "senior engineers in their 30s",
+    "SDRs in their twenties",
+    "older workers in logistics",
+    "women in sales",
+    "female founders in fintech",
+    "male account executives",
+    "men's apparel retail managers",
+    "WOMEN in sales",
+    "Women’s health product managers",
+    "millennial recruiters",
+  ])("flags %s", (query) => {
+    expect(mentions(query)).toBe(true);
+  });
+
+  it.each([
+    "SDRs with 1 to 3 years of experience in New York",
+    "account executives with 5+ years of experience",
+    "over 10 years of experience in enterprise sales",
+    "under 50 employees fintech startups",
+    "companies with over 200 people in Berlin",
+    "startups under 20 million in funding",
+    "recently funded series A fintech companies",
+    "head of management consulting in Boston",
+    "mentors and managers in operations",
+    "team leads who manage engineers",
+    "software engineers at companies founded in 2019",
+    "customer success managers in 2024",
+    "1990s hardware engineers",
+  ])("does not flag %s", (query) => {
+    expect(mentions(query)).toBe(false);
+  });
+
+  it("flags a plan when any one variant mentions an attribute, and clears one that has none", () => {
+    expect(
+      mentions("SDRs in New York", "SDRs under 28 in New York", "BDRs in NYC"),
+    ).toBe(true);
+    expect(mentions("SDRs in New York", "BDRs in NYC")).toBe(false);
+    expect(mentions()).toBe(false);
+  });
+
+  it("is case-insensitive and normalizes Unicode before matching", () => {
+    expect(mentions("YOUNG SDRs")).toBe(true);
+    expect(mentions("Fémale founders")).toBe(false);
+    expect(mentions("FEMALE founders")).toBe(true);
+  });
+});
+
+describe("evidence v7 (search-provider evidence)", () => {
+  const detail = {
+    employer: "Ramp",
+    months: null,
+    promotions: null,
+    truncated: null,
+    growthPctPerYear: null,
+    growthMeasured: null,
+    definitionId: null,
+    years: null,
+    estimatedAge: null,
+    graduationYear: null,
+    companyHeadcount: null,
+    ageBasis: null,
+    inferredGender: null,
+    companyStage: null,
+    stageMeasured: null,
+    companyRoundOn: null,
+  };
+  const v7 = (overrides: Record<string, unknown> = {}) => ({
+    schemaVersion: 7,
+    closeness: 0.75,
+    evaluatorVersion: 2,
+    provider: "exa",
+    profileSchemaVersion: 5,
+    judgement: { state: "complete" },
+    requirements: [
+      {
+        id: "worked-at-ramp",
+        status: "pass",
+        closeness: 1,
+        evidence: detail,
+        judgement: null,
+      },
+    ],
+    ...overrides,
+  });
+
+  it("round-trips for every provider and profile schema version", () => {
+    expect([...sourcingChecklistEvidenceProviders]).toEqual([
+      "crust",
+      "exa",
+      "import",
+    ]);
+    for (const provider of sourcingChecklistEvidenceProviders) {
+      for (const profileSchemaVersion of [1, 2, 3, 4, 5]) {
+        const row = v7({ provider, profileSchemaVersion });
+        expect(sourcingChecklistEvidenceV7Schema.parse(row)).toEqual(row);
+        expect(sourcingChecklistEvidenceSchema.parse(row)).toEqual(row);
+      }
+    }
+  });
+
+  it("refuses a v7 row without a provider or a profile schema version", () => {
+    for (const key of ["provider", "profileSchemaVersion"]) {
+      const row: Record<string, unknown> = v7();
+      delete row[key];
+      expect(
+        sourcingChecklistEvidenceV7Schema.safeParse(row).success,
+        key,
+      ).toBe(false);
+      expect(sourcingChecklistEvidenceSchema.safeParse(row).success, key).toBe(
+        false,
+      );
+    }
+  });
+
+  it("refuses an unknown provider and a profile schema version outside 1 to 5", () => {
+    expect(
+      sourcingChecklistEvidenceV7Schema.safeParse(v7({ provider: "bing" }))
+        .success,
+    ).toBe(false);
+    for (const profileSchemaVersion of [0, 6, 1.5, "3"]) {
+      expect(
+        sourcingChecklistEvidenceV7Schema.safeParse(
+          v7({ profileSchemaVersion }),
+        ).success,
+        String(profileSchemaVersion),
+      ).toBe(false);
+    }
+  });
+
+  it("keeps the v6 fields' rules", () => {
+    expect(
+      sourcingChecklistEvidenceV7Schema.safeParse(v7({ evaluatorVersion: 0 }))
+        .success,
+    ).toBe(false);
+    expect(
+      sourcingChecklistEvidenceV7Schema.safeParse(
+        v7({ evaluatorVersion: null }),
+      ).success,
+    ).toBe(true);
+    expect(
+      sourcingChecklistEvidenceV7Schema.safeParse(v7({ extra: true })).success,
+    ).toBe(false);
+  });
+
+  it("leaves v6 as the current evidence shape and the evaluator version at 1", () => {
+    expect(sourcingChecklistEvaluatorVersion).toBe(1);
+    const v6Row = {
+      schemaVersion: 6,
+      closeness: 1,
+      evaluatorVersion: 1,
+      judgement: { state: "none" },
+      requirements: [],
+    };
+    expect(sourcingChecklistEvidenceV6Schema.parse(v6Row)).toEqual(v6Row);
+    expect(sourcingChecklistEvidenceSchema.parse(v6Row)).toEqual(v6Row);
+    expect(sourcingChecklistEvidenceV6Schema.safeParse(v7()).success).toBe(
+      false,
+    );
+  });
+
+  it("refuses schema version 8", () => {
+    expect(
+      sourcingChecklistEvidenceSchema.safeParse(v7({ schemaVersion: 8 }))
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("Zod and JSON Schema agreement (checklist v2)", () => {
+  const defs = sourcingChecklistSpecV2JsonSchema.$defs;
+
+  it("is strict, frozen, and leaves the v1 schema alone", () => {
+    expect(strictJsonSchemaProblems(sourcingChecklistSpecV2JsonSchema)).toEqual(
+      [],
+    );
+    expect(Object.isFrozen(sourcingChecklistSpecV2JsonSchema)).toBe(true);
+    expect(JSON.stringify(sourcingChecklistSpecJsonSchema)).not.toContain(
+      "queryPlan",
+    );
+    expect(sourcingChecklistSpecJsonSchema.properties.schemaVersion.const).toBe(
+      1,
+    );
+  });
+
+  it("declares exactly the keys a v2 spec carries, all required", () => {
+    expect(propertyKeys(sourcingChecklistSpecV2JsonSchema)).toEqual(
+      Object.keys(v2Spec()).sort(),
+    );
+    expect(sourcingChecklistSpecV2JsonSchema.properties.schemaVersion).toEqual({
+      const: 2,
+      type: "integer",
+    });
+    expect(sourcingChecklistSpecV2JsonSchema.properties.kind.const).toBe(
+      "checklist",
+    );
+  });
+
+  it("carries no pool filters, derived filters or sort", () => {
+    const text = JSON.stringify(sourcingChecklistSpecV2JsonSchema);
+    for (const gone of [
+      "filters",
+      "checklistFilter",
+      "derived",
+      "sort",
+      "radiusKm",
+    ]) {
+      expect(text, gone).not.toContain(`"${gone}"`);
+    }
+  });
+
+  it("pairs the query plan's bounds with the zod schema", () => {
+    const plan = defs.queryPlan;
+    expect(propertyKeys(plan)).toEqual(["schemaVersion", "variants"]);
+    expect(plan.properties.schemaVersion).toEqual({
+      const: 1,
+      type: "integer",
+    });
+    expect(plan.properties.variants).toMatchObject({
+      maxItems: 25,
+      minItems: 1,
+    });
+    expect(plan.properties.variants.items.properties).toEqual({
+      numResults: { maximum: 100, minimum: 1, type: "integer" },
+      query: { maxLength: 500, minLength: 1, type: "string" },
+    });
+  });
+
+  it("takes string company ids in the predicate and the ranking criterion", () => {
+    for (const properties of [
+      defs.checklistRulePredicate.properties,
+      defs.checklistRankingCriterion.properties,
+    ]) {
+      expect(properties.companyIds.anyOf[0]).toEqual({
+        items: { maxLength: 64, minLength: 1, type: "string" },
+        maxItems: 50,
+        minItems: 1,
+        type: "array",
+      });
+    }
+  });
+
+  it("lists exactly the v2 signals, plus null, and the closed rule kinds", () => {
+    expect(defs.checklistRankingCriterion.properties.signal.enum).toEqual([
+      ...sourcingChecklistV2Signals,
+      null,
+    ]);
+    expect(defs.checklistRankingCriterion.properties.signal.enum).not.toContain(
+      "employer_growth",
+    );
+    expect(defs.checklistRulePredicate.properties.kind.enum).toEqual(
+      [...sourcingChecklistRuleKinds].filter((kind) => kind !== "group"),
+    );
+  });
+
+  it("declares the v2 definition predicate's keys and the latest-round note", () => {
+    const predicate = defs.checklistDefinition.properties.predicate;
+    expect(propertyKeys(predicate)).toEqual(
+      Object.keys(v2Definition().predicate).sort(),
+    );
+    expect(predicate.properties.fundingStages.description).toContain(
+      "latest funding round",
+    );
+    expect(predicate.properties.fundingStages.anyOf[0].items.enum).toEqual([
+      ...sourcingChecklistFundingStages,
+    ]);
+  });
+
+  it("shares the rule tree, group and requirement definitions with v1", () => {
+    for (const shared of [
+      "checklistRule",
+      "checklistRuleGroup",
+      "checklistRequirement",
+    ] as const) {
+      expect(defs[shared]).toBe(sourcingChecklistSpecJsonSchema.$defs[shared]);
+    }
   });
 });

@@ -126,6 +126,37 @@ function snapshot(
 }
 
 describe("toSourcingWorkspaceView", () => {
+  it("shows a checklist v2 strategy as a strategy without Crust-era filters, chips or a sort", () => {
+    const checklistV2 = sourcingSearchSpecSchema.parse({
+      kind: "checklist",
+      schemaVersion: 2,
+      queryPlan: {
+        schemaVersion: 1,
+        variants: [{ query: "SDRs in New York", numResults: 10 }],
+      },
+      ranking: [],
+      requirements: [],
+      definitions: [],
+      notes: { assumptions: [], answers: [] },
+    });
+    const base = snapshot();
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: Object.freeze({
+          ...base.currentVersion!,
+          spec: checklistV2,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.hasStrategy).toBe(true);
+    expect(view.filterGroups).toEqual([]);
+    expect(view.isChecklist).toBe(false);
+    expect(view.ranking).toEqual([]);
+    expect(view.sort).toBe("stable");
+    expect(view.approveBlockedReason).toBeNull();
+  });
+
   it("groups chips by the catalog's display order and skips empty groups", () => {
     const view = toSourcingWorkspaceView(snapshot(), roleId);
     expect(view.filterGroups.map((group) => group.group)).toEqual([
@@ -1237,7 +1268,7 @@ describe("checklist views (S1, PRO-300)", () => {
     notes: { assumptions: [], answers: [] },
   }) as Extract<
     ReturnType<typeof sourcingSearchSpecSchema.parse>,
-    { kind: "checklist" }
+    { kind: "checklist"; schemaVersion: 1 }
   >;
 
   it("toSourcingChecklistView resolves each requirement's allowance defaults", () => {

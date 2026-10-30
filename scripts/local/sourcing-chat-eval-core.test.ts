@@ -28,7 +28,7 @@ function command(spec: unknown): CompleteSourcingChatTurnCommand {
 describe("observedKindOf", () => {
   it("reads a checklist, a legacy spec and a question turn from the saved command", () => {
     assert.equal(
-      observedKindOf(command({ kind: "checklist" }), null),
+      observedKindOf(command({ kind: "checklist", schemaVersion: 1 }), null),
       "checklist",
     );
     assert.equal(observedKindOf(command({ filters: [] }), null), "legacy");
@@ -38,7 +38,10 @@ describe("observedKindOf", () => {
   it("reads a turn that did not complete as failed, whatever its command", () => {
     assert.equal(observedKindOf(undefined, null), "failed");
     assert.equal(
-      observedKindOf(command({ kind: "checklist" }), "timeout"),
+      observedKindOf(
+        command({ kind: "checklist", schemaVersion: 1 }),
+        "timeout",
+      ),
       "failed",
     );
   });

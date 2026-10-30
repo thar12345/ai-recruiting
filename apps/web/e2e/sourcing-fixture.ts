@@ -11,6 +11,7 @@ import {
   isSourcingChecklistSpec,
   sourcingProfileV3Schema,
   sourcingProfileV4Schema,
+  sourcingCrustSearchSpecSchema,
   sourcingSearchSpecSchema,
 } from "@provena/contracts";
 import type { RoleBrainCoverage, RoleBrainSection } from "@provena/domain";
@@ -1407,7 +1408,7 @@ export function scoreSourcingFixtureRows(
   rows: readonly SourcingRunResultFixtureRow[],
   companyFacts?: ReadonlyMap<number, CompanyFactsView>,
 ) {
-  const spec = sourcingSearchSpecSchema.parse(specInput);
+  const spec = sourcingCrustSearchSpecSchema.parse(specInput);
   const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
   const inputRows = normalizedRows.map((row) => ({
     profileJson: row.profileJson as Record<string, unknown>,

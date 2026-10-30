@@ -26,16 +26,41 @@ import {
 } from "../src/index.ts";
 import {
   isSourcingChecklistSpec,
+  sourcingCrustSearchSpecSchema,
   sourcingSearchSpecSchema,
+  type SourcingCrustSearchSpec,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
 function parseChecklistFixture(value: unknown) {
-  const parsed = sourcingSearchSpecSchema.parse(value);
+  const parsed = sourcingCrustSearchSpecSchema.parse(value);
   if (!isSourcingChecklistSpec(parsed)) {
     throw new Error("Test fixture must parse as a checklist spec.");
   }
   return parsed;
+}
+
+function checklistV2Spec(): SourcingSearchSpec {
+  return sourcingSearchSpecSchema.parse({
+    kind: "checklist",
+    schemaVersion: 2,
+    queryPlan: {
+      schemaVersion: 1,
+      variants: [{ query: "SDRs in New York", numResults: 10 }],
+    },
+    ranking: [],
+    requirements: [
+      {
+        id: "role-tenure",
+        label: "12-24 months in current role",
+        rule: { kind: "role_tenure_months", min: 12, max: 24 },
+        allowance: { min: null, max: null },
+        origin: "agent",
+      },
+    ],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  });
 }
 
 const actor = Object.freeze({
@@ -48,63 +73,66 @@ const strategyId = "44444444-4444-4444-8444-444444444444";
 const versionId = "55555555-5555-4555-8555-555555555555";
 const nextVersionId = "66666666-6666-4666-8666-666666666666";
 
-const specWithTwoTitles: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-  filters: Object.freeze([
-    Object.freeze({
-      companyIds: null,
-      field: "current_title",
-      max: null,
-      min: null,
-      mode: "include",
-      radiusKm: null,
-      values: Object.freeze([
-        "Founding Account Executive",
-        "Account Executive",
-      ]),
-    }),
-  ]),
-  ranking: Object.freeze([]),
-  sort: "stable",
-});
+const specWithTwoTitles: SourcingCrustSearchSpec =
+  sourcingCrustSearchSpecSchema.parse({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze([
+          "Founding Account Executive",
+          "Account Executive",
+        ]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
 
-const specWithOneCompany: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-  filters: Object.freeze([
-    Object.freeze({
-      companyIds: Object.freeze([101]),
-      field: "past_company",
-      max: null,
-      min: null,
-      mode: "include",
-      radiusKm: null,
-      values: Object.freeze(["Ramp"]),
-    }),
-  ]),
-  ranking: Object.freeze([]),
-  sort: "stable",
-});
+const specWithOneCompany: SourcingCrustSearchSpec =
+  sourcingCrustSearchSpecSchema.parse({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: Object.freeze([101]),
+        field: "past_company",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["Ramp"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
 
-const specWithRange: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-  filters: Object.freeze([
-    Object.freeze({
-      companyIds: null,
-      field: "years_of_experience",
-      max: 10,
-      min: 3,
-      mode: "include",
-      radiusKm: null,
-      values: null,
-    }),
-  ]),
-  ranking: Object.freeze([
-    Object.freeze({
-      kind: "signal",
-      signal: "tenure_stability",
-      text: null,
-      weight: "high",
-    }),
-  ]),
-  sort: "stable",
-});
+const specWithRange: SourcingCrustSearchSpec =
+  sourcingCrustSearchSpecSchema.parse({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "years_of_experience",
+        max: 10,
+        min: 3,
+        mode: "include",
+        radiusKm: null,
+        values: null,
+      }),
+    ]),
+    ranking: Object.freeze([
+      Object.freeze({
+        kind: "signal",
+        signal: "tenure_stability",
+        text: null,
+        weight: "high",
+      }),
+    ]),
+    sort: "stable",
+  });
 
 function loadedResult(
   spec: SourcingSearchSpec | null,
@@ -558,6 +586,24 @@ describe("loadSourcingWorkspace", () => {
 });
 
 describe("removeSourcingSearchChip", () => {
+  it("finds no chip, requirement or preference to remove in a checklist v2 spec", () => {
+    for (const chipKey of [
+      "requirement|role-tenure",
+      "preference|signal|title_match",
+      "current_title|include|SDR",
+    ]) {
+      expect(removeSourcingSearchChip(checklistV2Spec(), chipKey)).toEqual(
+        Object.freeze({
+          error: Object.freeze({
+            code: "filter_not_found",
+            kind: "not_found",
+          }),
+          ok: false,
+        }),
+      );
+    }
+  });
+
   it("drops one value from a multi-value filter, keeping the rest", () => {
     // Chips sort by value, so the first chip is "Account Executive".
     const [chip] = describeSourcingSearchChips(specWithTwoTitles);
@@ -571,15 +617,16 @@ describe("removeSourcingSearchChip", () => {
   });
 
   it("drops the whole filter when its last value is removed", () => {
-    const singleValueSpec: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-      ...specWithTwoTitles,
-      filters: Object.freeze([
-        Object.freeze({
-          ...specWithTwoTitles.filters[0]!,
-          values: Object.freeze(["Founding Account Executive"]),
-        }),
-      ]),
-    });
+    const singleValueSpec: SourcingCrustSearchSpec =
+      sourcingCrustSearchSpecSchema.parse({
+        ...specWithTwoTitles,
+        filters: Object.freeze([
+          Object.freeze({
+            ...specWithTwoTitles.filters[0]!,
+            values: Object.freeze(["Founding Account Executive"]),
+          }),
+        ]),
+      });
     const [chip] = describeSourcingSearchChips(singleValueSpec);
     const result = removeSourcingSearchChip(singleValueSpec, chip!.key);
     expect(result.ok).toBe(true);
@@ -619,29 +666,30 @@ describe("removeSourcingSearchChip", () => {
   });
 
   it("removes a checklist requirement by requirement|<id>, leaving it still valid with none left", () => {
-    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-      kind: "checklist",
-      schemaVersion: 1,
-      filters: specWithTwoTitles.filters,
-      ranking: [],
-      sort: "stable",
-      requirements: [
-        {
-          id: "worked-at-ramp",
-          label: "Worked at Ramp",
-          rule: {
-            kind: "employer",
-            quantifier: "any",
-            companyIds: [4242],
-            values: ["Ramp"],
+    const checklist: SourcingCrustSearchSpec =
+      sourcingCrustSearchSpecSchema.parse({
+        kind: "checklist",
+        schemaVersion: 1,
+        filters: specWithTwoTitles.filters,
+        ranking: [],
+        sort: "stable",
+        requirements: [
+          {
+            id: "worked-at-ramp",
+            label: "Worked at Ramp",
+            rule: {
+              kind: "employer",
+              quantifier: "any",
+              companyIds: [4242],
+              values: ["Ramp"],
+            },
+            allowance: { min: null, max: null },
+            origin: "agent",
           },
-          allowance: { min: null, max: null },
-          origin: "agent",
-        },
-      ],
-      definitions: [],
-      notes: { assumptions: [], answers: [] },
-    });
+        ],
+        definitions: [],
+        notes: { assumptions: [], answers: [] },
+      });
 
     const result = removeSourcingSearchChip(
       checklist,
@@ -656,32 +704,33 @@ describe("removeSourcingSearchChip", () => {
       label: "Worked at Ramp",
     });
     // Still a valid checklist spec with zero requirements left.
-    const reparsed = sourcingSearchSpecSchema.safeParse(result.spec);
+    const reparsed = sourcingCrustSearchSpecSchema.safeParse(result.spec);
     expect(reparsed.success).toBe(true);
   });
 
   it("removes a checklist preference by preference|<criterionKey>", () => {
-    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-      kind: "checklist",
-      schemaVersion: 1,
-      filters: specWithTwoTitles.filters,
-      ranking: [
-        {
-          companyIds: null,
-          kind: "signal",
-          max: null,
-          min: null,
-          signal: "tenure_stability",
-          text: null,
-          values: null,
-          weight: "high",
-        },
-      ],
-      sort: "stable",
-      requirements: [],
-      definitions: [],
-      notes: { assumptions: [], answers: [] },
-    });
+    const checklist: SourcingCrustSearchSpec =
+      sourcingCrustSearchSpecSchema.parse({
+        kind: "checklist",
+        schemaVersion: 1,
+        filters: specWithTwoTitles.filters,
+        ranking: [
+          {
+            companyIds: null,
+            kind: "signal",
+            max: null,
+            min: null,
+            signal: "tenure_stability",
+            text: null,
+            values: null,
+            weight: "high",
+          },
+        ],
+        sort: "stable",
+        requirements: [],
+        definitions: [],
+        notes: { assumptions: [], answers: [] },
+      });
 
     const result = removeSourcingSearchChip(
       checklist,
@@ -710,7 +759,7 @@ describe("removeSourcingSearchChip", () => {
 describe("renderSourcingStrategyText", () => {
   it("names an empty strategy by name", () => {
     const text = renderSourcingStrategyText(
-      sourcingSearchSpecSchema.parse({
+      sourcingCrustSearchSpecSchema.parse({
         filters: Object.freeze([]),
         ranking: Object.freeze([]),
         sort: "stable",
@@ -901,29 +950,30 @@ describe("removeSourcingStrategyFilter", () => {
   });
 
   it("removes a checklist requirement chip and appends a version with an audited change reason", async () => {
-    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-      kind: "checklist",
-      schemaVersion: 1,
-      filters: specWithTwoTitles.filters,
-      ranking: [],
-      sort: "stable",
-      requirements: [
-        {
-          id: "worked-at-ramp",
-          label: "Worked at Ramp",
-          rule: {
-            kind: "employer",
-            quantifier: "any",
-            companyIds: [4242],
-            values: ["Ramp"],
+    const checklist: SourcingCrustSearchSpec =
+      sourcingCrustSearchSpecSchema.parse({
+        kind: "checklist",
+        schemaVersion: 1,
+        filters: specWithTwoTitles.filters,
+        ranking: [],
+        sort: "stable",
+        requirements: [
+          {
+            id: "worked-at-ramp",
+            label: "Worked at Ramp",
+            rule: {
+              kind: "employer",
+              quantifier: "any",
+              companyIds: [4242],
+              values: ["Ramp"],
+            },
+            allowance: { min: null, max: null },
+            origin: "agent",
           },
-          allowance: { min: null, max: null },
-          origin: "agent",
-        },
-      ],
-      definitions: [],
-      notes: { assumptions: [], answers: [] },
-    });
+        ],
+        definitions: [],
+        notes: { assumptions: [], answers: [] },
+      });
     const save = vi
       .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
       .mockResolvedValue(
@@ -1378,7 +1428,7 @@ describe("setSourcingStrategyApproval", () => {
   });
 
   it("refuses approving an empty spec without calling the door", async () => {
-    const emptySpec = sourcingSearchSpecSchema.parse({
+    const emptySpec = sourcingCrustSearchSpecSchema.parse({
       filters: Object.freeze([]),
       ranking: Object.freeze([]),
       sort: "stable",
@@ -1406,6 +1456,30 @@ describe("setSourcingStrategyApproval", () => {
     expect(setApproval).not.toHaveBeenCalled();
   });
 
+  it("approves a checklist v2 spec, whose query plan always has a variant", async () => {
+    const setApproval = vi
+      .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          latestApprovedVersionId: versionId,
+          lockVersion: BigInt(2),
+          outcome: "approved",
+          strategyId,
+        }),
+      );
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(checklistV2Spec())),
+        setSourcingStrategyApproval: setApproval,
+      }),
+      command(),
+    );
+    expect(result.ok).toBe(true);
+    expect(setApproval).toHaveBeenCalled();
+  });
+
   it("allows withdrawing an empty spec's approval without the empty check", async () => {
     const setApproval = vi
       .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
@@ -1417,7 +1491,7 @@ describe("setSourcingStrategyApproval", () => {
           strategyId,
         }),
       );
-    const emptySpec = sourcingSearchSpecSchema.parse({
+    const emptySpec = sourcingCrustSearchSpecSchema.parse({
       filters: Object.freeze([]),
       ranking: Object.freeze([]),
       sort: "stable",
@@ -1865,8 +1939,8 @@ describe("saveSourcingChecklistTuning", () => {
 });
 
 describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklistTuning)", () => {
-  const checklistWithDefinition: SourcingSearchSpec =
-    sourcingSearchSpecSchema.parse({
+  const checklistWithDefinition: SourcingCrustSearchSpec =
+    sourcingCrustSearchSpecSchema.parse({
       definitions: [
         {
           id: "hg",
@@ -2021,7 +2095,7 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
 });
 
 describe("PRO-308 stored audit text and the definition-edit merge", () => {
-  const spec = sourcingSearchSpecSchema.parse({
+  const spec = sourcingCrustSearchSpecSchema.parse({
     definitions: [
       {
         id: "stage",
@@ -2161,7 +2235,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
   const windowedSpec = (() => {
     if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
     const definition = spec.definitions[0]!;
-    return sourcingSearchSpecSchema.parse({
+    return sourcingCrustSearchSpecSchema.parse({
       ...spec,
       definitions: [
         {
@@ -2300,7 +2374,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
 
     if (!isSourcingChecklistSpec(windowedSpec))
       throw new Error("expected a checklist");
-    const anyEquity = sourcingSearchSpecSchema.parse({
+    const anyEquity = sourcingCrustSearchSpecSchema.parse({
       ...windowedSpec,
       definitions: [
         {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sourcingSearchSpecSchema } from "@provena/contracts";
+import { sourcingCrustSearchSpecSchema } from "@provena/contracts";
 
 import { scoreSourcingRunRows } from "../src/sourcing-signal-scorer.ts";
 import vectors from "./sourcing-signal-scorer.vectors.json" with { type: "json" };
@@ -14,7 +14,7 @@ describe("golden sourcing signal scorer vectors", () => {
   });
 
   it.each(vectors.cases)("scores: $name", ({ spec, rows, expected }) => {
-    const parsedSpec = sourcingSearchSpecSchema.parse(spec);
+    const parsedSpec = sourcingCrustSearchSpecSchema.parse(spec);
     const result = scoreSourcingRunRows(parsedSpec, rows, {
       asOfDateUtc: vectors.asOfDateUtc,
     });
@@ -44,7 +44,7 @@ describe("golden sourcing signal scorer vectors", () => {
   });
 
   it("is wall-clock independent: two calls with the same asOfDateUtc are identical", () => {
-    const spec = sourcingSearchSpecSchema.parse(vectors.cases[2]!.spec);
+    const spec = sourcingCrustSearchSpecSchema.parse(vectors.cases[2]!.spec);
     const first = scoreSourcingRunRows(spec, vectors.cases[2]!.rows, {
       asOfDateUtc: vectors.asOfDateUtc,
     });
@@ -56,7 +56,7 @@ describe("golden sourcing signal scorer vectors", () => {
 });
 
 function baseSpec(ranking: readonly unknown[]) {
-  return sourcingSearchSpecSchema.parse({
+  return sourcingCrustSearchSpecSchema.parse({
     filters: [],
     ranking,
     sort: "stable",

@@ -26,6 +26,7 @@ import {
   sourcingStrategyAnalysisModelSuggestionSchema,
   type SourcingChecklistFilter,
   type SourcingChecklistSpec,
+  type SourcingCrustSearchSpec,
   type SourcingSearchCriterion,
   type SourcingSearchSpec,
   type SourcingStrategyAnalysisChange,
@@ -361,7 +362,7 @@ export type SourcingAnalysisChangeCheckContext = Readonly<{
 
 export type SourcingAnalysisChangeCheck =
   | Readonly<{
-      groundedSpec: SourcingSearchSpec;
+      groundedSpec: SourcingCrustSearchSpec;
       ok: true;
     }>
   | Readonly<{

@@ -357,6 +357,165 @@ export const sourcingSearchFilterSchema = z
 export type SourcingSearchFilter = z.infer<typeof sourcingSearchFilterSchema>;
 
 /**
+ * The shape a ranking criterion is validated on: the structural subset both
+ * the legacy/checklist v1 criterion (numeric `companyIds`) and the checklist
+ * v2 criterion (string `companyIds`) share, so one refinement serves both.
+ */
+export type SourcingSearchCriterionFields = Readonly<{
+  companyIds: readonly (number | string)[] | null;
+  kind: "judgement" | "signal";
+  max: number | null;
+  min: number | null;
+  signal: SourcingSearchSignal | null;
+  text: string | null;
+  values: readonly string[] | null;
+}>;
+
+export function validateSourcingSearchCriterionFields(
+  criterion: SourcingSearchCriterionFields,
+  context: z.RefinementCtx,
+): void {
+  if (criterion.kind === "signal") {
+    if (criterion.signal === null) {
+      context.addIssue({
+        code: "custom",
+        message: "A signal criterion requires a signal.",
+        path: ["signal"],
+      });
+    }
+    if (criterion.text !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "A signal criterion does not carry free text.",
+        path: ["text"],
+      });
+    }
+  } else {
+    if (criterion.text === null) {
+      context.addIssue({
+        code: "custom",
+        message: "A judgement criterion requires text.",
+        path: ["text"],
+      });
+    }
+    if (criterion.signal !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "A judgement criterion does not carry a signal.",
+        path: ["signal"],
+      });
+    }
+  }
+
+  const signal = criterion.signal;
+  const canCarryValues =
+    signal !== null &&
+    (signalsWithValues as readonly string[]).includes(signal);
+  const canCarryCompanyIds =
+    signal !== null &&
+    (signalsWithCompanyIds as readonly string[]).includes(signal);
+  const canCarryBounds =
+    signal !== null &&
+    (signalsWithBounds as readonly string[]).includes(signal);
+
+  if (!canCarryValues && criterion.values !== null) {
+    context.addIssue({
+      code: "custom",
+      message: `Signal "${signal ?? ""}" does not carry "values".`,
+      path: ["values"],
+    });
+  }
+  if (!canCarryCompanyIds && criterion.companyIds !== null) {
+    context.addIssue({
+      code: "custom",
+      message: `Signal "${signal ?? ""}" does not carry "companyIds".`,
+      path: ["companyIds"],
+    });
+  }
+  if (!canCarryBounds && (criterion.min !== null || criterion.max !== null)) {
+    context.addIssue({
+      code: "custom",
+      message: `Signal "${signal ?? ""}" does not carry "min" or "max".`,
+      path: ["min"],
+    });
+  }
+
+  if (criterion.values !== null) {
+    const normalized = criterion.values.map((value) => value.normalize("NFC"));
+    if (new Set(normalized).size !== normalized.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Criterion values must be unique.",
+        path: ["values"],
+      });
+    }
+    if (criterion.values.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message: 'A criterion carrying "values" needs at least one.',
+        path: ["values"],
+      });
+    }
+  }
+
+  if (criterion.companyIds !== null) {
+    if (criterion.companyIds.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message: 'A criterion carrying "companyIds" needs at least one.',
+        path: ["companyIds"],
+      });
+    }
+    if (new Set(criterion.companyIds).size !== criterion.companyIds.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Criterion company ids must be unique.",
+        path: ["companyIds"],
+      });
+    }
+    if (
+      criterion.values !== null &&
+      criterion.companyIds.length !== criterion.values.length
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: '"companyIds" and "values" must be the same length.',
+        path: ["companyIds"],
+      });
+    }
+  }
+
+  if (canCarryBounds) {
+    for (const [key, value] of [
+      ["min", criterion.min],
+      ["max", criterion.max],
+    ] as const) {
+      if (
+        value !== null &&
+        (value < minimumExperienceFitYears || value > maximumExperienceFitYears)
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: `"${key}" must be between ${minimumExperienceFitYears} and ${maximumExperienceFitYears}.`,
+          path: [key],
+        });
+      }
+    }
+    if (
+      criterion.min !== null &&
+      criterion.max !== null &&
+      criterion.min > criterion.max
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: '"min" must not exceed "max".',
+        path: ["min"],
+      });
+    }
+  }
+}
+
+/**
  * F7 (PRO-257) adds four nullable parameter slots to every criterion so the
  * scorer has something to fulfil a signal against: `values` names (company,
  * title or school text), `companyIds` a parallel resolved-id array for
@@ -387,149 +546,7 @@ export const sourcingSearchCriterionSchema = z
     weight: z.enum(sourcingSearchCriterionWeights),
   })
   .strict()
-  .superRefine((criterion, context) => {
-    if (criterion.kind === "signal") {
-      if (criterion.signal === null) {
-        context.addIssue({
-          code: "custom",
-          message: "A signal criterion requires a signal.",
-          path: ["signal"],
-        });
-      }
-      if (criterion.text !== null) {
-        context.addIssue({
-          code: "custom",
-          message: "A signal criterion does not carry free text.",
-          path: ["text"],
-        });
-      }
-    } else {
-      if (criterion.text === null) {
-        context.addIssue({
-          code: "custom",
-          message: "A judgement criterion requires text.",
-          path: ["text"],
-        });
-      }
-      if (criterion.signal !== null) {
-        context.addIssue({
-          code: "custom",
-          message: "A judgement criterion does not carry a signal.",
-          path: ["signal"],
-        });
-      }
-    }
-
-    const signal = criterion.signal;
-    const canCarryValues =
-      signal !== null &&
-      (signalsWithValues as readonly string[]).includes(signal);
-    const canCarryCompanyIds =
-      signal !== null &&
-      (signalsWithCompanyIds as readonly string[]).includes(signal);
-    const canCarryBounds =
-      signal !== null &&
-      (signalsWithBounds as readonly string[]).includes(signal);
-
-    if (!canCarryValues && criterion.values !== null) {
-      context.addIssue({
-        code: "custom",
-        message: `Signal "${signal ?? ""}" does not carry "values".`,
-        path: ["values"],
-      });
-    }
-    if (!canCarryCompanyIds && criterion.companyIds !== null) {
-      context.addIssue({
-        code: "custom",
-        message: `Signal "${signal ?? ""}" does not carry "companyIds".`,
-        path: ["companyIds"],
-      });
-    }
-    if (!canCarryBounds && (criterion.min !== null || criterion.max !== null)) {
-      context.addIssue({
-        code: "custom",
-        message: `Signal "${signal ?? ""}" does not carry "min" or "max".`,
-        path: ["min"],
-      });
-    }
-
-    if (criterion.values !== null) {
-      const normalized = criterion.values.map((value) =>
-        value.normalize("NFC"),
-      );
-      if (new Set(normalized).size !== normalized.length) {
-        context.addIssue({
-          code: "custom",
-          message: "Criterion values must be unique.",
-          path: ["values"],
-        });
-      }
-      if (criterion.values.length === 0) {
-        context.addIssue({
-          code: "custom",
-          message: 'A criterion carrying "values" needs at least one.',
-          path: ["values"],
-        });
-      }
-    }
-
-    if (criterion.companyIds !== null) {
-      if (criterion.companyIds.length === 0) {
-        context.addIssue({
-          code: "custom",
-          message: 'A criterion carrying "companyIds" needs at least one.',
-          path: ["companyIds"],
-        });
-      }
-      if (new Set(criterion.companyIds).size !== criterion.companyIds.length) {
-        context.addIssue({
-          code: "custom",
-          message: "Criterion company ids must be unique.",
-          path: ["companyIds"],
-        });
-      }
-      if (
-        criterion.values !== null &&
-        criterion.companyIds.length !== criterion.values.length
-      ) {
-        context.addIssue({
-          code: "custom",
-          message: '"companyIds" and "values" must be the same length.',
-          path: ["companyIds"],
-        });
-      }
-    }
-
-    if (canCarryBounds) {
-      for (const [key, value] of [
-        ["min", criterion.min],
-        ["max", criterion.max],
-      ] as const) {
-        if (
-          value !== null &&
-          (value < minimumExperienceFitYears ||
-            value > maximumExperienceFitYears)
-        ) {
-          context.addIssue({
-            code: "custom",
-            message: `"${key}" must be between ${minimumExperienceFitYears} and ${maximumExperienceFitYears}.`,
-            path: [key],
-          });
-        }
-      }
-      if (
-        criterion.min !== null &&
-        criterion.max !== null &&
-        criterion.min > criterion.max
-      ) {
-        context.addIssue({
-          code: "custom",
-          message: '"min" must not exceed "max".',
-          path: ["min"],
-        });
-      }
-    }
-  });
+  .superRefine(validateSourcingSearchCriterionFields);
 
 export type SourcingSearchCriterion = z.infer<
   typeof sourcingSearchCriterionSchema
@@ -608,7 +625,7 @@ export function validateSourcingFilterSet(
  * `validateSourcingFilterSet` above.
  */
 export function validateSourcingRankingSet(
-  ranking: readonly SourcingSearchCriterion[],
+  ranking: readonly Pick<SourcingSearchCriterionFields, "kind" | "signal">[],
   context: z.RefinementCtx,
   basePath: readonly PropertyKey[] = ["ranking"],
 ): void {
@@ -663,14 +680,14 @@ const maximumReplyLength = 4_000;
  * identifier beyond the question turn itself); `defaultOptionId` must name one
  * of `options`' own ids, checked below rather than left to the reader.
  */
-const maximumQuestionIdLength = 32;
+export const maximumQuestionIdLength = 32;
 const maximumQuestionPromptLength = 200;
 const maximumQuestionOptionLabelLength = 80;
 const minimumQuestionOptions = 2;
 const maximumQuestionOptions = 4;
 const maximumQuestionsPerTurn = 3;
 
-const questionIdSchema = z
+export const questionIdSchema = z
   .string()
   .min(1)
   .max(maximumQuestionIdLength)
@@ -783,6 +800,10 @@ export const sourcingChatResolvedAnswersSchema = z
  * `runSourcingChatTurn`'s concern once `spec` is non-null. Structured Outputs
  * requires every key present, so a turn with no questions still sends
  * `questions: null` rather than omitting the key.
+ *
+ * This is envelope v5, kept so a stored v5 turn still parses.
+ * `sourcing-chat-components.ts` holds v6, which adds generative components, a
+ * turn kind and a checklist spec v2 proposal.
  */
 export const sourcingChatTurnOutputSchema = z
   .object({
