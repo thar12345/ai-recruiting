@@ -11,8 +11,9 @@ calls the door `request_sourcing_run`. A checklist run records the requested
 match count, page size, credit cap in milli-credits and `pool_as_of_date`
 (`packages/contracts/src/sourcing-run.ts`). The door inserts a `queued` run, a
 job run and an outbox row. A partial unique index,
-`sourcing_runs_one_active_crust_idx`, allows one active run per Role, enforced
-under a Role row lock across threads.
+`sourcing_runs_one_active_search_idx`, allows one active search run per Role
+across providers (`crust_search` and `exa_search`), enforced under a Role row
+lock across threads.
 
 ## Execution
 
@@ -235,7 +236,7 @@ spends nothing more once the step in flight ends.
   `stopSourcingRun` in `packages/application/src/sourcing-run.ts` calls
   `private.stop_sourcing_run`, a web-only door that checks the active Member
   pair, an active Company, a Role that is not archived (`role_locked`) and a
-  `crust_search` run of that Role.
+  search run (`crust_search` or `exa_search`) of that Role.
 - Effect: the door locks the Role row `for share`, then the run's job, the
   evaluation jobs and the run, the order the scan and judgement doors take. It sets the run and
   its live jobs to `cancelled`, clears the job's claim token and lease, fails a

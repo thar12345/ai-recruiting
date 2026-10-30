@@ -38,32 +38,32 @@ Newer vocabularies are `text` with a named check constraint.
 
 ### Sourcing
 
-| Table                                                                          | Purpose and key foreign keys                                                                                                                                                                                      | Status                                                 |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `strategies`                                                                   | A sourcing thread. `role_id`, `current_version_id`, `latest_approved_version_id`.                                                                                                                                 | `archived_at`, `lock_version`                          |
-| `strategy_versions`, `strategy_criteria`, `strategy_approvals`                 | Append-only spec versions and approvals. `role_brain_version_id`, `company_brain_version_id`.                                                                                                                     | version `source`                                       |
-| `sourcing_chat_turns`                                                          | One chat turn of kind message or analysis. `base_version_id`, `result_version_id`, `ai_run_id`, `job_run_id`, `analysis_json`.                                                                                    | **status** pending to dead_lettered or cancelled       |
-| `sourcing_strategy_analysis_suggestions`                                       | One suggestion of an analysis turn: kind, change, grounded companies. `turn_id`, `strategy_id`, `role_id`, `applied_version_id`.                                                                                  | **status** pending, dismissed or applied               |
-| `sourcing_runs`                                                                | One scan. `[strategy_version_id, strategy_id]`, `job_run_id`, `parent_run_id`.                                                                                                                                    | **status** `run_status`; `stop_reason`; `lineage_kind` |
-| `sourcing_run_pages`, `sourcing_judgement_batches`, `sourcing_rescore_batches` | Fenced page and batch work. `sourcing_run_id`.                                                                                                                                                                    | page **status** claimed to ambiguous                   |
-| `sourcing_run_results`                                                         | One row per person per run. `person_id`, `candidacy_id`, `profile_snapshot_id`.                                                                                                                                   | **eligibility**, **review_disposition**, **band**      |
-| `sourcing_label_samples`                                                       | One calibration sample per result. `sourcing_run_result_id` provenance key, `profile_snapshot_id`.                                                                                                                | `sample_kind`, `retain_until`, `labelled_at`           |
-| `sourcing_sample_labels`                                                       | A Member's calibration label on a sample: one row per judgement criterion plus one overall row. `[sample_id, strategy_version_id]`, `[strategy_criterion_id, strategy_version_id]`, `actor_member_id`. Immutable. | none                                                   |
-| `candidate_evaluations`, `criterion_evaluations`                               | Append-only evaluation evidence. `ai_run_id`.                                                                                                                                                                     | none                                                   |
-| `criterion_verdict_corrections`                                                | A Member's disagreement with one judged criterion, stored with the decision it was made on. `[criterion_evaluation_id, candidate_evaluation_id]`, `[review_action_id, actor_member_id]`. Immutable.               | none                                                   |
-| `company_facts`, `company_headcount_history`, `company_funding_rounds`         | Keyed by provider company id, not a Company foreign key.                                                                                                                                                          | `history_status`                                       |
+| Table                                                                          | Purpose and key foreign keys                                                                                                                                                                                                                                                                           | Status                                                 |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `strategies`                                                                   | A sourcing thread. `role_id`, `current_version_id`, `latest_approved_version_id`.                                                                                                                                                                                                                      | `archived_at`, `lock_version`                          |
+| `strategy_versions`, `strategy_criteria`, `strategy_approvals`                 | Append-only spec versions and approvals. `role_brain_version_id`, `company_brain_version_id`. A version may carry `prompt_text` and `query_plan_json`, a copy of `spec.queryPlan` that the run door and the page claim read.                                                                           | version `source`                                       |
+| `sourcing_chat_turns`                                                          | One chat turn of kind message or analysis, or a `system` turn that records a run lifecycle entry and has no member message, AI run or job. `base_version_id`, `result_version_id`, `ai_run_id`, `job_run_id`, `analysis_json`, `turn_intent`, `envelope_version`, `components_json`, `cost_micro_usd`. | **status** pending to dead_lettered or cancelled       |
+| `sourcing_strategy_analysis_suggestions`                                       | One suggestion of an analysis turn: kind, change, grounded companies. `turn_id`, `strategy_id`, `role_id`, `applied_version_id`.                                                                                                                                                                       | **status** pending, dismissed or applied               |
+| `sourcing_runs`                                                                | One scan, from `crust_search`, `exa_search` or an import. `[strategy_version_id, strategy_id]`, `job_run_id`, `parent_run_id`. An Exa run carries `cost_cap_micro_usd` and `query_variant_cap`, and every run `cost_micro_usd`.                                                                        | **status** `run_status`; `stop_reason`; `lineage_kind` |
+| `sourcing_run_pages`, `sourcing_judgement_batches`, `sourcing_rescore_batches` | Fenced page and batch work. `sourcing_run_id`. A page has `cost_micro_usd` and `suppressed_before_storage_count`; an Exa page is one query variant.                                                                                                                                                    | page **status** claimed to ambiguous                   |
+| `sourcing_run_results`                                                         | One row per person per run. `person_id`, `candidacy_id`, `profile_snapshot_id`.                                                                                                                                                                                                                        | **eligibility**, **review_disposition**, **band**      |
+| `sourcing_label_samples`                                                       | One calibration sample per result. `sourcing_run_result_id` provenance key, `profile_snapshot_id`.                                                                                                                                                                                                     | `sample_kind`, `retain_until`, `labelled_at`           |
+| `sourcing_sample_labels`                                                       | A Member's calibration label on a sample: one row per judgement criterion plus one overall row. `[sample_id, strategy_version_id]`, `[strategy_criterion_id, strategy_version_id]`, `actor_member_id`. Immutable.                                                                                      | none                                                   |
+| `candidate_evaluations`, `criterion_evaluations`                               | Append-only evaluation evidence. `ai_run_id`.                                                                                                                                                                                                                                                          | none                                                   |
+| `criterion_verdict_corrections`                                                | A Member's disagreement with one judged criterion, stored with the decision it was made on. `[criterion_evaluation_id, candidate_evaluation_id]`, `[review_action_id, actor_member_id]`. Immutable.                                                                                                    | none                                                   |
+| `company_facts`, `company_headcount_history`, `company_funding_rounds`         | Keyed by `(provider, provider_company_id)`, where the id is the provider's own text id, not a Company foreign key. Exa rows carry a snapshot only.                                                                                                                                                     | `history_status`                                       |
 
 ### Candidates and contact
 
 | Table                                                                           | Purpose and key foreign keys                                                                                            | Status                                      |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots.                                                             | none                                        |
+| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots. A snapshot's `provider` is `crust`, `exa` or `import`.      | none                                        |
 | `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.                                                      | **current_pipeline_state**                  |
 | `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.                                                             | none                                        |
 | `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`. `decision_context_json` holds the list the Member decided from. | `action` approve, reject, skip              |
 | `feedback_events`                                                               | Learning signals such as approval and rejection reasons, client pass, regenerate complaints.                            | `kind`                                      |
 | `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                                                                            | `verification_status`, work item **status** |
-| `enrichment_policy`, `enrichment_call_gate`                                     | Singletons.                                                                                                             | none                                        |
+| `enrichment_policy`, `enrichment_call_gate`, `exa_rate_gate`                    | Singletons. `exa_rate_gate` spaces Exa admissions and holds them back after a Retry-After.                              | none                                        |
 
 ### Suppression and contact safety
 
@@ -202,11 +202,15 @@ allows one approve or reject per result.
 `review_actions.decision_context_json` is null or a schema-tagged object. Its
 check `review_actions_decision_context_check` calls
 `private.review_decision_context_valid`, which dispatches on `schemaVersion` to
-one validator per version. Versions 1 and 2 are valid. Both name where the
-Member decided in a `view` key, which is `table`, `cards` or `focus`. Rows
-stored before the Focus view keep `table` or `cards`, and the list only grows:
-`private.review_decision_context_v1_valid` is the one validator for it, and
-version 2 validates through it.
+one validator per version. Versions 1, 2 and 3 are valid. Versions 1 and 2 name
+where the Member decided in a `view` key, which is `table`, `cards` or `focus`.
+Rows stored before the Focus view keep `table` or `cards`, and the list only
+grows: `private.review_decision_context_v1_valid` is the one validator for it,
+and version 2 validates through it. Version 3 is a decision made from a card in
+the sourcing chat. Its `view` is `chat`, it has its own validator
+(`private.review_decision_context_v3_valid`, exactly ten keys) and it never
+validates through version 1, so a table, cards or focus view cannot be stored
+under it.
 
 `feedback_events.kind` includes `cpl_approval`, written by the approve door. The
 check `feedback_events_cpl_approval_shape_check` requires a Member actor, a
@@ -238,8 +242,15 @@ Candidacy state, the post-introduction state and the feedback kinds as `text`
 and `text[]`, not as their enums: a function that names an enum in its
 signature blocks the drop-and-recreate swap of that enum in a later migration.
 
-A sourcing run has at most one active run per Role, enforced by
-`sourcing_runs_one_active_crust_idx`, which a `cancelled` run leaves free.
+A sourcing run has at most one active run per Role across providers, enforced by
+`sourcing_runs_one_active_search_idx` over `crust_search` and `exa_search`
+(through `private.is_search_run_source`), which a `cancelled` run leaves free.
+An `exa_search` run needs a version with a stored query plan (`plan_missing`
+otherwise) and a dollar cap of 100000 to 10000000 micro-dollars; its page claim
+stops with `credit_cap` when spend plus the next variant's projected price would
+pass the cap. `app.run_source` gained `exa_search` in the same migration that
+uses it by text only, because an enum value cannot be named until the
+transaction that adds it commits.
 `private.stop_sourcing_run` is the only door that writes `cancelled`. A failed run must carry a failure code,
 enforced by `sourcing_runs_failure_code_status_check`.
 
@@ -321,7 +332,7 @@ Tables that hold personal data:
 - Intake: `intake_transcripts`, `transcript_lines`, `role_requests`, and
   hiring-manager columns on `roles`.
 - People and channels: `external_actors`, `members`, `slack_channels`,
-  `slack_channel_requests`, `sourcing_chat_turns.member_message`.
+  `slack_channel_requests`, `sourcing_chat_turns.member_message` (null on a system turn).
 - Member notes: `candidate_state_events.reason`, which holds the optional note
   on a recorded stage.
 - Staff-written free text that may name people: `company_data_use_policies.note`

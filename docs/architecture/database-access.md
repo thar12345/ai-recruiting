@@ -164,7 +164,7 @@ Door rules:
 | `lock_version` compare-and-swap                                 | The caller passes `p_expected_lock_version`. A mismatch returns `conflict`.                                                                                                                                        |
 | `app.idempotency_records`                                       | Insert with `on conflict (scope, idempotency_key) do nothing`, then reread `for update`. The unique claim is the lock. A different hash is `idempotency_conflict`. A completed record replays its stored response. |
 | Claim token and lease on `app.job_runs`                         | Claim locks the row. A live lease returns `busy`. Heartbeat and complete require the token and an unexpired lease, otherwise `claim_lost`. The same columns fence outbox rows and provider effects.                |
-| Partial unique indexes                                          | "One active" rules such as `ai_prompt_versions_one_active_idx`, `sequence_enrollments_one_active_idx`, `sourcing_runs_one_active_crust_idx`, `review_actions_one_terminal_idx`.                                    |
+| Partial unique indexes                                          | "One active" rules such as `ai_prompt_versions_one_active_idx`, `sequence_enrollments_one_active_idx`, `sourcing_runs_one_active_search_idx`, `review_actions_one_terminal_idx`.                                   |
 
 No migration uses `serializable` or `repeatable read`. Prisma runs at
 `ReadCommitted`. `retryPublicationSerialization` in
