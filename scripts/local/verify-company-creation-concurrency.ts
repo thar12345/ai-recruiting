@@ -43,6 +43,9 @@ async function main() {
     member = randomUUID();
   try {
     await Promise.all([owner.connect(), first.connect(), second.connect()]);
+    await owner.query(
+      "grant provena_web to postgres with inherit false, set true",
+    );
     await owner.query("begin");
     await owner.query("insert into auth.users(id) values($1::uuid)", [auth]);
     await owner.query("set local role provena_migrator");

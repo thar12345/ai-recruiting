@@ -61,10 +61,12 @@ begin
   end if;
   return new;
 end $trigger$;
+set local role provena_migrator;
 create trigger reject_preparation_policy before insert on app.company_data_use_policies for each row execute function pg_temp.reject_preparation_policy();
 set local role provena_web;
 select throws_ok($query$select * from private.create_company('00000000-0000-4000-8000-000000024311','00000000-0000-4000-8000-000000024301','Rollback Preparation',null,'denied','00000000-0000-4000-8000-000000024327','00000000-0000-4000-8000-000000024331')$query$,'P0001','Synthetic policy failure.','policy failure aborts the complete creation');
 reset role;
+set local role provena_migrator;
 drop trigger reject_preparation_policy on app.company_data_use_policies;
 set local role provena_migrator;
 select is((select count(*)::integer from app.companies where name='Rollback Preparation'),0,'a policy failure leaves no half-created Company');
