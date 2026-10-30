@@ -200,11 +200,12 @@ $patch_import_claim$;
 -- checks the Company's suppression by profile URL before it stores anything and
 -- counts the rows it drops; the old three-argument form keeps binding the global
 -- Crust connection.
-create function private.persist_sourcing_run_chunk(
+create function private.persist_sourcing_run_chunk_bound(
   p_job_id uuid,
   p_claim_token uuid,
   p_rows jsonb,
-  p_provider_connection_id uuid
+  p_provider_connection_id uuid,
+  p_allow_revoked boolean
 )
 returns table(
   outcome text,
@@ -262,6 +263,7 @@ declare
   connection_record app.provider_connections%rowtype;
   company_id_value uuid;
   evidence_scope_value text;
+  canonical_url_value text;
 begin
   if p_rows is null or pg_catalog.jsonb_typeof(p_rows) <> 'array'
     or pg_catalog.jsonb_array_length(p_rows) = 0
@@ -306,7 +308,8 @@ begin
   from app.provider_connections as connection_row
   where connection_row.id = p_provider_connection_id
     and connection_row.scope_type = 'global'
-    and connection_row.status <> 'revoked'::app.connection_status
+    and (p_allow_revoked
+      or connection_row.status <> 'revoked'::app.connection_status)
     and connection_row.provider in ('crust', 'exa');
 
   -- A run only accepts rows from the provider that searched for it, so a
@@ -399,10 +402,19 @@ begin
     end if;
 
     -- A suppressed profile is identified by its LinkedIn URL before anything is
-    -- stored, so an Exa row without one cannot be admitted.
-    if connection_record.provider = 'exa' and linkedin_normalized_value is null then
-      raise exception using errcode = '22023',
-        message = 'Exa sourcing run chunk row requires a LinkedIn URL.';
+    -- stored, so an Exa row is admitted only with a URL the shared normaliser
+    -- can read, and that URL is used in its canonical https://www.linkedin.com/in/
+    -- form for the suppression lookup, the known-person lookup and storage. A
+    -- differently cased or slash-suffixed spelling therefore meets the same
+    -- person and the same suppression, and an unreadable one (a /pub/ path, a
+    -- foreign host) is refused rather than stored unchecked.
+    if connection_record.provider = 'exa' then
+      canonical_url_value := private.normalize_linkedin_url(linkedin_normalized_value);
+      if canonical_url_value is null then
+        raise exception using errcode = '22023',
+          message = 'Exa sourcing run chunk row requires a readable LinkedIn URL.';
+      end if;
+      linkedin_normalized_value := 'https://www.' || canonical_url_value;
     end if;
 
     select exists (
@@ -655,8 +667,38 @@ begin
 end
 $function$;
 
+comment on function private.persist_sourcing_run_chunk_bound(uuid, uuid, jsonb, uuid, boolean) is
+  'PRO-481: the persist body. p_allow_revoked lets the three-argument wrapper keep binding the Crust row whatever its status, as the deployed door always did.';
+
+revoke all privileges on function private.persist_sourcing_run_chunk_bound(uuid, uuid, jsonb, uuid, boolean)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+create function private.persist_sourcing_run_chunk(
+  p_job_id uuid,
+  p_claim_token uuid,
+  p_rows jsonb,
+  p_provider_connection_id uuid
+)
+returns table(
+  outcome text,
+  persisted_count integer,
+  identity_conflict_count integer,
+  run_duplicate_count integer,
+  suppressed_before_storage_count integer
+)
+language sql
+security definer
+set search_path = ''
+as $function$
+  select chunk.*
+  from private.persist_sourcing_run_chunk_bound(
+    p_job_id, p_claim_token, p_rows, p_provider_connection_id, false
+  ) as chunk;
+$function$;
+
 comment on function private.persist_sourcing_run_chunk(uuid, uuid, jsonb, uuid) is
-  'PRO-481: persists one chunk of a scan page against the given global provider connection. outcome connection_unavailable when the connection is missing, revoked, not global or not the provider that searched for the run. Exa rows whose LinkedIn URL is suppressed are dropped before any person, snapshot or result row is written and counted in suppressed_before_storage_count.';
+  'PRO-481: persists one chunk of a scan page against the given global provider connection. outcome connection_unavailable when the connection is missing, revoked, not global or not the provider that searched for the run. Exa rows are keyed by the canonical LinkedIn URL (an unreadable one is refused), and those whose URL is suppressed are dropped before any person, snapshot or result row is written and counted in suppressed_before_storage_count.';
 
 revoke all privileges on function private.persist_sourcing_run_chunk(uuid, uuid, jsonb, uuid)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
@@ -700,8 +742,8 @@ begin
   return query
   select chunk.outcome, chunk.persisted_count, chunk.identity_conflict_count,
     chunk.run_duplicate_count
-  from private.persist_sourcing_run_chunk(
-    p_job_id, p_claim_token, p_rows, connection_id_value
+  from private.persist_sourcing_run_chunk_bound(
+    p_job_id, p_claim_token, p_rows, connection_id_value, true
   ) as chunk;
 end
 $function$;
@@ -861,6 +903,8 @@ alter table app.sourcing_chat_turns
   add column turn_intent text,
   add column components_json jsonb,
   add column cost_micro_usd bigint not null default 0,
+  add column system_run_id uuid,
+  add column system_entry_digest text,
   alter column member_message drop not null,
   alter column ai_run_id drop not null,
   alter column job_run_id drop not null,
@@ -885,6 +929,14 @@ alter table app.sourcing_chat_turns
     or (turn_intent is distinct from 'system'
       and ai_run_id is not null and job_run_id is not null)
   ),
+  add constraint sourcing_chat_turns_system_run_fkey
+    foreign key (system_run_id) references app.sourcing_runs (id) on delete restrict,
+  add constraint sourcing_chat_turns_system_entry_check check (
+    (turn_intent is not distinct from 'system'
+      and system_run_id is not null and system_entry_digest is not null)
+    or (turn_intent is distinct from 'system'
+      and system_run_id is null and system_entry_digest is null)
+  ),
   add constraint sourcing_chat_turns_system_components_check check (
     turn_intent is distinct from 'system'
     or (components_json is not null and status = 'succeeded')
@@ -898,6 +950,14 @@ comment on column app.sourcing_chat_turns.components_json is
   'PRO-481: the structured components the turn renders, an array of objects each with a string kind.';
 comment on column app.sourcing_chat_turns.cost_micro_usd is
   'PRO-481: dollar cost of the turn in micro-dollars.';
+comment on column app.sourcing_chat_turns.system_run_id is
+  'PRO-481: the run a system turn reports on; null for every other turn.';
+comment on column app.sourcing_chat_turns.system_entry_digest is
+  'PRO-481: the SHA-256 of the system turn''s components. With system_run_id it is unique, so a replayed lifecycle entry records once however many replays race.';
+
+create unique index sourcing_chat_turns_system_entry_key
+  on app.sourcing_chat_turns (system_run_id, system_entry_digest)
+  where system_run_id is not null;
 
 -- ---------------------------------------------------------------------------
 -- 5. Snapshots: the provider that produced the profile.
@@ -2574,6 +2634,27 @@ from public, anon, authenticated, service_role, authenticator, supabase_auth_adm
 grant execute on function private.request_sourcing_run(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)
 to provena_web;
 
+-- The price of one Exa query variant in micro-dollars: a base search of 7,000
+-- covers ten results and each further result costs 1,000. The page claim
+-- projects it before a request and the settlement charges it when the provider
+-- reported no cost, so one figure bounds the run's dollar cap.
+create function private.exa_variant_price_micro_usd(p_variant jsonb)
+returns bigint
+language sql
+immutable
+set search_path = ''
+as $function$
+  select 7000::bigint
+    + greatest(0, coalesce((p_variant ->> 'numResults')::integer, 10) - 10)::bigint * 1000;
+$function$;
+
+comment on function private.exa_variant_price_micro_usd(jsonb) is
+  'PRO-481: the price of an Exa query variant in micro-dollars, 7000 plus 1000 for each result beyond ten.';
+
+revoke all privileges on function private.exa_variant_price_micro_usd(jsonb)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
 create function private.claim_sourcing_run_page_v2(
   p_job_id uuid,
   p_page_ordinal integer
@@ -2891,10 +2972,7 @@ begin
     if p_page_ordinal > run_record.query_variant_cap or variant_value is null then
       computed_stop_reason := 'page_cap';
     else
-      -- The next variant's projected price in micro-dollars: a base search of
-      -- 7,000 covers ten results and each further result costs 1,000.
-      projected_cost_value := 7000
-        + greatest(0, (variant_value ->> 'numResults')::integer - 10) * 1000;
+      projected_cost_value := private.exa_variant_price_micro_usd(variant_value);
       if run_record.cost_micro_usd + projected_cost_value
         > run_record.cost_cap_micro_usd
       then
@@ -3156,6 +3234,8 @@ declare
   known_sum bigint;
   total_credits bigint;
   effect_scope text;
+  charged_cost bigint;
+  variant_value jsonb;
 begin
   if p_outcome not in ('persisted', 'failed', 'ambiguous') then
     raise exception using errcode = '22023',
@@ -3241,6 +3321,23 @@ begin
   effect_scope := case when run_record.source::pg_catalog.text = 'exa_search'
     then 'provider_effect:exa' else 'provider_effect:crust' end;
 
+  -- A page whose request may have been billed but reported no cost is charged
+  -- the price of its variant, as a Crust page of unknown cost is charged a
+  -- projection, so an adapter that cannot read the cost never lets a run spend
+  -- past its cap unseen. A failed page is a refused request and costs nothing.
+  charged_cost := p_cost_micro_usd;
+  if charged_cost is null
+    and run_record.source::pg_catalog.text = 'exa_search'
+    and p_outcome in ('persisted', 'ambiguous')
+  then
+    select version_row.query_plan_json -> 'variants'
+      -> (page_record.page_ordinal - 1)
+    into variant_value
+    from app.strategy_versions as version_row
+    where version_row.id = run_record.strategy_version_id;
+    charged_cost := private.exa_variant_price_micro_usd(variant_value);
+  end if;
+
   if p_outcome = 'persisted' then
     update app.sourcing_run_pages
     set status = 'persisted', settled_at = pg_catalog.transaction_timestamp(),
@@ -3248,7 +3345,7 @@ begin
       cursor_out = p_cursor_out, cursor_state = p_cursor_state,
       pool_total_count = p_pool_total_count,
       requirement_pass_counts_json = p_requirement_pass_counts,
-      cost_micro_usd = p_cost_micro_usd,
+      cost_micro_usd = charged_cost,
       suppressed_before_storage_count = coalesce(p_suppressed_before_storage_count, 0)
     where id = page_record.id;
 
@@ -3278,7 +3375,7 @@ begin
       near_miss_count = new_near_miss_count,
       hidden_count = new_hidden_count,
       credits_used_milli = total_credits,
-      cost_micro_usd = run_record.cost_micro_usd + coalesce(p_cost_micro_usd, 0),
+      cost_micro_usd = run_record.cost_micro_usd + coalesce(charged_cost, 0),
       pool_total_count = coalesce(p_pool_total_count, run_record.pool_total_count),
       provider_cursor_json = pg_catalog.jsonb_build_object(
         'schemaVersion', 1, 'cursor', p_cursor_out, 'state', p_cursor_state,
@@ -3300,12 +3397,12 @@ begin
   update app.sourcing_run_pages
   set status = p_outcome, settled_at = pg_catalog.transaction_timestamp(),
     failure_code = p_failure_code, credits_used_milli = p_credits_used_milli,
-    returned_count = p_returned_count, cost_micro_usd = p_cost_micro_usd,
+    returned_count = p_returned_count, cost_micro_usd = charged_cost,
     suppressed_before_storage_count = coalesce(p_suppressed_before_storage_count, 0)
   where id = page_record.id;
 
   update app.sourcing_runs
-  set cost_micro_usd = run_record.cost_micro_usd + coalesce(p_cost_micro_usd, 0)
+  set cost_micro_usd = run_record.cost_micro_usd + coalesce(charged_cost, 0)
   where id = run_record.id;
 
   if p_outcome = 'failed' then
@@ -3335,7 +3432,7 @@ end
 $function$;
 
 comment on function private.settle_sourcing_run_page(uuid, uuid, uuid, text, integer, bigint, text, text, integer, text, jsonb, bigint, integer) is
-  'PRO-481: settles a scan page of either source. Records the page''s dollar cost and the rows dropped by suppression before storage, and adds the cost to the run''s running total once.';
+  'PRO-481: settles a scan page of either source. Records the page''s dollar cost (the variant''s projected price when an Exa page that may have been billed reports none) and the rows dropped by suppression before storage, and adds the cost to the run''s running total once.';
 
 revoke all privileges on function private.settle_sourcing_run_page(uuid, uuid, uuid, text, integer, bigint, text, text, integer, text, jsonb, bigint, integer)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
@@ -3465,6 +3562,28 @@ begin
         $m$    and run_row.source = 'crust_search'::app.run_source$m$,
         $r$    and private.is_search_run_source(run_row.source)$r$,
         2),
+      -- This door issues the Crust page. An exa_search run's scan is claimed by
+      -- claim_sourcing_run_page_v2; an old worker, or a rolled-back one, that
+      -- reaches an Exa job is answered not_found, which the scan already
+      -- returns as a closed status, and nothing is issued, claimed or paid.
+      ('private.claim_sourcing_run_page(uuid, integer)',
+        $m$  if run_record.id is null
+    or run_record.status not in ('queued'::app.run_status, 'running'::app.run_status)
+  then$m$,
+        $r$  if run_record.id is not null
+    and run_record.source::pg_catalog.text <> 'crust_search'
+  then
+    return query select 'not_found'::text, job_record.id, run_record.id,
+      null::uuid, null::uuid, null::uuid, null::integer, null::smallint,
+      null::text, null::jsonb, null::uuid, null::timestamptz, null::text,
+      null::timestamptz, null::date, null::integer;
+    return;
+  end if;
+
+  if run_record.id is null
+    or run_record.status not in ('queued'::app.run_status, 'running'::app.run_status)
+  then$r$,
+        1),
       -- Stopping or dead-lettering a scan settles the page's provider effect
       -- under the scope the run's own provider claimed it with.
       ('private.stop_sourcing_run(uuid, uuid, uuid, uuid, uuid)',
@@ -3721,7 +3840,7 @@ declare
   job_record app.job_runs%rowtype;
   run_record app.sourcing_runs%rowtype;
   role_record app.roles%rowtype;
-  latest_turn app.sourcing_chat_turns%rowtype;
+  entry_digest text;
   new_turn_id uuid;
 begin
   if p_job_id is null or p_claim_token is null or p_run_id is null
@@ -3765,39 +3884,43 @@ begin
   from app.roles as role_row
   where role_row.id = run_record.role_id;
 
-  -- A replayed step records the same entry once.
-  select turn_row.* into latest_turn
-  from app.sourcing_chat_turns as turn_row
-  where turn_row.strategy_id = run_record.strategy_id
-    and turn_row.turn_intent = 'system'
-  order by turn_row.created_at desc, turn_row.id desc
-  limit 1;
+  -- A replay of the same transition of the same run records once. The unique
+  -- key on (run, digest of the components) serialises concurrent replays, and
+  -- two runs that report identical components each record their own entry.
+  entry_digest := pg_catalog.encode(
+    extensions.digest(pg_catalog.convert_to(p_components::pg_catalog.text, 'UTF8'), 'sha256'),
+    'hex');
 
-  if latest_turn.id is not null and latest_turn.components_json = p_components then
-    return latest_turn.id;
-  end if;
-
-  new_turn_id := pg_catalog.gen_random_uuid();
   insert into app.sourcing_chat_turns (
     id, role_id, company_id, strategy_id, member_message, agent_reply, status,
     progress_label, kind, role_brain_version_id, company_brain_version_id,
     correlation_id, created_by_member_id, completed_at, turn_intent,
-    envelope_version, components_json
+    envelope_version, components_json, system_run_id, system_entry_digest
   ) values (
-    new_turn_id, run_record.role_id, role_record.company_id,
+    pg_catalog.gen_random_uuid(), run_record.role_id, role_record.company_id,
     run_record.strategy_id, null, 'Run update.', 'succeeded', 'queued',
     'message', run_record.role_brain_version_id,
     run_record.company_brain_version_id, run_record.correlation_id,
     run_record.requested_by_member_id, pg_catalog.transaction_timestamp(),
-    'system', 6, p_components
-  );
+    'system', 6, p_components, run_record.id, entry_digest
+  )
+  on conflict (system_run_id, system_entry_digest)
+    where system_run_id is not null do nothing
+  returning id into new_turn_id;
+
+  if new_turn_id is null then
+    select turn_row.id into new_turn_id
+    from app.sourcing_chat_turns as turn_row
+    where turn_row.system_run_id = run_record.id
+      and turn_row.system_entry_digest = entry_digest;
+  end if;
 
   return new_turn_id;
 end
 $function$;
 
 comment on function private.record_sourcing_system_turn(uuid, uuid, uuid, jsonb) is
-  'PRO-481: records one run lifecycle entry (a single run_status component) in the run''s thread. Worker-only, fenced by the calling scan or evaluation job''s own claim and by the run belonging to that job; answers null when the fence fails and repeats nothing for a replayed step.';
+  'PRO-481: records one run lifecycle entry (a single run_status component) in the run''s thread. Worker-only, fenced by the calling scan or evaluation job''s own claim and by the run belonging to that job; answers null when the fence fails and records a replayed transition of the same run once.';
 
 revoke all privileges on function private.record_sourcing_system_turn(uuid, uuid, uuid, jsonb)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
@@ -4044,6 +4167,42 @@ begin
     'source', run_row.source::pg_catalog.text,
     'provider', run_row.source::pg_catalog.text,$r$,
         1),
+      -- The Member's own messages fill the 20-message window; a system turn
+      -- never takes a slot in it. System turns stay visible: those created
+      -- since the oldest windowed message, newest 40 at most, ride along
+      -- beside the newest analysis, so lifecycle rows cannot push a message out.
+      ($m$            and message_turn.kind = 'message'
+            and message_turn.status <> 'cancelled'$m$,
+        $r$            and message_turn.kind = 'message'
+            and message_turn.turn_intent is distinct from 'system'
+            and message_turn.status <> 'cancelled'$r$,
+        1),
+      ($m$        or recent_turn.id = (
+          select analysis_turn.id$m$,
+        $r$        or recent_turn.id in (
+          select system_turn.id
+          from app.sourcing_chat_turns as system_turn
+          where system_turn.strategy_id = strategy_record.id
+            and system_turn.turn_intent = 'system'
+            and system_turn.created_at >= coalesce((
+              select pg_catalog.min(oldest_turn.created_at)
+              from (
+                select window_turn.created_at
+                from app.sourcing_chat_turns as window_turn
+                where window_turn.strategy_id = strategy_record.id
+                  and window_turn.kind = 'message'
+                  and window_turn.turn_intent is distinct from 'system'
+                  and window_turn.status <> 'cancelled'
+                order by window_turn.created_at desc, window_turn.id desc
+                limit 20
+              ) as oldest_turn
+            ), '-infinity'::pg_catalog.timestamptz)
+          order by system_turn.created_at desc, system_turn.id desc
+          limit 40
+        )
+        or recent_turn.id = (
+          select analysis_turn.id$r$,
+        1),
       ($m$        'hasActiveTurn', exists ($m$,
         $r$        'newestRunSource', (
           select newest_run.source::pg_catalog.text
@@ -4169,6 +4328,20 @@ begin
         $r$    where recent_turn.strategy_id = strategy_record.id
       and recent_turn.turn_intent is distinct from 'system'
       and ($r$,
+        1),
+      ('private.load_sourcing_workspace(uuid, uuid, uuid, uuid)',
+        $m$            and message_turn.kind = 'message'
+            and message_turn.status <> 'cancelled'$m$,
+        $r$            and message_turn.kind = 'message'
+            and message_turn.turn_intent is distinct from 'system'
+            and message_turn.status <> 'cancelled'$r$,
+        1),
+      -- A system turn is not part of the conversation, so it never makes a
+      -- pending question bundle stale.
+      ('private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text)',
+        $m$      and newest_row.kind = 'message'$m$,
+        $r$      and newest_row.kind = 'message'
+      and newest_row.turn_intent is distinct from 'system'$r$,
         1),
       ('private.claim_sourcing_chat_turn(uuid)',
         $m$        and older_turn.kind = 'message'$m$,
