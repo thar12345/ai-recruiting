@@ -846,7 +846,6 @@ async function decide(
      from app.criterion_evaluations criterion
      join app.candidate_evaluations evaluation on evaluation.id = criterion.candidate_evaluation_id
      where evaluation.sourcing_run_result_id = $1
-       and evaluation.evaluation_kind = 'judgement'
      order by criterion.id
      limit 1`,
     [first.result_id],
@@ -970,6 +969,24 @@ async function inTransaction<T>(
   }
 }
 
+/**
+ * The Crust token-rate gate spaces page claims across the whole database, so a
+ * second seed within its window is told to wait. The whole run transaction
+ * rolls back on that answer, so it is retried from the start after a pause.
+ */
+async function withCrustGateRetry<T>(operation: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      const waiting =
+        error instanceof Error && /claim: waiting\.$/u.test(error.message);
+      if (!waiting || attempt >= 30) throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, 5_000));
+    }
+  }
+}
+
 export async function seedTrainingFixture(
   client: Client,
 ): Promise<SeedSummary> {
@@ -1007,24 +1024,28 @@ export async function seedTrainingFixture(
     await recordPolicy(client, actor, deniedCompanyId, "denied");
   });
 
+  // A person is identified by profile URL across runs, so a rerun on a stack
+  // that still holds an earlier seed must not reuse one: that would put one
+  // person in two Roles and the split rules would drop a decision.
+  const nonce = randomUUID().slice(0, 8);
   const plan = [
     {
       company: "allowed",
       companyId: allowedCompanyId,
       provider: "crust",
-      tag: "ca",
+      tag: `ca-${nonce}`,
     },
     {
       company: "allowed",
       companyId: allowedCompanyId,
       provider: "exa",
-      tag: "ea",
+      tag: `ea-${nonce}`,
     },
     {
       company: "denied",
       companyId: deniedCompanyId,
       provider: "exa",
-      tag: "eb",
+      tag: `eb-${nonce}`,
     },
   ] as const;
   const scaffolds = new Map<string, Scaffold>();
@@ -1045,8 +1066,10 @@ export async function seedTrainingFixture(
           ),
       );
       scaffolds.set(entry.tag, scaffold);
-      const { runId } = await inTransaction(client, `run ${entry.tag}`, () =>
-        runScan(client, scaffold, entry.provider, entry.tag),
+      const { runId } = await withCrustGateRetry(() =>
+        inTransaction(client, `run ${entry.tag}`, () =>
+          runScan(client, scaffold, entry.provider, entry.tag),
+        ),
       );
       const decided = await inTransaction(client, `decide ${entry.tag}`, () =>
         decide(client, scaffold, runId, entry.provider, entry.tag),

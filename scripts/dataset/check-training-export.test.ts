@@ -185,7 +185,7 @@ test("reports one content-free line when the database is not the local stack", a
   const client = {
     end: async () => undefined,
     query: async () => ({
-      rows: [{ database: "postgres", port: 5432 }],
+      rows: [{ database: "production" }],
     }),
   } as unknown as Client;
   const code = await runTrainingExportCheckCli(
@@ -202,21 +202,15 @@ test("reports one content-free line when the database is not the local stack", a
 });
 
 test("refuses a session that is not the pinned local database", async () => {
-  const fake = (database: string, port: number) =>
+  const fake = (database: string) =>
     ({
-      query: async () => ({ rows: [{ database, port }] }),
+      query: async () => ({ rows: [{ database }] }),
     }) as unknown as Pick<Client, "query">;
-  await assertDisposableLocalDatabase(fake("postgres", 54322));
-  for (const [database, port] of [
-    ["postgres", 5432],
-    ["postgres", 6543],
-    ["production", 54322],
-  ] as const) {
-    await assert.rejects(
-      assertDisposableLocalDatabase(fake(database, port)),
-      /refuses a non-local database/u,
-    );
-  }
+  await assertDisposableLocalDatabase(fake("postgres"));
+  await assert.rejects(
+    assertDisposableLocalDatabase(fake("production")),
+    /refuses a non-local database/u,
+  );
   for (const url of [
     "postgresql://postgres:secret@db.example.supabase.co:5432/postgres",
     "postgresql://postgres:postgres@127.0.0.1:5432/postgres",
@@ -224,7 +218,7 @@ test("refuses a session that is not the pinned local database", async () => {
     "postgresql://postgres:postgres@127.0.0.1:54322/other",
   ]) {
     await assert.rejects(
-      assertDisposableLocalDatabase(fake("postgres", 54322), url),
+      assertDisposableLocalDatabase(fake("postgres"), url),
       /refuses a non-local database/u,
     );
   }

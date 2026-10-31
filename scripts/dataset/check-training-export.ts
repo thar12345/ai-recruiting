@@ -59,15 +59,12 @@ export async function assertDisposableLocalDatabase(
   ) {
     throw new Error("The training export check refuses a non-local database.");
   }
-  const result = await client.query<{ database: string; port: number }>(
-    "select current_database() as database, inet_server_port() as port",
+  // The server sees its own container port, not the published one, so the
+  // pinned URL above is what proves the port; the session proves the database.
+  const result = await client.query<{ database: string }>(
+    "select current_database() as database",
   );
-  const row = result.rows[0];
-  if (
-    result.rows.length !== 1 ||
-    row?.database !== "postgres" ||
-    Number(row.port) !== pinnedLocalPort
-  ) {
+  if (result.rows.length !== 1 || result.rows[0]?.database !== "postgres") {
     throw new Error("The training export check refuses a non-local database.");
   }
 }
