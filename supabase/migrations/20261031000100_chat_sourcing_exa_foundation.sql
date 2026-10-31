@@ -41,7 +41,7 @@ set search_path = '';
 -- it commits (55P04), so no predicate, check or language sql body below names
 -- the enum label.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261030202200', '20261030202059', null);
+values ('20261031000100', '20261030202059', null);
 
 -- ---------------------------------------------------------------------------
 -- 1. The Exa run source and the one-active-search rule.
