@@ -23,41 +23,9 @@ import type {
 
 import { judgeVerdictFromOutcome } from "@/features/roles/criterion-verdict-corrections";
 
-export const sourcingResultsQueryKeys = [
-  "run",
-  "resultsPage",
-  "resultsPageSize",
-  "resultsCompany",
-  "resultsTier",
-  "resultsScore",
-  "resultsBand",
-  "resultsAfter",
-  "resultsBefore",
-  "resultsReview",
-  "resultsView",
-] as const;
-
 /** PRO-370: the Review step's presentation. URL only, default Focus, nothing
  * stored. An old `resultsView=table` is read as Focus. */
 export type SourcingResultsViewMode = "focus" | "cards";
-
-export type SourcingResultsPageQuery = Readonly<{
-  page: number;
-  pageSize: SourcingResultsPageSize;
-  company: string | null;
-  tier: SourcingResultsTierFilter;
-  score: SourcingResultsScoreFilter;
-  /** S1 (PRO-300): a checklist run's Match/Near-miss tab. "all" means no
-   * explicit choice was made yet -- `SourcingResults` resolves that to
-   * "match" for a checklist run and canonicalizes the URL, mirroring how it
-   * already pins `run=`. Always "all" for a legacy run. */
-  band: SourcingResultsBandFilter;
-  /** PRO-329 (D7): the Decision filter, applied in SQL before pagination.
-   * "undecided" is a stored pending or skipped disposition. */
-  review: SourcingResultsReviewFilter;
-  /** PRO-370: Focus (list and detail) or Cards. */
-  view: SourcingResultsViewMode;
-}>;
 
 export type SourcingResultsTrajectoryView =
   SourcingSignalScores["facts"]["trajectory"];
@@ -388,125 +356,6 @@ export function toSourcingResultsView(
   });
 }
 
-const pagePattern = /^[1-9][0-9]*$/u;
-const controlPattern = /[\u0000-\u001f\u007f]/u;
-const maximumPage = 2_147_483_647;
-
-function single(value: string | string[] | undefined): string | null {
-  return typeof value === "string" ? value : null;
-}
-
-function parsePage(value: string | string[] | undefined): number {
-  const raw = single(value);
-  if (raw === null || !pagePattern.test(raw)) return 1;
-  if (raw.length > 10) return maximumPage;
-  return Math.min(Number(raw), maximumPage);
-}
-
-export function validSourcingCompanyToken(value: string): boolean {
-  if (value === "unknown") return true;
-  if (!value.startsWith("name:")) return false;
-  const name = value.slice(5);
-  return (
-    name.length >= 1 &&
-    Array.from(name).length <= 300 &&
-    name.replace(/^ +| +$/gu, "") === name &&
-    !controlPattern.test(name)
-  );
-}
-
-export function parseSourcingResultsPage(
-  searchParams: Readonly<Record<string, string | string[] | undefined>>,
-): SourcingResultsPageQuery {
-  const rawSize = single(searchParams.resultsPageSize);
-  const rawCompany = single(searchParams.resultsCompany);
-  const rawTier = single(searchParams.resultsTier);
-  const rawScore = single(searchParams.resultsScore);
-  const rawBand = single(searchParams.resultsBand);
-  const rawReview = single(searchParams.resultsReview);
-  const rawView = single(searchParams.resultsView);
-  const band: SourcingResultsBandFilter =
-    rawBand === "match" || rawBand === "near_miss" ? rawBand : "all";
-  return Object.freeze({
-    page: parsePage(searchParams.resultsPage),
-    pageSize: rawSize === "50" ? 50 : rawSize === "100" ? 100 : 25,
-    company:
-      rawCompany !== null && validSourcingCompanyToken(rawCompany)
-        ? rawCompany
-        : null,
-    // S1 (PRO-300): the database refuses a request that narrows both the
-    // legacy tier and the checklist band at once, so a band already fixes
-    // tier to "all" here rather than letting a stale `resultsTier` query
-    // param reach the port alongside it.
-    tier:
-      band !== "all"
-        ? "all"
-        : rawTier === "1" ||
-            rawTier === "2" ||
-            rawTier === "3" ||
-            rawTier === "not_fully_scored"
-          ? rawTier
-          : "all",
-    score:
-      rawScore === "80_plus" ||
-      rawScore === "50_to_80" ||
-      rawScore === "below_50"
-        ? rawScore
-        : "all",
-    band,
-    review:
-      rawReview === "undecided" ||
-      rawReview === "approved" ||
-      rawReview === "rejected"
-        ? rawReview
-        : "all",
-    view: rawView === "cards" ? "cards" : "focus",
-  });
-}
-
-/** One URL constructor preserves independent query state, removes old cursors,
- * and pins the exact loaded run on every deliberate results interaction.
- * PRO-357: `candidate` names an open row of the page being left, so a page,
- * filter or band change drops it. A caller that only canonicalizes the URL it
- * is already on passes `keepCandidate`. `step` is never a results key, so it
- * always survives. */
-export function sourcingResultsHref(
-  roleId: string,
-  currentSearch: string,
-  state: SourcingResultsPageQuery,
-  pinRunId?: string,
-  pinThreadId?: string,
-  options?: Readonly<{ keepCandidate?: boolean }>,
-): string {
-  const params = new URLSearchParams(currentSearch);
-  for (const key of sourcingResultsQueryKeys) {
-    if (key !== "run") params.delete(key);
-  }
-  if (options?.keepCandidate !== true) params.delete("candidate");
-  if (pinRunId !== undefined) params.set("run", pinRunId);
-  // PRO-327: a pinned run belongs to one chat, so the chat is pinned with it;
-  // `thread` is otherwise left exactly as the URL has it.
-  if (pinThreadId !== undefined && !params.has("thread")) {
-    params.set("thread", pinThreadId);
-  }
-  if (state.page !== 1) params.set("resultsPage", String(state.page));
-  if (state.pageSize !== 25)
-    params.set("resultsPageSize", String(state.pageSize));
-  if (state.company !== null) params.set("resultsCompany", state.company);
-  // A band and a tier are two different runs' own vocabulary (S1, PRO-300):
-  // the database refuses a request that narrows both at once, so this
-  // builder never emits `resultsTier` alongside a chosen band.
-  if (state.band === "all" && state.tier !== "all") {
-    params.set("resultsTier", state.tier);
-  }
-  if (state.score !== "all") params.set("resultsScore", state.score);
-  if (state.band !== "all") params.set("resultsBand", state.band);
-  if (state.review !== "all") params.set("resultsReview", state.review);
-  if (state.view !== "focus") params.set("resultsView", state.view);
-  const query = params.toString();
-  return `/roles/${roleId}/sourcing${query.length === 0 ? "" : `?${query}`}`;
-}
-
 /** PRO-357. The one status a candidate shows beside their decision.
  * `eligibility` is run-time eligibility, not review state, so it is only
  * named when no decision, undecided-and-eligible or Also-in reading covers
@@ -585,34 +434,5 @@ export function decisionControlsShown(
     review !== null &&
     row.review !== null &&
     (row.review.decision !== null || row.review.reviewable)
-  );
-}
-
-/** PRO-370. The address of the page with `candidate` set (or cleared). It goes
- * through `sourcingResultsHref` so the open candidate sits where the results
- * canonicalizer keeps it, before the `results*` keys; any other order would
- * make the canonicalizer navigate to move it. `history.replaceState` passes no
- * pins, because the URL already names the run and the chat; a link to another
- * view of the page pins them, as every deliberate results interaction does. */
-export function sourcingCandidateHref(
-  roleId: string,
-  currentSearch: string,
-  state: SourcingResultsPageQuery,
-  candidateId: string | null,
-  pins: Readonly<{
-    runId?: string | undefined;
-    threadId?: string | undefined;
-  }> = {},
-): string {
-  const params = new URLSearchParams(currentSearch);
-  if (candidateId === null) params.delete("candidate");
-  else params.set("candidate", candidateId);
-  return sourcingResultsHref(
-    roleId,
-    params.toString(),
-    state,
-    pins.runId,
-    pins.threadId,
-    { keepCandidate: true },
   );
 }

@@ -447,7 +447,9 @@ function CardsReady({
   const heading = empty
     ? null
     : run.source === "linkedin_url_import"
-      ? tc("headingImport", { count: matchTotal })
+      ? // An import floors a Hidden profile at Near miss, so the people it
+        // brought in are the matches and the near misses together.
+        tc("headingImport", { count: matchTotal + nearTotal })
       : legacy
         ? tc("headingCandidates", { count: matchTotal })
         : matchTotal > 0
@@ -626,6 +628,7 @@ export function CandidateCardsComponent({
   data,
   env,
   turnId,
+  watchRun = true,
 }: Readonly<{
   /** Undefined when the page did not read this run's cards. */
   data: SourcingChatCardsData | undefined;
@@ -633,6 +636,10 @@ export function CandidateCardsComponent({
   env: CandidateCardsEnv | undefined;
   /** The status turn the cards hang on; null when the run has none. */
   turnId: string | null;
+  /** Whether the status poller follows this run. It watches one run, the
+   * chat's newest search; an import's cards leave it alone, because the poller
+   * already follows the import itself. */
+  watchRun?: boolean;
 }>) {
   if (data === undefined || env === undefined) {
     return <UnavailableCards />;
@@ -644,7 +651,7 @@ export function CandidateCardsComponent({
       env={env}
       key={data.run.id}
       turnId={turnId}
-      watchRun
+      watchRun={watchRun}
     />
   );
 }

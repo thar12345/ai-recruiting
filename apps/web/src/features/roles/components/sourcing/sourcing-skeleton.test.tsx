@@ -7,12 +7,10 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import {
   CalibrationCardSkeleton,
   CandidateProfileSkeleton,
-  LinkedInImportCardSkeleton,
   SourcingSkeleton,
 } from "./sourcing-skeleton";
 
 const calibration = englishMessages.Product.Role.sourcing.calibration;
-const imports = englishMessages.Product.Role.sourcing.linkedinImport.card;
 
 describe("CalibrationCardSkeleton", () => {
   it("draws the card's own heading and description with a busy body", () => {
@@ -35,22 +33,6 @@ describe("CalibrationCardSkeleton", () => {
     const body = container.querySelector('[data-slot="skeleton"]');
     expect(body).toHaveAttribute("aria-hidden", "true");
     expect(body).toHaveClass("min-h-36", "motion-reduce:animate-none");
-  });
-});
-
-describe("LinkedInImportCardSkeleton", () => {
-  it("draws the card's own heading and description with a busy body that stills for reduced motion", () => {
-    const { container } = renderWithIntl(<LinkedInImportCardSkeleton />);
-
-    const section = screen.getByRole("region", { name: imports.title });
-    expect(section).toHaveAttribute("aria-busy", "true");
-    expect(
-      within(section).getByRole("heading", { level: 2, name: imports.title }),
-    ).toBeVisible();
-    expect(within(section).getByText(imports.description)).toBeVisible();
-    expect(container.querySelector('[data-slot="skeleton"]')).toHaveClass(
-      "motion-reduce:animate-none",
-    );
   });
 });
 

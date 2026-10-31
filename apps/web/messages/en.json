@@ -737,7 +737,7 @@
           },
           "connectionLost": "Connection lost. Reload to continue.",
           "pollingStopped": "This page stopped updating. Reload to see the latest.",
-          "notEditableLocked": "This chat is read-only. Start a new persona to search again.",
+          "notEditableLocked": "This chat is read-only. Start a new persona to search again or to import profiles.",
           "notEditableOtherChatBusy": "Another chat is being answered. Wait for it to finish."
         },
         "activation": {
@@ -1006,7 +1006,7 @@
           },
           "notLabellable": {
             "title": "Labelling is paused",
-            "roleInactive": "This Role is not active. Activate the Role before labelling.",
+            "roleInactive": "This Role isn't active yet. Approving a persona's proposal activates it and starts labelling.",
             "brainNotApproved": "Approve the current Role Brain before labelling."
           },
           "loadError": {
@@ -1024,6 +1024,13 @@
             "expired": "This profile is no longer available to label.",
             "criteriaChanged": "The criteria for this profile changed. Reload to see the current ones.",
             "notLabellable": "Labelling is paused for this Role. Reload to see why."
+          },
+          "disclosure": {
+            "header": "Calibration ({count, number} to label)",
+            "headerNoCount": "Calibration",
+            "sheetTitle": "Calibration",
+            "sheetDescription": "Label sampled profiles against this Role's criteria.",
+            "close": "Close calibration"
           }
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
@@ -1282,92 +1289,72 @@
             "earlier": "{count, plural, one {# undecided from an earlier search} other {# undecided from an earlier search}}",
             "earlierFailed": "This earlier search's candidates couldn't be loaded. Try again.",
             "earlierRetry": "Try again"
-          }
-        },
-        "linkedinImport": {
-          "action": "Import LinkedIn profiles",
-          "dialog": {
-            "title": "Import LinkedIn profiles",
-            "description": "Paste LinkedIn profile URLs. Each profile is fetched, checked against this chat's approved checklist and added to Review. Nothing is approved, published or sent.",
-            "retryDescription": "These URLs failed last time. Importing them again fetches only these profiles; anyone who already succeeded is left as they are.",
-            "label": "Profile URLs",
-            "placeholder": "https://www.linkedin.com/in/example",
-            "hint": "One per line, up to {max, number}. New lines, spaces and commas all separate URLs.",
-            "consequence": "Imported people join the Review queue as undecided. Approving them is a separate step.",
-            "submit": "Import profiles",
-            "submitting": "Importing",
-            "close": "Close"
           },
-          "validation": {
-            "empty": "Paste at least one LinkedIn profile URL.",
-            "invalidLine": "Line {line, number} is not a LinkedIn profile URL.",
-            "overLimit": "Line {line, number} is past the limit of {max, number} profiles."
-          },
-          "errors": {
-            "invalid": "That request could not be read. Check the URLs and try again.",
-            "conflict": "This chat changed while you were importing. Reload and try again.",
-            "notApproved": "Approve this chat's checklist before importing profiles.",
-            "checklistRequired": "This chat has no checklist to judge profiles against. Set one up first.",
-            "roleBrainNotApproved": "Approve this role's brain before importing profiles.",
-            "roleLocked": "This role is archived, so it cannot import profiles.",
-            "roleInactive": "This role is not active, so it cannot import profiles.",
-            "notFound": "This role or chat could not be found.",
-            "importActive": "Another import is still running for this role. Try again when it finishes.",
-            "unavailable": "Importing is not available right now. Try again in a moment."
-          },
-          "card": {
-            "title": "LinkedIn imports",
-            "description": "Every pasted URL and what became of it.",
-            "empty": "No profiles have been imported yet. Use Import LinkedIn profiles to add some; each URL's outcome appears here.",
-            "unavailableTitle": "Imports aren't available right now",
-            "unavailableDescription": "Reload to try loading them again. The review queue above is not affected.",
-            "sourceLabel": "Manual LinkedIn import",
+          "import": {
+            "action": "{count, plural, one {Import # profile} other {Import # profiles}}",
+            "actionDisabled": "Import profiles",
+            "importing": "Importing",
+            "sendInstead": "Send to the agent instead",
+            "hint": "Enter to import · Shift+Enter for a new line",
+            "approveFirst": "Approve the proposal to import these profiles. You can still send them to the agent.",
+            "validation": {
+              "empty": "Paste at least one LinkedIn profile URL.",
+              "invalidLine": "Line {line, number} is not a LinkedIn profile URL.",
+              "overLimit": "Line {line, number} is past the limit of {max, number} profiles."
+            },
+            "errors": {
+              "invalid": "That request could not be read. Check the URLs and try again.",
+              "conflict": "This chat changed while you were importing. Reload and try again.",
+              "notApproved": "Approve this chat's checklist before importing profiles.",
+              "checklistRequired": "This chat has no checklist to judge profiles against. Set one up first.",
+              "roleBrainNotApproved": "Approve this role's brain before importing profiles.",
+              "roleLocked": "This role is archived, so it cannot import profiles.",
+              "roleInactive": "This role is not active, so it cannot import profiles.",
+              "notFound": "This role or chat could not be found.",
+              "importActive": "Another import is still running for this Role. Try again when it finishes.",
+              "unavailable": "Importing is not available right now. Try again in a moment.",
+              "locked": "This chat was made with the previous search. Start a new persona to import profiles."
+            },
+            "title": "Manual LinkedIn import",
             "sectionLabel": "Manual LinkedIn import, run {runNumber, number}",
             "source": "Imported by {name} on {date, date, shortDateTime}",
             "sourceNoName": "Imported on {date, date, shortDateTime}",
             "progress": "{settled, number} of {total, number} processed",
             "summary": "{imported, number} imported · {alreadyInRole, number} already on this role · {suppressed, number} suppressed · {failed, number} failed",
-            "rowHeadline": "{address} · {headline}",
-            "review": "Review",
-            "reviewFor": "candidate {name}",
+            "listLabel": "Profiles that were not imported",
             "retry": "Retry {count, plural, one {# failed URL} other {# failed URLs}}",
-            "openRun": "Open in Review",
-            "openRunFor": "import from {date}"
-          },
-          "outcome": {
-            "pending": "Waiting",
-            "processing": "Fetching",
-            "readyToReview": "Ready to review",
-            "evaluating": "Imported, being evaluated",
-            "approved": "Approved",
-            "rejected": "Rejected",
-            "alreadyApproved": "Already approved for this role",
-            "alreadyAwaitingReview": "Already on this role, awaiting review",
-            "alreadyRejected": "Already rejected for this role",
-            "alreadyInRole": "Already on this role",
-            "suppressed": "Suppressed, not fetched"
-          },
-          "failed": {
-            "profileNotFound": "No LinkedIn profile found at this address",
-            "profileRedacted": "The profile is withheld by its owner",
-            "profileIdentityAmbiguous": "The address matched more than one person",
-            "profileInvalid": "The profile could not be read",
-            "profileMismatch": "The profile belongs to a different address",
-            "profileIdentityConflict": "The profile matched two different people on file",
-            "profileNotReviewable": "The profile was saved but cannot be reviewed",
-            "configurationUnavailable": "Profile lookup is not configured",
-            "providerAuthenticationFailed": "The provider rejected our credentials",
-            "providerCreditsExhausted": "The provider is out of credits",
-            "providerNotEntitled": "Our provider plan does not include this lookup",
-            "providerRateLimited": "The provider is rate limiting requests",
-            "providerInvalidRequest": "The provider rejected the request",
-            "providerUnavailable": "The provider is unavailable",
-            "providerTimeout": "The provider timed out",
-            "providerResponseInvalid": "The provider's answer could not be used",
-            "outcomeUnknown": "The result is unknown. Check before retrying.",
-            "specInvalid": "The checklist could not be applied",
-            "retriesExhausted": "The import stopped before this URL",
-            "roleInactive": "The role stopped being active"
+            "retrying": "Importing",
+            "outcome": {
+              "pending": "Waiting",
+              "processing": "Fetching",
+              "alreadyApproved": "Already approved for this role",
+              "alreadyAwaitingReview": "Already on this role, awaiting review",
+              "alreadyRejected": "Already rejected for this role",
+              "alreadyInRole": "Already on this role",
+              "suppressed": "Suppressed, not fetched"
+            },
+            "failed": {
+              "profileNotFound": "No LinkedIn profile found at this address",
+              "profileRedacted": "The profile is withheld by its owner",
+              "profileIdentityAmbiguous": "The address matched more than one person",
+              "profileInvalid": "The profile could not be read",
+              "profileMismatch": "The profile belongs to a different address",
+              "profileIdentityConflict": "The profile matched two different people on file",
+              "profileNotReviewable": "The profile was saved but cannot be reviewed",
+              "configurationUnavailable": "Profile lookup is not configured",
+              "providerAuthenticationFailed": "The provider rejected our credentials",
+              "providerCreditsExhausted": "The provider is out of credits",
+              "providerNotEntitled": "Our provider plan does not include this lookup",
+              "providerRateLimited": "The provider is rate limiting requests",
+              "providerInvalidRequest": "The provider rejected the request",
+              "providerUnavailable": "The provider is unavailable",
+              "providerTimeout": "The provider timed out",
+              "providerResponseInvalid": "The provider's answer could not be used",
+              "outcomeUnknown": "The result is unknown. Check before retrying.",
+              "specInvalid": "The checklist could not be applied",
+              "retriesExhausted": "The import stopped before this URL",
+              "roleInactive": "The role stopped being active"
+            }
           }
         }
       },

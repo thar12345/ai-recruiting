@@ -12,17 +12,25 @@ import {
   type SourcingActivationData,
 } from "@/features/roles/sourcing-activation-data";
 import {
+  loadSourcingCalibrationData,
+  type SourcingCalibrationData,
+} from "@/features/roles/sourcing-calibration-data";
+import {
   loadSourcingWorkspaceData,
   type SourcingWorkspaceData,
 } from "@/features/roles/sourcing-data";
 import {
   withSourcingActivation,
+  withSourcingImports,
   type SourcingActivationView,
 } from "@/features/roles/sourcing-view-model";
 import {
+  loadLinkedInImportsData,
   loadLinkedInImportStatusData,
+  type LinkedInImportsData,
   type LinkedInImportStatusData,
 } from "@/features/roles/linkedin-import-data";
+import { toLinkedInImportDisplays } from "@/features/roles/linkedin-import-view-model";
 import { parseScopedId } from "@/features/roles/scoped-id";
 import {
   loadSourcingChatCardsData,
@@ -66,31 +74,50 @@ function toActivationView(
 
 async function SourcingSection({
   activation: activationRead,
+  calibration: calibrationRead,
   importStatus: importStatusRead,
+  imports: importsRead,
   roleId,
   sourcing: sourcingRead,
   workspace: workspaceRead,
 }: {
   activation: Promise<SourcingActivationData>;
+  calibration: Promise<SourcingCalibrationData>;
   importStatus: Promise<LinkedInImportStatusData>;
+  imports: Promise<LinkedInImportsData>;
   roleId: string;
   sourcing: Promise<SourcingWorkspaceData>;
   workspace: Promise<RoleWorkspaceDataState>;
 }) {
-  const [workspace, loadedSourcing, importStatus, activation] =
-    await Promise.all([
-      workspaceRead,
-      sourcingRead,
-      importStatusRead,
-      activationRead,
-    ]);
+  const [
+    workspace,
+    loadedSourcing,
+    importStatus,
+    activation,
+    calibration,
+    imports,
+  ] = await Promise.all([
+    workspaceRead,
+    sourcingRead,
+    importStatusRead,
+    activationRead,
+    calibrationRead,
+    importsRead,
+  ]);
+  // An unreadable import list is read as none: the chat's own transcript does
+  // not depend on it, and the next poll or reload corrects the page.
+  const importDisplays =
+    imports.status === "ready" ? toLinkedInImportDisplays(imports.imports) : [];
   const sourcing: SourcingWorkspaceData =
     loadedSourcing.status === "ready"
       ? Object.freeze({
           status: "ready",
-          view: withSourcingActivation(
-            loadedSourcing.view,
-            toActivationView(activation),
+          view: withSourcingImports(
+            withSourcingActivation(
+              loadedSourcing.view,
+              toActivationView(activation),
+            ),
+            importDisplays,
           ),
         })
       : loadedSourcing;
@@ -107,26 +134,45 @@ async function SourcingSection({
   const activeImport =
     importStatus.status === "ready" ? importStatus.active : null;
 
-  // The candidate cards of the chat's newest finished run, which depend on the
-  // workspace read above. Earlier searches with candidates to decide load when
-  // the Member opens them. Nothing is read when the chat has no cards.
+  // The candidate cards of the chat's newest finished run and of its imports,
+  // which depend on the workspace read above. An import is banded (it always
+  // runs a checklist) and names no version of its own here: its labels are
+  // read from the version its rows were evaluated against. Earlier searches
+  // with candidates to decide load when the Member opens them. Nothing is read
+  // when the chat has no cards.
   const view = sourcing.status === "ready" ? sourcing.view : null;
   const cardsRun = view?.cardsRun ?? null;
+  const importCardRuns = (view?.imports ?? [])
+    .filter((entry) => entry.showsCards)
+    .map((entry) => ({
+      banded: true,
+      runId: entry.runId,
+      strategyVersionId: null,
+    }));
   const hasCards =
-    view !== null && (cardsRun !== null || view.earlierCards.length > 0);
+    view !== null &&
+    (cardsRun !== null ||
+      view.earlierCards.length > 0 ||
+      importCardRuns.length > 0);
+  const cardRuns = [
+    ...(view === null || cardsRun === null
+      ? []
+      : [
+          {
+            banded: cardsRun.banded,
+            runId: cardsRun.runId,
+            strategyVersionId: cardsRun.strategyVersionId,
+          },
+        ]),
+    ...importCardRuns,
+  ];
   const [cards, actor] =
     view === null || !hasCards
       ? [{}, undefined]
       : await Promise.all([
-          cardsRun === null
+          cardRuns.length === 0
             ? Promise.resolve({})
-            : loadSourcingChatCardsData(roleId, view.threadId, [
-                {
-                  banded: cardsRun.banded,
-                  runId: cardsRun.runId,
-                  strategyVersionId: cardsRun.strategyVersionId,
-                },
-              ]),
+            : loadSourcingChatCardsData(roleId, view.threadId, cardRuns),
           loadSourcingReviewActor(),
         ]);
 
@@ -134,6 +180,7 @@ async function SourcingSection({
     <SourcingChatScreen
       actor={actor}
       asOfUtc={new Date().toISOString().slice(0, 10)}
+      calibration={calibration}
       cards={cards}
       activeImport={
         activeImport === null
@@ -173,13 +220,18 @@ export default async function RoleSourcingPage(
   const sourcing = started(loadSourcingWorkspaceData(roleId, threadId));
   const activation = started(loadSourcingActivationData(roleId, threadId));
   const importStatus = started(loadLinkedInImportStatusData(roleId));
+  const imports = started(loadLinkedInImportsData(roleId));
+  // Role-wide: the same samples whichever chat is in view.
+  const calibration = started(loadSourcingCalibrationData(roleId, null));
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Suspense fallback={<SourcingSkeleton />}>
         <SourcingSection
           activation={activation}
+          calibration={calibration}
           importStatus={importStatus}
+          imports={imports}
           roleId={roleId}
           sourcing={sourcing}
           workspace={workspace}

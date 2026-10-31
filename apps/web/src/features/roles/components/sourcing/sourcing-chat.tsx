@@ -17,6 +17,7 @@ import {
   ExternalLinkIcon,
   LoaderCircleIcon,
   SquareIcon,
+  UserPlusIcon,
 } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -28,6 +29,12 @@ import {
 } from "@/components/ui/collapsible";
 import { Textarea } from "@/components/ui/textarea";
 
+import { composerImportIntent } from "@/features/roles/composer-import-intent";
+import {
+  idleLinkedInImportActionState,
+  type LinkedInImportActionState,
+} from "@/features/roles/linkedin-import-action-state";
+import { importLinkedInProfilesAction } from "@/features/roles/linkedin-import-actions";
 import {
   sendSourcingMessageAction,
   stopSourcingMessageAction,
@@ -40,15 +47,16 @@ import {
   type SourcingChatStopActionErrorCode,
   type SourcingChatStopActionState,
 } from "@/features/roles/sourcing-action-state";
-import type {
-  SourcingEarlierCardsRunView,
-  SourcingChatAnswerView,
-  SourcingChatEstimateView,
-  SourcingChatPreviewView,
-  SourcingChatQuestionView,
-  SourcingChatTurnView,
-  SourcingChatWebSourceView,
-  SourcingWorkspaceView,
+import {
+  interleaveSourcingImports,
+  type SourcingEarlierCardsRunView,
+  type SourcingChatAnswerView,
+  type SourcingChatEstimateView,
+  type SourcingChatPreviewView,
+  type SourcingChatQuestionView,
+  type SourcingChatTurnView,
+  type SourcingChatWebSourceView,
+  type SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
 import type {
   SourcingChatTurnComponent,
@@ -66,6 +74,7 @@ import {
 } from "./chat-component";
 import { EarlierRunCards } from "./candidate-cards-component";
 import { RunStatus } from "./components/run-status";
+import { ImportEntry, ImportRefusal } from "./import-entry";
 import { currentRoleText } from "./sourcing-current-role-text";
 import { composerFocus, composerInputId } from "./sourcing-composer-focus";
 import {
@@ -721,6 +730,28 @@ export function SourcingChat({
     idleSourcingChatActionState,
   );
 
+  // PRO-491. A draft that is nothing but LinkedIn profile URLs is offered as an
+  // import. One key per attempt: a repeated press replays the same request,
+  // and any edit to the draft starts a new one. The draft is kept on a refusal.
+  const importKey = useRef<string | null>(null);
+  const [importRefusalShown, setImportRefusalShown] = useState(true);
+  const [importState, importAction, importPending] = useActionState(
+    async (
+      previous: LinkedInImportActionState,
+      formData: FormData,
+    ): Promise<LinkedInImportActionState> => {
+      importKey.current ??= crypto.randomUUID();
+      formData.set("idempotencyKey", importKey.current);
+      const result = await importLinkedInProfilesAction(previous, formData);
+      if (result.status === "queued") {
+        importKey.current = null;
+        setMessage("");
+      }
+      return result;
+    },
+    idleLinkedInImportActionState,
+  );
+
   const pendingMessage = optimisticMessage;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
@@ -761,6 +792,7 @@ export function SourcingChat({
     !view.hasActiveTurn &&
     !otherChatBusy &&
     !isPending &&
+    !importPending &&
     pendingMessage === null;
 
   // A request for the composer is honoured once it can take focus. A new
@@ -776,7 +808,9 @@ export function SourcingChat({
   // The request action refreshes the route when it queues the work, but the
   // workflow answers it later: the tab's status poller watches the turn, and
   // waits while this send or stop is pending.
-  useSourcingPollHold(isPending || pendingMessage !== null || isStopPending);
+  useSourcingPollHold(
+    isPending || pendingMessage !== null || isStopPending || importPending,
+  );
 
   const dispatchSend = (text: string) => {
     const formData = new FormData();
@@ -822,14 +856,53 @@ export function SourcingChat({
     });
   };
 
+  // Import is offered only for the proposal the Role has approved: the
+  // database door pins the import to that version and refuses any other.
+  const importIntent = composerImportIntent(message);
+  const approvedIsCurrent =
+    view.latestApprovedVersionId !== null &&
+    view.latestApprovedVersionId === view.currentVersionId;
+  const canImport =
+    canSend &&
+    approvedIsCurrent &&
+    importIntent.kind === "import" &&
+    view.threadId !== null;
+  const importOffered =
+    approvedIsCurrent &&
+    !archived &&
+    !view.locked &&
+    importIntent.kind !== "none";
+
+  // Send steps back to a secondary action while Import is the offer.
+  const sendVariant: "default" | "outline" = importOffered
+    ? "outline"
+    : "default";
+
+  const importProfiles = () => {
+    if (!canImport) return;
+    const formData = new FormData();
+    formData.set("roleId", view.roleId);
+    formData.set("threadId", view.threadId ?? "");
+    formData.set("urls", message);
+    setImportRefusalShown(true);
+    composerFocus.request();
+    startMessageTransition(() => {
+      importAction(formData);
+    });
+  };
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      sendComposerMessage();
+      // The primary action is the one Enter takes. Words beside no URL go to
+      // the agent; URLs alone import, and too many import nothing.
+      if (importOffered) importProfiles();
+      else sendComposerMessage();
     }
   };
 
   const turns = view.turns;
+  const transcript = interleaveSourcingImports(turns, view.imports);
   const activeTurn = view.activeTurn;
   const inFlight = pendingMessage !== null || activeTurn !== null;
   const newestCompletedId =
@@ -844,7 +917,8 @@ export function SourcingChat({
     pendingMessage === null &&
     !view.locked &&
     view.cardsRun === null &&
-    view.earlierCards.length === 0;
+    view.earlierCards.length === 0 &&
+    view.imports.length === 0;
   // A run with no status turn has no entry of its own to hang its cards on, so
   // they follow the last turn: a chat made with the previous search, or one
   // whose completion stored no status.
@@ -896,6 +970,17 @@ export function SourcingChat({
   // the send is still on its way and keeps its spinner.
   const stoppableTurn =
     !archived && pendingMessage === null ? activeTurn : null;
+  const importHint =
+    importIntent.kind === "over_limit"
+      ? t("components.import.validation.overLimit", {
+          line: importIntent.line,
+          max: importIntent.max,
+        })
+      : importIntent.kind === "import"
+        ? approvedIsCurrent
+          ? t("components.import.hint")
+          : t("components.import.approveFirst")
+        : null;
   const disabledReason = roleArchived
     ? t("chat.notEditableArchived")
     : view.threadArchived
@@ -941,7 +1026,24 @@ export function SourcingChat({
               <EarlierRunCards env={cardsProps?.env} run={run} turnId={null} />
             </li>
           ))}
-          {turns.map((turn, index) => {
+          {transcript.map((item) => {
+            if (item.kind === "import") {
+              return (
+                <li
+                  data-turn-id={`import-${item.entry.importId}`}
+                  key={item.entry.importId}
+                >
+                  <ImportEntry
+                    cards={cardsProps}
+                    entry={item.entry}
+                    retryDisabled={!approvedIsCurrent || !canSend}
+                    roleId={view.roleId}
+                  />
+                </li>
+              );
+            }
+            const { turn } = item;
+            const index = turns.indexOf(turn);
             // The next turn that is a conversation, not a line the code wrote,
             // is the only one that can have resolved this turn's bundle.
             const nextTurn =
@@ -1037,6 +1139,8 @@ export function SourcingChat({
         </Alert>
       )}
 
+      {importRefusalShown ? <ImportRefusal state={importState} /> : null}
+
       {stopFeedback === null ? null : stopFeedback.code ===
         "already-finished" ? (
         <Alert role="status">
@@ -1061,7 +1165,11 @@ export function SourcingChat({
             disabled={!canSend}
             id={composerInputId}
             name="message"
-            onChange={(event) => setMessage(event.target.value)}
+            onChange={(event) => {
+              importKey.current = null;
+              setImportRefusalShown(false);
+              setMessage(event.target.value);
+            }}
             onKeyDown={handleKeyDown}
             placeholder={t("chat.inputPlaceholder")}
             ref={composerRef}
@@ -1070,7 +1178,7 @@ export function SourcingChat({
           />
           <div className="flex items-center justify-between gap-2">
             <span className="type-caption text-muted-foreground">
-              {disabledReason ?? t("chat.inputHint")}
+              {disabledReason ?? importHint ?? t("chat.inputHint")}
             </span>
             {stoppableTurn !== null ? (
               <Button
@@ -1094,23 +1202,60 @@ export function SourcingChat({
                 </span>
               </Button>
             ) : (
-              <Button
-                className="size-11 lg:size-7"
-                disabled={!canSend || message.trim().length === 0}
-                onClick={sendComposerMessage}
-                size="icon-sm"
-                type="button"
-              >
-                {pendingMessage !== null ? (
-                  <LoaderCircleIcon
-                    aria-hidden="true"
-                    className="animate-spin motion-reduce:animate-none"
-                  />
-                ) : (
-                  <ArrowUpIcon aria-hidden="true" />
-                )}
-                <span className="sr-only">{t("chat.send")}</span>
-              </Button>
+              <div className="flex items-center gap-2">
+                {importOffered ? (
+                  <Button
+                    aria-busy={importPending}
+                    className="min-h-11 lg:min-h-8"
+                    disabled={!canImport}
+                    onClick={importProfiles}
+                    size="sm"
+                    type="button"
+                  >
+                    {importPending ? (
+                      <LoaderCircleIcon
+                        aria-hidden="true"
+                        className="animate-spin motion-reduce:animate-none"
+                        data-icon="inline-start"
+                      />
+                    ) : (
+                      <UserPlusIcon
+                        aria-hidden="true"
+                        data-icon="inline-start"
+                      />
+                    )}
+                    {importPending
+                      ? t("components.import.importing")
+                      : importIntent.kind === "import"
+                        ? t("components.import.action", {
+                            count: importIntent.count,
+                          })
+                        : t("components.import.actionDisabled")}
+                  </Button>
+                ) : null}
+                <Button
+                  className="size-11 lg:size-7"
+                  disabled={!canSend || message.trim().length === 0}
+                  onClick={sendComposerMessage}
+                  size="icon-sm"
+                  type="button"
+                  variant={sendVariant}
+                >
+                  {pendingMessage !== null ? (
+                    <LoaderCircleIcon
+                      aria-hidden="true"
+                      className="animate-spin motion-reduce:animate-none"
+                    />
+                  ) : (
+                    <ArrowUpIcon aria-hidden="true" />
+                  )}
+                  <span className="sr-only">
+                    {importOffered
+                      ? t("components.import.sendInstead")
+                      : t("chat.send")}
+                  </span>
+                </Button>
+              </div>
             )}
           </div>
         </div>

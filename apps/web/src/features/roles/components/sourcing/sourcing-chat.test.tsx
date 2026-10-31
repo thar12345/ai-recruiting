@@ -13,6 +13,7 @@ import {
   sourcingChatTurnProgressLabels,
 } from "@provena/application";
 
+import type { LinkedInImportActionState } from "@/features/roles/linkedin-import-action-state";
 import type {
   SourcingChatActionState,
   SourcingChatStopActionState,
@@ -35,6 +36,18 @@ const stopSourcingMessageAction = vi.fn<
   ) => Promise<SourcingChatStopActionState>
 >(async () => ({ memberMessage: "Find founding AEs", status: "stopped" }));
 
+const importLinkedInProfilesAction = vi.fn<
+  (
+    previous: LinkedInImportActionState,
+    formData: FormData,
+  ) => Promise<LinkedInImportActionState>
+>(async () => ({
+  duplicateCount: 0,
+  importId: "import-1",
+  status: "queued",
+  urlCount: 1,
+}));
+
 const pollHold = vi.fn<(pending: boolean) => void>();
 const connection = vi.hoisted(() => ({ lost: false, stalled: false }));
 
@@ -47,6 +60,13 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
     previous: SourcingChatStopActionState,
     formData: FormData,
   ) => stopSourcingMessageAction(previous, formData),
+}));
+
+vi.mock("@/features/roles/linkedin-import-actions", () => ({
+  importLinkedInProfilesAction: (
+    previous: LinkedInImportActionState,
+    formData: FormData,
+  ) => importLinkedInProfilesAction(previous, formData),
 }));
 
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
@@ -163,6 +183,13 @@ beforeEach(() => {
   stopSourcingMessageAction.mockResolvedValue({
     memberMessage: "Find founding AEs",
     status: "stopped",
+  });
+  importLinkedInProfilesAction.mockClear();
+  importLinkedInProfilesAction.mockResolvedValue({
+    duplicateCount: 0,
+    importId: "import-1",
+    status: "queued",
+    urlCount: 1,
   });
   pollHold.mockClear();
   connection.lost = false;
@@ -962,7 +989,7 @@ describe("SourcingChat locked thread (D9)", () => {
     expect(screen.getByLabelText(composerLabel)).toBeDisabled();
     expect(
       screen.getByText(
-        "This chat is read-only. Start a new persona to search again.",
+        "This chat is read-only. Start a new persona to search again or to import profiles.",
       ),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
@@ -1928,5 +1955,347 @@ describe("SourcingChat candidate cards (PRO-489)", () => {
     expect(
       screen.getByText(/couldn't be loaded\. Reload the page/u),
     ).toBeVisible();
+  });
+});
+
+describe("SourcingChat LinkedIn import (PRO-491)", () => {
+  const approvedVersion = "22222222-2222-4222-8222-222222222222";
+  const profile = (slug: string) => `https://www.linkedin.com/in/${slug}`;
+  const threeUrls = [profile("a"), profile("b"), profile("c")].join("\n");
+
+  function approvedView(overrides: Partial<SourcingWorkspaceView> = {}) {
+    return baseView({
+      currentVersionId: approvedVersion,
+      latestApprovedVersionId: approvedVersion,
+      ...overrides,
+    });
+  }
+
+  function paste(text: string) {
+    fireEvent.change(screen.getByLabelText(composerLabel), {
+      target: { value: text },
+    });
+  }
+
+  describe("imports in the transcript", () => {
+    const entry = {
+      createdAt: "2026-09-18T00:30:00.000Z",
+      failedCount: 1,
+      importId: "88888888-8888-4888-8888-888888888881",
+      importedByName: null,
+      inFlight: false,
+      retryUrls: [profile("gone")],
+      rowCount: 1,
+      rows: [
+        {
+          detail: { key: "profileNotFound", kind: "failure" },
+          inFlight: false,
+          profileAddress: "linkedin.com/in/gone",
+          retryable: true,
+          rowNumber: 1,
+          url: profile("gone"),
+        },
+      ],
+      runId: "99999999-9999-4999-8999-999999999993",
+      runNumber: 6,
+      settledCount: 1,
+      showsCards: false,
+      strategyId: soleThreadView.threadId,
+      summary: {
+        alreadyInRoleCount: 0,
+        failedCount: 1,
+        importedCount: 0,
+        suppressedCount: 0,
+      },
+    } as const;
+
+    it("sits between the turns by when it was asked, and is no empty chat", () => {
+      renderWithIntl(
+        <SourcingChat
+          archived={false}
+          view={approvedView({
+            imports: [entry],
+            turns: [
+              turn({ createdAt: "2026-09-18T00:00:00.000Z", id: "turn-1" }),
+              turn({
+                createdAt: "2026-09-18T01:00:00.000Z",
+                id: "turn-2",
+                memberMessage: "Find more",
+              }),
+            ],
+          })}
+        />,
+      );
+
+      const items = within(screen.getByRole("log")).getAllByRole("listitem");
+      const order = items
+        .map((item) => item.getAttribute("data-turn-id"))
+        .filter((id) => id !== null);
+      expect(order).toEqual(["turn-1", `import-${entry.importId}`, "turn-2"]);
+      expect(
+        screen.getByRole("region", { name: "Manual LinkedIn import, run 6" }),
+      ).toBeVisible();
+    });
+
+    it("stands alone in a chat that has nothing else yet", () => {
+      renderWithIntl(
+        <SourcingChat
+          archived={false}
+          view={approvedView({ imports: [entry] })}
+        />,
+      );
+      expect(
+        screen.queryByRole("heading", { name: "Who are we looking for?" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("region", { name: "Manual LinkedIn import, run 6" }),
+      ).toBeVisible();
+    });
+
+    it("lets a failed URL be retried only while the chat can import", () => {
+      renderWithIntl(
+        <SourcingChat
+          archived={false}
+          view={approvedView({ imports: [entry] })}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Retry 1 failed URL" }),
+      ).toBeEnabled();
+    });
+
+    it("disables the retry once the approved proposal is no longer the current one", () => {
+      renderWithIntl(
+        <SourcingChat
+          archived={false}
+          view={approvedView({
+            imports: [entry],
+            latestApprovedVersionId: "33333333-3333-4333-8333-333333333333",
+          })}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Retry 1 failed URL" }),
+      ).toBeDisabled();
+    });
+  });
+
+  it("offers Import with the count as the primary action, and Send as a secondary", () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    expect(
+      screen.queryByRole("button", { name: /^Import/u }),
+    ).not.toBeInTheDocument();
+
+    paste(threeUrls);
+
+    expect(
+      screen.getByRole("button", { name: "Import 3 profiles" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Send to the agent instead" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Send" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/Enter to import/u)).toBeVisible();
+  });
+
+  it("says one profile in the singular", () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(profile("jane-doe"));
+    expect(
+      screen.getByRole("button", { name: "Import 1 profile" }),
+    ).toBeVisible();
+  });
+
+  it("posts the draft for this chat, clears it and holds the poll while it runs", async () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(threeUrls);
+
+    fireEvent.click(screen.getByRole("button", { name: "Import 3 profiles" }));
+
+    await waitFor(() =>
+      expect(importLinkedInProfilesAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = importLinkedInProfilesAction.mock.calls[0]!;
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("threadId")).toBe(soleThreadView.threadId);
+    expect(formData.get("urls")).toBe(threeUrls);
+    expect(formData.get("idempotencyKey")).toEqual(expect.any(String));
+    expect(sendSourcingMessageAction).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByLabelText(composerLabel)).toHaveValue(""),
+    );
+    expect(pollHold).toHaveBeenCalledWith(true);
+  });
+
+  it("imports on Enter and sends nothing", async () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(threeUrls);
+
+    fireEvent.keyDown(screen.getByLabelText(composerLabel), { key: "Enter" });
+
+    await waitFor(() =>
+      expect(importLinkedInProfilesAction).toHaveBeenCalledOnce(),
+    );
+    expect(sendSourcingMessageAction).not.toHaveBeenCalled();
+  });
+
+  it("sends the URLs to the agent from the secondary action", async () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(threeUrls);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Send to the agent instead" }),
+    );
+
+    await waitFor(() =>
+      expect(sendSourcingMessageAction).toHaveBeenCalledOnce(),
+    );
+    expect(importLinkedInProfilesAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a question about a URL", `Who is ${profile("jane-doe")}?`],
+    ["a URL beside a word", `${profile("jane-doe")} please`],
+    ["a plain message", "Find founding AEs"],
+  ])("offers only Send for %s", (_name, text) => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(text);
+
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: /^Import/u }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("sends a URL beside words on Enter instead of importing it", async () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(`Who is ${profile("jane-doe")}?`);
+
+    fireEvent.keyDown(screen.getByLabelText(composerLabel), { key: "Enter" });
+
+    await waitFor(() =>
+      expect(sendSourcingMessageAction).toHaveBeenCalledOnce(),
+    );
+    expect(importLinkedInProfilesAction).not.toHaveBeenCalled();
+  });
+
+  it("shows Import disabled with the limit, and does nothing on Enter, past fifty URLs", () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(
+      Array.from({ length: 51 }, (_, index) => profile(`p-${index}`)).join(
+        "\n",
+      ),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Import profiles" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Line 51 is past the limit of 50 profiles."),
+    ).toBeVisible();
+    fireEvent.keyDown(screen.getByLabelText(composerLabel), { key: "Enter" });
+    expect(importLinkedInProfilesAction).not.toHaveBeenCalled();
+    expect(sendSourcingMessageAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no proposal is approved", { latestApprovedVersionId: null }],
+    [
+      "the approved proposal is not the current one",
+      { latestApprovedVersionId: "33333333-3333-4333-8333-333333333333" },
+    ],
+  ])("offers no Import when %s, and says why", (_name, overrides) => {
+    renderWithIntl(
+      <SourcingChat archived={false} view={approvedView(overrides)} />,
+    );
+    paste(threeUrls);
+
+    expect(
+      screen.queryByRole("button", { name: /^Import/u }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(
+      screen.getByText(/Approve the proposal to import these profiles/u),
+    ).toBeVisible();
+  });
+
+  it("offers no Import in a locked chat, where nothing can be typed", () => {
+    renderWithIntl(
+      <SourcingChat archived={false} view={approvedView({ locked: true })} />,
+    );
+    expect(screen.getByLabelText(composerLabel)).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: /^Import/u }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This chat is read-only. Start a new persona to search again or to import profiles.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("shows a refusal, keeps the draft and replays the same key on a second press", async () => {
+    importLinkedInProfilesAction.mockResolvedValue({
+      code: "import-active",
+      status: "error",
+    });
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(threeUrls);
+
+    fireEvent.click(screen.getByRole("button", { name: "Import 3 profiles" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Another import is still running for this Role. Try again when it finishes.",
+    );
+    expect(screen.getByLabelText(composerLabel)).toHaveValue(threeUrls);
+
+    fireEvent.click(screen.getByRole("button", { name: "Import 3 profiles" }));
+    await waitFor(() =>
+      expect(importLinkedInProfilesAction).toHaveBeenCalledTimes(2),
+    );
+    const keys = importLinkedInProfilesAction.mock.calls.map(([, form]) =>
+      form.get("idempotencyKey"),
+    );
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("starts a new request key once the draft is edited, and drops the old refusal", async () => {
+    importLinkedInProfilesAction.mockResolvedValue({
+      code: "unavailable",
+      status: "error",
+    });
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(threeUrls);
+    fireEvent.click(screen.getByRole("button", { name: "Import 3 profiles" }));
+    await screen.findByRole("alert");
+
+    paste(`${threeUrls}\n${profile("d")}`);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Import 4 profiles" }));
+    await waitFor(() =>
+      expect(importLinkedInProfilesAction).toHaveBeenCalledTimes(2),
+    );
+    const keys = importLinkedInProfilesAction.mock.calls.map(([, form]) =>
+      form.get("idempotencyKey"),
+    );
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it("names each refused line when the paste is refused", async () => {
+    importLinkedInProfilesAction.mockResolvedValue({
+      empty: false,
+      rejections: [{ line: 2, reason: "invalid_url" }],
+      status: "rejected",
+    });
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(threeUrls);
+    fireEvent.click(screen.getByRole("button", { name: "Import 3 profiles" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Line 2 is not a LinkedIn profile URL.",
+    );
   });
 });

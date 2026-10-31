@@ -298,6 +298,52 @@ describe("CandidateCardsComponent", () => {
     ).toBeInTheDocument();
   });
 
+  it("heads a banded import run by every person it brought in, near misses included", async () => {
+    renderCards(
+      ready(
+        [1, 2].map((n) => card(n, "match")),
+        [card(3, "near_miss")],
+        { run: { ...checklistRun, source: "linkedin_url_import" } },
+      ),
+      { turnId: null },
+    );
+    expect(
+      screen.getByRole("heading", { name: "3 imported profiles" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Near misses (1)" }),
+    ).toBeVisible();
+  });
+
+  it("stores a decision on an import's card with the page it sat on, since it hangs on no turn", async () => {
+    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    renderCards(
+      ready([card(1, "match")], [], {
+        run: { ...checklistRun, source: "linkedin_url_import" },
+      }),
+      { turnId: null },
+    );
+
+    await approveThroughDialog(
+      within(screen.getByRole("article", { name: "Person 1" })).getByRole(
+        "button",
+        { name: "Approve" },
+      ),
+    );
+
+    const posted = Object.fromEntries(
+      (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+    );
+    expect(posted).toMatchObject({
+      contextSchemaVersion: "2",
+      contextTurnId: "",
+      contextView: "cards",
+      contextBand: "match",
+      contextPage: "1",
+      resultId: id(1),
+    });
+  });
+
   it("shows a run written before the checklist as one group with no near-miss group", () => {
     renderCards(
       ready(

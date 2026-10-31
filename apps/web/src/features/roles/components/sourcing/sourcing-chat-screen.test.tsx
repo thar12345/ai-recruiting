@@ -23,6 +23,12 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
     status: "stopped",
   })),
 }));
+vi.mock("@/features/roles/linkedin-import-actions", () => ({
+  importLinkedInProfilesAction: vi.fn(async () => ({ status: "idle" })),
+}));
+vi.mock("@/features/roles/sourcing-calibration-actions", () => ({
+  labelSourcingSampleAction: vi.fn(async () => ({ status: "idle" })),
+}));
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
   approveCandidateFromResultsAction: vi.fn(),
   rejectCandidateFromResultsAction: vi.fn(),
@@ -146,6 +152,74 @@ describe("SourcingChatScreen", () => {
     expect(screen.queryByRole("button", { name: /^Run/u })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Analy[sz]e/u })).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
+  });
+
+  describe("the Calibration row (PRO-491)", () => {
+    const calibration = {
+      asOfUtc: "2026-10-31",
+      status: "ready",
+      view: {
+        expiredCount: 0,
+        labellable: true,
+        labelledByYouCount: 0,
+        remainingCount: 3,
+        roleActive: true,
+        roleBrainApproved: true,
+        sampleCount: 3,
+        samples: [],
+      },
+    } as const;
+
+    it("closes the chat list column, beneath the chats", () => {
+      renderScreen(ready(), { calibration });
+
+      const list = screen.getByRole("navigation", { name: "Chats" });
+      const row = within(list).getByRole("region", { name: "Calibration" });
+      expect(
+        within(row).getAllByRole("button", {
+          name: "Calibration (3 to label)",
+        }),
+      ).not.toHaveLength(0);
+      expect(
+        list.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_CONTAINED_BY,
+      ).toBeTruthy();
+      expect(
+        within(list)
+          .getByRole("link", { name: "Fintech SDRs" })
+          .compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("is there in whichever chat is in view", () => {
+      renderScreen(
+        ready({ threadId: otherChat, threadTitle: "Another chat" }),
+        { calibration },
+      );
+      expect(
+        screen.getByRole("region", { name: "Calibration" }),
+      ).toBeInTheDocument();
+    });
+
+    it("rides in the phone drawer's list too", async () => {
+      renderScreen(ready(), { calibration });
+
+      fireEvent.click(screen.getByRole("button", { name: /^Open chat list/u }));
+
+      const drawer = await screen.findByRole("dialog", { name: "Chats" });
+      expect(
+        within(drawer).getByRole("region", { name: "Calibration" }),
+      ).toBeInTheDocument();
+    });
+
+    it("is absent for a Role the tab does not show it for", () => {
+      renderScreen(ready(), { calibration: { status: "hidden" } });
+      expect(screen.queryByRole("region", { name: "Calibration" })).toBeNull();
+    });
+
+    it("is absent when the caller reads no samples", () => {
+      renderScreen();
+      expect(screen.queryByRole("region", { name: "Calibration" })).toBeNull();
+    });
   });
 
   it("is two columns from the desktop breakpoint: a fixed-width list beside the chat", () => {

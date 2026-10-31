@@ -16,6 +16,8 @@ import {
   type SourcingScanStopReason,
 } from "@provena/contracts";
 
+import type { LinkedInImportDisplay } from "@/features/roles/linkedin-import-view-model";
+
 /**
  * Server-computed view model for the Sourcing tab. The chat is the whole tab:
  * the view carries the chat list, the transcript and the few facts the
@@ -126,6 +128,14 @@ export type SourcingEarlierCardsRunView = Readonly<{
   turnId: string | null;
   undecidedCount: number;
 }>;
+
+/**
+ * PRO-491. One LinkedIn import into the viewed chat: its URLs and what became
+ * of each, and the run its imported profiles are cards of. It hangs on no turn
+ * (an import writes no status turn), so the transcript places it by the time
+ * it was requested.
+ */
+export type SourcingImportEntryView = LinkedInImportDisplay;
 
 /**
  * The inline activation facts the proposal card needs to approve a draft Role
@@ -379,6 +389,8 @@ export type SourcingWorkspaceView = Readonly<{
   /** True while any turn of the viewed chat is pending or processing: the
    * composer stays closed. */
   hasActiveTurn: boolean;
+  /** PRO-491. The viewed chat's LinkedIn imports, oldest first. */
+  imports: readonly SourcingImportEntryView[];
   /** PRO-488. The version the approval pointer names; null while none is
    * approved. */
   latestApprovedVersionId: string | null;
@@ -937,6 +949,83 @@ function toThreadView(
   });
 }
 
+const noImports: readonly SourcingImportEntryView[] = Object.freeze([]);
+
+/**
+ * PRO-481 (D9). Whether the chat is read-only because it was made with the
+ * previous search: its current strategy is not a checklist v2 spec, or its
+ * newest search run is a `crust_search` run. The view and the import action
+ * both read it here, so a chat that reads locked is one an import is refused
+ * for too, however the request arrives.
+ */
+export function isSourcingThreadLocked(
+  snapshot: SourcingWorkspaceSnapshot,
+): boolean {
+  const storedSpec = snapshot.currentVersion?.spec ?? null;
+  const viewedThread =
+    snapshot.threads.find((thread) => thread.id === snapshot.strategyId) ??
+    null;
+  return (
+    (storedSpec !== null && !isSourcingChecklistV2Spec(storedSpec)) ||
+    viewedThread?.newestRunSource === "crust_search"
+  );
+}
+
+/**
+ * PRO-491. The view with the Role's imports that belong to the viewed chat.
+ * Their runs leave `earlierCards`, so an import's candidates are drawn once,
+ * with the import.
+ */
+export function withSourcingImports(
+  view: SourcingWorkspaceView,
+  imports: readonly LinkedInImportDisplay[],
+): SourcingWorkspaceView {
+  const mine = imports
+    .filter((entry) => entry.strategyId === view.threadId)
+    .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
+  if (mine.length === 0) return view;
+  const importRunIds = new Set(mine.map((entry) => entry.runId));
+  return Object.freeze({
+    ...view,
+    earlierCards: Object.freeze(
+      view.earlierCards.filter((run) => !importRunIds.has(run.runId)),
+    ),
+    imports: Object.freeze(mine),
+  });
+}
+
+/** One place in the transcript: a turn, or an import between turns. */
+export type SourcingTranscriptItem =
+  | Readonly<{ kind: "import"; entry: SourcingImportEntryView }>
+  | Readonly<{ kind: "turn"; turn: SourcingChatTurnView }>;
+
+/**
+ * PRO-491. The transcript in the order things were asked: an import sits
+ * before the first turn created after it, and after every turn when none was.
+ * Both lists are already oldest first.
+ */
+export function interleaveSourcingImports(
+  turns: readonly SourcingChatTurnView[],
+  imports: readonly SourcingImportEntryView[],
+): readonly SourcingTranscriptItem[] {
+  const items: SourcingTranscriptItem[] = [];
+  let next = 0;
+  for (const turn of turns) {
+    while (
+      next < imports.length &&
+      imports[next]!.createdAt <= turn.createdAt
+    ) {
+      items.push({ entry: imports[next]!, kind: "import" });
+      next += 1;
+    }
+    items.push({ kind: "turn", turn });
+  }
+  for (; next < imports.length; next += 1) {
+    items.push({ entry: imports[next]!, kind: "import" });
+  }
+  return Object.freeze(items);
+}
+
 const unavailableActivation: SourcingActivationView = Object.freeze({
   status: "unavailable",
 });
@@ -966,7 +1055,6 @@ export function toSourcingWorkspaceView(
     threadNotFound?: boolean;
   }> = {},
 ): SourcingWorkspaceView {
-  const storedSpec = snapshot.currentVersion?.spec ?? null;
   const cardsRun = toCardsRun(snapshot);
   const evaluationJobId = options.evaluationJobId ?? null;
   const conversation = snapshot.turns
@@ -1055,11 +1143,10 @@ export function toSourcingWorkspaceView(
     currentVersionId: snapshot.currentVersionId,
     hasActiveTurn:
       activeTurnSnapshot !== undefined || viewedThread?.hasActiveTurn === true,
+    imports: noImports,
     latestApprovedVersionId: snapshot.latestApprovedVersionId,
     latestRun: toLatestRunView(snapshot.latestRun, evaluationJobId),
-    locked:
-      (storedSpec !== null && !isSourcingChecklistV2Spec(storedSpec)) ||
-      viewedThread?.newestRunSource === "crust_search",
+    locked: isSourcingThreadLocked(snapshot),
     lockVersion: snapshot.lockVersion?.toString() ?? null,
     pendingRunStatus: pendingRunStatus(turns, snapshot, evaluationJobId),
     roleId,

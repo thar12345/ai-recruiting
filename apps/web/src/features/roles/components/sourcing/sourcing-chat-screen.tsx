@@ -1,11 +1,13 @@
 import { useTranslations } from "next-intl";
 
+import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import type {
   SourcingChatCardsData,
   SourcingReviewActor,
 } from "@/features/roles/sourcing-chat-cards-data";
 
+import { CalibrationDisclosure } from "./calibration-disclosure";
 import { SourcingChat } from "./sourcing-chat";
 import { SourcingChatDrawer } from "./sourcing-chat-drawer";
 import { SourcingChatList } from "./sourcing-chat-list";
@@ -14,7 +16,8 @@ import { SourcingThreadNotice } from "./sourcing-thread-notice";
 import { SourcingUnavailableCard } from "./sourcing-unavailable-card";
 
 /**
- * The Role Sourcing tab: one chat. A column of the Role's chats sits beside the
+ * The Role Sourcing tab: one chat. A column of the Role's chats, closed by the
+ * Role's Calibration row, sits beside the
  * chat of the one in view, and below the `lg` breakpoint the column becomes a
  * drawer opened from a strip above the chat. Everything the Member does here is
  * a message in that chat.
@@ -28,6 +31,7 @@ export function SourcingChatScreen({
   actor,
   archived,
   asOfUtc,
+  calibration = { status: "hidden" },
   cards = {},
   data,
 }: {
@@ -39,6 +43,9 @@ export function SourcingChatScreen({
   archived: boolean;
   /** PRO-489. Today's UTC day, which measures a stint that has no end. */
   asOfUtc?: string | undefined;
+  /** PRO-491. The Role's Calibration samples, which close the chat list
+   * column in every chat; hidden when the Role is not one the tab shows. */
+  calibration?: SourcingCalibrationData;
   /** PRO-489. The candidate cards the page read, by run id. */
   cards?: Readonly<Record<string, SourcingChatCardsData>>;
   data: SourcingWorkspaceData;
@@ -50,6 +57,10 @@ export function SourcingChatScreen({
   }
 
   const { view } = data;
+  const footer =
+    calibration.status === "hidden" ? null : (
+      <CalibrationDisclosure data={calibration} roleId={view.roleId} />
+    );
   const activeTurn = view.activeTurn;
   const otherChatBusy = view.threads.some(
     (thread) =>
@@ -101,11 +112,19 @@ export function SourcingChatScreen({
       >
         <div className="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
           <div className="hidden min-w-0 flex-col lg:flex lg:border-r lg:pr-4">
-            <SourcingChatList roleArchived={archived} view={view} />
+            <SourcingChatList
+              footer={footer}
+              roleArchived={archived}
+              view={view}
+            />
           </div>
           <div className="flex min-w-0 flex-col gap-3">
             <div className="lg:hidden">
-              <SourcingChatDrawer roleArchived={archived} view={view} />
+              <SourcingChatDrawer
+                footer={footer}
+                roleArchived={archived}
+                view={view}
+              />
             </div>
             <SourcingThreadNotice
               notFound={view.threadNotFound}

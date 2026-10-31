@@ -11,7 +11,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { RoleWorkspaceDataState } from "@/features/roles/role-workspace-data";
 import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
-import type { LinkedInImportStatusData } from "@/features/roles/linkedin-import-data";
+import type {
+  LinkedInImportsData,
+  LinkedInImportStatusData,
+} from "@/features/roles/linkedin-import-data";
+import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
+import type { LinkedInImportView } from "@provena/application";
 
 const roleId = "10000000-0000-4000-8000-000000000001";
 
@@ -56,6 +61,12 @@ const readySourcing = {
 } satisfies SourcingWorkspaceData;
 
 const mocks = vi.hoisted(() => ({
+  loadLinkedInImportsData: vi.fn<
+    (roleId: string) => Promise<LinkedInImportsData>
+  >(async () => ({ imports: [], status: "ready" })),
+  loadSourcingCalibrationData: vi.fn<
+    (roleId: string, runId: string | null) => Promise<SourcingCalibrationData>
+  >(async () => ({ status: "hidden" })),
   loadSourcingActivationData: vi.fn<
     (roleId: string, threadId: string | null) => Promise<SourcingActivationData>
   >(async () => ({ status: "unavailable" })),
@@ -82,7 +93,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/features/roles/linkedin-import-data", () => ({
+  loadLinkedInImportsData: mocks.loadLinkedInImportsData,
   loadLinkedInImportStatusData: mocks.loadLinkedInImportStatusData,
+}));
+vi.mock("@/features/roles/sourcing-calibration-data", () => ({
+  loadSourcingCalibrationData: mocks.loadSourcingCalibrationData,
 }));
 vi.mock("@/features/roles/role-workspace-data", () => ({
   loadRoleWorkspaceData: mocks.loadRoleWorkspaceData,
@@ -397,6 +412,192 @@ describe("Role Sourcing route", () => {
         activeImport: unknown;
       }>;
       expect(screen.props.activeImport).toBeNull();
+    });
+  });
+
+  describe("the Calibration samples (PRO-491)", () => {
+    it("reads the Role's samples for no run, whichever chat is in view", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadSourcingCalibrationData.mockClear();
+      const calibration = {
+        asOfUtc: "2026-10-31",
+        status: "ready",
+        view: {
+          expiredCount: 0,
+          labellable: true,
+          labelledByYouCount: 0,
+          remainingCount: 0,
+          roleActive: true,
+          roleBrainApproved: true,
+          sampleCount: 0,
+          samples: [],
+        },
+      } satisfies SourcingCalibrationData;
+      mocks.loadSourcingCalibrationData.mockResolvedValueOnce(calibration);
+
+      const screen = (await renderSection({
+        thread: "30000000-0000-4000-8000-000000000001",
+      })) as ReactElement<{ calibration: unknown }>;
+
+      expect(mocks.loadSourcingCalibrationData).toHaveBeenCalledExactlyOnceWith(
+        roleId,
+        null,
+      );
+      expect(screen.props.calibration).toEqual(calibration);
+    });
+  });
+
+  describe("LinkedIn imports in the chat (PRO-491)", () => {
+    const threadId = soleThreadView.threadId;
+    const importRunId = "70000000-0000-4000-8000-000000000001";
+
+    function importView(
+      overrides: Partial<LinkedInImportView> = {},
+    ): LinkedInImportView {
+      return {
+        completedAt: "2026-10-31T10:05:00.000Z",
+        createdAt: "2026-10-31T10:00:00.000Z",
+        failedRowCount: 0,
+        importId: "70000000-0000-4000-8000-0000000000a1",
+        importedByName: null,
+        rowCount: 1,
+        rows: [
+          {
+            band: "match",
+            candidacyId: null,
+            candidacyState: "surfaced",
+            eligibility: "eligible",
+            errorCode: null,
+            exclusionReason: null,
+            fullName: "Synthetic Person",
+            headline: null,
+            linkedinUrl: "https://www.linkedin.com/in/synthetic-person",
+            outcome: "imported",
+            resultId: null,
+            reviewDisposition: "pending",
+            rowNumber: 1,
+          },
+        ],
+        runId: importRunId,
+        runNumber: 5,
+        runStatus: "completed",
+        status: "completed",
+        strategyId: threadId,
+        succeededRowCount: 1,
+        ...overrides,
+      };
+    }
+
+    it("keeps the viewed chat's imports and reads their cards by run, with no version of their own", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadLinkedInImportsData.mockResolvedValueOnce({
+        imports: [
+          importView(),
+          importView({
+            importId: "70000000-0000-4000-8000-0000000000a2",
+            runId: "70000000-0000-4000-8000-000000000002",
+            strategyId: "99999999-9999-4999-8999-999999999990",
+          }),
+        ],
+        status: "ready",
+      });
+      mocks.loadSourcingChatCardsData.mockClear();
+
+      const screen = (await renderSection()) as ReactElement<{
+        actor: unknown;
+        data: { view: { imports: { runId: string }[] } };
+      }>;
+
+      expect(
+        screen.props.data.view.imports.map((entry) => entry.runId),
+      ).toEqual([importRunId]);
+      expect(mocks.loadSourcingChatCardsData).toHaveBeenCalledExactlyOnceWith(
+        roleId,
+        threadId,
+        [{ banded: true, runId: importRunId, strategyVersionId: null }],
+      );
+      expect(screen.props.actor).toEqual({
+        displayName: "Synthetic Operator",
+        memberId: "member-id",
+      });
+    });
+
+    it("draws an import's candidates once: its run leaves the earlier searches", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce({
+        status: "ready",
+        view: {
+          ...readySourcing.view,
+          earlierCards: [
+            {
+              runId: importRunId,
+              runNumber: 5,
+              turnId: null,
+              undecidedCount: 1,
+            },
+            {
+              runId: "70000000-0000-4000-8000-000000000003",
+              runNumber: 2,
+              turnId: null,
+              undecidedCount: 4,
+            },
+          ],
+        },
+      });
+      mocks.loadLinkedInImportsData.mockResolvedValueOnce({
+        imports: [importView()],
+        status: "ready",
+      });
+
+      const screen = (await renderSection()) as ReactElement<{
+        data: { view: { earlierCards: { runId: string }[] } };
+      }>;
+
+      expect(
+        screen.props.data.view.earlierCards.map((run) => run.runId),
+      ).toEqual(["70000000-0000-4000-8000-000000000003"]);
+    });
+
+    it("reads no cards for an import still running or one that imported no one", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadLinkedInImportsData.mockResolvedValueOnce({
+        imports: [
+          importView({ runStatus: "running", status: "processing" }),
+          importView({
+            importId: "70000000-0000-4000-8000-0000000000a3",
+            rows: [
+              {
+                ...importView().rows[0]!,
+                errorCode: "profile_not_found",
+                outcome: "failed",
+              },
+            ],
+          }),
+        ],
+        status: "ready",
+      });
+      mocks.loadSourcingChatCardsData.mockClear();
+
+      await renderSection();
+
+      expect(mocks.loadSourcingChatCardsData).not.toHaveBeenCalled();
+    });
+
+    it("reads an unreadable import list as none", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadLinkedInImportsData.mockResolvedValueOnce({
+        status: "unavailable",
+      });
+
+      const screen = (await renderSection()) as ReactElement<{
+        data: { view: { imports: unknown[] } };
+      }>;
+
+      expect(screen.props.data.view.imports).toEqual([]);
     });
   });
 

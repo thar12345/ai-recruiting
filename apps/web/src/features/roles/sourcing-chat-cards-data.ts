@@ -323,7 +323,8 @@ async function readRunCards(
 }
 
 /**
- * The candidate cards of the chat's newest finished run, keyed by run id. Older
+ * The candidate cards of the chat's newest finished run, and of its LinkedIn
+ * imports, keyed by run id. Older
  * searches are not read here: their cards load when the Member opens their
  * group, through the cards route. It reads nothing but the two results doors and
  * never throws: a read that fails is `unavailable` and the chat says so in place
@@ -336,7 +337,10 @@ export async function loadSourcingChatCardsData(
   runs: readonly Readonly<{
     banded: boolean;
     runId: string;
-    strategyVersionId: string;
+    /** Null for a run whose pinned version the caller does not hold (a
+     * LinkedIn import): its labels are then read from the version its rows
+     * were evaluated against. */
+    strategyVersionId: string | null;
   }>[],
 ): Promise<Readonly<Record<string, SourcingChatCardsData>>> {
   const actor = await requireActiveMember();

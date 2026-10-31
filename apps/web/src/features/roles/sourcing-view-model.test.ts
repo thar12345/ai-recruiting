@@ -7,9 +7,14 @@ import type {
 } from "@provena/application";
 import { sourcingSearchSpecSchema } from "@provena/contracts";
 
+import type { LinkedInImportDisplay } from "@/features/roles/linkedin-import-view-model";
 import {
+  interleaveSourcingImports,
+  isSourcingThreadLocked,
   toSourcingWorkspaceView,
   withSourcingActivation,
+  withSourcingImports,
+  type SourcingChatTurnView,
 } from "@/features/roles/sourcing-view-model";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
@@ -1511,5 +1516,184 @@ describe("toSourcingWorkspaceView earlier searches (PRO-489)", () => {
     expect(toSourcingWorkspaceView(snapshot(), roleId).earlierCards).toEqual(
       [],
     );
+  });
+});
+
+describe("isSourcingThreadLocked (PRO-491)", () => {
+  it("agrees with the view for every case the lock rule names", () => {
+    const base = snapshot();
+    const cases: readonly SourcingWorkspaceSnapshot[] = [
+      snapshot(),
+      snapshot({ currentVersion: null, currentVersionId: null }),
+      snapshot({
+        currentVersion: Object.freeze({
+          ...base.currentVersion!,
+          spec: checklistV1Spec,
+        }),
+      }),
+      snapshot({
+        threads: [
+          threadSnapshot(strategyId, 1, { newestRunSource: "crust_search" }),
+        ],
+      }),
+      snapshot({
+        threads: [
+          threadSnapshot(strategyId, 1, { newestRunSource: "exa_search" }),
+        ],
+      }),
+      snapshot({
+        threads: [
+          threadSnapshot(strategyId, 1),
+          threadSnapshot(otherStrategyId, 2, {
+            newestRunSource: "crust_search",
+          }),
+        ],
+      }),
+    ];
+    for (const entry of cases) {
+      expect(isSourcingThreadLocked(entry)).toBe(
+        toSourcingWorkspaceView(entry, roleId).locked,
+      );
+    }
+    expect(cases.map(isSourcingThreadLocked)).toEqual([
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+});
+
+describe("LinkedIn imports in the view (PRO-491)", () => {
+  const importRunId = "99999999-9999-4999-8999-999999999993";
+  const importDisplay = (
+    overrides: Partial<LinkedInImportDisplay> = {},
+  ): LinkedInImportDisplay => ({
+    createdAt: "2026-10-31T10:00:00.000Z",
+    failedCount: 0,
+    importId: "88888888-8888-4888-8888-888888888881",
+    importedByName: null,
+    inFlight: false,
+    retryUrls: [],
+    rowCount: 1,
+    rows: [],
+    runId: importRunId,
+    runNumber: 6,
+    settledCount: 1,
+    showsCards: true,
+    strategyId,
+    summary: {
+      alreadyInRoleCount: 0,
+      failedCount: 0,
+      importedCount: 1,
+      suppressedCount: 0,
+    },
+    ...overrides,
+  });
+
+  it("starts with none", () => {
+    expect(toSourcingWorkspaceView(snapshot(), roleId).imports).toEqual([]);
+  });
+
+  it("keeps the viewed chat's imports, oldest first, and no other chat's", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    const later = importDisplay({
+      createdAt: "2026-10-31T12:00:00.000Z",
+      importId: "88888888-8888-4888-8888-888888888882",
+      runId: "99999999-9999-4999-8999-999999999994",
+    });
+    const withImports = withSourcingImports(view, [
+      later,
+      importDisplay({
+        importId: "88888888-8888-4888-8888-888888888883",
+        runId: "99999999-9999-4999-8999-999999999995",
+        strategyId: otherStrategyId,
+      }),
+      importDisplay(),
+    ]);
+    expect(withImports.imports.map((entry) => entry.importId)).toEqual([
+      "88888888-8888-4888-8888-888888888881",
+      "88888888-8888-4888-8888-888888888882",
+    ]);
+  });
+
+  it("draws an import's candidates once: its run leaves the earlier searches", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId, {
+      earlierRuns: [
+        { runId: importRunId, runNumber: 6, undecidedCount: 1 },
+        { runId: laterRunId(), runNumber: 2, undecidedCount: 3 },
+      ],
+    });
+    expect(view.earlierCards).toHaveLength(2);
+
+    const withImports = withSourcingImports(view, [importDisplay()]);
+
+    expect(withImports.earlierCards.map((run) => run.runId)).toEqual([
+      laterRunId(),
+    ]);
+  });
+
+  it("returns the view itself when the chat has no imports", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(
+      withSourcingImports(view, [
+        importDisplay({ strategyId: otherStrategyId }),
+      ]),
+    ).toBe(view);
+  });
+
+  function laterRunId() {
+    return "99999999-9999-4999-8999-999999999992";
+  }
+
+  describe("interleaveSourcingImports", () => {
+    const turnAt = (id: string, createdAt: string) =>
+      ({ createdAt, id }) as SourcingChatTurnView;
+
+    it("places each import before the first turn created after it", () => {
+      const first = importDisplay({
+        createdAt: "2026-10-31T10:30:00.000Z",
+        importId: "i-1",
+      });
+      const second = importDisplay({
+        createdAt: "2026-10-31T11:30:00.000Z",
+        importId: "i-2",
+      });
+      const items = interleaveSourcingImports(
+        [
+          turnAt("t-1", "2026-10-31T10:00:00.000Z"),
+          turnAt("t-2", "2026-10-31T11:00:00.000Z"),
+          turnAt("t-3", "2026-10-31T12:00:00.000Z"),
+        ],
+        [first, second],
+      );
+      expect(
+        items.map((item) =>
+          item.kind === "import" ? item.entry.importId : item.turn.id,
+        ),
+      ).toEqual(["t-1", "i-1", "t-2", "i-2", "t-3"]);
+    });
+
+    it("puts an import newer than every turn last, and one in an empty chat alone", () => {
+      const only = importDisplay({ importId: "i-1" });
+      expect(
+        interleaveSourcingImports(
+          [turnAt("t-1", "2026-10-31T09:00:00.000Z")],
+          [only],
+        ).map((item) => item.kind),
+      ).toEqual(["turn", "import"]);
+      expect(
+        interleaveSourcingImports([], [only]).map((item) => item.kind),
+      ).toEqual(["import"]);
+    });
+
+    it("is the transcript unchanged with no imports", () => {
+      const turns = [turnAt("t-1", "2026-10-31T09:00:00.000Z")];
+      expect(interleaveSourcingImports(turns, [])).toEqual([
+        { kind: "turn", turn: turns[0] },
+      ]);
+    });
   });
 });
