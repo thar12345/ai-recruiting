@@ -88,7 +88,7 @@ jobs:
             esac
             test -z "${RELEASE_BATCH}"
             test "${GITHUB_REF}" = "refs/heads/release-candidate/${GITHUB_SHA}"
-            SOURCE_PROFILE=company_brain bash scripts/infrastructure/verify-production-maintenance-source.sh
+            SOURCE_PROFILE=chat_sourcing_exa bash scripts/infrastructure/verify-production-maintenance-source.sh
             release_sha="${GITHUB_SHA}"
             RELEASE_SHA="${GITHUB_SHA}"
             bootstrap_foundation=false

@@ -379,6 +379,7 @@ test("production snapshots confine the reviewed profiles to the named project an
     "weekly_sending",
     "blank_subjects",
     "company_brain",
+    "chat_sourcing_exa",
   ] as const) {
     const project = "rnhlaavrhzcjalzhsomi";
     const production = {
@@ -401,7 +402,8 @@ test("production snapshots confine the reviewed profiles to the named project an
       sourceProfile === "outreach" ||
       sourceProfile === "weekly_sending" ||
       sourceProfile === "blank_subjects" ||
-      sourceProfile === "company_brain"
+      sourceProfile === "company_brain" ||
+      sourceProfile === "chat_sourcing_exa"
     ) {
       const candidate = {
         ...production,

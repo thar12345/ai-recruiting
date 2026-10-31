@@ -4188,102 +4188,218 @@ test("retired production submission bridge stays closed once the head moves past
   }
 });
 
-test("Company Brain maintenance accepts exact source and resumable boundaries only", () => {
-  const target = "20261030230042";
+test("chat sourcing on Exa maintenance accepts exact source and resumable boundaries only", () => {
+  const target = "20261031090000";
+  const floor = "20261031000300";
   const accepted = [
-    ["20261028000544", "20261028000544"],
-    ["20261030175501", "20261030175501"],
-    ["20261030183436", "20261030175501"],
-    ["20261030202059", "20261030202059"],
-    [target, "20261030202059"],
+    ["20261030235629", "20261030202059"],
+    ["20261031000100", "20261030202059"],
+    ["20261031000200", "20261030202059"],
+    ["20261031000300", floor],
+    ["20261031000400", floor],
+    ["20261031000500", floor],
+    ["20261031085646", floor],
+    [target, floor],
   ] as const;
-  for (const [head, floor] of accepted) {
+  for (const [head, minimum] of accepted) {
     assert.equal(
-      isReviewedOutreachContractBridge(head, floor, target, "20261030202059"),
+      isReviewedOutreachContractBridge(head, minimum, target, floor),
       true,
     );
     assert.equal(
-      isReviewedOutreachContractBridge(
-        head,
-        floor,
-        "20261030230043",
-        "20261030202059",
-      ),
+      isReviewedOutreachContractBridge(head, minimum, "20261031090001", floor),
       false,
     );
     assert.equal(
-      isReviewedOutreachContractBridge(head, floor, target, "20261028000544"),
+      isReviewedOutreachContractBridge(head, minimum, target, "20261030202059"),
       false,
     );
     assert.equal(
-      isReviewedOutreachContractBridge(
-        head,
-        floor,
-        "20261030202059",
-        "20261030202059",
-      ),
+      isReviewedOutreachContractBridge(head, minimum, floor, floor),
       false,
     );
     assert.equal(
       isReviewedOutreachContractBridge(
         head,
-        floor,
-        "20261028000544",
-        "20261028000544",
+        minimum,
+        "20261030230042",
+        "20261030202059",
       ),
       false,
     );
   }
-  for (const [head, floor] of [
+  for (const [head, minimum] of [
     [null, null],
-    ["20261026070456", "20261021042258"],
-    ["20261030175501", "20261028000544"],
-    ["20261030183436", "20261030183436"],
-    ["20261030183437", "20261030175501"],
-    [target, "20261030175501"],
-    ["20261030230043", "20261030202059"],
+    ["20261028000544", "20261028000544"],
+    ["20261030175501", "20261030175501"],
+    ["20261030183436", "20261030175501"],
+    ["20261030202059", "20261030202059"],
+    ["20261030230042", "20261030202059"],
+    ["20261030230359", "20261030202059"],
+    ["20261030235629", floor],
+    ["20261031000100", floor],
+    ["20261031000200", floor],
+    ["20261031000300", "20261030202059"],
+    ["20261031000400", "20261030202059"],
+    ["20261031000500", "20261030202059"],
+    ["20261031085646", "20261030202059"],
+    [target, "20261030202059"],
+    [target, target],
+    ["20261031090001", floor],
   ] as const)
     assert.equal(
-      isReviewedOutreachContractBridge(head, floor, target, "20261030202059"),
+      isReviewedOutreachContractBridge(head, minimum, target, floor),
       false,
     );
 });
 
-test("Company Brain maintenance retires before connecting after activation advances the head", async () => {
+test("chat sourcing on Exa bridge confines source, project and boundaries to the checked head", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
-  let connections = 0;
-  Object.defineProperty(Client.prototype, "connect", {
-    configurable: true,
-    value: async () => {
-      connections++;
-      throw new Error("retired bridge must not connect");
+  let revision = "20261030235629";
+  let floor = "20261030202059";
+  let ledger = true;
+  let stateFunction = true;
+  const statements: string[] = [];
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        statements.push(sql);
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: ledger,
+                has_revision_table: true,
+                has_state_function: stateFunction,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              { current_revision: revision, minimum_runtime_revision: floor },
+            ],
+          };
+        return { rows: [] };
+      },
     },
   });
+  const staging = { ...config, projectRef: "awlmdhtbmdygijyshhyp" };
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const verifyProduction = (
+    target: HostedDatabaseProvisioningConfig = production,
+    migrations = inventory,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      migrations,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+  const verifyStaging = (target: HostedDatabaseProvisioningConfig = staging) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      true,
+    );
   try {
-    for (const environment of ["staging", "production"] as const) {
-      const target = {
-        ...config,
-        environment,
-        projectRef:
-          environment === "staging"
-            ? "awlmdhtbmdygijyshhyp"
-            : "rnhlaavrhzcjalzhsomi",
-      };
-      await assert.rejects(
-        verifyHostedReleaseCompatibility(
-          target,
-          inventory,
-          false,
-          false,
-          false,
-          environment === "staging",
-          false,
-          false,
-          environment === "production",
-        ),
-      );
+    assert.equal(MAX_SCHEMA_REVISION, "20261031090000");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261031000300");
+    // Without a bridge the hosted floor must already equal the checked floor.
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    for (const [head, minimum] of [
+      ["20261030235629", "20261030202059"],
+      ["20261031000100", "20261030202059"],
+      ["20261031000200", "20261030202059"],
+      ["20261031000300", "20261031000300"],
+      ["20261031000400", "20261031000300"],
+      ["20261031000500", "20261031000300"],
+      ["20261031085646", "20261031000300"],
+      [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      await verifyProduction();
+      await verifyStaging();
     }
-    assert.equal(connections, 0);
+    assert.ok(
+      statements.some((sql) => sql.includes("private.current_schema_state")),
+    );
+    assert.ok(
+      !statements.some((sql) =>
+        /\b(insert|update|delete|alter|create)\b/iu.test(sql),
+      ),
+    );
+    // Earlier hosted sources and wrong floors are refused on both environments.
+    for (const [head, minimum] of [
+      ["20261028000544", "20261028000544"],
+      ["20261030175501", "20261030175501"],
+      ["20261030183436", "20261030175501"],
+      ["20261030202059", "20261030202059"],
+      ["20261030230042", "20261030202059"],
+      ["20261030230359", "20261030202059"],
+      ["20261030235629", "20261031000300"],
+      ["20261031000100", "20261031000300"],
+      ["20261031000300", "20261030202059"],
+      ["20261031000400", "20261030202059"],
+      [MAX_SCHEMA_REVISION, "20261030202059"],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      await assert.rejects(verifyProduction());
+      await assert.rejects(verifyStaging());
+    }
+    revision = "20261030235629";
+    floor = "20261030202059";
+    await assert.rejects(verifyProduction({ ...production, projectRef }));
+    await assert.rejects(
+      verifyProduction({ ...production, environment: "staging" }),
+    );
+    await assert.rejects(verifyStaging({ ...staging, projectRef }));
+    await assert.rejects(
+      verifyStaging({ ...production, environment: "production" }),
+    );
+    await assert.rejects(
+      verifyProduction(
+        production,
+        inventory.filter(({ version }) => version !== MAX_SCHEMA_REVISION),
+      ),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        production,
+        inventory,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+      ),
+    );
+    ledger = false;
+    await assert.rejects(verifyProduction());
+    ledger = true;
+    stateFunction = false;
+    await assert.rejects(verifyProduction());
   } finally {
     Object.defineProperties(Client.prototype, descriptors);
   }

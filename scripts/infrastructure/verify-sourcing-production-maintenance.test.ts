@@ -130,20 +130,31 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("Company Brain maintenance retires before platform access after prompt activation advances the head", async () => {
+test("chat sourcing on Exa maintenance admits its exact project and closed gates before platform access", async () => {
   let calls = 0;
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  await assert.rejects(
-    verifyOutreachProductionMaintenance(candidate, async () => {
-      calls++;
-    }),
-    /outreach_production_maintenance_preflight_failed/u,
+  await verifyOutreachProductionMaintenance(candidate, async () => {
+    calls++;
+  });
+  assert.equal(calls, 1);
+  assert.equal(
+    stagingMaintenanceSourceFromLedger("20261030235629", "20261030202059"),
+    "chat_sourcing_exa",
   );
-  assert.equal(calls, 0);
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      candidate.GITHUB_REF,
+      "chat_sourcing_exa",
+      candidate.SUPABASE_PROJECT_REF,
+      candidate.APP_VERSION,
+    ),
+    true,
+  );
   for (const patch of [
     { APP_ENV: "staging" },
     { APP_VERSION: "b".repeat(40) },

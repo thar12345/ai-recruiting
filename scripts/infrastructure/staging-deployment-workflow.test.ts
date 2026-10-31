@@ -821,8 +821,8 @@ test("blank-subject staging bridge requires prepared maintenance aliases and clo
     "Select staging serving deployments",
   );
   for (const source of [
-    'test "${TARGET_SCHEMA_HEAD}" = "20261030230042"',
-    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261030202059"',
+    'test "${TARGET_SCHEMA_HEAD}" = "20261031090000"',
+    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261031000300"',
     'test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"',
     "pnpm db:hosted:provision -- staging --verify-slack-contract-bridge",
     'test "${PREVIOUS_WEB_DEPLOYMENT_ID}" = "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"',

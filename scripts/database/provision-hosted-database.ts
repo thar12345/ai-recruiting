@@ -406,16 +406,19 @@ export function isReviewedOutreachContractBridge(
   targetMinimumRuntimeRevision: string,
 ): boolean {
   if (
-    targetRevision !== "20261030230042" ||
-    targetMinimumRuntimeRevision !== "20261030202059"
+    targetRevision !== "20261031090000" ||
+    targetMinimumRuntimeRevision !== "20261031000300"
   )
     return false;
   return [
-    ["20261028000544", "20261028000544"],
-    ["20261030175501", "20261030175501"],
-    ["20261030183436", "20261030175501"],
-    ["20261030202059", "20261030202059"],
-    ["20261030230042", "20261030202059"],
+    ["20261030235629", "20261030202059"],
+    ["20261031000100", "20261030202059"],
+    ["20261031000200", "20261030202059"],
+    ["20261031000300", "20261031000300"],
+    ["20261031000400", "20261031000300"],
+    ["20261031000500", "20261031000300"],
+    ["20261031085646", "20261031000300"],
+    ["20261031090000", "20261031000300"],
   ].some(
     ([revision, floor]) =>
       currentRevision === revision && minimumRuntimeRevision === floor,
@@ -467,8 +470,8 @@ export async function verifyHostedReleaseCompatibility(
   if (
     slackContractBridge &&
     (config.projectRef !== "awlmdhtbmdygijyshhyp" ||
-      checkedHead !== "20261030230042" ||
-      checkedFloor !== "20261030202059")
+      checkedHead !== "20261031090000" ||
+      checkedFloor !== "20261031000300")
   )
     fail();
   if (
@@ -491,8 +494,8 @@ export async function verifyHostedReleaseCompatibility(
     outreachContractBridge &&
     (config.environment !== "production" ||
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261030230042" ||
-      checkedFloor !== "20261030202059")
+      checkedHead !== "20261031090000" ||
+      checkedFloor !== "20261031000300")
   )
     fail();
   const versions = inventory.map(({ version }) => version);
