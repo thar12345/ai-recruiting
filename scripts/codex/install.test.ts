@@ -50,7 +50,7 @@ function harness(t: TestContext) {
   executable(
     "pnpm",
     `if [ "$*" = --version ]; then echo "\${PROVENA_PNPM_VERSION:-11.24.0}"; exit 0; fi
-printf 'pnpm %s|%s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$INSTANTLY_PROVIDER_EXECUTION_ENABLED" "$PLAYWRIGHT_BROWSERS_PATH" >> "$PROVENA_TEST_TRACE"`,
+printf 'pnpm %s|%s|%s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$EXA_API_KEY" "$INSTANTLY_PROVIDER_EXECUTION_ENABLED" "$PLAYWRIGHT_BROWSERS_PATH" >> "$PROVENA_TEST_TRACE"`,
   );
   const trace = path.join(root, "calls");
   const run = (
@@ -68,6 +68,7 @@ printf 'pnpm %s|%s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$INSTANTLY_PROVIDER_EXECUTI
           PATH: bin,
           PROVENA_TEST_TRACE: trace,
           OPENAI_API_KEY: "synthetic-do-not-use",
+          EXA_API_KEY: "synthetic-do-not-use",
           INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
           ...env,
         },
@@ -89,10 +90,10 @@ test("installs pinned tooling beside the checkout, keeps provider credentials an
   assert.deepEqual(fixture.calls().trim().split("\n"), [
     `corepack enable --install-directory ${tools}/bin pnpm`,
     "corepack install",
-    `pnpm install --frozen-lockfile|synthetic-do-not-use||${tools}/playwright`,
-    `pnpm db:generate|synthetic-do-not-use||${tools}/playwright`,
-    `pnpm --filter @provena/web exec playwright install --no-shell chromium|synthetic-do-not-use||${tools}/playwright`,
-    `pnpm --filter @provena/web exec node --input-type=module -e import { chromium } from "@playwright/test"; const browser = await chromium.launch({ channel: "chromium", headless: true }); console.log("CHROMIUM_SMOKE_PASSED " + browser.version()); await browser.close();|synthetic-do-not-use||${tools}/playwright`,
+    `pnpm install --frozen-lockfile|synthetic-do-not-use|synthetic-do-not-use||${tools}/playwright`,
+    `pnpm db:generate|synthetic-do-not-use|synthetic-do-not-use||${tools}/playwright`,
+    `pnpm --filter @provena/web exec playwright install --no-shell chromium|synthetic-do-not-use|synthetic-do-not-use||${tools}/playwright`,
+    `pnpm --filter @provena/web exec node --input-type=module -e import { chromium } from "@playwright/test"; const browser = await chromium.launch({ channel: "chromium", headless: true }); console.log("CHROMIUM_SMOKE_PASSED " + browser.version()); await browser.close();|synthetic-do-not-use|synthetic-do-not-use||${tools}/playwright`,
   ]);
   const environment = readFileSync(path.join(tools, "env.sh"), "utf8");
   for (const line of [

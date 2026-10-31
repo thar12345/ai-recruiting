@@ -1,9 +1,6 @@
-import type {
-  CompleteSourcingChatTurnCommand,
-  SourcingChatTurnIntent,
-} from "@provena/application";
-import { isSourcingChecklistSpec } from "@provena/contracts";
+import type { SourcingChatTurnEnvelopeCompletion } from "@provena/application";
 
+import { defaultExaSessionCapMicroUsd } from "./exa-spend-ledger.js";
 import type { SourcingCanaryFailureIssue } from "./sourcing-canary-core.js";
 import { percentile } from "./statistics.js";
 import {
@@ -13,36 +10,22 @@ import {
 } from "./openai-model-prices.js";
 
 /**
- * S7 (PRO-306). The pure rules shared by the eval recorder and the model
- * comparison: what a case expects, whether a run met it, what a run costs and
- * how it is summarised. No I/O and no provider: everything a paid run decides
- * after the fact is decided here, so it can be tested without one.
+ * S7 (PRO-306), retargeted to the search-provider chat by PRO-490. The pure
+ * rules shared by the eval recorder and the model comparison: what a case
+ * expects, whether a run met it, what a run costs and how it is summarised. No
+ * I/O and no provider: everything a paid run decides after the fact is decided
+ * here, so it can be tested without one.
  */
 
 /**
- * `checklist`, `legacy` and `questions` are the Crust-era envelope's outcomes;
- * `answer`, `clarify`, `proposal` and `acknowledge` are the search-provider
- * envelope's four kinds (PRO-484), and are met only by a turn that ended as
- * that kind.
+ * The four kinds a search-provider turn completes as (`answer`, `clarify`,
+ * `proposal`, `acknowledge`), and `refused` for a case whose output the
+ * application must reject.
  */
 export type EvalKind =
-  | "acknowledge"
-  | "answer"
-  | "checklist"
-  | "clarify"
-  | "legacy"
-  | "proposal"
-  | "questions"
-  | "refused";
+  "acknowledge" | "answer" | "clarify" | "proposal" | "refused";
 
-export type EvalToolName =
-  | "company_lookup"
-  | "estimate_checklist"
-  | "explore_values"
-  | "find_companies"
-  | "preview_people"
-  | "resolve"
-  | "web_search";
+export type EvalToolName = "company_lookup" | "web_search";
 
 /**
  * The data-only expectation a fixture case carries.
@@ -50,19 +33,14 @@ export type EvalToolName =
  * `kind` is one acceptable outcome or a set of them, and a turn meets it by
  * ending as any member. It is written from what the case's request states or
  * implies, never from what a recorded model happened to do (a fixture that
- * teaches to the recording measures nothing):
+ * teaches to the recording measures nothing). `tools` lists only the tools the
+ * request cannot be answered without; using more is never a failure.
  *
- * - a request that states or implies a recall-safe pool condition -- a title,
- *   a place, a seniority -- accepts a saved spec, so `checklist` (or `legacy`,
- *   which any saved spec meets) rather than `questions`;
- * - a request that gives no such condition, or is ambiguous in a way that
- *   changes who is found, also accepts `questions`, because asking is the
- *   answer the prompt asks for then;
- * - `tools` lists only the tools the request cannot be answered without: a
- *   named company needs `resolve`, a fact tied to a public event needs
- *   `web_search`. A tool the model may or may not reach for -- `find_companies`
- *   for "a kind of company", which a checklist states as a `company_class`
- *   definition -- is never required.
+ * Question count and proposal presence are not fields of the expectation: they
+ * follow from the kind. A `clarify` turn is a bundle of one to three questions,
+ * and a `proposal` turn carries a persona with a query plan. A recording is
+ * scored on both, so a turn that completed as the right kind without its shape
+ * does not pass.
  *
  * `refused` stands alone: it is a case whose output the application must
  * reject.
@@ -85,37 +63,21 @@ export function describeAcceptedKinds(expected: EvalExpect): string {
 /** What a turn actually ended as. `failed` is a turn that did not complete
  * through `runSourcingChatTurn`: a provider failure or a refused answer. */
 export type EvalObservedKind =
-  | "acknowledge"
-  | "answer"
-  | "checklist"
-  | "clarify"
-  | "failed"
-  | "legacy"
-  | "proposal"
-  | "questions";
+  "acknowledge" | "answer" | "clarify" | "failed" | "proposal";
 
+/** A turn names its own kind; nothing else about it says what it was. */
 export function observedKindOf(
   completion:
-    | (CompleteSourcingChatTurnCommand &
-        Readonly<{ turnIntent?: SourcingChatTurnIntent | null }>)
-    | undefined,
+    Pick<SourcingChatTurnEnvelopeCompletion, "turnIntent"> | undefined,
   errorCategory: string | null,
 ): EvalObservedKind {
   if (errorCategory !== null || completion === undefined) return "failed";
-  // A search-provider turn names its own kind; the spec says nothing about it.
-  if (completion.turnIntent !== undefined && completion.turnIntent !== null) {
-    return completion.turnIntent;
-  }
-  if (completion.spec === null) return "questions";
-  return isSourcingChecklistSpec(completion.spec) ? "checklist" : "legacy";
+  return completion.turnIntent ?? "failed";
 }
 
 /**
  * Whether an observed kind satisfies an expected one, or any of a set of them.
- * `legacy` is met by any saved spec, because a checklist answers a request
- * written before checklists existed just as well; `checklist` needs a
- * checklist; `questions` needs no saved spec; `refused` is met only by a turn
- * that failed its own validation.
+ * `refused` is met only by a turn that failed its own validation.
  */
 export function kindMatches(
   expected: EvalKind | readonly EvalKind[],
@@ -124,21 +86,7 @@ export function kindMatches(
   if (typeof expected !== "string") {
     return expected.some((kind) => kindMatches(kind, observed));
   }
-  switch (expected) {
-    case "checklist":
-      return observed === "checklist";
-    case "legacy":
-      return observed === "legacy" || observed === "checklist";
-    case "questions":
-      return observed === "questions";
-    case "refused":
-      return observed === "failed";
-    case "acknowledge":
-    case "answer":
-    case "clarify":
-    case "proposal":
-      return observed === expected;
-  }
+  return expected === "refused" ? observed === "failed" : observed === expected;
 }
 
 /** Every expected tool was used; using more is never a failure. */
@@ -149,17 +97,31 @@ export function toolsMet(
   return expected.every((tool) => used.includes(tool));
 }
 
+/** A clarify turn asks one to three questions. */
+export const evalClarifyQuestionCount = Object.freeze({ max: 3, min: 1 });
+
 export interface EvalCaseObservation {
   readonly errorCategory: string | null;
   readonly expect: EvalExpect;
   readonly observedKind: EvalObservedKind;
+  /** Whether the turn proposed a persona with a query plan; null when it did
+   * not complete. */
+  readonly proposalPresent: boolean | null;
+  /** How many questions the turn asked; null when it asked none. */
+  readonly questionCount: number | null;
   readonly toolsUsed: readonly string[];
 }
 
 export interface EvalCaseScore {
   readonly kindMet: boolean;
-  /** Completed through `runSourcingChatTurn` and met its own expectation. */
+  /** Completed through `runSourcingChatTurn` and met its own expectation,
+   * including the shape its kind implies. */
   readonly passed: boolean;
+  /** A proposal turn carried a proposal; any other kind carries no demand. */
+  readonly proposalMet: boolean;
+  /** A clarify turn asked one to three questions; any other kind carries no
+   * demand. */
+  readonly questionCountMet: boolean;
   readonly toolsMet: boolean;
 }
 
@@ -170,12 +132,24 @@ export function scoreEvalCase(observation: EvalCaseObservation): EvalCaseScore {
   );
   const expectsRefusal = acceptedKinds(observation.expect).includes("refused");
   const toolsAreMet = toolsMet(observation.expect.tools, observation.toolsUsed);
+  const questionCountMet =
+    observation.observedKind !== "clarify" ||
+    (observation.questionCount !== null &&
+      observation.questionCount >= evalClarifyQuestionCount.min &&
+      observation.questionCount <= evalClarifyQuestionCount.max);
+  const proposalMet =
+    observation.observedKind !== "proposal" ||
+    observation.proposalPresent === true;
   return Object.freeze({
     kindMet,
     passed:
       (expectsRefusal || observation.errorCategory === null) &&
       kindMet &&
-      toolsAreMet,
+      toolsAreMet &&
+      questionCountMet &&
+      proposalMet,
+    proposalMet,
+    questionCountMet,
     toolsMet: toolsAreMet,
   });
 }
@@ -184,16 +158,14 @@ export function scoreEvalCase(observation: EvalCaseObservation): EvalCaseScore {
 // Budgets
 // ---------------------------------------------------------------------------
 
-/** The caps a recording or comparison run is approved under: one Crust credit
- * ledger for the run, and a USD cap per model sized from the dated prices at
- * the adapter's own per-turn maxima. They are enforced differently. The ledger
- * refuses a paid tool call it cannot cover and the turn goes on without it, so
- * running out of credits never stops a run; the USD cap stops the run before a
- * turn that could pass it. The Crust cap is 200 since PRO-321 (2026-10-04):
- * the fixture holds 51 live cases, and a recording on prompt v18 had spent
- * 111.8 credits by its thirty-third turn. It was 120 from PRO-314 and 40
- * before that. */
-export const evalRunCrustCreditsCap = 200;
+/** The caps a recording or comparison run is approved under: one Exa dollar
+ * ledger for the session (D10: five dollars, changed only by an explicit
+ * `--exa-cap-usd`), and a USD cap per model sized from the dated prices at the
+ * adapter's own per-turn maxima. They are enforced differently. The ledger
+ * refuses a lookup it cannot cover and records it as `exa_budget_exhausted`,
+ * which stops the run at that case; the USD cap stops the run before a turn
+ * that could pass it. */
+export const evalRunExaUsdCap = defaultExaSessionCapMicroUsd / 1_000_000;
 
 export const evalRunUsdCaps: Readonly<Record<PricedOpenAiModel, number>> =
   Object.freeze({
@@ -281,8 +253,10 @@ export { percentile };
 
 export interface EvalRunCaseResult {
   readonly caseId: string;
-  readonly crustCreditsMilli: number;
   readonly durationMs: number;
+  /** Micro-dollars of Exa spend the turn caused, as the session ledger
+   * charged it. */
+  readonly exaCostMicroUsd: number;
   /** The turn's closed failure code (`provider_unavailable`,
    * `sourcing_chat_output_invalid`, ...); null when it completed. Absent from
    * run files written before PRO-321. */
@@ -301,6 +275,8 @@ export interface EvalRunCaseResult {
   readonly errorCategory: string | null;
   readonly expect: EvalExpect;
   readonly observedKind: EvalObservedKind;
+  readonly proposalPresent: boolean | null;
+  readonly questionCount: number | null;
   readonly toolsUsed: readonly string[];
   readonly usage: Readonly<{
     inputTokens: number;
@@ -313,13 +289,17 @@ export interface EvalRunCaseResult {
 export interface EvalRunSummary {
   readonly cases: number;
   readonly costPerTurnUsd: number | null;
-  readonly crustCreditsPerTurn: number;
+  readonly exaUsdPerTurn: number;
   readonly failuresByCategory: Readonly<Record<string, number>>;
   readonly kindMisses: number;
   readonly latencyP50Ms: number | null;
   readonly latencyP95Ms: number | null;
   readonly passRate: number | null;
   readonly passed: number;
+  /** Proposal turns that carried no proposal. */
+  readonly proposalMisses: number;
+  /** Clarify turns that asked fewer than one or more than three questions. */
+  readonly questionCountMisses: number;
   readonly toolMisses: number;
   readonly totalUsd: number | null;
   /** Turns whose cost could not be priced (unreported usage, or a model with
@@ -345,8 +325,8 @@ export function summarizeEvalRun(
     failures[result.errorCategory] = (failures[result.errorCategory] ?? 0) + 1;
   }
   const durations = results.map((result) => result.durationMs);
-  const totalCredits = results.reduce(
-    (sum, result) => sum + result.crustCreditsMilli,
+  const totalExaMicroUsd = results.reduce(
+    (sum, result) => sum + result.exaCostMicroUsd,
     0,
   );
   return Object.freeze({
@@ -355,14 +335,17 @@ export function summarizeEvalRun(
       priced.length === 0
         ? null
         : priced.reduce((sum, cost) => sum + cost, 0) / priced.length,
-    crustCreditsPerTurn:
-      results.length === 0 ? 0 : totalCredits / 1000 / results.length,
+    exaUsdPerTurn:
+      results.length === 0 ? 0 : totalExaMicroUsd / 1_000_000 / results.length,
     failuresByCategory: Object.freeze(failures),
     kindMisses: scores.filter((score) => !score.kindMet).length,
     latencyP50Ms: percentile(durations, 0.5),
     latencyP95Ms: percentile(durations, 0.95),
     passRate: results.length === 0 ? null : passed / results.length,
     passed,
+    proposalMisses: scores.filter((score) => !score.proposalMet).length,
+    questionCountMisses: scores.filter((score) => !score.questionCountMet)
+      .length,
     toolMisses: scores.filter((score) => !score.toolsMet).length,
     totalUsd:
       priced.length === 0 ? null : priced.reduce((sum, cost) => sum + cost, 0),

@@ -139,7 +139,11 @@ Rate and credit handling in code:
 - Cloud agent sessions blank provider credentials through
   `scripts/claude-cloud/session-start.sh`.
 - Local `.env.example` leaves every provider key blank. Manual paid probes use
-  `scripts/providers/crustdata-probe.ts` and need separate authorization.
+  `scripts/providers/crustdata-probe.ts` and need separate authorization. That
+  probe reads the Crustdata key through `@provena/config/crust-probe`; the local
+  canary and eval recorder read the Exa key through
+  `@provena/config/exa-probe`. Each reads the process environment and never
+  prints the key.
 
 ## Data residency of provider data
 

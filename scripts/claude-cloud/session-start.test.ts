@@ -105,7 +105,7 @@ exit 22`,
   );
   executable(
     "pnpm",
-    `printf 'pnpm %s|%s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$CRUSTDATA_API_KEY" "$INSTANTLY_PROVIDER_EXECUTION_ENABLED" >> "$PROVENA_TEST_TRACE"
+    `printf 'pnpm %s|%s|%s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$CRUSTDATA_API_KEY" "$EXA_API_KEY" "$INSTANTLY_PROVIDER_EXECUTION_ENABLED" >> "$PROVENA_TEST_TRACE"
 [ ! -f "$PROVENA_INSTALL_FAILS" ] || [ "$*" != 'install --frozen-lockfile' ]`,
   );
   const run = (env: Record<string, string>) =>
@@ -215,6 +215,7 @@ test("a cloud session reinstalls from the repository, keeps provider credentials
     CLAUDE_CODE_REMOTE: "true",
     OPENAI_API_KEY: "synthetic-do-not-use",
     CRUSTDATA_API_KEY: "synthetic-do-not-use",
+    EXA_API_KEY: "synthetic-do-not-use",
     INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
   });
   assert.equal(result.status, 0, result.stderr);
@@ -229,8 +230,8 @@ test("a cloud session reinstalls from the repository, keeps provider credentials
     .split("\n")
     .filter((line) => line.startsWith("pnpm "));
   assert.deepEqual(pnpmCalls, [
-    "pnpm install --frozen-lockfile|synthetic-do-not-use|synthetic-do-not-use|",
-    "pnpm test:e2e:install|synthetic-do-not-use|synthetic-do-not-use|",
+    "pnpm install --frozen-lockfile|synthetic-do-not-use|synthetic-do-not-use|synthetic-do-not-use|",
+    "pnpm test:e2e:install|synthetic-do-not-use|synthetic-do-not-use|synthetic-do-not-use|",
   ]);
 });
 

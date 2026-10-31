@@ -502,10 +502,12 @@ describe("schema compatibility", () => {
     // web (Find more from the chat), and before it every Exa parent was
     // refused as unavailable, so the web build that offers Find more needs it
     // and its minimum moves too. The ledger floor stays put.
+    // The protected attribute usage report adds two columns to a door only the
+    // local worker-run audit script reads, so only the head moves.
     // The version requirement labels revision is a web-only read. The chat's
     // cards call it for every run, so the web minimum moves to it; no worker
     // door changed, so the worker minimum and the ledger floor stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261031000500");
+    expect(MAX_SCHEMA_REVISION).toBe("20261031085646");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031000500");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031000400");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261031000300");

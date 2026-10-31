@@ -2473,6 +2473,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 363"]),
     version: "20261031000500",
   }),
+  Object.freeze({
+    filename: "20261031085646_protected_attribute_rule_usage_provider.sql",
+    name: "protected_attribute_rule_usage_provider",
+    statements: Object.freeze(["select 364"]),
+    version: "20261031085646",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
