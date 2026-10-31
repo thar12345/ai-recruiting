@@ -76,11 +76,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Control characters a stored document cannot carry (NUL is the one a
+ * `::jsonb` cast refuses outright) and a surrogate with no partner, which
+ * `JSON.stringify` writes as an escape Postgres rejects. Under the `u` flag a
+ * complete pair is one code point, so the surrogate range matches only a lone
+ * half. A refused cast would fail the whole persisted chunk, so neither may
+ * reach a stored string. */
+const unstorableTextPattern =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uD800-\uDFFF]/gu;
+
+/** Cuts at the limit without leaving half of a surrogate pair. */
+function cutAtLimit(value: string, maxLength: number): string {
+  const sliced = value.slice(0, maxLength);
+  return /[\uD800-\uDBFF]$/u.test(sliced) ? sliced.slice(0, -1) : sliced;
+}
+
 function readString(value: unknown, maxLength: number): string | null {
   if (typeof value !== "string") return null;
-  const trimmed = value.trim();
+  const trimmed = value.replace(unstorableTextPattern, "").trim();
   if (trimmed === "") return null;
-  return trimmed.length > maxLength ? trimmed.slice(0, maxLength) : trimmed;
+  return trimmed.length > maxLength ? cutAtLimit(trimmed, maxLength) : trimmed;
 }
 
 type BoundedSourceText = Readonly<{
@@ -95,19 +110,16 @@ function readBoundedSourceText(
   if (typeof value !== "string") {
     return Object.freeze({ truncated: false, value: null });
   }
-  const sanitized = value
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/gu, "")
-    .trim();
+  const sanitized = value.replace(unstorableTextPattern, "").trim();
   if (sanitized === "") {
     return Object.freeze({ truncated: false, value: null });
   }
   if (sanitized.length <= maxLength) {
     return Object.freeze({ truncated: false, value: sanitized });
   }
-  const sliced = sanitized.slice(0, maxLength);
   return Object.freeze({
     truncated: true,
-    value: /[\uD800-\uDBFF]$/u.test(sliced) ? sliced.slice(0, -1) : sliced,
+    value: cutAtLimit(sanitized, maxLength),
   });
 }
 
