@@ -325,6 +325,7 @@ export {
 } from "./sourcing-search-spec.ts";
 export {
   forEachSourcingChecklistPredicate,
+  isSourcingChecklistAnySpec,
   isSourcingChecklistSpec,
   isSourcingChecklistV2Spec,
   isSourcingCrustSearchSpec,
@@ -392,6 +393,7 @@ export {
   type SourcingChecklistDefinition,
   type SourcingChecklistDefinitionV2,
   type SourcingChecklistDefinitionMeasured,
+  type SourcingChecklistAnySpec,
   type SourcingChecklistDerived,
   type SourcingChecklistEmployerDefinitionRule,
   type SourcingChecklistEmployerQuantifier,
@@ -406,6 +408,7 @@ export {
   type SourcingChecklistEvidenceV4,
   type SourcingChecklistEvidenceProvider,
   type SourcingChecklistEvidenceV5,
+  type SourcingChecklistEvidenceV6,
   type SourcingChecklistEvidenceV7,
   type SourcingChecklistFilter,
   type SourcingChecklistFundingStage,
@@ -583,6 +586,8 @@ export {
   sourcingRunMinimumCostCapMicroUsd,
   sourcingRunMaximumCostCapMicroUsd,
   sourcingRunQueryVariantCap,
+  sourcingRunRequestRefusalCodes,
+  type SourcingRunRequestRefusalCode,
   sourcingRunRequestedMatchCounts,
   sourcingRunRequestedMatchCountSchema,
   sourcingRunFindMoreUnavailableReasons,

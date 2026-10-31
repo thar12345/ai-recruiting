@@ -813,6 +813,48 @@ select value as vector from pg_catalog.json_array_elements((pg_catalog.replace($
       "name": "case-ignorable after sigma linkedin_url",
       "input": "linkedin.com/in/AΣ'B",
       "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "Exa locale host with a trailing slash",
+      "input": "https://fr.linkedin.com/in/Avery-Quillfeather/",
+      "expected": "linkedin.com/in/avery-quillfeather"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "Exa tracking query",
+      "input": "https://www.linkedin.com/in/avery-quillfeather?trk=public_profile",
+      "expected": "linkedin.com/in/avery-quillfeather"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "Exa mixed-case slug",
+      "input": "https://www.linkedin.com/in/AVERY-quillFeather",
+      "expected": "linkedin.com/in/avery-quillfeather"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "Exa profile sub-page",
+      "input": "https://www.linkedin.com/in/avery-quillfeather/recent-activity/all/",
+      "expected": "linkedin.com/in/avery-quillfeather"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "Exa legacy pub path",
+      "input": "https://www.linkedin.com/pub/avery-quillfeather/1/2/3",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "Exa foreign host",
+      "input": "https://www.linkedin.cn/in/avery-quillfeather",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "Exa company page",
+      "input": "https://www.linkedin.com/company/northwind-synthetic",
+      "expected": null
     }
   ]
 }

@@ -1591,6 +1591,17 @@ export function isSourcingChecklistV2Spec(
   );
 }
 
+/** A checklist spec of either schema version: the specs the evaluator and
+ * the scan can score, whichever provider's pool they came from. */
+export type SourcingChecklistAnySpec =
+  SourcingChecklistSpec | SourcingChecklistSpecV2;
+
+export function isSourcingChecklistAnySpec(
+  spec: SourcingSearchSpec,
+): spec is SourcingChecklistAnySpec {
+  return isSourcingChecklistSpec(spec) || isSourcingChecklistV2Spec(spec);
+}
+
 // ---------------------------------------------------------------------------
 // Band and evidence: what `evaluateSourcingChecklist`
 // (`@provena/application`) produces per row.
@@ -1875,14 +1886,14 @@ export type SourcingChecklistEvidenceV5 = z.infer<
  * evaluator that can change its output for the same inputs must bump this
  * constant.
  */
-export const sourcingChecklistEvaluatorVersion = 1 as const;
+export const sourcingChecklistEvaluatorVersion = 2 as const;
 
-/** The current (PRO-343) evidence envelope. `sourcingRunScoredRowSchema`
- * writes this shape only; use this schema (not the reader union below)
- * wherever fresh evidence is produced or validated. `evaluatorVersion` is null
- * only for a v1 to v5 row upgraded at the database read boundary, which was
- * written before the evaluator was versioned; every fresh write sets
- * `sourcingChecklistEvaluatorVersion`. */
+/** The PRO-343 evidence envelope, which the database read boundary also
+ * produces from a stored v1 to v5 row. Fresh evidence is v7
+ * (`sourcingChecklistEvidenceV7Schema`); this schema now only validates what
+ * an older evaluator stored. `evaluatorVersion` is null only for a v1 to v5
+ * row upgraded at the database read boundary, which was written before the
+ * evaluator was versioned. */
 export const sourcingChecklistEvidenceV6Schema = z
   .object({
     schemaVersion: z.literal(6),
@@ -1897,7 +1908,7 @@ export const sourcingChecklistEvidenceV6Schema = z
   })
   .strict()
   .superRefine(checklistEvidenceByteLimitCheck);
-export type SourcingChecklistEvidence = z.infer<
+export type SourcingChecklistEvidenceV6 = z.infer<
   typeof sourcingChecklistEvidenceV6Schema
 >;
 
@@ -1914,12 +1925,11 @@ export type SourcingChecklistEvidenceProvider =
 const maximumEvidenceProfileSchemaVersion = 5;
 
 /**
- * The search-provider evidence envelope: v6 plus the `provider` the profile
- * came from and the `profileSchemaVersion` it was normalized to. Nothing
- * writes it yet: the `candidate_evaluations` check constraint refuses
- * `schemaVersion 7` and the database read boundary throws on it until the
- * database allows it. The evaluator that produces it moves
- * `sourcingChecklistEvaluatorVersion` with the write path.
+ * The current evidence envelope: v6 plus the `provider` the profile came from
+ * and the `profileSchemaVersion` it was normalized to. Evaluator version 2
+ * writes it for every provider, and `sourcingRunScoredRowSchema` accepts only
+ * this shape; the `candidate_evaluations` check constraint requires
+ * `evaluatorVersion` of at least 2 with it.
  */
 export const sourcingChecklistEvidenceV7Schema = z
   .object({
@@ -1944,6 +1954,12 @@ export const sourcingChecklistEvidenceV7Schema = z
 export type SourcingChecklistEvidenceV7 = z.infer<
   typeof sourcingChecklistEvidenceV7Schema
 >;
+
+/** Evidence as every reader sees it: the stored v7 shape, or v6 for a row an
+ * earlier evaluator wrote (the database read boundary upgrades v1 to v5 to
+ * v6). Fresh evidence is `SourcingChecklistEvidenceV7`. */
+export type SourcingChecklistEvidence =
+  SourcingChecklistEvidenceV6 | SourcingChecklistEvidenceV7;
 
 /**
  * Reader union: accepts a historical v1 to v5 row, a v6 row, or a v7 row,
