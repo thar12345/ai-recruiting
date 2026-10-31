@@ -99,8 +99,32 @@ export async function GET(
               ...status.run,
               completedAt: status.run.completedAt?.toISOString() ?? null,
             },
-      threadRun: status.threadRun,
+      threadRun:
+        status.threadRun === null
+          ? null
+          : {
+              id: status.threadRun.id,
+              matchCount: status.threadRun.matchCount,
+              nearMissCount: status.threadRun.nearMissCount,
+              notRecheckedCount: status.threadRun.notRecheckedCount,
+              pendingJudgementCount: status.threadRun.pendingJudgementCount,
+              persistedPages: status.threadRun.persistedPages,
+              poolTotalCount: status.threadRun.poolTotalCount,
+              recheckedCount: status.threadRun.recheckedCount,
+              scannedCount: status.threadRun.scannedCount,
+              status: status.threadRun.status,
+            },
       viewedThreadCurrentVersionId: status.viewedThreadCurrentVersionId,
+      viewedThreadRun:
+        status.threadRun === null
+          ? null
+          : {
+              costCapMicroUsd: status.threadRun.costCapMicroUsd,
+              costMicroUsd: status.threadRun.costMicroUsd,
+              id: status.threadRun.id,
+              source: status.threadRun.source,
+              status: status.threadRun.status,
+            },
       viewedTurn:
         status.viewedTurn === null
           ? null

@@ -3,6 +3,7 @@
 import {
   useActionState,
   useEffect,
+  useLayoutEffect,
   useOptimistic,
   useRef,
   useState,
@@ -15,40 +16,27 @@ import {
   ChevronDownIcon,
   ExternalLinkIcon,
   LoaderCircleIcon,
-  SparklesIcon,
   SquareIcon,
 } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { FieldLegend, FieldSet } from "@/components/ui/field";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 
 import {
-  answerSourcingChatQuestionsAction,
   sendSourcingMessageAction,
   stopSourcingMessageAction,
 } from "@/features/roles/sourcing-actions";
 import {
   idleSourcingChatActionState,
-  idleSourcingChatAnswerActionState,
   idleSourcingChatStopActionState,
   type SourcingChatActionErrorCode,
   type SourcingChatActionState,
-  type SourcingChatAnswerActionErrorCode,
-  type SourcingChatAnswerActionState,
   type SourcingChatStopActionErrorCode,
   type SourcingChatStopActionState,
 } from "@/features/roles/sourcing-action-state";
@@ -61,10 +49,15 @@ import type {
   SourcingChatWebSourceView,
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
-import { cn } from "@/lib/utils";
+import type { SourcingChatTurnComponent } from "@provena/application";
 
+import { ChatComponent } from "./chat-component";
 import { currentRoleText } from "./sourcing-current-role-text";
-import { useSourcingPollHold } from "./sourcing-status-poller";
+import { useSourcingComposerFocus } from "./sourcing-composer-focus";
+import {
+  useSourcingConnectionLost,
+  useSourcingPollHold,
+} from "./sourcing-status-poller";
 
 // A bare JSX string literal is refused by `react/jsx-no-literals`
 // (`noStrings: true`); referencing this constant keeps the separator an
@@ -73,7 +66,7 @@ const middot = " · ";
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
-// against the whole message tree, following `sourcing-strategy.tsx`.
+// against the whole message tree.
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
 
 /**
@@ -117,40 +110,45 @@ const stopErrorKeys = {
   unavailable: "chat.stopError.unavailable",
 } as const satisfies Record<SourcingChatStopActionErrorCode, string>;
 
+/** The shown prompts that start an empty chat; the words are in `en.json`. */
+const suggestedPromptKeys = [
+  "chat.suggestedPrompts.competitors",
+  "chat.suggestedPrompts.candidates",
+  "chat.suggestedPrompts.example",
+] as const;
+
+/** The notice a locked chat ends with when its own transcript carries none. */
+const lockedNotice = {
+  kind: "locked_notice",
+  reason: "crust_era",
+} as const satisfies SourcingChatTurnComponent;
+
 function MemberBubble({ message, t }: { message: string; t: Translate }) {
   return (
-    <li className="flex flex-col items-end gap-1">
+    <div className="flex flex-col items-end gap-1">
       <span className="sr-only">{t("chat.memberLabel")}</span>
-      <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3 py-2 type-body text-primary-foreground">
+      <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-muted px-3 py-2 type-body break-words whitespace-pre-line text-foreground">
         {message}
       </div>
-    </li>
+    </div>
   );
 }
 
-function AgentBubble({
-  children,
-  t,
-  variant = "default",
-}: {
-  children: React.ReactNode;
-  t: Translate;
-  variant?: "default" | "error";
-}) {
+/** The agent's reply as plain paragraphs: a blank line starts a new one and
+ * nothing is read as markup. */
+function ReplyText({ reply }: { reply: string }) {
+  const paragraphs = reply
+    .split(/\n{2,}/u)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph !== "");
   return (
-    <li className="flex flex-col items-start gap-1">
-      <span className="sr-only">{t("chat.agentLabel")}</span>
-      <div
-        className={cn(
-          "max-w-[85%] rounded-2xl rounded-bl-sm border px-3 py-2 type-body",
-          variant === "error"
-            ? "border-destructive/30 bg-destructive/5 text-destructive"
-            : "bg-muted text-foreground",
-        )}
-      >
-        {children}
-      </div>
-    </li>
+    <div className="flex flex-col gap-2">
+      {paragraphs.map((paragraph, index) => (
+        <p className="type-body break-words whitespace-pre-line" key={index}>
+          {paragraph}
+        </p>
+      ))}
+    </div>
   );
 }
 
@@ -385,17 +383,6 @@ function EstimateSummary({
   );
 }
 
-const answerErrorKeys = {
-  "answers-invalid": "answersInvalid",
-  "invalid-request": "invalidRequest",
-  "not-found": "notFound",
-  "question-turn-stale": "questionTurnStale",
-  "role-brain-not-approved": "roleBrainNotApproved",
-  "role-locked": "roleLocked",
-  "turn-in-flight": "turnInFlight",
-  unavailable: "unavailable",
-} as const satisfies Record<SourcingChatAnswerActionErrorCode, string>;
-
 /**
  * S4 (PRO-304). Once answered, the chosen labels read-only -- the answers
  * come from the next turn's own resolved `answers`, never re-derived from
@@ -423,223 +410,179 @@ function AnsweredQuestions({
 }
 
 /**
- * S4 (PRO-304). One bundled clarifying question the agent asks instead of
- * guessing: one fieldset/legend radio group per question, with the default
- * preselected, and a single Submit posting `answerSourcingChatQuestionsAction`.
- * `canAnswer` (the door the parent already computes: this is the Role's
- * newest turn, no turn is active, and the Role and Brain allow sending) is
- * the one business gate; `superseded` only changes the caption shown beneath
- * a bundle nobody answered before the Member sent a later message.
+ * An older turn's bundled question, kept for reference. A Crust-era chat's
+ * questions can no longer be answered, so each prompt and its options are
+ * listed and nothing is a control.
  */
-function QuestionBundle({
-  canAnswer,
+function ReadOnlyQuestions({
   questions,
-  questionTurnId,
-  roleId,
-  superseded,
   t,
-  threadId,
 }: {
-  canAnswer: boolean;
   questions: readonly SourcingChatQuestionView[];
-  questionTurnId: string;
-  roleId: string;
-  superseded: boolean;
   t: Translate;
-  threadId: string;
 }) {
-  const [selections, setSelections] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      questions.map((question) => [question.id, question.defaultOptionId]),
-    ),
-  );
-  const [state, formAction, isPending] = useActionState(
-    (previousState: SourcingChatAnswerActionState, formData: FormData) => {
-      formData.set("idempotencyKey", crypto.randomUUID());
-      return answerSourcingChatQuestionsAction(previousState, formData);
-    },
-    idleSourcingChatAnswerActionState,
-  );
-  useSourcingPollHold(isPending);
-  const interactive = canAnswer && !isPending;
-  const feedback =
-    state.status === "error"
-      ? t(`chat.answerError.${answerErrorKeys[state.code]}`)
-      : null;
-
   return (
-    <div className="mt-2 flex flex-col gap-3 border-t border-border/60 pt-2">
-      <form
-        aria-label={t("chat.questions.formLabel")}
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const formData = new FormData();
-          formData.set("roleId", roleId);
-          formData.set("threadId", threadId);
-          formData.set("questionTurnId", questionTurnId);
-          formData.set(
-            "answers",
-            JSON.stringify(
-              questions.map((question) =>
-                Object.freeze({
-                  optionId: selections[question.id] ?? question.defaultOptionId,
-                  questionId: question.id,
-                }),
-              ),
-            ),
-          );
-          formAction(formData);
-        }}
-      >
-        {questions.map((question) => (
-          <FieldSet key={question.id}>
-            <FieldLegend variant="label">{question.prompt}</FieldLegend>
-            <RadioGroup
-              disabled={!interactive}
-              onValueChange={(value) =>
-                setSelections((previous) =>
-                  Object.freeze({ ...previous, [question.id]: value }),
-                )
-              }
-              value={selections[question.id] ?? question.defaultOptionId}
-            >
-              {question.options.map((option) => (
-                <label
-                  key={option.id}
-                  className="flex items-center gap-2 type-body"
-                >
-                  <RadioGroupItem value={option.id} />
-                  {option.label}
-                </label>
-              ))}
-            </RadioGroup>
-          </FieldSet>
-        ))}
-        <Button disabled={!interactive} size="sm" type="submit">
-          {isPending
-            ? t("chat.questions.submitting")
-            : t("chat.questions.submit")}
-        </Button>
-      </form>
-      {superseded ? (
-        <p className="type-caption text-muted-foreground">
-          {t("chat.questions.superseded")}
-        </p>
-      ) : null}
-      {feedback === null ? null : (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription>{feedback}</AlertDescription>
-        </Alert>
-      )}
+    <div className="mt-2 flex flex-col gap-2 border-t border-border/60 pt-2">
+      {questions.map((question) => (
+        <div key={question.id} className="type-body">
+          <p className="font-medium">{question.prompt}</p>
+          <ul className="list-disc pl-4 type-caption text-muted-foreground">
+            {question.options.map((option) => (
+              <li key={option.id}>{option.label}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <p className="type-caption text-muted-foreground">
+        {t("chat.questions.readOnly")}
+      </p>
     </div>
   );
 }
 
-function ThinkingBubble({ label, t }: { label: string; t: Translate }) {
+function StatusRow({ label }: { label: string }) {
   return (
-    <li className="flex flex-col items-start gap-1">
-      <span className="sr-only">{t("chat.agentLabel")}</span>
-      <div className="flex max-w-[85%] items-center gap-2 rounded-2xl rounded-bl-sm border bg-muted px-3 py-2 type-body text-muted-foreground">
-        <LoaderCircleIcon
-          aria-hidden="true"
-          className="size-3.5 animate-spin motion-reduce:animate-none"
-        />
-        {label}
-      </div>
+    <li className="flex items-center gap-2 type-body text-muted-foreground">
+      <LoaderCircleIcon
+        aria-hidden="true"
+        className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+      />
+      {label}
     </li>
   );
 }
 
-function TurnBubbles({
-  // S4 (PRO-304). Non-null exactly when the very next turn in the transcript
-  // already resolved this turn's own bundle -- `answers` never points back at
-  // the question turn it answered, so the parent hands the pairing down
-  // rather than re-deriving it here.
+function thinkingLabel(
+  t: Translate,
+  turn: SourcingChatTurnView | null,
+): string {
+  switch (turn?.progressLabel) {
+    case "looking_up":
+      return turn.progressDetail !== null
+        ? t("chat.thinking.lookingUp", { names: turn.progressDetail })
+        : t("chat.thinking.lookingUpGeneric");
+    case "exploring_values":
+      return t("chat.thinking.exploringValues");
+    case "finding_companies":
+      return t("chat.thinking.findingCompanies");
+    case "estimating":
+      return t("chat.thinking.estimating");
+    case "previewing_people":
+      return t("chat.thinking.previewingPeople");
+    case "drafting_filters":
+      return t("chat.thinking.draftingFilters");
+    default:
+      return t("chat.thinking.queued");
+  }
+}
+
+/**
+ * One entry of the transcript: the Member's message, then what the agent made
+ * of it. A turn from before the Exa chat (an envelope of five or less) shows
+ * its assumptions, sources, preview, estimate and question bundle read-only; a
+ * newer turn's richer parts are its components. A system turn has no Member
+ * message and only components.
+ */
+function TurnEntry({
   answeringAnswers,
-  canAnswerQuestions,
   onResend,
-  questionsSuperseded,
+  onSend,
   resendDisabled,
   resendPending,
-  roleId,
+  sendDisabled,
   t,
-  threadId,
   turn,
 }: {
+  /** Non-null exactly when the next turn already resolved this turn's own
+   * bundle -- `answers` never points back at the question turn it answered. */
   answeringAnswers: readonly SourcingChatAnswerView[] | null;
-  canAnswerQuestions: boolean;
   onResend: (message: string) => void;
-  /** True once a later turn exists on the Role: this bundle is no longer the
-   * newest and can never be answered, whether or not it ever was. */
-  questionsSuperseded: boolean;
+  onSend: (message: string) => void;
   resendDisabled: boolean;
   resendPending: boolean;
-  roleId: string;
+  sendDisabled: boolean;
   t: Translate;
-  threadId: string;
   turn: SourcingChatTurnView;
 }) {
+  const legacy = turn.envelopeVersion === null || turn.envelopeVersion <= 5;
+  const answered =
+    turn.status === "succeeded" ||
+    (turn.isSystem &&
+      turn.status !== "failed" &&
+      turn.status !== "dead_lettered");
+  const failed = turn.status === "failed" || turn.status === "dead_lettered";
+
   return (
-    <>
-      <MemberBubble message={turn.memberMessage} t={t} />
-      {turn.status === "succeeded" && turn.agentReply !== null ? (
-        <AgentBubble t={t}>
-          <p>{turn.agentReply}</p>
-          <AssumptionsList assumptions={turn.assumptions} t={t} />
-          <WebSourcesList sources={turn.webSources} t={t} />
-          {turn.preview === null ? null : (
-            <PreviewSampleList preview={turn.preview} t={t} />
+    <li className="flex flex-col gap-3" data-turn-id={turn.id}>
+      {turn.memberMessage === null ? null : (
+        <MemberBubble message={turn.memberMessage} t={t} />
+      )}
+      {answered ? (
+        <div className="flex flex-col gap-2">
+          {turn.isSystem ? null : (
+            <span className="sr-only">{t("chat.agentLabel")}</span>
           )}
-          {turn.estimate === null ? null : (
-            <EstimateSummary estimate={turn.estimate} t={t} />
+          {turn.agentReply === null ? null : (
+            <ReplyText reply={turn.agentReply} />
           )}
-          {turn.questions === null ? null : answeringAnswers !== null ? (
-            <AnsweredQuestions answers={answeringAnswers} t={t} />
-          ) : (
-            <QuestionBundle
-              canAnswer={canAnswerQuestions}
-              questions={turn.questions}
-              questionTurnId={turn.id}
-              roleId={roleId}
-              superseded={questionsSuperseded}
-              t={t}
-              threadId={threadId}
+          {turn.components.map((component, index) => (
+            <ChatComponent
+              component={component}
+              key={index}
+              onSend={onSend}
+              sendDisabled={sendDisabled}
             />
-          )}
-        </AgentBubble>
+          ))}
+          {legacy ? (
+            <>
+              <AssumptionsList assumptions={turn.assumptions} t={t} />
+              <WebSourcesList sources={turn.webSources} t={t} />
+              {turn.preview === null ? null : (
+                <PreviewSampleList preview={turn.preview} t={t} />
+              )}
+              {turn.estimate === null ? null : (
+                <EstimateSummary estimate={turn.estimate} t={t} />
+              )}
+              {turn.questions === null ? null : answeringAnswers !== null ? (
+                <AnsweredQuestions answers={answeringAnswers} t={t} />
+              ) : (
+                <ReadOnlyQuestions questions={turn.questions} t={t} />
+              )}
+            </>
+          ) : null}
+        </div>
       ) : null}
-      {turn.status === "failed" || turn.status === "dead_lettered" ? (
-        <AgentBubble t={t} variant="error">
-          <div className="flex items-start gap-2">
-            <AlertCircleIcon
-              aria-hidden="true"
-              className="mt-0.5 size-3.5 shrink-0"
-            />
-            <div className="flex flex-col items-start gap-2">
-              <span>{errorText(t, turn.errorCode ?? "")}</span>
+      {failed ? (
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 type-body text-destructive">
+          <AlertCircleIcon
+            aria-hidden="true"
+            className="mt-0.5 size-3.5 shrink-0"
+          />
+          <div className="flex flex-col items-start gap-2">
+            <span>{errorText(t, turn.errorCode ?? "")}</span>
+            {turn.memberMessage === null ? null : (
               <Button
-                type="button"
-                size="sm"
-                variant="outline"
+                className="min-h-11 lg:min-h-0"
                 disabled={resendDisabled || resendPending}
-                onClick={() => onResend(turn.memberMessage)}
+                onClick={() => onResend(turn.memberMessage ?? "")}
+                size="sm"
+                type="button"
+                variant="outline"
               >
                 {resendPending ? t("chat.resending") : t("chat.resend")}
               </Button>
-            </div>
+            )}
           </div>
-        </AgentBubble>
+        </div>
       ) : null}
-    </>
+    </li>
   );
 }
 
 /**
- * The Sourcing tab's chat: send a message, watch a thinking bubble, and see
- * the agent's reply and new chips appear once the worker answers it. F3's
- * agent is a canned, provider-free stand-in; F4 replaces only what answers,
- * never this plumbing.
+ * The Sourcing tab's chat: the transcript, the status of a turn in flight and
+ * the composer. Everything the Member does here is a message, so a suggested
+ * prompt, a suggested action and the composer all send through one path.
  */
 export function SourcingChat({
   archived: roleArchived,
@@ -678,7 +621,10 @@ export function SourcingChat({
 
   const pendingMessage = optimisticMessage;
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef(false);
+  const composerFocus = useSourcingComposerFocus();
+  const connectionLost = useSourcingConnectionLost();
   // A stop refusal belongs to the press that caused it, so the next send
   // clears it rather than leaving it beside an unrelated turn.
   const [stopFeedbackDismissed, setStopFeedbackDismissed] = useState(false);
@@ -700,15 +646,24 @@ export function SourcingChat({
     idleSourcingChatStopActionState,
   );
 
+  // Another open chat's turn is in flight: the Role answers one at a time.
+  const otherChatBusy = view.threads.some(
+    (thread) =>
+      thread.archivedAt === null &&
+      thread.hasActiveTurn &&
+      thread.id !== view.threadId,
+  );
   const canSend =
     !archived &&
+    !view.locked &&
     view.brainApproved &&
     !view.hasActiveTurn &&
+    !otherChatBusy &&
     !isPending &&
     pendingMessage === null;
 
   // The composer is disabled while a turn runs, so focus can only return to it
-  // once the stopped turn has left the page.
+  // once the stopped or answered turn has left the page.
   useEffect(() => {
     if (canSend && restoreFocusRef.current) {
       restoreFocusRef.current = false;
@@ -716,40 +671,47 @@ export function SourcingChat({
     }
   }, [canSend]);
 
+  // A new persona asks for the composer; the chat made for it takes focus.
+  useEffect(() => {
+    if (composerFocus?.consume() === true) composerRef.current?.focus();
+  }, [composerFocus]);
+
   // The request action refreshes the route when it queues the work, but the
   // workflow answers it later: the tab's status poller watches the turn, and
   // waits while this send or stop is pending.
   useSourcingPollHold(isPending || pendingMessage !== null || isStopPending);
 
-  const resend = (previousMessage: string) => {
+  const dispatchSend = (text: string) => {
     const formData = new FormData();
     formData.set("roleId", view.roleId);
     formData.set("threadId", view.threadId ?? "");
-    formData.set("message", previousMessage);
+    formData.set("message", text);
     formData.set("idempotencyKey", crypto.randomUUID());
+    setStopFeedbackDismissed(true);
+    if (document.activeElement === composerRef.current) {
+      restoreFocusRef.current = true;
+    }
     startMessageTransition(() => {
-      setOptimisticMessage(previousMessage);
+      setOptimisticMessage(text);
       formAction(formData);
     });
   };
 
-  // Send, Enter and Resend all dispatch the action directly rather than
-  // through a native form submission, so the three share one path and one
-  // optimistic bubble; the chat needs JavaScript for its poll regardless.
-  const sendMessage = () => {
+  // Send, Enter, a suggested prompt or action and Resend all dispatch the
+  // action directly rather than through a native form submission, so they
+  // share one path and one optimistic bubble; the chat needs JavaScript for its
+  // poll regardless.
+  const sendComposerMessage = () => {
     const trimmed = message.trim();
-    if (trimmed.length === 0) return;
-    const formData = new FormData();
-    formData.set("roleId", view.roleId);
-    formData.set("threadId", view.threadId ?? "");
-    formData.set("message", trimmed);
-    formData.set("idempotencyKey", crypto.randomUUID());
+    if (trimmed.length === 0 || !canSend) return;
     setMessage("");
-    setStopFeedbackDismissed(true);
-    startMessageTransition(() => {
-      setOptimisticMessage(trimmed);
-      formAction(formData);
-    });
+    dispatchSend(trimmed);
+  };
+  // A prompt or an action sends its own words and leaves a draft alone.
+  const sendWords = (words: string) => {
+    const trimmed = words.trim();
+    if (trimmed.length === 0 || !canSend) return;
+    dispatchSend(trimmed);
   };
 
   const stopMessage = (turnId: string) => {
@@ -765,20 +727,37 @@ export function SourcingChat({
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (canSend && message.trim().length > 0) {
-        sendMessage();
-      }
+      sendComposerMessage();
     }
   };
 
-  // PRO-467. An analysis is not conversation: it never appears in the
-  // transcript, and while it runs the composer is closed instead of showing a
-  // thinking bubble for a reply that will never be written here.
-  const messageTurns = view.turns.filter((turn) => turn.kind === "message");
-  const analysisRunning = view.turns.some(
-    (turn) => turn.isActive && turn.kind === "analysis",
+  const turns = view.turns;
+  const activeTurn = turns.find((turn) => turn.isActive) ?? null;
+  const inFlight = pendingMessage !== null || activeTurn !== null;
+  const newestCompletedId =
+    turns.findLast((turn) => !turn.isActive)?.id ?? null;
+  const endsWithLockedNotice = turns.some((turn) =>
+    turn.components.some((component) => component.kind === "locked_notice"),
   );
-  const activeTurn = messageTurns.find((turn) => turn.isActive) ?? null;
+  const isEmpty = turns.length === 0 && pendingMessage === null && !view.locked;
+
+  // A turn in flight keeps the end of the transcript in view; a settled
+  // transcript opens on its newest completed entry, so a refresh neither
+  // leaves the reader at the top of a long chat nor jumps past a long reply.
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    if (log === null) return;
+    if (inFlight) {
+      log.scrollTop = log.scrollHeight;
+      return;
+    }
+    if (newestCompletedId === null) return;
+    const entry = log.querySelector<HTMLElement>(
+      `[data-turn-id="${newestCompletedId}"]`,
+    );
+    if (entry !== null) log.scrollTop = Math.max(0, entry.offsetTop - 16);
+  }, [inFlight, newestCompletedId]);
+
   const sendFeedback =
     state.status === "error" ? t(sendErrorKeys[state.code]) : null;
   const stopFeedback =
@@ -793,139 +772,122 @@ export function SourcingChat({
     ? t("chat.notEditableArchived")
     : view.threadArchived
       ? t("chat.notEditableThreadArchived")
-      : !view.brainApproved
-        ? t("chat.notEditableBrainNotApproved")
-        : analysisRunning
-          ? t("chat.notEditableAnalysisRunning")
-          : null;
+      : view.locked
+        ? t("chat.notEditableLocked")
+        : !view.brainApproved
+          ? t("chat.notEditableBrainNotApproved")
+          : otherChatBusy
+            ? t("chat.notEditableOtherChatBusy")
+            : null;
 
   return (
-    <Card className="gap-0 py-0">
-      <CardHeader className="border-b py-3">
-        <CardTitle className="flex items-center gap-2 type-section-title">
-          <SparklesIcon aria-hidden="true" className="size-4 text-info" />
-          <h2>{t("chat.title")}</h2>
-        </CardTitle>
-        <CardDescription className="pt-1 type-caption">
-          {t("chat.contextCaption")}
-        </CardDescription>
-      </CardHeader>
+    <div
+      className={
+        isEmpty
+          ? "mx-auto flex min-h-[28rem] w-full max-w-3xl flex-col justify-center gap-4"
+          : "mx-auto flex w-full max-w-3xl flex-col gap-3"
+      }
+      data-slot="sourcing-chat"
+    >
+      {isEmpty ? (
+        <h2 className="text-center type-page-title">{t("chat.emptyTitle")}</h2>
+      ) : null}
 
       <div
-        role="log"
         aria-label={t("chat.transcriptLabel")}
         aria-live="polite"
-        className="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto p-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset lg:max-h-[70vh]"
+        className={
+          isEmpty
+            ? "sr-only"
+            : "relative flex max-h-[65dvh] min-h-64 flex-col overflow-y-auto p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        }
+        ref={logRef}
+        role="log"
         tabIndex={0}
       >
-        {messageTurns.length === 0 && pendingMessage === null ? (
-          <p className="m-auto max-w-sm text-center type-body text-muted-foreground">
-            {t("chat.emptyState")}
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {messageTurns.map((turn, index) => {
-              const nextTurn = messageTurns[index + 1] ?? null;
-              const isNewestTurn = index === messageTurns.length - 1;
-              return (
-                <TurnBubbles
-                  key={turn.id}
-                  // A bundle is answered only by the very next turn's own
-                  // resolved `answers` -- one active turn per Role and
-                  // answering only ever targeting the Role's newest turn
-                  // together guarantee nothing else could land between them.
-                  answeringAnswers={nextTurn?.answers ?? null}
-                  canAnswerQuestions={
-                    isNewestTurn &&
-                    !archived &&
-                    view.brainApproved &&
-                    !view.hasActiveTurn
-                  }
-                  onResend={resend}
-                  questionsSuperseded={!isNewestTurn}
-                  // One active turn per Role: while one is queued or being
-                  // answered, the request door would refuse a resend anyway.
-                  resendDisabled={view.hasActiveTurn}
-                  resendPending={pendingMessage !== null}
-                  roleId={view.roleId}
-                  t={t}
-                  threadId={view.threadId ?? ""}
-                  turn={turn}
-                />
-              );
-            })}
-            {pendingMessage !== null ? (
-              <MemberBubble message={pendingMessage} t={t} />
-            ) : null}
-            {pendingMessage !== null || activeTurn !== null ? (
-              <ThinkingBubble
-                label={
-                  activeTurn?.progressLabel === "looking_up"
-                    ? activeTurn.progressDetail !== null
-                      ? t("chat.thinking.lookingUp", {
-                          names: activeTurn.progressDetail,
-                        })
-                      : t("chat.thinking.lookingUpGeneric")
-                    : activeTurn?.progressLabel === "exploring_values"
-                      ? t("chat.thinking.exploringValues")
-                      : activeTurn?.progressLabel === "finding_companies"
-                        ? t("chat.thinking.findingCompanies")
-                        : activeTurn?.progressLabel === "estimating"
-                          ? t("chat.thinking.estimating")
-                          : activeTurn?.progressLabel === "previewing_people"
-                            ? t("chat.thinking.previewingPeople")
-                            : activeTurn?.progressLabel === "drafting_filters"
-                              ? t("chat.thinking.draftingFilters")
-                              : t("chat.thinking.queued")
-                }
+        <ul className="flex flex-col gap-5">
+          {turns.map((turn, index) => {
+            // The next turn that is a conversation, not a line the code wrote,
+            // is the only one that can have resolved this turn's bundle.
+            const nextTurn =
+              turns.slice(index + 1).find((entry) => !entry.isSystem) ?? null;
+            return (
+              <TurnEntry
+                answeringAnswers={nextTurn?.answers ?? null}
+                key={turn.id}
+                onResend={sendWords}
+                onSend={sendWords}
+                // One active turn per Role: while one is queued or being
+                // answered, the request door would refuse a resend anyway.
+                resendDisabled={!canSend}
+                resendPending={pendingMessage !== null}
+                sendDisabled={!canSend}
                 t={t}
+                turn={turn}
               />
-            ) : null}
-          </ul>
-        )}
+            );
+          })}
+          {pendingMessage === null ? null : (
+            <li>
+              <MemberBubble message={pendingMessage} t={t} />
+            </li>
+          )}
+          {inFlight ? <StatusRow label={thinkingLabel(t, activeTurn)} /> : null}
+          {view.locked && !endsWithLockedNotice ? (
+            <li>
+              <ChatComponent
+                component={lockedNotice}
+                onSend={sendWords}
+                sendDisabled
+              />
+            </li>
+          ) : null}
+        </ul>
       </div>
 
+      <p
+        className="type-caption text-muted-foreground empty:hidden"
+        role="status"
+      >
+        {connectionLost ? t("chat.connectionLost") : ""}
+      </p>
+
       {sendFeedback === null ? null : (
-        <div className="px-3 pb-2">
-          <Alert variant="destructive" role="alert">
-            <AlertDescription>{sendFeedback}</AlertDescription>
-          </Alert>
-        </div>
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{sendFeedback}</AlertDescription>
+        </Alert>
       )}
 
-      {stopFeedback === null ? null : (
-        <div className="px-3 pb-2">
-          {stopFeedback.code === "already-finished" ? (
-            <Alert role="status">
-              <AlertDescription>{stopFeedback.text}</AlertDescription>
-            </Alert>
-          ) : (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription>{stopFeedback.text}</AlertDescription>
-            </Alert>
-          )}
-        </div>
+      {stopFeedback === null ? null : stopFeedback.code ===
+        "already-finished" ? (
+        <Alert role="status">
+          <AlertDescription>{stopFeedback.text}</AlertDescription>
+        </Alert>
+      ) : (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{stopFeedback.text}</AlertDescription>
+        </Alert>
       )}
 
       <form
+        className="rounded-xl border border-input bg-background p-2"
         onSubmit={(event) => event.preventDefault()}
-        className="border-t bg-muted/30 p-3"
       >
         <label htmlFor="sourcing-chat-input" className="sr-only">
           {t("chat.inputLabel")}
         </label>
-        <div className="flex flex-col gap-2 rounded-xl border border-input bg-background p-2">
+        <div className="flex flex-col gap-2">
           <Textarea
+            className="max-h-40 min-h-12 resize-none border-0 p-1 shadow-none dark:bg-transparent"
+            disabled={!canSend}
             id="sourcing-chat-input"
             name="message"
-            ref={composerRef}
-            disabled={!canSend}
-            rows={2}
-            placeholder={t("chat.inputPlaceholder")}
-            className="max-h-40 min-h-12 resize-none border-0 p-1 shadow-none dark:bg-transparent"
-            value={message}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={handleKeyDown}
+            placeholder={t("chat.inputPlaceholder")}
+            ref={composerRef}
+            rows={2}
+            value={message}
           />
           <div className="flex items-center justify-between gap-2">
             <span className="type-caption text-muted-foreground">
@@ -933,11 +895,12 @@ export function SourcingChat({
             </span>
             {stoppableTurn !== null ? (
               <Button
-                type="button"
-                size="icon-sm"
                 aria-busy={isStopPending}
-                onClick={() => stopMessage(stoppableTurn.id)}
+                className="size-11 lg:size-7"
                 disabled={isStopPending}
+                onClick={() => stopMessage(stoppableTurn.id)}
+                size="icon-sm"
+                type="button"
               >
                 {isStopPending ? (
                   <LoaderCircleIcon
@@ -953,10 +916,11 @@ export function SourcingChat({
               </Button>
             ) : (
               <Button
-                type="button"
-                size="icon-sm"
-                onClick={sendMessage}
+                className="size-11 lg:size-7"
                 disabled={!canSend || message.trim().length === 0}
+                onClick={sendComposerMessage}
+                size="icon-sm"
+                type="button"
               >
                 {pendingMessage !== null ? (
                   <LoaderCircleIcon
@@ -972,6 +936,27 @@ export function SourcingChat({
           </div>
         </div>
       </form>
-    </Card>
+
+      {isEmpty ? (
+        <ul
+          aria-label={t("chat.suggestedPrompts.label")}
+          className="flex flex-col gap-1"
+        >
+          {suggestedPromptKeys.map((key) => (
+            <li key={key}>
+              <Button
+                className="h-auto min-h-11 w-full justify-start py-2 text-left font-normal whitespace-normal text-muted-foreground lg:min-h-0"
+                disabled={!canSend}
+                onClick={() => sendWords(t(key))}
+                type="button"
+                variant="ghost"
+              >
+                {t(key)}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }

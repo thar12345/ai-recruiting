@@ -34,7 +34,7 @@ const completedAt = new Date("2026-10-14T11:00:00.000Z");
 const loaded = {
   outcome: "loaded",
   status: {
-    activeRun: { id: id(6), status: "running" },
+    activeRun: { id: id(6), source: "exa_search", status: "running" },
     otherThreadTurnActive: true,
     run: {
       completedAt,
@@ -52,6 +52,8 @@ const loaded = {
       status: "evaluating",
     },
     threadRun: {
+      costCapMicroUsd: 2_500_000,
+      costMicroUsd: 97_000,
       id: id(6),
       matchCount: 7,
       nearMissCount: 3,
@@ -61,6 +63,7 @@ const loaded = {
       poolTotalCount: 900,
       recheckedCount: null,
       scannedCount: 40,
+      source: "exa_search",
       status: "running",
     },
     viewedThreadCurrentVersionId: id(8),
@@ -110,7 +113,7 @@ describe("sourcing status route", () => {
     const body: unknown = await response.json();
     expect(sourcingStatusResponseSchema.parse(body)).toEqual({
       activeImport: null,
-      activeRun: { id: id(6), status: "running" },
+      activeRun: { id: id(6), source: "exa_search", status: "running" },
       otherThreadTurnActive: true,
       run: {
         completedAt: completedAt.toISOString(),
@@ -140,6 +143,13 @@ describe("sourcing status route", () => {
         status: "running",
       },
       viewedThreadCurrentVersionId: id(8),
+      viewedThreadRun: {
+        costCapMicroUsd: 2_500_000,
+        costMicroUsd: 97_000,
+        id: id(6),
+        source: "exa_search",
+        status: "running",
+      },
       viewedTurn: {
         id: id(9),
         progressDetail: null,
@@ -182,6 +192,7 @@ describe("sourcing status route", () => {
       run: null,
       threadRun: null,
       viewedThreadCurrentVersionId: null,
+      viewedThreadRun: null,
       viewedTurn: null,
     });
     expect(mocks.loadSourcingStatus).toHaveBeenCalledWith(
@@ -314,7 +325,10 @@ describe("sourcing status route", () => {
   it("answers 503 for a status that does not match the contract", async () => {
     mocks.loadSourcingStatus.mockResolvedValue({
       outcome: "loaded",
-      status: { ...loaded.status, activeRun: { id: "x", status: "running" } },
+      status: {
+        ...loaded.status,
+        activeRun: { id: "x", source: "exa_search", status: "running" },
+      },
     });
 
     expect((await get()).status).toBe(503);

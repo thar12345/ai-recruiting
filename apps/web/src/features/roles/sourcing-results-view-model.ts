@@ -511,26 +511,19 @@ export function sourcingResultsHref(
   return `/roles/${roleId}/sourcing${query.length === 0 ? "" : `?${query}`}`;
 }
 
-/** Only these keys determine which server result belongs to the live URL.
- * Independent review-list pagination may change without invalidating this
- * read. PRO-327: the chat is one of them, because the same run query reads a
- * different chat's results. PRO-357: `step` and `candidate` are not, because
- * neither changes the server read. */
-const sourcingResultsSignatureKeys = [
-  ...sourcingResultsQueryKeys,
-  "thread",
-] as const;
-
-export function sourcingResultsQuerySignature(
-  params:
-    Readonly<Record<string, string | string[] | undefined>> | URLSearchParams,
-): string {
-  const values = sourcingResultsSignatureKeys.map((key) => {
-    if (params instanceof URLSearchParams) return params.getAll(key);
-    const value = params[key];
-    return value === undefined ? [] : Array.isArray(value) ? value : [value];
-  });
-  return JSON.stringify(values);
+/** Whether any filter narrows the run's rows: the "no matching candidates"
+ * empty state reads this one answer. The legacy Tier filter is hidden for a
+ * checklist run, which has Match/Near-miss bands. */
+export function hasActiveResultsFilters(
+  query: SourcingResultsPageQuery,
+  hideTier: boolean,
+): boolean {
+  return (
+    query.company !== null ||
+    (!hideTier && query.tier !== "all") ||
+    query.score !== "all" ||
+    query.review !== "all"
+  );
 }
 
 /** PRO-357. The one status a candidate shows beside their decision.
@@ -581,49 +574,6 @@ export function candidateStatus(
     kind: "eligibility" as const,
     eligibility: row.eligibility,
   });
-}
-
-/** Everything the Focus list's item draws from a row, its decision and its
- * refusal, as one string: two renders of an item with the same key look the
- * same, so the list can leave the item alone. A field the item starts to draw
- * must be added here, or an edit to it would not show. */
-export function reviewCandidateItemKey(
-  row: Pick<
-    SourcingResultsRowView,
-    | "alsoIn"
-    | "band"
-    | "displayedScore"
-    | "eligibility"
-    | "evaluatedScore"
-    | "fullName"
-    | "fullyScored"
-    | "matchScore"
-    | "resultId"
-    | "review"
-    | "scoringState"
-    | "tier"
-  >,
-  decision: SourcingResultsDecisionView | null,
-  refusal: Readonly<{ code: string; variant: string }> | null,
-): string {
-  return JSON.stringify([
-    row.resultId,
-    row.fullName,
-    row.fullyScored,
-    row.displayedScore,
-    row.matchScore,
-    row.evaluatedScore,
-    row.tier,
-    row.band,
-    row.scoringState,
-    row.eligibility,
-    row.alsoIn,
-    row.review?.reviewDisposition ?? null,
-    decision === null
-      ? null
-      : [decision.action, decision.occurredAt, decision.reasonText],
-    refusal === null ? null : [refusal.code, refusal.variant],
-  ]);
 }
 
 /** PRO-370. Whether a row still awaits a decision the commands would accept: a
@@ -687,43 +637,6 @@ export function focusSelection(
     explicit: false,
     notOnPage: candidateId !== null,
   });
-}
-
-/** PRO-370. The candidate "Approve and next" moves to: the next undecided row
- * after `currentId`, wrapping to the top of the page, skipping every row
- * decided here. When the current row is no longer on the page the search starts
- * at the top. Null when nothing on the page is left to decide. */
-export function nextUndecidedResultId(
-  rows: readonly Pick<SourcingResultsRowView, "resultId" | "review">[],
-  currentId: string | null,
-  decidedIds: ReadonlySet<string>,
-): string | null {
-  const start = rows.findIndex((row) => row.resultId === currentId);
-  for (let step = 1; step <= rows.length; step += 1) {
-    const row = rows[(start + step + rows.length) % rows.length];
-    if (
-      row !== undefined &&
-      row.resultId !== currentId &&
-      !decidedIds.has(row.resultId) &&
-      isUndecidedReviewable(row)
-    ) {
-      return row.resultId;
-    }
-  }
-  return null;
-}
-
-/** PRO-371. The row one step above (`-1`) or below (`1`) `currentId` on the
- * page, decided or not, so the Member can look back at a decision. Null at
- * either end, where moving stops, and when `currentId` is not on the page. */
-export function adjacentResultId(
-  rows: readonly Pick<SourcingResultsRowView, "resultId">[],
-  currentId: string | null,
-  step: 1 | -1,
-): string | null {
-  const index = rows.findIndex((row) => row.resultId === currentId);
-  if (index === -1) return null;
-  return rows[index + step]?.resultId ?? null;
 }
 
 /** PRO-370. The address of the page with `candidate` set (or cleared). It goes

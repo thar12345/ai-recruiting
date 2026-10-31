@@ -1,0 +1,110 @@
+import { useTranslations } from "next-intl";
+
+import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
+
+import { SourcingChat } from "./sourcing-chat";
+import { SourcingChatDrawer } from "./sourcing-chat-drawer";
+import { SourcingChatList } from "./sourcing-chat-list";
+import { SourcingComposerFocusProvider } from "./sourcing-composer-focus";
+import { SourcingStatusPoller } from "./sourcing-status-poller";
+import { SourcingUnavailableCard } from "./sourcing-unavailable-card";
+
+/**
+ * The Role Sourcing tab: one chat. A column of the Role's chats sits beside the
+ * chat of the one in view, and below the `lg` breakpoint the column becomes a
+ * drawer opened from a strip above the chat. Everything the Member does here is
+ * a message in that chat.
+ *
+ * One status poller wraps the list and the chat, so the tab polls once however
+ * many of its regions show work in flight. This is server composition: the view
+ * model is plain data, so only the interactive parts are Client Components.
+ */
+export function SourcingChatScreen({
+  activeImport = null,
+  archived,
+  data,
+}: {
+  /** PRO-462. The Role's LinkedIn import in flight, which keeps the poller
+   * running until its URLs have settled. */
+  activeImport?: Readonly<{ id: string; status: string }> | null;
+  archived: boolean;
+  data: SourcingWorkspaceData;
+}) {
+  const t = useTranslations("Product.Role.sourcing");
+
+  if (data.status !== "ready") {
+    return <SourcingUnavailableCard />;
+  }
+
+  const { view } = data;
+  const activeTurn = view.turns.find((turn) => turn.isActive);
+  const otherChatBusy = view.threads.some(
+    (thread) =>
+      thread.archivedAt === null &&
+      thread.hasActiveTurn &&
+      thread.id !== view.threadId,
+  );
+
+  return (
+    <section
+      aria-label={t("chat.title")}
+      className="flex min-w-0 flex-col gap-4"
+      data-slot="sourcing-workspace"
+    >
+      <SourcingStatusPoller
+        activeImport={activeImport}
+        activeRun={
+          view.activeRun === null
+            ? null
+            : { id: view.activeRun.runId, status: view.activeRun.status }
+        }
+        currentVersionId={view.currentVersionId}
+        otherChatBusy={otherChatBusy}
+        roleId={view.roleId}
+        runActive={view.runActive}
+        threadId={view.threadId}
+        turn={
+          activeTurn === undefined
+            ? null
+            : {
+                id: activeTurn.id,
+                progressDetail: activeTurn.progressDetail,
+                progressLabel: activeTurn.progressLabel,
+                status: activeTurn.status,
+              }
+        }
+        viewedThreadRun={
+          view.latestRun === null
+            ? null
+            : {
+                costCapMicroUsd: view.latestRun.costCapMicroUsd,
+                costMicroUsd: view.latestRun.costMicroUsd,
+                id: view.latestRun.id,
+                source: view.latestRun.source,
+                status: view.latestRun.status,
+              }
+        }
+      >
+        <SourcingComposerFocusProvider>
+          <div className="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+            <div className="hidden min-w-0 flex-col lg:flex lg:border-r lg:pr-4">
+              <SourcingChatList roleArchived={archived} view={view} />
+            </div>
+            <div className="flex min-w-0 flex-col gap-3">
+              <div className="lg:hidden">
+                <SourcingChatDrawer roleArchived={archived} view={view} />
+              </div>
+              {/* Keyed by chat so a draft message, a refusal or a scroll
+                  position never carries from one chat to the next. */}
+              <SourcingChat
+                archived={archived}
+                key={view.threadId ?? "no-thread"}
+                view={view}
+              />
+            </div>
+          </div>
+        </SourcingComposerFocusProvider>
+      </SourcingStatusPoller>
+    </section>
+  );
+}

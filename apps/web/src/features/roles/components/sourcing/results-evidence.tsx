@@ -316,6 +316,21 @@ const growthMeasuredKey = {
 
 /** PRO-313: the same two-label lookup for a company stage and a headcount, so
  * the label is whatever `stageMeasured` says and never an assumption. */
+const fundingStageKey = {
+  pre_seed: "results.why.stages.pre_seed",
+  seed: "results.why.stages.seed",
+  series_a: "results.why.stages.series_a",
+  series_b: "results.why.stages.series_b",
+  series_c: "results.why.stages.series_c",
+  series_d: "results.why.stages.series_d",
+  series_e: "results.why.stages.series_e",
+  series_f: "results.why.stages.series_f",
+  series_g: "results.why.stages.series_g",
+  series_h: "results.why.stages.series_h",
+  growth: "results.why.stages.growth",
+  ipo: "results.why.stages.ipo",
+} as const;
+
 const stageMeasuredKey = {
   today: "results.why.stageToday",
   while_there: "results.why.stageWhileThere",
@@ -380,7 +395,7 @@ export function whyDetails(
           ? t("results.why.lastRaisedUntyped", { date })
           : t("results.why.lastRaisedStage", {
               date,
-              stage: t(`checklist.definitions.stages.${roundStage}`),
+              stage: t(fundingStageKey[roundStage]),
             }),
       );
     } else {
@@ -389,12 +404,12 @@ export function whyDetails(
           ? t("results.why.raisedUntyped", { date })
           : t("results.why.raisedStage", {
               date,
-              stage: t(`checklist.definitions.stages.${roundStage}`),
+              stage: t(fundingStageKey[roundStage]),
             }),
       );
     }
   } else if (evidence.companyStage !== null) {
-    const stage = t(`checklist.definitions.stages.${evidence.companyStage}`);
+    const stage = t(fundingStageKey[evidence.companyStage]);
     details.push(
       measured === null ? stage : t(stageMeasuredKey[measured], { stage }),
     );

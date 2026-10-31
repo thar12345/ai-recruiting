@@ -5,7 +5,7 @@ export const soleThreadViewId = "99999999-9999-4999-8999-999999999999";
 
 export const soleThreadView = Object.freeze({
   activeRun: null,
-  otherApprovedThread: null,
+  locked: false,
   threadArchived: false,
   threadId: soleThreadViewId,
   threadLimit: 10,
@@ -22,6 +22,8 @@ export const soleThreadView = Object.freeze({
       id: soleThreadViewId,
       lastActivityAt: "2026-09-17T00:00:00.000Z",
       lockVersion: "0",
+      newestRunSource: null,
+      running: false,
       threadNumber: 1,
       title: "Fintech SDRs",
     }),
@@ -30,7 +32,7 @@ export const soleThreadView = Object.freeze({
 }) satisfies Pick<
   SourcingWorkspaceView,
   | "activeRun"
-  | "otherApprovedThread"
+  | "locked"
   | "threadArchived"
   | "threadId"
   | "threadLimit"

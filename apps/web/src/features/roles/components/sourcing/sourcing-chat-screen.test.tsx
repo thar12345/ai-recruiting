@@ -1,0 +1,300 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
+import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
+import { renderWithIntl } from "@/test/render-with-intl";
+import { soleThreadView, soleThreadViewId } from "@/test/sourcing-thread-view";
+
+const { pollerProps } = vi.hoisted(() => ({
+  pollerProps: [] as Record<string, unknown>[],
+}));
+
+vi.mock("@/features/roles/sourcing-actions", () => ({
+  archiveSourcingChatThreadAction: vi.fn(async () => ({ status: "idle" })),
+  createSourcingChatThreadAction: vi.fn(async () => ({ status: "idle" })),
+  renameSourcingChatThreadAction: vi.fn(async () => ({ status: "idle" })),
+  restoreSourcingChatThreadAction: vi.fn(async () => ({ status: "idle" })),
+  sendSourcingMessageAction: vi.fn(async () => ({ status: "sent" })),
+  stopSourcingMessageAction: vi.fn(async () => ({
+    memberMessage: null,
+    status: "stopped",
+  })),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(""),
+}));
+vi.mock("next/link", () => import("@/test/next-link-stub"));
+vi.mock("./sourcing-status-poller", () => ({
+  SourcingStatusPoller: function Poller({
+    children,
+    ...props
+  }: { children: ReactNode } & Record<string, unknown>) {
+    pollerProps.push(props);
+    return <div data-testid="poller">{children}</div>;
+  },
+  useSourcingConnectionLost: () => false,
+  useSourcingPollHold: () => undefined,
+}));
+
+import { SourcingChatScreen } from "./sourcing-chat-screen";
+
+const roleId = "11111111-1111-4111-8111-111111111111";
+const otherChat = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+function ready(
+  overrides: Partial<SourcingWorkspaceView> = {},
+): SourcingWorkspaceData {
+  return {
+    status: "ready",
+    view: {
+      ...soleThreadView,
+      brainApproved: true,
+      currentVersionId: null,
+      hasActiveTurn: false,
+      latestRun: null,
+      lockVersion: null,
+      roleId,
+      runActive: false,
+      turns: [],
+      versionMeta: null,
+      ...overrides,
+    },
+  };
+}
+
+function renderScreen(
+  data: SourcingWorkspaceData = ready(),
+  extra: Partial<Parameters<typeof SourcingChatScreen>[0]> = {},
+) {
+  return renderWithIntl(
+    <SourcingChatScreen archived={false} data={data} {...extra} />,
+  );
+}
+
+describe("SourcingChatScreen", () => {
+  beforeEach(() => {
+    pollerProps.length = 0;
+  });
+
+  it("says so when the read failed, and draws no chat", () => {
+    renderScreen({ status: "unavailable" });
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.queryByRole("log")).toBeNull();
+    expect(screen.queryByRole("navigation")).toBeNull();
+  });
+
+  it("is one region named for the chat, holding the list, the strip and the chat", () => {
+    renderScreen();
+
+    const region = screen.getByRole("region", { name: "Sourcing agent" });
+    expect(region).toHaveAttribute("data-slot", "sourcing-workspace");
+    expect(
+      within(region).getByRole("navigation", { name: "Chats" }),
+    ).toBeInTheDocument();
+    expect(
+      within(region).getByRole("button", { name: /^Open chat list/u }),
+    ).toBeInTheDocument();
+    expect(
+      within(region).getByRole("log", { name: "Sourcing chat" }),
+    ).toBeInTheDocument();
+    expect(
+      within(region).getByRole("heading", { name: "Who are we looking for?" }),
+    ).toBeInTheDocument();
+  });
+
+  it("has no Set up or Review step, checklist, strategy card, footer or results", () => {
+    renderScreen();
+
+    expect(screen.queryByRole("navigation", { name: "Steps" })).toBeNull();
+    expect(screen.queryByText("Set up search")).toBeNull();
+    expect(screen.queryByText("Review candidates")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Run/u })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Analy[sz]e/u })).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
+  });
+
+  it("is two columns from the desktop breakpoint: a fixed-width list beside the chat", () => {
+    renderScreen();
+
+    const column = screen.getByRole("navigation", {
+      name: "Chats",
+    }).parentElement!;
+    expect(column).toHaveClass("hidden", "lg:flex", "lg:border-r");
+    expect(column.parentElement).toHaveClass(
+      "grid",
+      "lg:grid-cols-[16rem_minmax(0,1fr)]",
+    );
+    expect(column.nextElementSibling).toContainElement(screen.getByRole("log"));
+  });
+
+  it("shows the strip only below the desktop breakpoint", () => {
+    renderScreen();
+    expect(
+      screen.getByRole("button", { name: /^Open chat list/u }).parentElement,
+    ).toHaveClass("lg:hidden");
+    expect(
+      screen.getByRole("button", { name: /^Open chat list/u }),
+    ).toHaveClass("lg:hidden");
+  });
+
+  it("keys the chat by thread, so a draft never carries to another chat", () => {
+    const { rerender } = renderScreen();
+    fireEvent.change(screen.getByLabelText("Message the sourcing agent"), {
+      target: { value: "half a thought" },
+    });
+    expect(screen.getByLabelText("Message the sourcing agent")).toHaveValue(
+      "half a thought",
+    );
+
+    const other = ready({ threadId: otherChat });
+    rerender(<SourcingChatScreen archived={false} data={other} />);
+
+    expect(screen.getByLabelText("Message the sourcing agent")).toHaveValue("");
+  });
+
+  it("locks a Crust-era chat: the notice ends the transcript and the composer is disabled", () => {
+    renderScreen(ready({ locked: true }));
+
+    expect(
+      within(screen.getByRole("log")).getByText(
+        "This chat was made with the previous search. Start a new persona to search again.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Message the sourcing agent")).toBeDisabled();
+  });
+
+  it("disables the composer of an archived Role", () => {
+    renderScreen(ready(), { archived: true });
+    expect(screen.getByLabelText("Message the sourcing agent")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "New persona" })).toBeDisabled();
+  });
+
+  describe("the one status poller", () => {
+    it("is mounted once around the list and the chat", () => {
+      renderScreen();
+      expect(screen.getAllByTestId("poller")).toHaveLength(1);
+      expect(
+        within(screen.getByTestId("poller")).getByRole("log"),
+      ).toBeInTheDocument();
+    });
+
+    it("tells the poller what the page shows: the chat, the Role's search and the viewed chat's run", () => {
+      renderScreen(
+        ready({
+          activeRun: {
+            ownedByViewedThread: true,
+            runId: "run-1",
+            runNumber: 2,
+            status: "running",
+            strategyId: soleThreadViewId,
+            threadNumber: 1,
+            threadTitle: null,
+          },
+          currentVersionId: "version-1",
+          latestRun: {
+            completedAt: null,
+            costCapMicroUsd: 2_500_000,
+            costMicroUsd: 97_000,
+            createdAt: "2026-10-30T00:00:00.000Z",
+            failureCode: null,
+            id: "run-1",
+            queryVariantCap: 3,
+            runNumber: 2,
+            source: "exa_search",
+            status: "running",
+            strategyVersionId: "version-1",
+          },
+          runActive: true,
+        }),
+      );
+
+      expect(pollerProps.at(-1)).toMatchObject({
+        activeRun: { id: "run-1", status: "running" },
+        currentVersionId: "version-1",
+        otherChatBusy: false,
+        roleId,
+        runActive: true,
+        threadId: soleThreadViewId,
+        turn: null,
+        viewedThreadRun: {
+          costCapMicroUsd: 2_500_000,
+          costMicroUsd: 97_000,
+          id: "run-1",
+          source: "exa_search",
+          status: "running",
+        },
+      });
+    });
+
+    it("hands it the viewed chat's turn in flight", () => {
+      renderScreen(
+        ready({
+          hasActiveTurn: true,
+          turns: [
+            {
+              agentReply: null,
+              answers: null,
+              assumptions: [],
+              components: [],
+              costMicroUsd: 0,
+              createdAt: "2026-10-30T00:00:00.000Z",
+              envelopeVersion: 6,
+              errorCode: null,
+              estimate: null,
+              id: "turn-1",
+              intent: null,
+              isActive: true,
+              isSystem: false,
+              memberMessage: "Find AEs",
+              preview: null,
+              progressDetail: "Ramp",
+              progressLabel: "looking_up",
+              questions: null,
+              status: "processing",
+              webSources: [],
+            },
+          ],
+        }),
+      );
+      expect(pollerProps.at(-1)).toMatchObject({
+        turn: {
+          id: "turn-1",
+          progressDetail: "Ramp",
+          progressLabel: "looking_up",
+          status: "processing",
+        },
+      });
+    });
+
+    it("says when another open chat is busy, and ignores an archived one", () => {
+      const busy = {
+        ...soleThreadView.threads[0]!,
+        hasActiveTurn: true,
+        id: otherChat,
+        running: true,
+      };
+      renderScreen(ready({ threads: [...soleThreadView.threads, busy] }));
+      expect(pollerProps.at(-1)).toMatchObject({ otherChatBusy: true });
+
+      renderScreen(
+        ready({
+          threads: [
+            ...soleThreadView.threads,
+            { ...busy, archivedAt: "2026-10-01T00:00:00.000Z" },
+          ],
+        }),
+      );
+      expect(pollerProps.at(-1)).toMatchObject({ otherChatBusy: false });
+    });
+
+    it("passes the LinkedIn import in flight through", () => {
+      renderScreen(ready(), { activeImport: { id: "i1", status: "running" } });
+      expect(pollerProps.at(-1)).toMatchObject({
+        activeImport: { id: "i1", status: "running" },
+      });
+    });
+  });
+});

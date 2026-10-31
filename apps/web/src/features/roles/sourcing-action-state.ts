@@ -1,64 +1,16 @@
 /**
- * What removing a filter chip tells the Member who removed it.
+ * What each Sourcing action tells the Member who ran it.
  *
- * It exists apart from `sourcing-actions.ts` so the client component can
- * import the union without dragging that module's `server-only` imports into
- * the browser bundle, following `sequence-action-state.ts`.
+ * It exists apart from `sourcing-actions.ts` so a client component can import
+ * the unions without dragging that module's `server-only` imports into the
+ * browser bundle, following `sequence-action-state.ts`.
  */
-
-export type SourcingActionErrorCode =
-  | "conflict"
-  | "invalid-request"
-  | "not-found"
-  | "role-brain-not-approved"
-  | "role-locked"
-  | "run-active"
-  | "unavailable";
-
-export type SourcingActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ code: SourcingActionErrorCode; status: "error" }>
-  | Readonly<{
-      lockVersion: string;
-      status: "success";
-      versionId: string;
-      versionNumber: number;
-    }>;
-
-export const idleSourcingActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingActionState);
-
-/**
- * S5a (PRO-303). What saving a checklist tuning edit (an allowance, a
- * preference weight, or a definition) tells the Member who saved it. Shares
- * `SourcingActionErrorCode` exactly, since `save_sourcing_checklist_tuning`
- * reuses `save_sourcing_strategy_edit`'s own compare-and-swap; `success`
- * additionally names whether the save also triggered a zero-cost rescore of
- * the Role's newest completed checklist run, so the card can say "re-checking
- * scanned people" only when that actually happened.
- */
-export type SourcingChecklistTuningActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ code: SourcingActionErrorCode; status: "error" }>
-  | Readonly<{
-      lockVersion: string;
-      rescoreTriggered: boolean;
-      status: "success";
-      versionId: string;
-      versionNumber: number;
-    }>;
-
-export const idleSourcingChecklistTuningActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingChecklistTuningActionState);
 
 /**
  * What approving or withdrawing approval tells the Member who acted.
  *
  * `success` carries which direction landed rather than replaying the request:
- * a stale conflict already refreshes the page before this is read, following
- * `removeSourcingStrategyFilterAction`.
+ * a stale conflict already refreshes the page before this is read.
  */
 export type SourcingApprovalActionErrorCode =
   | "conflict"
@@ -124,64 +76,6 @@ export type SourcingChatStopActionState =
 export const idleSourcingChatStopActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingChatStopActionState);
-
-/**
- * PRO-467. What asking for an analysis of the current strategy tells the
- * Member who asked. Like `sent` on a chat message it carries nothing: the
- * analysis is a persisted turn that the Sourcing tab's poller follows, and its
- * progress and result appear in the analysis dialog, not in the chat.
- * `strategy-empty` is the refusal unique to an analysis: a chat with no saved
- * strategy has nothing to assess.
- */
-export type SourcingAnalysisActionErrorCode =
-  | "invalid-request"
-  | "not-found"
-  | "role-brain-not-approved"
-  | "role-locked"
-  | "strategy-empty"
-  | "strategy-not-checklist"
-  | "turn-in-flight"
-  | "unavailable";
-
-export type SourcingAnalysisActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ code: SourcingAnalysisActionErrorCode; status: "error" }>
-  | Readonly<{ status: "sent" }>;
-
-export const idleSourcingAnalysisActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingAnalysisActionState);
-
-/**
- * PRO-467. What applying, dismissing or restoring one suggestion tells the
- * Member. `stale` is the refusal that matters: the checklist changed since the
- * analysis, the change no longer fits it, and nothing was written. The card
- * shows its status from the next page read, so success carries only what the
- * button needs to say meanwhile.
- */
-export type SourcingAnalysisSuggestionActionErrorCode =
-  | "applied"
-  | "conflict"
-  | "dismissed"
-  | "invalid-request"
-  | "not-found"
-  | "role-brain-not-approved"
-  | "role-locked"
-  | "stale"
-  | "unavailable";
-
-export type SourcingAnalysisSuggestionActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{
-      code: SourcingAnalysisSuggestionActionErrorCode;
-      status: "error";
-    }>
-  | Readonly<{ result: "applied"; status: "success"; versionNumber: number }>
-  | Readonly<{ result: "dismissed" | "restored"; status: "success" }>;
-
-export const idleSourcingAnalysisSuggestionActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingAnalysisSuggestionActionState);
 
 /**
  * S4 (PRO-304). What answering a bundled clarifying question tells the

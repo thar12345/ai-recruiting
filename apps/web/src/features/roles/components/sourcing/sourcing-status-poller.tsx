@@ -2,7 +2,6 @@
 
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -23,6 +22,7 @@ import {
 const pollIntervalMilliseconds = 2_000;
 const maximumPolls = 240;
 const maximumStaleRefreshes = 3;
+const memberLostStatuses: ReadonlySet<number> = new Set([401, 403, 404]);
 
 /** The run the results show, as the render that registered it saw it. */
 export type SourcingStatusRunRegistration = Readonly<{
@@ -37,85 +37,15 @@ export type SourcingStatusRunRegistration = Readonly<{
   waitingForRepair: boolean;
 }>;
 
-/**
- * `derived` marks an address the page computes for itself (the resolved band,
- * the pinned step) rather than one the Member chose. `basedOn` is the search it
- * was computed from. With it, the write changes only what the page changed
- * relative to that search: a parameter the page left alone keeps its live value,
- * so a choice made since is not undone, and a parameter the page dropped from
- * it is removed. Without it, the write only adds or changes the parameters it
- * names.
- */
-export type SourcingAddressWriteOptions = Readonly<{
-  basedOn?: string;
-  derived?: boolean;
-}>;
-
 type PollerContext = Readonly<{
   acquireHold: () => () => void;
+  /** True once the status route answered 401, 403 or 404: the Member no
+   * longer sees this Role, so the page will not update until it is reloaded. */
+  connectionLost: boolean;
   registerRun: (run: SourcingStatusRunRegistration | null) => void;
-  writeAddress: (url: string, options?: SourcingAddressWriteOptions) => void;
-}>;
-
-/** An address waiting for the pending action or refresh to end. It keeps the
- * parameters wanted, not the href it was asked for, and the live address it was
- * parked against, so it is dropped when the Member has moved since. */
-type ParkedAddress = Readonly<{
-  base: string;
-  pathname: string;
-  search: URLSearchParams;
 }>;
 
 const SourcingStatusPollerContext = createContext<PollerContext | null>(null);
-
-function replaceAddress(url: string) {
-  history.replaceState(null, "", url);
-}
-
-function liveAddress(): string {
-  return `${location.pathname}${location.search}`;
-}
-
-function baseOf(
-  options: SourcingAddressWriteOptions | undefined,
-): URLSearchParams | null {
-  return options?.basedOn === undefined
-    ? null
-    : new URLSearchParams(options.basedOn);
-}
-
-function addressOf(pathname: string, search: URLSearchParams): string {
-  const query = search.toString();
-  return query === "" ? pathname : `${pathname}?${query}`;
-}
-
-function sameValues(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((value, index) => value === b[index]);
-}
-
-/**
- * Lays an address the page computed (`target`, from the search `base`) over the
- * live search. The target's parameters come first in the target's order.
- */
-function withDerived(
-  live: URLSearchParams,
-  target: URLSearchParams,
-  base: URLSearchParams | null,
-): URLSearchParams {
-  const merged = new URLSearchParams();
-  for (const key of new Set(target.keys())) {
-    const wanted = target.getAll(key);
-    const changed = base === null || !sameValues(wanted, base.getAll(key));
-    for (const value of changed ? wanted : live.getAll(key)) {
-      merged.append(key, value);
-    }
-  }
-  for (const key of new Set(live.keys())) {
-    if (target.has(key) || base?.has(key) === true) continue;
-    for (const value of live.getAll(key)) merged.append(key, value);
-  }
-  return merged;
-}
 
 function sameRegistration(
   a: SourcingStatusRunRegistration | null,
@@ -149,6 +79,14 @@ export type SourcingStatusRender = Readonly<{
     progressLabel: string;
     status: string;
   }> | null;
+  /** PRO-481. The viewed chat's newest search run, as the page shows it. */
+  viewedThreadRun: Readonly<{
+    costCapMicroUsd: number | null;
+    costMicroUsd: number;
+    id: string;
+    source: string;
+    status: string;
+  }> | null;
 }>;
 
 /**
@@ -178,6 +116,19 @@ function differsFromRender(
     render.activeRun !== null &&
     (status.activeRun?.id !== render.activeRun.id ||
       status.activeRun.status !== render.activeRun.status)
+  ) {
+    return true;
+  }
+  const viewedRun = render.viewedThreadRun;
+  if ((viewedRun === null) !== (status.viewedThreadRun === null)) return true;
+  if (
+    viewedRun !== null &&
+    status.viewedThreadRun !== null &&
+    (status.viewedThreadRun.id !== viewedRun.id ||
+      status.viewedThreadRun.status !== viewedRun.status ||
+      status.viewedThreadRun.source !== viewedRun.source ||
+      status.viewedThreadRun.costMicroUsd !== viewedRun.costMicroUsd ||
+      status.viewedThreadRun.costCapMicroUsd !== viewedRun.costCapMicroUsd)
   ) {
     return true;
   }
@@ -228,7 +179,9 @@ function differsFromRender(
  *
  * An answer of 401, 403 or 404, or one that is not the contract, stops the
  * poller: the Member no longer sees this Role, or the route is not the one this
- * build expects. A 5xx or a network failure tries again on the next tick.
+ * build expects. A 401, 403, 404 or a redirect also sets `connectionLost`,
+ * which the chat shows as a quiet line; a contract mismatch stays silent. A 5xx or a network
+ * failure tries again on the next tick.
  */
 export function SourcingStatusPoller({
   activeImport,
@@ -240,6 +193,7 @@ export function SourcingStatusPoller({
   runActive,
   threadId,
   turn,
+  viewedThreadRun,
 }: Readonly<{
   /** The Role's one LinkedIn import in flight, as the page shows it. */
   activeImport: SourcingStatusRender["activeImport"];
@@ -256,14 +210,16 @@ export function SourcingStatusPoller({
   threadId: string | null;
   /** The viewed thread's pending or running turn, as the page shows it. */
   turn: SourcingStatusRender["turn"];
+  /** The viewed thread's newest search run, as the page shows it. */
+  viewedThreadRun: SourcingStatusRender["viewedThreadRun"];
 }>) {
   const router = useRouter();
   const [refreshPending, startRefresh] = useTransition();
   const [run, setRun] = useState<SourcingStatusRunRegistration | null>(null);
+  const [connectionLost, setConnectionLost] = useState(false);
 
   const holds = useRef(0);
   const refreshPendingRef = useRef(false);
-  const parkedAddress = useRef<ParkedAddress | null>(null);
   const lastFetchAt = useRef(Number.NEGATIVE_INFINITY);
 
   const active =
@@ -285,6 +241,8 @@ export function SourcingStatusPoller({
     activeRun?.status ?? null,
     turn?.id ?? null,
     turn?.status ?? null,
+    viewedThreadRun?.id ?? null,
+    viewedThreadRun?.status ?? null,
     otherChatBusy,
     run?.runId ?? null,
     run?.status ?? null,
@@ -305,6 +263,7 @@ export function SourcingStatusPoller({
     runActive,
     threadId,
     turn,
+    viewedThreadRun,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -318,20 +277,10 @@ export function SourcingStatusPoller({
       runActive,
       threadId,
       turn,
+      viewedThreadRun,
     };
     refreshPendingRef.current = refreshPending;
   });
-
-  const flushAddress = useCallback(() => {
-    if (holds.current > 0 || refreshPendingRef.current) return;
-    const parked = parkedAddress.current;
-    parkedAddress.current = null;
-    // A move since the address was parked, even within the same page, leaves
-    // its parameters meaningless.
-    if (parked === null || liveAddress() !== parked.base) return;
-    const next = addressOf(parked.pathname, parked.search);
-    if (next !== parked.base) replaceAddress(next);
-  }, []);
 
   const context = useMemo<PollerContext>(
     () => ({
@@ -342,61 +291,16 @@ export function SourcingStatusPoller({
           if (released) return;
           released = true;
           holds.current -= 1;
-          flushAddress();
         };
       },
+      connectionLost,
       registerRun: (next) =>
         setRun((previous) =>
           sameRegistration(previous, next) ? previous : next,
         ),
-      writeAddress: (url, options) => {
-        const derived = options?.derived === true;
-        const target = new URL(url, location.href);
-        const idle = holds.current === 0 && !refreshPendingRef.current;
-        const current = parkedAddress.current;
-        const parked =
-          current !== null && current.base === liveAddress() ? current : null;
-        if (idle && parked === null) {
-          parkedAddress.current = null;
-          if (!derived) {
-            replaceAddress(url);
-            return;
-          }
-          const next = addressOf(
-            location.pathname,
-            withDerived(
-              new URLSearchParams(location.search),
-              target.searchParams,
-              baseOf(options),
-            ),
-          );
-          if (next !== liveAddress()) replaceAddress(next);
-          return;
-        }
-        if (target.pathname !== location.pathname) return;
-        // Only the latest chosen address is kept, and a derived one is laid
-        // over it, so an address the page computed while another was waiting
-        // cannot drop what the Member chose.
-        const base = parked ?? {
-          base: liveAddress(),
-          pathname: location.pathname,
-          search: new URLSearchParams(location.search),
-        };
-        parkedAddress.current = {
-          ...base,
-          search: derived
-            ? withDerived(base.search, target.searchParams, baseOf(options))
-            : new URLSearchParams(target.searchParams),
-        };
-        if (idle) flushAddress();
-      },
     }),
-    [flushAddress],
+    [connectionLost],
   );
-
-  useEffect(() => {
-    if (!refreshPending) flushAddress();
-  }, [flushAddress, refreshPending]);
 
   useEffect(() => {
     if (!active) return;
@@ -480,6 +384,15 @@ export function SourcingStatusPoller({
         if (signal.aborted) return;
         if (response.status >= 500) return;
         if (!response.ok) {
+          // The Member no longer sees this Role, or their session ended and
+          // the route redirected (which `redirect: "manual"` reports as an
+          // opaque redirect, not a status).
+          if (
+            memberLostStatuses.has(response.status) ||
+            response.type === "opaqueredirect"
+          ) {
+            setConnectionLost(true);
+          }
           stop();
           return;
         }
@@ -494,6 +407,7 @@ export function SourcingStatusPoller({
         // An action began while the request was out: leave the baseline as it
         // was and compare again on the next tick.
         if (holds.current > 0 || refreshPendingRef.current) return;
+        setConnectionLost(false);
         settle(parsed.data, key);
       } catch {
         // A network failure, or a body that is not JSON, is tried again.
@@ -521,15 +435,6 @@ export function SourcingStatusPoller({
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [active, startRefresh, watchedFacts]);
-
-  // Nothing waits for an address once the screen is gone. A layout effect, so
-  // it runs before the holds below it release and try to flush one.
-  useLayoutEffect(
-    () => () => {
-      parkedAddress.current = null;
-    },
-    [],
-  );
 
   return (
     <SourcingStatusPollerContext value={context}>
@@ -593,18 +498,9 @@ export function useSourcingStatusRun(
 }
 
 /**
- * The function that writes the address bar without a request. It writes at
- * once when nothing is pending; otherwise it keeps only the latest address and
- * writes it when the pending action or refresh is done, because
- * `history.replaceState` makes Next discard work in flight; the waiting address
- * is dropped if the Member has moved in the meantime. A `derived` address adds
- * or changes the parameters it names and never removes one. Outside the poller
- * it writes at once.
+ * True once the status route said this Member no longer sees the Role (401,
+ * 403 or 404) and the poller stopped. Outside the poller it is false.
  */
-export function useSourcingAddressWriter(): (
-  url: string,
-  options?: SourcingAddressWriteOptions,
-) => void {
-  const context = useContext(SourcingStatusPollerContext);
-  return context === null ? replaceAddress : context.writeAddress;
+export function useSourcingConnectionLost(): boolean {
+  return useContext(SourcingStatusPollerContext)?.connectionLost ?? false;
 }

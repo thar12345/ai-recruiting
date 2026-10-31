@@ -8,13 +8,13 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 
-import type {
-  SourcingResultsPageQuery,
-  SourcingResultsView,
+import {
+  hasActiveResultsFilters,
+  type SourcingResultsPageQuery,
+  type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
 import type { Translate } from "./results-evidence";
-import { hasActiveResultsFilters } from "./results-filters";
 
 export function ResultsEmptyCard({
   description,

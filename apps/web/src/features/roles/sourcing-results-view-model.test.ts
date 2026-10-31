@@ -5,17 +5,14 @@ import type {
   SourcingRunResultsPageResult,
 } from "@provena/application";
 import {
-  adjacentResultId,
   candidateStatus,
   decisionControlsShown,
   focusSelection,
+  hasActiveResultsFilters,
   isUndecidedReviewable,
-  nextUndecidedResultId,
   parseSourcingResultsPage,
-  reviewCandidateItemKey,
   sourcingCandidateHref,
   sourcingResultsHref,
-  sourcingResultsQuerySignature,
   toSourcingResultsDecisionPresentation,
   toSourcingResultsReviewRowView,
   toSourcingResultsView,
@@ -231,19 +228,6 @@ describe("Sourcing results URL", () => {
       "/roles/role-1/sourcing?step=review&resultsPage=3&resultsView=cards",
     );
   });
-  it("changes the results signature when the Decision filter or the view changes (PRO-329)", () => {
-    const base = sourcingResultsQuerySignature(new URLSearchParams("run=r"));
-    expect(
-      sourcingResultsQuerySignature(
-        new URLSearchParams("run=r&resultsReview=approved"),
-      ),
-    ).not.toBe(base);
-    expect(
-      sourcingResultsQuerySignature(
-        new URLSearchParams("run=r&resultsView=cards"),
-      ),
-    ).not.toBe(base);
-  });
   it("keeps the chat in the URL and pins it beside a pinned run (PRO-327)", () => {
     // A chat already in the URL is never touched, whatever else changes.
     expect(
@@ -263,14 +247,6 @@ describe("Sourcing results URL", () => {
     expect(
       sourcingResultsHref("role-1", "", defaults, undefined, "chat-a"),
     ).toBe("/roles/role-1/sourcing?thread=chat-a");
-  });
-  it("does not match a signature across chats (PRO-327)", () => {
-    expect(sourcingResultsQuerySignature({ thread: "chat-a" })).not.toBe(
-      sourcingResultsQuerySignature(new URLSearchParams("thread=chat-b")),
-    );
-    expect(sourcingResultsQuerySignature({ thread: "chat-a" })).toBe(
-      sourcingResultsQuerySignature(new URLSearchParams("thread=chat-a")),
-    );
   });
   it("drops the open candidate on a page, filter or band change and keeps the step (PRO-357)", () => {
     const search = "thread=chat-a&step=review&candidate=row-1&resultsPage=2";
@@ -314,30 +290,6 @@ describe("Sourcing results URL", () => {
     expect(
       sourcingResultsHref("role-1", search, defaults, undefined, undefined, {}),
     ).toBe("/roles/role-1/sourcing?step=review");
-  });
-  it("leaves the results signature unchanged by the step and the open candidate (PRO-357)", () => {
-    const base = sourcingResultsQuerySignature({ run: "r", resultsPage: "2" });
-    expect(
-      sourcingResultsQuerySignature({
-        run: "r",
-        resultsPage: "2",
-        step: "review",
-        candidate: "row-1",
-      }),
-    ).toBe(base);
-    expect(
-      sourcingResultsQuerySignature(
-        new URLSearchParams("candidate=row-1&step=setup&resultsPage=2&run=r"),
-      ),
-    ).toBe(base);
-  });
-  it("matches server and live URL signatures only for the same results state", () => {
-    expect(sourcingResultsQuerySignature({ run: "r", resultsPage: "2" })).toBe(
-      sourcingResultsQuerySignature(new URLSearchParams("resultsPage=2&run=r")),
-    );
-    expect(sourcingResultsQuerySignature({ resultsPage: "2" })).not.toBe(
-      sourcingResultsQuerySignature(new URLSearchParams("resultsPage=3")),
-    );
   });
 });
 
@@ -930,63 +882,6 @@ describe("Focus selection helpers (PRO-370)", () => {
     });
   });
 
-  describe("nextUndecidedResultId", () => {
-    const rows = [
-      undecided("a"),
-      undecided("b"),
-      approved("c"),
-      undecided("d"),
-    ];
-
-    it("moves to the next undecided row, skipping a decided one", () => {
-      expect(nextUndecidedResultId(rows, "b", new Set(["b"]))).toBe("d");
-    });
-
-    it("wraps to the top of the page", () => {
-      expect(nextUndecidedResultId(rows, "d", new Set(["d"]))).toBe("a");
-    });
-
-    it("skips rows decided here that the page has not caught up with", () => {
-      expect(nextUndecidedResultId(rows, "a", new Set(["a", "b"]))).toBe("d");
-    });
-
-    it("never returns the current row and returns null when nothing is left", () => {
-      expect(
-        nextUndecidedResultId(rows, "a", new Set(["a", "b", "d"])),
-      ).toBeNull();
-      expect(
-        nextUndecidedResultId([undecided("a")], "a", new Set()),
-      ).toBeNull();
-    });
-
-    it("starts at the top when the current row left the page", () => {
-      expect(nextUndecidedResultId(rows, "gone", new Set(["gone"]))).toBe("a");
-      expect(nextUndecidedResultId(rows, null, new Set())).toBe("a");
-    });
-  });
-
-  describe("adjacentResultId", () => {
-    const rows = [undecided("a"), approved("b"), undecided("c")];
-
-    it("steps down and up the page, decided rows included", () => {
-      expect(adjacentResultId(rows, "a", 1)).toBe("b");
-      expect(adjacentResultId(rows, "b", 1)).toBe("c");
-      expect(adjacentResultId(rows, "c", -1)).toBe("b");
-      expect(adjacentResultId(rows, "b", -1)).toBe("a");
-    });
-
-    it("stops at either end of the page instead of wrapping", () => {
-      expect(adjacentResultId(rows, "c", 1)).toBeNull();
-      expect(adjacentResultId(rows, "a", -1)).toBeNull();
-    });
-
-    it("has no neighbour for a row that is not on the page", () => {
-      expect(adjacentResultId(rows, "gone", 1)).toBeNull();
-      expect(adjacentResultId(rows, null, -1)).toBeNull();
-      expect(adjacentResultId([], "a", 1)).toBeNull();
-    });
-  });
-
   describe("sourcingCandidateHref", () => {
     it("writes the candidate before the results keys, where the canonicalizer keeps it", () => {
       const search = "step=review&thread=chat-a&run=run-a&resultsBand=match";
@@ -1031,88 +926,25 @@ describe("Focus selection helpers (PRO-370)", () => {
   });
 });
 
-describe("reviewCandidateItemKey", () => {
-  const decision: SourcingResultsDecisionView = {
-    action: "approve",
-    actorDisplayName: "Reviewer",
-    actorMemberId: "55555555-5555-4555-8555-555555555555",
-    note: "not drawn",
-    occurredAt: "2026-10-08T23:29:44.628Z",
-    reasonText: "Strong trajectory",
-  };
-  const candidate = {
-    alsoIn: null,
-    band: null,
-    displayedScore: 83.2,
-    eligibility: "eligible" as const,
-    evaluatedScore: 79.9999,
-    fullName: "Jane Doe",
-    fullyScored: true,
-    matchScore: 83.2,
-    resultId: "result-1",
-    review: { reviewDisposition: "pending" as const },
-    scoringState: null,
-    tier: 2,
-  };
-  const key = (
-    overrides: Record<string, unknown> = {},
-    stored: SourcingResultsDecisionView | null = null,
-    refusal: Readonly<{ code: string; variant: string }> | null = null,
-  ) =>
-    reviewCandidateItemKey(
-      { ...candidate, ...overrides } as Parameters<
-        typeof reviewCandidateItemKey
-      >[0],
-      stored,
-      refusal,
-    );
-
-  it("is the same for the same values in new objects", () => {
-    expect(key()).toBe(key({ review: { reviewDisposition: "pending" } }));
-    expect(key({}, { ...decision })).toBe(key({}, { ...decision }));
-    expect(key({}, null, { code: "invalid", variant: "approve" })).toBe(
-      key({}, null, { code: "invalid", variant: "approve" }),
-    );
-    expect(key({ alsoIn: { threadId: "t", runNumber: 2 } })).toBe(
-      key({ alsoIn: { threadId: "t", runNumber: 2 } }),
-    );
+describe("hasActiveResultsFilters", () => {
+  it("is false for the defaults", () => {
+    expect(hasActiveResultsFilters(defaults, false)).toBe(false);
   });
 
   it.each([
-    ["resultId", { resultId: "result-2" }],
-    ["fullName", { fullName: "Jane Roe" }],
-    ["fullyScored", { fullyScored: false }],
-    ["displayedScore", { displayedScore: 70 }],
-    ["matchScore", { matchScore: 70 }],
-    ["evaluatedScore", { evaluatedScore: 70 }],
-    ["tier", { tier: 3 }],
-    ["band", { band: "match" }],
-    ["scoringState", { scoringState: "pending" }],
-    ["eligibility", { eligibility: "awaiting_judgement" }],
-    ["alsoIn", { alsoIn: { threadId: "t", runNumber: 2 } }],
-    ["reviewDisposition", { review: { reviewDisposition: "approved" } }],
-    ["no review", { review: null }],
-  ])("changes with the row's %s", (_name, overrides) => {
-    expect(key(overrides)).not.toBe(key());
+    ["a company", { company: "unknown" }],
+    ["a tier", { tier: "1" }],
+    ["a score", { score: "80_plus" }],
+    ["a decision", { review: "approved" }],
+  ])("is true for %s", (_name, patch) => {
+    expect(
+      hasActiveResultsFilters({ ...defaults, ...patch } as never, false),
+    ).toBe(true);
   });
 
-  it.each([
-    ["action", { ...decision, action: "reject" as const }],
-    ["time", { ...decision, occurredAt: "2026-10-09T00:00:00.000Z" }],
-    ["reason", { ...decision, reasonText: "Too senior" }],
-  ])("changes with the decision's %s", (_name, changed) => {
-    expect(key({}, changed)).not.toBe(key({}, decision));
-    expect(key({}, decision)).not.toBe(key());
-  });
-
-  it("changes with the refusal's code and kind", () => {
-    const refused = key({}, null, { code: "invalid", variant: "approve" });
-    expect(refused).not.toBe(key());
-    expect(key({}, null, { code: "conflict", variant: "approve" })).not.toBe(
-      refused,
-    );
-    expect(key({}, null, { code: "invalid", variant: "reject" })).not.toBe(
-      refused,
-    );
+  it("ignores the legacy tier on a checklist run, which has bands", () => {
+    expect(
+      hasActiveResultsFilters({ ...defaults, tier: "1" } as never, true),
+    ).toBe(false);
   });
 });

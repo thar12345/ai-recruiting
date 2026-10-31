@@ -8,7 +8,6 @@ import {
   CalibrationCardSkeleton,
   CandidateProfileSkeleton,
   LinkedInImportCardSkeleton,
-  SourcingResultsSkeleton,
   SourcingSkeleton,
 } from "./sourcing-skeleton";
 
@@ -55,25 +54,36 @@ describe("LinkedInImportCardSkeleton", () => {
   });
 });
 
-describe("the Sourcing tab's other skeletons", () => {
-  it("keeps the step pills and the results skeleton on Review", () => {
-    renderWithIntl(<SourcingSkeleton step="review" />);
+describe("SourcingSkeleton", () => {
+  it("is a busy region named for the chat", () => {
+    renderWithIntl(<SourcingSkeleton />);
 
     expect(
       screen.getByRole("region", {
-        name: englishMessages.Product.Role.sourcing.results.title,
+        name: englishMessages.Product.Role.sourcing.chat.title,
       }),
     ).toHaveAttribute("aria-busy", "true");
   });
 
-  it("labels the results skeleton for assistive technology", () => {
-    renderWithIntl(<SourcingResultsSkeleton />);
+  it("draws a list of three chats, two transcript bubbles and a composer, all still for reduced motion", () => {
+    const { container } = renderWithIntl(<SourcingSkeleton />);
 
-    expect(
-      screen.getByRole("region", {
-        name: englishMessages.Product.Role.sourcing.results.title,
-      }),
-    ).toHaveAttribute("aria-busy", "true");
+    const blocks = [
+      ...container.querySelectorAll<HTMLElement>('[data-slot="skeleton"]'),
+    ];
+    // New persona, three chats, two bubbles and the composer.
+    expect(blocks).toHaveLength(7);
+    for (const block of blocks) {
+      expect(block).toHaveClass("motion-reduce:animate-none");
+      expect(block.closest('[aria-hidden="true"]')).not.toBeNull();
+    }
+  });
+
+  it("holds no step pills or results: the Review step is gone", () => {
+    renderWithIntl(<SourcingSkeleton />);
+
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.getAllByRole("region")).toHaveLength(1);
   });
 });
 
