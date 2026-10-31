@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  sourcingChecklistEvidenceV6Schema,
+  sourcingChecklistEvidenceV7Schema,
   sourcingSearchSpecSchema,
   type SourcingChecklistEvidence,
   type SourcingChecklistSpec,
@@ -146,7 +146,7 @@ describe("inferred gender requirement (PRO-310)", () => {
     });
     expect(result.band).toBe("match");
     expect(
-      sourcingChecklistEvidenceV6Schema.safeParse(result.checklistEvidence)
+      sourcingChecklistEvidenceV7Schema.safeParse(result.checklistEvidence)
         .success,
     ).toBe(true);
   });

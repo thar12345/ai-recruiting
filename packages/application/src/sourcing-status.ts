@@ -66,6 +66,15 @@ export interface SourcingStatusThreadRun {
   readonly status: string;
 }
 
+/** What the viewed chat's newest search has spent and may spend: dollars for
+ * an Exa search, whose cap is the run's own. A Crust search reports zero spent
+ * and no cap here, since it is capped in credits. */
+export interface SourcingStatusThreadRunCost {
+  readonly costCapMicroUsd: number | null;
+  readonly costMicroUsd: number;
+  readonly source: "crust_search" | "exa_search";
+}
+
 /** The band and scoring counts the results summary shows for a run being
  * judged. */
 export interface SourcingStatusRunScoring {
@@ -97,6 +106,10 @@ export interface SourcingStatus {
   readonly run: SourcingStatusRun | null;
   /** Null when no thread is in view or it has no search. */
   readonly threadRun: SourcingStatusThreadRun | null;
+  /** A separate property rather than a key of `threadRun`, so the status
+   * route's strict `threadRun` contract is untouched until the web reads it.
+   * Null when no thread is in view or it has no search. */
+  readonly threadRunCost?: SourcingStatusThreadRunCost | null;
 }
 
 export type SourcingStatusOutcome =

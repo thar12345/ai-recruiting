@@ -12,6 +12,7 @@ import type {
   SourcingStatusRun,
   SourcingStatusRunScoring,
   SourcingStatusThreadRun,
+  SourcingStatusThreadRunCost,
   SourcingStatusTurnStatus,
   SourcingStatusViewedTurn,
 } from "@provena/application";
@@ -45,6 +46,8 @@ const rowKeys = [
   "runPersistedRescoreBatches",
   "runScoredCount",
   "runStatus",
+  "threadRunCostCapMicroUsd",
+  "threadRunCostMicroUsd",
   "threadRunId",
   "threadRunMatchCount",
   "threadRunNearMissCount",
@@ -54,6 +57,7 @@ const rowKeys = [
   "threadRunPoolTotalCount",
   "threadRunRecheckedCount",
   "threadRunScannedCount",
+  "threadRunSource",
   "threadRunStatus",
   "viewedThreadCurrentVersionId",
   "viewedTurnId",
@@ -239,6 +243,43 @@ function readThreadRun(
   });
 }
 
+const threadRunCostKeys = [
+  "threadRunCostCapMicroUsd",
+  "threadRunCostMicroUsd",
+  "threadRunSource",
+] as const;
+
+/** A bigint column arrives as a number or a numeric string depending on the
+ * driver. */
+function readMicroUsd(value: unknown): number {
+  return readCount(typeof value === "string" ? Number(value) : value);
+}
+
+function readThreadRunCost(
+  row: Record<string, unknown>,
+): SourcingStatusThreadRunCost | null {
+  if (row.threadRunId === null) {
+    if (threadRunCostKeys.some((key) => row[key] !== null)) {
+      throw new Error("Sourcing status names a cost without a search.");
+    }
+    return null;
+  }
+  if (
+    row.threadRunSource !== "crust_search" &&
+    row.threadRunSource !== "exa_search"
+  ) {
+    throw new Error("Invalid sourcing status search source.");
+  }
+  return Object.freeze({
+    costCapMicroUsd:
+      row.threadRunCostCapMicroUsd === null
+        ? null
+        : readMicroUsd(row.threadRunCostCapMicroUsd),
+    costMicroUsd: readMicroUsd(row.threadRunCostMicroUsd),
+    source: row.threadRunSource,
+  });
+}
+
 function readRun(row: Record<string, unknown>): SourcingStatusRun | null {
   if (row.runId === null) {
     if (
@@ -294,6 +335,7 @@ function readLoaded(
     otherThreadTurnActive: readBoolean(row.otherThreadTurnActive),
     run,
     threadRun,
+    threadRunCost: readThreadRunCost(row),
     viewedThreadCurrentVersionId: currentVersionId,
     viewedTurn,
   });
@@ -345,8 +387,10 @@ export function createSourcingStatusRepository(
           thread_run_not_rechecked_count as "threadRunNotRecheckedCount",
           thread_run_pending_judgement_count as "threadRunPendingJudgementCount",
           run_eligible_count as "runEligibleCount", run_scored_count as "runScoredCount",
-          run_match_count as "runMatchCount", run_near_miss_count as "runNearMissCount", run_hidden_count as "runHiddenCount"
-          from private.load_sourcing_status(${actor.actorMemberId}::uuid, ${actor.actorAuthUserId}::uuid,
+          run_match_count as "runMatchCount", run_near_miss_count as "runNearMissCount", run_hidden_count as "runHiddenCount",
+          thread_run_source as "threadRunSource", thread_run_cost_micro_usd as "threadRunCostMicroUsd",
+          thread_run_cost_cap_micro_usd as "threadRunCostCapMicroUsd"
+          from private.load_sourcing_status_v2(${actor.actorMemberId}::uuid, ${actor.actorAuthUserId}::uuid,
             ${query.roleId}::uuid, ${query.strategyId}::uuid, ${query.runId}::uuid)`;
         if (!Array.isArray(rows) || rows.length !== 1) {
           throw new Error("Invalid sourcing status result.");

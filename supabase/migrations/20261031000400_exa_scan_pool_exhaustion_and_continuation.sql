@@ -1,0 +1,402 @@
+begin;
+
+set local lock_timeout = '5s';
+set local statement_timeout = '60s';
+set role provena_migrator;
+set search_path = '';
+
+-- PRO-485. The scan pipeline runs an Exa version through the doors PRO-481
+-- added, and three of them stop short of what a query-plan run needs:
+--
+--   * claim_sourcing_run_page_v2 never answers pool_exhausted for an
+--     exa_search run, so a plan that ran out of new people ended in page_cap
+--     or credit_cap, and it numbered a page's variant by its ordinal, which is
+--     wrong for a run that continues another from a later variant. A stop also
+--     carries no spec, so the worker could not tell whether judgement follows.
+--   * request_sourcing_run_unchecked refused every parent run for an
+--     exa_search request, so "Find more" had nothing to continue.
+--   * An evaluation job holds no job-level claim for the worker's fenced
+--     system-turn door, so the turn that says judging began is written here.
+--
+-- Each definition is derived from the one the database holds, and a patch
+-- refuses to run unless its marker occurs exactly as many times as expected,
+-- so a changed definition fails the migration instead of being half-patched.
+-- A run's variant index is the page's cursor_in (the index as text): the
+-- previous page's index plus one, or the run's own starting variant for its
+-- first page. cursor_out records the same next index for Find more.
+
+do $patch_exa_scan_doors$
+declare
+  patch record;
+  definition text;
+  occurrences integer;
+begin
+  for patch in
+    select * from (values
+      -- A claimed page that is claimed again keeps its own variant.
+      ('private.claim_sourcing_run_page_v2(uuid, integer)',
+        $m$      case when is_exa then page_record.page_ordinal - 1 end,
+      case when is_exa then version_record.query_plan_json -> 'variants'
+        -> (page_record.page_ordinal - 1) end;$m$,
+        $r$      case when is_exa then coalesce(page_record.cursor_in::integer, page_record.page_ordinal - 1) end,
+      case when is_exa then version_record.query_plan_json -> 'variants'
+        -> coalesce(page_record.cursor_in::integer, page_record.page_ordinal - 1) end;$r$,
+        1),
+      -- A stop reaches an Exa run's worker with the pinned spec, which says
+      -- whether a judgement stage follows the scan.
+      ('private.claim_sourcing_run_page_v2(uuid, integer)',
+        $m$      null::text, null::jsonb, new_claim_token, new_lease_expires_at,
+      computed_stop_reason, null::timestamptz, null::date, null::integer,$m$,
+        $r$      null::text,
+      case when is_exa then (
+        select version_row.filters_json
+        from app.strategy_versions as version_row
+        where version_row.id = run_record.strategy_version_id
+      ) end,
+      new_claim_token, new_lease_expires_at,
+      computed_stop_reason, null::timestamptz, null::date, null::integer,$r$,
+        1),
+      -- An Exa run is exhausted once its previous page said so, whatever caps
+      -- remain.
+      ('private.claim_sourcing_run_page_v2(uuid, integer)',
+        $m$  if computed_stop_reason is null and max_ordinal_value > 0 and not is_exa then$m$,
+        $r$  if computed_stop_reason is null and max_ordinal_value > 0 and is_exa then
+    select page_row.* into previous_page
+    from app.sourcing_run_pages as page_row
+    where page_row.sourcing_run_id = run_record.id
+      and page_row.page_ordinal = max_ordinal_value;
+    if previous_page.cursor_state = 'provider_exhausted' then
+      computed_stop_reason := 'pool_exhausted';
+    end if;
+  end if;
+
+  if computed_stop_reason is null and max_ordinal_value > 0 and not is_exa then$r$,
+        1),
+      ('private.claim_sourcing_run_page_v2(uuid, integer)',
+        $m$  projected_cost_value bigint;$m$,
+        $r$  projected_cost_value bigint;
+  variant_index_value integer;$r$,
+        1),
+      ('private.claim_sourcing_run_page_v2(uuid, integer)',
+        $m$    variant_value := version_record.query_plan_json -> 'variants'
+      -> (p_page_ordinal - 1);$m$,
+        $r$    variant_index_value := case when max_ordinal_value = 0
+      then coalesce((run_record.provider_cursor_json ->> 'variantIndex')::integer, 0)
+      else coalesce(previous_page.cursor_in::integer, previous_page.page_ordinal - 1) + 1 end;
+    variant_value := version_record.query_plan_json -> 'variants'
+      -> variant_index_value;$r$,
+        1),
+      ('private.claim_sourcing_run_page_v2(uuid, integer)',
+        $m$    run_record.provider_cursor_json ->> 'cursor', 'claimed'$m$,
+        $r$    case when is_exa then variant_index_value::pg_catalog.text
+      else run_record.provider_cursor_json ->> 'cursor' end, 'claimed'$r$,
+        1),
+      ('private.claim_sourcing_run_page_v2(uuid, integer)',
+        $m$    case when is_exa then p_page_ordinal - 1 end,$m$,
+        $r$    case when is_exa then variant_index_value end,$r$,
+        1),
+      ('private.request_sourcing_run_unchecked(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)',
+        $m$  effective_cost_cap bigint;$m$,
+        $r$  effective_cost_cap bigint;
+  newest_exa_run app.sourcing_runs%rowtype;
+  variant_start integer := 0;
+  plan_length integer;$r$,
+        1),
+      ('private.request_sourcing_run_unchecked(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)',
+        $m$  if p_parent_run_id is not null and (is_exa or not is_checklist) then$m$,
+        $r$  if p_parent_run_id is not null and not is_exa and not is_checklist then$r$,
+        1),
+      -- Find more on an Exa run continues the thread's newest search from the
+      -- next variant of the plan it was approved with.
+      ('private.request_sourcing_run_unchecked(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)',
+        $m$  if p_parent_run_id is not null then
+    select run_row.* into newest_crust_run$m$,
+        $r$  if p_parent_run_id is not null and is_exa then
+    select run_row.* into newest_exa_run
+    from app.sourcing_runs as run_row
+    where run_row.strategy_id = strategy_record.id
+      and run_row.status <> 'cancelled'::app.run_status
+      and run_row.source = 'exa_search'::app.run_source
+    order by run_row.run_number desc
+    limit 1
+    for update;
+
+    if newest_exa_run.id is distinct from p_parent_run_id
+      or newest_exa_run.status is distinct from 'completed'::app.run_status
+      or newest_exa_run.strategy_version_id is distinct from p_version_id
+      or coalesce(newest_exa_run.provider_cursor_json ->> 'state', '')
+        not in ('more_available', 'provider_exhausted')
+    then
+      return query select 'continuation_unavailable'::text, null::uuid,
+        null::uuid, null::integer, role_record.id, company_record.id, false,
+        null::uuid, null::uuid;
+      return;
+    end if;
+
+    plan_length := pg_catalog.jsonb_array_length(query_plan_value -> 'variants');
+
+    -- A run that exhausted its plan or its pool has no cursor; one that
+    -- stopped with variants left holds the index of the next.
+    if newest_exa_run.provider_cursor_json ->> 'state'
+        is distinct from 'more_available'
+      or newest_exa_run.provider_cursor_json ->> 'cursor' is null
+    then
+      return query select 'plan_exhausted'::text, null::uuid, null::uuid,
+        null::integer, role_record.id, company_record.id, false, null::uuid,
+        null::uuid;
+      return;
+    end if;
+
+    if newest_exa_run.provider_cursor_json ->> 'cursor' !~ '^[0-9]{1,3}$' then
+      return query select 'continuation_unavailable'::text, null::uuid,
+        null::uuid, null::integer, role_record.id, company_record.id, false,
+        null::uuid, null::uuid;
+      return;
+    end if;
+
+    variant_start := (newest_exa_run.provider_cursor_json ->> 'cursor')::integer;
+
+    if variant_start >= plan_length then
+      return query select 'plan_exhausted'::text, null::uuid, null::uuid,
+        null::integer, role_record.id, company_record.id, false, null::uuid,
+        null::uuid;
+      return;
+    end if;
+
+    if p_provider_query is distinct from newest_exa_run.provider_query_json then
+      return query select 'pool_changed'::text, null::uuid, null::uuid,
+        null::integer, role_record.id, company_record.id, false, null::uuid,
+        null::uuid;
+      return;
+    end if;
+
+    -- The child may spend its own cap on the variants that are left.
+    effective_variant_cap := least(
+      coalesce(p_query_variant_cap, 25), plan_length - variant_start
+    );
+    stored_pool_as_of_date := coalesce(
+      newest_exa_run.pool_as_of_date, p_pool_as_of_date
+    );
+    stored_lineage_root := coalesce(
+      newest_exa_run.lineage_root_run_id, newest_exa_run.id
+    );
+    carried_cursor_json := null;
+
+    select pg_catalog.count(*)::integer into carried_count_value
+    from app.sourcing_run_results as result_row
+    where result_row.sourcing_run_id = newest_exa_run.id;
+
+    select coalesce(
+      pg_catalog.jsonb_agg(
+        pg_catalog.jsonb_build_object(
+          'id', merged.requirement_id, 'passedCount', merged.total
+        )
+      ),
+      '[]'::jsonb
+    ) into carried_pass_counts_value
+    from (
+      select combined.element ->> 'id' as requirement_id,
+        pg_catalog.sum((combined.element ->> 'passedCount')::integer) as total
+      from (
+        select pg_catalog.jsonb_array_elements(
+          coalesce(
+            newest_exa_run.carried_requirement_pass_counts_json, '[]'::jsonb
+          )
+        ) as element
+        union all
+        select pg_catalog.jsonb_array_elements(page_row.requirement_pass_counts_json) as element
+        from app.sourcing_run_pages as page_row
+        where page_row.sourcing_run_id = newest_exa_run.id
+          and page_row.status = 'persisted'
+      ) as combined
+      group by combined.element ->> 'id'
+    ) as merged;
+  elsif p_parent_run_id is not null then
+    select run_row.* into newest_crust_run$r$,
+        1),
+      ('private.request_sourcing_run_unchecked(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)',
+        $m$pg_catalog.jsonb_build_object('schemaVersion', 1, 'variantIndex', 0)$m$,
+        $r$pg_catalog.jsonb_build_object('schemaVersion', 1, 'variantIndex', variant_start)$r$,
+        1)
+    ) as patches(signature, marker, replacement, expected_occurrences)
+  loop
+    select pg_catalog.pg_get_functiondef(patch.signature::pg_catalog.regprocedure)
+    into strict definition;
+    occurrences := (pg_catalog.length(definition)
+      - pg_catalog.length(pg_catalog.replace(definition, patch.marker, '')))
+      / pg_catalog.length(patch.marker);
+    if occurrences <> patch.expected_occurrences then
+      raise exception 'Unexpected definition of %: found % occurrences of the marker %.',
+        patch.signature, occurrences, patch.marker;
+    end if;
+    execute pg_catalog.replace(definition, patch.marker, patch.replacement);
+  end loop;
+end
+$patch_exa_scan_doors$;
+
+comment on function private.claim_sourcing_run_page_v2(uuid, integer) is
+  'PRO-481, PRO-485: claim_sourcing_run_page for either source. An exa_search page is one query variant (variant_index, query_variant), numbered from the previous page''s variant (cursor_in) or the run''s starting variant and kept as the page''s cursor_in. It stops with pool_exhausted once the previous page reported provider_exhausted, then with credit_cap when spend so far plus the variant''s projected price (7000 + max(0, numResults - 10) * 1000 micro-dollars) would pass the run''s cap and with page_cap past the run''s variant cap, and returns remaining_cost_micro_usd; its provider effect is recorded under provider_effect:exa. A stop on an Exa run also returns the pinned spec in spec_json.';
+
+comment on function private.request_sourcing_run_unchecked(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer) is
+  'PRO-481, PRO-485: requests a search run of either source. An exa_search run needs a version carrying a query plan (outcome plan_missing otherwise), takes a cost cap of 100000 to 10000000 micro-dollars (default 2500000) and a query-variant cap bounded by the plan''s length, and may continue the thread''s newest completed exa_search run from the next variant of its plan (continuation_unavailable when that run is not the newest, not completed, or on another version; plan_exhausted when it reports no variant left). A crust_search run takes neither cap.';
+
+-- The scan writes its own lifecycle turns, fenced by its claim. An evaluation
+-- job holds no job-level claim, so the turn that says judging started is
+-- written here instead, once per run, when the evaluation begins.
+create function private.write_sourcing_system_turn(
+  p_run_id uuid,
+  p_components jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  run_record app.sourcing_runs%rowtype;
+  role_record app.roles%rowtype;
+  entry_digest text;
+  new_turn_id uuid;
+begin
+  if p_run_id is null or p_components is null
+    or not private.sourcing_chat_components_are_valid(p_components)
+    or pg_catalog.jsonb_array_length(p_components) <> 1
+    or p_components -> 0 ->> 'kind' <> 'run_status'
+  then
+    raise exception using errcode = '22023',
+      message = 'Sourcing system turn input is invalid.';
+  end if;
+
+  select run_row.* into run_record
+  from app.sourcing_runs as run_row
+  where run_row.id = p_run_id
+    and private.is_search_run_source(run_row.source);
+
+  if run_record.id is null then
+    return null;
+  end if;
+
+  select role_row.* into role_record
+  from app.roles as role_row
+  where role_row.id = run_record.role_id;
+
+  entry_digest := pg_catalog.encode(
+    extensions.digest(pg_catalog.convert_to(p_components::pg_catalog.text, 'UTF8'), 'sha256'),
+    'hex');
+
+  insert into app.sourcing_chat_turns (
+    id, role_id, company_id, strategy_id, member_message, agent_reply, status,
+    progress_label, kind, role_brain_version_id, company_brain_version_id,
+    correlation_id, created_by_member_id, completed_at, turn_intent,
+    envelope_version, components_json, system_run_id, system_entry_digest
+  ) values (
+    pg_catalog.gen_random_uuid(), run_record.role_id, role_record.company_id,
+    run_record.strategy_id, null, 'Run update.', 'succeeded', 'queued',
+    'message', run_record.role_brain_version_id,
+    run_record.company_brain_version_id, run_record.correlation_id,
+    run_record.requested_by_member_id, pg_catalog.transaction_timestamp(),
+    'system', 6, p_components, run_record.id, entry_digest
+  )
+  on conflict (system_run_id, system_entry_digest)
+    where system_run_id is not null do nothing
+  returning id into new_turn_id;
+
+  if new_turn_id is null then
+    select turn_row.id into new_turn_id
+    from app.sourcing_chat_turns as turn_row
+    where turn_row.system_run_id = run_record.id
+      and turn_row.system_entry_digest = entry_digest;
+  end if;
+
+  return new_turn_id;
+end
+$function$;
+
+comment on function private.write_sourcing_system_turn(uuid, jsonb) is
+  'PRO-485: writes one run lifecycle entry (a single run_status component) in the run''s thread from inside a database door, recording a repeated transition of the same run once. Internal: the worker records its own entries through record_sourcing_system_turn, fenced by its claim.';
+
+revoke all privileges on function private.write_sourcing_system_turn(uuid, jsonb)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+do $patch_exa_evaluation_turn$
+declare
+  definition text;
+  marker text := $m$  return query select 'claimed'::text, run_record.id, cohort_count;$m$;
+  occurrences integer;
+begin
+  select pg_catalog.pg_get_functiondef(
+    'private.begin_sourcing_run_evaluation_unchecked(uuid)'::pg_catalog.regprocedure
+  ) into strict definition;
+  occurrences := (pg_catalog.length(definition)
+    - pg_catalog.length(pg_catalog.replace(definition, marker, '')))
+    / pg_catalog.length(marker);
+  if occurrences <> 1 then
+    raise exception 'Unexpected definition of begin_sourcing_run_evaluation_unchecked: found % occurrences of the claimed return.',
+      occurrences;
+  end if;
+  execute pg_catalog.replace(definition, marker, $r$  if run_record.source::pg_catalog.text = 'exa_search' then
+    perform private.write_sourcing_system_turn(
+      run_record.id,
+      pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'kind', 'run_status',
+        'runId', run_record.id,
+        'steps', pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+          'code', 'judging',
+          'detailCount', (
+            select pg_catalog.count(*)::integer
+            from app.sourcing_run_results as awaiting_row
+            where awaiting_row.sourcing_run_id = run_record.id
+              and awaiting_row.eligibility = 'awaiting_judgement'
+          )
+        ))
+      ))
+    );
+  end if;
+  return query select 'claimed'::text, run_record.id, cohort_count;$r$);
+end
+$patch_exa_evaluation_turn$;
+
+do $check$
+declare
+  claim_definition text;
+  request_definition text;
+  evaluation_definition text;
+begin
+  claim_definition := pg_catalog.pg_get_functiondef(
+    'private.claim_sourcing_run_page_v2(uuid, integer)'::pg_catalog.regprocedure);
+  request_definition := pg_catalog.pg_get_functiondef(
+    'private.request_sourcing_run_unchecked(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)'::pg_catalog.regprocedure);
+  evaluation_definition := pg_catalog.pg_get_functiondef(
+    'private.begin_sourcing_run_evaluation_unchecked(uuid)'::pg_catalog.regprocedure);
+  if pg_catalog.strpos(claim_definition, 'variant_index_value') = 0 then
+    raise exception 'claim_sourcing_run_page_v2 does not number an Exa variant';
+  end if;
+  if pg_catalog.strpos(request_definition, 'newest_exa_run') = 0 then
+    raise exception 'request_sourcing_run_unchecked does not continue an Exa run';
+  end if;
+  if pg_catalog.strpos(evaluation_definition, 'write_sourcing_system_turn') = 0 then
+    raise exception 'begin_sourcing_run_evaluation_unchecked does not record the judging turn';
+  end if;
+  if not exists (
+    select 1 from pg_catalog.pg_proc as proc_row
+    join pg_catalog.pg_namespace as namespace_row
+      on namespace_row.oid = proc_row.pronamespace
+    where namespace_row.nspname = 'private'
+      and proc_row.proname = 'write_sourcing_system_turn'
+  ) then
+    raise exception 'write_sourcing_system_turn is missing';
+  end if;
+end
+$check$;
+
+-- Additive: the doors keep their signatures and shapes, and the deployed
+-- worker never reaches them, so the ledger floor stays where it is. The
+-- worker that calls them needs this revision.
+insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
+values ('20261031000400', '20261031000300', null);
+
+reset search_path;
+reset role;
+
+commit;

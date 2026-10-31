@@ -10,18 +10,18 @@ Capability is the value of `app.ai_prompt_versions.capability`. The active row
 for a capability supplies the template, model, output schema and reasoning
 effort. See each adapter for its limits.
 
-| Capability                   | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                       | Output contract (`packages/contracts/src/`)        | Function (event)                                                    | Gate                                                   |
-| ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------ |
-| `sourcing_chat_turn`         | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-search-spec.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `CRUSTDATA_API_KEY`.              |
-| `sourcing_strategy_analysis` | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-strategy-analysis.ts`                    | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `CRUSTDATA_API_KEY`.              |
-| `sourcing_profile_judgement` | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatch` in `sourcing-run-evaluation.ts`  | `sourcing-profile-judgement.ts`                    | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`) | Key.                                                   |
-| `role_brain_generation`      | `role-brain/openai-role-brain.ts`                     | `runRoleBrainGeneration` in `role-brain-generation.ts`       | `role-brain-generation.ts`                         | `generate-role-brain-v1` (`role-brain.generate.requested.v1`)       | Key.                                                   |
-| `role_brain_weekly_diff`     | `role-brain/openai-role-brain-diff.ts`                | `runRoleBrainDiff` in `role-brain-diff.ts`                   | `role-brain-diff.ts`                               | `generate-role-brain-diff-v1` (`role-brain.diff.requested.v1`)      | Key.                                                   |
-| `company_brain_generation`   | `company-brain/openai-company-brain.ts`               | `runCompanyBrainGeneration` in `company-brain-generation.ts` | `company-brain-research.ts`                        | `generate-company-brain-v1` (`company-brain.generate.requested.v1`) | Key.                                                   |
-| `campaign_copy_generation`   | `campaign-copy/openai-campaign-copy.ts`               | `runCampaignCopyDraft` in `campaign-copy-draft.ts`           | `campaign-copy-draft.ts`                           | `draft-campaign-copy-v1` (`campaign-copy.draft.requested.v1`)       | Key.                                                   |
-| `reply_classification`       | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`       | `triage-classification.ts`                         | `classify-reply-v1` (`triage-classification.run.requested.v1`)      | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
-| `triage_submission_note`     | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                    | `triage-message-draft.ts`                          | `generate-message-draft-v1` (`message-draft.generate.requested.v1`) | Same as classifier.                                    |
-| `triage_reply_draft`         | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                            | `triage-message-draft.ts`                          | `generate-message-draft-v1`                                         | Same as classifier. Prompt row can be seeded inactive. |
+| Capability                   | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                       | Output contract (`packages/contracts/src/`)            | Function (event)                                                    | Gate                                                   |
+| ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------ |
+| `sourcing_chat_turn`         | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-chat-components.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `EXA_API_KEY`.                    |
+| `sourcing_strategy_analysis` | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-strategy-analysis.ts`                        | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Retired: no new request. Key.                          |
+| `sourcing_profile_judgement` | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatch` in `sourcing-run-evaluation.ts`  | `sourcing-profile-judgement.ts`                        | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`) | Key.                                                   |
+| `role_brain_generation`      | `role-brain/openai-role-brain.ts`                     | `runRoleBrainGeneration` in `role-brain-generation.ts`       | `role-brain-generation.ts`                             | `generate-role-brain-v1` (`role-brain.generate.requested.v1`)       | Key.                                                   |
+| `role_brain_weekly_diff`     | `role-brain/openai-role-brain-diff.ts`                | `runRoleBrainDiff` in `role-brain-diff.ts`                   | `role-brain-diff.ts`                                   | `generate-role-brain-diff-v1` (`role-brain.diff.requested.v1`)      | Key.                                                   |
+| `company_brain_generation`   | `company-brain/openai-company-brain.ts`               | `runCompanyBrainGeneration` in `company-brain-generation.ts` | `company-brain-research.ts`                            | `generate-company-brain-v1` (`company-brain.generate.requested.v1`) | Key.                                                   |
+| `campaign_copy_generation`   | `campaign-copy/openai-campaign-copy.ts`               | `runCampaignCopyDraft` in `campaign-copy-draft.ts`           | `campaign-copy-draft.ts`                               | `draft-campaign-copy-v1` (`campaign-copy.draft.requested.v1`)       | Key.                                                   |
+| `reply_classification`       | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`       | `triage-classification.ts`                             | `classify-reply-v1` (`triage-classification.run.requested.v1`)      | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
+| `triage_submission_note`     | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                    | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`) | Same as classifier.                                    |
+| `triage_reply_draft`         | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                            | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                         | Same as classifier. Prompt row can be seeded inactive. |
 
 Company Brain returns source-cited items across product, customers and business
 model, competitors, technology and engineering, funding, growth, founders,
@@ -58,6 +58,11 @@ and scripts compute the SHA-256 of `prompt_template`.
   new row as active in one transaction. If the new version already exists it
   requires byte equality of provider, model, effort, schema and hashes.
   Procedure and template are in the `shipping-a-prompt-version` skill.
+- Company Brain activation can select an already seeded prompt. The migration
+  locks both lifecycle rows and verifies the reviewed provider, model, effort,
+  schema and template hashes before retiring the active row and activating the
+  seed atomically. It refuses while any Company Brain AI run is processing and
+  preserves the compatible runtime floor.
 - A request door selects the single active row and copies its id into
   `app.ai_runs.prompt_version_id` and the input manifest. It returns
   `prompt_unavailable` when none is active. The claim hands the adapter that
@@ -65,8 +70,9 @@ and scripts compute the SHA-256 of `prompt_template`.
   in-flight work. `ai_runs.prompt_version_id` is not null with a foreign key.
 - The sourcing chat envelope also carries its own `schemaVersion`, rejected on
   mismatch by `packages/database/src/sourcing-chat-turn-repository.ts`. A message
-  turn and an analysis turn pin different capabilities and envelope versions, and
-  the repository pairs them by turn kind.
+  turn is read in envelope 6 and an analysis turn in envelope 1, and the
+  repository pairs them by turn kind. Envelope 6 adds the turn kind and a
+  checklist spec v2 proposal.
 - Local activation of reviewed seeded rows is `scripts/local/ai-prompts.ts`. It
   pins capability, id, model, provider and both hashes and refuses unless the
   schema revision equals `MAX_SCHEMA_REVISION`. The lifecycle proof is
@@ -117,9 +123,11 @@ All adapters start with `import "server-only"` and share a shape.
 
 ## Tool use
 
-- Sourcing chat is the only function-tool user. See
+- Sourcing chat is the only function-tool user. Its only function tool is
+  `company_lookup`, beside hosted `web_search`. See
   [sourcing-chat.md](sourcing-chat.md). The executor owns schema validation,
-  caps, pacing admission and the grounded company set.
+  caps, pacing admission, the grounded company set and the dollar cost. The
+  adapter sends each tool's description.
 - Company Brain requires hosted `web_search` with a call cap. For nine-section
   strict JSON, source authority includes completed search/open/find action URLs and
   validated native `url_citation` annotations on completed output messages.
@@ -164,10 +172,12 @@ canaries and the eval recorder. Local caps are in
 Provider-free, run by `pnpm --filter @provena/integrations test` inside
 `pnpm check`:
 
-- `packages/integrations/test/sourcing-chat-evaluation.test.ts` replays recorded
-  model output and tool rounds from a fixture through the real adapter and
-  `runSourcingChatTurn`. It asserts semantics such as spec saved if returned, no
-  ungrounded id, injected instructions not obeyed.
+- `packages/integrations/test/sourcing-chat-evaluation.test.ts` replays model
+  output and company lookups from a fixture through the real adapter and
+  `runSourcingChatTurn`. It asserts semantics such as a proposal writing one
+  version, questions only for missing slots, no ungrounded id, no age word in a
+  query, injected instructions not obeyed. The fixture's `recording.status`
+  says whether its cases are hand-authored or recorded.
 - Judgement, Company Brain, Role Brain and diff have recorded or hand-authored
   fixtures in `packages/integrations/test/`.
 - `local-ai-evaluation.ts` scores cases and returns the first failure among
@@ -191,10 +201,11 @@ Live and local, owner-approved only, never in CI. The procedure is the
 
 What reaches the model:
 
-- Sourcing chat: role title, company name, Brain lines, current spec, recent
-  turns, the new message and wrapped tool results. An analysis turn sends only
-  earlier message turns, the turn kind and the stored sample counts for the
-  current spec, and its stored message is a fixed sentence, not Member text.
+- Sourcing chat: role title, company name, the job description text (at most a
+  bounded length), Brain lines, the current persona text, spec and query plan,
+  recent turns, the new message, the Member's answers by their words and wrapped
+  tool results. A stored analysis turn sent only earlier message turns, the turn
+  kind and the stored sample counts, and its stored message is a fixed sentence.
 - Judgement: criterion text and identity-stripped profiles by opaque ref.
 - Role Brain and diff: transcript lines.
 - Company Brain: company name and domain only.

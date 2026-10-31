@@ -29,6 +29,7 @@ import {
   isSourcingChecklistSpec,
   sourcingChecklistJudgementCriteria,
   sourcingSearchSpecSchema,
+  type SourcingChatOptionQuestion,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
   type SourcingChecklistEvidence,
@@ -824,7 +825,9 @@ interface ChainState {
     | Readonly<{
         agentReply: string;
         message: string;
-        questions: readonly SourcingChatQuestion[];
+        questions: readonly (
+          SourcingChatOptionQuestion | SourcingChatQuestion
+        )[];
       }>
     | undefined;
   /** The first turn's reply when it saved a checklist rather than asking. */
@@ -1503,6 +1506,7 @@ async function invokeNycJudgementCase(
   // with a judgement criterion: everything the code checks did not hide is
   // held for the judge, with the evidence the code produced.
   const companyFacts = await store.loadCompanyFacts(
+    "crust",
     collectEmployerCompanyIds(scan.rows.map((entry) => entry.row)),
   );
   const evaluated = evaluateSourcingChecklist(

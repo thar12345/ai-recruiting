@@ -545,16 +545,17 @@ describe("collectSnapshotCompanyIds", () => {
     input: readonly { profileJson: unknown; providerRank: number }[] = rows,
   ): readonly number[] {
     const checklist = spec(requirements, overrides);
+    // Ids are text; the fixture's Crust ids are the integers they spell.
     return collectSnapshotCompanyIds(
       checklist,
       selectRowsNeedingCompanyFacts(checklist, input, asOfDateUtc),
       asOfDateUtc,
-    );
+    ).map(Number);
   }
 
   it("buys current employers only under a current quantifier, where the full collector buys all six", () => {
     expect(collect([definitionRequirement("current")])).toEqual([RAMP, ACME]);
-    expect(collectEmployerCompanyIds(rows)).toEqual(allSixIds);
+    expect(collectEmployerCompanyIds(rows).map(Number)).toEqual(allSixIds);
   });
 
   it("buys past employers only under a past quantifier", () => {

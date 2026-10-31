@@ -5,6 +5,11 @@ import type { PartialCalendarDate } from "@provena/domain";
  * profile judge. Every nested object is reconstructed so future snapshot
  * display fields cannot silently become model input.
  *
+ * A v5 (Exa) snapshot projects to the same bytes as a v4 one with the same
+ * fields: it has no numeric company ids (`companyId` is null, as for a v4
+ * entry without one), no headline, and school years read as year dates, so the
+ * projection version stays 1.
+ *
  * Any change to this output must bump `sourcingJudgeProfileProjectionVersion`
  * (`@provena/contracts`), which the judgement settle door stores with each
  * batch; `sourcing-profile-projection.test.ts` pins the bytes. */
@@ -53,6 +58,17 @@ function date(value: unknown): PartialCalendarDate | null {
   return partialDateDayBounds(candidate) === null ? null : candidate;
 }
 
+/** A v5 (Exa) school carries bare years where v3 and v4 carry year-precision
+ * dates; both project to the same date. */
+function schoolDate(dated: unknown, year: unknown): PartialCalendarDate | null {
+  return (
+    date(dated) ??
+    (typeof year === "number" && Number.isSafeInteger(year)
+      ? date({ precision: "year", value: String(year) })
+      : null)
+  );
+}
+
 function employment(value: unknown): readonly unknown[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -78,9 +94,9 @@ function education(value: unknown): readonly unknown[] {
         ? []
         : [
             {
-              endDate: date(entry.endDate),
+              endDate: schoolDate(entry.endDate, entry.endYear),
               name,
-              startDate: date(entry.startDate),
+              startDate: schoolDate(entry.startDate, entry.startYear),
             },
           ];
     });

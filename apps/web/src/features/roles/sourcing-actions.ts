@@ -904,8 +904,9 @@ export async function sendSourcingMessageAction(
       // to the `ok: true` branch below.
       case "sourcing_chat_turn_answers_invalid":
       case "sourcing_chat_turn_question_stale":
-      // A message turn is never refused for an empty strategy; only an
-      // analysis is. Fails closed like the two above.
+      // A message turn is never refused for an empty strategy or as a retired
+      // analysis; only an analysis is. Fails closed like the two above.
+      case "sourcing_chat_turn_analysis_retired":
       case "sourcing_chat_turn_strategy_empty":
       case "sourcing_chat_turn_strategy_not_checklist":
         return chatState({ code: "invalid-request", status: "error" });
@@ -1074,6 +1075,7 @@ export async function analyzeSourcingStrategyAction(
       case "sourcing_chat_turn_thread_archived":
         return analysisState({ code: "not-found", status: "error" });
       case "sourcing_chat_turn_unavailable":
+      case "sourcing_chat_turn_analysis_retired":
         return analysisState({ code: "unavailable", status: "error" });
       // An analysis posts neither a question turn nor answers, so these two
       // cannot occur; they fail closed rather than fall through to success.
@@ -1257,7 +1259,8 @@ export async function setSourcingAnalysisSuggestionStatusAction(
   });
 }
 
-const maximumAnswersJsonLength = 2_000;
+// Three answers of the longest typed text, with the escaping that text may need.
+const maximumAnswersJsonLength = 4_000;
 
 const answerQuestionsInputSchema = z
   .object({
@@ -1385,8 +1388,10 @@ export async function answerSourcingChatQuestionsAction(
         });
       case "sourcing_chat_turn_answers_invalid":
         return chatAnswerState({ code: "answers-invalid", status: "error" });
-      // Only an analysis is refused for an empty strategy; an answer always
-      // follows a turn that asked, so this cannot occur. Fails closed.
+      // Only an analysis is refused for an empty strategy or as retired; an
+      // answer always follows a turn that asked, so this cannot occur. Fails
+      // closed.
+      case "sourcing_chat_turn_analysis_retired":
       case "sourcing_chat_turn_strategy_empty":
       case "sourcing_chat_turn_strategy_not_checklist":
         return chatAnswerState({ code: "invalid-request", status: "error" });
@@ -1642,6 +1647,11 @@ export async function runSourcingSearchAction(
       case "sourcing_run_continuation_unavailable":
       case "sourcing_run_pool_changed":
         return runState({ code: "conflict", status: "error" });
+      // PRO-485: only an Exa run can be refused these; this action requests a
+      // Crust run, and the Exa actions are PRO-488 and PRO-489.
+      case "sourcing_run_plan_missing":
+      case "sourcing_run_plan_exhausted":
+        return runState({ code: "conflict", status: "error" });
     }
   }
 
@@ -1853,7 +1863,10 @@ export async function findMoreSourcingMatchesAction(
       case "run_active":
         return runState({ code: "run-active", status: "error" });
       case "sourcing_run_continuation_unavailable":
+      case "sourcing_run_plan_exhausted":
         return runState({ code: "continuation-unavailable", status: "error" });
+      case "sourcing_run_plan_missing":
+        return runState({ code: "invalid-request", status: "error" });
       case "sourcing_run_pool_changed":
         return runState({ code: "pool-changed", status: "error" });
     }

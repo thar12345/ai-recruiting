@@ -102,6 +102,9 @@ export const resolveToolJsonSchema = Object.freeze({
  * enforces both in code, independently of whatever the model or the OpenAI
  * adapter's own `max_tool_calls` would otherwise allow. */
 export const sourcingChatToolMaximumCallsPerTurn = 8 as const;
+/** The search-provider agent's own per-turn budget: ten company lookups and two
+ * hosted web searches. The SQL progress door holds the same bound. */
+export const sourcingChatToolMaximumCallsPerTurnV6 = 12 as const;
 export const sourcingChatToolMaximumQueriesPerTurn = 25 as const;
 
 /**

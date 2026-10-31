@@ -21,14 +21,17 @@ import {
   sourcingChecklistDefaultAllowance,
   sourcingChecklistEvaluatorVersion,
   type SourcingChecklistAllowance,
+  type SourcingChecklistAnySpec,
   type SourcingChecklistBand,
+  type SourcingChecklistCompanyId,
   type SourcingChecklistDefinition,
-  type SourcingChecklistEvidence,
   type SourcingChecklistEvidenceDetail,
+  type SourcingChecklistEvidenceProvider,
+  type SourcingChecklistEvidenceV7,
   type SourcingChecklistRequirement,
+  type SourcingChecklistRequirementV2,
   type SourcingChecklistRequirementStatus,
   type SourcingChecklistRule,
-  type SourcingChecklistSpec,
   type SourcingSignalScores,
 } from "@provena/contracts";
 import {
@@ -50,6 +53,7 @@ import {
 import {
   employerDefinitionCloseness,
   employerDefinitionEvidence,
+  toChecklistDefinition,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
 import {
@@ -60,11 +64,16 @@ import {
 export type EvaluateSourcingChecklistOptions = Readonly<{
   asOfDateUtc: string;
   /** S3 (PRO-302): the run's already-loaded company facts cache, keyed by
-   * provider company id. Absent (or a company missing from the map) reads
-   * exactly like a company whose snapshot was never fetched -- an
+   * provider company id (as text). Absent (or a company missing from the map)
+   * reads exactly like a company whose snapshot was never fetched -- an
    * `employer_definition` requirement over it is unverified. */
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>;
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>;
+  /** The provider the evidence names. A LinkedIn import passes `import`;
+   * otherwise it is read from each profile's own schema version. */
+  provider?: SourcingChecklistEvidenceProvider;
 }>;
+
+type AnyRule = SourcingChecklistRule<SourcingChecklistCompanyId>;
 
 export type SourcingChecklistEvaluatorInputRow = Readonly<{
   profileJson: unknown;
@@ -73,7 +82,7 @@ export type SourcingChecklistEvaluatorInputRow = Readonly<{
 
 export type SourcingChecklistEvaluatorOutputRow = Readonly<{
   band: SourcingChecklistBand;
-  checklistEvidence: SourcingChecklistEvidence;
+  checklistEvidence: SourcingChecklistEvidenceV7;
   matchRank: number | null;
   matchScore: number | null;
   providerRank: number;
@@ -140,7 +149,7 @@ function numericCloseness(
 type RequirementEvaluationContext = Readonly<{
   allowance: SourcingChecklistAllowance;
   asOf: PartialCalendarDate;
-  companyFacts: ReadonlyMap<number, CompanyFactsView>;
+  companyFacts: ReadonlyMap<string, CompanyFactsView>;
   definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>;
   employmentTruncated: boolean | null;
   profile: SourcingReadProfile;
@@ -149,10 +158,15 @@ type RequirementEvaluationContext = Readonly<{
 
 function matchesEmployerTarget(
   entry: SourcingProfileEmploymentEntry,
-  targetIds: ReadonlySet<number>,
+  targetIds: ReadonlySet<string>,
   targetNames: ReadonlySet<string>,
 ): boolean {
-  if (entry.companyId !== null && targetIds.has(entry.companyId)) return true;
+  if (
+    entry.providerCompanyId !== null &&
+    targetIds.has(entry.providerCompanyId)
+  ) {
+    return true;
+  }
   if (
     entry.employerName !== null &&
     targetNames.has(normalizedText(entry.employerName))
@@ -163,10 +177,10 @@ function matchesEmployerTarget(
 }
 
 function evaluateEmployerRule(
-  rule: Extract<SourcingChecklistRule, { kind: "employer" }>,
+  rule: Extract<AnyRule, { kind: "employer" }>,
   context: RequirementEvaluationContext,
 ): LeafOutcome {
-  const targetIds = new Set(rule.companyIds);
+  const targetIds = new Set(rule.companyIds.map(String));
   const targetNames = new Set(rule.values.map(normalizedText));
   const scope =
     rule.quantifier === "current"
@@ -211,7 +225,7 @@ function evaluateEmployerRule(
  * named-employer rule's own truncation guard above.
  */
 function evaluateEmployerDefinitionRule(
-  rule: Extract<SourcingChecklistRule, { kind: "employer_definition" }>,
+  rule: Extract<AnyRule, { kind: "employer_definition" }>,
   context: RequirementEvaluationContext,
 ): LeafOutcome {
   const definition = context.definitionsById.get(rule.definitionId);
@@ -223,9 +237,9 @@ function evaluateEmployerDefinitionRule(
   const outcomes = scope.map((stint) =>
     employerDefinitionCloseness(
       definition,
-      stint.companyId === null
+      stint.providerCompanyId === null
         ? undefined
-        : context.companyFacts.get(stint.companyId),
+        : context.companyFacts.get(stint.providerCompanyId),
       stint,
       context.allowance.min,
       context.asOf,
@@ -443,15 +457,19 @@ function evaluatePromotionCountRule(
 }
 
 /**
- * T3 (PRO-310): owner decision D1. Crustdata has no gender field, so this is
- * an inference from the first name against US name statistics. A name that
- * does not decide is unverified, never a fail.
+ * T3 (PRO-310): owner decision D1. Neither provider has a gender field, so
+ * this is an inference from the first name against US name statistics, in
+ * code and never in a query. The given name is read when the profile has one,
+ * else the full name's first token. A name that does not decide is
+ * unverified, never a fail.
  */
 function evaluateInferredGenderRule(
-  rule: Extract<SourcingChecklistRule, { kind: "inferred_gender" }>,
+  rule: Extract<AnyRule, { kind: "inferred_gender" }>,
   context: RequirementEvaluationContext,
 ): LeafOutcome {
-  const inferred = inferGenderFromFirstName(context.profile.fullName);
+  const inferred = inferGenderFromFirstName(
+    context.profile.firstName ?? context.profile.fullName,
+  );
   return {
     closeness: inferred === null ? null : inferred === rule.value ? 1 : 0,
     evidence: { ...emptyEvidenceDetail, inferredGender: inferred },
@@ -459,7 +477,7 @@ function evaluateInferredGenderRule(
 }
 
 function evaluateTitleHeldRule(
-  rule: Extract<SourcingChecklistRule, { kind: "title_held" }>,
+  rule: Extract<AnyRule, { kind: "title_held" }>,
   context: RequirementEvaluationContext,
 ): LeafOutcome {
   const targets = rule.values.map(normalizedText);
@@ -485,7 +503,7 @@ function evaluateTitleHeldRule(
 }
 
 function evaluateSchoolRule(
-  rule: Extract<SourcingChecklistRule, { kind: "school" }>,
+  rule: Extract<AnyRule, { kind: "school" }>,
   context: RequirementEvaluationContext,
 ): LeafOutcome {
   if (context.profile.schools.length === 0) {
@@ -510,7 +528,7 @@ function evaluateSchoolRule(
  * one a sibling branch already settled).
  */
 function evaluateRule(
-  rule: SourcingChecklistRule,
+  rule: AnyRule,
   context: RequirementEvaluationContext,
 ): LeafOutcome {
   if (rule.kind === "group") {
@@ -593,11 +611,11 @@ export type RequirementResult = Readonly<{
 }>;
 
 function evaluateRequirement(
-  requirement: SourcingChecklistRequirement,
+  requirement: SourcingChecklistRequirement | SourcingChecklistRequirementV2,
   profile: SourcingReadProfile,
   stints: readonly SourcingEmployerStint[],
   asOf: PartialCalendarDate,
-  companyFacts: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts: ReadonlyMap<string, CompanyFactsView>,
   definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>,
 ): RequirementResult {
   // S6 (PRO-305): a judgement predicate is never scored in code -- it
@@ -611,13 +629,11 @@ function evaluateRequirement(
       status: "pending_judgement",
     };
   }
+  const rule: AnyRule = requirement.rule;
+  const defaultAllowance = sourcingChecklistDefaultAllowance(rule);
   const allowance: SourcingChecklistAllowance = {
-    min:
-      requirement.allowance.min ??
-      sourcingChecklistDefaultAllowance(requirement.rule).min,
-    max:
-      requirement.allowance.max ??
-      sourcingChecklistDefaultAllowance(requirement.rule).max,
+    min: requirement.allowance.min ?? defaultAllowance.min,
+    max: requirement.allowance.max ?? defaultAllowance.max,
   };
   const context: RequirementEvaluationContext = {
     allowance,
@@ -628,7 +644,7 @@ function evaluateRequirement(
     profile,
     stints,
   };
-  const outcome = evaluateRule(requirement.rule, context);
+  const outcome = evaluateRule(rule, context);
   return {
     closeness: outcome.closeness,
     evidence: outcome.evidence,
@@ -674,8 +690,19 @@ export function computeBand(results: readonly RequirementResult[]): Readonly<{
 // Public entry point
 // ---------------------------------------------------------------------------
 
+const maximumEvidenceProfileSchemaVersion = 5;
+
+/** The schema version of the profile the evidence was computed from; a
+ * snapshot that declares none is a version 1 profile. */
+function evidenceProfileSchemaVersion(profile: SourcingReadProfile): number {
+  return Math.min(
+    maximumEvidenceProfileSchemaVersion,
+    Math.max(1, profile.schemaVersion ?? 1),
+  );
+}
+
 export function evaluateSourcingChecklist(
-  spec: SourcingChecklistSpec,
+  spec: SourcingChecklistAnySpec,
   rows: readonly SourcingChecklistEvaluatorInputRow[],
   options: EvaluateSourcingChecklistOptions,
 ): readonly SourcingChecklistEvaluatorOutputRow[] {
@@ -684,9 +711,12 @@ export function evaluateSourcingChecklist(
     value: options.asOfDateUtc,
   });
   const companyFacts =
-    options.companyFacts ?? new Map<number, CompanyFactsView>();
-  const definitionsById = new Map(
-    spec.definitions.map((definition) => [definition.id, definition] as const),
+    options.companyFacts ?? new Map<string, CompanyFactsView>();
+  const definitionsById = new Map<string, SourcingChecklistDefinition>(
+    spec.definitions.map(
+      (definition) =>
+        [definition.id, toChecklistDefinition(definition)] as const,
+    ),
   );
 
   const evaluated = rows.map((row) => {
@@ -719,10 +749,12 @@ export function evaluateSourcingChecklist(
     // staging data (`code_checklist_evidence_json`) that
     // `settle_sourcing_judgement_batch`/`finalize_sourcing_run_evaluation_unchecked`
     // replace wholesale with "complete"/"unavailable" once verdicts exist.
-    const checklistEvidence: SourcingChecklistEvidence = {
+    const checklistEvidence: SourcingChecklistEvidenceV7 = {
       closeness,
       evaluatorVersion: sourcingChecklistEvaluatorVersion,
       judgement: { state: "none" },
+      profileSchemaVersion: evidenceProfileSchemaVersion(profile),
+      provider: options.provider ?? profile.provider ?? "crust",
       requirements: results.map((result) => ({
         closeness: result.closeness,
         evidence: result.evidence,
@@ -730,7 +762,7 @@ export function evaluateSourcingChecklist(
         judgement: null,
         status: result.status,
       })),
-      schemaVersion: 6,
+      schemaVersion: 7,
     };
 
     const displayedScore =

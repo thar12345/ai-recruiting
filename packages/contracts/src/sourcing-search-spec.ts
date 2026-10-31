@@ -748,16 +748,48 @@ export const sourcingChatQuestionsSchema = z
     }
   });
 
-/** A Member's answer to one bundled question: which option they chose. The
- * server resolves `questionId`/`optionId` back to the stored question's own
- * prompt and label text -- this schema carries identifiers only, never
- * display text a browser could spoof. */
+export const maximumSourcingChatAnswerTextLength = 500;
+
+const answerControlCharacterPattern = /[\p{Cc}]/u;
+
+/** What a Member typed in place of choosing an option (PRO-484): trimmed,
+ * 1 to 500 characters, no control characters. */
+const sourcingChatAnswerTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(maximumSourcingChatAnswerTextLength)
+  .refine((value) => !answerControlCharacterPattern.test(value), {
+    message: "An answer must not contain control characters.",
+  });
+
+function validateAnswerChoice(
+  answer: Readonly<{ optionId: string | null; text: string | null }>,
+  context: z.RefinementCtx,
+): void {
+  if ((answer.optionId === null) === (answer.text === null)) {
+    context.addIssue({
+      code: "custom",
+      message: 'An answer names exactly one of "optionId" and "text".',
+      path: ["optionId"],
+    });
+  }
+}
+
+/** A Member's answer to one bundled question: the option they chose, or, when
+ * the question allows it, their own words. The server resolves
+ * `questionId`/`optionId` back to the stored question's own prompt and label
+ * text -- an option answer carries identifiers only, never display text a
+ * browser could spoof. `optionId` and `text` default to null so an answer
+ * written before free text existed still parses; exactly one is set. */
 export const sourcingChatAnswerSchema = z
   .object({
-    optionId: questionIdSchema,
+    optionId: questionIdSchema.nullable().default(null),
     questionId: questionIdSchema,
+    text: sourcingChatAnswerTextSchema.nullable().default(null),
   })
-  .strict();
+  .strict()
+  .superRefine(validateAnswerChoice);
 
 export type SourcingChatAnswer = z.infer<typeof sourcingChatAnswerSchema>;
 
@@ -770,15 +802,35 @@ export const sourcingChatAnswersSchema = z
  * back to the stored question's own prompt and label text: the shape
  * `private.request_sourcing_chat_turn`'s 8-arg overload writes to
  * `answers_json`, and the shape `recent_turns_json` and the workspace loader
- * hand back for display. */
+ * hand back for display. A free-text answer carries `text` and no option; an
+ * answer stored before free text existed has neither `text` nor a null
+ * option, so both default. */
 export const sourcingChatResolvedAnswerSchema = z
   .object({
-    label: z.string().min(1),
-    optionId: questionIdSchema,
+    label: z.string().min(1).nullable().default(null),
+    optionId: questionIdSchema.nullable().default(null),
     prompt: z.string().min(1),
     questionId: questionIdSchema,
+    text: sourcingChatAnswerTextSchema.nullable().default(null),
   })
-  .strict();
+  .strict()
+  .superRefine((answer, context) => {
+    if ((answer.optionId === null) === (answer.text === null)) {
+      context.addIssue({
+        code: "custom",
+        message: 'A resolved answer is either an option or "text".',
+        path: ["optionId"],
+      });
+    }
+    if ((answer.optionId === null) !== (answer.label === null)) {
+      context.addIssue({
+        code: "custom",
+        message:
+          'A resolved answer has a "label" exactly when it has an option.',
+        path: ["label"],
+      });
+    }
+  });
 
 export type SourcingChatResolvedAnswer = z.infer<
   typeof sourcingChatResolvedAnswerSchema

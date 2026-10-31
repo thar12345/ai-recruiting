@@ -158,6 +158,8 @@ const requestRefusals: ReadonlySet<string> = new Set([
   "continuation_unavailable",
   "invalid_request",
   "not_approved",
+  "plan_exhausted",
+  "plan_missing",
   "pool_changed",
   "role_brain_not_approved",
   "role_locked",
@@ -1138,7 +1140,10 @@ const scanClaimKeys = [
   "stopReason",
   "nextEligibleAt",
   "poolAsOfDate",
+  "queryVariant",
+  "remainingCostMicroUsd",
   "remainingCreditMilli",
+  "variantIndex",
 ] as const;
 
 const poolAsOfDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
@@ -1202,6 +1207,7 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
       jobId,
       outcome: "stop" as const,
       runId,
+      specJson: isRecord(row.specJson) ? row.specJson : null,
       stopReason: row.stopReason as SourcingScanStopReason,
     });
   }
@@ -1227,14 +1233,11 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
     !isRecord(row.specJson) ||
     (row.poolAsOfDate !== null &&
       (typeof row.poolAsOfDate !== "string" ||
-        !poolAsOfDatePattern.test(row.poolAsOfDate))) ||
-    typeof row.remainingCreditMilli !== "number" ||
-    !Number.isSafeInteger(row.remainingCreditMilli) ||
-    row.remainingCreditMilli < 0
+        !poolAsOfDatePattern.test(row.poolAsOfDate)))
   ) {
     throw new Error("Invalid sourcing scan page claim result.");
   }
-  return Object.freeze({
+  const page = {
     claimToken,
     companyId,
     cursorIn: row.cursorIn as string | null,
@@ -1244,10 +1247,57 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
     pageOrdinal: row.pageOrdinal,
     pageSize: row.pageSize,
     poolAsOfDate: row.poolAsOfDate as string | null,
-    remainingCreditMilli: row.remainingCreditMilli,
     roleId,
     runId,
     specJson: row.specJson,
+  };
+  // A Crust page names its credit headroom and no variant; an Exa page names
+  // its dollar headroom and the query variant it issues, and the two never mix.
+  if (row.variantIndex === null) {
+    if (
+      row.queryVariant !== null ||
+      row.remainingCostMicroUsd !== null ||
+      typeof row.remainingCreditMilli !== "number" ||
+      !Number.isSafeInteger(row.remainingCreditMilli) ||
+      row.remainingCreditMilli < 0
+    ) {
+      throw new Error("Invalid sourcing scan page claim result.");
+    }
+    return Object.freeze({
+      ...page,
+      remainingCostMicroUsd: null,
+      remainingCreditMilli: row.remainingCreditMilli,
+      variant: null,
+    });
+  }
+  const remainingCostMicroUsd = Number(row.remainingCostMicroUsd);
+  const variant = row.queryVariant;
+  if (
+    row.remainingCreditMilli !== null ||
+    typeof row.variantIndex !== "number" ||
+    !Number.isSafeInteger(row.variantIndex) ||
+    row.variantIndex < 0 ||
+    !Number.isSafeInteger(remainingCostMicroUsd) ||
+    remainingCostMicroUsd < 0 ||
+    !isRecord(variant) ||
+    typeof variant.query !== "string" ||
+    variant.query === "" ||
+    typeof variant.numResults !== "number" ||
+    !Number.isSafeInteger(variant.numResults) ||
+    variant.numResults < 1 ||
+    variant.numResults > 100
+  ) {
+    throw new Error("Invalid sourcing scan page claim result.");
+  }
+  return Object.freeze({
+    ...page,
+    remainingCostMicroUsd,
+    remainingCreditMilli: null,
+    variant: Object.freeze({
+      index: row.variantIndex,
+      numResults: variant.numResults,
+      query: variant.query,
+    }),
   });
 }
 
@@ -1686,6 +1736,9 @@ export function createSourcingRunRepository(
         }
         const requestedMatchCount = command.requestedMatchCount ?? null;
         const creditCapMilli = command.creditCapMilli ?? null;
+        const source = command.source ?? "crust_search";
+        const costCapMicroUsd = command.costCapMicroUsd ?? null;
+        const queryVariantCap = command.queryVariantCap ?? null;
         const rows = await execute`
           select outcome, run_id as "runId", job_id as "jobId",
             run_number as "runNumber", role_id as "roleId",
@@ -1711,7 +1764,10 @@ export function createSourcingRunRepository(
             ${creditCapMilli}::pg_catalog.int8,
             ${parentRunId}::pg_catalog.uuid,
             ${command.poolAsOfDateUtc}::pg_catalog.date,
-            ${identifiers[5]}::pg_catalog.uuid
+            ${identifiers[5]}::pg_catalog.uuid,
+            ${source}::pg_catalog.text,
+            ${costCapMicroUsd}::pg_catalog.int8,
+            ${queryVariantCap}::pg_catalog.int4
           )
         `;
         return mapRequest(rows);
@@ -1984,8 +2040,10 @@ export function createSourcingRunRepository(
             lease_expires_at as "leaseExpiresAt", stop_reason as "stopReason",
             next_eligible_at as "nextEligibleAt",
             pool_as_of_date::pg_catalog.text as "poolAsOfDate",
-            remaining_credit_milli as "remainingCreditMilli"
-          from private.claim_sourcing_run_page(
+            remaining_credit_milli as "remainingCreditMilli",
+            remaining_cost_micro_usd as "remainingCostMicroUsd",
+            variant_index as "variantIndex", query_variant as "queryVariant"
+          from private.claim_sourcing_run_page_v2(
             ${canonicalJobId}::pg_catalog.uuid,
             ${pageOrdinal}::pg_catalog.int4
           )

@@ -309,7 +309,7 @@ interface Rig {
   readonly previewLimits: number[];
   readonly providers: SourcingCanaryProviders;
   readonly search: PagedSearch;
-  readonly snapshotBatches: number[][];
+  readonly snapshotBatches: string[][];
 }
 
 function rig(options: {
@@ -323,7 +323,7 @@ function rig(options: {
 }): Rig {
   const agent = scriptedAgent(options);
   const previewLimits: number[] = [];
-  const snapshotBatches: number[][] = [];
+  const snapshotBatches: string[][] = [];
   const preview: SourcingPeoplePreviewPort = Object.freeze({
     previewPeople: async (
       request: Parameters<SourcingPeoplePreviewPort["previewPeople"]>[0],
@@ -367,7 +367,7 @@ function rig(options: {
     companyFactsProvider: async () =>
       Object.freeze({
         enrich: async () => Object.freeze({ creditsUsedMilli: 0, results: [] }),
-        searchByIds: async (ids: readonly number[]) => {
+        searchByIds: async (ids: readonly string[]) => {
           snapshotBatches.push([...ids]);
           return Object.freeze({
             creditsUsedMilli: ids.length * 30,
@@ -380,6 +380,7 @@ function rig(options: {
                 lastFundraiseOn: null,
                 lastRoundType: null,
                 name: null,
+                provider: "crust" as const,
                 providerCompanyId: id,
                 totalInvestmentUsd: 30_000_000,
                 yearFounded: 2015,

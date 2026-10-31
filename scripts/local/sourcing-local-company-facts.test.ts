@@ -23,7 +23,7 @@ function fakeClock(startMs = 0) {
   };
 }
 
-function snapshot(id: number): CompanySnapshotWrite {
+function snapshot(id: number | string): CompanySnapshotWrite {
   return {
     acquisitionStatus: null,
     growthPctTwelveMonthToday: 30,
@@ -32,16 +32,17 @@ function snapshot(id: number): CompanySnapshotWrite {
     lastFundraiseOn: "2024-03-01",
     lastRoundType: "series_b",
     name: null,
-    providerCompanyId: id,
+    provider: "crust",
+    providerCompanyId: String(id),
     totalInvestmentUsd: 25_000_000,
     yearFounded: 2019,
   };
 }
 
-function history(id: number) {
+function history(id: number | string) {
   return {
     history: [{ headcount: 10, observedOn: "2024-01-01" }],
-    providerCompanyId: id,
+    providerCompanyId: String(id),
     rounds: [
       { amountUsd: null, announcedOn: "2023-05-01", roundType: "series_b" },
       {
@@ -54,11 +55,11 @@ function history(id: number) {
 }
 
 function provider(reported: number | null = null): CompanyFactsProviderPort & {
-  enrichCalls: number[][];
-  searchCalls: number[][];
+  enrichCalls: string[][];
+  searchCalls: string[][];
 } {
-  const searchCalls: number[][] = [];
-  const enrichCalls: number[][] = [];
+  const searchCalls: string[][] = [];
+  const enrichCalls: string[][] = [];
   return {
     enrich: async (ids) => {
       enrichCalls.push([...ids]);
@@ -82,7 +83,7 @@ function provider(reported: number | null = null): CompanyFactsProviderPort & {
 const options = {
   claimToken: "claim",
   jobId: "job",
-  planHistory: () => [] as readonly number[],
+  planHistory: () => [] as readonly string[],
   runId: "run",
 };
 
@@ -98,7 +99,7 @@ describe("local company facts", () => {
     const first = await ensureCompanyFacts({
       ...options,
       clock,
-      companyIds: [1, 2, 3],
+      companyIds: ["1", "2", "3"],
       deadline: new Date(10 * 60_000),
       provider: facts.ports.provider,
       store: {
@@ -112,7 +113,7 @@ describe("local company facts", () => {
     const second = await ensureCompanyFacts({
       ...options,
       clock,
-      companyIds: [1, 2, 3],
+      companyIds: ["1", "2", "3"],
       deadline: new Date(10 * 60_000),
       provider: facts.ports.provider,
       store: {
@@ -164,42 +165,65 @@ describe("local company facts", () => {
     const store = createInMemoryCompanyFactsStore(clock);
     const args = { claimToken: "claim", jobId: "job", runId: "run" };
     assert.deepEqual(
-      [...(await store.reserveSnapshots({ ...args, companyIds: [7] }))],
-      [[7, "reserve"]],
+      [
+        ...(await store.reserveSnapshots({
+          ...args,
+          companyIds: ["7"],
+          provider: "crust",
+        })),
+      ],
+      [["7", "reserve"]],
     );
     await store.recordSnapshots({ ...args, snapshots: [snapshot(7)] });
     assert.deepEqual(
-      [...(await store.reserveSnapshots({ ...args, companyIds: [7] }))],
-      [[7, "fresh"]],
+      [
+        ...(await store.reserveSnapshots({
+          ...args,
+          companyIds: ["7"],
+          provider: "crust",
+        })),
+      ],
+      [["7", "fresh"]],
     );
     // Thirty-one days on the snapshot has aged out.
     await clock.sleep(31 * 24 * 60 * 60 * 1000);
     assert.deepEqual(
-      [...(await store.reserveSnapshots({ ...args, companyIds: [7] }))],
-      [[7, "reserve"]],
+      [
+        ...(await store.reserveSnapshots({
+          ...args,
+          companyIds: ["7"],
+          provider: "crust",
+        })),
+      ],
+      [["7", "reserve"]],
     );
     assert.deepEqual(
-      [...(await store.reserveHistory({ ...args, companyIds: [7] }))],
-      [[7, "reserve"]],
+      [...(await store.reserveHistory({ ...args, companyIds: ["7"] }))],
+      [["7", "reserve"]],
     );
     await store.recordHistory({
       ...args,
-      companyId: 7,
+      companyId: "7",
       status: "complete",
       write: history(7),
     });
     assert.deepEqual(
-      [...(await store.reserveHistory({ ...args, companyIds: [7] }))],
-      [[7, "fresh"]],
+      [...(await store.reserveHistory({ ...args, companyIds: ["7"] }))],
+      [["7", "fresh"]],
     );
-    assert.equal((await store.loadCompanyFacts([7])).get(7)?.history.length, 1);
+    assert.equal(
+      (await store.loadCompanyFacts("crust", ["7"])).get("7")?.history.length,
+      1,
+    );
   });
 
   it("serves a snapshot's stage and size fields and the recorded rounds, ascending", async () => {
     const store = createInMemoryCompanyFactsStore(fakeClock());
     const args = { claimToken: "claim", jobId: "job", runId: "run" };
     await store.recordSnapshots({ ...args, snapshots: [snapshot(9)] });
-    const beforeHistory = (await store.loadCompanyFacts([9])).get(9);
+    const beforeHistory = (await store.loadCompanyFacts("crust", ["9"])).get(
+      "9",
+    );
     assert.equal(beforeHistory?.headcountTotal, 120);
     assert.equal(beforeHistory?.lastRoundType, "series_b");
     assert.equal(beforeHistory?.lastFundraiseOn, "2024-03-01");
@@ -207,11 +231,11 @@ describe("local company facts", () => {
 
     await store.recordHistory({
       ...args,
-      companyId: 9,
+      companyId: "9",
       status: "complete",
       write: history(9),
     });
-    const loaded = (await store.loadCompanyFacts([9])).get(9);
+    const loaded = (await store.loadCompanyFacts("crust", ["9"])).get("9");
     assert.deepEqual(
       loaded?.fundingRounds.map((round) => round.announcedOn),
       ["2021-02-01", "2023-05-01"],
@@ -221,15 +245,15 @@ describe("local company facts", () => {
 
   it("holds a run to its own 100-company history budget", async () => {
     const store = createInMemoryCompanyFactsStore(fakeClock());
-    const ids = Array.from({ length: 101 }, (_, index) => index + 1);
+    const ids = Array.from({ length: 101 }, (_, index) => String(index + 1));
     const outcomes = await store.reserveHistory({
       claimToken: "claim",
       companyIds: ids,
       jobId: "job",
       runId: "run",
     });
-    assert.equal(outcomes.get(100), "reserve");
-    assert.equal(outcomes.get(101), "pending_elsewhere");
+    assert.equal(outcomes.get("100"), "reserve");
+    assert.equal(outcomes.get("101"), "pending_elsewhere");
   });
 
   it("reserves each snapshot batch against the ledger and returns what the provider did not spend", async () => {
@@ -238,13 +262,13 @@ describe("local company facts", () => {
     const facts = composeLocalCompanyFacts(provider(), ledger, clock);
     // Fifteen ids reserve 0.45; the provider reports 0.45, so nothing returns.
     await facts.ports.provider.searchByIds(
-      Array.from({ length: 15 }, (_, i) => i + 1),
+      Array.from({ length: 15 }, (_, i) => String(i + 1)),
     );
     assert.equal(Number(ledger.remainingCredits().toFixed(4)), 0.55);
     // A provider that charged less returns the difference.
     const cheap = createSourcingCanaryCreditLedger(1);
     const cheapFacts = composeLocalCompanyFacts(provider(0), cheap, clock);
-    await cheapFacts.ports.provider.searchByIds([1, 2, 3]);
+    await cheapFacts.ports.provider.searchByIds(["1", "2", "3"]);
     assert.equal(cheap.remainingCredits(), 1);
   });
 
@@ -254,7 +278,7 @@ describe("local company facts", () => {
     const facts = composeLocalCompanyFacts(inner, ledger, fakeClock());
     // Ten history ids reserve 20 credits, far over the ledger's one.
     const result = await facts.ports.provider.enrich(
-      Array.from({ length: 10 }, (_, i) => i + 1),
+      Array.from({ length: 10 }, (_, i) => String(i + 1)),
     );
     assert.deepEqual(result, { creditsUsedMilli: 0, results: [] });
     assert.equal(inner.enrichCalls.length, 0);
@@ -267,7 +291,7 @@ describe("local company facts", () => {
     const ledger = createSourcingCanaryCreditLedger(20);
     const facts = composeLocalCompanyFacts(provider(), ledger, fakeClock());
     await facts.ports.provider.enrich(
-      Array.from({ length: 10 }, (_, i) => i + 1),
+      Array.from({ length: 10 }, (_, i) => String(i + 1)),
     );
     assert.equal(facts.counters.historyCalls(), 1);
     assert.equal(facts.counters.reportedCreditsMilli(), 20_000);
@@ -293,6 +317,9 @@ describe("local company facts", () => {
       first.store,
     );
     assert.equal(second.store, first.store);
-    assert.equal((await second.store.loadCompanyFacts([42])).size, 1);
+    assert.equal(
+      (await second.store.loadCompanyFacts("crust", ["42"])).size,
+      1,
+    );
   });
 });

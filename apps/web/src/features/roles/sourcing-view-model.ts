@@ -418,8 +418,10 @@ export type SourcingChatQuestionView = Readonly<{
 /** S4 (PRO-304). A Member's resolved answer to one bundled question, once
  * the server has looked up its stored prompt and chosen label text. */
 export type SourcingChatAnswerView = Readonly<{
+  /** The chosen option's label, or the words the Member typed. */
   label: string;
-  optionId: string;
+  /** Null for a free-text answer. */
+  optionId: string | null;
   prompt: string;
   questionId: string;
 }>;
@@ -735,7 +737,7 @@ function toAnswersView(
   return Object.freeze(
     answers.map((answer) =>
       Object.freeze({
-        label: answer.label,
+        label: answer.label ?? answer.text ?? "",
         optionId: answer.optionId,
         prompt: answer.prompt,
         questionId: answer.questionId,

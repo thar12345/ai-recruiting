@@ -290,6 +290,7 @@ export {
 } from "./sourcing-field-catalog.ts";
 export {
   isCanonicalWireLiteral,
+  maximumSourcingChatAnswerTextLength,
   maximumSourcingSearchCompanyIds,
   sourcingChatAnswerSchema,
   sourcingChatAnswersSchema,
@@ -325,6 +326,7 @@ export {
 } from "./sourcing-search-spec.ts";
 export {
   forEachSourcingChecklistPredicate,
+  isSourcingChecklistAnySpec,
   isSourcingChecklistSpec,
   isSourcingChecklistV2Spec,
   isSourcingCrustSearchSpec,
@@ -392,6 +394,7 @@ export {
   type SourcingChecklistDefinition,
   type SourcingChecklistDefinitionV2,
   type SourcingChecklistDefinitionMeasured,
+  type SourcingChecklistAnySpec,
   type SourcingChecklistDerived,
   type SourcingChecklistEmployerDefinitionRule,
   type SourcingChecklistEmployerQuantifier,
@@ -406,6 +409,7 @@ export {
   type SourcingChecklistEvidenceV4,
   type SourcingChecklistEvidenceProvider,
   type SourcingChecklistEvidenceV5,
+  type SourcingChecklistEvidenceV6,
   type SourcingChecklistEvidenceV7,
   type SourcingChecklistFilter,
   type SourcingChecklistFundingStage,
@@ -499,6 +503,7 @@ export {
   sourcingChatFindCompaniesMaximumRows,
   sourcingChatMaximumWebSources,
   sourcingChatToolMaximumCallsPerTurn,
+  sourcingChatToolMaximumCallsPerTurnV6,
   sourcingChatToolMaximumCompanyLookupsPerTurn,
   sourcingChatToolMaximumCompanySearchesPerTurn,
   sourcingChatToolMaximumPreviewsPerTurn,
@@ -540,6 +545,7 @@ export {
   sourcingChatOptionQuestionsJsonSchema,
   sourcingChatOptionQuestionsSchema,
   sourcingChatProposalComponentJsonSchema,
+  sourcingChatProposalPayloadSchemaV6,
   sourcingChatQuestionOptionsComponentJsonSchema,
   sourcingChatRunStatusCodes,
   sourcingChatSuggestedActionsComponentJsonSchema,
@@ -547,12 +553,15 @@ export {
   sourcingChatTurnEnvelopeVersion,
   sourcingChatTurnKinds,
   sourcingChatTurnOutputJsonSchemaV6,
+  sourcingChatTurnOutputLenientSchemaV6,
   sourcingChatTurnOutputSchemaV6,
   type SourcingChatComponent,
   type SourcingChatModelComponent,
   type SourcingChatOptionQuestion,
+  type SourcingChatProposalPayloadV6,
   type SourcingChatRunStatusCode,
   type SourcingChatTurnKind,
+  type SourcingChatTurnOutputLenientV6,
   type SourcingChatTurnOutputV6,
 } from "./sourcing-chat-components.ts";
 export {
@@ -583,6 +592,8 @@ export {
   sourcingRunMinimumCostCapMicroUsd,
   sourcingRunMaximumCostCapMicroUsd,
   sourcingRunQueryVariantCap,
+  sourcingRunRequestRefusalCodes,
+  type SourcingRunRequestRefusalCode,
   sourcingRunRequestedMatchCounts,
   sourcingRunRequestedMatchCountSchema,
   sourcingRunFindMoreUnavailableReasons,

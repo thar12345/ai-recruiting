@@ -17,6 +17,7 @@ import {
   sourcingChatTurnEnvelopeVersion,
   sourcingChatTurnKinds,
   sourcingChatTurnOutputJsonSchemaV6,
+  sourcingChatTurnOutputLenientSchemaV6,
   sourcingChatTurnOutputSchemaV6,
   sourcingChatTurnOutputSchema,
   sourcingChecklistSpecV2JsonSchema,
@@ -646,6 +647,45 @@ describe("sourcing chat turn envelope v6", () => {
     expect(sourcingChatTurnOutputSchemaV6.safeParse(stored).success).toBe(
       false,
     );
+  });
+});
+
+describe("sourcing chat turn envelope v6, lenient reading", () => {
+  it("reads a kind-inconsistent envelope that the strict schema refuses", () => {
+    const mismatched = turn({
+      kind: "proposal",
+      proposal: proposalPayload(),
+      questions: questionOptions.questions,
+    });
+    expect(sourcingChatTurnOutputSchemaV6.safeParse(mismatched).success).toBe(
+      false,
+    );
+    const lenient = sourcingChatTurnOutputLenientSchemaV6.safeParse(mismatched);
+    expect(lenient.success).toBe(true);
+    expect(lenient.data?.questions).toEqual(questionOptions.questions);
+  });
+
+  it("still refuses an envelope whose fixed keys are wrong", () => {
+    expect(
+      sourcingChatTurnOutputLenientSchemaV6.safeParse(
+        turn({ kind: "answer", schemaVersion: 5 }),
+      ).success,
+    ).toBe(false);
+    expect(
+      sourcingChatTurnOutputLenientSchemaV6.safeParse(turn({ kind: "gossip" }))
+        .success,
+    ).toBe(false);
+    expect(
+      sourcingChatTurnOutputLenientSchemaV6.safeParse(
+        turn({ kind: "answer", components: [runStatus] }),
+      ).success,
+    ).toBe(false);
+    expect(
+      sourcingChatTurnOutputLenientSchemaV6.safeParse({
+        ...turn({ kind: "answer" }),
+        extra: true,
+      }).success,
+    ).toBe(false);
   });
 });
 

@@ -54,6 +54,12 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261022191504",
     workerMinimum: "20261023154803",
   },
+  company_brain: {
+    head: "20261028000544",
+    floor: "20261028000544",
+    webMinimum: "20261028000544",
+    workerMinimum: "20261028000544",
+  },
   weekly_sending: {
     head: "20261021003621",
     floor: "20261019064524",
@@ -85,7 +91,8 @@ export function stagingMaintenanceSourceProfile(
     value === "submissions" ||
     value === "outreach" ||
     value === "weekly_sending" ||
-    value === "blank_subjects"
+    value === "blank_subjects" ||
+    value === "company_brain"
   )
     return value;
   throw new Error("staging_maintenance_source_profile_invalid");
@@ -107,6 +114,7 @@ export function stagingMaintenanceSourceFromLedger(
     "outreach",
     "weekly_sending",
     "blank_subjects",
+    "company_brain",
   ] as const) {
     const source = stagingMaintenanceSources[profile];
     if (head === source.head && floor === source.floor) return profile;
@@ -133,13 +141,15 @@ export function maintenanceEnvironmentMatches(
         profile !== "submissions" &&
         profile !== "outreach" &&
         profile !== "weekly_sending" &&
-        profile !== "blank_subjects") ||
+        profile !== "blank_subjects" &&
+        profile !== "company_brain") ||
         projectRef === "awlmdhtbmdygijyshhyp")) ||
     (environment === "production" &&
       (ref === "refs/heads/production-release" ||
         ((profile === "outreach" ||
           profile === "weekly_sending" ||
-          profile === "blank_subjects") &&
+          profile === "blank_subjects" ||
+          profile === "company_brain") &&
           /^[a-f0-9]{40}$/.test(sourceSha ?? "") &&
           ref === `refs/heads/release-candidate/${sourceSha}`)) &&
       (profile === "sourcing" ||
@@ -150,7 +160,8 @@ export function maintenanceEnvironmentMatches(
         profile === "submissions" ||
         profile === "outreach" ||
         profile === "weekly_sending" ||
-        profile === "blank_subjects") &&
+        profile === "blank_subjects" ||
+        profile === "company_brain") &&
       projectRef === "rnhlaavrhzcjalzhsomi")
   );
 }

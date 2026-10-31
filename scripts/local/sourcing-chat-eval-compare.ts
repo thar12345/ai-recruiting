@@ -37,12 +37,17 @@ const defaultFixturePath = fileURLToPath(
 );
 
 const evalKinds: ReadonlySet<string> = new Set<EvalKind>([
+  "acknowledge",
+  "answer",
   "checklist",
+  "clarify",
   "legacy",
+  "proposal",
   "questions",
   "refused",
 ]);
 const evalToolNames: ReadonlySet<string> = new Set<EvalToolName>([
+  "company_lookup",
   "estimate_checklist",
   "explore_values",
   "find_companies",
