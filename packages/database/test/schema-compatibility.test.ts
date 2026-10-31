@@ -507,8 +507,11 @@ describe("schema compatibility", () => {
     // The version requirement labels revision is a web-only read. The chat's
     // cards call it for every run, so the web minimum moves to it; no worker
     // door changed, so the worker minimum and the ledger floor stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261031085646");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031000500");
+    // The imports-by-chat revision is a web-only read. The chat calls it for
+    // every render, so the web minimum moves to it; no worker door changed, so
+    // the worker minimum and the ledger floor stay put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261031090000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031000400");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261031000300");
   });

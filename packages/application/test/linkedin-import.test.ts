@@ -9,6 +9,7 @@ import {
   floorImportBand,
   isCanonicalLinkedInImportUrl,
   loadLinkedInImports,
+  loadLinkedInImportsByThread,
   loadLinkedInImportStatus,
   requestLinkedInImport,
   runLinkedInImportRow,
@@ -209,6 +210,9 @@ describe("loading imports", () => {
     loadLinkedInImports: vi
       .fn()
       .mockResolvedValue({ imports: [], outcome: "loaded" }),
+    loadLinkedInImportsByThread: vi
+      .fn()
+      .mockResolvedValue({ imports: [], outcome: "loaded" }),
     loadLinkedInImportStatus: vi
       .fn()
       .mockResolvedValue({ active: null, outcome: "loaded" }),
@@ -243,6 +247,42 @@ describe("loading imports", () => {
       error: { code },
       ok: false,
     });
+  });
+
+  describe("by chat", () => {
+    const byThread = { ...command, strategyId: ids.strategy };
+
+    it("returns the chat's imports", async () => {
+      const port = readPort();
+      await expect(
+        loadLinkedInImportsByThread(port, byThread),
+      ).resolves.toEqual({ imports: [], ok: true });
+      expect(port.loadLinkedInImportsByThread).toHaveBeenCalledWith(byThread);
+    });
+
+    it.each([
+      ["actor_forbidden", "forbidden"],
+      ["role_not_found", "not_found"],
+      ["thread_not_found", "not_found"],
+    ] as const)("reads the refusal %s as %s", async (outcome, code) => {
+      const port = readPort({
+        loadLinkedInImportsByThread: vi.fn().mockResolvedValue({ outcome }),
+      });
+      await expect(
+        loadLinkedInImportsByThread(port, byThread),
+      ).resolves.toEqual({ error: { code }, ok: false });
+    });
+
+    it.each(["roleId", "strategyId", "actorMemberId", "actorAuthUserId"])(
+      "refuses a %s that is not a UUID before reading",
+      async (key) => {
+        const port = readPort();
+        await expect(
+          loadLinkedInImportsByThread(port, { ...byThread, [key]: "nope" }),
+        ).resolves.toEqual({ error: { code: "invalid_request" }, ok: false });
+        expect(port.loadLinkedInImportsByThread).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it("refuses an identifier that is not a UUID before reading", async () => {
@@ -822,6 +862,51 @@ describe("runLinkedInImportRow a claimed row", () => {
     );
     expect(admitCompanyFactFetch).not.toHaveBeenCalled();
     expect(port.persistSourcingRunChunk).toHaveBeenCalledOnce();
+    // The profile is persisted with the requirement honestly unverified, never
+    // passed on facts nobody looked up.
+    expect(
+      persistedChunk(port)?.rows[0]?.checklistEvidence?.requirements.map(
+        (requirement) => requirement.status,
+      ),
+    ).toEqual(["unverified"]);
+  });
+
+  it("persists a v2 spec's judged requirement as pending the judge, for the evaluation that follows", async () => {
+    const judgedSpec = sourcingChecklistSpecV2Schema.parse({
+      ...checklistSpecV2,
+      requirements: [
+        checklistSpec.requirements[0],
+        {
+          allowance: { max: null, min: null },
+          id: "led-a-team",
+          label: "Led a team of five sellers",
+          origin: "member",
+          rule: {
+            kind: "judgement",
+            text: "Led a team of at least five sellers",
+          },
+        },
+      ],
+    });
+    const port = runPort({ ...rowClaim, specJson: judgedSpec });
+    await runLinkedInImportRow(
+      port,
+      enrichPort(matched(profile(url))),
+      ids.job,
+      2,
+      clock,
+    );
+    const row = persistedChunk(port)?.rows[0];
+    expect(
+      row?.checklistEvidence?.requirements.map(
+        (requirement) => requirement.status,
+      ),
+    ).toEqual(["pass", "pending_judgement"]);
+    // Still reviewable: the judge settles it after the import completes.
+    expect(row?.band).toBe("match");
+    expect(settledWith(port)).toEqual([
+      expect.objectContaining({ errorCode: null, outcome: "imported" }),
+    ]);
   });
 
   it.each([

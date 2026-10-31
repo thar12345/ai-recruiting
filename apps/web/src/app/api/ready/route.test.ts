@@ -159,6 +159,7 @@ function databaseHandle(
     settleExaSourcingRunPage: vi.fn(),
     requestLinkedInImport: vi.fn(),
     loadLinkedInImports: vi.fn(),
+    loadLinkedInImportsByThread: vi.fn(),
     loadLinkedInImportStatus: vi.fn(),
     claimLinkedInImportRow: vi.fn(),
     settleLinkedInImportRow: vi.fn(),

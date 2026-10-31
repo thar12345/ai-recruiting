@@ -3911,6 +3911,14 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return linkedInImport.loadLinkedInImports(...arguments_);
     },
+    loadLinkedInImportsByThread: async (
+      ...arguments_: Parameters<
+        LinkedInImportReadPort["loadLinkedInImportsByThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInImport.loadLinkedInImportsByThread(...arguments_);
+    },
     loadLinkedInImportStatus: async (
       ...arguments_: Parameters<
         LinkedInImportReadPort["loadLinkedInImportStatus"]

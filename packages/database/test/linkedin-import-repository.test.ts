@@ -310,6 +310,76 @@ describe("loadLinkedInImports", () => {
   });
 });
 
+describe("loadLinkedInImportsByThread", () => {
+  const byThread = { ...read, strategyId: ids.strategy };
+  const importByThread = { ...importJson, failureCode: null };
+
+  it("calls the by-chat door and maps every import with its run's failure code", async () => {
+    const { port, execute } = repository([
+      {
+        importsJson: [
+          importByThread,
+          { ...importByThread, failureCode: "sourcing_scoring_incomplete" },
+        ],
+        outcome: "loaded",
+      },
+    ]);
+    const result = await port.loadLinkedInImportsByThread(byThread);
+    expect(sqlOf(execute)).toContain("private.load_linkedin_imports_v2(");
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.actorMember,
+      ids.actorAuth,
+      ids.role,
+      byThread.strategyId,
+    ]);
+    expect(result).toMatchObject({
+      imports: [
+        { failureCode: null, importId: ids.import },
+        { failureCode: "sourcing_scoring_incomplete" },
+      ],
+      outcome: "loaded",
+    });
+  });
+
+  it("leaves the Role-wide read's failure code null, since that door has none", async () => {
+    const { port } = repository([
+      { importsJson: [importJson], outcome: "loaded" },
+    ]);
+    await expect(port.loadLinkedInImports(read)).resolves.toMatchObject({
+      imports: [{ failureCode: null }],
+    });
+  });
+
+  it.each(["actor_forbidden", "role_not_found", "thread_not_found"])(
+    "passes the refusal %s through",
+    async (outcome) => {
+      const { port } = repository([{ importsJson: null, outcome }]);
+      await expect(port.loadLinkedInImportsByThread(byThread)).resolves.toEqual(
+        { outcome },
+      );
+    },
+  );
+
+  it("answers thread_not_found for a chat id that is not a UUID, without a query", async () => {
+    const { port, execute } = repository([]);
+    await expect(
+      port.loadLinkedInImportsByThread({ ...byThread, strategyId: "nope" }),
+    ).resolves.toEqual({ outcome: "thread_not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a missing failure code", importJson],
+    ["an extra key", { ...importByThread, extra: true }],
+    ["a failure code that is not text", { ...importByThread, failureCode: 7 }],
+  ])("refuses an import with %s", async (_name, entry) => {
+    const { port } = repository([{ importsJson: [entry], outcome: "loaded" }]);
+    await expect(
+      port.loadLinkedInImportsByThread(byThread),
+    ).rejects.toBeInstanceOf(RepositoryError);
+  });
+});
+
 describe("loadLinkedInImportStatus", () => {
   const active = Object.freeze({
     importId: ids.import,
