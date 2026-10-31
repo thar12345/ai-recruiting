@@ -173,15 +173,15 @@ renders `SourcingChatScreen`
 (`apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx`) in
 one Suspense boundary, whose fallback is the chat skeleton.
 
-| Part                 | File                                                                                                  |
-| -------------------- | ----------------------------------------------------------------------------------------------------- |
-| Screen               | `sourcing-chat-screen.tsx`, a list column beside the chat of the chat in view                         |
-| Chat list            | `sourcing-chat-list.tsx`: New persona, rename, close, archived chats, restore                         |
-| Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint                             |
-| Transcript, composer | `sourcing-chat.tsx`                                                                                   |
-| Generative parts     | `chat-component.tsx`: one switch over the stored component kinds                                      |
-| Unknown-chat notice  | `sourcing-thread-notice.tsx`: in the chat pane, so a phone reads it                                   |
-| Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module |
+| Part                 | File                                                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Screen               | `sourcing-chat-screen.tsx`, a list column beside the chat of the chat in view                                                          |
+| Chat list            | `sourcing-chat-list.tsx`: New persona, rename, close, archived chats, restore                                                          |
+| Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint                                                              |
+| Transcript, composer | `sourcing-chat.tsx`                                                                                                                    |
+| Generative parts     | `chat-component.tsx`: one switch over the stored component kinds                                                                       |
+| Unknown-chat notice  | `sourcing-thread-notice.tsx`: in the chat pane, so a phone reads it                                                                    |
+| Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module with the chat that may honour it |
 
 `sourcing-data.ts` reads `private.load_sourcing_workspace_v2` through
 `packages/database/src/sourcing-workspace-repository.ts`. The v2 keys are decoded
