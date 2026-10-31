@@ -8,6 +8,8 @@ import type { SourcingChatTurnComponent } from "@provena/application";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
+import { CitedText } from "./cited-text";
+
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
 
 /**
@@ -37,7 +39,7 @@ export function ChatComponent({
         <div className="flex flex-col gap-2">
           {component.paragraphs.map((paragraph, index) => (
             <p className="type-body break-words" key={index}>
-              {paragraph}
+              <CitedText text={paragraph} />
             </p>
           ))}
         </div>
@@ -145,7 +147,7 @@ function CompanyList({
             )}
             {company.note === null ? null : (
               <span className="type-caption break-words text-muted-foreground">
-                {company.note}
+                <CitedText text={company.note} />
               </span>
             )}
           </li>

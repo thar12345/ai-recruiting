@@ -94,6 +94,35 @@ describe("ChatComponent", () => {
     expect(items[2]).not.toHaveTextContent("people");
   });
 
+  it("draws a citation in a company note and in a paragraph as a link", () => {
+    renderComponent({
+      kind: "company_list",
+      title: "Competitors",
+      companies: [
+        {
+          providerCompanyId: "1",
+          name: "Ramp",
+          headcount: null,
+          note: "Spend management. ([ramp.com](https://ramp.com/?utm_source=openai))",
+        },
+      ],
+    });
+    renderComponent({
+      kind: "text",
+      paragraphs: [
+        "Cited ([brex.com](https://www.brex.com/?utm_source=openai)).",
+      ],
+    });
+
+    expect(
+      screen.getByRole("link", { name: "Opens ramp.com in a new tab" }),
+    ).toHaveAttribute("href", "https://ramp.com/");
+    expect(
+      screen.getByRole("link", { name: "Opens brex.com in a new tab" }),
+    ).toHaveAttribute("href", "https://www.brex.com/");
+    expect(document.body).not.toHaveTextContent("utm_source");
+  });
+
   it("gives an untitled company list a name from the catalog", () => {
     renderComponent({
       kind: "company_list",

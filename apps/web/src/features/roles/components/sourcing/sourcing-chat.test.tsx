@@ -366,6 +366,29 @@ describe("SourcingChat transcript", () => {
     ).toHaveLength(1);
   });
 
+  it("draws a citation in the reply as a link, without its tracking parameter or wrapper", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            turn({
+              agentReply:
+                "Likely category competitors. ([ramp.com](https://ramp.com/mid-market/?utm_source=openai))",
+            }),
+          ],
+        })}
+      />,
+    );
+    const log = screen.getByRole("log");
+    expect(
+      within(log).getByRole("link", { name: "Opens ramp.com in a new tab" }),
+    ).toHaveAttribute("href", "https://ramp.com/mid-market/");
+    expect(log).not.toHaveTextContent("utm_source");
+    expect(log).not.toHaveTextContent("](");
+    expect(log).toHaveTextContent("Likely category competitors. ramp.com");
+  });
+
   it("still shows the reply of an acknowledgement that has no locked notice", () => {
     renderWithIntl(
       <SourcingChat
