@@ -408,6 +408,63 @@ function collectionEvidence(
  * row's own evidence as contradictory and silently drop it to "unknown". */
 const v3MaximumEmploymentEntries = 10;
 
+/** v5 (PRO-481) stores a school's years as plain integers. They read at year
+ * precision, the most the provider claims. */
+function yearDate(value: unknown): PartialCalendarDate | null {
+  return typeof value === "number" && Number.isSafeInteger(value)
+    ? date({ precision: "year", value: String(value) })
+    : null;
+}
+
+/** Exa returns each entity whole, so v5 carries no collection evidence: what
+ * was saved is everything that was received. */
+function wholeCollectionEvidence(
+  savedCount: number,
+): CandidateReviewCollectionEvidence {
+  return Object.freeze({
+    invalidWithinLimitCount: 0,
+    omittedByLimitCount: 0,
+    receivedCount: savedCount,
+  });
+}
+
+function decodeCandidateReviewProfileV5(
+  value: Record<string, unknown>,
+): CandidateReviewProfile | null {
+  const fullName = text(value.fullName, 300);
+  if (fullName === null) return null;
+  const currentEmployment = positions(value.currentEmployment);
+  const pastEmployment = positions(value.pastEmployment);
+  const decodedSchools = schools(
+    Array.isArray(value.schools)
+      ? value.schools.filter(record).map((school) => ({
+          ...school,
+          endDate: yearDate(school.endYear),
+          startDate: yearDate(school.startYear),
+        }))
+      : [],
+    true,
+  );
+  return Object.freeze({
+    fullName,
+    headline: null,
+    currentTitle: text(value.currentTitle, 300),
+    currentCompanyName: text(value.currentCompanyName, 300),
+    location: text(value.location, 300),
+    photoUrl: null,
+    linkedinUrl: linkedin(value.linkedinUrl),
+    currentEmployment,
+    pastEmployment,
+    schools: decodedSchools,
+    richerDetailsSaved: true,
+    collectionEvidence: Object.freeze({
+      currentEmployment: wholeCollectionEvidence(currentEmployment.length),
+      pastEmployment: wholeCollectionEvidence(pastEmployment.length),
+      schools: wholeCollectionEvidence(decodedSchools.length),
+    }),
+  });
+}
+
 export function decodeCandidateReviewProfile(
   schemaVersion: number,
   value: unknown,
@@ -416,12 +473,13 @@ export function decodeCandidateReviewProfile(
     (schemaVersion !== 1 &&
       schemaVersion !== 2 &&
       schemaVersion !== 3 &&
-      schemaVersion !== 4) ||
+      schemaVersion !== 4 &&
+      schemaVersion !== 5) ||
     !record(value)
   )
     return null;
   if (
-    (schemaVersion === 3 || schemaVersion === 4) &&
+    (schemaVersion === 3 || schemaVersion === 4 || schemaVersion === 5) &&
     value.schemaVersion !== schemaVersion
   ) {
     return null;
@@ -429,10 +487,14 @@ export function decodeCandidateReviewProfile(
   if (
     schemaVersion !== 3 &&
     schemaVersion !== 4 &&
-    (value.schemaVersion === 3 || value.schemaVersion === 4)
+    schemaVersion !== 5 &&
+    (value.schemaVersion === 3 ||
+      value.schemaVersion === 4 ||
+      value.schemaVersion === 5)
   ) {
     return null;
   }
+  if (schemaVersion === 5) return decodeCandidateReviewProfileV5(value);
   const fullName = text(value.fullName, 300);
   if (fullName === null) return null;
   const richerDetailsSaved = schemaVersion === 3 || schemaVersion === 4;
