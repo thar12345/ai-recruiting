@@ -3,6 +3,7 @@ import { expect, type Page, type TestInfo } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import {
   approvalTags,
   approveCandidate,
@@ -110,6 +111,7 @@ test.describe("the Sourcing chat's candidate cards", () => {
     const toggle = nearMissToggle(page, 2);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(nearMissesList(page)).toHaveCount(0);
+    await expectHydrated(toggle);
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     const nearMisses = nearMissesList(page).getByRole("article");
@@ -147,9 +149,12 @@ test.describe("the Sourcing chat's candidate cards", () => {
     await expect(
       card.getByText(sourcing.candidateCard.profileUnavailable),
     ).toHaveCount(0);
-    await card
-      .getByRole("button", { exact: true, name: cardsCopy.details })
-      .click();
+    const details = card.getByRole("button", {
+      exact: true,
+      name: cardsCopy.details,
+    });
+    await expectHydrated(details);
+    await details.click();
     await expect(card.getByText("Synthetic Exa Employer").last()).toBeVisible();
     await expect(card.getByText("Baruch College")).toBeVisible();
     await expect(
@@ -514,6 +519,7 @@ test.describe("the Sourcing chat's candidate cards", () => {
         new URL(response.url()).pathname ===
         `/api/roles/${fixture.roleId}/sourcing/cards`,
     );
+    await expectHydrated(more);
     await more.click();
     expect((await pageRead).ok()).toBe(true);
 
@@ -542,9 +548,12 @@ test.describe("the Sourcing chat's candidate cards", () => {
     await expect(
       page.getByRole("heading", { name: /from this search/u }),
     ).toHaveCount(0);
-    await page
-      .getByRole("button", { exact: true, name: cardsCopy.changePrompt })
-      .click();
+    const changePrompt = page.getByRole("button", {
+      exact: true,
+      name: cardsCopy.changePrompt,
+    });
+    await expectHydrated(changePrompt);
+    await changePrompt.click();
     await expect(composer(page)).toBeFocused();
   });
 });
@@ -577,6 +586,7 @@ test.describe("the chat's candidate cards in dark mode at phone width", () => {
     ]);
     await openSourcingChat(page, fixture.roleId);
     await expect(cardsRegion(page, matchesHeading(3))).toBeVisible();
+    await expectHydrated(nearMissToggle(page, 2));
     await nearMissToggle(page, 2).click();
     await expect(nearMissesList(page).getByRole("article")).toHaveCount(2);
     await expectReadableAt(page, testInfo, "sourcing-cards-dark-390-axe");
