@@ -311,16 +311,18 @@ function CardsReady({
     });
   };
 
-  const heading =
-    run.source === "linkedin_url_import"
+  // With no one to show the empty state speaks for itself: a heading counting
+  // zero people would only repeat it.
+  const empty = matchTotal === 0 && nearTotal === 0;
+  const heading = empty
+    ? null
+    : run.source === "linkedin_url_import"
       ? tc("headingImport", { count: matchTotal })
       : legacy
         ? tc("headingCandidates", { count: matchTotal })
         : matchTotal > 0
           ? tc("heading", { count: matchTotal })
-          : nearTotal > 0
-            ? tc("headingNearMissesOnly")
-            : null;
+          : tc("headingNearMissesOnly");
 
   const renderGroup = (
     group: Group,
@@ -379,7 +381,6 @@ function CardsReady({
     </>
   );
 
-  const empty = matchTotal === 0 && nearTotal === 0;
   const nearChevronClass = nearOpen ? "rotate-180" : undefined;
 
   return (

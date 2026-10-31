@@ -483,6 +483,30 @@ describe("CandidateCardsComponent", () => {
   });
 
   describe("with no candidates", () => {
+    it.each([
+      ["a run of banded rows", {}],
+      [
+        "a run written before the checklist",
+        { run: { ...run, kind: "legacy" as const } },
+      ],
+      [
+        "an import run",
+        {
+          run: {
+            ...run,
+            kind: "legacy" as const,
+            source: "linkedin_url_import" as const,
+          },
+        },
+      ],
+    ])("draws no heading for %s that found no one", (_name, overrides) => {
+      renderCards(ready([], [], overrides));
+      expect(screen.queryByRole("heading")).toBeNull();
+      expect(
+        screen.getByText(/No one matched this persona yet/u),
+      ).toBeInTheDocument();
+    });
+
     it("says so and sends the Member to the composer", async () => {
       renderCards(ready([], []));
       expect(
