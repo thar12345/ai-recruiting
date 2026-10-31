@@ -85,7 +85,10 @@ in `packages/application/src/sourcing-run-scan-exa.ts`. A worker without Exa
 ports fails the page `configuration_unavailable`.
 
 1. Record the `searching` system turn (ordinal 1 only). Parse the version-2
-   spec. A spec that selects a protected attribute is refused before any call.
+   spec. A spec that does not parse, or a query variant whose text mentions
+   age or gender, fails the page `sourcing_run_spec_invalid` before any call.
+   Age and gender requirements stay in the spec and are checked in code against
+   the stored profile, never sent to the provider.
 2. Admit the call through the global Exa pacing gate (`admitExaRequest`). A `waiting` answer leaves the page claimed and the step
    sleeps; the page is not settled.
 3. Mark the page `dispatched`, then make one Exa people search for the variant.
@@ -95,10 +98,16 @@ ports fails the page `configuration_unavailable`.
 4. `normalizeExaSearchRows` builds a schema 5 profile field by field. A row
    whose LinkedIn URL `normalizeSuppressionLinkedInUrl` rejects, a duplicate, a
    row whose employment array is too long to store whole, or an unreadable row
-   is quarantined, and only a per-reason count is kept.
+   is quarantined, and only a per-reason count is kept. Every string kept
+   loses control characters (NUL included) and any half of a surrogate pair,
+   and a cut at a length limit never splits a pair, so no stored string can
+   fail the `::jsonb` cast that persists the chunk.
 5. Company facts, one Exa company lookup per employer id, within a dollar
    budget (remaining headroom less this search and a reserve for the variants
-   still to run).
+   still to run). A refused, failed or ambiguous lookup, a 429 included, ends
+   the page's lookups: the employers not yet read stay unverified, a later page
+   tries them again, and the page still settles `persisted`. Only the people
+   search fails the run on a 429.
 6. Evaluate with `provider: "exa"` and persist in chunks with
    `persist_sourcing_run_chunk`, which drops a suppressed person before anything
    is stored and returns only the count: a suppressed row leaves no row,
@@ -117,7 +126,13 @@ judgement records `done`.
 
 Exa pages carry `costMicroUsd` in `app.sourcing_run_pages`
 (search plus company lookups) and are never reissued after `ambiguous`, as for
-Crust.
+Crust. A dispatched page that ends without a settlement is charged once through
+`private.charge_lost_exa_scan_page`: the re-claim in `claim_sourcing_run_page_v2`,
+a settlement whose lease ran out (the cost the worker reports, else the
+variant's projected price) and `private.dead_letter_sourcing_scan` all call it,
+and a page that already carries a cost is left alone. A stopped run's page is
+recorded by the late report instead. The price of an ambiguous page is read from
+the page's own variant index, so a continuation prices the variant it issued.
 
 ## Company facts
 

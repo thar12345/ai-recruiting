@@ -38,8 +38,9 @@ Rate and credit handling in code:
   A body size cap applies. Exa documents no idempotency key, so a lost response
   after dispatch is `ambiguous`. The adapter reports spend and holds no cap; the
   scan holds the dollar cap and the pacing gate (see
-  [sourcing-runs.md](sourcing-runs.md)). A 429 settles the page
-  `provider_rate_limited` and records a cooldown.
+  [sourcing-runs.md](sourcing-runs.md)). A 429 on a people search settles the
+  page `provider_rate_limited` and records a cooldown, held for at most an hour
+  though the adapter reads up to a day.
 - Instantly: `Retry-After` parsing in `outreach/instantly/retry-after.ts` and a
   status taxonomy in `outreach/execution.ts`. A paid order's 408, 5xx or malformed
   answer becomes `provider_mutation_unconfirmed`.
