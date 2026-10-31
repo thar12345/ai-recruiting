@@ -244,6 +244,7 @@ describe("SourcingChatScreen", () => {
     };
     const cardsRunView = {
       runId,
+      banded: true,
       strategyVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
       turnId: null,
     };
@@ -251,6 +252,7 @@ describe("SourcingChatScreen", () => {
     it("draws the cards the page read inside the chat, decided as the signed-in Member", () => {
       renderScreen(ready({ cardsRun: cardsRunView }), {
         actor: { displayName: "Synthetic Operator", memberId: "member-id" },
+        asOfUtc: "2026-01-15",
         cards,
       });
 
@@ -266,6 +268,7 @@ describe("SourcingChatScreen", () => {
     it("keeps the cards of a locked chat decidable while its composer stays closed", () => {
       renderScreen(ready({ cardsRun: cardsRunView, locked: true }), {
         actor: { displayName: null, memberId: "member-id" },
+        asOfUtc: "2026-01-15",
         cards,
       });
 

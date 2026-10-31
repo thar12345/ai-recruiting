@@ -1332,6 +1332,7 @@ describe("toSourcingWorkspaceView candidate cards (PRO-489)", () => {
       roleId,
     );
     expect(view.cardsRun).toEqual({
+      banded: false,
       runId,
       strategyVersionId: versionId,
       turnId: newerStatusTurnId,
@@ -1355,6 +1356,7 @@ describe("toSourcingWorkspaceView candidate cards (PRO-489)", () => {
       roleId,
     );
     expect(view.cardsRun).toEqual({
+      banded: false,
       runId,
       strategyVersionId: versionId,
       turnId: null,
@@ -1424,7 +1426,131 @@ describe("toSourcingWorkspaceView candidate cards (PRO-489)", () => {
     expect(view.latestRun?.cardCount).toBe(8);
   });
 
+  it("reads a run whose rows carry bands as banded, so its first read asks for the matches", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({
+          resultMatchCount: 3,
+          resultNearMissCount: 1,
+        }),
+      }),
+      roleId,
+    );
+    expect(view.cardsRun?.banded).toBe(true);
+  });
+
   it("shows no cards before any search", () => {
     expect(toSourcingWorkspaceView(snapshot(), roleId).cardsRun).toBeNull();
+  });
+});
+
+describe("toSourcingWorkspaceView earlier searches (PRO-489)", () => {
+  const earlierRunId = "99999999-9999-4999-8999-999999999991";
+  const laterRunId = "99999999-9999-4999-8999-999999999992";
+  const hostId = "77777777-7777-4777-8777-777777777771";
+  const statusTurn = (id: string, forRunId: string) =>
+    turnSnapshot({
+      components: [
+        {
+          kind: "run_status",
+          runId: forRunId,
+          steps: [{ code: "done", detailCount: 2 }],
+        },
+      ],
+      id,
+      memberMessage: null,
+      turnIntent: "system",
+    });
+  const earlier = (runId: string, runNumber: number, undecidedCount = 2) => ({
+    runId,
+    runNumber,
+    undecidedCount,
+  });
+
+  it("lists the earlier searches oldest first, each on its own newest status turn", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({ runNumber: 3 }),
+        turns: [statusTurn(hostId, earlierRunId)],
+      }),
+      roleId,
+      {
+        earlierRuns: [earlier(laterRunId, 2), earlier(earlierRunId, 1, 5)],
+      },
+    );
+    expect(view.earlierCards).toEqual([
+      { runId: earlierRunId, runNumber: 1, turnId: hostId, undecidedCount: 5 },
+      { runId: laterRunId, runNumber: 2, turnId: null, undecidedCount: 2 },
+    ]);
+  });
+
+  it("never lists the newest run among the earlier ones, which its own cards show", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ latestRun: latestRunSnapshot() }),
+      roleId,
+      { earlierRuns: [earlier(runId, 1), earlier(earlierRunId, 0)] },
+    );
+    expect(view.earlierCards.map((run) => run.runId)).toEqual([earlierRunId]);
+  });
+
+  it("keeps an earlier search listed while a newer one is queued, running or failed", () => {
+    for (const status of ["queued", "running", "failed"] as const) {
+      const view = toSourcingWorkspaceView(
+        snapshot({
+          latestRun: latestRunSnapshot({ runNumber: 2, status }),
+        }),
+        roleId,
+        { earlierRuns: [earlier(earlierRunId, 1)] },
+      );
+      expect(view.cardsRun).toBeNull();
+      expect(view.earlierCards).toHaveLength(1);
+    }
+  });
+
+  it("lists none when the door listed none", () => {
+    expect(toSourcingWorkspaceView(snapshot(), roleId).earlierCards).toEqual(
+      [],
+    );
+  });
+});
+
+describe("toSourcingWorkspaceView current requirement labels (PRO-489)", () => {
+  it("carries the current checklist version's labels", () => {
+    const spec = sourcingSearchSpecSchema.parse({
+      ...checklistV2Spec,
+      requirements: [
+        {
+          id: "req-1",
+          label: "5+ years of experience",
+          rule: { kind: "role_tenure_months", min: 60, max: null },
+          allowance: { min: null, max: null },
+          origin: "agent",
+        },
+      ],
+    });
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: Object.freeze({
+          ...(snapshot().currentVersion as object),
+          spec,
+        }) as never,
+      }),
+      roleId,
+    );
+    expect(view.currentRequirementLabels).toEqual({
+      "req-1": "5+ years of experience",
+    });
+  });
+
+  it("carries none for a version that is not a checklist, or no version", () => {
+    expect(
+      toSourcingWorkspaceView(
+        snapshot({
+          currentVersion: null,
+          currentVersionId: null,
+        }),
+        roleId,
+      ).currentRequirementLabels,
+    ).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   readSourcingCardsPage: vi.fn(),
+  readSourcingWorkspace: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
 
@@ -16,10 +17,23 @@ vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
-vi.mock("@/features/roles/sourcing-chat-cards-data", () => ({
+vi.mock("@/features/roles/sourcing-chat-cards-data", async (original) => ({
+  ...(await original<
+    typeof import("@/features/roles/sourcing-chat-cards-data")
+  >()),
   readSourcingCardsPage: mocks.readSourcingCardsPage,
 }));
+vi.mock("@/features/roles/sourcing-data", () => ({
+  readSourcingWorkspace: mocks.readSourcingWorkspace,
+}));
 
+import {
+  idsReviewRow,
+  loaded,
+  reviewRow,
+  row as fixtureRow,
+  run as fixtureRun,
+} from "@/features/roles/components/sourcing/results-test-fixtures";
 import { sourcingCardsPageResponseSchema } from "@/features/roles/sourcing-cards-contract";
 
 import { GET, runtime } from "./route";
@@ -63,7 +77,7 @@ const read = {
     unavailableCount: 0,
   },
   rows: [],
-  run: {},
+  run: { ...fixtureRun, kind: "checklist" },
 } as const;
 
 function get(search = query, params: { roleId: string } = { roleId }) {
@@ -79,6 +93,14 @@ describe("sourcing cards route", () => {
     mocks.createDatabase.mockReturnValue(database);
     mocks.close.mockResolvedValue(undefined);
     mocks.readSourcingCardsPage.mockResolvedValue(read);
+    mocks.readSourcingWorkspace.mockResolvedValue({
+      result: {
+        ok: true,
+        snapshot: { currentVersion: null, currentVersionId: null },
+      },
+      status: "read",
+      threadNotFound: false,
+    });
   });
 
   it("runs on the Node.js runtime", () => {
@@ -95,8 +117,10 @@ describe("sourcing cards route", () => {
     expect(sourcingCardsPageResponseSchema.parse(body)).toEqual({
       band: "match",
       pagination: read.pagination,
+      requirementLabels: {},
       review: read.review,
       rows: [],
+      run: JSON.parse(JSON.stringify(read.run)),
     });
     expect(mocks.createDatabase).toHaveBeenCalledWith(
       "postgresql://test-only",
@@ -108,6 +132,71 @@ describe("sourcing cards route", () => {
       { band: "match", page: 2, roleId, runId, strategyId: threadId },
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  describe("the requirement labels of the run's own version", () => {
+    const withRows = {
+      ...read,
+      rows: [
+        {
+          ...fixtureRow,
+          band: "match",
+          review: reviewRow(fixtureRow.resultId, { profile: loaded() }),
+        },
+      ],
+    };
+    const checklistVersion = (id: string, label: string) => ({
+      currentVersion: {
+        spec: {
+          kind: "checklist",
+          requirements: [{ id: "req-1", label }],
+          schemaVersion: 2,
+        },
+      },
+      currentVersionId: id,
+    });
+    const answer = async () =>
+      sourcingCardsPageResponseSchema.parse(await (await get()).json());
+
+    it("labels a run pinned to the chat's current version from it", async () => {
+      mocks.readSourcingCardsPage.mockResolvedValue(withRows);
+      mocks.readSourcingWorkspace.mockResolvedValue({
+        result: {
+          ok: true,
+          snapshot: checklistVersion(idsReviewRow.strategyVersion, "5+ years"),
+        },
+        status: "read",
+        threadNotFound: false,
+      });
+
+      expect((await answer()).requirementLabels).toEqual({
+        "req-1": "5+ years",
+      });
+    });
+
+    it("gives a run pinned to an earlier version no labels, never the current version's", async () => {
+      mocks.readSourcingCardsPage.mockResolvedValue(withRows);
+      mocks.readSourcingWorkspace.mockResolvedValue({
+        result: {
+          ok: true,
+          snapshot: checklistVersion(id(99), "10+ years"),
+        },
+        status: "read",
+        threadNotFound: false,
+      });
+
+      const body = await answer();
+
+      expect(body.requirementLabels).toBeNull();
+      expect(JSON.stringify(body)).not.toContain("10+ years");
+    });
+
+    it("gives no labels when the workspace cannot be read", async () => {
+      mocks.readSourcingCardsPage.mockResolvedValue(withRows);
+      mocks.readSourcingWorkspace.mockResolvedValue({ status: "failed" });
+
+      expect((await answer()).requirementLabels).toBeNull();
+    });
   });
 
   it("lets the guard's rejection stop everything before params, query and database", async () => {

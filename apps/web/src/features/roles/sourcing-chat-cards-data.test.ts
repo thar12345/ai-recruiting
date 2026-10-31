@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   loadSourcingRunReviewFacets: vi.fn(),
-  readSourcingWorkspace: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -25,11 +24,9 @@ vi.mock("@/lib/auth/require-member", () => ({
 vi.mock("@/lib/sourcing-read-diagnostics", () => ({
   sourcingReadReporter: async () => undefined,
 }));
-vi.mock("@/features/roles/sourcing-data", () => ({
-  readSourcingWorkspace: mocks.readSourcingWorkspace,
-}));
 
 import {
+  requirementLabelsForRun,
   loadSourcingChatCardsData,
   loadSourcingReviewActor,
   readSourcingCardsPage,
@@ -171,35 +168,19 @@ function facets(ids: readonly string[]) {
   };
 }
 
-const workspace = {
-  result: {
-    ok: true,
-    snapshot: {
-      currentVersion: {
-        spec: {
-          kind: "checklist",
-          schemaVersion: 2,
-          requirements: [
-            { id: "req-1", label: "SDR title" },
-            { id: "req-2", label: "New York based" },
-          ],
-        },
-      },
-    },
-  },
-  status: "read",
-  threadNotFound: false,
-};
-
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.requireActiveMember.mockResolvedValue(actor);
   mocks.createDatabase.mockReturnValue(database);
   mocks.close.mockResolvedValue(undefined);
-  mocks.readSourcingWorkspace.mockResolvedValue(workspace);
 });
 
-const runs = [{ runId, strategyVersionId }];
+const runs = [{ banded: true, runId, strategyVersionId }];
+/** What the chat knows of its current version: the pinned one, here. */
+const current = {
+  currentVersionId: strategyVersionId,
+  labels: { "req-1": "SDR title", "req-2": "New York based" },
+} as const;
 
 describe("loadSourcingReviewActor", () => {
   it("names the signed-in Member", async () => {
@@ -316,27 +297,79 @@ describe("readSourcingCardsPage", () => {
   });
 });
 
+describe("requirementLabelsForRun", () => {
+  it("gives a run written before the checklist no labels to show", () => {
+    expect(
+      requirementLabelsForRun({ kind: "legacy" }, "other", current),
+    ).toEqual({});
+  });
+
+  it("labels a checklist run pinned to the chat's current version from it", () => {
+    expect(
+      requirementLabelsForRun(
+        { kind: "checklist" },
+        strategyVersionId,
+        current,
+      ),
+    ).toEqual(current.labels);
+  });
+
+  it.each([
+    ["an earlier version", "version-1", current],
+    ["no known version", null, current],
+    [
+      "a current version that is not a checklist",
+      strategyVersionId,
+      { ...current, labels: null },
+    ],
+    [
+      "a chat with no current version",
+      strategyVersionId,
+      { currentVersionId: null, labels: null },
+    ],
+  ])(
+    "labels a checklist run pinned to %s from nothing",
+    (_name, version, source) => {
+      expect(
+        requirementLabelsForRun({ kind: "checklist" }, version, source),
+      ).toBeNull();
+    },
+  );
+});
+
 describe("loadSourcingChatCardsData", () => {
+  const readyFor = (
+    data:
+      Awaited<ReturnType<typeof loadSourcingChatCardsData>>[string] | undefined,
+  ) => {
+    if (data?.status !== "ready") throw new Error("expected cards");
+    return data;
+  };
+  const bands = () =>
+    mocks.loadSourcingRunResultsPage.mock.calls.map(
+      ([, command]) => (command as { band: string }).band,
+    );
+
   it("guards on the Member before any read", async () => {
     mocks.requireActiveMember.mockRejectedValue(new Error("auth redirect"));
 
     await expect(
-      loadSourcingChatCardsData(roleId, threadId, runs),
+      loadSourcingChatCardsData(roleId, threadId, runs, current),
     ).rejects.toThrow("auth redirect");
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
   it("reads nothing when there are no runs or no chat", async () => {
     await expect(
-      loadSourcingChatCardsData(roleId, threadId, []),
+      loadSourcingChatCardsData(roleId, threadId, [], current),
     ).resolves.toEqual({});
     await expect(
-      loadSourcingChatCardsData(roleId, null, runs),
+      loadSourcingChatCardsData(roleId, null, runs, current),
     ).resolves.toEqual({});
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
-  it("reads the first hundred of each band, then each band's facets, and labels from the current checklist", async () => {
+  it("reads each band's first hundred and facets once, and labels from the version the run is pinned to", async () => {
     mocks.loadSourcingRunResultsPage.mockImplementation(
       async (_database: unknown, command: { band: string }) =>
         command.band === "match"
@@ -348,26 +381,90 @@ describe("loadSourcingChatCardsData", () => {
         facets(command.resultIds),
     );
 
-    const loaded = await loadSourcingChatCardsData(roleId, threadId, runs);
+    const data = readyFor(
+      (await loadSourcingChatCardsData(roleId, threadId, runs, current))[runId],
+    );
 
-    const data = loaded[runId];
-    expect(data?.status).toBe("ready");
-    if (data?.status !== "ready") throw new Error("expected cards");
     expect(data.matches.rows.map((row) => row.resultId)).toEqual(["m1", "m2"]);
     expect(data.nearMisses.rows.map((row) => row.resultId)).toEqual(["n1"]);
-    expect(data.requirementLabels).toEqual({
-      "req-1": "SDR title",
-      "req-2": "New York based",
-    });
+    expect(data.requirementLabels).toEqual(current.labels);
     expect(data.review).toMatchObject({ runId });
     expect(data.asOfUtc).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
-    expect(
-      mocks.loadSourcingRunResultsPage.mock.calls.map(
-        ([, command]) => (command as { band: string }).band,
-      ),
-    ).toEqual(["match", "near_miss"]);
+    expect([...bands()].sort()).toEqual(["match", "near_miss"]);
     expect(mocks.createDatabase).toHaveBeenCalledOnce();
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("starts both band reads before either answers", async () => {
+    const started: string[] = [];
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mocks.loadSourcingRunResultsPage.mockImplementation(
+      async (_database: unknown, command: { band: string }) => {
+        started.push(command.band);
+        await gate;
+        return command.band === "match"
+          ? page(["m1"], "match")
+          : page(["n1"], "near_miss");
+      },
+    );
+    mocks.loadSourcingRunReviewFacets.mockImplementation(
+      async (_database: unknown, command: { resultIds: string[] }) =>
+        facets(command.resultIds),
+    );
+
+    const loading = loadSourcingChatCardsData(roleId, threadId, runs, current);
+    await vi.waitFor(() => {
+      expect(started.sort()).toEqual(["match", "near_miss"]);
+    });
+    release?.();
+    await loading;
+  });
+
+  it("never lends the current version's labels to a run pinned to an earlier one", async () => {
+    mocks.loadSourcingRunResultsPage.mockImplementation(
+      async (_database: unknown, command: { band: string }) =>
+        command.band === "match"
+          ? page(["m1"], "match")
+          : page([], "near_miss"),
+    );
+    mocks.loadSourcingRunReviewFacets.mockImplementation(
+      async (_database: unknown, command: { resultIds: string[] }) =>
+        facets(command.resultIds),
+    );
+
+    // The persona was refined: the same requirement id now reads "10+ years".
+    const loaded = await loadSourcingChatCardsData(roleId, threadId, runs, {
+      currentVersionId: "version-2",
+      labels: { "req-1": "10+ years of experience" },
+    });
+
+    expect(loaded[runId]).toEqual({
+      reason: "requirements",
+      status: "unavailable",
+    });
+    expect(JSON.stringify(loaded)).not.toContain("10+ years");
+  });
+
+  it("shows a run with nobody to show whatever version the chat is on", async () => {
+    mocks.loadSourcingRunResultsPage.mockImplementation(
+      async (_database: unknown, command: { band: string }) =>
+        page([], command.band === "match" ? "match" : "near_miss"),
+    );
+    mocks.loadSourcingRunReviewFacets.mockResolvedValue(facets([]));
+
+    const data = readyFor(
+      (
+        await loadSourcingChatCardsData(roleId, threadId, runs, {
+          currentVersionId: "version-2",
+          labels: null,
+        })
+      )[runId],
+    );
+
+    expect(data.requirementLabels).toEqual({});
   });
 
   it("carries a band with more than a page as a Show more", async () => {
@@ -379,11 +476,10 @@ describe("loadSourcingChatCardsData", () => {
     );
     mocks.loadSourcingRunReviewFacets.mockResolvedValue(facets(["m1"]));
 
-    const data = (await loadSourcingChatCardsData(roleId, threadId, runs))[
-      runId
-    ];
+    const data = readyFor(
+      (await loadSourcingChatCardsData(roleId, threadId, runs, current))[runId],
+    );
 
-    if (data?.status !== "ready") throw new Error("expected cards");
     expect(data.matches.pagination).toMatchObject({
       hasNext: true,
       totalCount: 250,
@@ -391,11 +487,39 @@ describe("loadSourcingChatCardsData", () => {
     expect(data.nearMisses.pagination.hasNext).toBe(false);
   });
 
-  it("reads a run that never banded its rows as one group of every row", async () => {
+  it("reads a run that never banded its rows once, as one group of every row", async () => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue(
+      page(["a", "b"], null, "legacy"),
+    );
+    mocks.loadSourcingRunReviewFacets.mockImplementation(
+      async (_database: unknown, command: { resultIds: string[] }) =>
+        facets(command.resultIds),
+    );
+
+    const data = readyFor(
+      (
+        await loadSourcingChatCardsData(
+          roleId,
+          threadId,
+          [{ banded: false, runId, strategyVersionId }],
+          current,
+        )
+      )[runId],
+    );
+
+    expect(data.run.kind).toBe("legacy");
+    expect(data.matches.rows.map((row) => row.resultId)).toEqual(["a", "b"]);
+    expect(data.nearMisses.rows).toEqual([]);
+    // No matches read is thrown away before the read that was needed.
+    expect(bands()).toEqual(["all"]);
+    expect(data.requirementLabels).toEqual({});
+  });
+
+  it("corrects a guess that a run was banded with one more read", async () => {
     mocks.loadSourcingRunResultsPage.mockImplementation(
       async (_database: unknown, command: { band: string }) =>
         command.band === "all"
-          ? page(["a", "b"], null, "legacy")
+          ? page(["a"], null, "legacy")
           : page([], null, "legacy"),
     );
     mocks.loadSourcingRunReviewFacets.mockImplementation(
@@ -403,33 +527,41 @@ describe("loadSourcingChatCardsData", () => {
         facets(command.resultIds),
     );
 
-    const data = (await loadSourcingChatCardsData(roleId, threadId, runs))[
-      runId
-    ];
+    const data = readyFor(
+      (await loadSourcingChatCardsData(roleId, threadId, runs, current))[runId],
+    );
 
-    if (data?.status !== "ready") throw new Error("expected cards");
-    expect(data.run.kind).toBe("legacy");
-    expect(data.matches.rows.map((row) => row.resultId)).toEqual(["a", "b"]);
-    expect(data.nearMisses.rows).toEqual([]);
-    expect(data.nearMisses.pagination.totalCount).toBe(0);
-    expect(
-      mocks.loadSourcingRunResultsPage.mock.calls.map(
-        ([, command]) => (command as { band: string }).band,
-      ),
-    ).toEqual(["match", "all"]);
+    expect(data.matches.rows.map((row) => row.resultId)).toEqual(["a"]);
+    expect([...bands()].sort()).toEqual(["all", "match", "near_miss"]);
   });
 
-  it("leaves the labels empty when the workspace cannot be read, and still reads the cards", async () => {
-    mocks.readSourcingWorkspace.mockResolvedValue({ status: "failed" });
-    mocks.loadSourcingRunResultsPage.mockResolvedValue(page(["m1"], "match"));
-    mocks.loadSourcingRunReviewFacets.mockResolvedValue(facets(["m1"]));
+  it("corrects a guess that a run was not banded with one more read", async () => {
+    mocks.loadSourcingRunResultsPage.mockImplementation(
+      async (_database: unknown, command: { band: string }) =>
+        command.band === "match"
+          ? page(["m1"], "match")
+          : command.band === "near_miss"
+            ? page([], "near_miss")
+            : page(["m1"], "match"),
+    );
+    mocks.loadSourcingRunReviewFacets.mockImplementation(
+      async (_database: unknown, command: { resultIds: string[] }) =>
+        facets(command.resultIds),
+    );
 
-    const data = (await loadSourcingChatCardsData(roleId, threadId, runs))[
-      runId
-    ];
+    const data = readyFor(
+      (
+        await loadSourcingChatCardsData(
+          roleId,
+          threadId,
+          [{ banded: false, runId, strategyVersionId }],
+          current,
+        )
+      )[runId],
+    );
 
-    if (data?.status !== "ready") throw new Error("expected cards");
-    expect(data.requirementLabels).toEqual({});
+    expect(data.matches.rows.map((row) => row.resultId)).toEqual(["m1"]);
+    expect(bands()).toContain("near_miss");
   });
 
   it.each([
@@ -460,8 +592,10 @@ describe("loadSourcingChatCardsData", () => {
     arrange();
 
     await expect(
-      loadSourcingChatCardsData(roleId, threadId, runs),
-    ).resolves.toEqual({ [runId]: { status: "unavailable" } });
+      loadSourcingChatCardsData(roleId, threadId, runs, current),
+    ).resolves.toEqual({
+      [runId]: { reason: "read", status: "unavailable" },
+    });
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
@@ -471,7 +605,9 @@ describe("loadSourcingChatCardsData", () => {
     });
 
     await expect(
-      loadSourcingChatCardsData(roleId, threadId, runs),
-    ).resolves.toEqual({ [runId]: { status: "unavailable" } });
+      loadSourcingChatCardsData(roleId, threadId, runs, current),
+    ).resolves.toEqual({
+      [runId]: { reason: "read", status: "unavailable" },
+    });
   });
 });

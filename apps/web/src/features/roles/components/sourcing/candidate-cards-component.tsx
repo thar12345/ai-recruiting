@@ -22,14 +22,19 @@ import {
   sourcingCardsPageResponseSchema,
   sourcingCardsPageSize,
   type SourcingCardsBand,
+  type SourcingCardsPageResponse,
 } from "@/features/roles/sourcing-cards-contract";
-import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
+import type {
+  SourcingChatCardsData,
+  SourcingChatCardsGroup,
+} from "@/features/roles/sourcing-chat-cards-data";
 import type {
   SourcingResultsDecisionPresentation,
   SourcingResultsPaginationView,
   SourcingResultsReviewRunView,
   SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
+import type { SourcingEarlierCardsRunView } from "@/features/roles/sourcing-view-model";
 import { cn } from "@/lib/utils";
 
 import { CandidateCard } from "./candidate-card";
@@ -46,6 +51,8 @@ import {
 /** What the cards need from the chat around them. */
 export type CandidateCardsEnv = Readonly<{
   actor: CandidateDecisionActor;
+  /** Today's UTC day, which measures a stint that has no end. */
+  asOfUtc: string;
   /** A chat made with the previous search is locked for messages, so the
    * cards offer no shortcut to the composer. Their decisions stay open. */
   locked: boolean;
@@ -55,12 +62,17 @@ export type CandidateCardsEnv = Readonly<{
 
 type Group = "match" | "near";
 
-/** Rows read after the first page by Show more, and the page they ended on. */
+/** Rows Show more read after a group's first page, and the page it reached. */
 type Extra = Readonly<{
+  lastPage: number;
   pagination: SourcingResultsPaginationView | null;
   rows: readonly SourcingResultsRowView[];
 }>;
-const noExtra: Extra = Object.freeze({ pagination: null, rows: [] });
+const noExtra: Extra = Object.freeze({
+  lastPage: 1,
+  pagination: null,
+  rows: [],
+});
 
 /** One Show more the Member asked for: the band's next page. */
 type ShowMoreRequest = Readonly<{
@@ -80,6 +92,44 @@ const idleLoad: LoadState = Object.freeze({
   loading: null,
   loadedCount: 0,
 });
+
+/**
+ * Reads one page of a run's band through the cards route. Throws on a refusal,
+ * on an answer that is not the contract and on a page of another band, so a
+ * caller treats every failure alike.
+ */
+async function fetchCardsPage(
+  env: Readonly<{ roleId: string; threadId: string | null }>,
+  runId: string,
+  band: SourcingCardsBand,
+  page: number,
+  signal: AbortSignal,
+): Promise<SourcingCardsPageResponse> {
+  if (env.threadId === null) throw new Error("cards_no_chat");
+  const query = new URLSearchParams({
+    band,
+    page: String(page),
+    run: runId,
+    thread: env.threadId,
+  });
+  const response = await fetch(
+    `/api/roles/${env.roleId}/sourcing/cards?${query.toString()}`,
+    {
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "manual",
+      signal,
+    },
+  );
+  if (!response.ok) throw new Error("cards_refused");
+  const parsed = sourcingCardsPageResponseSchema.safeParse(
+    await response.json(),
+  );
+  if (!parsed.success || parsed.data.band !== band) {
+    throw new Error("cards_invalid");
+  }
+  return parsed.data;
+}
 
 function CardsBanner({
   review,
@@ -141,26 +191,44 @@ function CardsBanner({
   return null;
 }
 
-/** Rows of the first page, then the rows Show more added that the first page
- * did not already hold (a refresh can bring a row forward). */
-function mergedRows(
-  first: readonly SourcingResultsRowView[],
-  extra: Extra,
-): readonly SourcingResultsRowView[] {
-  const seen = new Set(first.map((row) => row.resultId));
-  return [...first, ...extra.rows.filter((row) => !seen.has(row.resultId))];
+/**
+ * The rows each group shows: the page the server rendered, then the rows Show
+ * more added. A row is shown once, in the first place it is found (a refresh can
+ * move a person between bands, or bring a row forward from a later page), and the
+ * server's own copy wins over one read earlier, so a decision or a judged
+ * verdict is never shown stale.
+ */
+export function reconcileCardRows(
+  base: Readonly<Record<Group, readonly SourcingResultsRowView[]>>,
+  extra: Readonly<Record<Group, readonly SourcingResultsRowView[]>>,
+): Readonly<Record<Group, readonly SourcingResultsRowView[]>> {
+  const seen = new Set<string>();
+  const take = (rows: readonly SourcingResultsRowView[]) =>
+    rows.filter((row) => {
+      if (seen.has(row.resultId)) return false;
+      seen.add(row.resultId);
+      return true;
+    });
+  const baseMatch = take(base.match);
+  const baseNear = take(base.near);
+  return {
+    match: [...baseMatch, ...take(extra.match)],
+    near: [...baseNear, ...take(extra.near)],
+  };
 }
 
 function CardsReady({
   data,
   env,
-  strategyVersionId,
   turnId,
+  watchRun,
 }: Readonly<{
   data: Extract<SourcingChatCardsData, { status: "ready" }>;
   env: CandidateCardsEnv;
-  strategyVersionId: string;
   turnId: string | null;
+  /** Whether the status poller follows this run: only the chat's newest search
+   * is in flight, and the poller watches one run. */
+  watchRun: boolean;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const tc = useTranslations("Product.Role.sourcing.components.cards");
@@ -171,27 +239,44 @@ function CardsReady({
     match: noExtra,
     near: noExtra,
   });
-  const [reviewOverride, setReviewOverride] =
-    useState<SourcingResultsReviewRunView | null>(null);
+  const extraRef = useRef(extra);
+  // The review state of the last page Show more read, held only until the
+  // server renders again: the render's own reading is newer.
+  const [reviewOverride, setReviewOverride] = useState<Readonly<{
+    base: SourcingResultsReviewRunView;
+    value: SourcingResultsReviewRunView;
+  }> | null>(null);
   const [nearOpen, setNearOpen] = useState(false);
   const [load, setLoad] = useState<LoadState>(idleLoad);
   const [request, setRequest] = useState<ShowMoreRequest | null>(null);
   const { run } = data;
   const runId = run.id;
-  const review = reviewOverride ?? data.review;
+  const review =
+    reviewOverride !== null && reviewOverride.base === data.review
+      ? reviewOverride.value
+      : data.review;
   const legacy = run.kind === "legacy";
+  const { roleId, threadId } = env;
 
-  useSourcingStatusRun({
-    completed: run.completedAt !== null,
-    evaluationJobId: run.evaluationJobId,
-    pendingJudgementCount: run.pendingJudgementCount,
-    runId: run.id,
-    status: run.status,
-    waitingForRepair: false,
-  });
+  useSourcingStatusRun(
+    watchRun
+      ? {
+          completed: run.completedAt !== null,
+          evaluationJobId: run.evaluationJobId,
+          pendingJudgementCount: run.pendingJudgementCount,
+          runId: run.id,
+          status: run.status,
+          waitingForRepair: false,
+        }
+      : null,
+  );
   // A read in flight is not interrupted by the poll's refresh, which would
   // replace the rows it is about to add to.
   useSourcingPollHold(load.loading !== null);
+
+  useEffect(() => {
+    extraRef.current = extra;
+  }, [extra]);
 
   useEffect(() => {
     const id = focusAfterLoad.current;
@@ -202,8 +287,100 @@ function CardsReady({
       ?.focus();
   }, [extra]);
 
-  const matchRows = mergedRows(data.matches.rows, extra.match);
-  const nearRows = mergedRows(data.nearMisses.rows, extra.near);
+  // Show more reads in an effect, so the read is cancelled when the Member asks
+  // again, leaves the chat or the cards are replaced.
+  useEffect(() => {
+    if (request === null) return;
+    const controller = new AbortController();
+    const read = async () => {
+      try {
+        const page = await fetchCardsPage(
+          { roleId, threadId },
+          runId,
+          request.band,
+          request.page,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        const { group } = request;
+        const added = page.rows;
+        focusAfterLoad.current = added[0]?.resultId ?? null;
+        setExtra((previous) => ({
+          ...previous,
+          [group]: {
+            lastPage: request.page,
+            pagination: page.pagination,
+            rows: [...previous[group].rows, ...added],
+          },
+        }));
+        setReviewOverride({ base: data.review, value: page.review });
+        setLoad({ failed: null, loading: null, loadedCount: added.length });
+      } catch {
+        if (controller.signal.aborted) return;
+        setLoad({ failed: request.group, loading: null, loadedCount: 0 });
+      }
+    };
+    void read();
+    return () => controller.abort();
+    // `data.review` is the render the override is tied to, read once per request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request, roleId, runId, threadId]);
+
+  // The server rendered again (the poll saw the search move, or a decision
+  // refreshed the page): the pages Show more added were read before it and are
+  // read again, so a row that has since been judged or decided is not stale.
+  const renderedData = useRef(data);
+  useEffect(() => {
+    if (renderedData.current === data) return;
+    renderedData.current = data;
+    const groups = (["match", "near"] as const).filter(
+      (group) => extraRef.current[group].lastPage > 1,
+    );
+    if (groups.length === 0) return;
+    const controller = new AbortController();
+    const refetch = async () => {
+      try {
+        for (const group of groups) {
+          const band: SourcingCardsBand = legacy
+            ? "all"
+            : group === "match"
+              ? "match"
+              : "near_miss";
+          const lastPage = extraRef.current[group].lastPage;
+          const rows: SourcingResultsRowView[] = [];
+          let pagination: SourcingResultsPaginationView | null = null;
+          for (let page = 2; page <= lastPage; page += 1) {
+            const read = await fetchCardsPage(
+              { roleId, threadId },
+              runId,
+              band,
+              page,
+              controller.signal,
+            );
+            if (controller.signal.aborted) return;
+            rows.push(...read.rows);
+            pagination = read.pagination;
+          }
+          setExtra((previous) => ({
+            ...previous,
+            [group]: { lastPage, pagination, rows },
+          }));
+        }
+      } catch {
+        // The earlier pages stay as they were read; a decision on a row that
+        // moved is refused by the door, not stored wrong.
+      }
+    };
+    void refetch();
+    return () => controller.abort();
+  }, [data, legacy, roleId, runId, threadId]);
+
+  const shown = reconcileCardRows(
+    { match: data.matches.rows, near: data.nearMisses.rows },
+    { match: extra.match.rows, near: extra.near.rows },
+  );
+  const matchRows = shown.match;
+  const nearRows = shown.near;
   const pagination: Readonly<Record<Group, SourcingResultsPaginationView>> = {
     match: extra.match.pagination ?? data.matches.pagination,
     near: extra.near.pagination ?? data.nearMisses.pagination,
@@ -217,11 +394,15 @@ function CardsReady({
 
   const presentationFor = (
     group: Group,
+    row: SourcingResultsRowView,
     indexInGroup: number,
   ): SourcingResultsDecisionPresentation => {
     const ordinal =
       (group === "match" ? 0 : matchRows.length) + indexInGroup + 1;
-    if (turnId !== null && !legacy) {
+    // The strategy version is the row's own: the one its evaluation is fenced
+    // to, which the action checks against the one the context names.
+    const strategyVersionId = row.review?.strategyVersionId;
+    if (turnId !== null && !legacy && strategyVersionId !== undefined) {
       return {
         kind: "chat",
         turnId,
@@ -245,62 +426,9 @@ function CardsReady({
     };
   };
 
-  // Show more reads in an effect, so the read is cancelled when the Member
-  // asks again, leaves the chat or the cards are replaced.
-  const { threadId, roleId } = env;
-  useEffect(() => {
-    if (request === null || threadId === null) return;
-    const controller = new AbortController();
-    const read = async () => {
-      try {
-        const query = new URLSearchParams({
-          band: request.band,
-          page: String(request.page),
-          run: runId,
-          thread: threadId,
-        });
-        const response = await fetch(
-          `/api/roles/${roleId}/sourcing/cards?${query.toString()}`,
-          {
-            cache: "no-store",
-            credentials: "same-origin",
-            redirect: "manual",
-            signal: controller.signal,
-          },
-        );
-        if (controller.signal.aborted) return;
-        if (!response.ok) throw new Error("cards_refused");
-        const parsed = sourcingCardsPageResponseSchema.safeParse(
-          await response.json(),
-        );
-        if (controller.signal.aborted) return;
-        if (!parsed.success || parsed.data.band !== request.band) {
-          throw new Error("cards_invalid");
-        }
-        const { group } = request;
-        const added = parsed.data.rows;
-        focusAfterLoad.current = added[0]?.resultId ?? null;
-        setExtra((previous) => ({
-          ...previous,
-          [group]: {
-            pagination: parsed.data.pagination,
-            rows: [...previous[group].rows, ...added],
-          },
-        }));
-        setReviewOverride(parsed.data.review);
-        setLoad({ failed: null, loading: null, loadedCount: added.length });
-      } catch {
-        if (controller.signal.aborted) return;
-        setLoad({ failed: request.group, loading: null, loadedCount: 0 });
-      }
-    };
-    void read();
-    return () => controller.abort();
-  }, [request, roleId, runId, threadId]);
-
   const showMore = (group: Group) => {
     const current = pagination[group];
-    if (load.loading !== null || !current.hasNext || env.threadId === null) {
+    if (load.loading !== null || !current.hasNext || threadId === null) {
       return;
     }
     setLoad({ failed: null, loading: group, loadedCount: 0 });
@@ -337,16 +465,16 @@ function CardsReady({
         {rows.map((row, index) => (
           <li className="min-w-0" key={row.resultId}>
             <CandidateCard
-              asOfUtc={data.asOfUtc}
+              asOfUtc={env.asOfUtc}
               nearMiss={group === "near"}
-              presentation={presentationFor(group, index)}
+              presentation={presentationFor(group, row, index)}
               requirementLabels={data.requirementLabels}
               review={review}
-              roleId={env.roleId}
+              roleId={roleId}
               row={row}
               run={run}
               t={t}
-              threadId={env.threadId}
+              threadId={threadId}
             />
           </li>
         ))}
@@ -400,13 +528,7 @@ function CardsReady({
             {heading}
           </h2>
         )}
-        {review === null ? null : (
-          <CardsBanner
-            review={review}
-            roleId={env.roleId}
-            threadId={env.threadId}
-          />
-        )}
+        <CardsBanner review={review} roleId={roleId} threadId={threadId} />
         {empty ? (
           <div className="flex flex-col items-start gap-2">
             <p className="type-body">{tc("empty")}</p>
@@ -453,13 +575,13 @@ function CardsReady({
             </CollapsibleContent>
           </Collapsible>
         )}
-        {review !== null && review.readyCount > 0 ? (
+        {review.readyCount > 0 ? (
           <Link
             className={cn(
               buttonVariants({ size: "sm", variant: "outline" }),
               "self-start",
             )}
-            href={`/roles/${env.roleId}/outreach` as Route}
+            href={`/roles/${roleId}/outreach` as Route}
           >
             {tc("readyForOutreach", { count: review.readyCount })}
           </Link>
@@ -473,6 +595,22 @@ function CardsReady({
         </p>
       </section>
     </CandidateDecisionSavesProvider>
+  );
+}
+
+function UnavailableCards({
+  reason,
+}: Readonly<{ reason: "read" | "requirements" }>) {
+  const tc = useTranslations("Product.Role.sourcing.components.cards");
+  return (
+    <Alert role="status">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertDescription>
+        {reason === "requirements"
+          ? tc("unavailableRequirements")
+          : tc("unavailable")}
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -491,33 +629,175 @@ function CardsReady({
 export function CandidateCardsComponent({
   data,
   env,
-  strategyVersionId,
   turnId,
 }: Readonly<{
   /** Undefined when the page did not read this run's cards. */
   data: SourcingChatCardsData | undefined;
   /** Undefined where the chat around the cards was not given. */
   env: CandidateCardsEnv | undefined;
-  strategyVersionId: string;
   /** The status turn the cards hang on; null when the run has none. */
   turnId: string | null;
 }>) {
-  const tc = useTranslations("Product.Role.sourcing.components.cards");
-  if (data === undefined || data.status !== "ready" || env === undefined) {
-    return (
-      <Alert role="status">
-        <CircleAlertIcon aria-hidden="true" />
-        <AlertDescription>{tc("unavailable")}</AlertDescription>
-      </Alert>
-    );
+  if (data === undefined || env === undefined) {
+    return <UnavailableCards reason="read" />;
   }
+  if (data.status !== "ready") return <UnavailableCards reason={data.reason} />;
   return (
     <CardsReady
       data={data}
       env={env}
       key={data.run.id}
-      strategyVersionId={strategyVersionId}
       turnId={turnId}
+      watchRun
     />
+  );
+}
+
+type EarlierLoad =
+  | Readonly<{ status: "idle" | "loading" | "failed" }>
+  | Readonly<{ data: SourcingChatCardsData; status: "loaded" }>;
+
+/** An earlier search's two bands, read through the cards route. */
+async function readEarlierRun(
+  env: CandidateCardsEnv,
+  runId: string,
+  signal: AbortSignal,
+): Promise<SourcingChatCardsData> {
+  const first = await fetchCardsPage(env, runId, "match", 1, signal);
+  const legacy = first.run.kind === "legacy";
+  const second = legacy
+    ? await fetchCardsPage(env, runId, "all", 1, signal)
+    : await fetchCardsPage(env, runId, "near_miss", 1, signal);
+  const matches = legacy ? second : first;
+  const group = (page: SourcingCardsPageResponse): SourcingChatCardsGroup => ({
+    pagination: page.pagination,
+    rows: page.rows,
+  });
+  // The labels come from the first answer, which names the version the rows
+  // were evaluated against; with none readable the cards are not drawn.
+  const labels = first.requirementLabels;
+  if (labels === null) {
+    return { reason: "requirements", status: "unavailable" };
+  }
+  return {
+    asOfUtc: env.asOfUtc,
+    matches: group(matches),
+    nearMisses: legacy
+      ? {
+          pagination: {
+            hasNext: false,
+            hasPrevious: false,
+            page: 1,
+            pageSize: sourcingCardsPageSize,
+            rangeEnd: 0,
+            rangeStart: 0,
+            totalCount: 0,
+            totalPages: 0,
+          },
+          rows: [],
+        }
+      : group(second),
+    requirementLabels: labels,
+    review: first.review,
+    run: first.run,
+    status: "ready",
+  };
+}
+
+/**
+ * PRO-489. An earlier search of the chat that still has candidates to decide, as
+ * a group that starts collapsed so a chat of several searches stays short. Its
+ * cards are read when the Member first opens it, through the cards route, and
+ * are decidable like the newest search's: a refinement copies nothing forward,
+ * and a newer search that is running or failed would otherwise leave these
+ * people out of reach.
+ */
+export function EarlierRunCards({
+  env,
+  run,
+  turnId,
+}: Readonly<{
+  env: CandidateCardsEnv | undefined;
+  run: SourcingEarlierCardsRunView;
+  turnId: string | null;
+}>) {
+  const tc = useTranslations("Product.Role.sourcing.components.cards");
+  const [open, setOpen] = useState(false);
+  const [load, setLoad] = useState<EarlierLoad>({ status: "idle" });
+  const [attempt, setAttempt] = useState(0);
+  const chevronClass = open ? "rotate-180" : undefined;
+
+  useEffect(() => {
+    if (!open || env === undefined || load.status === "loaded") return;
+    const controller = new AbortController();
+    void (async () => {
+      setLoad({ status: "loading" });
+      try {
+        const data = await readEarlierRun(env, run.runId, controller.signal);
+        if (!controller.signal.aborted) setLoad({ data, status: "loaded" });
+      } catch {
+        if (!controller.signal.aborted) setLoad({ status: "failed" });
+      }
+    })();
+    return () => controller.abort();
+    // The environment is fixed for the chat; a retry is the attempt counter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, attempt, run.runId]);
+
+  return (
+    <Collapsible
+      className="flex flex-col gap-3"
+      data-slot="earlier-cards"
+      onOpenChange={setOpen}
+      open={open}
+    >
+      <CollapsibleTrigger
+        render={
+          <Button
+            className="min-h-11 w-full justify-between lg:min-h-0"
+            type="button"
+            variant="outline"
+          />
+        }
+      >
+        {tc("earlier", { count: run.undecidedCount })}
+        <ChevronDownIcon aria-hidden="true" className={chevronClass} />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-3">
+        {env === undefined ? (
+          <UnavailableCards reason="read" />
+        ) : load.status === "loaded" ? (
+          load.data.status === "ready" ? (
+            <CardsReady
+              data={load.data}
+              env={env}
+              key={run.runId}
+              turnId={turnId}
+              watchRun={false}
+            />
+          ) : (
+            <UnavailableCards reason={load.data.reason} />
+          )
+        ) : load.status === "failed" ? (
+          <div className="flex flex-col items-start gap-2">
+            <Alert role="alert" variant="destructive">
+              <AlertDescription>{tc("earlierFailed")}</AlertDescription>
+            </Alert>
+            <Button
+              onClick={() => setAttempt((count) => count + 1)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {tc("earlierRetry")}
+            </Button>
+          </div>
+        ) : (
+          <p className="type-caption text-muted-foreground" role="status">
+            {tc("loadingMore")}
+          </p>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

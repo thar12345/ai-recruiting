@@ -27,10 +27,12 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import { approveThroughDialog } from "./approve-through-dialog";
 import {
   CandidateCardsComponent,
+  EarlierRunCards,
   type CandidateCardsEnv,
 } from "./candidate-cards-component";
 import { composerInputId } from "./sourcing-composer-focus";
 import {
+  idsReviewRow,
   loaded,
   reviewRow,
   reviewRun,
@@ -41,12 +43,12 @@ import {
 } from "./results-test-fixtures";
 
 const turnId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const strategyVersionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const env: CandidateCardsEnv = {
   actor: {
     displayName: "Synthetic Operator",
     memberId: "77777777-7777-4777-8777-777777777777",
   },
+  asOfUtc: "2026-01-15",
   locked: false,
   roleId,
   threadId,
@@ -181,7 +183,6 @@ function renderCards(
       <CandidateCardsComponent
         data={data}
         env={props.env ?? env}
-        strategyVersionId={strategyVersionId}
         turnId={props.turnId === undefined ? turnId : props.turnId}
       />
     </>,
@@ -317,8 +318,10 @@ describe("CandidateCardsComponent", () => {
     const secondPage = {
       band: "match",
       pagination: pagination(120, 120, 2),
+      requirementLabels: { "req-1": "SDR title" },
       review: reviewRun,
       rows: [card(101, "match"), card(102, "match")],
+      run: checklistRun,
     };
 
     function manyMatches() {
@@ -535,7 +538,10 @@ describe("CandidateCardsComponent", () => {
 
   it.each([
     ["no read", undefined],
-    ["a failed read", { status: "unavailable" } as SourcingChatCardsData],
+    [
+      "a failed read",
+      { reason: "read", status: "unavailable" } as SourcingChatCardsData,
+    ],
   ])("says the cards are unavailable for %s", (_name, data) => {
     renderCards(data);
     expect(
@@ -546,9 +552,13 @@ describe("CandidateCardsComponent", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it("offers no decision when the run's review state could not be read", () => {
-    renderCards(ready(matches6, [], { review: null }));
-    expect(screen.getAllByRole("article")).toHaveLength(6);
+  it("names an earlier persona version as the reason its cards are not drawn", () => {
+    renderCards({ reason: "requirements", status: "unavailable" });
+    expect(
+      screen.getByText(
+        "These candidates were found under an earlier version of this persona, so their requirements can't be shown here yet.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
@@ -576,7 +586,8 @@ describe("CandidateCardsComponent", () => {
         // Member.
         contextCardsShown: "6",
         contextBand: "match",
-        contextPromptVersionId: strategyVersionId,
+        // The version the row is fenced to, which the action checks.
+        contextPromptVersionId: idsReviewRow.strategyVersion,
         contextView: "chat",
         resultId: id(3),
       });
@@ -669,5 +680,388 @@ describe("CandidateCardsComponent", () => {
         ),
       ).toBeInTheDocument();
     });
+  });
+});
+
+const answer = (body: unknown) =>
+  new Response(JSON.stringify(body), { status: 200 });
+
+function page(
+  band: "match" | "near_miss" | "all",
+  rows: readonly SourcingResultsRowView[],
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    band,
+    pagination: pagination(rows.length, rows.length),
+    requirementLabels: { "req-1": "SDR title" },
+    review: reviewRun,
+    rows,
+    run: checklistRun,
+    ...overrides,
+  };
+}
+
+describe("Show more beside the server's own render", () => {
+  function hundredMatches(start = 1) {
+    return Array.from({ length: 100 }, (_, index) =>
+      card(start + index, "match"),
+    );
+  }
+  const more = () => screen.getByRole("button", { name: "Show more matches" });
+
+  it("keeps the Outreach link, the banners and the reasons from the render that follows a decision", async () => {
+    fetchMock.mockResolvedValue(
+      answer(
+        page("match", [card(101, "match")], {
+          pagination: pagination(101, 101, 2),
+          review: { ...reviewRun, readyCount: 0 },
+        }),
+      ),
+    );
+    const first = ready(
+      hundredMatches(),
+      [],
+      {
+        review: { ...reviewRun, readyCount: 0 },
+      },
+      { matches: 101 },
+    );
+    const { rerender } = renderCards(first);
+    await act(async () => {
+      fireEvent.click(more());
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Person 101")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("link", { name: /in Outreach/u })).toBeNull();
+
+    // A decision refreshes the page: the server's reading is newer than the
+    // one Show more brought, so the link it carries is the one shown.
+    rerender(
+      <>
+        <textarea aria-label="Reply" id={composerInputId} />
+        <CandidateCardsComponent
+          data={
+            {
+              ...first,
+              review: {
+                ...reviewRun,
+                readyCount: 2,
+                roleBrainApproved: false,
+                runSuperseded: false,
+              },
+            } as SourcingChatCardsData
+          }
+          env={env}
+          turnId={turnId}
+        />
+      </>,
+    );
+    expect(
+      await screen.findByRole("link", { name: "View 2 in Outreach" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Role Brain not approved")).toBeInTheDocument();
+  });
+
+  it("shows a person once however many pages and groups hold them", async () => {
+    const duplicate = card(101, "match");
+    fetchMock.mockResolvedValue(
+      answer(
+        page(
+          "match",
+          // The same person twice in one page, and one the near-miss group
+          // already holds.
+          [duplicate, duplicate, card(7, "match")],
+          { pagination: pagination(103, 103, 2) },
+        ),
+      ),
+    );
+    renderCards(
+      ready(
+        hundredMatches(200),
+        [card(7, "near_miss")],
+        {},
+        {
+          matches: 103,
+          nearMisses: 1,
+        },
+      ),
+    );
+    await act(async () => {
+      fireEvent.click(more());
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Person 101")).toBeInTheDocument();
+    });
+
+    expect(screen.getAllByRole("heading", { name: "Person 101" })).toHaveLength(
+      1,
+    );
+    // The near miss stays a near miss: the match page's copy of them is
+    // dropped, not shown twice.
+    expect(
+      within(screen.getByRole("list", { name: "Matches" })).queryByRole(
+        "heading",
+        { name: "Person 7" },
+      ),
+    ).toBeNull();
+  });
+
+  it("stores the place of a row Show more added from the list as de-duplicated", async () => {
+    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    const duplicate = card(101, "match");
+    fetchMock.mockResolvedValue(
+      answer(
+        page("match", [duplicate, duplicate, card(102, "match")], {
+          pagination: pagination(102, 102, 2),
+        }),
+      ),
+    );
+    renderCards(ready(hundredMatches(), [], {}, { matches: 102 }));
+    await act(async () => {
+      fireEvent.click(more());
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Person 102")).toBeInTheDocument();
+    });
+    await approveThroughDialog(
+      within(screen.getByRole("article", { name: "Person 102" })).getByRole(
+        "button",
+        { name: "Approve" },
+      ),
+    );
+    // One hundred and one cards precede it, not one hundred and two.
+    expect(
+      Object.fromEntries(
+        (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+      ),
+    ).toMatchObject({
+      contextCardOrdinal: "102",
+      contextCardsShown: "102",
+      resultId: id(102),
+    });
+  });
+
+  it("reads the pages Show more added again when the server renders again, and takes the newer row", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        answer(
+          page("match", [card(101, "match")], {
+            pagination: pagination(101, 101, 2),
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        answer(
+          page(
+            "match",
+            [
+              card(101, "match", {
+                review: reviewRow(id(101), {
+                  decision,
+                  profile: loaded(),
+                  reviewable: false,
+                  reviewDisposition: "approved",
+                }),
+              }),
+            ],
+            { pagination: pagination(101, 101, 2) },
+          ),
+        ),
+      );
+    const first = ready(hundredMatches(), [], {}, { matches: 101 });
+    const { rerender } = renderCards(first);
+    await act(async () => {
+      fireEvent.click(more());
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Person 101")).toBeInTheDocument();
+    });
+    const person = () => screen.getByRole("article", { name: "Person 101" });
+    expect(
+      within(person()).getByRole("button", { name: "Approve" }),
+    ).toBeInTheDocument();
+
+    rerender(
+      <>
+        <textarea aria-label="Reply" id={composerInputId} />
+        <CandidateCardsComponent
+          data={{ ...first } as SourcingChatCardsData}
+          env={env}
+          turnId={turnId}
+        />
+      </>,
+    );
+
+    await waitFor(() => {
+      expect(
+        within(person()).queryByRole("button", { name: "Approve" }),
+      ).toBeNull();
+    });
+    expect(within(person()).getByText(/Approved/u)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("page=2");
+  });
+});
+
+describe("an earlier search's group", () => {
+  const earlier = {
+    runId: run.id,
+    runNumber: 1,
+    turnId: null,
+    undecidedCount: 3,
+  } as const;
+
+  function renderEarlier(
+    props: Partial<{ env: CandidateCardsEnv; turnId: string | null }> = {},
+  ) {
+    return renderWithIntl(
+      <EarlierRunCards
+        env={props.env ?? env}
+        run={{ ...earlier, turnId: props.turnId ?? null }}
+        turnId={props.turnId === undefined ? null : props.turnId}
+      />,
+    );
+  }
+
+  it("starts collapsed, naming how many are undecided, and reads nothing", () => {
+    renderEarlier();
+    const toggle = screen.getByRole("button", {
+      name: "3 undecided from an earlier search",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("reads both bands through the cards route when opened and lets the Member decide", async () => {
+    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    fetchMock
+      .mockResolvedValueOnce(answer(page("match", [card(1, "match")])))
+      .mockResolvedValueOnce(answer(page("near_miss", [card(2, "near_miss")])));
+    renderEarlier({ turnId: turnId });
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "3 undecided from an earlier search",
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("article", { name: "Person 1" })).toBeVisible();
+    });
+    const bands = fetchMock.mock.calls.map(([url]) =>
+      new URL(String(url), "http://localhost").searchParams.get("band"),
+    );
+    expect(bands).toEqual(["match", "near_miss"]);
+    await approveThroughDialog(
+      within(screen.getByRole("article", { name: "Person 1" })).getByRole(
+        "button",
+        { name: "Approve" },
+      ),
+    );
+    // Its status turn is where the card sat: version 3, with that turn.
+    expect(
+      Object.fromEntries(
+        (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+      ),
+    ).toMatchObject({
+      contextSchemaVersion: "3",
+      contextTurnId: turnId,
+      contextCardOrdinal: "1",
+      contextPromptVersionId: idsReviewRow.strategyVersion,
+    });
+  });
+
+  it("reads a run written before the checklist as one group of every row", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        answer(
+          page("match", [], {
+            run: { ...run, kind: "legacy" },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        answer(
+          page("all", [card(1, null)], { run: { ...run, kind: "legacy" } }),
+        ),
+      );
+    renderEarlier();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "3 undecided from an earlier search",
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("article", { name: "Person 1" })).toBeVisible();
+    });
+    expect(
+      fetchMock.mock.calls.map(([url]) =>
+        new URL(String(url), "http://localhost").searchParams.get("band"),
+      ),
+    ).toEqual(["match", "all"]);
+  });
+
+  it("draws no cards when the requirements of its version cannot be read", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        answer(page("match", [card(1, "match")], { requirementLabels: null })),
+      )
+      .mockResolvedValueOnce(answer(page("near_miss", [])));
+    renderEarlier();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "3 undecided from an earlier search",
+        }),
+      );
+    });
+
+    expect(
+      await screen.findByText(/earlier version of this persona/u),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("says so and offers another try when the read fails", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(answer(page("match", [card(1, "match")])))
+      .mockResolvedValueOnce(answer(page("near_miss", [])));
+    renderEarlier();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "3 undecided from an earlier search",
+        }),
+      );
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This earlier search's candidates couldn't be loaded. Try again.",
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+
+    expect(
+      await screen.findByRole("article", { name: "Person 1" }),
+    ).toBeVisible();
+  });
+
+  it("is not read at all where the chat around it was not given", () => {
+    renderWithIntl(
+      <EarlierRunCards env={undefined} run={earlier} turnId={null} />,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

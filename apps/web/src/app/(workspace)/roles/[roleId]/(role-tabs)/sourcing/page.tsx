@@ -108,24 +108,40 @@ async function SourcingSection({
     importStatus.status === "ready" ? importStatus.active : null;
 
   // The candidate cards of the chat's newest finished run, which depend on the
-  // workspace read above. Nothing is read when the chat has none to show.
-  const cardsRun = sourcing.status === "ready" ? sourcing.view.cardsRun : null;
+  // workspace read above. Earlier searches with candidates to decide load when
+  // the Member opens them. Nothing is read when the chat has no cards.
+  const view = sourcing.status === "ready" ? sourcing.view : null;
+  const cardsRun = view?.cardsRun ?? null;
+  const hasCards =
+    view !== null && (cardsRun !== null || view.earlierCards.length > 0);
   const [cards, actor] =
-    cardsRun === null || sourcing.status !== "ready"
+    view === null || !hasCards
       ? [{}, undefined]
       : await Promise.all([
-          loadSourcingChatCardsData(roleId, sourcing.view.threadId, [
-            {
-              runId: cardsRun.runId,
-              strategyVersionId: cardsRun.strategyVersionId,
-            },
-          ]),
+          cardsRun === null
+            ? Promise.resolve({})
+            : loadSourcingChatCardsData(
+                roleId,
+                view.threadId,
+                [
+                  {
+                    banded: cardsRun.banded,
+                    runId: cardsRun.runId,
+                    strategyVersionId: cardsRun.strategyVersionId,
+                  },
+                ],
+                {
+                  currentVersionId: view.currentVersionId,
+                  labels: view.currentRequirementLabels,
+                },
+              ),
           loadSourcingReviewActor(),
         ]);
 
   return (
     <SourcingChatScreen
       actor={actor}
+      asOfUtc={new Date().toISOString().slice(0, 10)}
       cards={cards}
       activeImport={
         activeImport === null

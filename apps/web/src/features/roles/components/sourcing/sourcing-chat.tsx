@@ -41,6 +41,7 @@ import {
   type SourcingChatStopActionState,
 } from "@/features/roles/sourcing-action-state";
 import type {
+  SourcingEarlierCardsRunView,
   SourcingChatAnswerView,
   SourcingChatEstimateView,
   SourcingChatPreviewView,
@@ -63,6 +64,7 @@ import {
   isAttachedActions,
   type ChatComponentCards,
 } from "./chat-component";
+import { EarlierRunCards } from "./candidate-cards-component";
 import { RunStatus } from "./components/run-status";
 import { currentRoleText } from "./sourcing-current-role-text";
 import { composerFocus, composerInputId } from "./sourcing-composer-focus";
@@ -527,6 +529,7 @@ function showsAgentReply(turn: SourcingChatTurnView): boolean {
 function TurnEntry({
   answeringAnswers,
   cards,
+  earlier,
   isNewestTurn,
   onResend,
   onSend,
@@ -544,6 +547,8 @@ function TurnEntry({
   answeringAnswers: readonly SourcingChatAnswerView[] | null;
   /** The candidate cards the page read, for a `candidate_cards` component. */
   cards: ChatComponentCards | undefined;
+  /** Earlier searches whose group follows this turn's own cards. */
+  earlier: readonly SourcingEarlierCardsRunView[];
   /** Whether this is the newest turn of the conversation: the only one whose
    * questions and suggested replies can still be used. */
   isNewestTurn: boolean;
@@ -613,6 +618,14 @@ function TurnEntry({
               />
             ),
           )}
+          {earlier.map((run) => (
+            <EarlierRunCards
+              env={cards?.env}
+              key={run.runId}
+              run={run}
+              turnId={turn.id}
+            />
+          ))}
           {legacy ? (
             <>
               <AssumptionsList assumptions={turn.assumptions} t={t} />
@@ -667,12 +680,15 @@ function TurnEntry({
 export function SourcingChat({
   actor,
   archived: roleArchived,
+  asOfUtc,
   cards,
   view,
 }: {
   /** The signed-in Member, whom a decision on a card is shown as made by. */
   actor?: CandidateDecisionActor | undefined;
   archived: boolean;
+  /** PRO-489. Today's UTC day, which measures a stint that has no end. */
+  asOfUtc?: string | undefined;
   /** PRO-489. The candidate cards the page read, by run id. */
   cards?: Readonly<Record<string, SourcingChatCardsData>> | undefined;
   view: SourcingWorkspaceView;
@@ -827,21 +843,26 @@ export function SourcingChat({
     turns.length === 0 &&
     pendingMessage === null &&
     !view.locked &&
-    view.cardsRun === null;
+    view.cardsRun === null &&
+    view.earlierCards.length === 0;
   // A run with no status turn has no entry of its own to hang its cards on, so
   // they follow the last turn: a chat made with the previous search, or one
   // whose completion stored no status.
+  // An earlier search whose status turn is outside the window has no entry of
+  // its own and is older than everything the transcript shows, so it opens it.
+  const leadingEarlier = view.earlierCards.filter((run) => run.turnId === null);
   const trailingCards =
     view.cardsRun !== null && view.cardsRun.turnId === null
       ? view.cardsRun
       : null;
   const cardsProps: ChatComponentCards | undefined =
-    cards === undefined || actor === undefined
+    cards === undefined || actor === undefined || asOfUtc === undefined
       ? undefined
       : {
           data: cards,
           env: {
             actor,
+            asOfUtc,
             locked: view.locked,
             roleId: view.roleId,
             threadId: view.threadId,
@@ -915,6 +936,11 @@ export function SourcingChat({
         tabIndex={isEmpty ? undefined : 0}
       >
         <ul className="flex flex-col gap-5">
+          {leadingEarlier.map((run) => (
+            <li data-turn-id={`earlier-${run.runId}`} key={run.runId}>
+              <EarlierRunCards env={cardsProps?.env} run={run} turnId={null} />
+            </li>
+          ))}
           {turns.map((turn, index) => {
             // The next turn that is a conversation, not a line the code wrote,
             // is the only one that can have resolved this turn's bundle.
@@ -924,6 +950,9 @@ export function SourcingChat({
               <TurnEntry
                 answeringAnswers={nextTurn?.answers ?? null}
                 cards={cardsProps}
+                earlier={view.earlierCards.filter(
+                  (run) => run.turnId === turn.id,
+                )}
                 isNewestTurn={turn.id === newestConversationTurnId}
                 key={turn.id}
                 onResend={sendWords}

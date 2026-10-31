@@ -195,7 +195,6 @@ export function ChatComponent({
         <CandidateCardsComponent
           data={cards?.data[component.runId]}
           env={cards?.env}
-          strategyVersionId={component.strategyVersionId}
           turnId={turn?.id ?? null}
         />
       );

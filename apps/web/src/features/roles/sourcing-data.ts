@@ -3,6 +3,7 @@ import "server-only";
 import {
   loadSourcingRunResultsPage,
   loadSourcingWorkspace,
+  loadUnfinishedCandidateReviewRuns,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -141,6 +142,69 @@ async function readEvaluationJobId(
   }
 }
 
+/** An earlier search of a chat with candidates left to decide. */
+export type EarlierCardsRun = Readonly<{
+  runId: string;
+  runNumber: number;
+  undecidedCount: number;
+}>;
+
+/** The most pages of the Role's unfinished searches one render reads: the door
+ * lists the whole Role newest first, so a chat's earlier searches are filtered
+ * from it, and a Role with many other chats' searches does not cost more. */
+const maximumUnfinishedPages = 4;
+
+/**
+ * The chat's earlier completed searches that still have candidates to decide,
+ * through the unfinished-reviews door: it lists a Role's completed searches with
+ * an undecided, decidable candidate, newest first, and leaves out one a newer
+ * search carried forward. Read once per request and chat. A failed read is none:
+ * the newest search's cards do not depend on it.
+ */
+export const readEarlierCardRuns = cache(async function readEarlierCardRuns(
+  roleId: string,
+  strategyId: string,
+): Promise<readonly EarlierCardsRun[]> {
+  const actor = await requireActiveMember();
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
+    });
+    const found: EarlierCardsRun[] = [];
+    let before: number | null = null;
+    for (let page = 0; page < maximumUnfinishedPages; page += 1) {
+      const outcome = await loadUnfinishedCandidateReviewRuns(database, {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        beforeRunNumber: before,
+        limit: 25,
+        roleId,
+      });
+      if (outcome.outcome !== "loaded") return [];
+      for (const run of outcome.runs) {
+        if (run.strategyId !== strategyId) continue;
+        found.push(
+          Object.freeze({
+            runId: run.runId,
+            runNumber: run.runNumber,
+            undecidedCount: run.pendingCount + run.skippedCount,
+          }),
+        );
+      }
+      const last = outcome.runs.at(-1);
+      if (!outcome.hasMore || last === undefined) break;
+      before = last.runNumber;
+    }
+    return Object.freeze(found);
+  } catch {
+    return [];
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+});
+
 export type SourcingWorkspaceData =
   | Readonly<{ status: "ready"; view: SourcingWorkspaceView }>
   | Readonly<{ status: "not_found" }>
@@ -174,11 +238,16 @@ export async function loadSourcingWorkspaceData(
           snapshot.latestRun.id,
         )
       : null;
+  const earlierRuns =
+    snapshot.strategyId === null
+      ? []
+      : await readEarlierCardRuns(roleId, snapshot.strategyId);
 
   try {
     return Object.freeze({
       status: "ready",
       view: toSourcingWorkspaceView(snapshot, roleId, {
+        earlierRuns,
         evaluationJobId,
         threadNotFound: read.threadNotFound,
       }),

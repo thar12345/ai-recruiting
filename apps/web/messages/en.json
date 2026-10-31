@@ -1277,7 +1277,11 @@
               "supersededTitle": "This search has newer results",
               "superseded": "A newer search already carried these candidates forward with their decisions kept.",
               "supersededLink": "Go to the newest results"
-            }
+            },
+            "earlier": "{count, plural, one {# undecided from an earlier search} other {# undecided from an earlier search}}",
+            "earlierFailed": "This earlier search's candidates couldn't be loaded. Try again.",
+            "earlierRetry": "Try again",
+            "unavailableRequirements": "These candidates were found under an earlier version of this persona, so their requirements can't be shown here yet."
           }
         },
         "linkedinImport": {

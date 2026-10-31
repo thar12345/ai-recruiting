@@ -14,6 +14,7 @@ import type {
   SourcingResultsPaginationView,
   SourcingResultsReviewRunView,
   SourcingResultsRowView,
+  SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 
 /**
@@ -173,6 +174,32 @@ const reviewRunSchema = z.strictObject({
   unavailableCount: z.number().int().min(0),
 }) satisfies z.ZodType<SourcingResultsReviewRunView>;
 
+const count = z.number().int().min(0);
+
+const runSchema = z.strictObject({
+  batchSize: count,
+  completedAt: timestamp.nullable(),
+  createdAt: timestamp,
+  eligibleCount: count,
+  evaluationJobId: uuid.nullable(),
+  failureCode: z.string().max(100).nullable(),
+  hiddenCount: count,
+  id: uuid,
+  judgementCriteriaCount: count,
+  kind: z.enum(["checklist", "legacy"]),
+  matchCount: count,
+  missingCount: count,
+  nearMissCount: count,
+  netNewCount: count,
+  pendingJudgementCount: count,
+  requestedByName: z.string().max(300).nullable(),
+  returnedCount: count,
+  runNumber: z.number().int().min(1),
+  scoredCount: count,
+  source: z.enum(["crust_search", "exa_search", "linkedin_url_import"]),
+  status: z.string().min(1).max(50),
+}) satisfies z.ZodType<SourcingResultsRunView>;
+
 /** The bands the cards read. A run that never banded its rows (written before
  * the checklist) is one `all` group. */
 export const sourcingCardsBands = ["match", "near_miss", "all"] as const;
@@ -185,8 +212,14 @@ export const sourcingCardsPageSize = 100;
 export const sourcingCardsPageResponseSchema = z.strictObject({
   band: z.enum(sourcingCardsBands),
   pagination: paginationSchema,
+  /** The labels of the run's requirements, read for the version the run is
+   * pinned to; null when they cannot be read, and the cards are then not drawn. */
+  requirementLabels: z
+    .record(z.string().min(1).max(200), z.string().max(500))
+    .nullable(),
   review: reviewRunSchema,
   rows: z.array(cardRowSchema).max(sourcingCardsPageSize),
+  run: runSchema,
 });
 
 export type SourcingCardsPageResponse = z.infer<

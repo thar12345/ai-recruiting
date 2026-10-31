@@ -9,7 +9,13 @@ import {
   sourcingCardsPageResponseSchema,
   type SourcingCardsPageResponse,
 } from "@/features/roles/sourcing-cards-contract";
-import { readSourcingCardsPage } from "@/features/roles/sourcing-chat-cards-data";
+import {
+  readSourcingCardsPage,
+  requirementLabelsForRun,
+  versionOfRows,
+} from "@/features/roles/sourcing-chat-cards-data";
+import { requirementLabelsOf } from "@/features/roles/sourcing-view-model";
+import { readSourcingWorkspace } from "@/features/roles/sourcing-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 export const runtime = "nodejs";
@@ -70,12 +76,32 @@ export async function GET(
       if (read.refusal === "forbidden") return refusal(403);
       return refusal(read.refusal === "not_found" ? 404 : 503);
     }
+    const workspace = await readSourcingWorkspace(
+      params.data.roleId,
+      query.thread,
+    );
+    const snapshot =
+      workspace.status === "read" && workspace.result.ok
+        ? workspace.result.snapshot
+        : null;
+    // Only the chat's current version has requirement labels the web can read;
+    // a run pinned to another version gets none, and the browser draws no
+    // cards rather than label them from a version they were not judged against.
+    const requirementLabels =
+      read.rows.length === 0
+        ? {}
+        : requirementLabelsForRun(read.run, versionOfRows(read.rows), {
+            currentVersionId: snapshot?.currentVersionId ?? null,
+            labels: requirementLabelsOf(snapshot?.currentVersion?.spec ?? null),
+          });
     const body: SourcingCardsPageResponse =
       sourcingCardsPageResponseSchema.parse({
         band: query.band,
         pagination: read.pagination,
+        requirementLabels,
         review: read.review,
         rows: read.rows,
+        run: read.run,
       });
     return Response.json(body, { headers: privateHeaders });
   } catch {

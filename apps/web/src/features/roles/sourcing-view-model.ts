@@ -8,7 +8,9 @@ import {
   type SourcingWorkspaceSnapshot,
 } from "@provena/application";
 import {
+  isSourcingChecklistAnySpec,
   isSourcingChecklistV2Spec,
+  type SourcingSearchSpec,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
   type SourcingChatRunStatusCode,
@@ -96,18 +98,35 @@ export type SourcingLatestRunView = Readonly<{
 }>;
 
 /**
- * PRO-489. The run whose candidate cards the chat shows. Only the chat's newest
- * search run has cards in release 1: a continuation carries the earlier run's
- * rows forward, so the cards of a superseded run would only repeat them.
- * `turnId` is the newest status turn written for the run, the transcript entry
- * the cards hang on and the turn a decision on a card is recorded against; it is
- * null for a run with no status turn (one searched before the Exa chat, or one
- * whose completion wrote none), whose cards follow the last turn.
+ * PRO-489. The chat's newest search run, whose candidate cards the chat always
+ * shows when it has results. `turnId` is the newest status turn written for the
+ * run, the transcript entry the cards hang on and the turn a decision on a card
+ * is recorded against; it is null for a run with no status turn in the
+ * transcript's window (one searched before the Exa chat, one whose completion
+ * wrote none, or one more than twenty turns back), whose cards follow the last
+ * turn. `banded` says the run's rows carry Match and Near-miss bands, so the
+ * first read asks for the matches rather than for every row.
  */
 export type SourcingCardsRunView = Readonly<{
+  banded: boolean;
   runId: string;
   strategyVersionId: string;
   turnId: string | null;
+}>;
+
+/**
+ * PRO-489. An earlier search of the chat that still has candidates to decide: a
+ * refinement on a new version copies nothing forward, and a newer search that is
+ * running or failed hides the older one's cards. Its cards are read only when the
+ * Member opens the group.
+ */
+export type SourcingEarlierCardsRunView = Readonly<{
+  runId: string;
+  runNumber: number;
+  /** Where the group sits: the run's newest status turn, or null when the
+   * window holds none and the group follows the last turn. */
+  turnId: string | null;
+  undecidedCount: number;
 }>;
 
 /**
@@ -352,6 +371,13 @@ export type SourcingWorkspaceView = Readonly<{
   /** PRO-489. The run whose candidate cards the transcript shows; null while
    * the newest run has none to show (still searching, stopped, failed). */
   cardsRun: SourcingCardsRunView | null;
+  /** PRO-489. Earlier searches of the chat with undecided candidates, oldest
+   * first; never the newest run, which `cardsRun` names. */
+  earlierCards: readonly SourcingEarlierCardsRunView[];
+  /** PRO-489. The requirement id -> label map of the chat's current version,
+   * which labels the cards of a run pinned to exactly that version and no
+   * other; null when the version is not a checklist. */
+  currentRequirementLabels: Readonly<Record<string, string>> | null;
   /** PRO-327. The Role's one active search wherever it lives; null when none. */
   activeRun: SourcingActiveRunView | null;
   brainApproved: boolean;
@@ -455,26 +481,53 @@ function showsCards(run: SourcingRunSummarySnapshot): boolean {
   );
 }
 
+/** The newest status turn written for a run, which its cards hang on. */
+function hostTurnId(
+  snapshot: SourcingWorkspaceSnapshot,
+  runId: string,
+): string | null {
+  return (
+    snapshot.turns.findLast(
+      (turn) =>
+        turn.kind === "message" &&
+        turn.turnIntent === "system" &&
+        turn.components.some(
+          (component) =>
+            component.kind === "run_status" && component.runId === runId,
+        ),
+    )?.id ?? null
+  );
+}
+
 /** The cards of the newest run and the status turn they hang on. */
 function toCardsRun(
   snapshot: SourcingWorkspaceSnapshot,
 ): SourcingCardsRunView | null {
   const run = snapshot.latestRun;
   if (run === null || !showsCards(run)) return null;
-  const host = snapshot.turns.findLast(
-    (turn) =>
-      turn.kind === "message" &&
-      turn.turnIntent === "system" &&
-      turn.components.some(
-        (component) =>
-          component.kind === "run_status" && component.runId === run.id,
-      ),
-  );
   return Object.freeze({
+    banded:
+      run.resultMatchCount + run.resultNearMissCount + (run.hiddenCount ?? 0) >
+      0,
     runId: run.id,
     strategyVersionId: run.strategyVersionId,
-    turnId: host?.id ?? null,
+    turnId: hostTurnId(snapshot, run.id),
   });
+}
+
+/** The requirement labels of a checklist version's spec, keyed by id. */
+export function requirementLabelsOf(
+  spec: SourcingSearchSpec | null,
+): Readonly<Record<string, string>> | null {
+  if (spec === null || !isSourcingChecklistAnySpec(spec)) return null;
+  return Object.freeze(
+    Object.fromEntries(
+      spec.requirements.map((requirement) => [
+        requirement.id,
+        requirement.label,
+      ]),
+    ),
+  );
 }
 
 function toPreviewView(
@@ -924,6 +977,13 @@ export function toSourcingWorkspaceView(
     /** The evaluation job a scoring repair names, read only for a run that
      * failed scoring. */
     evaluationJobId?: string | null;
+    /** PRO-489. The chat's earlier completed searches that still have
+     * candidates to decide, as the unfinished-reviews door lists them. */
+    earlierRuns?: readonly Readonly<{
+      runId: string;
+      runNumber: number;
+      undecidedCount: number;
+    }>[];
     threadNotFound?: boolean;
   }> = {},
 ): SourcingWorkspaceView {
@@ -990,6 +1050,20 @@ export function toSourcingWorkspaceView(
     activation: unavailableActivation,
     activeRun,
     cardsRun,
+    currentRequirementLabels: requirementLabelsOf(storedSpec),
+    earlierCards: Object.freeze(
+      (options.earlierRuns ?? [])
+        .filter((run) => run.runId !== snapshot.latestRun?.id)
+        .toSorted((left, right) => left.runNumber - right.runNumber)
+        .map((run) =>
+          Object.freeze({
+            runId: run.runId,
+            runNumber: run.runNumber,
+            turnId: hostTurnId(snapshot, run.runId),
+            undecidedCount: run.undecidedCount,
+          }),
+        ),
+    ),
     activeTurn:
       activeTurnSnapshot === undefined
         ? null

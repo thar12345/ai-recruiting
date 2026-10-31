@@ -5,11 +5,7 @@ import {
   loadSourcingRunReviewFacets,
 } from "@provena/application";
 import type { SourcingReviewFacetsRow } from "@provena/application";
-import {
-  isSourcingChecklistAnySpec,
-  type SourcingResultsBandFilter,
-  type SourcingSearchSpec,
-} from "@provena/contracts";
+import type { SourcingResultsBandFilter } from "@provena/contracts";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
@@ -17,7 +13,6 @@ import {
   sourcingCardsPageSize,
   type SourcingCardsBand,
 } from "@/features/roles/sourcing-cards-contract";
-import { readSourcingWorkspace } from "@/features/roles/sourcing-data";
 import {
   toSourcingResultsReviewRunView,
   toSourcingResultsView,
@@ -39,8 +34,11 @@ export type SourcingChatCardsGroup = Readonly<{
  * One run's candidate cards, as the chat's `candidate_cards` component draws
  * them. A run whose rows carry bands has `matches` and `nearMisses`; a run
  * written before the checklist never banded its rows, so `matches` holds all of
- * them and `nearMisses` is empty. `review` is null when the run's review state
- * could not be read: the cards still show and offer no decision.
+ * them and `nearMisses` is empty. `unavailable` says why nothing is drawn:
+ * `read` is a database that could not answer, and `requirements` is a checklist
+ * run pinned to an earlier version of the persona than the chat's current one,
+ * whose requirement labels no read returns, so a fit list would have to name them
+ * from a version that is not the one the person was evaluated against.
  */
 export type SourcingChatCardsData =
   | Readonly<{
@@ -52,12 +50,15 @@ export type SourcingChatCardsData =
       matches: SourcingChatCardsGroup;
       nearMisses: SourcingChatCardsGroup;
       requirementLabels: Readonly<Record<string, string>>;
-      review: SourcingResultsReviewRunView | null;
+      review: SourcingResultsReviewRunView;
       run: SourcingResultsRunView;
     }>
-  | Readonly<{ status: "unavailable" }>;
+  | Readonly<{ reason: "read" | "requirements"; status: "unavailable" }>;
 
-const unavailable = Object.freeze({ status: "unavailable" as const });
+const unavailable = Object.freeze({
+  reason: "read" as const,
+  status: "unavailable" as const,
+});
 
 export type SourcingReviewActor = Readonly<{
   displayName: string | null;
@@ -170,35 +171,86 @@ export async function readSourcingCardsPage(
   });
 }
 
-/** The requirement id -> label map of a checklist spec of either schema
- * version (Exa-era chats write v2), for the fit list and the shortfall line.
- * Best-effort: a requirement can be renamed or removed since a run was
- * searched, so a missing label is an expected, harmless miss. */
-function checklistRequirementLabels(
-  spec: SourcingSearchSpec | null,
-): Readonly<Record<string, string>> {
-  if (spec === null || !isSourcingChecklistAnySpec(spec)) return {};
-  return Object.freeze(
-    Object.fromEntries(
-      spec.requirements.map((requirement) => [
-        requirement.id,
-        requirement.label,
-      ]),
-    ),
+/** What the chat knows of its current version, which is the one version whose
+ * requirement labels the web can read. */
+export type CurrentRequirementLabels = Readonly<{
+  currentVersionId: string | null;
+  /** Null when the current version is not a checklist. */
+  labels: Readonly<Record<string, string>> | null;
+}>;
+
+/**
+ * The labels a run's fit list names its requirements by: the run's own pinned
+ * version's. A run written before the checklist has none to show. A checklist
+ * run is labelled only when it is pinned to the chat's current version, whose
+ * spec the workspace read returns; a requirement keeps its id across versions
+ * but not its meaning (a refined persona can read "10+ years" under the id that
+ * read "5+ years"), so the current version's labels are never lent to a run
+ * pinned to another. Null says the labels cannot be read, and the cards are not
+ * drawn rather than drawn with a sentence the person was not judged against.
+ * Reading an earlier version's labels needs a door that returns a version's
+ * requirements to the Member of its Role; none exists yet.
+ */
+export function requirementLabelsForRun(
+  run: Readonly<{ kind: "checklist" | "legacy" }>,
+  runVersionId: string | null,
+  current: CurrentRequirementLabels,
+): Readonly<Record<string, string>> | null {
+  if (run.kind === "legacy") return Object.freeze({});
+  if (
+    runVersionId !== null &&
+    runVersionId === current.currentVersionId &&
+    current.labels !== null
+  ) {
+    return current.labels;
+  }
+  return null;
+}
+
+type RunPages = Readonly<{
+  matches: Extract<SourcingCardsPageRead, { ok: true }>;
+  nearMisses: Extract<SourcingCardsPageRead, { ok: true }> | null;
+}>;
+
+const emptyGroup = Object.freeze({
+  pagination: Object.freeze({
+    hasNext: false,
+    hasPrevious: false,
+    page: 1,
+    pageSize: sourcingCardsPageSize,
+    rangeEnd: 0,
+    rangeStart: 0,
+    totalCount: 0,
+    totalPages: 0,
+  }),
+  rows: Object.freeze([]),
+});
+
+/** The version a run's rows were evaluated against, read from any of them. */
+export function versionOfRows(
+  rows: readonly SourcingResultsRowView[],
+): string | null {
+  return (
+    rows.find((row) => row.review !== null)?.review?.strategyVersionId ?? null
   );
 }
 
-/** The first hundred of a run's cards per band, or `null` when the run could
- * not be read. A run of banded rows reads matches then near misses; one that
- * never banded its rows reads as a single group of every row. */
+/**
+ * The first hundred of a run's cards per band. A banded run reads its matches
+ * and its near misses together; one that never banded its rows reads every row as
+ * a single group. `banded` is the caller's guess from the counts it already
+ * holds, and the first read corrects a wrong one at the cost of one more read.
+ */
 async function readRunCards(
   database: Database,
   actor: Actor,
   input: Readonly<{
     asOfUtc: string;
-    requirementLabels: Readonly<Record<string, string>>;
+    banded: boolean;
+    current: CurrentRequirementLabels;
     roleId: string;
     runId: string;
+    runVersionId: string | null;
     strategyId: string;
   }>,
 ): Promise<SourcingChatCardsData> {
@@ -210,93 +262,90 @@ async function readRunCards(
       runId: input.runId,
       strategyId: input.strategyId,
     });
-  const matches = await read("match");
-  if (!matches.ok) return unavailable;
-  const empty = Object.freeze({
-    pagination: Object.freeze({
-      hasNext: false,
-      hasPrevious: false,
-      page: 1,
-      pageSize: sourcingCardsPageSize,
-      rangeEnd: 0,
-      rangeStart: 0,
-      totalCount: 0,
-      totalPages: 0,
-    }),
-    rows: Object.freeze([]),
-  });
-  if (matches.run.kind === "legacy") {
-    // A band the run does not have reads as an empty page: the whole run is
-    // the one group.
+  const readBanded = async (): Promise<RunPages | null> => {
+    const [matches, nearMisses] = await Promise.all([
+      read("match"),
+      read("near_miss"),
+    ]);
+    return matches.ok && nearMisses.ok ? { matches, nearMisses } : null;
+  };
+  const readWhole = async (): Promise<RunPages | null> => {
     const whole = await read("all");
-    if (!whole.ok) return unavailable;
+    return whole.ok ? { matches: whole, nearMisses: null } : null;
+  };
+
+  let pages = input.banded ? await readBanded() : await readWhole();
+  if (pages === null) return unavailable;
+  // A wrong guess is corrected once: a run that banded nothing has an empty
+  // matches page, and a run that did has an `all` page of both bands.
+  if (input.banded && pages.matches.run.kind === "legacy") {
+    pages = await readWhole();
+  } else if (!input.banded && pages.matches.run.kind === "checklist") {
+    pages = await readBanded();
+  }
+  if (pages === null) return unavailable;
+
+  const { run } = pages.matches;
+  const rows = [...pages.matches.rows, ...(pages.nearMisses?.rows ?? [])];
+  // With no one to show there is nothing to label.
+  const labels =
+    rows.length === 0
+      ? Object.freeze({})
+      : requirementLabelsForRun(
+          run,
+          input.runVersionId ?? versionOfRows(rows),
+          input.current,
+        );
+  if (labels === null) {
     return Object.freeze({
-      asOfUtc: input.asOfUtc,
-      matches: Object.freeze({
-        pagination: whole.pagination,
-        rows: whole.rows,
-      }),
-      nearMisses: empty,
-      requirementLabels: {},
-      review: whole.review,
-      run: whole.run,
-      status: "ready" as const,
+      reason: "requirements" as const,
+      status: "unavailable" as const,
     });
   }
-  const nearMisses = await read("near_miss");
-  if (!nearMisses.ok) return unavailable;
   return Object.freeze({
     asOfUtc: input.asOfUtc,
     matches: Object.freeze({
-      pagination: matches.pagination,
-      rows: matches.rows,
+      pagination: pages.matches.pagination,
+      rows: pages.matches.rows,
     }),
-    nearMisses: Object.freeze({
-      pagination: nearMisses.pagination,
-      rows: nearMisses.rows,
-    }),
-    requirementLabels: input.requirementLabels,
-    review: matches.review,
-    run: matches.run,
+    nearMisses:
+      pages.nearMisses === null
+        ? emptyGroup
+        : Object.freeze({
+            pagination: pages.nearMisses.pagination,
+            rows: pages.nearMisses.rows,
+          }),
+    requirementLabels: labels,
+    review: pages.matches.review,
+    run,
     status: "ready" as const,
   });
 }
 
 /**
- * The candidate cards of the chat's runs, keyed by run id. Only the viewed
- * chat's newest run is asked for in release 1: the cards of a superseded run's
- * rows were carried forward into the newer run. Each run reads independently
- * and never throws: a read that fails is `unavailable` and the chat says so in
- * place of that run's cards, without taking the transcript down. The
- * Member guard's redirect is the only thing that can propagate.
+ * The candidate cards of the chat's newest finished run, keyed by run id. Older
+ * searches are not read here: their cards load when the Member opens their
+ * group, through the cards route. It reads nothing but the two results doors and
+ * never throws: a read that fails is `unavailable` and the chat says so in place
+ * of the cards, without taking the transcript down. The Member guard's redirect
+ * is the only thing that can propagate.
  */
 export async function loadSourcingChatCardsData(
   roleId: string,
   threadId: string | null,
-  runs: readonly Readonly<{ runId: string; strategyVersionId: string }>[],
+  runs: readonly Readonly<{
+    banded: boolean;
+    runId: string;
+    strategyVersionId: string;
+  }>[],
+  current: CurrentRequirementLabels,
 ): Promise<Readonly<Record<string, SourcingChatCardsData>>> {
   const actor = await requireActiveMember();
   if (runs.length === 0 || threadId === null) return {};
   const asOfUtc = new Date().toISOString().slice(0, 10);
-  const unavailableAll = () =>
-    Object.freeze(
-      Object.fromEntries(runs.map((run) => [run.runId, unavailable])),
-    );
 
   let database: Database | undefined;
   try {
-    const workspace = await readSourcingWorkspace(roleId, threadId);
-    // The labels come from the strategy version the run was pinned to when the
-    // workspace holds it, and from the chat's current version otherwise: a
-    // requirement keeps its id across versions, and a missing one reads as its
-    // id.
-    const currentVersion =
-      workspace.status === "read" && workspace.result.ok
-        ? workspace.result.snapshot.currentVersion
-        : null;
-    const requirementLabels = checklistRequirementLabels(
-      currentVersion?.spec ?? null,
-    );
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
       readDiagnostics: await sourcingReadReporter(),
@@ -309,9 +358,11 @@ export async function loadSourcingChatCardsData(
             run.runId,
             await readRunCards(handle, actor, {
               asOfUtc,
-              requirementLabels,
+              banded: run.banded,
+              current,
               roleId,
               runId: run.runId,
+              runVersionId: run.strategyVersionId,
               strategyId: threadId,
             }).catch(() => unavailable),
           ] as const,
@@ -319,7 +370,9 @@ export async function loadSourcingChatCardsData(
     );
     return Object.freeze(Object.fromEntries(entries));
   } catch {
-    return unavailableAll();
+    return Object.freeze(
+      Object.fromEntries(runs.map((run) => [run.runId, unavailable])),
+    );
   } finally {
     await database?.close().catch(() => undefined);
   }

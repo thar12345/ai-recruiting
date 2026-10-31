@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   loadRoleSourcingActivation: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   loadSourcingWorkspace: vi.fn(),
+  loadUnfinishedCandidateReviewRuns: vi.fn(),
   requireActiveMember: vi.fn(),
   toSourcingWorkspaceView: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock("@provena/application", () => ({
   loadRoleSourcingActivation: mocks.loadRoleSourcingActivation,
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingWorkspace: mocks.loadSourcingWorkspace,
+  loadUnfinishedCandidateReviewRuns: mocks.loadUnfinishedCandidateReviewRuns,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("@provena/config/web-server", () => ({
@@ -63,6 +65,9 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
     mocks.loadRoleSourcingActivation.mockReset();
     mocks.loadSourcingRunResultsPage.mockReset();
     mocks.loadSourcingWorkspace.mockReset();
+    mocks.loadUnfinishedCandidateReviewRuns
+      .mockReset()
+      .mockResolvedValue({ hasMore: false, outcome: "loaded", runs: [] });
     mocks.requireActiveMember.mockReset().mockResolvedValue(actor);
     mocks.toSourcingWorkspaceView
       .mockReset()
@@ -170,7 +175,10 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
       ]);
 
       expect(mocks.loadSourcingWorkspace).toHaveBeenCalledOnce();
-      expect(mocks.createDatabase).toHaveBeenCalledTimes(2);
+      // The workspace once, the chat's earlier searches once and the activation
+      // read once.
+      expect(mocks.createDatabase).toHaveBeenCalledTimes(3);
+      expect(mocks.loadUnfinishedCandidateReviewRuns).toHaveBeenCalledOnce();
     });
 
     it("shares the default chat between a call without a chat and one with null", async () => {
@@ -261,12 +269,135 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
       expect(data).toEqual({
         status: "ready",
         view: {
-          options: { evaluationJobId: null, threadNotFound: true },
+          options: {
+            earlierRuns: [],
+            evaluationJobId: null,
+            threadNotFound: true,
+          },
           roleId: "role-id",
         },
       });
       expect(mocks.close).toHaveBeenCalled();
       expect(mocks.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+    });
+
+    describe("the chat's earlier searches (PRO-489)", () => {
+      const summary = (
+        runNumber: number,
+        strategyId: string,
+        pendingCount: number,
+        skippedCount = 0,
+      ) => ({
+        pendingCount,
+        runId: `run-${String(runNumber)}`,
+        runNumber,
+        skippedCount,
+        strategyId,
+      });
+      const otherChat = "30000000-0000-4000-8000-000000000002";
+
+      it("hands the view this chat's searches with candidates to decide, and no other chat's", async () => {
+        mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+        mocks.loadUnfinishedCandidateReviewRuns.mockResolvedValue({
+          hasMore: false,
+          outcome: "loaded",
+          runs: [
+            summary(5, chatId, 2, 1),
+            summary(4, otherChat, 9),
+            summary(2, chatId, 4),
+          ],
+        });
+
+        const data = await loadSourcingWorkspaceData("role-id", chatId);
+
+        expect(data).toMatchObject({
+          view: {
+            options: {
+              earlierRuns: [
+                { runId: "run-5", runNumber: 5, undecidedCount: 3 },
+                { runId: "run-2", runNumber: 2, undecidedCount: 4 },
+              ],
+            },
+          },
+        });
+        expect(mocks.loadUnfinishedCandidateReviewRuns).toHaveBeenCalledWith(
+          database,
+          {
+            actorAuthUserId: "auth-id",
+            actorMemberId: "member-id",
+            beforeRunNumber: null,
+            limit: 25,
+            roleId: "role-id",
+          },
+        );
+      });
+
+      it("walks the Role's later pages for this chat's older searches, up to four pages", async () => {
+        mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+        mocks.loadUnfinishedCandidateReviewRuns.mockImplementation(
+          async (
+            _database: unknown,
+            command: { beforeRunNumber: number | null },
+          ) => ({
+            hasMore: true,
+            outcome: "loaded",
+            runs: [summary((command.beforeRunNumber ?? 100) - 1, otherChat, 1)],
+          }),
+        );
+
+        await loadSourcingWorkspaceData("role-id", chatId);
+
+        expect(mocks.loadUnfinishedCandidateReviewRuns).toHaveBeenCalledTimes(
+          4,
+        );
+        expect(
+          mocks.loadUnfinishedCandidateReviewRuns.mock.calls.map(
+            ([, command]) => command.beforeRunNumber,
+          ),
+        ).toEqual([null, 99, 98, 97]);
+      });
+
+      it.each([
+        [
+          "a refusal",
+          () =>
+            mocks.loadUnfinishedCandidateReviewRuns.mockResolvedValue({
+              outcome: "actor_forbidden",
+            }),
+        ],
+        [
+          "a read that throws",
+          () =>
+            mocks.loadUnfinishedCandidateReviewRuns.mockRejectedValue(
+              new Error("db"),
+            ),
+        ],
+      ])(
+        "reads %s as no earlier searches and still builds the view",
+        async (_name, arrange) => {
+          mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+          arrange();
+
+          const data = await loadSourcingWorkspaceData("role-id", chatId);
+
+          expect(data).toMatchObject({
+            status: "ready",
+            view: { options: { earlierRuns: [] } },
+          });
+          expect(mocks.close).toHaveBeenCalled();
+        },
+      );
+
+      it("reads nothing for a Role with no chat", async () => {
+        mocks.loadSourcingWorkspace.mockResolvedValue({
+          ok: true,
+          snapshot: { strategyId: null },
+        });
+
+        await loadSourcingWorkspaceData("role-id", null);
+
+        expect(mocks.loadUnfinishedCandidateReviewRuns).not.toHaveBeenCalled();
+      });
     });
 
     describe("the evaluation job a scoring repair names", () => {
