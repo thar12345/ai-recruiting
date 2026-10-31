@@ -314,8 +314,8 @@ const growthMeasuredKey = {
   while_there: "results.why.growthWhileThere",
 } as const satisfies Record<"today" | "while_there", string>;
 
-/** PRO-313: the same two-label lookup for a company stage and a headcount, so
- * the label is whatever `stageMeasured` says and never an assumption. */
+/** PRO-313: the words for each funding stage by its stored token, as a literal
+ * table so the locale-catalog lint rule can verify every key. */
 const fundingStageKey = {
   pre_seed: "results.why.stages.pre_seed",
   seed: "results.why.stages.seed",
