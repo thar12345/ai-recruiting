@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import { seedExaCardsChat, type ExaCardRow } from "./sourcing-cards-fixture";
 import {
   candidateCard,
@@ -127,6 +128,8 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     ).toBeVisible();
 
     // New persona opens a blank chat, lands on it and focuses its composer.
+    // The button is server-rendered; until it hydrates the click does nothing.
+    await expectHydrated(newPersonaButton(page));
     await newPersonaButton(page).click();
     await expect(page).toHaveURL(/[?&]thread=[0-9a-f-]{36}/u);
     const all = await readSourcingThreads(fixture.roleId);

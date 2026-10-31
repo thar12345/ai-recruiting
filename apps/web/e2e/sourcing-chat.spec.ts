@@ -5,6 +5,7 @@ import { lockedSourcingChatTurnReply } from "@provena/application";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
   chatLink,
@@ -151,6 +152,8 @@ test.describe("the Sourcing tab's chat", () => {
     await expect(
       page.getByRole("heading", { name: chat.emptyTitle, exact: true }),
     ).toBeVisible();
+    // The composer is server-rendered; until it hydrates, Send has no handler.
+    await expectHydrated(composer(page));
     await composer(page).fill(message);
     // The Member's bubble is optimistic, so it is visible before the request
     // door has answered; the durability check below waits for the action's own

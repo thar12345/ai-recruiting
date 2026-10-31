@@ -5,6 +5,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
 import {
   exaCardRows,
@@ -121,6 +122,8 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     await expect(row).toHaveAttribute("aria-expanded", "false");
     await expect(region.getByRole("article")).toHaveCount(0);
 
+    // The row is server-rendered; until it hydrates the click opens nothing.
+    await expectHydrated(row);
     await row.click();
     await expect(row).toHaveAttribute("aria-expanded", "true");
     await expect(region.getByText(copy.description)).toBeVisible();

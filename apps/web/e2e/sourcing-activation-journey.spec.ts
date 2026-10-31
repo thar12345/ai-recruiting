@@ -23,6 +23,7 @@ import {
   submitAction,
 } from "./sourcing-component-locators";
 import { approvalTags, approveCandidate } from "./candidate-decision";
+import { expectHydrated } from "./hydration";
 import {
   exaCardRows,
   readRunRequirementId,
@@ -105,7 +106,12 @@ test.describe("a created Draft", () => {
     const title = `Synthetic Engineer ${randomUUID().slice(0, 8)}`;
 
     await page.goto("/roles");
-    await page.getByRole("button", { name: roles.create.trigger }).click();
+    // The trigger is server-rendered; until it hydrates the click opens nothing.
+    const createTrigger = page.getByRole("button", {
+      name: roles.create.trigger,
+    });
+    await expectHydrated(createTrigger);
+    await createTrigger.click();
     const create = page.getByRole("dialog", { name: roles.create.title });
     await create
       .getByRole("button", { name: roles.create.company.triggerLabel })
@@ -166,9 +172,11 @@ test.describe("a created Draft", () => {
     );
     await page.reload();
     await expect(brain.getByText("Draft (v1)")).toBeVisible();
-    await brain
-      .getByRole("button", { name: role.overview.brain.approve })
-      .click();
+    const approveBrain = brain.getByRole("button", {
+      name: role.overview.brain.approve,
+    });
+    await expectHydrated(approveBrain);
+    await approveBrain.click();
     const brainApproval = page.getByRole("dialog", {
       name: role.overview.brain.approvalDialog.title,
     });
@@ -214,6 +222,7 @@ test.describe("a created Draft", () => {
     });
     await attachScreenshot(page, testInfo, "synthetic-sourcing-draft-proposal");
 
+    await expectHydrated(approveButton(page));
     await submitAction(page, approveButton(page));
 
     await expect(
