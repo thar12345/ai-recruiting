@@ -481,6 +481,9 @@ describe("schema compatibility", () => {
     // Standalone Company creation adds a web door; existing worker and runtime contracts remain valid.
     // Company Brain claims add pinned reasoning effort and stored research v3.
     // Both runtimes require this contract; older builds must fail readiness.
+    // A fresh prompt read after retirement preserves the existing claim shape.
+    // Activating the reviewed v8 seed does not change the runtime contract.
+    // Resolving reasoning after the claim preserves the existing wire contract.
     // The Exa chat foundation is additive: every door a deployed build calls
     // keeps its signature and shape as a wrapper or an in-place patch, so only
     // the head moves and every floor stays at the Company Brain revision. The
@@ -493,10 +496,10 @@ describe("schema compatibility", () => {
     // to this revision. The web build calls no new door and reads the new
     // shapes, so against a database without them it still works: its own
     // minimum stays at the found-by revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261031040346");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030202300");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031040346");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261031040346");
+    expect(MAX_SCHEMA_REVISION).toBe("20261031000300");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031000200");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031000300");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261031000300");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

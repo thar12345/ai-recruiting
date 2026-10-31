@@ -596,7 +596,7 @@ test("the newest sourcing chat prompt migration embeds the schema its envelope v
 // Prompt v24 (PRO-484): the first prompt in envelope v6.
 // ---------------------------------------------------------------------------
 
-const v24File = "20261031040346_sourcing_chat_prompt_v24.sql";
+const v24File = "20261031000300_sourcing_chat_prompt_v24.sql";
 
 async function readV24Schema(): Promise<Record<string, unknown>> {
   const match = schemaPattern.exec(await readMigration(v24File));

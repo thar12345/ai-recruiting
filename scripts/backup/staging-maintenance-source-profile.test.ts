@@ -89,6 +89,7 @@ test("review source pins the hosted October 8 contract without changing older pr
     "outreach",
     "weekly_sending",
     "blank_subjects",
+    "company_brain",
   ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];

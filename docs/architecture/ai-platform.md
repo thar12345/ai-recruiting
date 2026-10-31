@@ -58,6 +58,11 @@ and scripts compute the SHA-256 of `prompt_template`.
   new row as active in one transaction. If the new version already exists it
   requires byte equality of provider, model, effort, schema and hashes.
   Procedure and template are in the `shipping-a-prompt-version` skill.
+- Company Brain activation can select an already seeded prompt. The migration
+  locks both lifecycle rows and verifies the reviewed provider, model, effort,
+  schema and template hashes before retiring the active row and activating the
+  seed atomically. It refuses while any Company Brain AI run is processing and
+  preserves the compatible runtime floor.
 - A request door selects the single active row and copies its id into
   `app.ai_runs.prompt_version_id` and the input manifest. It returns
   `prompt_unavailable` when none is active. The claim hands the adapter that
