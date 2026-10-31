@@ -327,13 +327,39 @@ Nothing stores that component: `toSourcingWorkspaceView` adds it to the newest
 `run_status` system turn that names the chat's newest search run when the run is
 `completed`, `evaluating` or `failed` on `sourcing_scoring_incomplete`. A run
 with no status turn (searched before the Exa chat, or one whose completion wrote
-none) gets its cards after the last turn of the transcript. Only the newest run
-has cards in release 1: a continuation carries the earlier run's rows forward.
+none) gets its cards after the last turn of the transcript.
+
+Only a continuation (`p_parent_run_id`, same version) carries rows forward. A
+refinement or a repeat search starts with no rows, so the people an earlier
+search left undecided are reachable only from that search. The page lists them
+beside the workspace: `readEarlierCardRuns` in
+`apps/web/src/features/roles/sourcing-data.ts` reads
+`private.load_unfinished_candidate_review_runs` through
+`loadUnfinishedCandidateReviewRuns`, keeps the thread's completed runs other than
+the newest, and counts their pending and skipped candidates. Each becomes an
+`earlierCards` group on that run's newest status turn, or at the top of the
+transcript when it has none, drawn by `EarlierRunCards` as a collapsed
+"{n} undecided from an earlier search". Nothing is read until it opens: the
+component then asks the cards route for the run's rows. An opened group decides
+like the newest search's cards and stores its own run's turn. A run a
+continuation superseded has no group, because the door refuses its decisions. A
+failed newest run draws no cards, since the results door shows a failed run only
+when it failed on `sourcing_scoring_incomplete`, so the completed run before it is
+what stays reachable.
+
+A card names a requirement by the label in the spec its run was pinned to. The
+web can read only the chat's current version, so `requirementLabelsForRun`
+(`sourcing-chat-cards-data.ts`) returns labels only for a run pinned to that
+version. A group or a run found under another version draws no cards and says
+"found under an earlier version of this persona"; it never takes the current
+version's words, because a refinement keeps a requirement's id and changes what
+it asks. Showing those candidates needs a door that returns the requirements of
+the versions a Role's runs are pinned to, scoped to the Role and Member.
 
 1. The page reads the cards after the workspace, because the run comes from it.
    `loadSourcingChatCardsData`
    (`apps/web/src/features/roles/sourcing-chat-cards-data.ts`) reads the first
-   100 rows of the matches band and of the near-miss band through
+   100 rows of the matches band and of the near-miss band, in parallel, through
    `loadSourcingRunResultsPage`, then each band's review facets through
    `loadSourcingRunReviewFacets` with profiles (a card shows the saved snapshot's
    location and, behind a toggle, its experience and education) and, for a
@@ -342,7 +368,8 @@ has cards in release 1: a continuation carries the earlier run's rows forward.
 2. Show more reads the next page of one band through
    `apps/web/src/app/api/roles/[roleId]/sourcing/cards/route.ts`. It calls
    `requireActiveMember`, parses the params and the `run`, `thread`, `band` and
-   `page` keys strictly, and reads the same two doors. It answers 403 for a
+   `page` keys strictly, and reads the same two doors. It also returns the run and
+   its requirement labels, which an earlier group draws from. It answers 403 for a
    Member the door refuses, 404 for a Role, chat or run outside the Member's
    scope, 400 for a malformed request, 503 when the read fails, and never caches.
    `sourcingCardsPageResponseSchema`
@@ -350,12 +377,17 @@ has cards in release 1: a continuation carries the earlier run's rows forward.
    the browser parses it again.
 3. The component registers its run with `useSourcingStatusRun`, so an evaluating
    run keeps the poller alive and a refresh brings judged rows in, and holds the
-   poller while a page is being read.
+   poller while a page is being read. Rows Show more brought are keyed by
+   `resultId`, read again when the server renders, and counted for a card's place
+   from the de-duplicated list. The review state they came with is used only
+   while it is the one the server last rendered.
 4. A decision goes through the unchanged Server Actions. A card stores decision
    context version 3 (`view: "chat"`, the turn it hung on, its place among the
    cards, how many cards were showing, its band and the run's strategy version)
    when it hangs on a status turn, and version 2 with `view: "cards"` and the
-   page it was read on when it does not. Nothing locks a decision: a chat made
+   page it was read on when it does not. A card's context names its own row's
+   strategy version, and the action refuses a context whose version differs from
+   the form's. Nothing locks a decision: a chat made
    with the previous search is read-only for messages, and its cards still accept
    Approve and Reject, so the people it left undecided are not stranded.
 

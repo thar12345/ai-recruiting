@@ -427,7 +427,10 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   in `packages/contracts/src/candidate-decision-context.ts`. The doors store it
   in `review_actions.decision_context_json` and refuse a malformed one with
   `invalid_request`. Version 3 names a turn by shape only: no foreign key checks
-  that it exists. Version 2 adds `firstReasonCode`, the reason the Member
+  that it exists, and the web action checks only that `promptVersionId` equals
+  the form's strategy version. A run's status turn leaves the transcript window
+  the chat loads (about 20 messages) after enough later messages, and a decision
+  on its cards then stores version 2; both shapes are valid and export. Version 2 adds `firstReasonCode`, the reason the Member
   picked first even if they unpicked it, and `dialogOpenMs`, how long the
   decision dialog was open, so a later reader can tell a considered label from a
   quick one. The idempotency request hash includes the context except `dwellMs`
