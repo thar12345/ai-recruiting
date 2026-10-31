@@ -3771,17 +3771,22 @@ export async function seedSourcingProposal(
   fixture: Readonly<{ companyId: string; memberId: string; roleId: string }>,
   proposal: SourcingProposalTurnSettlement,
   memberMessage = "Find SDRs",
+  /** The chat the proposal belongs to; the Role's first chat by default. */
+  threadId?: string,
 ): Promise<Readonly<{ strategyId: string; versionId: string }>> {
   const turn = await seedSourcingChatTurn(
     fixture.roleId,
     fixture.companyId,
     fixture.memberId,
     memberMessage,
+    threadId,
   );
   await completeSourcingProposalTurnV6(turn.jobId, proposal);
   const turns = await readSourcingChatTurnKinds(fixture.roleId);
   const versionId = turns.at(-1)?.resultVersionId;
-  const thread = (await readSourcingThreads(fixture.roleId)).at(0);
+  const thread = (await readSourcingThreads(fixture.roleId)).find(
+    (candidate) => threadId === undefined || candidate.id === threadId,
+  );
   if (versionId === undefined || versionId === null || thread === undefined) {
     fail(new Error("The proposal did not save a version"));
   }
@@ -4098,4 +4103,65 @@ export async function approveCurrentSourcingVersion(
       }
     },
   );
+}
+
+/**
+ * PRO-488. A seeded search finishing while the page is open, the way the
+ * worker's settlement leaves it: the run and its job complete together, so the
+ * poll has something to bring in.
+ */
+export async function finishSeededExaSourcingRun(
+  runId: string,
+  finish: Readonly<{
+    costMicroUsd: number;
+    providerCursor?: unknown;
+    stopReason: "credit_cap" | "page_cap" | "pool_exhausted" | "target_reached";
+  }>,
+): Promise<void> {
+  return withOwnerClient("provena_e2e_finish_exa_run", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `update app.job_runs set status = 'succeeded'::app.work_status,
+           completed_at = now()
+         where id = (select job_run_id from app.sourcing_runs where id = $1::uuid)`,
+        [runId],
+      );
+      const updated = await owner.query(
+        `update app.sourcing_runs
+         set status = 'completed'::app.run_status, completed_at = now(),
+           cost_micro_usd = $2::bigint, stop_reason = $3::text,
+           provider_cursor_json = $4::jsonb
+         where id = $1::uuid`,
+        [
+          runId,
+          finish.costMicroUsd,
+          finish.stopReason,
+          finish.providerCursor === undefined
+            ? null
+            : JSON.stringify(finish.providerCursor),
+        ],
+      );
+      if (updated.rowCount !== 1) fail(new Error("No run to finish"));
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/** PRO-488. How many judge jobs a search run has: a repair that was requested
+ * leaves one. */
+export async function countEvaluationJobs(runId: string): Promise<number> {
+  return withOwnerClient("provena_e2e_evaluation_job_count", async (owner) => {
+    const found = await owner.query<{ count: number }>(
+      `select count(*)::integer as count from app.job_runs
+       where job_type = 'evaluate-sourcing-run-v1'
+         and subject_type = 'sourcing_run' and subject_id = $1::uuid`,
+      [runId],
+    );
+    return found.rows[0]?.count ?? 0;
+  });
 }

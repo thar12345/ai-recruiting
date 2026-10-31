@@ -203,3 +203,26 @@ test.describe("the Sourcing tab's clarifying questions at phone width", () => {
     await attachScreenshot(page, testInfo, "sourcing-questions-phone");
   });
 });
+
+test.describe("the Sourcing tab's clarifying questions in dark mode", () => {
+  test.use({ colorScheme: "dark", viewport: { height: 844, width: 390 } });
+
+  test("renders the options, a chosen one and the free-text input without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await seedQuestions(syntheticSession.ids.memberId);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+    await transcript(page)
+      .getByRole("radio", { name: "Under 2 years" })
+      .click();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-questions-dark-axe",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(page, testInfo, "sourcing-questions-dark");
+  });
+});

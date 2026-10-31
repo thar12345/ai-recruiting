@@ -29,6 +29,14 @@ export function approveButton(page: Page, number = 1): Locator {
   });
 }
 
+/** Start search on an approved card whose search never started. */
+export function startSearchButton(page: Page, number = 1): Locator {
+  return page.getByRole("button", {
+    exact: true,
+    name: withNumber(components.proposal.startSearchLabel, number),
+  });
+}
+
 export function requestChangesButton(page: Page, number = 1): Locator {
   return page.getByRole("button", {
     exact: true,

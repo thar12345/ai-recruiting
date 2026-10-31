@@ -17,10 +17,16 @@ import {
   requestChangesButton,
   requestChangesField,
   runProgress,
+  startSearchButton,
   submitAction,
 } from "./sourcing-component-locators";
 import {
+  approveCurrentSourcingVersion,
   appendConcurrentStrategyVersion,
+  createSourcingChatThread,
+  readSourcingThreads,
+  seedExaSourcingRun,
+  seedSourcingChatTurn,
   completeSourcingProposalTurnV6,
   countSourcingRuns,
   createSourcingFixture,
@@ -79,11 +85,25 @@ test.describe("the Sourcing tab's proposal card", () => {
 
     const card = proposalCards(page);
     await expect(card).toHaveCount(1);
-    await expect(card).toContainText(promptText);
+    // The sentence reads whole, apart from the words screen readers hear.
+    expect(
+      await card
+        .locator("p")
+        .first()
+        .evaluate((node) => {
+          const copy = node.cloneNode(true) as HTMLElement;
+          copy
+            .querySelectorAll(".sr-only")
+            .forEach((hidden) => hidden.remove());
+          return copy.textContent;
+        }),
+    ).toBe(promptText);
     const added = card.locator("[aria-description]");
+    // Each addition is underlined and, for screen readers, followed by words
+    // saying the agent added it.
     await expect(added).toHaveText([
-      "New York or willing to move",
-      "1 to 3 years of work experience",
+      `New York or willing to move${sourcing.components.proposal.additionMarker}`,
+      `1 to 3 years of work experience${sourcing.components.proposal.additionMarker}`,
     ]);
     for (const part of await added.all()) {
       await expect(part).toHaveAttribute(
@@ -397,6 +417,277 @@ test.describe("the Sourcing tab's proposal card", () => {
     await expect(
       transcript(page).getByText("Only New York", { exact: true }),
     ).toHaveCount(0);
+  });
+});
+
+/**
+ * PRO-488. Approve and Start search spend money, so the refusals are proven the
+ * way a stale tab meets them: the page is read first, the world changes under
+ * it, and the press is refused with nothing approved or started.
+ */
+test.describe("the Sourcing tab's proposal card refuses what has changed", () => {
+  test("a concurrent edit is refused, nothing is approved or started, and the card shows the winner", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const saved = await seedSourcingProposal(fixture, {
+      additions,
+      promptText,
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+    // Another tab saves a newer version while this one still shows the card.
+    await appendConcurrentStrategyVersion(
+      fixture.roleId,
+      fixture.memberId,
+      narrowedSpec,
+      "Search plan",
+      "No ranking criteria yet.",
+      "Narrowed in another tab",
+      saved.strategyId,
+    );
+
+    await submitAction(page, approveButton(page));
+
+    await expect(proposalCards(page).getByRole("alert")).toHaveText(
+      proposal.errors.notCurrentVersion,
+    );
+    // The page was refreshed to the winner: the card is now out of date.
+    await expect(proposalCards(page).getByText(proposal.stale)).toBeVisible();
+    await expect(approveButton(page)).toBeDisabled();
+    expect(
+      (await readSourcingStrategyFootprint(saved.strategyId))
+        .latestApprovedVersionId,
+    ).toBeNull();
+    expect(await countSourcingRuns(fixture.roleId)).toBe(0);
+  });
+
+  test("a search that started in another chat refuses Approve, and the card says whose", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const saved = await seedSourcingProposal(fixture, {
+      additions,
+      promptText,
+    });
+    const other = await createSourcingChatThread(fixture.roleId, "Other chat");
+    await seedSourcingProposal(
+      fixture,
+      { additions: [], promptText: "Find AEs in Boston.", spec: narrowedSpec },
+      "Find AEs",
+      other.id,
+    );
+    await page.goto(
+      `/roles/${fixture.roleId}/sourcing?thread=${saved.strategyId}`,
+    );
+    await sourcingWorkspace(page);
+    await expect(approveButton(page)).toBeEnabled();
+
+    // The other chat starts its search after this page was drawn.
+    await approveCurrentSourcingVersion(other.id);
+    await seedExaSourcingRun(fixture.roleId, fixture.memberId, {
+      status: "running",
+      strategyId: other.id,
+    });
+    await submitAction(page, approveButton(page));
+
+    await expect(proposalCards(page).getByRole("alert")).toHaveText(
+      proposal.errors.otherThreadRunActive,
+    );
+    expect(
+      (await readSourcingStrategyFootprint(saved.strategyId))
+        .latestApprovedVersionId,
+    ).toBeNull();
+    expect(await countSourcingRuns(fixture.roleId)).toBe(1);
+    // A refresh now shows why, in the card, before the Member presses again.
+    await page.reload();
+    await sourcingWorkspace(page);
+    await expect(approveButton(page)).toBeDisabled();
+    await expect(
+      proposalCards(page).getByText(proposal.blocked.otherChat, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(
+      (await readSourcingThreads(fixture.roleId)).map((thread) => thread.id),
+    ).toContain(saved.strategyId);
+  });
+
+  test("an answer that is being written refuses Approve in the card and in the action", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const saved = await seedSourcingProposal(fixture, {
+      additions,
+      promptText,
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+    await expect(approveButton(page)).toBeEnabled();
+
+    // The Member asked for a change in another tab, and the agent is on it.
+    await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Only New York",
+      saved.strategyId,
+    );
+    await submitAction(page, approveButton(page));
+
+    await expect(proposalCards(page).getByRole("alert")).toHaveText(
+      proposal.errors.turnInFlight,
+    );
+    expect(
+      (await readSourcingStrategyFootprint(saved.strategyId))
+        .latestApprovedVersionId,
+    ).toBeNull();
+    expect(await countSourcingRuns(fixture.roleId)).toBe(0);
+
+    // Fresh, the card shows why and holds the button.
+    await page.reload();
+    await sourcingWorkspace(page);
+    await expect(approveButton(page)).toBeDisabled();
+    await expect(
+      proposalCards(page).getByText(proposal.blocked.answering, {
+        exact: true,
+      }),
+    ).toBeVisible();
+  });
+});
+
+/**
+ * PRO-488. An approved version whose search never started, or was stopped, is
+ * never stranded: the card offers Start search, from the database, so it
+ * survives a reload.
+ */
+test.describe("the Sourcing tab's approved proposal without a search", () => {
+  test("offers Start search after a version was approved and nothing started, and survives a reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const saved = await seedSourcingProposal(fixture, {
+      additions,
+      promptText,
+    });
+    // The approval landed and the search did not: what a refused later step
+    // leaves behind.
+    await approveCurrentSourcingVersion(saved.strategyId);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+
+    const card = proposalCards(page);
+    await expect(
+      card.getByText(proposal.approved, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(proposal.notStarted, { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await sourcingWorkspace(page);
+    await expect(
+      proposalCards(page).getByText(proposal.notStarted, { exact: true }),
+    ).toBeVisible();
+
+    await submitAction(page, startSearchButton(page));
+
+    await expect(
+      runProgress(page).getByText(runStatus.steps.searching.active, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(startSearchButton(page)).toHaveCount(0);
+    expect(await countSourcingRuns(fixture.roleId)).toBe(1);
+    expect(await readNewestSourcingRunFacts(fixture.roleId)).toMatchObject({
+      costCapMicroUsd: "2500000",
+      source: "exa_search",
+      status: "queued",
+    });
+  });
+
+  test("activates an approved draft Role with the zone its Member reviews, and starts the search", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await makeZonelessDraftRole(fixture.roleId);
+    const saved = await seedSourcingProposal(fixture, {
+      additions,
+      promptText,
+    });
+    await approveCurrentSourcingVersion(saved.strategyId);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+
+    const field = page.getByRole("combobox", {
+      name: sourcing.activation.timeZoneField.label,
+    });
+    await expect(field).toBeVisible();
+    await page
+      .getByRole("button", { name: sourcing.activation.timeZoneField.trigger })
+      .click();
+    await field.fill("Tokyo");
+    await page.getByRole("option", { name: "Asia/Tokyo" }).click();
+    await submitAction(page, startSearchButton(page));
+
+    await expect(
+      page.getByText(role.header.status.active, { exact: true }),
+    ).toBeVisible();
+    expect(await readRoleTimeZone(fixture.roleId)).toBe("Asia/Tokyo");
+    expect(await readRoleActivationFootprint(fixture.roleId)).toMatchObject({
+      activationAudits: 1,
+      runCount: 1,
+      status: "active",
+    });
+  });
+
+  test("stops a first search and a new search can start", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingProposal(fixture, { additions, promptText });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+    await submitAction(page, approveButton(page));
+    await expect(
+      runProgress(page).getByText(runStatus.steps.searching.active, {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await submitAction(
+      page,
+      runProgress(page).getByRole("button", { name: runStatus.stop }),
+    );
+
+    // The worker never wrote a row for it, so there is nothing left to draw but
+    // the card, still approved, which offers to start the search again.
+    await expect(
+      runProgress(page).getByText(runStatus.steps.searching.active, {
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    expect(await readNewestSourcingRunFacts(fixture.roleId)).toMatchObject({
+      status: "cancelled",
+    });
+    await expect(startSearchButton(page)).toBeVisible();
+    await page.reload();
+    await sourcingWorkspace(page);
+    await expect(startSearchButton(page)).toBeVisible();
+
+    await submitAction(page, startSearchButton(page));
+
+    expect(await countSourcingRuns(fixture.roleId)).toBe(2);
+    expect(await readNewestSourcingRunFacts(fixture.roleId)).toMatchObject({
+      source: "exa_search",
+      status: "queued",
+    });
+    await expect(startSearchButton(page)).toHaveCount(0);
   });
 });
 
