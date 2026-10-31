@@ -61,17 +61,16 @@ A spec file belongs to exactly one suite. Production lists the others' specs in 
 
 `scripts/ci-browser-smoke.sh` runs these by exact title regex (`--grep`) with `--retries=0`. Two CI jobs call it: `browser` runs `production` and `browser_gates` runs `gates` (`.github/workflows/ci.yml`).
 
-| Mode         | Config                                 | Spec file                                 | Label                          |
-| ------------ | -------------------------------------- | ----------------------------------------- | ------------------------------ |
-| `production` | `playwright.config.ts`                 | `e2e/auth.spec.ts` (two titles)           | Auth and keyboard access       |
-| `production` | `playwright.config.ts`                 | `e2e/roles-dashboard.spec.ts`             | Persisted Role                 |
-| `production` | `playwright.config.ts`                 | `e2e/sourcing-unfinished-reviews.spec.ts` | Candidate review               |
-| `production` | `playwright.config.ts`                 | `e2e/company-suppression.spec.ts`         | Suppression                    |
-| `production` | `playwright.config.ts`                 | `e2e/sourcing-approval.spec.ts`           | Sourcing approval              |
-| `production` | `playwright.config.ts`                 | `e2e/sourcing-threads.spec.ts`            | Sourcing chats                 |
-| `production` | `playwright.config.ts`                 | `e2e/outreach-publish.spec.ts`            | Publish eligibility            |
-| `gates`      | `playwright.sending-release.config.ts` | `e2e/campaign-release-admission.spec.ts`  | Provider-free launch admission |
-| `gates`      | `playwright.triage.config.ts`          | `e2e/triage-inbox.spec.ts`                | Persisted Triage action        |
+| Mode         | Config                                 | Spec file                                | Label                          |
+| ------------ | -------------------------------------- | ---------------------------------------- | ------------------------------ |
+| `production` | `playwright.config.ts`                 | `e2e/auth.spec.ts` (two titles)          | Auth and keyboard access       |
+| `production` | `playwright.config.ts`                 | `e2e/roles-dashboard.spec.ts`            | Persisted Role                 |
+| `production` | `playwright.config.ts`                 | `e2e/company-suppression.spec.ts`        | Suppression                    |
+| `production` | `playwright.config.ts`                 | `e2e/sourcing-chat.spec.ts`              | Sourcing chat                  |
+| `production` | `playwright.config.ts`                 | `e2e/sourcing-threads.spec.ts`           | Sourcing chats                 |
+| `production` | `playwright.config.ts`                 | `e2e/outreach-publish.spec.ts`           | Publish eligibility            |
+| `gates`      | `playwright.sending-release.config.ts` | `e2e/campaign-release-admission.spec.ts` | Provider-free launch admission |
+| `gates`      | `playwright.triage.config.ts`          | `e2e/triage-inbox.spec.ts`               | Persisted Triage action        |
 
 The titles themselves live in `scripts/ci-browser-smoke.sh`. Read the file for the current list rather than copying titles from here.
 

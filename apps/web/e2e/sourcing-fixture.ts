@@ -1185,8 +1185,8 @@ export async function readSourcingStrategyVersions(strategyId: string): Promise<
 
 /**
  * S1 (PRO-300). Whether a Candidacy exists for this Role and full name --
- * `sourcing-checklist.spec.ts` uses this to prove a Hidden row never opens
- * one, the way `persist_sourcing_run_chunk`'s own filtered branch intends.
+ * a spec uses this to prove a Hidden row never opens one, the way
+ * `persist_sourcing_run_chunk`'s own filtered branch intends.
  */
 export async function readCandidacyExistsByFullName(
   roleId: string,
