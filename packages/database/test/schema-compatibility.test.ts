@@ -483,7 +483,8 @@ describe("schema compatibility", () => {
     // Both runtimes require this contract; older builds must fail readiness.
     // A fresh prompt read after retirement preserves the existing claim shape.
     // Activating the reviewed v8 seed does not change the runtime contract.
-    expect(MAX_SCHEMA_REVISION).toBe("20261030230359");
+    // Resolving reasoning after the claim preserves the existing wire contract.
+    expect(MAX_SCHEMA_REVISION).toBe("20261030235629");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030202059");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030202059");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030202059");
