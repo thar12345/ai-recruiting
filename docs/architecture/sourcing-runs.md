@@ -6,9 +6,15 @@ flow is in [sourcing.md](sourcing.md). Provider adapters are in
 
 ## Run request
 
-`runSourcingSearchAction` in `apps/web/src/features/roles/sourcing-actions.ts`
-calls the door `request_sourcing_run`. A checklist run records the requested
-match count, page size, credit cap in milli-credits and `pool_as_of_date`
+The web requests an Exa run through `requestExaRun` in
+`apps/web/src/features/roles/sourcing-actions.ts`, from three actions:
+`approveSourcingProposalAction` (Approve), `runSourcingSearchAction` (Try again,
+for the approved current version) and `findMoreSourcingMatchesAction`. Each calls
+the door `request_sourcing_run` with `source: 'exa_search'`, the default dollar
+cap, 50 requested matches, no credit cap, no provider query and no variant cap,
+so the door clamps the variants to the plan. The browser posts identifiers only.
+A Crust checklist run records the requested match count, page size, credit cap in
+milli-credits and `pool_as_of_date`
 (`packages/contracts/src/sourcing-run.ts`). The door inserts a `queued` run, a
 job run and an outbox row. A partial unique index,
 `sourcing_runs_one_active_search_idx`, allows one active search run per Role
@@ -279,7 +285,13 @@ head and the two runtime minimums move with this feature.
 ## Continuation and rescore
 
 - "Find more" (`findMoreSourcingMatchesAction`) creates a `continuation` child
-  run from the stored provider cursor.
+  run from the stored provider cursor. The chat's search progress offers it when
+  the workspace's `findMore` hint is true: for an Exa run, a completed run of the
+  approved current version whose
+  cursor is `more_available` and still names a variant of the plan. A dollar cap
+  the run stopped at does not decide it, because a continuation is a new run with
+  a cap of its own. The action names the run it continues and refuses unless that
+  is still the newest run and completed.
 - For `exa_search`, the 17-argument `request_sourcing_run_unchecked` continues
   from the newest non-cancelled Exa run of the Role when it is `completed`, on
   the same version, and stopped as `more_available` or `provider_exhausted`. The

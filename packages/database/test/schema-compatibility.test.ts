@@ -499,10 +499,11 @@ describe("schema compatibility", () => {
     // The Exa scan revision is additive too. The worker that runs an Exa scan
     // calls the claim, settlement and dead-letter doors it completes, so the
     // worker minimum moves to it. The request door it completes is called by
-    // web (Find more), and an older database answers that call the refusal it
-    // already gives, so the ledger floor and the web minimum stay put.
+    // web (Find more from the chat), and before it every Exa parent was
+    // refused as unavailable, so the web build that offers Find more needs it
+    // and its minimum moves too. The ledger floor stays put.
     expect(MAX_SCHEMA_REVISION).toBe("20261031000400");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031000200");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031000400");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031000400");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261031000300");
   });

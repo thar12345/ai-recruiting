@@ -1070,11 +1070,6 @@
         },
         "components": {
           "unsupported": "This message has content this version can't show.",
-          "placeholder": {
-            "questionOptions": "Questions from the agent aren't shown here yet.",
-            "proposal": "The proposed search isn't shown here yet.",
-            "runStatus": "Search progress isn't shown here yet."
-          },
           "locked": {
             "crustEra": "This chat was made with the previous search. Start a new persona to search again."
           },
@@ -1087,6 +1082,171 @@
           },
           "suggestedActions": {
             "label": "Suggested replies"
+          },
+          "questionOptions": {
+            "submit": "Send answers",
+            "submitting": "Sending",
+            "freeTextLabel": "Your own answer to: {question}",
+            "freeTextPlaceholder": "Or type your own answer",
+            "errors": {
+              "answersInvalid": "Those answers don't match the questions. Reload the chat and try again.",
+              "invalidRequest": "Those answers couldn't be sent. Reload the chat and try again.",
+              "notFound": "This chat could not be found. Reload the page.",
+              "questionTurnStale": "These questions were already answered or replaced. Reload the chat to see the latest.",
+              "roleBrainNotApproved": "The Role Brain needs approval before this chat can continue.",
+              "roleLocked": "This Role is archived or paused, so the chat can't continue.",
+              "turnInFlight": "The agent is still answering. Try again when it has finished.",
+              "unavailable": "The answers couldn't be sent right now. Try again."
+            }
+          },
+          "proposal": {
+            "heading": "Is this who you want?",
+            "additionDescription": "added by the agent",
+            "additionMarker": " (added by the agent)",
+            "notStarted": "Approved, but the search has not started.",
+            "startSearch": "Start search",
+            "starting": "Starting",
+            "startSearchLabel": "Start search for proposal {number, number}",
+            "blocked": {
+              "answering": "The agent is answering. Approve once it has finished.",
+              "otherChat": "Another chat on this Role is searching. Approve once it has finished or been stopped.",
+              "searching": "A search is running on this Role. Approve once it has finished or been stopped."
+            },
+            "note": "Underlined details are what I added to your request.",
+            "searchNote": "Approving starts a search with Exa that costs up to {cap, number, usd}.",
+            "activationNote": "This Role is still a draft. Approving also activates it.",
+            "approve": "Approve",
+            "approving": "Approving",
+            "approveLabel": "Approve proposal {number, number}",
+            "requestChanges": "Request changes",
+            "requestChangesLabel": "Request changes to proposal {number, number}",
+            "approved": "Approved",
+            "superseded": "Replaced by a newer proposal",
+            "stale": "This proposal is out of date: the search has changed since. Ask for changes in the chat to get a current one.",
+            "readOnly": "This chat is read-only, so this proposal can't be approved.",
+            "activationUnavailable": "Approving is unavailable because the Role's status could not be read. Reload the page to try again.",
+            "timeZoneRequired": "Choose this Role's time zone to approve.",
+            "errors": {
+              "invalidRequest": "That approval couldn't be sent. Reload the chat and try again.",
+              "notCurrentVersion": "The search changed before this was approved. Review the latest proposal.",
+              "notFound": "This chat could not be found. Reload the page.",
+              "otherThreadRunActive": "Another chat on this Role is searching, so a new search could not start. Try again once it has finished or been stopped.",
+              "companyInactive": "This Role's company is not active, so nothing was approved.",
+              "roleChanged": "The Role changed since this page loaded. Reload the page and try again.",
+              "searchNotStarted": "The proposal is approved, but the search could not start because something changed. Reload the page and use Start search.",
+              "turnInFlight": "The agent is still answering, so nothing was approved. Approve once it has finished.",
+              "planMissing": "This proposal has no search plan, so no search was started. Ask the agent to propose it again.",
+              "roleBrainNotApproved": "The Role Brain needs approval before this can be approved.",
+              "roleLocked": "This Role is archived or paused, so nothing can be approved.",
+              "runActive": "A search is already running on this Role, so a new one could not start. Try again once it has finished or been stopped.",
+              "unavailable": "That approval couldn't be completed right now. Reload the page to see what was saved.",
+              "activationFailed": {
+                "companyInactive": "The proposal was approved, but the Role could not be activated because its company is not active. No search was started.",
+                "conflict": "The proposal was approved, but the Role changed before it could be activated. Reload the page. No search was started.",
+                "roleBrainNotApproved": "The proposal was approved, but the Role could not be activated because its Role Brain is not approved. No search was started.",
+                "roleInactive": "The proposal was approved, but the Role could not be activated because it is not available. No search was started.",
+                "strategyNotApproved": "The proposal was approved, but the Role could not be activated against it. Reload the page. No search was started.",
+                "timeZoneMissing": "Choose this Role's time zone before approving. Nothing was approved."
+              }
+            }
+          },
+          "requestChanges": {
+            "label": "What should change in proposal {number, number}?",
+            "placeholder": "Describe what to change",
+            "update": "Update",
+            "hint": "Press Escape to cancel."
+          },
+          "runStatus": {
+            "label": "Search progress",
+            "steps": {
+              "readBrains": {
+                "active": "Reading the Role and Company Brains",
+                "done": "Read the Role and Company Brains"
+              },
+              "searching": {
+                "active": "Searching with Exa",
+                "done": "Searched with Exa"
+              },
+              "readingProfiles": {
+                "active": "Searching with Exa, {count, plural, one {# profile read so far} other {# profiles read so far}}",
+                "activeUnknown": "Searching with Exa and reading profiles",
+                "done": "Searched with Exa and read {count, plural, one {# profile} other {# profiles}}",
+                "doneUnknown": "Searched with Exa and read the profiles"
+              },
+              "judging": {
+                "active": "Judging {count, plural, one {# profile} other {# profiles}}",
+                "activeUnknown": "Judging the profiles",
+                "done": "Judged the profiles"
+              }
+            },
+            "stopped": "Search stopped",
+            "failed": "The search failed",
+            "failures": {
+              "configurationUnavailable": "Searching isn't set up right now.",
+              "providerAuthenticationFailed": "Exa didn't accept our credentials.",
+              "providerCreditsExhausted": "The Exa account is out of credit.",
+              "providerNotEntitled": "Our Exa plan doesn't include this search.",
+              "providerRateLimited": "Exa is limiting how fast we can search right now. Try again in a minute.",
+              "providerInvalidRequest": "Exa couldn't accept this search.",
+              "providerUnavailable": "Exa isn't responding.",
+              "providerTimeout": "Exa took too long to answer.",
+              "providerResponseInvalid": "Exa sent back something we couldn't read.",
+              "sourcingSearchOutcomeUnknown": "We can't tell whether the last Exa request went through, so the search stopped rather than risk searching twice.",
+              "sourcingRunSpecInvalid": "This search can't be run as written.",
+              "sourcingScoringIncomplete": "Some profiles weren't judged. Try again to judge only those.",
+              "roleInactive": "The Role isn't active, so the search stopped.",
+              "workflowRetriesExhausted": "The search kept failing and was given up.",
+              "unknown": "Something went wrong."
+            },
+            "stopReasons": {
+              "targetReached": "The search stopped because it found as many matches as it was asked for.",
+              "poolExhausted": "The search stopped because there is nobody else to read for this proposal.",
+              "pageCap": "The search stopped because it reached its page limit.",
+              "creditCap": "The search stopped because it reached its cost cap."
+            },
+            "cost": "Spent {spent, number, usd} of {cap, number, usd}",
+            "costUncapped": "Spent {spent, number, usd}",
+            "stop": "Stop search",
+            "stopping": "Stopping",
+            "tryAgain": "Try again",
+            "tryAgainNote": "Starts a new search that costs up to {cap, number, usd}.",
+            "repairNote": "Judges only the profiles that were not judged. No new search starts.",
+            "findMoreNote": "Starts a new search for more people, costing up to {cap, number, usd}.",
+            "tryingAgain": "Starting",
+            "findMore": "Find more",
+            "findingMore": "Starting",
+            "errors": {
+              "run": {
+                "conflict": "The search changed before this could start. Reload the page and try again.",
+                "continuationUnavailable": "This search can't be continued.",
+                "invalidRequest": "That request couldn't be sent. Reload the page and try again.",
+                "notFound": "This chat could not be found. Reload the page.",
+                "planExhausted": "Every variation of this search has already been tried.",
+                "planMissing": "This proposal has no search plan. Ask the agent to propose it again.",
+                "roleBrainNotApproved": "The Role Brain needs approval before a search can start.",
+                "roleLocked": "This Role is archived or paused, so no search can start.",
+                "runActive": "A search is already running on this Role.",
+                "strategyNotApproved": "Approve the proposal before searching again.",
+                "unavailable": "The search couldn't be started right now. Try again."
+              },
+              "stop": {
+                "alreadyFinished": "The search finished before it could be stopped.",
+                "invalidRequest": "That request couldn't be sent. Reload the page and try again.",
+                "notFound": "This search could not be found. Reload the page.",
+                "notStoppable": "This search can't be stopped now.",
+                "roleLocked": "This Role is archived or paused, so the search can't be changed.",
+                "unavailable": "The search couldn't be stopped right now. Try again."
+              },
+              "rescore": {
+                "conflict": "The search changed before this could start. Reload the page and try again.",
+                "invalidRequest": "That request couldn't be sent. Reload the page and try again.",
+                "notFound": "This search could not be found. Reload the page.",
+                "notRepairable": "This search can't be repaired now.",
+                "runActive": "A search is already running on this Role.",
+                "sourceUnavailable": "The saved profiles for this search are no longer available.",
+                "unavailable": "The repair couldn't be started right now. Try again."
+              }
+            }
           },
           "cards": {
             "heading": "{count, plural, one {# person matches. Approve the ones you want to reach out to.} other {# people match. Approve the ones you want to reach out to.}}",

@@ -18,6 +18,7 @@ import type {
   SourcingChatStopActionState,
 } from "@/features/roles/sourcing-action-state";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
+import type { SourcingChatOptionQuestion } from "@provena/contracts";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 const sendSourcingMessageAction = vi.fn<
@@ -130,7 +131,12 @@ function turn(overrides: Partial<Turn> = {}): Turn {
     preview: null,
     progressDetail: null,
     progressLabel: "drafting_filters",
+    proposalNumber: null,
+    proposalState: null,
     questions: null,
+    resultVersionId: null,
+    runStatus: null,
+    searchStartable: false,
     status: "succeeded",
     webSources: [],
     ...overrides,
@@ -310,12 +316,15 @@ describe("SourcingChat transcript", () => {
                 { kind: "text", paragraphs: ["Three firms fit."] },
                 {
                   kind: "proposal",
-                  promptText: "x",
+                  promptText: "Find AEs at three firms.",
                   additions: [],
                   assumptions: [],
                 },
                 { kind: "unsupported" },
               ],
+              proposalNumber: 1,
+              proposalState: "pending",
+              resultVersionId: "version-1",
             }),
           ],
         })}
@@ -323,8 +332,9 @@ describe("SourcingChat transcript", () => {
     );
     expect(screen.getByText("Three firms fit.")).toBeInTheDocument();
     expect(
-      screen.getByText("The proposed search isn't shown here yet."),
+      screen.getByRole("heading", { name: "Is this who you want?" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Find AEs at three firms.")).toBeInTheDocument();
     expect(
       screen.getByText("This message has content this version can't show."),
     ).toBeInTheDocument();
@@ -581,41 +591,165 @@ describe("SourcingChat transcript", () => {
     });
   });
 
-  it("shows a v6 clarify turn's reply and a neutral line for its questions, and keeps the composer", () => {
+  const locationQuestion: SourcingChatOptionQuestion = {
+    allowFreeText: true,
+    defaultOptionId: null,
+    id: "location-scope",
+    options: [
+      { id: "metro", label: "The metro area" },
+      { id: "city", label: "The city only" },
+    ],
+    prompt: "Which locations count?",
+  };
+
+  it("asks a v6 clarify turn's questions as radios on the newest turn, and keeps the composer", () => {
     renderWithIntl(
       <SourcingChat
         archived={false}
         view={baseView({
           turns: [
             turn({
-              agentReply: "Which locations count?",
+              agentReply: "I need one detail first.",
+              components: [
+                { kind: "question_options", questions: [locationQuestion] },
+              ],
+              intent: "clarify",
+            }),
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("I need one detail first.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: "Which locations count?" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    expect(screen.getByLabelText(composerLabel)).toBeEnabled();
+  });
+
+  it("collapses answered questions into the Member's own bubbles", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            turn({
+              agentReply: "I need one detail first.",
+              components: [
+                { kind: "question_options", questions: [locationQuestion] },
+              ],
+              id: "turn-1",
+              intent: "clarify",
+            }),
+            turn({
+              agentReply: "Thanks.",
+              answers: [
+                {
+                  label: "The metro area",
+                  optionId: "metro",
+                  prompt: "Which locations count?",
+                  questionId: "location-scope",
+                },
+                {
+                  label: "Only people who sold to insurers",
+                  optionId: null,
+                  prompt: "Anything else?",
+                  questionId: "anything-else",
+                },
+              ],
+              id: "turn-2",
+              // The line the database composes from the answers is audit text.
+              memberMessage:
+                "Which locations count?: The metro area\nAnything else?: Only people who sold to insurers",
+            }),
+          ],
+        })}
+      />,
+    );
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "Which locations count?" }),
+    ).toBeNull();
+    expect(screen.getByText("The metro area")).toBeInTheDocument();
+    expect(
+      screen.getByText("Only people who sold to insurers"),
+    ).toBeInTheDocument();
+    // The composed line is not a bubble of its own.
+    expect(screen.queryByText(/Which locations count\?: /u)).toBeNull();
+    expect(screen.getAllByText("You", { selector: "span" })).toHaveLength(3);
+  });
+
+  it("hides unanswered questions once the Member has typed something else", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            turn({
+              components: [
+                { kind: "question_options", questions: [locationQuestion] },
+              ],
+              id: "turn-1",
+            }),
+            turn({ id: "turn-2", memberMessage: "Never mind, NYC only" }),
+          ],
+        })}
+      />,
+    );
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  });
+
+  it("offers suggested replies on the newest turn only", () => {
+    const withActions = (id: string, label: string) =>
+      turn({
+        components: [
+          {
+            kind: "suggested_actions",
+            actions: [{ id: "a", label, message: label }],
+          },
+        ],
+        id,
+      });
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            withActions("turn-1", "Old offer"),
+            withActions("turn-2", "New offer"),
+          ],
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Old offer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "New offer" })).toBeEnabled();
+  });
+
+  it("draws a company list's suggested replies under the list, as one answer", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            turn({
               components: [
                 {
-                  kind: "question_options",
-                  questions: [
+                  kind: "company_list",
+                  title: "Competitors",
+                  companies: [
                     {
-                      allowFreeText: true,
-                      defaultOptionId: null,
-                      id: "location-scope",
-                      options: [
-                        { id: "metro", label: "The metro area" },
-                        { id: "city", label: "The city only" },
-                      ],
-                      prompt: "Which locations count?",
+                      providerCompanyId: "1",
+                      name: "Ramp",
+                      headcount: null,
+                      note: null,
                     },
                   ],
                 },
-              ],
-              intent: "clarify",
-              questions: [
                 {
-                  defaultOptionId: "metro",
-                  id: "location-scope",
-                  options: [
-                    { id: "metro", label: "The metro area" },
-                    { id: "city", label: "The city only" },
+                  kind: "suggested_actions",
+                  actions: [
+                    { id: "a", label: "Source from these", message: "Go" },
                   ],
-                  prompt: "Which locations count?",
                 },
               ],
             }),
@@ -623,12 +757,33 @@ describe("SourcingChat transcript", () => {
         })}
       />,
     );
-    expect(screen.getByText("Which locations count?")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Competitors" });
+    const replies = screen.getByRole("list", { name: "Suggested replies" });
     expect(
-      screen.getByText("Questions from the agent aren't shown here yet."),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
-    expect(screen.getByLabelText(composerLabel)).toBeEnabled();
+      list.compareDocumentPosition(replies) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getAllByRole("list", { name: "Suggested replies" }),
+    ).toHaveLength(1);
+  });
+
+  it("draws a search under way before its first entry, with Stop search", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          pendingRunStatus: {
+            outcome: "in_progress",
+            run: null,
+            runId: "11111111-1111-4111-8111-111111111111",
+            steps: [{ code: "searching", detailCount: null, inFlight: true }],
+            stoppable: true,
+          },
+        })}
+      />,
+    );
+    expect(screen.getByText("Searching with Exa")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop search" })).toBeEnabled();
   });
 
   it("shows a typed answer as the Member's own message", () => {

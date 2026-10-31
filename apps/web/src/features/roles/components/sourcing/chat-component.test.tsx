@@ -7,19 +7,37 @@ import { sourcingChatComponentKinds } from "@provena/contracts";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
+import type { SourcingChatTurnView } from "@/features/roles/sourcing-view-model";
 
 import { ChatComponent, type ChatComponentCards } from "./chat-component";
+import {
+  runId,
+  turnView,
+  workspaceView,
+} from "./components/component-test-fixtures";
 import {
   loaded,
   reviewRow,
   reviewRun,
-  roleId,
+  roleId as cardsRoleId,
   row,
   run,
   threadId,
 } from "./results-test-fixtures";
 
-const runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+vi.mock("@/features/roles/sourcing-actions", () => ({
+  answerSourcingChatQuestionsAction: vi.fn(),
+  approveSourcingProposalAction: vi.fn(),
+  findMoreSourcingMatchesAction: vi.fn(),
+  requestSourcingRunRescoreAction: vi.fn(),
+  runSourcingSearchAction: vi.fn(),
+  stopSourcingRunAction: vi.fn(),
+}));
+
+vi.mock("./sourcing-status-poller", () => ({
+  useSourcingPollHold: () => undefined,
+  useSourcingStatusRun: () => undefined,
+}));
 
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
   approveCandidateFromResultsAction: vi.fn(),
@@ -28,14 +46,25 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
 
 function renderComponent(
   component: SourcingChatTurnComponent,
-  props: { onSend?: (message: string) => void; sendDisabled?: boolean } = {},
+  props: {
+    cards?: ChatComponentCards;
+    isNewestTurn?: boolean;
+    onSend?: (message: string) => void;
+    sendDisabled?: boolean;
+    turn?: SourcingChatTurnView | null;
+  } = {},
 ) {
   const onSend = props.onSend ?? vi.fn();
   return renderWithIntl(
     <ChatComponent
+      cards={props.cards}
       component={component}
+      isNewestTurn={props.isNewestTurn ?? true}
       onSend={onSend}
+      readOnly={false}
       sendDisabled={props.sendDisabled ?? false}
+      turn={props.turn === undefined ? turnView() : props.turn}
+      view={workspaceView()}
     />,
   );
 }
@@ -166,44 +195,6 @@ describe("ChatComponent", () => {
 
   it.each<[string, SourcingChatTurnComponent, string]>([
     [
-      "question_options",
-      {
-        kind: "question_options",
-        questions: [
-          {
-            id: "q",
-            prompt: "Which?",
-            options: [
-              { id: "a", label: "A" },
-              { id: "b", label: "B" },
-            ],
-            defaultOptionId: null,
-            allowFreeText: false,
-          },
-        ],
-      },
-      "Questions from the agent aren't shown here yet.",
-    ],
-    [
-      "proposal",
-      {
-        kind: "proposal",
-        promptText: "Find AEs",
-        additions: [],
-        assumptions: [],
-      },
-      "The proposed search isn't shown here yet.",
-    ],
-    [
-      "run_status",
-      {
-        kind: "run_status",
-        runId,
-        steps: [{ code: "searching", detailCount: null }],
-      },
-      "Search progress isn't shown here yet.",
-    ],
-    [
       "unsupported",
       { kind: "unsupported" },
       "This message has content this version can't show.",
@@ -223,19 +214,20 @@ describe("ChatComponent", () => {
       runId: run.id,
       strategyVersionId: runId,
     } as const;
+    const pagination = (count: number) => ({
+      hasNext: false,
+      hasPrevious: false,
+      page: 1,
+      pageSize: 100 as const,
+      rangeEnd: count,
+      rangeStart: count === 0 ? 0 : 1,
+      totalCount: count,
+      totalPages: count === 0 ? 0 : 1,
+    });
     const data: SourcingChatCardsData = {
       asOfUtc: "2026-01-15",
       matches: {
-        pagination: {
-          hasNext: false,
-          hasPrevious: false,
-          page: 1,
-          pageSize: 100,
-          rangeEnd: 1,
-          rangeStart: 1,
-          totalCount: 1,
-          totalPages: 1,
-        },
+        pagination: pagination(1),
         rows: [
           {
             ...row,
@@ -245,19 +237,7 @@ describe("ChatComponent", () => {
           },
         ],
       },
-      nearMisses: {
-        pagination: {
-          hasNext: false,
-          hasPrevious: false,
-          page: 1,
-          pageSize: 100,
-          rangeEnd: 0,
-          rangeStart: 0,
-          totalCount: 0,
-          totalPages: 0,
-        },
-        rows: [],
-      },
+      nearMisses: { pagination: pagination(0), rows: [] },
       requirementLabels: {},
       review: reviewRun,
       run: { ...run, kind: "checklist" },
@@ -268,21 +248,13 @@ describe("ChatComponent", () => {
       env: {
         actor: { displayName: "Synthetic Operator", memberId: "member-id" },
         locked: false,
-        roleId,
+        roleId: cardsRoleId,
         threadId,
       },
     };
 
     it("draws the cards the page read for the run it names", () => {
-      renderWithIntl(
-        <ChatComponent
-          cards={cards}
-          component={component}
-          onSend={vi.fn()}
-          sendDisabled={false}
-          turnId="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-        />,
-      );
+      renderComponent(component, { cards });
 
       expect(
         screen.getByRole("region", {
@@ -295,14 +267,7 @@ describe("ChatComponent", () => {
     });
 
     it("says the cards are unavailable when the page read none for the run", () => {
-      renderWithIntl(
-        <ChatComponent
-          cards={{ ...cards, data: {} }}
-          component={component}
-          onSend={vi.fn()}
-          sendDisabled={false}
-        />,
-      );
+      renderComponent(component, { cards: { ...cards, data: {} } });
 
       expect(
         screen.getByText(
@@ -320,9 +285,100 @@ describe("ChatComponent", () => {
     });
   });
 
+  describe("a proposal while something else is going on", () => {
+    const proposal: SourcingChatTurnComponent = {
+      kind: "proposal",
+      promptText: "Find AEs",
+      additions: [],
+      assumptions: [],
+    };
+    const pendingTurn = () =>
+      turnView({
+        proposalNumber: 1,
+        proposalState: "pending",
+        resultVersionId: "22222222-2222-4222-8222-222222222222",
+      });
+    const renderProposal = (
+      view: ReturnType<typeof workspaceView>,
+      turnInFlight = false,
+    ) =>
+      renderWithIntl(
+        <ChatComponent
+          component={proposal}
+          isNewestTurn
+          onSend={vi.fn()}
+          readOnly={false}
+          sendDisabled={false}
+          turn={pendingTurn()}
+          turnInFlight={turnInFlight}
+          view={view}
+        />,
+      );
+
+    it("can be approved when nothing else is going on", () => {
+      renderProposal(workspaceView());
+      expect(
+        screen.getByRole("button", { name: "Approve proposal 1" }),
+      ).toBeEnabled();
+    });
+
+    it("cannot be approved while the agent answers the chat, or the Member's message is on its way", () => {
+      const { unmount } = renderProposal(
+        workspaceView({ hasActiveTurn: true }),
+      );
+      expect(
+        screen.getByRole("button", { name: "Approve proposal 1" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByText(
+          "The agent is answering. Approve once it has finished.",
+        ),
+      ).toBeInTheDocument();
+      unmount();
+      renderProposal(workspaceView(), true);
+      expect(
+        screen.getByRole("button", { name: "Approve proposal 1" }),
+      ).toBeDisabled();
+    });
+
+    it.each([
+      [
+        true,
+        "A search is running on this Role. Approve once it has finished or been stopped.",
+      ],
+      [
+        false,
+        "Another chat on this Role is searching. Approve once it has finished or been stopped.",
+      ],
+    ])(
+      "cannot be approved while a search runs (this chat's: %s)",
+      (owned, reason) => {
+        renderProposal(
+          workspaceView({
+            activeRun: {
+              ownedByViewedThread: owned,
+              runId,
+              runNumber: 1,
+              status: "running",
+              strategyId: "99999999-9999-4999-8999-999999999999",
+              threadNumber: 1,
+              threadTitle: null,
+            },
+            runActive: true,
+          }),
+        );
+        expect(
+          screen.getByRole("button", { name: "Approve proposal 1" }),
+        ).toBeDisabled();
+        expect(screen.getByText(reason)).toBeInTheDocument();
+      },
+    );
+  });
+
   it("places every kind the contract can store", () => {
-    // Each stored kind has a case above: rendering all of them must not throw
-    // and must never render nothing, so no component can disappear silently.
+    // Each stored kind has a case above: rendering all of them on a turn that
+    // carries its facts must not throw and must never render nothing, so no
+    // component can disappear silently.
     const samples: Record<
       (typeof sourcingChatComponentKinds)[number],
       SourcingChatTurnComponent
@@ -377,8 +433,20 @@ describe("ChatComponent", () => {
       },
       text: { kind: "text", paragraphs: ["Hello"] },
     };
+    const turn = turnView({
+      proposalNumber: 1,
+      proposalState: "pending",
+      resultVersionId: "22222222-2222-4222-8222-222222222222",
+      runStatus: {
+        outcome: "in_progress",
+        run: null,
+        runId,
+        steps: [{ code: "searching", detailCount: null, inFlight: true }],
+        stoppable: false,
+      },
+    });
     for (const kind of sourcingChatComponentKinds) {
-      const { container, unmount } = renderComponent(samples[kind]);
+      const { container, unmount } = renderComponent(samples[kind], { turn });
       expect(container).not.toBeEmptyDOMElement();
       unmount();
     }

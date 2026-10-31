@@ -8,9 +8,17 @@ import {
   type RoleWorkspaceDataState,
 } from "@/features/roles/role-workspace-data";
 import {
+  loadSourcingActivationData,
+  type SourcingActivationData,
+} from "@/features/roles/sourcing-activation-data";
+import {
   loadSourcingWorkspaceData,
   type SourcingWorkspaceData,
 } from "@/features/roles/sourcing-data";
+import {
+  withSourcingActivation,
+  type SourcingActivationView,
+} from "@/features/roles/sourcing-view-model";
 import {
   loadLinkedInImportStatusData,
   type LinkedInImportStatusData,
@@ -39,22 +47,53 @@ function started<Value>(read: Promise<Value>): Promise<Value> {
   return read;
 }
 
+/**
+ * The activation facts the proposal card approves a draft Role with. A read
+ * that did not answer is `unavailable`, which the card shows as such and does
+ * not approve on, never as an active Role.
+ */
+function toActivationView(
+  data: SourcingActivationData,
+): SourcingActivationView {
+  if (data.status !== "ready") return Object.freeze({ status: "unavailable" });
+  return Object.freeze({
+    roleLockVersion: data.view.roleLockVersion,
+    roleStatus: data.view.roleStatus,
+    status: "ready",
+    timeZone: data.view.timeZone,
+  });
+}
+
 async function SourcingSection({
+  activation: activationRead,
   importStatus: importStatusRead,
   roleId,
   sourcing: sourcingRead,
   workspace: workspaceRead,
 }: {
+  activation: Promise<SourcingActivationData>;
   importStatus: Promise<LinkedInImportStatusData>;
   roleId: string;
   sourcing: Promise<SourcingWorkspaceData>;
   workspace: Promise<RoleWorkspaceDataState>;
 }) {
-  const [workspace, sourcing, importStatus] = await Promise.all([
-    workspaceRead,
-    sourcingRead,
-    importStatusRead,
-  ]);
+  const [workspace, loadedSourcing, importStatus, activation] =
+    await Promise.all([
+      workspaceRead,
+      sourcingRead,
+      importStatusRead,
+      activationRead,
+    ]);
+  const sourcing: SourcingWorkspaceData =
+    loadedSourcing.status === "ready"
+      ? Object.freeze({
+          status: "ready",
+          view: withSourcingActivation(
+            loadedSourcing.view,
+            toActivationView(activation),
+          ),
+        })
+      : loadedSourcing;
 
   if (workspace.status === "not_found" || sourcing.status === "not_found") {
     notFound();
@@ -124,12 +163,14 @@ export default async function RoleSourcingPage(
 
   const workspace = started(loadRoleWorkspaceData(roleId));
   const sourcing = started(loadSourcingWorkspaceData(roleId, threadId));
+  const activation = started(loadSourcingActivationData(roleId, threadId));
   const importStatus = started(loadLinkedInImportStatusData(roleId));
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Suspense fallback={<SourcingSkeleton />}>
         <SourcingSection
+          activation={activation}
           importStatus={importStatus}
           roleId={roleId}
           sourcing={sourcing}

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadRoleSourcingActivation: vi.fn(),
+  loadSourcingRunResultsPage: vi.fn(),
   loadSourcingWorkspace: vi.fn(),
   requireActiveMember: vi.fn(),
   toSourcingWorkspaceView: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("react", async (importOriginal) => ({
 }));
 vi.mock("@provena/application", () => ({
   loadRoleSourcingActivation: mocks.loadRoleSourcingActivation,
+  loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingWorkspace: mocks.loadSourcingWorkspace,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
@@ -59,6 +61,7 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
     mocks.loadRoleSourcingActivation.mockReset();
+    mocks.loadSourcingRunResultsPage.mockReset();
     mocks.loadSourcingWorkspace.mockReset();
     mocks.requireActiveMember.mockReset().mockResolvedValue(actor);
     mocks.toSourcingWorkspaceView
@@ -257,9 +260,93 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
 
       expect(data).toEqual({
         status: "ready",
-        view: { options: { threadNotFound: true }, roleId: "role-id" },
+        view: {
+          options: { evaluationJobId: null, threadNotFound: true },
+          roleId: "role-id",
+        },
       });
       expect(mocks.close).toHaveBeenCalled();
+      expect(mocks.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+    });
+
+    describe("the evaluation job a scoring repair names", () => {
+      const runId = "40000000-0000-4000-8000-000000000001";
+      const scoringIncomplete = Object.freeze({
+        strategyId: chatId,
+        latestRun: Object.freeze({
+          failureCode: "sourcing_scoring_incomplete",
+          id: runId,
+        }),
+      });
+
+      it("reads it for a run that failed scoring, from that run's own results", async () => {
+        mocks.loadSourcingWorkspace.mockResolvedValue({
+          ok: true,
+          snapshot: scoringIncomplete,
+        });
+        mocks.loadSourcingRunResultsPage.mockResolvedValue({
+          ok: true,
+          run: { evaluationJobId: "50000000-0000-4000-8000-000000000001" },
+        });
+
+        const data = await loadSourcingWorkspaceData("role-id", chatId);
+
+        expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledWith(
+          database,
+          expect.objectContaining({
+            actorAuthUserId: "auth-id",
+            actorMemberId: "member-id",
+            roleId: "role-id",
+            runId,
+            strategyId: chatId,
+          }),
+        );
+        expect(data).toMatchObject({
+          view: {
+            options: {
+              evaluationJobId: "50000000-0000-4000-8000-000000000001",
+            },
+          },
+        });
+      });
+
+      it.each([
+        ["a refused read", { ok: false, error: { code: "x" } }],
+        ["a read that throws", new Error("down")],
+      ])(
+        "falls back to no job on %s, leaving the door to refuse the repair",
+        async (_name, outcome) => {
+          mocks.loadSourcingWorkspace.mockResolvedValue({
+            ok: true,
+            snapshot: scoringIncomplete,
+          });
+          if (outcome instanceof Error) {
+            mocks.loadSourcingRunResultsPage.mockRejectedValue(outcome);
+          } else {
+            mocks.loadSourcingRunResultsPage.mockResolvedValue(outcome);
+          }
+
+          const data = await loadSourcingWorkspaceData("role-id", chatId);
+
+          expect(data).toMatchObject({
+            status: "ready",
+            view: { options: { evaluationJobId: null } },
+          });
+          expect(mocks.close).toHaveBeenCalled();
+        },
+      );
+
+      it("reads nothing for a run that failed another way", async () => {
+        mocks.loadSourcingWorkspace.mockResolvedValue({
+          ok: true,
+          snapshot: {
+            strategyId: chatId,
+            latestRun: { failureCode: "provider_timeout", id: runId },
+          },
+        });
+        await loadSourcingWorkspaceData("role-id", chatId);
+        expect(mocks.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+      });
     });
 
     it("reads the default chat when none is named", async () => {
