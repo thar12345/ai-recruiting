@@ -28,7 +28,11 @@ import {
   seedExaCardsChat,
   seedExaContinuation,
 } from "./sourcing-cards-fixture";
-import { composer, hasHorizontalOverflow } from "./sourcing-chat-locators";
+import {
+  composer,
+  hasHorizontalOverflow,
+  sourcingWorkspace,
+} from "./sourcing-chat-locators";
 import {
   createSourcingFixture,
   readCandidateApprovalFootprint,
@@ -125,6 +129,32 @@ test.describe("the Sourcing chat's candidate cards", () => {
     const narrowSecond = await cardPosition(page, "Match Person 2");
     expect(Math.abs(narrowFirst.x - narrowSecond.x)).toBeLessThan(2);
     expect(narrowSecond.y).toBeGreaterThan(narrowFirst.y);
+  });
+
+  test("shows an Exa candidate's saved profile, not an unavailable one", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedExaCardsChat(fixture.roleId, fixture.memberId, sixMatches);
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(6))).toBeVisible();
+
+    // The run stored a version 5 profile: the card reads its location from it
+    // and its history behind the toggle, where an unreadable one would say so.
+    const card = candidateCard(page, "Match Person 1");
+    await expect(card.getByText("Synthetic City, Nowhere")).toBeVisible();
+    await expect(
+      card.getByText(sourcing.candidateCard.profileUnavailable),
+    ).toHaveCount(0);
+    await card
+      .getByRole("button", { exact: true, name: cardsCopy.details })
+      .click();
+    await expect(card.getByText("Synthetic Exa Employer").last()).toBeVisible();
+    await expect(card.getByText("Baruch College")).toBeVisible();
+    await expect(
+      page.getByText(sourcing.candidateCard.profileUnavailable),
+    ).toHaveCount(0);
   });
 
   test("approves and rejects from a chat card and stores where the card sat", async ({
@@ -398,7 +428,9 @@ test.describe("the Sourcing chat's candidate cards", () => {
     // Locked for messages: the composer is closed and the notice says why.
     await expectComposerClosed(page);
     await expect(
-      page.getByText(sourcing.components.locked.crustEra),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.components.locked.crustEra,
+      ),
     ).toBeVisible();
     // But the people it left undecided can still be decided.
     const first = candidateCard(page, "Legacy Person 1");
@@ -506,6 +538,10 @@ test.describe("the Sourcing chat's candidate cards", () => {
     await openSourcingChat(page, fixture.roleId);
 
     await expect(page.getByText(cardsCopy.empty)).toBeVisible();
+    // Nothing to count, so no heading says "0 candidates".
+    await expect(
+      page.getByRole("heading", { name: /from this search/u }),
+    ).toHaveCount(0);
     await page
       .getByRole("button", { exact: true, name: cardsCopy.changePrompt })
       .click();

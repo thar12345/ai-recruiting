@@ -64,7 +64,9 @@ test.describe("the Sourcing chat's finished search", () => {
 
     // Freeze the clock so a poll cannot read the settlement half written.
     const now = await page.evaluate(() => Date.now());
-    await page.clock.pauseAt(new Date(now + 1));
+    // A second ahead, so the time that passes between reading the clock and
+    // pausing it can never put the pause in the past.
+    await page.clock.pauseAt(new Date(now + 1_000));
     await settleExaScanRun(runId, exaCardRows("Match Person", "match", 3));
     await page.clock.runFor(statusPollIntervalMilliseconds + 100);
 
