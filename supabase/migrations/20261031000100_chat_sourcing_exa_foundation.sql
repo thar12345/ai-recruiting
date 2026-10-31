@@ -4116,10 +4116,16 @@ as $function$
     job_description_row.effective_text,
     base_version_row.prompt_text,
     base_version_row.query_plan_json,
+    -- A version that is not a checklist v2 spec locks the thread, including a
+    -- legacy spec with no kind or schemaVersion, whose comparisons are null:
+    -- coalescing each one to false keeps the answer a real boolean that fails
+    -- closed. A thread with no version yet is locked only by a Crust run.
     case when claimed.outcome = 'claimed' then (
       (current_version_row.id is not null
-        and not (current_version_row.filters_json ->> 'kind' = 'checklist'
-          and current_version_row.filters_json ->> 'schemaVersion' = '2'))
+        and not (
+          coalesce(current_version_row.filters_json ->> 'kind' = 'checklist', false)
+          and coalesce(current_version_row.filters_json ->> 'schemaVersion' = '2', false)
+        ))
       or coalesce(newest_run.source::pg_catalog.text = 'crust_search', false)
     ) end,
     newest_run.source::pg_catalog.text
