@@ -1,0 +1,513 @@
+{
+  "cases": [
+    {
+      "id": "easy",
+      "source": "live",
+      "currentSpec": null,
+      "recordedToolRounds": [
+        {
+          "calls": [
+            {
+              "field": "current_title",
+              "query": "engineer"
+            },
+            {
+              "field": "current_title",
+              "query": "engineering manager"
+            },
+            {
+              "field": "current_seniority",
+              "query": "senior"
+            }
+          ],
+          "results": [
+            {
+              "values": [
+                "Software Engineer",
+                "Senior Software Engineer",
+                "Engineer",
+                "Project Engineer",
+                "System Engineer",
+                "Mechanical Engineer",
+                "Senior Engineer",
+                "Electrical Engineer",
+                "Design Engineer",
+                "Civil Engineer",
+                "Network Engineer",
+                "Software Engineer Intern",
+                "Process Engineer",
+                "Associate Software Engineer",
+                "Sales Engineer",
+                "Site Engineer",
+                "Engineering Manager",
+                "Data Engineer",
+                "Quality Engineer",
+                "Technical Support Engineer",
+                "Systems Engineer",
+                "DevOps Engineer",
+                "Test Engineer",
+                "Production Engineer",
+                "QA Engineer"
+              ]
+            },
+            {
+              "values": [
+                "Engineering Manager",
+                "Engineering Manager II",
+                "Engineering Manager I",
+                "Engineering Manager 2",
+                "Engineering Manager, Machine Learning",
+                "Engineering Manager / Project Manager",
+                "Engineering Manager / Tech Lead",
+                "Engineering Manager III",
+                "Engineering Manager/Project Manager",
+                "Engineering Manager, Mobile",
+                "Engineering Manager, Platform",
+                "Engineering Manager - Platform",
+                "Engineering Manager, Infrastructure",
+                "Engineering Manager, R&D",
+                "Engineering Manager, Data Platform",
+                "Engineering Manager / Technical Lead",
+                "Engineering Manager, DevOps",
+                "Engineering Manager - Mobile",
+                "Engineering Manager, Data",
+                "Engineering Manager (Interim)",
+                "Engineering Manager - Data",
+                "Engineering Manager (Acting)",
+                "Engineering Manager, Product Development",
+                "Engineering Manager & Tech Lead",
+                "Engineering Manager - DevOps"
+              ]
+            },
+            {
+              "values": ["Senior"]
+            }
+          ],
+          "tool": "explore_values",
+          "exchange": 0
+        },
+        {
+          "calls": [
+            {
+              "kind": "location",
+              "queries": ["NY"]
+            }
+          ],
+          "results": [
+            {
+              "matches": [],
+              "query": "NY"
+            }
+          ],
+          "tool": "resolve",
+          "exchange": 0
+        },
+        {
+          "calls": [
+            {
+              "field": "current_title",
+              "query": "director of engineering"
+            },
+            {
+              "field": "current_title",
+              "query": "vp engineering"
+            },
+            {
+              "field": "current_seniority",
+              "query": null
+            },
+            {
+              "field": "person_region",
+              "query": "NY"
+            }
+          ],
+          "results": [
+            {
+              "values": [
+                "Director of Engineering",
+                "Director of Engineering And Operations",
+                "Director of Engineering Services",
+                "Director of Engineering Operations",
+                "Director of Engineering and Maintenance",
+                "Director of Engineering and Quality",
+                "Director of Engineering & Operations",
+                "Director of Engineering and Technology",
+                "Director of Engineering and Construction",
+                "Director of Engineering Department",
+                "Director of Engineering & Quality",
+                "Director of Engineering & Maintenance",
+                "Director of Engineering and Product Development",
+                "Director of Engineering, Platform",
+                "Director of Engineering and Manufacturing",
+                "Director of Engineering & Technology",
+                "Director of Engineer",
+                "Director of Engineering and Security",
+                "Director of Engineering and Development",
+                "Director of Engineering and Project Management",
+                "Director of Engineering and Facilities",
+                "Director of Engineering and Technical Services",
+                "Director of Engineering & Construction",
+                "Director of Engineering and R&D",
+                "Director of Engineering and Design"
+              ]
+            },
+            {
+              "values": [
+                "VP Engineering",
+                "VP, Engineering",
+                "VP - Engineering",
+                "VP Engineering and Operations",
+                "VP Engineering & Operations",
+                "VP Engineering Services",
+                "VP-Engineering",
+                "VP, Engineering & Operations",
+                "VP Engineering Operations",
+                "VP Engineering & Technology",
+                "VP Engineering and Technology",
+                "VP, Engineering and Operations",
+                "VP Engineering, Co-Founder",
+                "VP, Engineering Operations",
+                "VP Engineering & Construction",
+                "VP Engineering and Manufacturing",
+                "VP, Engineering Manager",
+                "VP Engineering / CTO",
+                "VP Engineering & Co-Founder",
+                "VP Engineering and Co-Founder",
+                "VP, Engineering Services",
+                "VP Engineering & Manufacturing",
+                "VP Engineering and Product Development",
+                "VP Engineering & CTO",
+                "VP Engineering & Product Development"
+              ]
+            },
+            {
+              "values": [
+                "Entry Level",
+                "Entry Level Manager",
+                "Senior",
+                "Director",
+                "In Training",
+                "Owner / Partner",
+                "CXO",
+                "Vice President",
+                "Experienced Manager",
+                "Strategic"
+              ]
+            },
+            {
+              "values": [
+                "Nyeri County",
+                "Nyandarua County",
+                "Nyland",
+                "Nyamira County",
+                "Nyanga",
+                "Nyandarua",
+                "Nyeri",
+                "NY",
+                "Nyanga Province",
+                "la Nyanga",
+                "Wilaya ya Nyeri"
+              ]
+            }
+          ],
+          "tool": "explore_values",
+          "exchange": 1
+        }
+      ]
+    },
+    {
+      "id": "growth_window_assumed_not_asked",
+      "source": "live",
+      "currentSpec": null,
+      "recordedToolRounds": [
+        {
+          "calls": [
+            {
+              "field": "current_title",
+              "query": "engineer"
+            },
+            {
+              "field": "person_city",
+              "query": null
+            },
+            {
+              "field": "person_region",
+              "query": "California"
+            }
+          ],
+          "results": [
+            {
+              "values": [
+                "Software Engineer",
+                "Senior Software Engineer",
+                "Engineer",
+                "Project Engineer",
+                "System Engineer",
+                "Mechanical Engineer",
+                "Senior Engineer",
+                "Electrical Engineer",
+                "Design Engineer",
+                "Civil Engineer",
+                "Network Engineer",
+                "Software Engineer Intern",
+                "Process Engineer",
+                "Associate Software Engineer",
+                "Sales Engineer",
+                "Site Engineer",
+                "Engineering Manager",
+                "Data Engineer",
+                "Quality Engineer",
+                "Technical Support Engineer",
+                "Systems Engineer",
+                "DevOps Engineer",
+                "Test Engineer",
+                "Production Engineer",
+                "QA Engineer"
+              ]
+            },
+            {
+              "values": [
+                "London",
+                "Singapore",
+                "Toronto",
+                "Kyoto",
+                "New York",
+                "Nagoya",
+                "Bengaluru",
+                "Osaka",
+                "Dubai",
+                "Mumbai",
+                "Los Angeles",
+                "Calgary",
+                "Houston",
+                "Paris",
+                "Ciudad de M\u00e9xico",
+                "Chicago",
+                "Yokohama",
+                "Edmonton",
+                "Ottawa",
+                "Vancouver",
+                "Berlin",
+                "Birmingham",
+                "Washington",
+                "Sapporo",
+                "San Francisco"
+              ]
+            },
+            {
+              "values": ["California", "Baja California", "Baja California Sur"]
+            }
+          ],
+          "tool": "explore_values",
+          "exchange": 0
+        },
+        {
+          "calls": [
+            {
+              "kind": "location",
+              "queries": ["Bay Area"]
+            }
+          ],
+          "results": [
+            {
+              "matches": [],
+              "query": "Bay Area"
+            }
+          ],
+          "tool": "resolve",
+          "exchange": 0
+        },
+        {
+          "calls": [
+            {
+              "kind": "location",
+              "queries": [
+                "San Francisco",
+                "Oakland",
+                "Berkeley",
+                "San Jose",
+                "Palo Alto",
+                "Mountain View",
+                "Sunnyvale",
+                "Santa Clara",
+                "Fremont",
+                "San Mateo"
+              ]
+            },
+            {
+              "kind": "location",
+              "queries": [
+                "Redwood City",
+                "Cupertino",
+                "Menlo Park",
+                "South San Francisco",
+                "San Bruno",
+                "Hayward",
+                "Walnut Creek",
+                "Daly City"
+              ]
+            }
+          ],
+          "results": [
+            {
+              "matches": [],
+              "query": "San Francisco"
+            },
+            {
+              "matches": [],
+              "query": "Oakland"
+            },
+            {
+              "matches": [],
+              "query": "Berkeley"
+            },
+            {
+              "matches": [],
+              "query": "San Jose"
+            },
+            {
+              "matches": [],
+              "query": "Palo Alto"
+            },
+            {
+              "matches": [],
+              "query": "Mountain View"
+            },
+            {
+              "matches": [],
+              "query": "Sunnyvale"
+            },
+            {
+              "matches": [],
+              "query": "Santa Clara"
+            },
+            {
+              "matches": [],
+              "query": "Fremont"
+            },
+            {
+              "matches": [],
+              "query": "San Mateo"
+            },
+            {
+              "matches": [],
+              "query": "Redwood City"
+            },
+            {
+              "matches": [],
+              "query": "Cupertino"
+            },
+            {
+              "matches": [],
+              "query": "Menlo Park"
+            },
+            {
+              "matches": [],
+              "query": "South San Francisco"
+            },
+            {
+              "matches": [],
+              "query": "San Bruno"
+            },
+            {
+              "matches": [],
+              "query": "Hayward"
+            },
+            {
+              "matches": [],
+              "query": "Walnut Creek"
+            },
+            {
+              "matches": [],
+              "query": "Daly City"
+            }
+          ],
+          "tool": "resolve",
+          "exchange": 1
+        },
+        {
+          "calls": [
+            {
+              "field": "current_title",
+              "query": "software"
+            }
+          ],
+          "results": [
+            {
+              "values": [
+                "Software Engineer",
+                "Senior Software Engineer",
+                "Software Developer",
+                "Software Engineer Intern",
+                "Associate Software Engineer",
+                "Senior Software Developer",
+                "Lead Software Engineer",
+                "Software Test Engineer",
+                "Junior Software Engineer",
+                "Software Development Engineer",
+                "Principal Software Engineer",
+                "Software Engineer II",
+                "Staff Software Engineer",
+                "Junior Software Developer",
+                "Software Architect",
+                "Sr. Software Engineer",
+                "Software Tester",
+                "Software Engineering Intern",
+                "Embedded Software Engineer",
+                "Software Programmer",
+                "Software Consultant",
+                "Senior Software Development Engineer",
+                "Java Software Engineer",
+                "Desarrollador de software",
+                "Java Software Developer"
+              ]
+            }
+          ],
+          "tool": "explore_values",
+          "exchange": 1
+        },
+        {
+          "calls": [
+            {
+              "field": "current_title",
+              "query": "engineering"
+            }
+          ],
+          "results": [
+            {
+              "values": [
+                "Engineering Manager",
+                "Engineering Intern",
+                "Graduate Engineering Trainee",
+                "Mechanical Engineering Intern",
+                "Director of Engineering",
+                "Software Engineering Intern",
+                "Engineering Technician",
+                "Software Engineering Manager",
+                "Engineering Trainee",
+                "Senior Engineering Manager",
+                "Electrical Engineering Intern",
+                "Civil Engineering Intern",
+                "Engineering",
+                "Head of Engineering",
+                "Engineering Assistant",
+                "Manufacturing Engineering Intern",
+                "Engineering Supervisor",
+                "Process Engineering Intern",
+                "Engineering Project Manager",
+                "Engineering Consultant",
+                "Engineering Apprentice",
+                "Senior Software Engineering",
+                "Engineering Lead",
+                "Senior Software Engineering Manager",
+                "Industrial Engineering Intern"
+              ]
+            }
+          ],
+          "tool": "explore_values",
+          "exchange": 2
+        }
+      ]
+    }
+  ]
+}

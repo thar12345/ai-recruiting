@@ -1718,6 +1718,7 @@ export {
   removeSourcingSearchChip,
   removeSourcingStrategyFilter,
   renameSourcingChatThread,
+  renderSourcingChecklistV2Text,
   renderSourcingStrategyText,
   replaceSourcingChecklistDefinition,
   restoreSourcingChatThread,
@@ -1823,6 +1824,17 @@ export {
 } from "./sourcing-strategy-analysis.ts";
 export { zodIssuesToFailureIssues } from "./sourcing-spec-check.ts";
 export {
+  checkSourcingProposalForSave,
+  type SourcingProposalCheck,
+} from "./sourcing-proposal-check.ts";
+export {
+  checkSourcingChatEnvelopeV6,
+  lockedSourcingChatTurnComponents,
+  lockedSourcingChatTurnReply,
+  type AcceptedSourcingChatEnvelopeV6,
+  type SourcingChatEnvelopeV6Check,
+} from "./sourcing-chat-turn-v6.ts";
+export {
   describeSourcingChatTurnFailure,
   requestSourcingChatTurn,
   runSourcingChatTurn,
@@ -1843,6 +1855,7 @@ export {
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
+  type SourcingChatOptionQuestion,
   type SourcingChatQuestion,
   type SourcingChatRecentTurn,
   type SourcingChatResolvedAnswer,
@@ -1854,6 +1867,7 @@ export {
   type SourcingChatTurnFailureDetail,
   type SourcingChatAnalysisValidator,
   type SourcingChatEnvelopeValidator,
+  type SourcingChatEnvelopeV6Validator,
   type SourcingChatRepairIssue,
   type SourcingChatTurnAnalysisPayload,
   type SourcingChatTurnFailureIssue,
@@ -1866,6 +1880,11 @@ export {
   type SourcingChatTurnStatus,
   type AdmitSourcingChatLookupCommand,
   type AdmitSourcingChatLookupPortResult,
+  type ClaimSourcingChatTurnV2Result,
+  type SourcingChatTurnEnvelopeCompletion,
+  type SourcingChatTurnEnvelopeStore,
+  type SourcingChatTurnIntent,
+  type SourcingChatTurnThreadContext,
   type RecordSourcingChatTurnProgressCommand,
   type RecordSourcingChatTurnProgressPortResult,
   type SourcingChatTurnTools,
@@ -1876,11 +1895,18 @@ export {
 export {
   createSourcingChatToolExecutor,
   everySourcingSpecCompanyIdKnown,
+  everySourcingSpecV2CompanyIdKnown,
   fillGroundedSourcingSpecCompanyNames,
   knownSourcingSpecCompanyIds,
+  knownSourcingSpecV2CompanyIds,
   normalizeSourcingChecklistPredicateShape,
   ungroundedSourcingSpecCompanyIds,
+  ungroundedSourcingSpecV2CompanyIds,
   withGroundedSourcingSpecNames,
+  withGroundedSourcingSpecV2Names,
+  type SourcingChatExaAdmission,
+  type SourcingChatExaAdmissionResult,
+  type SourcingChatToolProgressLabel,
   type SourcingChatHostedWebSearchRoundInput,
   type SourcingChatHostedWebSearchRoundResult,
   type SourcingChatHostedWebSearchTool,

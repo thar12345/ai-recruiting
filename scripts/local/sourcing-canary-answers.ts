@@ -1,4 +1,5 @@
 import type {
+  SourcingChatOptionQuestion,
   SourcingChatQuestion,
   SourcingChatResolvedAnswer,
 } from "@provena/contracts";
@@ -78,7 +79,7 @@ export interface CanaryAnswerResult {
 }
 
 export function answerSourcingChatQuestions(
-  questions: readonly SourcingChatQuestion[],
+  questions: readonly (SourcingChatOptionQuestion | SourcingChatQuestion)[],
   growthWindow: SourcingCanaryGrowthWindow = "while_there",
 ): CanaryAnswerResult {
   const answerRules = answerRulesFor(growthWindow);
@@ -92,9 +93,10 @@ export function answerSourcingChatQuestions(
     }
     if (chosen === undefined) {
       defaultedCount += 1;
-      chosen = question.options.find(
-        (option) => option.id === question.defaultOptionId,
-      );
+      chosen =
+        question.options.find(
+          (option) => option.id === question.defaultOptionId,
+        ) ?? question.options[0];
     }
     if (chosen === undefined) {
       throw new Error("A sourcing question's default option is missing.");
@@ -104,6 +106,7 @@ export function answerSourcingChatQuestions(
       optionId: chosen.id,
       prompt: question.prompt,
       questionId: question.id,
+      text: null,
     });
   });
   return Object.freeze({
@@ -118,6 +121,6 @@ export function composeAnsweredMessage(
   answers: readonly SourcingChatResolvedAnswer[],
 ): string {
   return answers
-    .map((answer) => `${answer.prompt}: ${answer.label}`)
+    .map((answer) => `${answer.prompt}: ${answer.label ?? answer.text ?? ""}`)
     .join("\n");
 }

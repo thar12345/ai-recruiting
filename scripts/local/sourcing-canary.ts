@@ -29,6 +29,7 @@ import {
   isSourcingChecklistSpec,
   sourcingChecklistJudgementCriteria,
   sourcingSearchSpecSchema,
+  type SourcingChatOptionQuestion,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
   type SourcingChecklistEvidence,
@@ -824,7 +825,9 @@ interface ChainState {
     | Readonly<{
         agentReply: string;
         message: string;
-        questions: readonly SourcingChatQuestion[];
+        questions: readonly (
+          SourcingChatOptionQuestion | SourcingChatQuestion
+        )[];
       }>
     | undefined;
   /** The first turn's reply when it saved a checklist rather than asking. */

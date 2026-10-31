@@ -18,11 +18,14 @@ vi.mock("../observability", () => ({
 }));
 
 import {
+  unavailableSourcingCompanyLookup,
   unavailableSourcingExploreValues,
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
   type SourcingChatAgentPort,
+  type SourcingChatExaAdmission,
+  type SourcingChatTurnEnvelopeStore,
   type SourcingChatTurnPort,
 } from "@provena/application";
 import {
@@ -49,8 +52,12 @@ const ids = {
   version: "00000000-0000-4000-8000-000000000710",
 } as const;
 
-function database(): SourcingChatTurnPort {
-  return {
+type Database = SourcingChatTurnPort &
+  SourcingChatTurnEnvelopeStore &
+  SourcingChatExaAdmission;
+
+function database(): Database {
+  const base: SourcingChatTurnPort = {
     admitSourcingChatLookup: vi.fn(),
     claimSourcingChatTurn: vi.fn().mockResolvedValue({
       claim: {
@@ -91,6 +98,29 @@ function database(): SourcingChatTurnPort {
     requestSourcingChatTurn: vi.fn(),
     stopSourcingChatTurn: vi.fn(),
   };
+  return {
+    ...base,
+    admitExaCompanyLookup: vi.fn(),
+    claimSourcingChatTurnV2: vi.fn(async (jobId: string) => {
+      const claim = await base.claimSourcingChatTurn(jobId);
+      return {
+        claim,
+        thread:
+          claim.outcome === "claimed"
+            ? {
+                jobDescriptionText: null,
+                locked: false,
+                newestRunSource: null,
+                promptText: null,
+                queryPlan: null,
+              }
+            : null,
+      };
+    }),
+    completeSourcingChatTurnEnvelope: vi.fn(),
+    recordExaCompanyLookupCooldown: vi.fn(),
+    recordSourcingSystemTurn: vi.fn(),
+  };
 }
 
 function event() {
@@ -109,10 +139,7 @@ function event() {
   };
 }
 
-function workflow(
-  db: SourcingChatTurnPort,
-  scenario: SourcingChatFakeScenario,
-) {
+function workflow(db: Database, scenario: SourcingChatFakeScenario) {
   const agent = new FakeSourcingChatAgent(scenario);
   const fn = createRespondSourcingChat(
     new Inngest({ id: "respond-sourcing-chat-test", isDev: true }),
@@ -120,6 +147,7 @@ function workflow(
     agent,
     {
       companyFacts: null,
+      companyLookup: unavailableSourcingCompanyLookup,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       preview: unavailableSourcingPeoplePreview,
@@ -129,7 +157,7 @@ function workflow(
   return { agent, engine: new InngestTestEngine({ function: fn }) };
 }
 
-let db: SourcingChatTurnPort;
+let db: Database;
 
 beforeEach(() => {
   db = database();
@@ -144,6 +172,7 @@ describe("respond-sourcing-chat-v1", () => {
       new FakeSourcingChatAgent("canned"),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -161,6 +190,7 @@ describe("respond-sourcing-chat-v1", () => {
       new FakeSourcingChatAgent("canned"),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -379,6 +409,7 @@ describe("respond-sourcing-chat-v1", () => {
       agent,
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,

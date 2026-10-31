@@ -157,6 +157,17 @@ vi.mock("../../../inngest/accept-reply", async (importOriginal) => {
   return { createAcceptReply: vi.fn(actual.createAcceptReply) };
 });
 
+vi.mock("../../../inngest/respond-sourcing-chat", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/respond-sourcing-chat")
+    >();
+  return {
+    ...actual,
+    createRespondSourcingChat: vi.fn(actual.createRespondSourcingChat),
+  };
+});
+
 vi.mock("../../../inngest/send-triage-reply", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../inngest/send-triage-reply")>();
@@ -184,6 +195,7 @@ vi.mock("../../../observability", () => {
 });
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
+import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
 import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { GET, PUT } from "./route";
@@ -354,6 +366,23 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createExaSourcingPorts).mock.lastCall?.[0]).toMatchObject({
       exaApiKey: "synthetic-exa-key",
     });
+  });
+
+  it("hands the chat agent the company lookup the Exa ports composed", async () => {
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch: { provider: "exa", search: vi.fn() },
+    });
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const tools = vi.mocked(createRespondSourcingChat).mock.lastCall?.[3];
+    expect(tools?.companyLookup).toBe(lookup);
   });
 
   it("registers exactly the function ids the deploy workflows assert", async () => {

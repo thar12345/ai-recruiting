@@ -116,6 +116,7 @@ describe("canary answer policy", () => {
       optionId: "promotions-option-1",
       prompt: "What does promoted once mean?",
       questionId: "promotions",
+      text: null,
     });
   });
 

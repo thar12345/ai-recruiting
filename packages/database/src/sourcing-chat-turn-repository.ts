@@ -1,4 +1,7 @@
-import { describeSourcingChatTurnFailure } from "@provena/application";
+import {
+  describeSourcingChatTurnFailure,
+  sourcingChatTurnProgressLabels,
+} from "@provena/application";
 import type {
   AdmitSourcingChatLookupCommand,
   AdmitSourcingChatLookupPortResult,
@@ -9,16 +12,28 @@ import type {
   RecordSourcingChatTurnProgressPortResult,
   RequestSourcingChatTurnCommand,
   RequestSourcingChatTurnPortResult,
+  SourcingChatOptionQuestion,
   SourcingChatQuestion,
   SourcingChatRecentTurn,
   SourcingChatResolvedAnswer,
   SourcingChatTurnClaim,
+  SourcingChatTurnEnvelopeCompletion,
+  SourcingChatTurnEnvelopeStore,
   SourcingChatTurnFailureCode,
   SourcingChatTurnFailureDetail,
   SourcingChatTurnPort,
   SourcingChatTurnSourceLine,
+  SourcingChatTurnThreadContext,
   StopSourcingChatTurnCommand,
   StopSourcingChatTurnPortResult,
+} from "@provena/application";
+
+export type {
+  ClaimSourcingChatTurnV2Result,
+  SourcingChatTurnEnvelopeCompletion,
+  SourcingChatTurnEnvelopeStore,
+  SourcingChatTurnIntent,
+  SourcingChatTurnThreadContext,
 } from "@provena/application";
 
 /**
@@ -291,10 +306,12 @@ const claimKeys = [
 ] as const;
 
 /**
- * S4 (PRO-304). The stored resolved-answer shape, `{questionId, prompt,
- * optionId, label}` -- read locally rather than through the shared schema,
- * following `mapClaim`'s own convention of hand-rolled runtime checks over
- * this file's raw jsonb rather than importing zod for one shape.
+ * The stored resolved-answer shape -- `{questionId, prompt, optionId, label}`
+ * for a chosen option, with `text` set instead (and no option or label) for a
+ * free-text answer (PRO-484). Answers stored before free text existed carry no
+ * `text` key. Read locally rather than through the shared schema, following
+ * `mapClaim`'s own convention of hand-rolled runtime checks over this file's
+ * raw jsonb rather than importing zod for one shape.
  */
 function readResolvedAnswers(
   value: unknown,
@@ -308,28 +325,44 @@ function readResolvedAnswers(
       if (
         !isRecord(entry) ||
         typeof entry.questionId !== "string" ||
-        typeof entry.prompt !== "string" ||
-        typeof entry.optionId !== "string" ||
-        typeof entry.label !== "string"
+        typeof entry.prompt !== "string"
+      ) {
+        throw new Error("Invalid sourcing chat turn claim result.");
+      }
+      const optionId = entry.optionId ?? null;
+      const label = entry.label ?? null;
+      const text = entry.text ?? null;
+      const chosen = typeof optionId === "string" && typeof label === "string";
+      const typed = typeof text === "string";
+      if (
+        chosen === typed ||
+        (!chosen && (optionId !== null || label !== null)) ||
+        (!typed && text !== null)
       ) {
         throw new Error("Invalid sourcing chat turn claim result.");
       }
       return Object.freeze({
-        label: entry.label,
-        optionId: entry.optionId,
+        label: chosen ? label : null,
+        optionId: chosen ? optionId : null,
         prompt: entry.prompt,
         questionId: entry.questionId,
+        text: typed ? text : null,
       });
     }),
   );
 }
 
 /**
- * S4 (PRO-304). The stored question-bundle shape, mirroring
- * `sourcingChatQuestionSchema` structurally without importing it, following
- * `readResolvedAnswers`'s own hand-rolled-check precedent in this file.
+ * The stored question-bundle shape, mirroring `sourcingChatQuestionSchema` and
+ * the search-provider `sourcingChatOptionQuestionSchema` structurally without
+ * importing either, following `readResolvedAnswers`'s own hand-rolled-check
+ * precedent in this file. A question stored before free text existed has a
+ * default and no `allowFreeText`; a search-provider question may have no
+ * default and says whether the Member may answer in their own words.
  */
-function readQuestions(value: unknown): readonly SourcingChatQuestion[] | null {
+function readQuestions(
+  value: unknown,
+): readonly (SourcingChatOptionQuestion | SourcingChatQuestion)[] | null {
   if (value === null || value === undefined) return null;
   if (!Array.isArray(value) || value.length < 1 || value.length > 3) {
     throw new Error("Invalid sourcing chat turn claim result.");
@@ -340,7 +373,10 @@ function readQuestions(value: unknown): readonly SourcingChatQuestion[] | null {
         !isRecord(entry) ||
         typeof entry.id !== "string" ||
         typeof entry.prompt !== "string" ||
-        typeof entry.defaultOptionId !== "string" ||
+        (entry.defaultOptionId !== null &&
+          typeof entry.defaultOptionId !== "string") ||
+        (entry.allowFreeText !== undefined &&
+          typeof entry.allowFreeText !== "boolean") ||
         !Array.isArray(entry.options)
       ) {
         throw new Error("Invalid sourcing chat turn claim result.");
@@ -355,7 +391,19 @@ function readQuestions(value: unknown): readonly SourcingChatQuestion[] | null {
         }
         return { id: option.id, label: option.label };
       });
+      if (entry.allowFreeText === undefined) {
+        if (typeof entry.defaultOptionId !== "string") {
+          throw new Error("Invalid sourcing chat turn claim result.");
+        }
+        return {
+          defaultOptionId: entry.defaultOptionId,
+          id: entry.id,
+          options,
+          prompt: entry.prompt,
+        };
+      }
       return {
+        allowFreeText: entry.allowFreeText,
         defaultOptionId: entry.defaultOptionId,
         id: entry.id,
         options,
@@ -388,10 +436,10 @@ function readRecentTurns(value: unknown): readonly SourcingChatRecentTurn[] {
   );
 }
 
-/** The envelope version the claim pins: a message answers in the sourcing chat
- * envelope (5), an analysis in its own (1). Any other pairing is refused. */
+/** The envelope version the claim pins: a message answers in the search-provider
+ * chat envelope (6), an analysis in its own (1). Any other pairing is refused. */
 function envelopeVersionOf(turnKind: unknown): number {
-  return turnKind === "analysis" ? 1 : 5;
+  return turnKind === "analysis" ? 1 : 6;
 }
 
 function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
@@ -601,6 +649,11 @@ const lookupAdmissionOutcomes: ReadonlySet<string> = new Set([
   "waiting",
 ]);
 
+/** Every label a worker may write; `queued` is the request's own. */
+const progressLabels: ReadonlySet<string> = new Set(
+  sourcingChatTurnProgressLabels.filter((label) => label !== "queued"),
+);
+
 const progressWriteOutcomes: ReadonlySet<string> = new Set([
   "not_found",
   "recorded",
@@ -661,26 +714,36 @@ export function createSourcingChatTurnRepository(
         if (
           jobId === null ||
           claimToken === null ||
-          (command.progressLabel !== "drafting_filters" &&
-            command.progressLabel !== "looking_up" &&
-            command.progressLabel !== "exploring_values" &&
-            command.progressLabel !== "finding_companies" &&
-            command.progressLabel !== "previewing_people" &&
-            command.progressLabel !== "estimating") ||
+          !progressLabels.has(command.progressLabel) ||
           !Number.isSafeInteger(command.toolCallCount) ||
           command.toolCallCount < 0 ||
           !Number.isSafeInteger(command.creditsUsedMilli) ||
-          command.creditsUsedMilli < 0
+          command.creditsUsedMilli < 0 ||
+          (command.costMicroUsd !== undefined &&
+            (!Number.isSafeInteger(command.costMicroUsd) ||
+              command.costMicroUsd < 0))
         ) {
           return Object.freeze({ outcome: "not_found" as const });
         }
-        const rows = await execute`
+        const rows =
+          command.costMicroUsd === undefined
+            ? await execute`
           select outcome from private.record_sourcing_chat_turn_progress(
             ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${command.progressLabel}::pg_catalog.text,
             ${command.progressDetail}::pg_catalog.text,
             ${command.toolCallCount}::pg_catalog.int4,
             ${command.creditsUsedMilli}::pg_catalog.int4
+          )
+        `
+            : await execute`
+          select outcome from private.record_sourcing_chat_turn_progress(
+            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+            ${command.progressLabel}::pg_catalog.text,
+            ${command.progressDetail}::pg_catalog.text,
+            ${command.toolCallCount}::pg_catalog.int4,
+            ${command.creditsUsedMilli}::pg_catalog.int4,
+            ${command.costMicroUsd}::pg_catalog.int8
           )
         `;
         return Object.freeze({
@@ -960,65 +1023,6 @@ const claimV2ExtraKeys = [
   "promptText",
   "queryPlan",
 ] as const;
-
-/** What the claim adds about the thread the turn runs in (PRO-481). */
-export type SourcingChatTurnThreadContext = Readonly<{
-  jobDescriptionText: string | null;
-  /** True when the thread was made with the previous search: its current
-   * version is not a checklist v2 spec, or its newest search run is Crust's. */
-  locked: boolean;
-  newestRunSource: "crust_search" | "exa_search" | null;
-  promptText: string | null;
-  queryPlan: Readonly<Record<string, unknown>> | null;
-}>;
-
-export type ClaimSourcingChatTurnV2Result = Readonly<{
-  claim: ClaimSourcingChatTurnPortResult;
-  /** Null unless the claim was made. */
-  thread: SourcingChatTurnThreadContext | null;
-}>;
-
-export type SourcingChatTurnIntent =
-  "acknowledge" | "answer" | "clarify" | "proposal";
-
-/** The envelope columns a completed turn stores (PRO-481), added to the
- * existing completion command. `queryPlan` is a copy of the spec's own
- * `queryPlan`; the database refuses one that differs. */
-export type SourcingChatTurnEnvelopeCompletion =
-  CompleteSourcingChatTurnCommand &
-    Readonly<{
-      components: readonly Readonly<{ kind: string }>[] | null;
-      costMicroUsd: number;
-      envelopeVersion: number | null;
-      promptText: string | null;
-      queryPlan: unknown;
-      turnIntent: SourcingChatTurnIntent | null;
-    }>;
-
-/**
- * The doors the Exa chat uses beyond the port the deployed worker calls: the
- * claim that carries the thread, the completion that stores the envelope, and
- * the worker's run lifecycle entry. Kept apart from `SourcingChatTurnPort`
- * until the agent turn and the scan pipeline move onto them.
- */
-export interface SourcingChatTurnEnvelopeStore {
-  readonly claimSourcingChatTurnV2: (
-    jobId: string,
-  ) => Promise<ClaimSourcingChatTurnV2Result>;
-  readonly completeSourcingChatTurnEnvelope: (
-    command: SourcingChatTurnEnvelopeCompletion,
-  ) => Promise<CompleteSourcingChatTurnPortResult>;
-  /** The id of the recorded entry, or null when the job's claim no longer
-   * fences the run. */
-  readonly recordSourcingSystemTurn: (
-    command: Readonly<{
-      claimToken: string;
-      components: readonly Readonly<{ kind: "run_status" }>[];
-      jobId: string;
-      runId: string;
-    }>,
-  ) => Promise<string | null>;
-}
 
 const newestRunSources: ReadonlySet<unknown> = new Set([
   "crust_search",
