@@ -192,7 +192,7 @@ checklist version. It needs no active search and does not block one.
 A row's result is not stored on the row. `load_linkedin_imports` joins
 `app.sourcing_run_results.provider_rank` to `app.import_rows.row_number`. Retry
 failed in the web app submits only the failed URLs as a new import with a new
-idempotency key. Persisted people enter the Review step like a searched run and
+idempotency key. Persisted people enter the run's results like a searched run and
 are labelled by source. An import never approves, publishes or sends. Approval is
 the Member's separate decision.
 
@@ -278,17 +278,15 @@ spends nothing more once the step in flight ends.
 - Candidacies: a stopped run keeps the Candidacies it opened. The Candidates tab and
   its slide-over leave them out, and [Continuation and rescore](#continuation-and-rescore)
   covers how the next search takes them over.
-- The control is Stop search in
-  `apps/web/src/features/roles/components/sourcing/sourcing-action-footer.tsx`.
-  It shows only in the thread that owns the run and not for a rescore or a
-  running single-shot search. There is no confirmation step.
+- The action is `stopSourcingRunAction` in
+  `apps/web/src/features/roles/sourcing-actions.ts`. It applies only to the run
+  its thread owns, not to a rescore or a running single-shot search, and takes no
+  confirmation. No screen calls it.
 
 ## Candidate review and the Ready pool
 
-- Review happens in the Review step of the Sourcing tab, as a Focus view (a
-  candidate list beside one candidate) or a Cards view of the same page. The
-  route `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only
-  redirects. Skip and the review queue reads were retired by
+- The Sourcing tab has no review surface. The route
+  `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only redirects. Skip and the review queue reads were retired by
   `supabase/migrations/20261010000000_retire_candidate_review_skip.sql`. Stored
   `skipped` rows can still be decided.
 - Facets come from `private.load_sourcing_run_review_facets` through
@@ -314,8 +312,8 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   unknown, repeated or more than three tags with `reason_invalid` and a note over
   2,000 characters with `reason_too_long`. The rejection standards keep catalogue
   version 1 on the reject door and the facets door.
-- The Focus view and the Cards view open one decision dialog for each of approve
-  and reject (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
+- The decision components open one decision dialog for each of approve and reject
+  (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
   The approve dialog preselects nothing, keeps Approve disabled until a tag is
   picked, and confirms with Enter. The facets door projects the saved reason for
   either action, so the decision caption reads an approval like a rejection.

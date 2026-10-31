@@ -44,8 +44,8 @@ Layouts:
   `not_found` and renders the header.
 - State files: `loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`.
   `(role-tabs)/loading.tsx` draws the tab body under the Role header while a
-  tab loads. The Sourcing tab has none: its own Suspense boundaries show the
-  step, results and Calibration skeletons.
+  tab loads. The Sourcing tab has none: its own Suspense boundary shows the chat
+  skeleton, a list of chats beside a transcript and a composer.
 
 `apps/web/src/proxy.ts` replaces middleware. Its matcher excludes static assets,
 `/api/health`, `/api/ready` and `/api/slack/events`. It refreshes the session with

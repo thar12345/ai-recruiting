@@ -115,19 +115,18 @@ The stored prompt states the same split. Prompt versioning is in
 - `strategy_versions` are immutable. The chat writes `prompt_generated`
   versions and Member edits write `human_edit` versions. The enum
   `app.strategy_version_source` also keeps values from the removed engine.
-- A Member can remove a filter chip (`removeSourcingStrategyFilterAction`, a
-  `human_edit` version) and tune allowances, weights or definitions
-  (`saveSourcingChecklistTuningAction`, which also starts a rescore).
+- The chat is the only web path that appends a version. The web has no control
+  to remove a filter chip, tune an allowance, weight or definition, or ask for an
+  analysis. The application commands behind them (`removeSourcingStrategyFilter`,
+  `saveSourcingChecklistTuning` and the analysis commands) and their doors remain
+  in `packages/application/src/` and `supabase/migrations/`, with no web caller.
 - Approval is `setSourcingStrategyApprovalAction`. It writes
   `strategies.latest_approved_version_id` and an immutable `strategy_approvals`
   row. Any newer version withdraws approval, because the two pointers no longer
   match.
-- An analysis (`analyzeSourcingStrategyAction`) is a chat turn of kind
-  `analysis`. The turn itself appends no version, moves no pointer and changes no
-  approval, and the Member can approve with or without one. Applying one of its
-  suggestions (`applySourcingAnalysisSuggestionAction`) saves a `human_edit`
-  version through the same door as a chip removal, so it withdraws an approval
-  as any newer version does.
+- An analysis is a chat turn of kind `analysis`. It appends no version, moves no
+  pointer and changes no approval. The web loader leaves analysis turns out of the
+  transcript, and one that is still running keeps its chat busy until it settles.
 - A run needs an approved and current version. Tuning is refused while a run is
   active. A rescore pins a new, unapproved version, so it can be reviewed but not
   spent.
@@ -153,16 +152,52 @@ Contact enrichment is not part of sourcing. See
 
 Under `apps/web/src/features/roles/`:
 
-| Kind        | Files                                                                                                                                                                     |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                                                                               |
-| Loaders     | `sourcing-data.ts`, `sourcing-results-data.ts`, `sourcing-activation-data.ts`, `candidate-review-runs-data.ts`, `sourcing-calibration-data.ts`, `linkedin-import-data.ts` |
-| Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`, `linkedin-import-actions.ts`                                                   |
-| View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`, `sourcing-calibration-view-model.ts`, `linkedin-import-view-model.ts`         |
-| Components  | `components/sourcing/`                                                                                                                                                    |
+| Kind        | Files                                                                                                                                                             |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                                                                       |
+| Loaders     | `sourcing-data.ts`, `sourcing-results-data.ts`, `sourcing-activation-data.ts`, `sourcing-calibration-data.ts`, `linkedin-import-data.ts`                          |
+| Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`, `linkedin-import-actions.ts`                                           |
+| View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`, `sourcing-calibration-view-model.ts`, `linkedin-import-view-model.ts` |
+| Components  | `components/sourcing/`                                                                                                                                            |
 
 Repositories are `packages/database/src/sourcing-*-repository.ts` and
 `role-sourcing-activation-repository.ts`.
+
+The tab is one chat. `?thread=` is its only URL state, and every other parameter
+is ignored. The page starts the Role, workspace and import-status reads once and
+renders `SourcingChatScreen`
+(`apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx`) in
+one Suspense boundary, whose fallback is the chat skeleton.
+
+| Part                 | File                                                                          |
+| -------------------- | ----------------------------------------------------------------------------- |
+| Screen               | `sourcing-chat-screen.tsx`, a list column beside the chat of the chat in view |
+| Chat list            | `sourcing-chat-list.tsx`: New persona, rename, close, archived chats, restore |
+| Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint     |
+| Transcript, composer | `sourcing-chat.tsx`                                                           |
+| Generative parts     | `chat-component.tsx`: one switch over the stored component kinds              |
+| Composer focus       | `sourcing-composer-focus.tsx`: carries New persona's focus request            |
+
+`sourcing-data.ts` reads `private.load_sourcing_workspace_v2` through
+`packages/database/src/sourcing-workspace-repository.ts`. The v2 keys are decoded
+by `packages/database/src/sourcing-exa-reads.ts`. The view model drops analysis
+turns, keeps system turns (a run's lifecycle, with no Member message) and reads
+each turn's intent, envelope version, components and cost.
+
+A thread is locked when its current strategy is not a checklist v2 spec or its
+newest search run is a `crust_search` run. `sourcing-view-model.ts` and
+`claim_sourcing_chat_turn_v2` apply the same rule. A locked thread renders its
+turns read-only, ends with a `locked_notice` component the web adds when the
+transcript has none, and disables the composer.
+
+The transcript renders each stored component through `ChatComponent`. `text`,
+`fact_list`, `company_list`, `suggested_actions` and `locked_notice` draw.
+`question_options`, `proposal`, `run_status` and `candidate_cards` draw one neutral
+line, and a component the build cannot parse is kept as `unsupported` by the
+application snapshot and draws a line saying so. A turn whose envelope version is
+5 or less keeps its assumptions, web sources, preview, estimate and question
+bundle, read-only. A suggested action sends its own words through the composer's
+path.
 
 ### Change detection and refresh
 
@@ -171,13 +206,13 @@ and refreshes the route when something it shows has changed.
 
 1. `SourcingStatusPoller`
    (`apps/web/src/features/roles/components/sourcing/sourcing-status-poller.tsx`)
-   wraps the chat selector and the step switch once in `sourcing-screen.tsx`. It
-   is active while the render shows an active search, a running turn in the
-   viewed chat, a turn in another open chat, an evaluating run or a scoring
-   repair that was asked for.
+   wraps the chat list and the chat once in `sourcing-chat-screen.tsx`. It is
+   active while the render shows an active search, a running turn in the viewed
+   chat, a turn in another open chat, a LinkedIn import, an evaluating run or a
+   scoring repair that was asked for.
 2. Every two seconds, while the tab is visible, it requests
-   `/api/roles/{roleId}/sourcing/status` with the viewed chat and the run the
-   results show. It sends at most one request at a time, at most 240 until the
+   `/api/roles/{roleId}/sourcing/status` with the viewed chat and the run a
+   component registered with `useSourcingStatusRun`. It sends at most one request at a time, at most 240 until the
    work it watches changes, and none while a hold is registered or a refresh it started is running.
 3. `apps/web/src/app/api/roles/[roleId]/sourcing/status/route.ts` calls
    `requireActiveMember`, parses the params and the query strictly, and reads
@@ -193,7 +228,9 @@ and refreshes the route when something it shows has changed.
    scanned, match and near-miss counts, the pool size, persisted pages, rechecked
    people and pending judgements, and for the run the results show, its evaluation
    job, pending judgements, rescore batches and, while it is evaluating, its
-   scoring coverage and band counts.
+   scoring coverage and band counts. For the viewed chat's newest search run it
+   also holds `viewedThreadRun`: the run's provider and its dollar cost and cap in
+   millionths of a dollar. The active run carries its provider.
 5. The poller compares the answer with the previous one through
    `sourcingStatusSignature`
    (`apps/web/src/features/roles/sourcing-status-contract.ts`). A different
@@ -201,21 +238,21 @@ and refreshes the route when something it shows has changed.
    the baseline, and it also refreshes once if the page already disagrees with it.
    A refresh that leaves the page disagreeing is repeated at most three times.
 6. 401, 403, 404, an unexpected status or a body outside the contract stop the
-   poller. A 5xx or a network failure retries on the next tick.
+   poller. A 401, 403, 404 or a redirect (an ended session) also sets
+   `connectionLost`, which the chat shows once as a status line under the
+   transcript. A body outside the contract stops the poller without the line. A
+   5xx or a network failure retries on the next tick.
 
 Components register a hold with `useSourcingPollHold` while an action, decision or
 save is pending, so a poll refresh never queues ahead of the Member's action. The
-address bar is written without a request through `useSourcingAddressWriter`.
-`history.replaceState` makes Next discard work in flight, so a write that arrives
-while a hold or a refresh is pending waits, only the latest address is kept, and
-it is written once nothing is pending, unless the Member has moved since. An
-address the page computes for itself only adds or changes parameters, so it
-cannot undo a choice that is still waiting.
+chat keeps the composer's focus through a refresh, and it scrolls a settled
+transcript to the top of its newest completed entry and a transcript with a turn
+in flight to its end.
 
-A Review decision renders before the server has recorded it.
+A candidate decision renders before the server has recorded it.
 `CandidateDecisionSavesProvider`
 (`apps/web/src/features/roles/components/sourcing/candidate-decision-saves.tsx`)
-is mounted once by `SourcingResults`. On confirm it shows the decision through
+holds the queue, and no screen mounts it today. On confirm it shows the decision through
 `useOptimistic`, counts it in the run's decided and undecided figures, and queues
 the request on one client promise chain, so the server receives one decision at a
 time in confirm order. Each confirm carries a new idempotency key, and a retry of
@@ -225,21 +262,19 @@ Outreach is read from that page only. A refusal puts the decision back to the
 stored one, or to none, and the candidate shows the refusal. The poller's hold
 spans the whole queue.
 
-### Profiles on the Review step
+### Candidate profiles
 
-A Focus page carries no profile in its rows. The Cards view does.
+`loadSourcingResultsData` reads a run's page and its review facets. No page calls
+it today.
 
 1. `loadSourcingResultsData` reads the page's review facets through
-   `loadSourcingRunReviewFacets`. Only the Cards view asks for every row's saved
-   profile in that read. A Focus page makes one more read, for the candidate it
-   opens on (the `?candidate=` it names, else the first undecided, else the first),
-   and passes it as `selectedProfile`. A failed read never fails the page.
+   `loadSourcingRunReviewFacets`. A selected candidate's saved profile comes
+   back as `selectedProfile`, and a failed profile read never fails the page.
 2. `useCandidateProfile`
    (`apps/web/src/features/roles/components/sourcing/use-candidate-profile.ts`)
-   starts from `selectedProfile`, reads any other candidate from
-   `/api/roles/{roleId}/sourcing/profile` as the Member chooses it, keeps what it
-   read, and reads the next undecided candidate ahead. A failure shows the profile as
-   unavailable and is not repeated.
+   reads a candidate from `/api/roles/{roleId}/sourcing/profile` as the Member
+   chooses it, keeps what it read, and reads the next undecided candidate ahead.
+   A failure shows the profile as unavailable and is not repeated.
 3. `apps/web/src/app/api/roles/[roleId]/sourcing/profile/route.ts` calls
    `requireActiveMember`, parses the params and the `run` and `result` query keys
    strictly, and reads the same facets door for that one result. It answers 403 for
@@ -283,5 +318,15 @@ A Focus page carries no profile in its rows. The Cards view does.
   `retain_until`. See [sourcing-runs.md](sourcing-runs.md).
 
 ## Known gaps
+
+- The Sourcing tab has no surface to decide a candidate, approve a strategy,
+  start or stop a search, run the Calibration card or import LinkedIn profiles.
+  The actions and the components for them exist in `sourcing-actions.ts`,
+  `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`,
+  `linkedin-import-actions.ts` and `components/sourcing/`, and nothing mounts
+  them.
+- A locked thread is locked in the web only. `request_sourcing_chat_turn` does
+  not refuse a send on one, and `claim_sourcing_chat_turn_v2` reports the lock to
+  the worker.
 
 None recorded.
