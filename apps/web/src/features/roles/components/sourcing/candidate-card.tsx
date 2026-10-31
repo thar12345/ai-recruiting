@@ -174,6 +174,7 @@ function CardFit({
         corrections={corrections}
         requirementLabels={requirementLabels}
         row={row}
+        runStatus={run.status}
         t={t}
       />
       {row.notFullyScored ? (

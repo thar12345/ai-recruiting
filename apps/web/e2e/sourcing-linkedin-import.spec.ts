@@ -11,7 +11,11 @@ import {
   nearMissToggle,
   openSourcingChat,
 } from "./sourcing-cards-locators";
-import { seedExaCardsChat, type ExaCardRow } from "./sourcing-cards-fixture";
+import {
+  exaCardRows,
+  seedExaCardsChat,
+  type ExaCardRow,
+} from "./sourcing-cards-fixture";
 import {
   composer,
   hasHorizontalOverflow,
@@ -27,7 +31,9 @@ import {
   readCandidateDecisionContexts,
   seedSourcingStrategy,
   settleLinkedInImport,
+  settleSourcingRunEvaluation,
   suppressLinkedInProfileForRole,
+  withOwnerClient,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 
@@ -391,5 +397,80 @@ test.describe("importing LinkedIn profiles through the composer (PRO-491)", () =
     await expect(composer(page)).toBeDisabled();
     await expect(page.getByText(sourcing.chat.notEditableLocked)).toBeVisible();
     await expect(page.getByRole("button", { name: /^Import/u })).toHaveCount(0);
+  });
+
+  test("an import whose judging ran out keeps its people, says they were not scored and offers Try again", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.setTimeout(300_000);
+    const memberId = syntheticSession.ids.memberId;
+    const fixture = await createSourcingFixture(memberId);
+    // A judged persona: its requirement is one only the judge can decide.
+    const chat = await seedExaCardsChat(
+      fixture.roleId,
+      memberId,
+      exaCardRows("Judged Search", "match", 2),
+      { judged: true },
+    );
+    await settleSourcingRunEvaluation(fixture.roleId);
+    await approveCurrentSourcingVersion(chat.strategyId);
+    await openSourcingChat(page, fixture.roleId);
+    await composer(page).fill(
+      "https://www.linkedin.com/in/judged-import-person",
+    );
+    await pressImport(page, 1);
+    const settled = await settleLinkedInImport(fixture.roleId, [
+      { kind: "imported", row: importedProfile("Judged Import Person", 40) },
+    ]);
+    expect(settled.completion).toBe("evaluating");
+
+    // While the judge has not finished, the person reads Scoring….
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+    const entry = importEntry(page);
+    await expect(
+      candidateCard(page, "Judged Import Person").getByText(
+        sourcing.results.status.scoring,
+      ),
+    ).not.toHaveCount(0);
+
+    // The run then ends with its judging unfinished, as the finaliser ends it.
+    await withOwnerClient("pro-491-import-scoring-failed", async (owner) => {
+      await owner.query("begin");
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `update app.sourcing_runs
+         set status = 'failed'::app.run_status,
+           failure_code = 'sourcing_scoring_incomplete',
+           completed_at = coalesce(completed_at, now())
+         where id = $1::uuid`,
+        [settled.runId],
+      );
+      await owner.query("commit");
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+
+    await expect(entry.getByText(imports.judgingIncomplete)).toBeVisible();
+    await expect(
+      entry.getByRole("button", {
+        exact: true,
+        name: sourcing.components.runStatus.tryAgain,
+      }),
+    ).toBeVisible();
+    // The person is still a card, and it says it was not scored: one static
+    // line, never a Scoring… that tells the Member judging is under way.
+    const card = candidateCard(page, "Judged Import Person");
+    await expect(card).toBeVisible();
+    await expect(
+      card.getByText(sourcing.results.status.scoringIncomplete, {
+        exact: true,
+      }),
+    ).toHaveCount(1);
+    await expect(
+      entry.getByText(sourcing.results.status.scoring, { exact: true }),
+    ).toHaveCount(0);
+    await expect(entry.locator("svg.lucide-loader-circle")).toHaveCount(0);
   });
 });

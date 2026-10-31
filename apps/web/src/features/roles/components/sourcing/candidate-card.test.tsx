@@ -415,9 +415,9 @@ describe("CandidateCard", () => {
       ["Also in Run 3 · Pending"],
     ],
     [
-      "an awaiting row",
+      "an awaiting row in a run that has ended",
       { eligibility: "awaiting_judgement" as const, review: null },
-      ["Scoring…"],
+      ["Scoring incomplete"],
     ],
     [
       "a suppressed row",
@@ -475,6 +475,38 @@ describe("CandidateCard", () => {
     }
     expect(card.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(card.queryByRole("button", { name: "Reject" })).toBeNull();
+  });
+
+  describe("a row still awaiting the judge", () => {
+    const awaiting = {
+      ...riverRow,
+      checklistEvidence: null,
+      eligibility: "awaiting_judgement" as const,
+      review: null,
+      scoringState: "pending" as const,
+    };
+
+    it("reads Scoring… twice, with its loader, while the run is still evaluating", () => {
+      const { container } = renderWithIntl(
+        <Harness
+          row={awaiting}
+          run={{ ...checklistRun, status: "evaluating" }}
+        />,
+      );
+      expect(screen.getAllByText("Scoring…")).toHaveLength(2);
+      expect(
+        container.querySelector("svg.lucide-loader-circle"),
+      ).not.toBeNull();
+    });
+
+    it("reads one static Scoring incomplete, with no loader, once the run has failed in judging", () => {
+      const { container } = renderWithIntl(
+        <Harness row={awaiting} run={{ ...checklistRun, status: "failed" }} />,
+      );
+      expect(screen.queryByText("Scoring…")).toBeNull();
+      expect(screen.getAllByText("Scoring incomplete")).toHaveLength(1);
+      expect(container.querySelector("svg.lucide-loader-circle")).toBeNull();
+    });
   });
 
   it("draws the status of a card with no controls with a decorative icon", () => {

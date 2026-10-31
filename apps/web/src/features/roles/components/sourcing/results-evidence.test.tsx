@@ -161,6 +161,74 @@ describe("CandidateStatus (PRO-357)", () => {
   });
 });
 
+describe("a candidate still awaiting the judge", () => {
+  const awaiting = {
+    ...row,
+    checklistEvidence: null,
+    eligibility: "awaiting_judgement" as const,
+    scoringState: "pending" as const,
+  };
+
+  it.each(["queued", "running", "evaluating"])(
+    "still reads Scoring… with its loader icon in a run that is %s",
+    (runStatus) => {
+      const { container } = renderWithIntl(
+        <>
+          <Evidence form="list" row={awaiting} runStatus={runStatus} />
+          <Status
+            runStatus={runStatus}
+            status={{ kind: "eligibility", eligibility: "awaiting_judgement" }}
+          />
+        </>,
+      );
+      expect(screen.getByRole("listitem")).toHaveTextContent("Scoring…");
+      expect(screen.getByTestId("status")).toHaveTextContent("Scoring…");
+      expect(
+        container.querySelector("svg.lucide-loader-circle"),
+      ).not.toBeNull();
+    },
+  );
+
+  it.each(["failed", "cancelled", "completed"])(
+    "reads a static Scoring incomplete, with no loader icon and no second line, once the run is %s",
+    (runStatus) => {
+      const { container } = renderWithIntl(
+        <>
+          <Evidence form="list" row={awaiting} runStatus={runStatus} />
+          <Evidence form="chips" row={awaiting} runStatus={runStatus} />
+          <Status
+            runStatus={runStatus}
+            status={{ kind: "eligibility", eligibility: "awaiting_judgement" }}
+          />
+        </>,
+      );
+      expect(screen.queryByRole("listitem")).toBeNull();
+      expect(screen.queryByText("Scoring…")).toBeNull();
+      expect(screen.getByTestId("status")).toHaveTextContent(
+        "Scoring incomplete",
+      );
+      expect(container.querySelector("svg.lucide-loader-circle")).toBeNull();
+    },
+  );
+
+  it("reads a requirement awaiting its verdict as Not judged, with the static icon, once the run ended", () => {
+    const pending = {
+      closeness: null,
+      evidence: emptyDetail,
+      id: "attribute",
+      judgement: null,
+      status: "pending_judgement" as const,
+    };
+    const { container } = renderWithIntl(
+      <Evidence form="list" row={checklistRow([pending])} runStatus="failed" />,
+    );
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Attribute · Not judged",
+    );
+    expect(container.querySelector("svg.lucide-loader-circle")).toBeNull();
+  });
+});
+
 describe("evidence text", () => {
   it("names each eligibility in words", () => {
     expect(
@@ -234,16 +302,28 @@ function Evidence({
   form,
   labels = { attribute: "Attribute" },
   row: evidenceRow,
+  runStatus,
 }: Readonly<{
   form: "chips" | "list";
   labels?: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
+  runStatus?: string;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   return form === "chips" ? (
-    <WhyChips requirementLabels={labels} row={evidenceRow} t={t} />
+    <WhyChips
+      requirementLabels={labels}
+      row={evidenceRow}
+      {...(runStatus === undefined ? {} : { runStatus })}
+      t={t}
+    />
   ) : (
-    <ChecklistEvidenceList requirementLabels={labels} row={evidenceRow} t={t} />
+    <ChecklistEvidenceList
+      requirementLabels={labels}
+      row={evidenceRow}
+      {...(runStatus === undefined ? {} : { runStatus })}
+      t={t}
+    />
   );
 }
 
