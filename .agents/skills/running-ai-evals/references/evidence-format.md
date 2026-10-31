@@ -1,6 +1,6 @@
 # Evidence files
 
-Canary runs write JSON evidence files under `docs/`. They are the repository's record that a live run happened, at what commit, on which prompts, within what budget, with what result. They hold identifiers and metrics only.
+Canary runs write JSON evidence files under `scripts/local/canary-evidence/`. They are the repository's record that a live run happened, at what commit, on which prompts, within what budget, with what result. They hold identifiers and metrics only.
 
 ## Contents
 
@@ -17,17 +17,16 @@ Canary runs write JSON evidence files under `docs/`. They are the repository's r
 
 ## Files, by pattern
 
-| Pattern in `docs/`                                   | Writer                          | `formatVersion`                           |
+| Pattern in `scripts/local/canary-evidence/`          | Writer                          | `formatVersion`                           |
 | ---------------------------------------------------- | ------------------------------- | ----------------------------------------- |
 | `LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json`              | `local:ai:canary` execute       | `local-ai-account-canary-v1`              |
 | `LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json` | continue                        | `local-ai-account-canary-continuation-v1` |
 | `LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json`   | resolve                         | `local-ai-account-canary-resolution-v1`   |
 | `LOCAL_AI_WORKFLOW_ACCEPTANCE_EVIDENCE.json`         | accept-workflows                | `local-ai-workflow-acceptance-v1`         |
-| `LOCAL_SOURCING_CANARY_EVIDENCE.json`                | `local:sourcing:canary` execute | `local-sourcing-canary-v1`                |
-| `LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json`   | continue                        | `local-sourcing-canary-continuation-v1`   |
-| `LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`    | attempt N                       | `local-sourcing-canary-attempt-v1`        |
+| `LOCAL_SOURCING_CANARY_EVIDENCE.json`                | `local:sourcing:canary` execute | `local-sourcing-canary-v2`                |
+| `LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`    | attempt N (N from 2)            | `local-sourcing-canary-attempt-v2`        |
 
-A rehearsal report (`local-sourcing-canary-rehearsal-v1`) is written to the operator's `--out` path outside `docs/` and is never evidence.
+A rehearsal report (`local-sourcing-canary-rehearsal-v2`) is written to the operator's `--out` path outside `scripts/local/canary-evidence/` and is never evidence. The `-v2` formats start the chain again for the Exa cohort: no Crust-era file is a predecessor, and the sourcing canary has no `continue` phase.
 
 Paths and writers are in `scripts/local/ai-account-canary-system.ts`, `scripts/local/sourcing-canary-system.ts` and the two `evidenceContents` functions in `ai-account-canary.ts` and `sourcing-canary.ts`.
 
@@ -35,24 +34,24 @@ Paths and writers are in `scripts/local/ai-account-canary-system.ts`, `scripts/l
 
 Both families share: `authorization` (`operator`, `project`), `blockers`, `cases`, `cohort`, `commit`, `completedAt`, `formatVersion`, `promptPins`, `reservation`, `startedAt`, `status`.
 
-| Key                        | Meaning                                                                                                                                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `commit`                   | The 40-hex commit the run was confirmed against                                                                                                                                                                                       |
-| `startedAt`, `completedAt` | ISO times. `completedAt` is null while running                                                                                                                                                                                        |
-| `blockers`                 | Empty on a started run. `["provider_composition_failed"]` when adapters could not be built                                                                                                                                            |
-| `cohort`                   | The case plans: ids, limits, expected tool. No prompt or message text                                                                                                                                                                 |
-| `reservation`              | AI: `a14Usd`, `a15Usd`, `a15LogicalJobs`, `a15MaximumProviderExecutions`, `capUsd`, `totalUsd`, plus prior-spend fields on chained phases. Sourcing: `crustCreditsCap`, `crustCreditsWorstCase`, `openAiUsdCap`, `openAiUsdWorstCase` |
-| `predecessorEvidence`      | `{ path, sha256 }`. Absent on the first file of a chain                                                                                                                                                                               |
-| `promptPins`               | See "Prompt pins"                                                                                                                                                                                                                     |
-| `pricing`                  | AI only: the pricing page URLs used                                                                                                                                                                                                   |
-| `estimatedCostUsd`         | AI only: the sum over cases, or null if any case could not be priced                                                                                                                                                                  |
-| `attempt`                  | Sourcing attempt files only: the attempt number                                                                                                                                                                                       |
+| Key                        | Meaning                                                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `commit`                   | The 40-hex commit the run was confirmed against                                                                                                                                                                           |
+| `startedAt`, `completedAt` | ISO times. `completedAt` is null while running                                                                                                                                                                            |
+| `blockers`                 | Empty on a started run. `["provider_composition_failed"]` when adapters could not be built                                                                                                                                |
+| `cohort`                   | The case plans: ids, limits, expected tool. No prompt or message text                                                                                                                                                     |
+| `reservation`              | AI: `a14Usd`, `a15Usd`, `a15LogicalJobs`, `a15MaximumProviderExecutions`, `capUsd`, `totalUsd`, plus prior-spend fields on chained phases. Sourcing: `exaUsdCap`, `exaUsdWorstCase`, `openAiUsdCap`, `openAiUsdWorstCase` |
+| `predecessorEvidence`      | `{ path, sha256 }`. Absent on the first file of a chain                                                                                                                                                                   |
+| `promptPins`               | See "Prompt pins"                                                                                                                                                                                                         |
+| `pricing`                  | AI only: the pricing page URLs used                                                                                                                                                                                       |
+| `estimatedCostUsd`         | AI only: the sum over cases, or null if any case could not be priced                                                                                                                                                      |
+| `attempt`                  | Sourcing attempt files only: the attempt number                                                                                                                                                                           |
 
 ## Case keys
 
 AI case: `caseId`, `elapsedMs`, `errorCategory`, `estimatedCostUsd`, `schemaAccepted`, `semanticAccepted`, `usage` (`inputTokens`, `outputTokens`, `status` of `reported` or `unknown`, `toolCalls`).
 
-Sourcing case adds: `crustCreditsUsed`, `errorCode`, `failureReason`, `failureIssues` (a list of `{ path, code }`), `ungroundedCompanyIdCount`, `matchCount`, `model`, `observations` (counts and closed labels such as `specKind`, `stopReason`, `questionCount`, `providerCalls`), `perRoundModelMs`, `perToolMs`, `tierHistogram`, `toolCounts`, `skipped`, `skipReason`, `toolExpectationMet` and `withinBounds`. The last two are absent from the earliest files.
+Sourcing case adds: `exaCostMicroUsd` (the dollars the case spent at Exa, in micro-dollars; the session ledger's spend is the sum), `errorCode` (`exa_budget_exhausted` when the session ledger refused a call), `failureReason`, `failureIssues` (a list of `{ path, code }`), `ungroundedCompanyIdCount`, `matchCount`, `model`, `observations` (counts and closed labels such as `specKind`, `stopReason`, `questionCount`, `providerCalls`), `perRoundModelMs`, `perToolMs`, `tierHistogram`, `toolCounts`, `skipped`, `skipReason`, `toolExpectationMet` and `withinBounds`. The last two are absent from the earliest files.
 
 ## Statuses
 
@@ -72,7 +71,7 @@ Sourcing case adds: `crustCreditsUsed`, `errorCode`, `failureReason`, `failureIs
 Each later phase checks that its predecessor's exact bytes still hash to a pinned SHA-256.
 
 - AI canary: the three predecessor hashes are constants in `ai-account-canary-system.ts`. `evidenceMatches` requires a regular file, a single link, no symlink, at most 64 KiB and a matching hash.
-- Sourcing canary: the first predecessor's hash is a constant in `sourcing-canary-system.ts`. For `attempt <N>` the operator passes the hash. `failedPredecessorEvidenceVerified` requires the same file checks (at most 256 KiB), a matching hash, the expected `formatVersion` (and `attempt` number), and `status` of `failed`. The new file records the pin in `predecessorEvidence`.
+- Sourcing canary: `execute` is the first link and has no predecessor. For `attempt <N>` (attempt 2 follows the `execute` file, N follows N-1) the operator passes the hash; no hash is a constant in code. `failedPredecessorEvidenceVerified` requires the same file checks (at most 256 KiB), a matching hash, the expected `formatVersion` (and `attempt` number), and `status` of `failed`. The new file records the pin in `predecessorEvidence`.
 
 `.prettierignore` excludes `scripts/local/canary-evidence/`, where every evidence file lives, because the chain pins exact bytes. The canary's own formatting differs from Prettier's, so a reformat would change the bytes and break the next link. The AI files pass `prettier --check` as written but are chained the same way. Never run Prettier `--write`, an editor format-on-save, or a line-ending conversion on any of them. `pnpm format:check` must pass without touching them.
 
@@ -101,7 +100,7 @@ How the code keeps it so:
 Before committing a new file, look for stray free text. This lists any string longer than 80 characters; expect no output:
 
 ```bash
-node -e 'const walk=(v,p)=>{if(typeof v==="string"){if(v.length>80)console.log(p,v.length)}else if(v&&typeof v==="object")for(const k in v)walk(v[k],p+"."+k)};walk(require("./docs/<file>.json"),"")'
+node -e 'const walk=(v,p)=>{if(typeof v==="string"){if(v.length>80)console.log(p,v.length)}else if(v&&typeof v==="object")for(const k in v)walk(v[k],p+"."+k)};walk(require("./scripts/local/canary-evidence/<file>.json"),"")'
 ```
 
 If a free-text field appears, stop. Do not commit the file. Report which key held it, not the value.

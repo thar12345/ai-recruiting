@@ -1,25 +1,29 @@
 /**
- * F14 (PRO-264), extended by S7 (PRO-306). The pure engine behind
- * `pnpm local:sourcing:canary`: a sibling of `ai-account-canary-core.ts`, not
- * an extension of it. That core's report and reservation shapes are
- * A14/A15-specific (Role/Company Brain workflows, a single USD budget) and
- * carry no notion of a Crust credit budget; this module owns its own closed
- * cohort, its own two-budget reservation (OpenAI USD and Crust credits) and
- * its own report shape, but copies that core's proven control flow: preview
- * is a pure, provider-free dry run; execute walks the cohort sequentially,
- * records after every case, and stops on the first failure rather than
- * spending further budget once something is already wrong.
+ * F14 (PRO-264), extended by S7 (PRO-306) and retargeted to Exa by PRO-490.
+ * The pure engine behind `pnpm local:sourcing:canary`: a sibling of
+ * `ai-account-canary-core.ts`, not an extension of it. That core's report and
+ * reservation shapes are A14/A15-specific (Role/Company Brain workflows, a
+ * single USD budget); this module owns its own closed cohort, its own
+ * two-budget reservation (OpenAI and Exa dollars) and its own report shape,
+ * but copies that core's proven control flow: preview is a pure, provider-free
+ * dry run; execute walks the cohort sequentially, records after every case,
+ * and stops on the first failure rather than spending further budget once
+ * something is already wrong.
  *
- * S7 adds the checklist engine's own cohort: the two reference requests
- * (plan section 10) driven end to end -- a question bundle, an answered turn
- * with an estimate, a paged scan, a rescore from the cache, and a judgement
- * pass over a scan's survivors. Those cases depend on each other's state, so
- * a case may name the earlier cases it `dependsOn`.
+ * The cohort follows the chat-only Exa flow: a plain answer, a hosted web
+ * search, a clarifying question bundle, the answered bundle's proposal and its
+ * query plan, a scan of the plan's first variants, "Find more" from the next
+ * variant, judgement of the survivors and a rescore -- for the NYC SDR request
+ * -- and the SF engineers request through its own turn and scan. Those cases
+ * depend on each other's state, so a case may name the earlier cases it
+ * `dependsOn`.
  *
  * A turn that ends `sourcing_chat_output_invalid` is a finding about the
  * agent's output, not a budget or safety failure: it is recorded with the
  * application's own closed, content-free failure detail and the cohort
- * continues, skipping only the cases that depend on it.
+ * continues, skipping only the cases that depend on it. A call the Exa
+ * session ledger refused (`exa_budget_exhausted`) is a budget failure: the
+ * run stops.
  */
 
 import {
@@ -28,79 +32,57 @@ import {
   openAiWebSearchCallUsd,
   type PricedOpenAiModel,
 } from "./openai-model-prices.js";
+import { defaultExaSessionCapMicroUsd } from "./exa-spend-ledger.js";
 
 export type SourcingCanaryCaseId =
-  | "simple_turn"
-  | "vague_resolve"
-  | "vague_explore_values"
-  | "vague_find_companies"
-  | "vague_web_search"
-  | "vague_preview_people"
-  | "zero_result_repair"
-  | "run_100_with_judgement"
-  | "sf_engineers_questions_turn"
-  | "sf_engineers_answered_turn"
-  | "sf_engineers_scan"
-  | "sf_engineers_rescore"
-  | "nyc_sdr_turn"
+  | "plain_answer_turn"
+  | "vague_web_search_turn"
+  | "nyc_sdr_clarify_turn"
+  | "nyc_sdr_proposal_turn"
   | "nyc_sdr_scan"
   | "nyc_sdr_find_more"
-  | "nyc_sdr_judgement";
+  | "nyc_sdr_judgement"
+  | "nyc_sdr_rescore"
+  | "sf_engineers_turn"
+  | "sf_engineers_scan";
 
-/** The tool loop's own catalogue (`packages/contracts/src/sourcing-chat-tools.ts`)
- * plus two closed expectations for a turn that names no particular tool.
- * Semantic acceptance for a turn case is exactly "this tool's own count is at
- * least one"; for `null`, "no tool was used"; for `free_lookup_only`, "no paid
- * tool was used" -- the prompt teaches the agent to learn a field's vocabulary
- * with the free `resolve` and `explore_values` lookups before writing a
- * filter, so using them is correct, while `preview_people`, `find_companies`,
- * `estimate_checklist` and `web_search` are not expected there. Nothing here
- * retries a case whose expected tool the model chose not to use. */
+/** The tools the chat agent has (`company_lookup` and the hosted
+ * `web_search`) plus two closed expectations for a case that names no
+ * particular tool. Semantic acceptance for a turn case is exactly "this
+ * tool's own count is at least one"; for `null`, "no tool was used"; for
+ * `any`, always met -- the agent may look a company up or not, and either is
+ * a finding the report shows, never a failure. Nothing here retries a case
+ * whose expected tool the model chose not to use. */
 export type SourcingCanaryExpectedTool =
-  | "estimate_checklist"
-  | "explore_values"
-  | "find_companies"
-  | "free_lookup_only"
-  | "preview_people"
-  | "resolve"
-  | "web_search"
-  | null;
+  "any" | "company_lookup" | "web_search" | null;
 
-/** The tools that cost no credit and no hosted-search call: the free lookups
- * a `free_lookup_only` case may use. */
-export const sourcingCanaryFreeLookupTools: readonly string[] = Object.freeze([
-  "explore_values",
-  "resolve",
-]);
+/** The kinds a chat turn can complete as. */
+export type SourcingCanaryTurnIntent =
+  "acknowledge" | "answer" | "clarify" | "proposal";
 
 /** What a case's own recorded observations must show for it to count as
  * accepted, beyond the tool expectation and the pinned bounds. Every field
  * reads a count or a closed label -- never content. */
 export interface SourcingCanaryAcceptance {
-  /** The saved spec has a requirement naming an employer OR a company-class
-   * definition. */
-  readonly definitionRequirement?: true;
   /** Every survivor the case staged for the judge came back judged, and there
    * was at least one. */
   readonly everySurvivorJudged?: true;
-  /** At most this many Crust credits spent, people search and company facts
-   * together. */
-  readonly maxCrustCredits?: number;
+  /** At most this many micro-dollars of Exa spend, people search and company
+   * lookups together. */
+  readonly maxExaCostMicroUsd?: number;
   /** At least this many Matches (a scan, or a continuation's whole lineage)
    * or judged survivors (a judgement pass). */
   readonly minMatchCount?: number;
-  /** The turn asked between `min` and `max` clarifying questions and saved
-   * no spec. */
+  /** The turn completed as one of these kinds. */
+  readonly turnIntent?: readonly SourcingCanaryTurnIntent[];
+  /** The turn asked between `min` and `max` clarifying questions. */
   readonly questionCount?: Readonly<{ max: number; min: number }>;
-  /** The saved checklist keeps a person location in its pool: a non-derived
-   * filter on person_city, person_region or person_country. */
-  readonly poolLocationFilter?: true;
-  /** The turn saved a spec of this kind. */
-  readonly savedSpec?: "checklist";
+  /** The turn proposed a persona with a query plan of at least this many
+   * variants. */
+  readonly queryPlanVariants?: Readonly<{ min: number }>;
   /** The scan ended on a named stop reason other than a failure. */
   readonly scanStopped?: true;
-  /** The turn completed: it either saved a spec or asked a question bundle.
-   * A turn that failed, or answered with neither, is not a completed one. */
+  /** The turn completed: it ended without an error as one of the four kinds. */
   readonly turnCompleted?: true;
   /** Not a single provider call was made. */
   readonly zeroProviderCalls?: true;
@@ -108,26 +90,23 @@ export interface SourcingCanaryAcceptance {
 
 export interface SourcingCanaryCasePlan {
   readonly acceptance?: SourcingCanaryAcceptance;
-  /** `sourcing_chat_turn` for every turn case; `sourcing_run_and_judgement`
-   * for the one case that drives F6/F13 directly instead of a turn;
-   * `sourcing_scan`/`sourcing_find_more`/`sourcing_rescore`/
-   * `sourcing_judgement` for the checklist engine's own cases. */
+  /** `sourcing_chat_turn` for every turn case; `sourcing_scan`/
+   * `sourcing_find_more`/`sourcing_rescore`/`sourcing_judgement` for the Exa
+   * scan engine's own cases. */
   readonly capability:
     | "sourcing_chat_turn"
     | "sourcing_find_more"
     | "sourcing_judgement"
     | "sourcing_rescore"
-    | "sourcing_run_and_judgement"
     | "sourcing_scan";
-  /** Worst-case Crust credits this case's own tool budget could spend,
-   * reserved before dispatch by `createSourcingCanaryCreditLedger` --
-   * conservative, documented per-call estimates (see `sourcingCanaryCases`'s
-   * own comment), not a live-priced figure: no pricing call is made by this
-   * canary, live or otherwise. */
-  readonly crustCreditLimit: number;
   /** Earlier cases whose in-memory state this case reads; each must appear
    * before it in the cohort. */
   readonly dependsOn?: readonly SourcingCanaryCaseId[];
+  /** Worst-case micro-dollars this case's own Exa budget could spend --
+   * documented per-call prices (`exa-spend-ledger.ts`), not a live-priced
+   * figure: no pricing call is made by this canary, live or otherwise. The
+   * session ledger enforces the cap regardless of what a call reports. */
+  readonly exaCostLimitMicroUsd: number;
   readonly expectedTool: SourcingCanaryExpectedTool;
   readonly id: SourcingCanaryCaseId;
   readonly inputTokenLimit: number;
@@ -139,43 +118,27 @@ export interface SourcingCanaryCasePlan {
   readonly webSearchLimit: number;
 }
 
-/** Per-call worst-case Crust credits. Documented, conservative estimates:
- * this canary makes no pricing call (live or preview) to confirm them, and
- * its own admission ledger enforces the reservation regardless of what a
- * dispatched call actually reports back. */
-export const sourcingCanaryPreviewPeopleWorstCaseCredits = 0.3;
-// Twenty-five rows (the tool's own row cap) at 0.03 credit per result.
-export const sourcingCanaryFindCompaniesWorstCaseCredits = 0.75;
-export const sourcingCanaryRunSearchWorstCaseCredits = 3;
-/** One 100-person estimate sample: the tool's own fixed page at 0.03 credit
- * per result. */
-export const sourcingCanaryEstimateSampleWorstCaseCredits = 3;
-/** The estimate's own company-facts spend is trimmed to a fixed 12-credit
- * ceiling (`sourcingChatEstimateCeilingMilli`). */
-export const sourcingCanaryEstimateCompanyFactsWorstCaseCredits = 12;
-/** A snapshot is 0.03 credit per company; a history fetch 2 credits per
- * company (plan section 12). */
-export const sourcingCanarySnapshotWorstCaseCreditsPerCompany = 0.03;
-export const sourcingCanaryHistoryWorstCaseCreditsPerCompany = 2;
-/** The per-run credit cap the canary's scans are requested with. It was the
- * Run card's cap when the cohort was recorded; the product's default is 250
- * credits since PRO-320 (100 from PRO-315), and the canary keeps 30 so its
- * reservation, bounds and recorded evidence stay valid. */
-export const sourcingCanaryScanCreditCap = 30;
-/** A scan's ledger holds the cap plus one page's price: the claim admits a
- * page while the cap still leaves room for one more page, so a full page can
- * be in flight when the running total sits at the cap. */
-const scanLedgerCredits =
-  sourcingCanaryScanCreditCap + sourcingCanaryRunSearchWorstCaseCredits;
+/** What one Exa search of up to ten results costs, and so one company lookup:
+ * 7,000 micro-dollars (`sourcingQueryPlanBaseCostMicroUsd`). */
+export const sourcingCanaryExaCallMicroUsd = 7_000;
+/** The most lookups one turn may make (`sourcingChatToolMaximumCompanyLookupsPerTurn`). */
+const turnMaximumLookups = 10;
+/** The per-run dollar cap the canary's scans are requested with: ten cents,
+ * far under the product's default run cap, so an owner-approved execution
+ * stays cheap. */
+export const sourcingCanaryScanCostCapMicroUsd = 100_000;
+/** The variants one scan issues; a continuation issues the next ones. */
+export const sourcingCanaryScanVariantCap = 2;
+/** The most results a scan's variant asks for: the plan's own numbers are
+ * clamped to it, so a variant costs one base price. */
+export const sourcingCanaryScanMaxResultsPerVariant = 10;
 
-/** The `schema_version` `claim_sourcing_chat_turn` sent for the previous
- * provider's envelope (S4 moved it 4 -> 5). Shared with the eval recorder so a
- * canary or a recording sends byte-identical request bodies. Production now
- * claims 6, so a canary or recording of the previous provider needs a prompt
- * written for envelope 5 until both are retargeted to the search provider. */
-export const sourcingChatTurnSchemaVersion = 5;
+/** The `schema_version` `claim_sourcing_chat_turn` sends for the
+ * search-provider envelope (prompt v24). Shared with the eval recorder so a
+ * canary and a recording send byte-identical request bodies. */
+export const sourcingChatTurnSchemaVersion = 6;
 
-const turnToolCallLimit = 8; // sourcingChatToolMaximumCallsPerTurn
+const turnToolCallLimit = 12; // sourcingChatToolMaximumCallsPerTurnV6
 // Token bounds follow the adapters' own hard maxima rather than an expected
 // figure, because usage is summed across rounds: a turn is at most four tool
 // rounds plus a forced final round (5) plus the one bounded repair round the
@@ -190,36 +153,15 @@ const turnMaximumWebSearches = 2; // sourcingChatToolMaximumWebSearchesPerTurn
 // Four batches, each retried locally up to three times
 // (`sourcingJudgementBatchMaxAttempts`), at the judge's 16,000-token output cap.
 const judgementMaximumRequests = 4 * 3;
-const turnCreditLimit =
-  3 * sourcingCanaryPreviewPeopleWorstCaseCredits +
-  sourcingCanaryFindCompaniesWorstCaseCredits;
-/** A turn that offers the full production tool set: the F4-F13 tools plus
- * `estimate_checklist`'s one sample and its trimmed company-facts spend. */
-export const sourcingCanaryFullToolTurnCreditLimit =
-  turnCreditLimit +
-  sourcingCanaryEstimateSampleWorstCaseCredits +
-  sourcingCanaryEstimateCompanyFactsWorstCaseCredits;
+const turnExaCostLimit = turnMaximumLookups * sourcingCanaryExaCallMicroUsd;
 
 const solModel: PricedOpenAiModel = "gpt-6-sol";
 
-function scanAcceptance(minMatchCount?: number): SourcingCanaryAcceptance {
-  return Object.freeze({
-    maxCrustCredits: sourcingCanaryScanCreditCap,
-    ...(minMatchCount === undefined ? {} : { minMatchCount }),
-    scanStopped: true,
-  });
+function turnAcceptance(
+  extra: Partial<SourcingCanaryAcceptance> = {},
+): SourcingCanaryAcceptance {
+  return Object.freeze({ turnCompleted: true, ...extra });
 }
-
-const rescoreAcceptance: SourcingCanaryAcceptance = Object.freeze({
-  zeroProviderCalls: true,
-});
-
-const nycTurnAcceptance: SourcingCanaryAcceptance = Object.freeze({
-  definitionRequirement: true,
-  poolLocationFilter: true,
-  savedSpec: "checklist",
-  turnCompleted: true,
-});
 
 function turnCase(
   id: SourcingCanaryCaseId,
@@ -227,9 +169,9 @@ function turnCase(
   extra: Partial<SourcingCanaryCasePlan> = {},
 ): SourcingCanaryCasePlan {
   return Object.freeze({
-    acceptance: Object.freeze({ turnCompleted: true }),
+    acceptance: turnAcceptance(),
     capability: "sourcing_chat_turn" as const,
-    crustCreditLimit: turnCreditLimit,
+    exaCostLimitMicroUsd: turnExaCostLimit,
     expectedTool,
     id,
     inputTokenLimit: turnInputTokenLimit,
@@ -245,7 +187,7 @@ function turnCase(
  * one answered follow-up under the same deterministic policy). */
 function twoTurnExtra(): Partial<SourcingCanaryCasePlan> {
   return {
-    crustCreditLimit: 2 * sourcingCanaryFullToolTurnCreditLimit,
+    exaCostLimitMicroUsd: 2 * turnExaCostLimit,
     inputTokenLimit: 2 * turnInputTokenLimit,
     outputTokenLimit: 2 * turnOutputTokenLimit,
     toolCallLimit: 2 * turnToolCallLimit,
@@ -260,102 +202,72 @@ const noModelTokens = Object.freeze({
   webSearchLimit: 0,
 });
 
+function scanCase(
+  id: SourcingCanaryCaseId,
+  capability: "sourcing_find_more" | "sourcing_scan",
+  dependsOn: readonly SourcingCanaryCaseId[],
+  minMatchCount: number,
+): SourcingCanaryCasePlan {
+  return Object.freeze({
+    acceptance: Object.freeze({
+      maxExaCostMicroUsd: sourcingCanaryScanCostCapMicroUsd,
+      minMatchCount,
+      scanStopped: true,
+    }),
+    capability,
+    dependsOn,
+    exaCostLimitMicroUsd: sourcingCanaryScanCostCapMicroUsd,
+    expectedTool: null,
+    id,
+    model: solModel,
+    ...noModelTokens,
+  });
+}
+
 /**
- * The eight F4-F13 cases keep their tool set (`companyFacts` stays null, so
- * `estimate_checklist` is never offered) and their bounds. The seven
- * checklist cases follow the two reference requests (NYC SDRs and SF
- * engineers) and offer the full production tool set.
+ * The cohort: two plain turns that exercise each chat tool, then the two
+ * reference requests (plan section 10) end to end. The NYC chain is
+ * clarify -> answered bundle -> proposal -> scan -> Find more -> judgement ->
+ * rescore; the SF chain is one turn (a bundle answered by the same policy, or
+ * a direct proposal) and a scan.
+ *
+ * Match expectations are the least the first Exa live run can honestly be held
+ * to: a scan of the plan's first two variants must find one Match, and the
+ * continuation five across the whole lineage. The ticket's "at least five
+ * across two variants" is unproven on Exa until a live run measures it; the
+ * owner raises these after that run.
  */
 export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
   Object.freeze([
-    turnCase("simple_turn", "free_lookup_only"),
-    turnCase("vague_resolve", "resolve"),
-    turnCase("vague_explore_values", "explore_values"),
-    turnCase("vague_find_companies", "find_companies"),
-    turnCase("vague_web_search", "web_search"),
-    turnCase("vague_preview_people", "preview_people"),
-    turnCase("zero_result_repair", "preview_people"),
-    Object.freeze({
-      acceptance: Object.freeze({ everySurvivorJudged: true }),
-      capability: "sourcing_run_and_judgement" as const,
-      crustCreditLimit: sourcingCanaryRunSearchWorstCaseCredits,
-      expectedTool: null,
-      id: "run_100_with_judgement" as const,
-      // Four judgement batches of twenty-five profiles each; the search call
-      // itself carries no token cost.
-      inputTokenLimit: judgementMaximumRequests * 40_000,
-      model: solModel,
-      outputTokenLimit: judgementMaximumRequests * 16_000,
-      toolCallLimit: 0,
-      webSearchLimit: 0,
+    turnCase("plain_answer_turn", "company_lookup", {
+      acceptance: turnAcceptance({ turnIntent: ["answer"] }),
     }),
-    turnCase("sf_engineers_questions_turn", "free_lookup_only", {
-      acceptance: { questionCount: { max: 3, min: 1 }, turnCompleted: true },
-      crustCreditLimit: sourcingCanaryFullToolTurnCreditLimit,
+    turnCase("vague_web_search_turn", "web_search", {
+      acceptance: turnAcceptance({ turnIntent: ["answer"] }),
     }),
-    turnCase("sf_engineers_answered_turn", "estimate_checklist", {
-      acceptance: { savedSpec: "checklist", turnCompleted: true },
-      crustCreditLimit: sourcingCanaryFullToolTurnCreditLimit,
-      dependsOn: ["sf_engineers_questions_turn"],
+    turnCase("nyc_sdr_clarify_turn", "any", {
+      acceptance: turnAcceptance({
+        questionCount: { max: 3, min: 1 },
+        turnIntent: ["clarify"],
+      }),
     }),
-    Object.freeze({
-      acceptance: scanAcceptance(1),
-      capability: "sourcing_scan" as const,
-      crustCreditLimit: scanLedgerCredits,
-      dependsOn: ["sf_engineers_answered_turn"] as const,
-      expectedTool: null,
-      id: "sf_engineers_scan" as const,
-      model: solModel,
-      ...noModelTokens,
+    turnCase("nyc_sdr_proposal_turn", "any", {
+      acceptance: turnAcceptance({
+        queryPlanVariants: { min: 2 },
+        turnIntent: ["proposal"],
+      }),
+      dependsOn: ["nyc_sdr_clarify_turn"],
     }),
-    Object.freeze({
-      acceptance: rescoreAcceptance,
-      capability: "sourcing_rescore" as const,
-      crustCreditLimit: 0,
-      dependsOn: ["sf_engineers_scan"] as const,
-      expectedTool: null,
-      id: "sf_engineers_rescore" as const,
-      model: solModel,
-      ...noModelTokens,
-    }),
-    turnCase("nyc_sdr_turn", "free_lookup_only", {
-      ...twoTurnExtra(),
-      acceptance: nycTurnAcceptance,
-    }),
-    Object.freeze({
-      // One 30-credit run cannot reach the reference's twenty Matches at the
-      // observed match density, so the scan itself is accepted for what any
-      // scan must do -- complete on a named stop reason inside its own cap --
-      // and the ticket's twenty-Match criterion moves to the continuation.
-      acceptance: scanAcceptance(),
-      capability: "sourcing_scan" as const,
-      crustCreditLimit: scanLedgerCredits,
-      dependsOn: ["nyc_sdr_turn"] as const,
-      expectedTool: null,
-      id: "nyc_sdr_scan" as const,
-      model: solModel,
-      ...noModelTokens,
-    }),
-    Object.freeze({
-      // The acceptance criterion of the whole ticket: at least twenty
-      // Matches across the lineage, each run inside its own 30-credit cap.
-      acceptance: scanAcceptance(20),
-      capability: "sourcing_find_more" as const,
-      crustCreditLimit: scanLedgerCredits,
-      dependsOn: ["nyc_sdr_scan"] as const,
-      expectedTool: null,
-      id: "nyc_sdr_find_more" as const,
-      model: solModel,
-      ...noModelTokens,
-    }),
+    scanCase("nyc_sdr_scan", "sourcing_scan", ["nyc_sdr_proposal_turn"], 1),
+    scanCase("nyc_sdr_find_more", "sourcing_find_more", ["nyc_sdr_scan"], 5),
     Object.freeze({
       acceptance: Object.freeze({
         everySurvivorJudged: true as const,
         minMatchCount: 1,
       }),
       capability: "sourcing_judgement" as const,
-      crustCreditLimit: 0,
       dependsOn: ["nyc_sdr_find_more"] as const,
+      exaCostLimitMicroUsd: 0,
       expectedTool: null,
       id: "nyc_sdr_judgement" as const,
       // Four judgement batches of twenty-five survivors, each retried locally
@@ -366,6 +278,24 @@ export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
       toolCallLimit: 0,
       webSearchLimit: 0,
     }),
+    Object.freeze({
+      acceptance: Object.freeze({ zeroProviderCalls: true }),
+      capability: "sourcing_rescore" as const,
+      dependsOn: ["nyc_sdr_find_more"] as const,
+      exaCostLimitMicroUsd: 0,
+      expectedTool: null,
+      id: "nyc_sdr_rescore" as const,
+      model: solModel,
+      ...noModelTokens,
+    }),
+    turnCase("sf_engineers_turn", "any", {
+      ...twoTurnExtra(),
+      acceptance: turnAcceptance({
+        queryPlanVariants: { min: 2 },
+        turnIntent: ["proposal"],
+      }),
+    }),
+    scanCase("sf_engineers_scan", "sourcing_scan", ["sf_engineers_turn"], 1),
   ] as const satisfies readonly SourcingCanaryCasePlan[]);
 
 /**
@@ -443,35 +373,33 @@ function openAiUsdWorstCase(cases: readonly SourcingCanaryCasePlan[]): number {
   }, 0);
 }
 
-function crustCreditsWorstCase(
-  cases: readonly SourcingCanaryCasePlan[],
-): number {
-  return Number(
-    cases.reduce((sum, item) => sum + item.crustCreditLimit, 0).toFixed(4),
+function exaUsdWorstCase(cases: readonly SourcingCanaryCasePlan[]): number {
+  return (
+    cases.reduce((sum, item) => sum + item.exaCostLimitMicroUsd, 0) / 1_000_000
   );
 }
 
 export const sourcingCanaryOpenAiUsdCap = 15;
-// The cohort's worst case is 180.15 credits: the SF and NYC scans and the NYC
-// continuation each reserve a 30-credit run cap plus one page's price.
-export const sourcingCanaryCrustCreditsCap = 185;
 
 export interface SourcingCanaryReservation {
-  readonly crustCreditsCap: number;
-  readonly crustCreditsWorstCase: number;
+  /** The Exa session cap in dollars: five by default (D10), or the explicit
+   * `--exa-cap-usd` the owner passed. */
+  readonly exaUsdCap: number;
+  readonly exaUsdWorstCase: number;
   readonly openAiUsdCap: number;
   readonly openAiUsdWorstCase: number;
 }
 
-/** The reservation for a set of cases: the whole cohort's for `execute`,
- * `continue` and `attempt`, a named subset's for a rehearsal. The caps are the
- * same either way; only the worst case a subset can spend is smaller. */
+/** The reservation for a set of cases: the whole cohort's for `execute` and
+ * `attempt`, a named subset's for a rehearsal. The caps are the same either
+ * way; only the worst case a subset can spend is smaller. */
 export function sourcingCanaryReservationFor(
   cases: readonly SourcingCanaryCasePlan[],
+  exaCapMicroUsd: number = defaultExaSessionCapMicroUsd,
 ): SourcingCanaryReservation {
   return Object.freeze({
-    crustCreditsCap: sourcingCanaryCrustCreditsCap,
-    crustCreditsWorstCase: crustCreditsWorstCase(cases),
+    exaUsdCap: exaCapMicroUsd / 1_000_000,
+    exaUsdWorstCase: Number(exaUsdWorstCase(cases).toFixed(6)),
     openAiUsdCap: sourcingCanaryOpenAiUsdCap,
     openAiUsdWorstCase: Number(openAiUsdWorstCase(cases).toFixed(6)),
   });
@@ -488,52 +416,6 @@ export const sourcingCanaryPricedModels: readonly PricedOpenAiModel[] =
   );
 
 // ---------------------------------------------------------------------------
-// The credit ledger: a pure, testable stand-in for the product's own
-// `admit_sourcing_chat_lookup` -> `admit_crust_token_rate` seam. The real
-// product gate gates call *rate*; this canary-only ledger additionally
-// gates *worst-case credit reservation*, since a canary run has no operator
-// standing by to raise a rate limit if the model gets tool-happy.
-// ---------------------------------------------------------------------------
-
-export interface SourcingCanaryCreditLedger {
-  readonly remainingCredits: () => number;
-  /** Reserves `worstCaseCredits` against the remaining budget and returns
-   * whether it was admitted. A turn's tool calls are never refunded: they
-   * reserve conservatively once per call and never re-credit themselves
-   * mid-run, the same discipline as the product's own admission seam. */
-  readonly reserveSearchCall: (worstCaseCredits: number) => boolean;
-  /** Returns the unused part of an earlier reservation once the provider has
-   * reported what the call actually cost, so a scan's many small pages do not
-   * starve its own later pages. A missing or larger report keeps the whole
-   * reservation charged; nothing is ever credited beyond what was reserved. */
-  readonly settleSearchCall: (
-    reservedCredits: number,
-    actualCredits: number | null,
-  ) => void;
-}
-
-export function createSourcingCanaryCreditLedger(
-  capCredits: number,
-): SourcingCanaryCreditLedger {
-  let remaining = capCredits;
-  return Object.freeze({
-    remainingCredits: () => remaining,
-    reserveSearchCall: (worstCaseCredits: number) => {
-      if (worstCaseCredits > remaining) return false;
-      remaining -= worstCaseCredits;
-      return true;
-    },
-    settleSearchCall: (
-      reservedCredits: number,
-      actualCredits: number | null,
-    ) => {
-      if (actualCredits === null || actualCredits >= reservedCredits) return;
-      remaining += reservedCredits - Math.max(0, actualCredits);
-    },
-  });
-}
-
-// ---------------------------------------------------------------------------
 // Report shapes
 // ---------------------------------------------------------------------------
 
@@ -548,37 +430,46 @@ export interface SourcingCanaryUsage {
  * here is content: no message, spec, criterion, name or URL may be placed on
  * this shape -- the evidence writer trusts that boundary. */
 export interface SourcingCanaryObservations {
+  /** What a turn completed as; null for a case that runs no turn, or a turn
+   * that did not complete. */
+  readonly turnIntent: SourcingCanaryTurnIntent | null;
   /** Questions the agent's bundle asked, or null when a case has no bundle. */
   readonly questionCount: number | null;
-  /** Of those, how many the deterministic answer policy could match to a
-   * rule and how many it left on the default option. */
+  /** Of those, how many the deterministic answer policy could not match to a
+   * rule and left on the agent's default option, and how many it answered in
+   * its own words. */
   readonly defaultedQuestionCount: number | null;
-  /** Whether a saved spec is a checklist, a legacy spec, or none at all. */
-  readonly specKind: "checklist" | "legacy" | "none" | null;
-  /** A saved checklist has a requirement naming an employer or a definition
-   * (an OR of the two counts). */
-  readonly definitionRequirement: boolean | null;
-  /** A saved checklist narrows its pool by a person location filter; null
-   * when no checklist was saved. */
-  readonly poolLocationFilter: boolean | null;
+  readonly freeTextAnswerCount: number | null;
+  /** Whether a turn proposed a persona, and how many variants its query plan
+   * holds; null when the case ran no turn. */
+  readonly proposalPresent: boolean | null;
+  readonly queryPlanVariantCount: number | null;
   /** A scan's own stop reason; `failed` when it never completed. */
   readonly stopReason: string | null;
+  /** Query variants a scan issued, and people it stored that no earlier run of
+   * its lineage held. */
+  readonly variantCount: number | null;
+  readonly newPersonCount: number | null;
   readonly pageCount: number | null;
   readonly scannedCount: number | null;
   readonly nearMissCount: number | null;
   readonly hiddenCount: number | null;
-  /** Crust credits a scan spent on company facts alone (already inside
-   * `crustCreditsUsed`). */
-  readonly companyCreditsUsed: number | null;
+  /** Micro-dollars a scan spent on company lookups alone (already inside
+   * `exaCostMicroUsd`). */
+  readonly companyCostMicroUsd: number | null;
   /** Rows a continuation carried in from its parent scan; null for any other
-   * case. A continuation's own `scannedCount`, `pageCount` and credits count
-   * only what it fetched itself, while its band counts cover the lineage. */
+   * case. A continuation's own `scannedCount`, `pageCount` and cost count only
+   * what it fetched itself, while its band counts cover the lineage. */
   readonly carriedCount: number | null;
-  /** Why a continuation was not run: the parent's stop reason left nothing
-   * more to find, it stored no usable cursor, or its Matches already met the
-   * target. Null for every case that ran or is not a continuation. */
+  /** Why a case was not run: a continuation whose parent's plan or pool left
+   * nothing more to find, or whose Matches already met the target; a proposal
+   * that came on the first turn. Null for every case that ran. */
   readonly notApplicableReason:
-    "no_cursor" | "pool_exhausted" | "target_already_met" | null;
+    | "plan_exhausted"
+    | "pool_exhausted"
+    | "proposal_already_made"
+    | "target_already_met"
+    | null;
   /** Provider (search or company) calls a rescore made; must be zero. */
   readonly providerCalls: number | null;
   /** Rows by band after the last scoring pass this case ran. */
@@ -597,22 +488,25 @@ export function emptySourcingCanaryObservations(): SourcingCanaryObservations {
   return Object.freeze({
     bandHistogram: null,
     carriedCount: null,
-    companyCreditsUsed: null,
+    companyCostMicroUsd: null,
     defaultedQuestionCount: null,
-    definitionRequirement: null,
+    freeTextAnswerCount: null,
     hiddenCount: null,
     judgedCount: null,
     nearMissCount: null,
+    newPersonCount: null,
     notApplicableReason: null,
     pageCount: null,
-    poolLocationFilter: null,
+    proposalPresent: null,
     providerCalls: null,
+    queryPlanVariantCount: null,
     questionCount: null,
     repairRoundUsed: null,
     scannedCount: null,
-    specKind: null,
     stopReason: null,
     survivorCount: null,
+    turnIntent: null,
+    variantCount: null,
   });
 }
 
@@ -699,8 +593,10 @@ export function sanitizeSourcingCanaryFailureDetail(
  * error may ever appear on this shape -- the evidence writer sanitizes the
  * failure detail but trusts the rest of that boundary. */
 export interface SourcingCanaryInvocation extends SourcingCanaryFailureDetail {
-  readonly crustCreditsUsed: number;
   readonly errorCategory: string | null;
+  /** Micro-dollars of Exa spend the case caused, as the session ledger
+   * charged it. */
+  readonly exaCostMicroUsd: number;
   readonly matchCount: number | null;
   /** The model the case's prompt row actually dispatched -- the price is
    * read from this, never from the plan, so a cost is never quoted for a
@@ -724,7 +620,7 @@ export interface SourcingCanaryReportCase extends SourcingCanaryInvocation {
    * none, that none did). A recorded finding about the model's tool choice:
    * it never fails a case or the run. Null for a skipped case. */
   readonly toolExpectationMet: boolean | null;
-  /** Whether the case stayed inside its token, tool-call and credit bounds.
+  /** Whether the case stayed inside its token, tool-call and Exa dollar bounds.
    * Null for a skipped case. */
   readonly withinBounds: boolean | null;
   /** True for a case that was never dispatched because a case it depends on
@@ -744,31 +640,29 @@ export interface SourcingCanaryReport {
   readonly status: "blocked" | "failed" | "passed" | "preview" | "running";
 }
 
-/** `initial` is `execute`; `continuation` is the retry of the same cohort
- * once a failed first attempt (which consumed `execute`'s one-shot guard)
- * is on record -- mirroring A14's `continue` phase; `attempt` is every later
- * retry, each pinned to the failed evidence of the attempt before it;
- * `rehearsal` is the cheap iteration mode: a named subset of the cohort under
- * the same caps and ledgers on any clean commit, with no one-shot guard and no
- * predecessor, whose report is a scratch file and never evidence. */
-export type SourcingCanaryPhase =
-  "attempt" | "continuation" | "initial" | "rehearsal";
+/** `initial` is `execute`, attempt 1 of the Exa cohort; `attempt` is every
+ * later retry (attempt 2 and up), each pinned to the failed evidence of the
+ * attempt before it by the SHA-256 the operator typed; `rehearsal` is the
+ * cheap iteration mode: a named subset of the cohort under the same caps and
+ * ledgers on any clean commit, with no one-shot guard and no predecessor,
+ * whose report is a scratch file and never evidence. */
+export type SourcingCanaryPhase = "attempt" | "initial" | "rehearsal";
 
 export interface SourcingCanaryPreflight {
   readonly backlogCount: number;
   readonly commit: string;
   readonly commitMatches: boolean;
   readonly context?: unknown;
-  readonly crustCredentialVerified: boolean;
+  readonly exaCredentialVerified: boolean;
   readonly openAiCredentialVerified: boolean;
   /** The model each pinned prompt row dispatches. */
   readonly pinnedModels: readonly string[];
   /** Whether the predecessor attempt's evidence exists, is the exact
    * reviewed file (its SHA-256 pinned) and records `failed`. Read only for
-   * the continuation and attempt phases; `execute` ignores it. */
+   * the attempt phase; `execute` ignores it. */
   readonly predecessorVerified?: boolean;
   /** Whether this phase's own evidence file already exists: `execute`'s for
-   * the initial phase, the continuation's or attempt's own otherwise. */
+   * the initial phase, the attempt's own otherwise. */
   readonly priorExecution: boolean;
   readonly promptsVerified: boolean;
   readonly targetVerified: boolean;
@@ -812,8 +706,8 @@ function failedInvocation(
 ): SourcingCanaryInvocation {
   return Object.freeze({
     ...noSourcingCanaryFailureDetail,
-    crustCreditsUsed: 0,
     errorCategory,
+    exaCostMicroUsd: 0,
     matchCount: null,
     model: null,
     observations: emptySourcingCanaryObservations(),
@@ -854,22 +748,16 @@ function skippedCase(caseId: SourcingCanaryCaseId): SourcingCanaryReportCase {
   });
 }
 
-/** Whether the case's own expected tool actually ran (or, for `null`,
- * that nothing did; for `free_lookup_only`, that nothing paid did) -- the one
- * semantic check this canary can make about a live model's tool choice
- * without guessing at its wording. */
+/** Whether the case's own expected tool actually ran (or, for `null`, that
+ * nothing did; for `any`, always) -- the one semantic check this canary can
+ * make about a live model's tool choice without guessing at its wording. */
 function toolExpectationMet(
   expectedTool: SourcingCanaryExpectedTool,
   toolCounts: Readonly<Record<string, number>>,
 ): boolean {
+  if (expectedTool === "any") return true;
   if (expectedTool === null) {
     return Object.values(toolCounts).every((count) => count === 0);
-  }
-  if (expectedTool === "free_lookup_only") {
-    return Object.entries(toolCounts).every(
-      ([name, count]) =>
-        count === 0 || sourcingCanaryFreeLookupTools.includes(name),
-    );
   }
   return (toolCounts[expectedTool] ?? 0) >= 1;
 }
@@ -883,10 +771,17 @@ export function acceptanceMet(
 ): boolean {
   if (acceptance === undefined) return true;
   const observed = invocation.observations;
+  if (acceptance.turnIntent !== undefined) {
+    if (
+      observed.turnIntent === null ||
+      !acceptance.turnIntent.includes(observed.turnIntent)
+    ) {
+      return false;
+    }
+  }
   if (acceptance.questionCount !== undefined) {
     const { max, min } = acceptance.questionCount;
     if (
-      observed.specKind !== "none" ||
       observed.questionCount === null ||
       observed.questionCount < min ||
       observed.questionCount > max
@@ -894,23 +789,14 @@ export function acceptanceMet(
       return false;
     }
   }
-  if (
-    acceptance.savedSpec !== undefined &&
-    observed.specKind !== acceptance.savedSpec
-  ) {
-    return false;
-  }
-  if (
-    acceptance.definitionRequirement === true &&
-    observed.definitionRequirement !== true
-  ) {
-    return false;
-  }
-  if (
-    acceptance.poolLocationFilter === true &&
-    observed.poolLocationFilter !== true
-  ) {
-    return false;
+  if (acceptance.queryPlanVariants !== undefined) {
+    if (
+      observed.proposalPresent !== true ||
+      observed.queryPlanVariantCount === null ||
+      observed.queryPlanVariantCount < acceptance.queryPlanVariants.min
+    ) {
+      return false;
+    }
   }
   if (acceptance.scanStopped === true) {
     if (observed.stopReason === null || observed.stopReason === "failed") {
@@ -925,25 +811,20 @@ export function acceptanceMet(
     return false;
   }
   if (
-    acceptance.maxCrustCredits !== undefined &&
-    invocation.crustCreditsUsed > acceptance.maxCrustCredits
+    acceptance.maxExaCostMicroUsd !== undefined &&
+    invocation.exaCostMicroUsd > acceptance.maxExaCostMicroUsd
   ) {
     return false;
   }
   if (acceptance.zeroProviderCalls === true) {
-    if (observed.providerCalls !== 0 || invocation.crustCreditsUsed !== 0) {
+    if (observed.providerCalls !== 0 || invocation.exaCostMicroUsd !== 0) {
       return false;
     }
   }
   if (acceptance.turnCompleted === true) {
-    // A turn is complete when it ended without an error and either saved a
-    // spec or asked a question bundle; a null-spec reply with no bundle
-    // decided nothing.
-    if (
-      invocation.errorCategory !== null ||
-      observed.specKind === null ||
-      (observed.specKind === "none" && (observed.questionCount ?? 0) < 1)
-    ) {
+    // A turn is complete when it ended without an error as one of the four
+    // kinds; a turn that failed, or never named its kind, decided nothing.
+    if (invocation.errorCategory !== null || observed.turnIntent === null) {
       return false;
     }
   }
@@ -991,20 +872,33 @@ export async function runSourcingCanary(
   dependencies: SourcingCanaryDependencies,
   cases: readonly SourcingCanaryCasePlan[] = sourcingCanaryCases,
   phase: SourcingCanaryPhase = "initial",
+  exaCapMicroUsd: number = defaultExaSessionCapMicroUsd,
 ): Promise<SourcingCanaryReport> {
   if (mode === "preview") {
-    return emptyReport("preview", authorization, []);
+    return emptyReport(
+      "preview",
+      authorization,
+      [],
+      "preview",
+      sourcingCanaryReservationFor(cases, exaCapMicroUsd),
+    );
   }
   if (
     expectedCommit === null ||
     authorization.operator !== "workspace-owner" ||
     authorization.project !== "workflows-openai-project"
   ) {
-    return emptyReport("blocked", authorization, ["authorization_missing"]);
+    return emptyReport(
+      "blocked",
+      authorization,
+      ["authorization_missing"],
+      "preview",
+      sourcingCanaryReservationFor(cases, exaCapMicroUsd),
+    );
   }
 
   const rehearsal = phase === "rehearsal";
-  const reservation = sourcingCanaryReservationFor(cases);
+  const reservation = sourcingCanaryReservationFor(cases, exaCapMicroUsd);
   const state = await dependencies.preflight();
   const pricedModels = new Set<string>(cases.map((item) => item.model));
   const blockers = [
@@ -1023,7 +917,7 @@ export async function runSourcingCanary(
     ...(!state.openAiCredentialVerified
       ? ["openai_credential_unavailable"]
       : []),
-    ...(!state.crustCredentialVerified ? ["crust_credential_unavailable"] : []),
+    ...(!state.exaCredentialVerified ? ["exa_credential_unavailable"] : []),
     ...(phase !== "initial" && !rehearsal && state.predecessorVerified !== true
       ? ["predecessor_evidence_mismatch"]
       : []),
@@ -1111,7 +1005,7 @@ export async function runSourcingCanary(
       invocation.usage.inputTokens <= item.inputTokenLimit &&
       invocation.usage.outputTokens <= item.outputTokenLimit &&
       invocation.usage.toolCalls <= item.toolCallLimit &&
-      invocation.crustCreditsUsed <= item.crustCreditLimit;
+      invocation.exaCostMicroUsd <= item.exaCostLimitMicroUsd;
     const expectationMet = toolExpectationMet(
       item.expectedTool,
       invocation.toolCounts,

@@ -164,8 +164,9 @@ Tokens come from `response.usage`. Adapters write `costMinor: 0`.
 `scripts/local/openai-model-prices.ts` holds list prices used only by local
 canaries and the eval recorder. Local caps are in
 `scripts/local/sourcing-chat-eval-core.ts`, `sourcing-canary-core.ts` and
-`ai-account-canary-core.ts`. Crust spend has its own milli-credit budgets, see
-[sourcing-runs.md](sourcing-runs.md).
+`ai-account-canary-core.ts`. Local Exa spend is capped in dollars by
+`scripts/local/exa-spend-ledger.ts`, see Evaluation below. Crust spend has its
+own milli-credit budgets, see [sourcing-runs.md](sourcing-runs.md).
 
 ## Evaluation
 
@@ -188,13 +189,30 @@ Provider-free, run by `pnpm --filter @provena/integrations test` inside
 Live and local, owner-approved only, never in CI. The procedure is the
 `running-ai-evals` skill.
 
-- Recorder `pnpm local:ai:sourcing-chat:record` drives real OpenAI and Crust
-  through `scripts/local/sourcing-turn-harness.ts` against in-memory ports.
-  `anonymizeProviderProfile` strips rows before they enter a fixture.
-- Comparer `pnpm local:ai:sourcing-chat:compare` is provider-free.
+- Recorder `pnpm local:ai:sourcing-chat:record` drives real OpenAI and Exa
+  through `scripts/local/sourcing-turn-harness.ts` against in-memory ports. It
+  claims the same envelope version (6) as production and runs
+  `runSourcingChatTurn` with the Exa company lookup. Only `company_lookup`
+  rounds enter a fixture, with company names and ids kept and no people
+  (`sanitizeCompanyLookupResult`); `web_search` rounds stay in the scratch run
+  file. A case's kind is read from the completed turn's intent.
+- Comparer `pnpm local:ai:sourcing-chat:compare` is provider-free. It scores kind
+  agreement, question count and proposal presence, and reports Exa dollars per
+  turn.
 - Canaries `pnpm local:ai:canary` and `pnpm local:sourcing:canary` run real
   pipelines in one-shot phases with exclusive-create evidence files chained by
-  SHA-256, pinned prompt ids, exact commit and a confirmation flag.
+  SHA-256, pinned prompt ids, exact commit and a confirmation flag. The sourcing
+  canary runs the v24 turns (clarify, answers with free text, proposal), then a
+  two-variant Exa scan through the real `runSourcingScanPage` over in-memory
+  ports in `scripts/local/sourcing-canary-exa-scan.ts`, a Find more
+  continuation from the next variant, judgement and a provider-free rescore.
+- Exa spend in both is held by one session ledger,
+  `scripts/local/exa-spend-ledger.ts`. It reserves each call's contract price
+  before dispatch, settles at the reported cost, and refuses a call that would
+  pass the $5 cap by answering `provider_credits_exhausted` without a request.
+  The refusal is recorded as `exa_budget_exhausted` and the canary stops. Only an
+  explicit `--exa-cap-usd` flag changes the cap. The key is read from the
+  process environment through `@provena/config/exa-probe`.
 - The evidence files are `scripts/local/canary-evidence/LOCAL_*_EVIDENCE.json`.
 
 ## Data handling

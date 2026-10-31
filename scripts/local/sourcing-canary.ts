@@ -3,60 +3,63 @@ import { pathToFileURL } from "node:url";
 
 import {
   collectEmployerCompanyIds,
+  createExaCompanyFactsProvider,
   evaluateSourcingChecklist,
   runSourcingJudgementBatch,
   sourcingJudgementBatchMaxAttempts,
-  runSourcingRun,
-  setSourcingChecklistAllowance,
   type CompanyFactsClockPort,
-  type CompanyFactsProviderPort,
-  type CompleteSourcingChatTurnCommand,
   type RunSourcingJudgementBatchOutcome,
   type SettleSourcingJudgementBatchCommand,
   type SourcingChatRecentTurn,
   type SourcingChatTurnClaim,
+  type SourcingChatTurnEnvelopeCompletion,
   type SourcingChatTurnSourceLine,
   type SourcingJudgementBatchCriterion,
   type SourcingJudgementBatchRow,
   type SourcingProfileJudgePort,
   type SourcingRunEvaluationPort,
-  type SourcingRunPort,
   type SourcingRunScoredRow,
-  type SourcingRunSearchPort,
 } from "@provena/application";
 import {
-  forEachSourcingChecklistPredicate,
-  isSourcingChecklistSpec,
+  sourcingChecklistAllowanceUnit,
   sourcingChecklistJudgementCriteria,
-  sourcingSearchSpecSchema,
+  sourcingChecklistSpecV2Schema,
+  sourcingQueryPlanSchema,
   type SourcingChatOptionQuestion,
-  type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
   type SourcingChecklistEvidence,
-  type SourcingChecklistSpec,
+  type SourcingChecklistSpecV2,
   type SourcingSignalScores,
 } from "@provena/contracts";
 
 import { writeCanaryEvidenceFile } from "./ai-account-canary.js";
+import {
+  createExaSpendLedger,
+  defaultExaSessionCapMicroUsd,
+  exaBudgetExhaustedCode,
+  extractExaCapUsdFlag,
+  ledgerGatedCompanyLookup,
+  ledgerGatedPeopleSearch,
+  type ExaSpendLedger,
+} from "./exa-spend-ledger.js";
 import {
   answerSourcingChatQuestions,
   composeAnsweredMessage,
   type SourcingCanaryGrowthWindow,
 } from "./sourcing-canary-answers.js";
 import {
-  createSourcingCanaryCreditLedger,
   emptySourcingCanaryObservations,
   noSourcingCanaryFailureDetail,
   resolveSourcingCanaryRehearsalCases,
   runSourcingCanary,
   sourcingCanaryCaseIds,
   sourcingCanaryCases,
-  sourcingCanaryRunSearchWorstCaseCredits,
-  sourcingCanaryScanCreditCap,
+  sourcingCanaryScanCostCapMicroUsd,
+  sourcingCanaryScanMaxResultsPerVariant,
+  sourcingCanaryScanVariantCap,
   sourcingChatTurnSchemaVersion,
   type SourcingCanaryCaseId,
   type SourcingCanaryCasePlan,
-  type SourcingCanaryCreditLedger,
   type SourcingCanaryDependencies,
   type SourcingCanaryInvocation,
   type SourcingCanaryObservations,
@@ -64,32 +67,25 @@ import {
   type SourcingCanaryReport,
 } from "./sourcing-canary-core.js";
 import {
+  createInMemoryCompanyFactsStore,
+  createInMemoryExaScanRun,
   createInMemoryRescore,
-  createInMemoryScanRun,
-  inMemoryScanContinuationRefusal,
+  inMemoryExaScanContinuationRefusal,
+  runInMemoryExaScan,
   runInMemoryRescore,
-  runInMemoryScan,
-  type InMemoryScanContinuationSource,
+  systemCompanyFactsClock,
+  type InMemoryCompanyFactsStore,
+  type InMemoryExaScanContinuationSource,
   type InMemoryScanRow,
-} from "./sourcing-canary-scan.js";
-import {
-  mergeExecutions,
-  runInstrumentedTurn,
-  unreachable,
-  type SourcingChatWireExchange,
-  type SourcingTurnProviders,
-  type TurnExecution,
-} from "./sourcing-turn-harness.js";
+} from "./sourcing-canary-exa-scan.js";
 import {
   collectSourcingCanaryPreflight,
-  localSourcingCanaryPredecessorEvidenceRepoPath,
-  localSourcingCanaryPredecessorEvidenceSha256,
   parseSourcingCanaryAttemptNumber,
   prepareSourcingCanaryRehearsalOutput,
   resolveSourcingCanaryRehearsalOutput,
   sourcingCanaryAttemptFormat,
   sourcingCanaryAttemptTarget,
-  sourcingCanaryContinuationFormat,
+  sourcingCanaryExecuteFormat,
   sourcingCanaryOwnEvidencePath,
   sourcingCanaryPromptPins,
   sourcingCanaryRehearsalFormat,
@@ -98,12 +94,15 @@ import {
   type SourcingCanaryPromptRow,
 } from "./sourcing-canary-system.js";
 import {
-  composeLocalCompanyFacts,
-  createLocalCompanyFactsProvider,
-  systemCompanyFactsClock,
-  type InMemoryCompanyFactsStore,
-  type LocalCompanyFacts,
-} from "./sourcing-local-company-facts.js";
+  emptyCanaryTurnThread,
+  mergeExecutions,
+  runInstrumentedTurn,
+  unreachable,
+  type CanaryTurnThread,
+  type SourcingChatWireExchange,
+  type SourcingTurnProviders,
+  type TurnExecution,
+} from "./sourcing-turn-harness.js";
 
 /** The worker spends the judge's attempts one step at a time; the canary spends
  * them in one loop and stops at the first scored or non-retryable outcome. */
@@ -130,61 +129,52 @@ async function runJudgementBatchAttempts(
 }
 
 /**
- * F14 (PRO-264). Mirrors A15 (`ai-account-canary.ts`): real provider
- * adapters (OpenAI, Crust) driven through the real application use cases
- * (`runSourcingChatTurn`, `runSourcingRun`, `runSourcingJudgementBatch`)
- * against inline, frozen in-memory ports with `unreachable` stubs, so nothing
- * is written to PostgreSQL. Only `preview` (the default) is safe to run
+ * F14 (PRO-264), retargeted to Exa by PRO-490. Mirrors A15
+ * (`ai-account-canary.ts`): real provider adapters (OpenAI, Exa) driven
+ * through the real application use cases (`runSourcingChatTurn` on the
+ * search-provider envelope, `runSourcingScanPage`'s Exa branch,
+ * `runSourcingJudgementBatch`) against inline, frozen in-memory ports, so
+ * nothing is written to PostgreSQL. Only `preview` (the default) is safe to run
  * without a reviewed go-ahead; `execute` makes real, billed provider calls.
  *
- * `continue` (S7, PRO-306) is A14's continuation shape: `execute` is one-shot
- * (its evidence file is its own guard), and the first live attempt failed at
- * `simple_turn` on an OpenAI strict-schema rejection before any tokens or
- * credits were spent. `continue` re-runs the whole cohort with the same caps
- * and reservation, writes its own evidence file, and is blocked unless the
- * pinned failed first-attempt evidence is on record and no continuation file
- * exists yet.
+ * Every Exa call of a session passes through one dollar ledger
+ * (`exa-spend-ledger.ts`): five dollars by default, changed only by an explicit
+ * `--exa-cap-usd` flag. A call it refuses is recorded as `exa_budget_exhausted`
+ * and stops the run, so no further provider call is made.
  *
- * `attempt` is the same shape for every later retry (attempt 3 and up): each
- * attempt writes `scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`
- * (`local-sourcing-canary-attempt-v1`, which is also its own one-shot guard)
+ * `execute` is one-shot (its evidence file is its own guard) and is attempt 1
+ * of the Exa cohort. `attempt` retries it: attempt N (2 and up) writes
+ * `scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`
+ * (`local-sourcing-canary-attempt-v2`, which is also its own one-shot guard)
  * and is blocked unless the failed evidence of the attempt before it -- the
- * continuation file for attempt 3, attempt N-1's own file after that -- exists
- * with exactly the SHA-256 the operator pinned on the command line.
+ * `execute` file for attempt 2, attempt N-1's own file after that -- exists with
+ * exactly the SHA-256 the operator pinned on the command line.
  *
  * `writeCanaryEvidenceFile` and `readLocalAiCanaryCredential` (via
- * `sourcing-canary-system.ts`) are the two pieces this canary reuses from
- * the A14/A15 lane rather than re-implementing, per the plan; every other
- * preflight and wiring piece here is this canary's own, because its cohort,
- * budgets and report shape are not A14/A15's. All provider adapter modules
- * are reached only through a dynamic `import()` inside the function that
- * actually needs one (never at this module's top level, and never in
- * `preview` mode): `@provena/integrations/*` and `@provena/config/crust-probe`
- * begin with `import "server-only"`, which throws unconditionally outside
- * `--conditions=react-server`, and this module must stay loadable under
- * plain `tsx --test` for its own tests.
+ * `sourcing-canary-system.ts`) are the two pieces this canary reuses from the
+ * A14/A15 lane rather than re-implementing; every other preflight and wiring
+ * piece here is this canary's own, because its cohort, budgets and report shape
+ * are not A14/A15's. All provider adapter modules are reached only through a
+ * dynamic `import()` inside the function that actually needs one (never at this
+ * module's top level, and never in `preview` mode): `@provena/integrations/*`
+ * and `@provena/config/exa-probe` begin with `import "server-only"`, which
+ * throws unconditionally outside `--conditions=react-server`, and this module
+ * must stay loadable under plain `tsx --test` for its own tests.
  */
 
 /**
  * The provider-facing constructors every case reaches its providers through.
- * `systemProviders` builds the real OpenAI and Crust adapters, each behind a
- * dynamic `import()` -- `@provena/integrations/*` begins with
- * `import "server-only"`, which throws unconditionally outside
- * `--conditions=react-server`, and this module must stay loadable under plain
- * `tsx --test`. The seam exists so the canary's own case logic (dependent
- * state, answered bundles, scans, rescores, judgement) is tested end to end
- * against fakes with no provider call.
+ * `systemProviders` builds the real OpenAI and Exa adapters, each behind a
+ * dynamic `import()`. The seam exists so the canary's own case logic
+ * (dependent state, answered bundles, scans, rescores, judgement) is tested end
+ * to end against fakes with no provider call.
  */
 export interface SourcingCanaryProviders extends SourcingTurnProviders {
   readonly companyFactsClock: CompanyFactsClockPort;
-  readonly companyFactsProvider: (
-    apiKey: string,
-  ) => Promise<CompanyFactsProviderPort>;
   readonly profileJudge: (
     apiKey: string,
     onRound: (milliseconds: number) => void,
   ) => Promise<SourcingProfileJudgePort>;
-  readonly runSearch: (apiKey: string) => Promise<SourcingRunSearchPort>;
 }
 
 /** Times each round trip to the model, and hands a caller that asked for it
@@ -221,13 +211,12 @@ export const systemSourcingCanaryProviders: SourcingCanaryProviders = {
       timedSender(createOpenAISourcingChatSender(apiKey), onRound, onWire),
     );
   },
-  chatTools: async (apiKey) => {
-    const { createLocalSourcingChatTools } =
-      await import("./sourcing-local-tools.js");
-    return createLocalSourcingChatTools(apiKey);
-  },
   companyFactsClock: systemCompanyFactsClock,
-  companyFactsProvider: (apiKey) => createLocalCompanyFactsProvider(apiKey),
+  exaPorts: async (apiKey) => {
+    const { createLocalExaSourcingPorts } =
+      await import("./sourcing-local-tools.js");
+    return createLocalExaSourcingPorts(apiKey);
+  },
   profileJudge: async (apiKey, onRound) => {
     const {
       createOpenAISourcingProfileJudgeFromSender,
@@ -237,19 +226,31 @@ export const systemSourcingCanaryProviders: SourcingCanaryProviders = {
       timedSender(createOpenAISourcingProfileJudgeSender(apiKey), onRound),
     );
   },
-  runSearch: async (apiKey) => {
-    const { createLocalSourcingRunSearch } =
-      await import("./sourcing-local-tools.js");
-    return createLocalSourcingRunSearch(apiKey);
-  },
 };
 
 type TurnFixture = Readonly<{
   companyName: string;
+  /** The Role's pasted job description, or null for a Role with none. */
+  jobDescription: string | null;
   message: string;
   roleBrainItems: readonly SourcingChatTurnSourceLine[];
   roleTitle: string;
 }>;
+
+/** What precedes a turn: earlier turns of the same Role and, for an answered
+ * bundle, this turn's own resolved answers and the message the request door
+ * composes from them. */
+type TurnConversation = Readonly<{
+  answers: readonly SourcingChatResolvedAnswer[] | null;
+  message: string | null;
+  recentTurns: readonly SourcingChatRecentTurn[];
+}>;
+
+const firstTurn: TurnConversation = Object.freeze({
+  answers: null,
+  message: null,
+  recentTurns: Object.freeze([]),
+});
 
 function turnClaim(
   fixture: TurnFixture,
@@ -261,9 +262,9 @@ function turnClaim(
     aiRunId: randomUUID(),
     answers: conversation.answers,
     baseEstimate: null,
-    baseSpec: conversation.baseSpec,
+    baseSpec: null,
     baseVersionEstimated: false,
-    baseVersionId: conversation.baseSpec === null ? null : randomUUID(),
+    baseVersionId: null,
     claimToken: randomUUID(),
     companyId: randomUUID(),
     companyName: fixture.companyName,
@@ -285,73 +286,74 @@ function turnClaim(
   });
 }
 
-/** What precedes a turn: earlier turns of the same Role and, for an answered
- * bundle, this turn's own resolved answers and the message the request door
- * composes from them. */
-type TurnConversation = Readonly<{
-  answers: readonly SourcingChatResolvedAnswer[] | null;
-  /** The saved version a follow-up turn edits, or null for a first turn. */
-  baseSpec: SourcingChecklistSpec | null;
-  message: string | null;
-  recentTurns: readonly SourcingChatRecentTurn[];
-}>;
-
-const firstTurn: TurnConversation = Object.freeze({
-  answers: null,
-  baseSpec: null,
-  message: null,
-  recentTurns: Object.freeze([]),
-});
-
-/** The SF follow-up sent when the first turn saved a checklist instead of
- * asking: it asks for the estimate the answered turn would otherwise have
- * produced, so `estimate_checklist` is still exercised either way. */
-const sfEstimateFollowUpMessage =
-  "Before we run this, estimate how many people we can expect to find and roughly what it will cost.";
+function threadOf(fixture: TurnFixture): CanaryTurnThread {
+  return fixture.jobDescription === null
+    ? emptyCanaryTurnThread
+    : Object.freeze({
+        jobDescriptionText: fixture.jobDescription,
+        promptText: null,
+        queryPlan: null,
+      });
+}
 
 /**
- * One real sourcing chat turn for a canary case: the case's claim, run
- * through the shared instrumented turn.
+ * One real sourcing chat turn for a canary case: the case's claim, run through
+ * the shared instrumented turn on the session's Exa ledger.
  */
 async function executeTurn(
   context: SourcingCanaryContext,
   providers: SourcingCanaryProviders,
   fixture: TurnFixture,
-  ledger: SourcingCanaryCreditLedger,
-  companyFacts: LocalCompanyFacts | null,
+  ledger: ExaSpendLedger,
   conversation: TurnConversation,
 ): Promise<TurnExecution> {
   return runInstrumentedTurn({
     claim: turnClaim(fixture, context.turnPrompt, randomUUID(), conversation),
-    companyFacts,
-    crustApiKey: context.crustApiKey,
+    exaApiKey: context.exaApiKey,
     ledger,
     openAiApiKey: context.openAiApiKey,
     providers,
+    thread: threadOf(fixture),
   });
+}
+
+function planVariantCount(queryPlan: unknown): number | null {
+  const parsed = sourcingQueryPlanSchema.safeParse(queryPlan);
+  return parsed.success ? parsed.data.variants.length : null;
+}
+
+/** The persona a completed proposal turn stored, re-read against the v2 spec
+ * schema, or undefined for any other turn. */
+function proposedSpec(
+  completion: SourcingChatTurnEnvelopeCompletion | undefined,
+): SourcingChecklistSpecV2 | undefined {
+  if (completion?.turnIntent !== "proposal") return undefined;
+  const parsed = sourcingChecklistSpecV2Schema.safeParse(completion.spec);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /**
  * What every turn case records about its own answer, whichever case it is:
- * the kind of spec it saved (`none` for a question or a failure), how many
- * questions it asked, whether a saved checklist names an employer definition,
- * and whether the adapter spent its repair round. Counts and closed labels
- * only.
+ * what it completed as, how many questions it asked, whether it proposed a
+ * persona and how many variants its plan holds, and whether the adapter spent
+ * its repair round. Counts and closed labels only.
  */
 function turnObservations(
   execution: TurnExecution,
   extra: Partial<SourcingCanaryObservations> = {},
 ): SourcingCanaryObservations {
   const completion = execution.completion;
-  const spec = savedChecklistSpec(completion);
   return Object.freeze({
     ...emptySourcingCanaryObservations(),
-    definitionRequirement:
-      spec === undefined ? null : hasDefinitionRequirement(spec),
-    poolLocationFilter: spec === undefined ? null : hasPoolLocationFilter(spec),
-    questionCount: completion?.questions?.length ?? null,
+    proposalPresent: completion === undefined ? null : completion.spec !== null,
+    queryPlanVariantCount:
+      completion === undefined ? null : planVariantCount(completion.queryPlan),
+    questionCount:
+      completion?.turnIntent === "clarify"
+        ? (completion.questions?.length ?? null)
+        : null,
     repairRoundUsed: execution.repairRoundUsed,
-    specKind: specKindOf(completion) ?? "none",
+    turnIntent: completion?.turnIntent ?? null,
     ...extra,
   });
 }
@@ -362,12 +364,11 @@ function turnInvocation(
   observations: SourcingCanaryObservations = turnObservations(execution),
 ): SourcingCanaryInvocation {
   return Object.freeze({
-    crustCreditsUsed: execution.crustCreditsUsedMilli / 1000,
     errorCategory: execution.errorCategory,
     errorCode: execution.errorCode,
+    exaCostMicroUsd: execution.exaCostMicroUsd,
     failureIssues: execution.failureIssues,
     failureReason: execution.failureReason,
-    ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
     matchCount: null,
     model: context.turnPrompt.model,
     observations,
@@ -377,6 +378,7 @@ function turnInvocation(
     semanticAccepted: execution.errorCategory === null,
     tierHistogram: null,
     toolCounts: execution.toolCounts,
+    ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
     usage: Object.freeze({
       inputTokens: execution.inputTokens,
       outputTokens: execution.outputTokens,
@@ -388,124 +390,52 @@ function turnInvocation(
   });
 }
 
+function noDispatchInvocation(
+  observations: SourcingCanaryObservations,
+  errorCategory: string | null = null,
+): SourcingCanaryInvocation {
+  return Object.freeze({
+    ...noSourcingCanaryFailureDetail,
+    errorCategory,
+    exaCostMicroUsd: 0,
+    matchCount: null,
+    model: null,
+    observations,
+    perRoundModelMs: Object.freeze([]),
+    perToolMs: Object.freeze([]),
+    schemaAccepted: errorCategory === null,
+    semanticAccepted: errorCategory === null,
+    tierHistogram: null,
+    toolCounts: Object.freeze({}),
+    usage: Object.freeze({
+      inputTokens: 0,
+      outputTokens: 0,
+      status: "reported" as const,
+      toolCalls: 0,
+    }),
+  });
+}
+
 function planOf(caseId: SourcingCanaryCaseId): SourcingCanaryCasePlan {
   const plan = sourcingCanaryCases.find((item) => item.id === caseId);
   if (plan === undefined) throw new Error(`Unknown sourcing canary case.`);
   return plan;
 }
 
-async function invokeTurnCase(
+async function invokePlainTurnCase(
   context: SourcingCanaryContext,
   providers: SourcingCanaryProviders,
+  ledger: ExaSpendLedger,
   fixture: TurnFixture,
-  caseId: SourcingCanaryCaseId,
 ): Promise<SourcingCanaryInvocation> {
-  const ledger = createSourcingCanaryCreditLedger(
-    planOf(caseId).crustCreditLimit,
-  );
   const execution = await executeTurn(
     context,
     providers,
     fixture,
     ledger,
-    null,
     firstTurn,
   );
   return turnInvocation(context, execution);
-}
-
-// ---------------------------------------------------------------------------
-// `run_100_with_judgement`: F6's run and F13's judgement, driven directly --
-// not through a turn -- against a fixed, hand-written spec with one
-// judgement criterion.
-// ---------------------------------------------------------------------------
-
-const runCaseSpec = Object.freeze({
-  filters: Object.freeze([
-    Object.freeze({
-      companyIds: null,
-      field: "current_title",
-      max: null,
-      min: null,
-      mode: "include",
-      radiusKm: null,
-      values: Object.freeze(["Account Executive"]),
-    }),
-  ]),
-  ranking: Object.freeze([
-    Object.freeze({
-      companyIds: null,
-      kind: "judgement",
-      max: null,
-      min: null,
-      signal: null,
-      text: "Sold into finance or fintech teams.",
-      values: null,
-      weight: "medium",
-    }),
-  ]),
-  sort: "stable",
-});
-
-const runCaseBatchSize = 100;
-const runCaseJudgementBatchRowCount = 25;
-
-function createCanaryRunPort(
-  jobId: string,
-  runId: string,
-): SourcingRunPort & {
-  readonly creditsUsedMilli: () => number | null;
-  readonly rows: () => readonly Readonly<{
-    id: string;
-    row: SourcingRunScoredRow;
-  }>[];
-} {
-  const persisted: Readonly<{ id: string; row: SourcingRunScoredRow }>[] = [];
-  let creditsUsedMilli: number | null = null;
-  return {
-    claimSourcingRun: async (requestedJobId: string) =>
-      requestedJobId === jobId
-        ? Object.freeze({
-            claim: Object.freeze({
-              claimToken: randomUUID(),
-              companyId: randomUUID(),
-              jobId,
-              requestedBatchSize: runCaseBatchSize,
-              roleId: randomUUID(),
-              runId,
-              specJson: runCaseSpec,
-            }),
-            outcome: "claimed" as const,
-          })
-        : Object.freeze({ outcome: "not_found" as const }),
-    completeSourcingRun: async (command) => {
-      creditsUsedMilli = command.creditsUsedMilli;
-      return Object.freeze({
-        netNewCount: command.returnedCount - command.quarantinedCount,
-        outcome: "evaluating" as const,
-        runId,
-      });
-    },
-    creditsUsedMilli: () => creditsUsedMilli,
-    deadLetterSourcingRun: unreachable,
-    failSourcingRun: unreachable,
-    loadSourcingRunResultsPage: unreachable,
-    persistSourcingRunChunk: async (command) => {
-      for (const row of command.rows) {
-        persisted.push(Object.freeze({ id: randomUUID(), row }));
-      }
-      return Object.freeze({
-        identityConflictCount: 0,
-        outcome: "persisted" as const,
-        persistedCount: command.rows.length,
-        runDuplicateCount: 0,
-      });
-    },
-    requestSourcingRun: unreachable,
-    requestSourcingRunRescore: unreachable,
-    stopSourcingRun: unreachable,
-    rows: () => Object.freeze([...persisted]),
-  };
 }
 
 /** One row an offline judgement batch holds. A checklist row also carries
@@ -682,156 +612,31 @@ export function createCanaryRunEvaluationPort(
   };
 }
 
-async function invokeRunCase(
-  context: SourcingCanaryContext,
-  providers: SourcingCanaryProviders,
-): Promise<SourcingCanaryInvocation> {
-  const jobId = randomUUID();
-  const runId = randomUUID();
-  const search = await providers.runSearch(context.crustApiKey);
-  const port = createCanaryRunPort(jobId, runId);
-  const clock = { now: () => new Date() };
-
-  const runOutcome = await runSourcingRun(port, search, jobId, clock);
-  if (runOutcome.outcome !== "completed") {
-    return Object.freeze({
-      ...noSourcingCanaryFailureDetail,
-      crustCreditsUsed: (port.creditsUsedMilli() ?? 0) / 1000,
-      errorCategory: "provider_failure",
-      matchCount: null,
-      model: null,
-      observations: emptySourcingCanaryObservations(),
-      perRoundModelMs: Object.freeze([]),
-      perToolMs: Object.freeze([]),
-      schemaAccepted: false,
-      semanticAccepted: false,
-      tierHistogram: null,
-      toolCounts: Object.freeze({}),
-      usage: Object.freeze({
-        inputTokens: 0,
-        outputTokens: 0,
-        status: "unknown" as const,
-        toolCalls: 0,
-      }),
-    });
-  }
-
-  const rows = port.rows();
-  const batches: (readonly Readonly<{
-    id: string;
-    row: SourcingRunScoredRow;
-  }>[])[] = [];
-  for (
-    let index = 0;
-    index < rows.length;
-    index += runCaseJudgementBatchRowCount
-  ) {
-    batches.push(rows.slice(index, index + runCaseJudgementBatchRowCount));
-  }
-
-  const criteria: SourcingJudgementBatchCriterion[] = [
-    Object.freeze({
-      requirementId: null,
-      role: "preference" as const,
-      strategyCriterionId: randomUUID(),
-      text: runCaseSpec.ranking[0]!.text,
-      weight: runCaseSpec.ranking[0]!.weight as "high" | "low" | "medium",
-    }),
-  ];
-  const evaluationPort = createCanaryRunEvaluationPort(
-    jobId,
-    runId,
-    criteria,
-    batches,
-    context.profileJudgementPrompt,
-  );
-
-  const perRoundModelMs: number[] = [];
-  const judge = await providers.profileJudge(context.openAiApiKey, (ms) =>
-    perRoundModelMs.push(ms),
-  );
-
-  await Promise.all(
-    batches.map((_batch, batchIndex) =>
-      runJudgementBatchAttempts(evaluationPort, judge, jobId, batchIndex),
-    ),
-  );
-
-  const settlements = evaluationPort.settlements();
-  const finalization =
-    await evaluationPort.finalizeSourcingRunEvaluation(jobId);
-  const tierHistogram: Record<string, number> = {};
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let scoredCount = 0;
-  for (const settlement of settlements) {
-    inputTokens += settlement.inputTokenCount;
-    outputTokens += settlement.outputTokenCount;
-    for (const row of settlement.rows) {
-      scoredCount += 1;
-      const tierKey = String(row.tier);
-      tierHistogram[tierKey] = (tierHistogram[tierKey] ?? 0) + 1;
-    }
-  }
-
-  const errorCategory =
-    finalization.outcome === "completed" &&
-    finalization.scoredCount === rows.length
-      ? null
-      : "provider_failure";
-  return Object.freeze({
-    ...noSourcingCanaryFailureDetail,
-    crustCreditsUsed: (port.creditsUsedMilli() ?? 0) / 1000,
-    errorCategory,
-    matchCount: scoredCount,
-    model: context.profileJudgementPrompt.model,
-    observations: Object.freeze({
-      ...emptySourcingCanaryObservations(),
-      judgedCount: scoredCount,
-      survivorCount: rows.length,
-    }),
-    perRoundModelMs: Object.freeze(perRoundModelMs),
-    perToolMs: Object.freeze([]),
-    schemaAccepted: errorCategory === null && scoredCount === rows.length,
-    semanticAccepted: errorCategory === null && scoredCount === rows.length,
-    tierHistogram: Object.freeze(tierHistogram),
-    toolCounts: Object.freeze({}),
-    usage: Object.freeze({
-      inputTokens,
-      outputTokens,
-      status: "reported" as const,
-      toolCalls: 0,
-    }),
-  });
-}
-
 // ---------------------------------------------------------------------------
-// The checklist cases (S7). Their turns offer the full production tool set,
-// and the cases of one reference request share in-memory state: the question
-// bundle, the spec the answered turn saved, the company-facts cache and the
+// The reference requests. Their cases share in-memory state: the question
+// bundle, the persona the proposal stored, the company-facts cache and the
 // scan's persisted rows. A chain is never shared across the two requests.
 // ---------------------------------------------------------------------------
 
 type ChainName = "nyc" | "sf";
 
 interface ChainState {
-  /** How the answer policy settles a growth-timing question for this
-   * reference request. */
-  readonly growthWindow: SourcingCanaryGrowthWindow;
-  /** The company-facts cache, shared so a scan reuses what a turn's estimate
-   * already fetched, exactly as the product's PostgreSQL cache is. */
-  store: InMemoryCompanyFactsStore | undefined;
+  /** The first turn's question bundle, when it asked one. */
   bundle:
     | Readonly<{
         agentReply: string;
         message: string;
-        questions: readonly (
-          SourcingChatOptionQuestion | SourcingChatQuestion
-        )[];
+        questions: readonly SourcingChatOptionQuestion[];
       }>
     | undefined;
-  /** The first turn's reply when it saved a checklist rather than asking. */
-  firstReply: string | undefined;
+  /** The sentence the policy answers the bundle's last free-text question
+   * with. */
+  readonly freeText: string;
+  /** How the answer policy settles a growth-timing question for this
+   * reference request. */
+  readonly growthWindow: SourcingCanaryGrowthWindow;
+  /** The persona the proposal stored: its spec, with the plan the scan runs. */
+  proposal: SourcingChecklistSpecV2 | undefined;
   /** The lineage tip's persisted rows: the scan's own, replaced by the
    * continuation's (parent rows carried plus its own) once "Find more" runs.
    * `source` is what a continuation of it would read from its parent. */
@@ -839,164 +644,57 @@ interface ChainState {
     | Readonly<{
         asOfDateUtc: string;
         rows: readonly InMemoryScanRow[];
-        source: InMemoryScanContinuationSource;
+        source: InMemoryExaScanContinuationSource;
       }>
     | undefined;
-  spec: SourcingChecklistSpec | undefined;
+  /** The company-facts cache, shared so a later scan reuses what an earlier
+   * one already looked up, exactly as the product's PostgreSQL cache is. */
+  readonly store: InMemoryCompanyFactsStore;
 }
 
-function newChain(growthWindow: SourcingCanaryGrowthWindow): ChainState {
+function newChain(
+  growthWindow: SourcingCanaryGrowthWindow,
+  freeText: string,
+  clock: CompanyFactsClockPort,
+): ChainState {
   return {
     bundle: undefined,
-    firstReply: undefined,
+    freeText,
     growthWindow,
+    proposal: undefined,
     scan: undefined,
-    spec: undefined,
-    store: undefined,
+    store: createInMemoryCompanyFactsStore(clock),
   };
 }
 
 /** A case that would read state an earlier case never produced. Nothing is
- * dispatched; the run stops on it. */
+ * dispatched; the case is recorded as skipped. */
 function missingStateInvocation(): SourcingCanaryInvocation {
-  return Object.freeze({
-    ...noSourcingCanaryFailureDetail,
-    crustCreditsUsed: 0,
-    errorCategory: "dependency_missing",
-    matchCount: null,
-    model: null,
-    observations: emptySourcingCanaryObservations(),
-    perRoundModelMs: Object.freeze([]),
-    perToolMs: Object.freeze([]),
-    schemaAccepted: false,
-    semanticAccepted: false,
-    tierHistogram: null,
-    toolCounts: Object.freeze({}),
-    usage: Object.freeze({
-      inputTokens: 0,
-      outputTokens: 0,
-      status: "unknown" as const,
-      toolCalls: 0,
-    }),
-  });
-}
-
-function specKindOf(
-  completion: CompleteSourcingChatTurnCommand | undefined,
-): SourcingCanaryObservations["specKind"] {
-  if (completion === undefined) return null;
-  if (completion.spec === null) return "none";
-  return isSourcingChecklistSpec(completion.spec) ? "checklist" : "legacy";
-}
-
-/** Whether a requirement's rule tree applies a company-class definition --
- * what "or other high-growth startups" becomes. */
-function hasDefinitionRequirement(spec: SourcingChecklistSpec): boolean {
-  let found = false;
-  for (const requirement of spec.requirements) {
-    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
-      if (predicate.kind === "employer_definition") found = true;
-    });
-  }
-  return found;
-}
-
-const poolLocationFields: ReadonlySet<string> = new Set([
-  "person_city",
-  "person_region",
-  "person_country",
-]);
-
-/** Whether the pool carries a person location the recruiter asked for --
- * what "based in NYC" becomes, rather than a judgement about the profile. */
-function hasPoolLocationFilter(spec: SourcingChecklistSpec): boolean {
-  return spec.filters.some(
-    (filter) =>
-      (filter.derived ?? null) === null && poolLocationFields.has(filter.field),
+  return noDispatchInvocation(
+    emptySourcingCanaryObservations(),
+    "dependency_missing",
   );
 }
 
-function savedChecklistSpec(
-  completion: CompleteSourcingChatTurnCommand | undefined,
-): SourcingChecklistSpec | undefined {
-  const spec = completion?.spec;
-  return spec !== null && spec !== undefined && isSourcingChecklistSpec(spec)
-    ? spec
-    : undefined;
-}
-
-async function checklistTurnFacts(
-  context: SourcingCanaryContext,
-  providers: SourcingCanaryProviders,
-  chain: ChainState,
-  ledger: SourcingCanaryCreditLedger,
-): Promise<LocalCompanyFacts> {
-  const facts = composeLocalCompanyFacts(
-    await providers.companyFactsProvider(context.crustApiKey),
-    ledger,
-    providers.companyFactsClock,
-    chain.store,
-  );
-  chain.store = facts.store;
-  return facts;
-}
-
-async function invokeQuestionsTurnCase(
-  context: SourcingCanaryContext,
-  providers: SourcingCanaryProviders,
-  chain: ChainState,
-  fixture: TurnFixture,
-  caseId: SourcingCanaryCaseId,
-): Promise<SourcingCanaryInvocation> {
-  const ledger = createSourcingCanaryCreditLedger(
-    planOf(caseId).crustCreditLimit,
-  );
-  const facts = await checklistTurnFacts(context, providers, chain, ledger);
-  const execution = await executeTurn(
-    context,
-    providers,
-    fixture,
-    ledger,
-    facts,
-    firstTurn,
-  );
-  const completion = execution.completion;
-  const questions = completion?.questions ?? null;
-  if (completion !== undefined && completion.spec === null && questions) {
-    chain.bundle = Object.freeze({
-      agentReply: completion.agentReply,
-      message: fixture.message,
-      questions,
-    });
-  } else {
-    const spec = savedChecklistSpec(completion);
-    if (spec !== undefined && completion !== undefined) {
-      chain.spec = spec;
-      chain.firstReply = completion.agentReply;
-    }
-  }
-  return turnInvocation(context, execution);
-}
-
-/** The follow-up turn that answers a question bundle: the deterministic
- * policy chooses each answer, the request door's composed message is
- * reproduced, and the first turn sits in `recentTurns` exactly as the claim
- * would carry it. */
-function answeredConversation(
-  bundle: NonNullable<ChainState["bundle"]>,
-  growthWindow: SourcingCanaryGrowthWindow,
-): Readonly<{
+/** The follow-up turn that answers a question bundle: the deterministic policy
+ * chooses each answer, the request door's composed message is reproduced, and
+ * the first turn sits in `recentTurns` exactly as the claim would carry it. */
+function answeredConversation(chain: ChainState): Readonly<{
   conversation: TurnConversation;
   defaultedCount: number;
+  freeTextCount: number;
 }> {
-  const { answers, defaultedCount } = answerSourcingChatQuestions(
-    bundle.questions,
-    growthWindow,
-  );
+  const bundle = chain.bundle;
+  if (bundle === undefined) throw new Error("No question bundle to answer.");
+  const { answers, defaultedCount, freeTextCount } =
+    answerSourcingChatQuestions(
+      bundle.questions,
+      chain.growthWindow,
+      chain.freeText,
+    );
   return Object.freeze({
     conversation: Object.freeze({
       answers,
-      baseSpec: null,
       message: composeAnsweredMessage(answers),
       recentTurns: Object.freeze([
         Object.freeze({
@@ -1008,140 +706,119 @@ function answeredConversation(
       ]),
     }),
     defaultedCount,
+    freeTextCount,
   });
 }
 
-async function invokeAnsweredTurnCase(
-  context: SourcingCanaryContext,
-  providers: SourcingCanaryProviders,
+/** Keeps what a finished turn leaves for the later cases of its chain. */
+function rememberTurn(
   chain: ChainState,
   fixture: TurnFixture,
-  caseId: SourcingCanaryCaseId,
-): Promise<SourcingCanaryInvocation> {
-  if (chain.bundle === undefined) {
-    return invokeEstimateFollowUpCase(
-      context,
-      providers,
-      chain,
-      fixture,
-      caseId,
-    );
+  completion: SourcingChatTurnEnvelopeCompletion | undefined,
+): void {
+  if (completion === undefined) return;
+  if (completion.turnIntent === "clarify" && completion.questions !== null) {
+    chain.bundle = Object.freeze({
+      agentReply: completion.agentReply,
+      message: fixture.message,
+      questions: completion.questions as readonly SourcingChatOptionQuestion[],
+    });
+    return;
   }
-  const { conversation, defaultedCount } = answeredConversation(
-    chain.bundle,
-    chain.growthWindow,
-  );
-  const ledger = createSourcingCanaryCreditLedger(
-    planOf(caseId).crustCreditLimit,
-  );
-  const facts = await checklistTurnFacts(context, providers, chain, ledger);
+  const spec = proposedSpec(completion);
+  if (spec !== undefined) chain.proposal = spec;
+}
+
+/** The first message of a reference request. Whether it asks or proposes is
+ * the agent's choice and recorded as a finding. */
+async function invokeClarifyTurnCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  ledger: ExaSpendLedger,
+  chain: ChainState,
+  fixture: TurnFixture,
+): Promise<SourcingCanaryInvocation> {
   const execution = await executeTurn(
     context,
     providers,
     fixture,
     ledger,
-    facts,
-    conversation,
+    firstTurn,
   );
-  const spec = savedChecklistSpec(execution.completion);
-  chain.spec = spec;
+  rememberTurn(chain, fixture, execution.completion);
+  return turnInvocation(context, execution);
+}
+
+/** The answered follow-up that proposes. When the first turn proposed without
+ * asking, there is nothing to answer and no turn is run. */
+async function invokeProposalTurnCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  ledger: ExaSpendLedger,
+  chain: ChainState,
+  fixture: TurnFixture,
+): Promise<SourcingCanaryInvocation> {
+  if (chain.proposal !== undefined) {
+    return noDispatchInvocation(
+      Object.freeze({
+        ...emptySourcingCanaryObservations(),
+        notApplicableReason: "proposal_already_made" as const,
+        proposalPresent: true,
+        queryPlanVariantCount: chain.proposal.queryPlan.variants.length,
+        turnIntent: "proposal" as const,
+      }),
+    );
+  }
+  if (chain.bundle === undefined) return missingStateInvocation();
+  const answered = answeredConversation(chain);
+  const execution = await executeTurn(
+    context,
+    providers,
+    fixture,
+    ledger,
+    answered.conversation,
+  );
+  rememberTurn(chain, fixture, execution.completion);
   return turnInvocation(
     context,
     execution,
     turnObservations(execution, {
-      defaultedQuestionCount: defaultedCount,
+      defaultedQuestionCount: answered.defaultedCount,
+      freeTextAnswerCount: answered.freeTextCount,
       questionCount: chain.bundle.questions.length,
     }),
   );
 }
 
-/** The SF second turn when the first turn saved a checklist without asking:
- * a follow-up on that saved version asking for the estimate. */
-async function invokeEstimateFollowUpCase(
+/** The SF request: one case, and when the agent answers with a bundle instead
+ * of a proposal, one answered follow-up under the same policy. */
+async function invokeTwoStepTurnCase(
   context: SourcingCanaryContext,
   providers: SourcingCanaryProviders,
+  ledger: ExaSpendLedger,
   chain: ChainState,
   fixture: TurnFixture,
-  caseId: SourcingCanaryCaseId,
 ): Promise<SourcingCanaryInvocation> {
-  const base = chain.spec;
-  const firstReply = chain.firstReply;
-  if (base === undefined || firstReply === undefined) {
-    return missingStateInvocation();
-  }
-  const ledger = createSourcingCanaryCreditLedger(
-    planOf(caseId).crustCreditLimit,
-  );
-  const facts = await checklistTurnFacts(context, providers, chain, ledger);
-  const execution = await executeTurn(
-    context,
-    providers,
-    fixture,
-    ledger,
-    facts,
-    Object.freeze({
-      answers: null,
-      baseSpec: base,
-      message: sfEstimateFollowUpMessage,
-      recentTurns: Object.freeze([
-        Object.freeze({
-          agentReply: firstReply,
-          answers: null,
-          memberMessage: fixture.message,
-          questions: null,
-        }),
-      ]),
-    }),
-  );
-  chain.spec = savedChecklistSpec(execution.completion) ?? base;
-  return turnInvocation(
-    context,
-    execution,
-    turnObservations(execution, {
-      defaultedQuestionCount: 0,
-      questionCount: 0,
-    }),
-  );
-}
-
-/** The NYC request: one turn, and when the agent answers with a bundle
- * instead of a spec, one answered follow-up under the same policy. */
-async function invokeNycTurnCase(
-  context: SourcingCanaryContext,
-  providers: SourcingCanaryProviders,
-  chain: ChainState,
-  fixture: TurnFixture,
-  caseId: SourcingCanaryCaseId,
-): Promise<SourcingCanaryInvocation> {
-  const ledger = createSourcingCanaryCreditLedger(
-    planOf(caseId).crustCreditLimit,
-  );
-  const facts = await checklistTurnFacts(context, providers, chain, ledger);
   let execution = await executeTurn(
     context,
     providers,
     fixture,
     ledger,
-    facts,
     firstTurn,
   );
-  let questionCount = 0;
-  let defaultedCount = 0;
-  const firstCompletion = execution.completion;
+  rememberTurn(chain, fixture, execution.completion);
+  let questionCount: number | null = null;
+  let defaultedCount: number | null = null;
+  let freeTextCount: number | null = null;
   if (
     execution.errorCategory === null &&
-    firstCompletion !== undefined &&
-    firstCompletion.spec === null &&
-    firstCompletion.questions !== null
+    execution.completion?.turnIntent === "clarify" &&
+    chain.bundle !== undefined
   ) {
-    const bundle = Object.freeze({
-      agentReply: firstCompletion.agentReply,
-      message: fixture.message,
-      questions: firstCompletion.questions,
-    });
-    questionCount = bundle.questions.length;
-    const answered = answeredConversation(bundle, chain.growthWindow);
+    questionCount = chain.bundle.questions.length;
+    const answered = answeredConversation(chain);
     defaultedCount = answered.defaultedCount;
+    freeTextCount = answered.freeTextCount;
     execution = mergeExecutions(
       execution,
       await executeTurn(
@@ -1149,56 +826,25 @@ async function invokeNycTurnCase(
         providers,
         fixture,
         ledger,
-        facts,
         answered.conversation,
       ),
     );
+    rememberTurn(chain, fixture, execution.completion);
   }
-  const spec = savedChecklistSpec(execution.completion);
-  chain.spec = spec;
   return turnInvocation(
     context,
     execution,
     turnObservations(execution, {
-      defaultedQuestionCount: questionCount === 0 ? null : defaultedCount,
-      questionCount: questionCount === 0 ? null : questionCount,
+      defaultedQuestionCount: defaultedCount,
+      freeTextAnswerCount: freeTextCount,
+      questionCount,
     }),
   );
 }
 
-/** Reserves each page's worst case before the paid call and returns the
- * unused part once the provider reports the actual cost, so a scan's many
- * pages are held to the cap they would actually spend rather than ten times
- * a worst case. */
-function ledgerGatedRunSearch(
-  inner: SourcingRunSearchPort,
-  ledger: SourcingCanaryCreditLedger,
-): SourcingRunSearchPort {
-  return Object.freeze({
-    provider: inner.provider,
-    search: async (
-      request: Parameters<SourcingRunSearchPort["search"]>[0],
-      context: Parameters<SourcingRunSearchPort["search"]>[1],
-    ) => {
-      if (!ledger.reserveSearchCall(sourcingCanaryRunSearchWorstCaseCredits)) {
-        return Object.freeze({
-          dispatched: false,
-          errorCode: "provider_rate_limited" as const,
-          metadata: Object.freeze({ creditsUsedMilli: null }),
-          outcome: "failed" as const,
-        });
-      }
-      const outcome = await inner.search(request, context);
-      ledger.settleSearchCall(
-        sourcingCanaryRunSearchWorstCaseCredits,
-        outcome.metadata.creditsUsedMilli === null
-          ? null
-          : outcome.metadata.creditsUsedMilli / 1000,
-      );
-      return outcome;
-    },
-  });
-}
+// ---------------------------------------------------------------------------
+// The scan cases
+// ---------------------------------------------------------------------------
 
 const scanRequestedMatchCount = 25;
 const scanPageSize = 100;
@@ -1215,43 +861,80 @@ const scanClock = {
   },
 };
 
+/** The approved persona with every variant asking for at most the canary's
+ * ten results, so each variant costs one base price however large the plan
+ * the model wrote. */
+export function clampedScanSpec(
+  spec: SourcingChecklistSpecV2,
+): SourcingChecklistSpecV2 {
+  return Object.freeze({
+    ...spec,
+    queryPlan: Object.freeze({
+      ...spec.queryPlan,
+      variants: spec.queryPlan.variants.map((variant) =>
+        Object.freeze({
+          ...variant,
+          numResults: Math.min(
+            variant.numResults,
+            sourcingCanaryScanMaxResultsPerVariant,
+          ),
+        }),
+      ),
+    }),
+  });
+}
+
 /** Drives one scan run -- a root scan, or a continuation of `continueFrom` --
- * through the real page loop against the real paged search and company-facts
- * provider. Both share the run's 30-credit cap and its own page budget, so a
- * continuation is held to the same bounds as the scan it extends. */
+ * through the real page loop against the real people search and company
+ * lookup, both behind the session's Exa ledger. The run holds its own ten-cent
+ * cap and two-variant budget, so a continuation is held to the same bounds as
+ * the scan it extends. */
 async function invokeScanRun(
   context: SourcingCanaryContext,
   providers: SourcingCanaryProviders,
+  ledger: ExaSpendLedger,
   chain: ChainState,
-  caseId: SourcingCanaryCaseId,
-  continueFrom: InMemoryScanContinuationSource | null,
+  continueFrom: InMemoryExaScanContinuationSource | null,
   asOfDateUtc: string,
 ): Promise<SourcingCanaryInvocation> {
-  const spec = chain.spec;
-  if (spec === undefined) return missingStateInvocation();
-  const ledger = createSourcingCanaryCreditLedger(
-    planOf(caseId).crustCreditLimit,
-  );
-  const search = ledgerGatedRunSearch(
-    await providers.runSearch(context.crustApiKey),
+  if (chain.proposal === undefined) return missingStateInvocation();
+  const spec = clampedScanSpec(chain.proposal);
+  const raw = await providers.exaPorts(context.exaApiKey);
+  const spentBefore = ledger.spentMicroUsd();
+  let companyCostMicroUsd = 0;
+  const companyLookup = ledgerGatedCompanyLookup(
+    raw.companyLookup,
     ledger,
+    (charged) => {
+      companyCostMicroUsd += charged;
+    },
   );
-  const facts = await checklistTurnFacts(context, providers, chain, ledger);
+  const search = ledgerGatedPeopleSearch(raw.peopleSearch, ledger);
   const jobId = randomUUID();
-  const run = createInMemoryScanRun({
+  const run = createInMemoryExaScanRun({
     continueFrom,
-    creditCapMilli: sourcingCanaryScanCreditCap * 1000,
+    costCapMicroUsd: sourcingCanaryScanCostCapMicroUsd,
     jobId,
     pageSize: scanPageSize,
     poolAsOfDate: asOfDateUtc,
     requestedMatchCount: scanRequestedMatchCount,
     runId: randomUUID(),
     specJson: spec,
+    variantCap: sourcingCanaryScanVariantCap,
   });
-  const outcome = await runInMemoryScan(
+  const outcome = await runInMemoryExaScan(
     run,
-    search,
-    facts.ports,
+    { companyLookup, search },
+    {
+      clock: providers.companyFactsClock,
+      // The page builds its own Exa provider over the lookup and the page's
+      // employers; this one answers for no employer.
+      provider: createExaCompanyFactsProvider(companyLookup, new Map(), {
+        correlationId: jobId,
+        now: () => new Date(),
+      }),
+      store: chain.store,
+    },
     scanClock,
     jobId,
   );
@@ -1266,10 +949,8 @@ async function invokeScanRun(
   }
   return Object.freeze({
     ...noSourcingCanaryFailureDetail,
-    crustCreditsUsed:
-      (snapshot.peopleCreditsUsedMilli + snapshot.companyCreditsUsedMilli) /
-      1000,
     errorCategory: completed ? null : "provider_failure",
+    exaCostMicroUsd: ledger.spentMicroUsd() - spentBefore,
     matchCount: snapshot.matchCount,
     model: null,
     observations: Object.freeze({
@@ -1280,12 +961,14 @@ async function invokeScanRun(
         near_miss: snapshot.nearMissCount,
       }),
       carriedCount: continueFrom === null ? null : snapshot.carriedCount,
-      companyCreditsUsed: snapshot.companyCreditsUsedMilli / 1000,
+      companyCostMicroUsd,
       hiddenCount: snapshot.hiddenCount,
       nearMissCount: snapshot.nearMissCount,
+      newPersonCount: run.persistedRows().length - snapshot.carriedCount,
       pageCount: snapshot.pageCount,
       scannedCount: snapshot.scannedCount,
       stopReason: completed ? outcome.stopReason : "failed",
+      variantCount: snapshot.variantIndices.length,
     }),
     perRoundModelMs: Object.freeze([]),
     perToolMs: Object.freeze([]),
@@ -1305,48 +988,50 @@ async function invokeScanRun(
 async function invokeScanCase(
   context: SourcingCanaryContext,
   providers: SourcingCanaryProviders,
+  ledger: ExaSpendLedger,
   chain: ChainState,
-  caseId: SourcingCanaryCaseId,
 ): Promise<SourcingCanaryInvocation> {
-  return invokeScanRun(context, providers, chain, caseId, null, todayUtc());
+  return invokeScanRun(context, providers, ledger, chain, null, todayUtc());
 }
 
 /**
  * "Find more" over the chain's scan: the product's continuation, run through
- * the same page loop. It applies `request_sourcing_run`'s eligibility -- the
- * parent completed on `target_reached`, `credit_cap` or `page_cap` with a real
- * `more_available` cursor -- and otherwise records the case as not applicable
+ * the same page loop. It applies the continuation door's eligibility -- the
+ * parent completed with a cursor in the `more_available` state that still names
+ * a variant of the plan -- and otherwise records the case as not applicable
  * without a provider call, since a refused continuation is a fact about the
- * pool, not a failure of the canary. It likewise makes no call when the scan's
- * Matches already meet the target: the web action's target is the lineage-wide
- * total, so there is nothing left to find. The child inherits the parent's
- * pool date, cursor and company-facts cache, and carries its rows forward.
+ * plan, not a failure of the canary. It likewise makes no call when the
+ * scan's Matches already meet the target. The child starts at the parent's next
+ * variant, inherits its pool date and company-facts cache and carries its rows
+ * forward.
  */
 async function invokeFindMoreCase(
   context: SourcingCanaryContext,
   providers: SourcingCanaryProviders,
+  ledger: ExaSpendLedger,
   chain: ChainState,
-  caseId: SourcingCanaryCaseId,
 ): Promise<SourcingCanaryInvocation> {
   const parent = chain.scan;
-  if (chain.spec === undefined || parent === undefined) {
+  if (chain.proposal === undefined || parent === undefined) {
     return missingStateInvocation();
   }
-  const refusal = inMemoryScanContinuationRefusal(parent.source);
+  const spec = clampedScanSpec(chain.proposal);
+  const refusal = inMemoryExaScanContinuationRefusal(parent.source, spec);
+  if (refusal === "continuation_unavailable") return missingStateInvocation();
   const notApplicableReason =
-    refusal === "no_cursor"
-      ? "no_cursor"
-      : refusal !== null
+    refusal === "plan_exhausted"
+      ? parent.source.stopReason === "pool_exhausted"
         ? "pool_exhausted"
-        : parent.source.matchCount >= scanRequestedMatchCount
-          ? "target_already_met"
-          : null;
+        : "plan_exhausted"
+      : parent.source.matchCount >= scanRequestedMatchCount
+        ? "target_already_met"
+        : null;
   if (notApplicableReason === null) {
     return invokeScanRun(
       context,
       providers,
+      ledger,
       chain,
-      caseId,
       parent.source,
       parent.asOfDateUtc,
     );
@@ -1358,62 +1043,57 @@ async function invokeFindMoreCase(
     else if (entry.row.band === "hidden") bands.hidden += 1;
   }
   return Object.freeze({
-    ...noSourcingCanaryFailureDetail,
-    crustCreditsUsed: 0,
-    errorCategory: null,
+    ...noDispatchInvocation(
+      Object.freeze({
+        ...emptySourcingCanaryObservations(),
+        bandHistogram: Object.freeze(bands),
+        carriedCount: 0,
+        companyCostMicroUsd: 0,
+        hiddenCount: bands.hidden,
+        nearMissCount: bands.near_miss,
+        newPersonCount: 0,
+        notApplicableReason,
+        pageCount: 0,
+        scannedCount: 0,
+        stopReason: parent.source.stopReason,
+        variantCount: 0,
+      }),
+    ),
     matchCount: bands.match,
-    model: null,
-    observations: Object.freeze({
-      ...emptySourcingCanaryObservations(),
-      bandHistogram: Object.freeze(bands),
-      carriedCount: 0,
-      companyCreditsUsed: 0,
-      hiddenCount: bands.hidden,
-      nearMissCount: bands.near_miss,
-      notApplicableReason,
-      pageCount: 0,
-      scannedCount: 0,
-      stopReason: parent.source.stopReason,
-    }),
-    perRoundModelMs: Object.freeze([]),
-    perToolMs: Object.freeze([]),
-    schemaAccepted: true,
-    semanticAccepted: true,
-    tierHistogram: null,
-    toolCounts: Object.freeze({}),
-    usage: Object.freeze({
-      inputTokens: 0,
-      outputTokens: 0,
-      status: "reported" as const,
-      toolCalls: 0,
-    }),
   });
 }
 
-/** Widens the first tenure requirement's allowance, the edit a recruiter
- * makes when a near-miss is close enough to count. A spec with no tenure
- * requirement is rescored unchanged: the zero-cost re-check is the point,
- * not the edit. */
-function widenedForRescore(spec: SourcingChecklistSpec): SourcingChecklistSpec {
-  const target = spec.requirements.find(
-    (requirement) =>
-      requirement.rule.kind === "role_tenure_months" ||
-      requirement.rule.kind === "company_tenure_months" ||
-      requirement.rule.kind === "years_of_experience",
-  );
-  if (target === undefined) return spec;
-  const edited = setSourcingChecklistAllowance(spec, target.id, {
-    max: 24,
-    min: 12,
+/** Widens the first tolerance-bearing requirement's allowance, the edit a
+ * recruiter makes when a near-miss is close enough to count. A persona with
+ * none is rescored unchanged: the zero-cost re-check is the point, not the
+ * edit. */
+export function widenedForRescore(
+  spec: SourcingChecklistSpecV2,
+): SourcingChecklistSpecV2 {
+  const target = spec.requirements.find((requirement) => {
+    const unit = sourcingChecklistAllowanceUnit(requirement.rule);
+    return unit === "months" || unit === "years";
   });
-  return edited.ok ? edited.spec : spec;
+  if (target === undefined) return spec;
+  const years = sourcingChecklistAllowanceUnit(target.rule) === "years";
+  return Object.freeze({
+    ...spec,
+    requirements: spec.requirements.map((requirement) =>
+      requirement.id === target.id
+        ? {
+            ...requirement,
+            allowance: years ? { max: 3, min: 2 } : { max: 24, min: 12 },
+          }
+        : requirement,
+    ),
+  });
 }
 
 async function invokeRescoreCase(
   chain: ChainState,
 ): Promise<SourcingCanaryInvocation> {
-  const { scan, spec, store } = chain;
-  if (spec === undefined || scan === undefined || store === undefined) {
+  const { proposal, scan } = chain;
+  if (proposal === undefined || scan === undefined) {
     return missingStateInvocation();
   }
   // A rescore composes no provider port: its only dependency is the company
@@ -1427,18 +1107,18 @@ async function invokeRescoreCase(
   const rescore = createInMemoryRescore(scan.rows, claimToken);
   const persisted = await runInMemoryRescore(
     rescore,
-    { loadCompanyFacts: store.loadCompanyFacts },
+    { loadCompanyFacts: chain.store.loadCompanyFacts },
     jobId,
     claimToken,
-    widenedForRescore(spec),
+    widenedForRescore(proposal),
     scan.asOfDateUtc,
   );
   const bands = rescore.rescoredBands();
   const errorCategory = persisted ? null : "provider_failure";
   return Object.freeze({
     ...noSourcingCanaryFailureDetail,
-    crustCreditsUsed: 0,
     errorCategory,
+    exaCostMicroUsd: 0,
     matchCount: bands["match"] ?? 0,
     model: null,
     observations: Object.freeze({
@@ -1465,8 +1145,8 @@ async function invokeRescoreCase(
 }
 
 /** A hand-written judgement requirement, standing for the fuzzy condition no
- * catalog field or company fact answers. Synthetic: it is asked of real scan
- * survivors but names nobody. */
+ * company fact answers. Synthetic: it is asked of real scan survivors but
+ * names nobody. */
 const nycJudgementRequirementText =
   "Has carried a quota in an outbound sales development role.";
 const nycJudgementRequirementLabel = "Carried a sales development quota";
@@ -1481,32 +1161,41 @@ async function invokeNycJudgementCase(
   providers: SourcingCanaryProviders,
   chain: ChainState,
 ): Promise<SourcingCanaryInvocation> {
-  const { scan, spec, store } = chain;
-  if (spec === undefined || scan === undefined || store === undefined) {
+  const { proposal, scan } = chain;
+  if (proposal === undefined || scan === undefined) {
     return missingStateInvocation();
   }
-  const judgementSpec = sourcingSearchSpecSchema.parse({
-    ...spec,
+  const judgementSpec = sourcingChecklistSpecV2Schema.parse({
+    ...proposal,
     requirements: [
-      ...spec.requirements,
+      ...proposal.requirements,
       {
         allowance: { max: null, min: null },
         id: nycJudgementRequirementId,
         label: nycJudgementRequirementLabel,
-        origin: "member",
-        rule: { kind: "judgement", text: nycJudgementRequirementText },
+        origin: "chosen",
+        rule: {
+          companyIds: null,
+          definitionId: null,
+          kind: "judgement",
+          max: null,
+          min: null,
+          minMonths: null,
+          quantifier: null,
+          scope: null,
+          text: nycJudgementRequirementText,
+          value: null,
+          values: null,
+        },
       },
     ],
   });
-  if (!isSourcingChecklistSpec(judgementSpec)) {
-    return missingStateInvocation();
-  }
 
   // Stage the code survivors exactly as the scan worker does for a version
   // with a judgement criterion: everything the code checks did not hide is
   // held for the judge, with the evidence the code produced.
-  const companyFacts = await store.loadCompanyFacts(
-    "crust",
+  const companyFacts = await chain.store.loadCompanyFacts(
+    "exa",
     collectEmployerCompanyIds(scan.rows.map((entry) => entry.row)),
   );
   const evaluated = evaluateSourcingChecklist(
@@ -1515,7 +1204,7 @@ async function invokeNycJudgementCase(
       profileJson: entry.row.profileJson,
       providerRank: entry.row.providerRank,
     })),
-    { asOfDateUtc: scan.asOfDateUtc, companyFacts },
+    { asOfDateUtc: scan.asOfDateUtc, companyFacts, provider: "exa" },
   );
   const survivors: CanaryEvaluationEntry[] = [];
   scan.rows.forEach((entry, index) => {
@@ -1605,8 +1294,8 @@ async function invokeNycJudgementCase(
       : "provider_failure";
   return Object.freeze({
     ...noSourcingCanaryFailureDetail,
-    crustCreditsUsed: 0,
     errorCategory,
+    exaCostMicroUsd: 0,
     matchCount: scoredCount,
     model: context.profileJudgementPrompt.model,
     observations: Object.freeze({
@@ -1632,72 +1321,10 @@ async function invokeNycJudgementCase(
 }
 
 // ---------------------------------------------------------------------------
-// The cohort's own fixture content: the seven F4-F13 turn cases are lifted
-// from `packages/integrations/test/fixtures/sourcing-chat-evaluation.json`'s
-// reviewed cases so this canary's synthetic inputs are not invented fresh; the
-// two reference requests are the plan's own section 10 wording, verbatim.
+// The cohort's own fixture content: the two plain turns are short synthetic
+// questions; the two reference requests are the plan's own section 10 wording,
+// verbatim.
 // ---------------------------------------------------------------------------
-
-const foundingAeMustHave: SourcingChatTurnSourceLine = Object.freeze({
-  kind: "role_brain" as const,
-  ordinal: 0,
-  section: "must_have",
-  text: "Founding sales experience closing enterprise deals.",
-});
-
-type LegacyTurnCaseId =
-  | "simple_turn"
-  | "vague_explore_values"
-  | "vague_find_companies"
-  | "vague_preview_people"
-  | "vague_resolve"
-  | "vague_web_search"
-  | "zero_result_repair";
-
-const turnFixtures: Record<LegacyTurnCaseId, TurnFixture> = {
-  simple_turn: Object.freeze({
-    companyName: "Warp",
-    message: "senior engineers in NY",
-    roleBrainItems: Object.freeze([foundingAeMustHave]),
-    roleTitle: "Founding Account Executive",
-  }),
-  vague_explore_values: Object.freeze({
-    companyName: "Warp",
-    message: "Find founding AEs",
-    roleBrainItems: Object.freeze([]),
-    roleTitle: "Founding Account Executive",
-  }),
-  vague_find_companies: Object.freeze({
-    companyName: "Warp",
-    message: "Find engineers from high-growth startups",
-    roleBrainItems: Object.freeze([]),
-    roleTitle: "Founding Account Executive",
-  }),
-  vague_preview_people: Object.freeze({
-    companyName: "Warp",
-    message: "sales people",
-    roleBrainItems: Object.freeze([]),
-    roleTitle: "Founding Account Executive",
-  }),
-  vague_resolve: Object.freeze({
-    companyName: "Warp",
-    message: "people who used to work at Ramp",
-    roleBrainItems: Object.freeze([]),
-    roleTitle: "Founding Account Executive",
-  }),
-  vague_web_search: Object.freeze({
-    companyName: "Warp",
-    message: "Find engineers at YC W21 companies",
-    roleBrainItems: Object.freeze([]),
-    roleTitle: "Founding Account Executive",
-  }),
-  zero_result_repair: Object.freeze({
-    companyName: "Warp",
-    message: "senior salespeople based in Nowhereville",
-    roleBrainItems: Object.freeze([]),
-    roleTitle: "Founding Account Executive",
-  }),
-};
 
 const softwareEngineerBrainLine: SourcingChatTurnSourceLine = Object.freeze({
   kind: "role_brain" as const,
@@ -1713,9 +1340,27 @@ const sdrBrainLine: SourcingChatTurnSourceLine = Object.freeze({
   text: "Outbound prospecting experience.",
 });
 
+const plainAnswerFixture: TurnFixture = Object.freeze({
+  companyName: "Warp",
+  jobDescription: null,
+  message: "Which companies compete with Warp?",
+  roleBrainItems: Object.freeze([sdrBrainLine]),
+  roleTitle: "Sales Development Representative",
+});
+
+const vagueWebSearchFixture: TurnFixture = Object.freeze({
+  companyName: "Warp",
+  jobDescription: null,
+  message: "Find engineers at YC W21 companies",
+  roleBrainItems: Object.freeze([]),
+  roleTitle: "Software Engineer",
+});
+
 /** Plan section 10.2, verbatim. */
 const sfEngineersFixture: TurnFixture = Object.freeze({
   companyName: "Warp",
+  jobDescription:
+    "Warp is hiring a Software Engineer in San Francisco. You will build and ship product features end to end.",
   message:
     "find me software engineers in SF who have worked at robinhood, palantir, or other high growth startups. They should have vested some equity at their current company but not stuck at the same company for too long.",
   roleBrainItems: Object.freeze([softwareEngineerBrainLine]),
@@ -1725,65 +1370,111 @@ const sfEngineersFixture: TurnFixture = Object.freeze({
 /** Plan section 10.1, verbatim. */
 const nycSdrFixture: TurnFixture = Object.freeze({
   companyName: "Warp",
+  jobDescription:
+    "Warp is hiring a Sales Development Representative in New York. You will research prospects, run outbound sequences and book meetings for account executives.",
   message:
     "SDRs who have worked at Ramp or other high growth startups based in NYC that have been at their current role for 1-2 years and have been promoted once.",
   roleBrainItems: Object.freeze([sdrBrainLine]),
   roleTitle: "Sales Development Representative",
 });
 
+/** The sentence the answer policy gives the last free-text question of each
+ * request. */
+const nycFreeTextAnswer =
+  "Keep it to people who have carried a quota in an outbound role.";
+const sfFreeTextAnswer = "Leave out people at staffing agencies.";
+
+/** Marks a case whose ledger refused a call. The refusal is a budget failure,
+ * not a quality finding: the run stops on it and the evidence names it. */
+function withLedgerFinding(
+  invocation: SourcingCanaryInvocation,
+  refusalsBefore: number,
+  ledger: ExaSpendLedger,
+): SourcingCanaryInvocation {
+  if (ledger.refusals() === refusalsBefore) return invocation;
+  return Object.freeze({
+    ...invocation,
+    errorCategory: "credits",
+    errorCode: exaBudgetExhaustedCode,
+    failureReason: null,
+    schemaAccepted: false,
+    semanticAccepted: false,
+  });
+}
+
 export function createInvoker(
   context: SourcingCanaryContext,
   providers: SourcingCanaryProviders = systemSourcingCanaryProviders,
+  exaCapMicroUsd: number = defaultExaSessionCapMicroUsd,
 ): (caseId: SourcingCanaryCaseId) => Promise<SourcingCanaryInvocation> {
-  // The in-memory state the dependent cases share, one chain per reference
-  // request. It lives only as long as this invoker, i.e. one execute run.
-  // The NYC request is answered "today" to reproduce the reference method
-  // (plan section 5.3); the SF request "while there".
+  // One Exa ledger for the whole session, however many cases it runs, and the
+  // in-memory state the dependent cases share, one chain per reference
+  // request. They live only as long as this invoker, i.e. one execute run. The
+  // NYC request is answered "today" to reproduce the reference method (plan
+  // section 5.3); the SF request "while there".
+  const ledger = createExaSpendLedger(exaCapMicroUsd);
   const chains: Record<ChainName, ChainState> = {
-    nyc: newChain("today"),
-    sf: newChain("while_there"),
+    nyc: newChain("today", nycFreeTextAnswer, providers.companyFactsClock),
+    sf: newChain("while_there", sfFreeTextAnswer, providers.companyFactsClock),
   };
-  return async (caseId) => {
+  const run = async (
+    caseId: SourcingCanaryCaseId,
+  ): Promise<SourcingCanaryInvocation> => {
     switch (caseId) {
-      case "run_100_with_judgement":
-        return invokeRunCase(context, providers);
-      case "sf_engineers_questions_turn":
-        return invokeQuestionsTurnCase(
+      case "plain_answer_turn":
+        return invokePlainTurnCase(
           context,
           providers,
-          chains.sf,
-          sfEngineersFixture,
-          caseId,
+          ledger,
+          plainAnswerFixture,
         );
-      case "sf_engineers_answered_turn":
-        return invokeAnsweredTurnCase(
+      case "vague_web_search_turn":
+        return invokePlainTurnCase(
           context,
           providers,
-          chains.sf,
-          sfEngineersFixture,
-          caseId,
+          ledger,
+          vagueWebSearchFixture,
         );
-      case "sf_engineers_scan":
-        return invokeScanCase(context, providers, chains.sf, caseId);
-      case "sf_engineers_rescore":
-        return invokeRescoreCase(chains.sf);
-      case "nyc_sdr_turn":
-        return invokeNycTurnCase(
+      case "nyc_sdr_clarify_turn":
+        return invokeClarifyTurnCase(
           context,
           providers,
+          ledger,
           chains.nyc,
           nycSdrFixture,
-          caseId,
+        );
+      case "nyc_sdr_proposal_turn":
+        return invokeProposalTurnCase(
+          context,
+          providers,
+          ledger,
+          chains.nyc,
+          nycSdrFixture,
         );
       case "nyc_sdr_scan":
-        return invokeScanCase(context, providers, chains.nyc, caseId);
+        return invokeScanCase(context, providers, ledger, chains.nyc);
       case "nyc_sdr_find_more":
-        return invokeFindMoreCase(context, providers, chains.nyc, caseId);
+        return invokeFindMoreCase(context, providers, ledger, chains.nyc);
       case "nyc_sdr_judgement":
         return invokeNycJudgementCase(context, providers, chains.nyc);
-      default:
-        return invokeTurnCase(context, providers, turnFixtures[caseId], caseId);
+      case "nyc_sdr_rescore":
+        return invokeRescoreCase(chains.nyc);
+      case "sf_engineers_turn":
+        return invokeTwoStepTurnCase(
+          context,
+          providers,
+          ledger,
+          chains.sf,
+          sfEngineersFixture,
+        );
+      case "sf_engineers_scan":
+        return invokeScanCase(context, providers, ledger, chains.sf);
     }
+  };
+  return async (caseId) => {
+    planOf(caseId);
+    const refusalsBefore = ledger.refusals();
+    return withLedgerFinding(await run(caseId), refusalsBefore, ledger);
   };
 }
 
@@ -1791,21 +1482,21 @@ export function createInvoker(
  * evidence test can prove none of them reaches the report. */
 export function sourcingCanarySyntheticInputs(): readonly string[] {
   return Object.freeze([
-    foundingAeMustHave.text,
     softwareEngineerBrainLine.text,
     sdrBrainLine.text,
-    sfEstimateFollowUpMessage,
     nycJudgementRequirementText,
     nycJudgementRequirementLabel,
     nycJudgementRequirementId,
-    ...runCaseSpec.filters.flatMap((filter) => [...filter.values]),
-    ...runCaseSpec.ranking.map((criterion) => criterion.text),
+    nycFreeTextAnswer,
+    sfFreeTextAnswer,
     ...[
-      ...Object.values(turnFixtures),
+      plainAnswerFixture,
+      vagueWebSearchFixture,
       sfEngineersFixture,
       nycSdrFixture,
     ].flatMap((fixture) => [
       fixture.companyName,
+      ...(fixture.jobDescription === null ? [] : [fixture.jobDescription]),
       fixture.message,
       fixture.roleTitle,
       ...fixture.roleBrainItems.map((item) => item.text),
@@ -1852,22 +1543,22 @@ export function evidenceContents(
           }
         : {}),
       cohort: rehearsal?.cases ?? sourcingCanaryCases,
+      // The session's Exa spend, as the ledger charged it case by case: the
+      // cap it ran under and what the cases cost, so a stopped run still shows
+      // how far it got.
+      exaSpend: {
+        capMicroUsd: Math.round(report.reservation.exaUsdCap * 1_000_000),
+        spentMicroUsd: report.cases.reduce(
+          (sum, item) => sum + item.exaCostMicroUsd,
+          0,
+        ),
+      },
       formatVersion:
         phase === "rehearsal"
           ? sourcingCanaryRehearsalFormat
           : phase === "attempt"
             ? sourcingCanaryAttemptFormat
-            : phase === "continuation"
-              ? sourcingCanaryContinuationFormat
-              : "local-sourcing-canary-v1",
-      ...(phase === "continuation"
-        ? {
-            predecessorEvidence: {
-              path: localSourcingCanaryPredecessorEvidenceRepoPath,
-              sha256: localSourcingCanaryPredecessorEvidenceSha256,
-            },
-          }
-        : {}),
+            : sourcingCanaryExecuteFormat,
       ...(phase === "attempt" && attempt !== undefined
         ? {
             predecessorEvidence: {
@@ -1887,6 +1578,7 @@ export function evidenceContents(
 function systemDependencies(
   expectedCommit: string,
   phase: SourcingCanaryPhase,
+  exaCapMicroUsd: number,
   attempt?: SourcingCanaryAttemptTarget,
   rehearsal?: Readonly<{
     out: string;
@@ -1899,7 +1591,11 @@ function systemDependencies(
       if (context !== approvedContext || approvedContext === undefined) {
         throw new Error("Sourcing canary preflight failed.");
       }
-      return createInvoker(approvedContext);
+      return createInvoker(
+        approvedContext,
+        systemSourcingCanaryProviders,
+        exaCapMicroUsd,
+      );
     },
     now: () => new Date(),
     preflight: async () => {
@@ -1939,7 +1635,7 @@ function systemDependencies(
 }
 
 const sourcingCanaryUsage =
-  "Usage: pnpm local:sourcing:canary -- preview | execute --confirm-reviewed-f14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-s7-continuation <commit> workspace-owner workflows-openai-project | attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> <commit> workspace-owner workflows-openai-project | rehearse --cases <case-id,case-id,...> --out <path-outside-docs>.json workspace-owner workflows-openai-project";
+  "Usage: pnpm local:sourcing:canary -- preview | execute --confirm-reviewed-pro-490 <commit> workspace-owner workflows-openai-project | attempt --confirm-reviewed-pro-490-attempt <N> <predecessor-sha256> <commit> workspace-owner workflows-openai-project | rehearse --cases <case-id,case-id,...> --out <path-outside-canary-evidence>.json workspace-owner workflows-openai-project; any live form accepts --exa-cap-usd <dollars> to change the five-dollar Exa session cap";
 
 /** The comma-separated ids an operator typed, or null when the list is empty,
  * carries an empty item or repeats one. */
@@ -1952,31 +1648,37 @@ function parseRehearsalCaseIds(value: string): readonly string[] | null {
 }
 
 export async function runSourcingCanaryCli(
-  arguments_: readonly string[],
+  rawArguments: readonly string[],
   dependencies?: SourcingCanaryDependencies,
 ): Promise<number> {
-  const parsedArguments =
-    arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
+  const withoutSeparator =
+    rawArguments[0] === "--" ? rawArguments.slice(1) : rawArguments;
+  // The only way to change the Exa session cap is this flag, and a malformed
+  // one is refused rather than defaulted.
+  const capFlag = extractExaCapUsdFlag(withoutSeparator);
+  if (!capFlag.ok) {
+    console.error(capFlag.message);
+    console.error(sourcingCanaryUsage);
+    return 2;
+  }
+  const parsedArguments = capFlag.args;
+  const exaCapMicroUsd = capFlag.capMicroUsd ?? defaultExaSessionCapMicroUsd;
   // A zero-argument invocation defaults to `preview` (unlike A14/A15's named
   // phases, this cohort has exactly one always-safe default mode), but an
-  // explicit mode name must otherwise match one of the five forms exactly.
+  // explicit mode name must otherwise match one of the four forms exactly.
   const mode = parsedArguments.length === 0 ? "preview" : parsedArguments[0];
   if (
     (mode !== "preview" &&
       mode !== "execute" &&
-      mode !== "continue" &&
       mode !== "attempt" &&
       mode !== "rehearse") ||
     (mode === "preview" && parsedArguments.length > 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-f14")) ||
-    (mode === "continue" &&
-      (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-s7-continuation")) ||
+        parsedArguments[1] !== "--confirm-reviewed-pro-490")) ||
     (mode === "attempt" &&
       (parsedArguments.length !== 7 ||
-        parsedArguments[1] !== "--confirm-reviewed-s7-attempt")) ||
+        parsedArguments[1] !== "--confirm-reviewed-pro-490-attempt")) ||
     (mode === "rehearse" &&
       (parsedArguments.length !== 7 ||
         parsedArguments[1] !== "--cases" ||
@@ -2038,11 +1740,9 @@ export async function runSourcingCanaryCli(
   const phase: SourcingCanaryPhase =
     mode === "attempt"
       ? "attempt"
-      : mode === "continue"
-        ? "continuation"
-        : mode === "rehearse"
-          ? "rehearsal"
-          : "initial";
+      : mode === "rehearse"
+        ? "rehearsal"
+        : "initial";
   // An attempt carries its number and the predecessor's hash before the
   // commit and the two authorization words; a rehearsal has no commit, and its
   // authorization words follow its two flags.
@@ -2062,9 +1762,16 @@ export async function runSourcingCanaryCli(
       project: parsedArguments[4 + offset] ?? "unconfirmed",
     }),
     dependencies ??
-      systemDependencies(expectedCommit ?? "", phase, attempt, rehearsal),
+      systemDependencies(
+        expectedCommit ?? "",
+        phase,
+        exaCapMicroUsd,
+        attempt,
+        rehearsal,
+      ),
     cases,
     phase,
+    exaCapMicroUsd,
   );
   console.log(JSON.stringify({ ...report, cohort: cases }, null, 2));
   return report.status === "passed" || report.status === "preview" ? 0 : 1;

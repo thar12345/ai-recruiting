@@ -14,9 +14,10 @@ import {
  * S7 (PRO-306). Scores the runs `pnpm local:ai:sourcing-chat:record -- ... --out`
  * wrote and prints the model comparison the plan asks the owner to confirm:
  * for each model and effort, the pass rate (a turn that completed through
- * `runSourcingChatTurn` and met its own case's `expect`), the median and 95th
- * percentile latency per turn, and the cost per turn at the dated OpenAI
- * prices.
+ * `runSourcingChatTurn` and met its own case's `expect`, including the question
+ * count a clarify turn implies and the proposal a proposal turn carries), the
+ * median and 95th percentile latency per turn, the cost per turn at the dated
+ * OpenAI prices and the Exa dollars per turn.
  *
  * Provider-free and read-only: it reads local result files, recomputes every
  * score from the stored per-turn observations rather than trusting a stored
@@ -39,20 +40,12 @@ const defaultFixturePath = fileURLToPath(
 const evalKinds: ReadonlySet<string> = new Set<EvalKind>([
   "acknowledge",
   "answer",
-  "checklist",
   "clarify",
-  "legacy",
   "proposal",
-  "questions",
   "refused",
 ]);
 const evalToolNames: ReadonlySet<string> = new Set<EvalToolName>([
   "company_lookup",
-  "estimate_checklist",
-  "explore_values",
-  "find_companies",
-  "preview_people",
-  "resolve",
   "web_search",
 ]);
 
@@ -78,6 +71,25 @@ export interface ComparisonRow {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Whether the text is a run file from before the Exa chat: its turns carry
+ * `crustCreditsMilli` and no `exaCostMicroUsd`, and its kinds and tools are the
+ * previous envelope's. It is gitignored scratch output and is refused rather than
+ * scored against the new expectations. */
+export function isCrustEraRunFile(text: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return (
+      isRecord(parsed) &&
+      Array.isArray(parsed["results"]) &&
+      parsed["results"].some(
+        (entry) => isRecord(entry) && "crustCreditsMilli" in entry,
+      )
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Parses one result file, or returns null when it is not one -- a stray file
@@ -108,7 +120,7 @@ export function parseEvalRunFile(text: string): EvalRunFile | null {
       isRecord(entry) &&
       typeof entry["caseId"] === "string" &&
       typeof entry["durationMs"] === "number" &&
-      typeof entry["crustCreditsMilli"] === "number" &&
+      typeof entry["exaCostMicroUsd"] === "number" &&
       isRecord(entry["expect"]) &&
       isRecord(entry["usage"]) &&
       Array.isArray(entry["toolsUsed"]),
@@ -211,15 +223,15 @@ export function formatComparisonMarkdown(
   rows: readonly ComparisonRow[],
 ): string {
   const header =
-    "| Model and effort | Turns | Pass rate | p50 | p95 | Cost per turn | Total | Crust credits per turn | Kind misses | Tool misses |";
+    "| Model and effort | Turns | Pass rate | p50 | p95 | Cost per turn | Total | Exa $ per turn | Kind misses | Question-count misses | Proposal misses | Tool misses |";
   const divider =
-    "| ---------------- | ----- | --------- | --- | --- | ------------- | ----- | ---------------------- | ----------- | ----------- |";
+    "| ---------------- | ----- | --------- | --- | --- | ------------- | ----- | -------------- | ----------- | --------------------- | --------------- | ----------- |";
   const lines = rows.map((row) => {
     const { summary } = row;
     const note = row.status === "completed" ? "" : " (stopped early)";
     const unpriced =
       summary.unpricedTurns === 0 ? "" : ` (${summary.unpricedTurns} unpriced)`;
-    return `| ${row.label}${note} | ${summary.cases} | ${summary.passed}/${summary.cases} (${percent(summary.passRate)}) | ${seconds(summary.latencyP50Ms)} | ${seconds(summary.latencyP95Ms)} | ${usd(summary.costPerTurnUsd)}${unpriced} | ${usd(summary.totalUsd, 2)} | ${summary.crustCreditsPerTurn.toFixed(2)} | ${summary.kindMisses} | ${summary.toolMisses} |`;
+    return `| ${row.label}${note} | ${summary.cases} | ${summary.passed}/${summary.cases} (${percent(summary.passRate)}) | ${seconds(summary.latencyP50Ms)} | ${seconds(summary.latencyP95Ms)} | ${usd(summary.costPerTurnUsd)}${unpriced} | ${usd(summary.totalUsd, 2)} | ${usd(summary.exaUsdPerTurn, 4)} | ${summary.kindMisses} | ${summary.questionCountMisses} | ${summary.proposalMisses} | ${summary.toolMisses} |`;
   });
   return [header, divider, ...lines].join("\n");
 }
@@ -264,7 +276,11 @@ export function main(
     }
     const run = parseEvalRunFile(text);
     if (run === null) {
-      console.error(`${file} is not a sourcing chat eval run result.`);
+      console.error(
+        isCrustEraRunFile(text)
+          ? `${file} is a run from before the Exa chat (its turns carry Crust credits, not Exa dollars) and cannot be compared. Record it again.`
+          : `${file} is not a sourcing chat eval run result.`,
+      );
       return 1;
     }
     if (expectations === null) {
