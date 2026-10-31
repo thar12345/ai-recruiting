@@ -452,8 +452,22 @@ async function turnRow(owner: Client, turnId: string): Promise<TurnRow> {
   return row;
 }
 
+/** JSON with object keys in sorted order, so two values that differ only in
+ * key order (a database row, a jsonb document) compare equal. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, entry: unknown) =>
+    isRecord(entry)
+      ? Object.fromEntries(
+          Object.entries(entry).sort(([left], [right]) =>
+            left < right ? -1 : left > right ? 1 : 0,
+          ),
+        )
+      : entry,
+  );
+}
+
 function same(actual: unknown, expected: unknown): void {
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) fail();
+  if (canonicalJson(actual) !== canonicalJson(expected)) fail();
 }
 
 async function versionCount(
@@ -567,7 +581,6 @@ async function exercise(
   );
   if (proposal.result_version_id === null) fail();
   const stored = await owner.query<{
-    criteria: string;
     current_version_id: string | null;
     filters_display_text: string;
     plan_is_spec_copy: boolean;
@@ -579,22 +592,34 @@ async function exercise(
        version_row.query_plan_json = version_row.filters_json -> 'queryPlan'
          as plan_is_spec_copy,
        version_row.filters_display_text,
-       strategy_row.current_version_id,
-       (select pg_catalog.count(*)::text
-        from private.sourcing_version_judgement_criteria(version_row.id)) as criteria
+       strategy_row.current_version_id
      from app.strategy_versions as version_row
      join app.strategies as strategy_row on strategy_row.id = version_row.strategy_id
      where version_row.id = $1::uuid`,
     [proposal.result_version_id],
   );
   same(stored.rows[0], {
-    criteria: "1",
     current_version_id: proposal.result_version_id,
     filters_display_text: "1 search variant, up to 100 results each",
     plan_is_spec_copy: true,
     prompt_text: promptText,
     schema_version: "2",
   });
+
+  // The judgement requirement of a v2 spec still projects into criteria. The
+  // helper is granted to no runtime role, so it is read as the migrator.
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    const criteria = await owner.query<{ count: string }>(
+      `select pg_catalog.count(*)::text as count
+       from private.sourcing_version_judgement_criteria($1::uuid)`,
+      [proposal.result_version_id],
+    );
+    same(criteria.rows[0]?.count, "1");
+  } finally {
+    await owner.query("rollback");
+  }
 
   // The Sourcing tab still reads the thread, its v2 version and the turns.
   const reloaded = await loadSourcingWorkspace(
