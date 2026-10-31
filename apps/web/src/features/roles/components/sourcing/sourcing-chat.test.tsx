@@ -121,6 +121,7 @@ function turn(overrides: Partial<Turn> = {}): Turn {
     questions: null,
     resultVersionId: null,
     runStatus: null,
+    searchStartable: false,
     status: "succeeded",
     webSources: [],
     ...overrides,

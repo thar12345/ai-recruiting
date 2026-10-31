@@ -33,11 +33,10 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import type {
-  SourcingActivationActionState,
-  SourcingApprovalActionState,
   SourcingChatActionState,
   SourcingChatAnswerActionState,
   SourcingChatStopActionState,
+  SourcingProposalApproveActionErrorCode,
   SourcingProposalApproveActionState,
   SourcingRunActionState,
   SourcingRescoreActionState,
@@ -64,87 +63,6 @@ const decimalLockSchema = z
       decimalLockPattern.test(value) && BigInt(value) <= maximumPostgresBigint,
   );
 
-const activationInputSchema = z
-  .object({
-    roleId: z.uuid(),
-    roleLockVersion: decimalLockSchema,
-    timeZone: z.string().min(1).max(255),
-    companyId: z.uuid(),
-    roleBrainVersionId: z.uuid(),
-    companyBrainVersionId: z.union([z.literal(""), z.uuid()]),
-    strategyId: z.uuid(),
-    strategyVersionId: z.uuid(),
-    strategyLockVersion: decimalLockSchema,
-    idempotencyKey: z.uuid(),
-  })
-  .strict();
-
-/** The posted view fence is passed unchanged to the protected transition. */
-export async function activateRoleForSourcingAction(
-  _previousState: SourcingActivationActionState,
-  formData: FormData,
-): Promise<SourcingActivationActionState> {
-  const actor = await requireActiveMember();
-  const input = activationInputSchema.safeParse(
-    exactFormData(
-      formData,
-      new Set([
-        "roleId",
-        "roleLockVersion",
-        "timeZone",
-        "companyId",
-        "roleBrainVersionId",
-        "companyBrainVersionId",
-        "strategyId",
-        "strategyVersionId",
-        "strategyLockVersion",
-        "idempotencyKey",
-      ]),
-    ),
-  );
-  if (!input.success)
-    return Object.freeze({ status: "error", code: "invalid-request" });
-  const data = input.data;
-  const result = await executeSourcingCommand((database) =>
-    activateRoleForSourcing(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      roleId: data.roleId,
-      expectedRoleLockVersion: BigInt(data.roleLockVersion),
-      reviewedTimeZone: data.timeZone,
-      expectedCompanyId: data.companyId,
-      expectedRoleBrainVersionId: data.roleBrainVersionId,
-      expectedCompanyBrainVersionId: data.companyBrainVersionId || null,
-      expectedStrategyId: data.strategyId,
-      expectedStrategyVersionId: data.strategyVersionId,
-      expectedStrategyLockVersion: BigInt(data.strategyLockVersion),
-      idempotencyKey: data.idempotencyKey,
-      correlationId: randomUUID(),
-    }),
-  );
-  if (result === null)
-    return Object.freeze({ status: "error", code: "unavailable" });
-  if (result.outcome === "actor_forbidden") return redirect("/not-authorized");
-  if (result.outcome === "activated" || result.outcome === "replayed") {
-    refresh();
-    return Object.freeze({ status: "success" });
-  }
-  if (result.outcome === "conflict") {
-    refresh();
-  }
-  const codes = {
-    invalid_request: "invalid-request",
-    conflict: "conflict",
-    role_not_found: "not-found",
-    role_inactive: "role-inactive",
-    company_inactive: "company-inactive",
-    time_zone_missing: "time-zone-missing",
-    role_brain_not_approved: "role-brain-not-approved",
-    strategy_not_approved: "strategy-not-approved",
-    strategy_empty: "strategy-empty",
-  } as const;
-  return Object.freeze({ status: "error", code: codes[result.outcome] });
-}
 function exactFormData(
   formData: FormData,
   expectedKeys: ReadonlySet<string>,
@@ -186,105 +104,6 @@ type SourcingSession = Readonly<{
   actorMemberId: string;
 }>;
 
-const approvalInputSchema = z
-  .object({
-    approved: z.enum(["false", "true"]),
-    lockVersion: z.union([z.literal(""), decimalLockSchema]),
-    roleId: z.uuid(),
-    /** PRO-327. The chat whose current version is approved or withdrawn. */
-    threadId: z.uuid(),
-    versionId: z.uuid(),
-  })
-  .strict();
-
-function approvalState(
-  value: Exclude<SourcingApprovalActionState, { status: "idle" }>,
-): SourcingApprovalActionState {
-  return Object.freeze(value);
-}
-
-/**
- * Approve, or withdraw approval of, the Role's exact current strategy
- * version.
- *
- * The button is one form with an inverted hidden `approved` field, so a
- * conflict -- someone else's edit or chat turn landed first -- refreshes
- * the page exactly like a chip removal's does, before the CPL is told
- * anything: the card they see next already reflects who actually won.
- */
-export async function setSourcingStrategyApprovalAction(
-  _previousState: SourcingApprovalActionState,
-  formData: FormData,
-): Promise<SourcingApprovalActionState> {
-  const actor = await requireActiveMember();
-  const input = approvalInputSchema.safeParse(
-    exactFormData(
-      formData,
-      new Set(["approved", "lockVersion", "roleId", "threadId", "versionId"]),
-    ),
-  );
-  if (!input.success) {
-    return approvalState({ code: "invalid-request", status: "error" });
-  }
-
-  const session = {
-    actorAuthUserId: actor.authUserId,
-    actorMemberId: actor.id,
-  };
-  const result = await executeSourcingCommand(async (database) => {
-    return setSourcingStrategyApproval(database, {
-      ...session,
-      approved: input.data.approved === "true",
-      correlationId: randomUUID(),
-      expectedCurrentVersionId: input.data.versionId,
-      expectedLockVersion:
-        input.data.lockVersion === "" ? null : BigInt(input.data.lockVersion),
-      roleId: input.data.roleId,
-      strategyId: input.data.threadId,
-    });
-  });
-  if (result === null)
-    return approvalState({ code: "unavailable", status: "error" });
-
-  if (!result.ok) {
-    if (result.error.code === "sourcing_workspace_forbidden") {
-      return redirect("/not-authorized");
-    }
-    switch (result.error.code) {
-      case "sourcing_workspace_conflict":
-        // A concurrent edit or approval landed first: refresh so the CPL sees
-        // the version and pointer that are actually current.
-        refresh();
-        return approvalState({ code: "conflict", status: "error" });
-      case "sourcing_workspace_role_locked":
-        return approvalState({ code: "role-locked", status: "error" });
-      case "sourcing_workspace_role_brain_not_approved":
-        return approvalState({
-          code: "role-brain-not-approved",
-          status: "error",
-        });
-      case "sourcing_workspace_role_not_found":
-      case "sourcing_workspace_thread_not_found":
-        return approvalState({ code: "not-found", status: "error" });
-      case "sourcing_workspace_thread_archived":
-        refresh();
-        return approvalState({ code: "conflict", status: "error" });
-      case "sourcing_workspace_strategy_empty":
-        return approvalState({ code: "strategy-empty", status: "error" });
-      case "sourcing_workspace_run_active":
-        return approvalState({ code: "run-active", status: "error" });
-      case "sourcing_workspace_invalid_spec":
-        return approvalState({ code: "invalid-request", status: "error" });
-    }
-  }
-
-  refresh();
-  return approvalState({
-    approved: result.outcome === "approved",
-    status: "success",
-  });
-}
-
 const approveProposalInputSchema = z
   .object({
     idempotencyKey: z.uuid(),
@@ -311,6 +130,8 @@ function proposalApproveState(
 
 type ProposalApproveFlow =
   | Readonly<{ step: "activation_read"; outcome: string }>
+  | Readonly<{ step: "workspace_read"; code: string }>
+  | Readonly<{ step: "refused"; code: SourcingProposalApproveActionErrorCode }>
   | Readonly<{
       step: "approval";
       approval: Extract<
@@ -329,7 +150,8 @@ type ProposalApproveFlow =
       step: "run";
       run: Awaited<ReturnType<typeof requestSourcingRun>>;
     }>
-  | Readonly<{ step: "time_zone_missing" }>;
+  | Readonly<{ step: "time_zone_missing" }>
+  | Readonly<{ step: "done"; outboxEventId: string | null }>;
 
 const activationFailureReasons = {
   company_inactive: "company-inactive",
@@ -344,17 +166,18 @@ const activationFailureReasons = {
 
 /**
  * Approve the proposal card's exact version, activate a draft Role, and start
- * the search, in one action.
+ * the search, in one action; or, for a version that is already approved with no
+ * search started, activate and start it.
  *
- * The browser posts the version the card shows and the lock version it was
- * drawn with, so a newer version or a concurrent approval is refused at the
- * door rather than approving something the Member did not read. The three
- * steps run in the one order the doors accept -- approve, activate, request --
- * each re-checked under its own lock. A later step can be refused after an
- * earlier one landed; the page is then refreshed so the card reads what is
- * stored, and the error names only the step that failed. A draft Role's time
- * zone is checked before anything is written, so a missing zone approves
- * nothing.
+ * Everything the doors will refuse and the action can know is checked before
+ * anything is written: the version and lock the card was drawn with, the
+ * Role's status and lock, its Company, the Role Brain, a search already running
+ * anywhere on the Role, an answer in flight on the chat, and a plan to search
+ * with. Money is spent by the last step, so a refusal that can be foreseen
+ * must not leave an approved version behind. The doors still re-check under
+ * their own locks, and a refusal they give after an earlier step landed leaves
+ * that step stored: the card then offers Start search, which runs the same
+ * action over the approved version. A draft Role's time zone is checked first.
  *
  * The search starts with the default dollar cap and the plan's own variants:
  * the browser chooses neither.
@@ -388,14 +211,10 @@ export async function approveSourcingProposalAction(
     actorMemberId: actor.id,
   };
   const data = input.data;
-  let approvalLanded = false;
+  let somethingLanded = false;
 
   const flow = await executeSourcingCommand(
-    async (
-      database,
-    ): Promise<
-      ProposalApproveFlow | { step: "done"; outboxEventId: string | null }
-    > => {
+    async (database): Promise<ProposalApproveFlow> => {
       const before = await loadRoleSourcingActivation(
         database,
         session,
@@ -408,7 +227,28 @@ export async function approveSourcingProposalAction(
           outcome: before.outcome,
         });
       }
-      const isDraft = before.snapshot.roleStatus === "draft";
+      const workspace = await loadSourcingWorkspace(
+        database,
+        session,
+        data.roleId,
+        data.threadId,
+      );
+      if (!workspace.ok) {
+        return Object.freeze({
+          step: "workspace_read",
+          code: workspace.error.code,
+        });
+      }
+      const refused = foreseeableApproveRefusal({
+        activation: before.snapshot,
+        data,
+        snapshot: workspace.snapshot,
+      });
+      if (refused !== null)
+        return Object.freeze({ step: "refused", code: refused });
+
+      const snapshot = before.snapshot;
+      const isDraft = snapshot.roleStatus === "draft";
       if (
         isDraft &&
         (data.timeZone.trim() === "" || data.roleLockVersion === "")
@@ -416,20 +256,25 @@ export async function approveSourcingProposalAction(
         return Object.freeze({ step: "time_zone_missing" });
       }
 
-      const approval = await setSourcingStrategyApproval(database, {
-        ...session,
-        approved: true,
-        correlationId,
-        expectedCurrentVersionId: data.versionId,
-        expectedLockVersion: BigInt(data.lockVersion),
-        roleId: data.roleId,
-        strategyId: data.threadId,
-      });
-      if (!approval.ok) return Object.freeze({ step: "approval", approval });
-      approvalLanded = true;
+      // A version already approved needs no second approval: this is the card
+      // starting a search that never started, or was stopped.
+      let strategyLockVersion = workspace.snapshot.lockVersion;
+      if (workspace.snapshot.latestApprovedVersionId !== data.versionId) {
+        const approval = await setSourcingStrategyApproval(database, {
+          ...session,
+          approved: true,
+          correlationId,
+          expectedCurrentVersionId: data.versionId,
+          expectedLockVersion: BigInt(data.lockVersion),
+          roleId: data.roleId,
+          strategyId: data.threadId,
+        });
+        if (!approval.ok) return Object.freeze({ step: "approval", approval });
+        somethingLanded = true;
+        strategyLockVersion = approval.lockVersion;
+      }
 
       if (isDraft) {
-        const snapshot = before.snapshot;
         if (snapshot.roleBrainVersionId === null) {
           return Object.freeze({
             step: "activation",
@@ -444,7 +289,8 @@ export async function approveSourcingProposalAction(
           expectedRoleBrainVersionId: snapshot.roleBrainVersionId,
           expectedRoleLockVersion: BigInt(data.roleLockVersion),
           expectedStrategyId: data.threadId,
-          expectedStrategyLockVersion: approval.lockVersion,
+          expectedStrategyLockVersion:
+            strategyLockVersion ?? BigInt(data.lockVersion),
           expectedStrategyVersionId: data.versionId,
           idempotencyKey: data.idempotencyKey,
           reviewedTimeZone: data.timeZone.trim(),
@@ -459,6 +305,7 @@ export async function approveSourcingProposalAction(
             outcome: activation.outcome,
           });
         }
+        somethingLanded = true;
       }
 
       const run = await requestExaRun(database, {
@@ -469,18 +316,19 @@ export async function approveSourcingProposalAction(
         roleId: data.roleId,
         strategyId: data.threadId,
         versionId: data.versionId,
-        versionLockVersion: approval.lockVersion,
+        versionLockVersion: strategyLockVersion,
       });
       if (!run.ok) return Object.freeze({ step: "run", run });
       return Object.freeze({
-        step: "done" as const,
+        step: "done",
         outboxEventId: run.run.outboxEventId,
       });
     },
   );
-  // The approval is stored whatever the later steps did, and the card reads it
-  // from the page: refresh before saying anything else.
-  if (approvalLanded) refresh();
+  // Whatever was written is read from the page: refresh before saying anything
+  // else, so the card shows an approval or activation a later step could not
+  // follow.
+  if (somethingLanded) refresh();
   if (flow === null) {
     return proposalApproveState({ code: "unavailable", status: "error" });
   }
@@ -493,7 +341,16 @@ export async function approveSourcingProposalAction(
           outboxEventId: flow.outboxEventId,
         });
       }
+      // The search is stored even when no earlier step was: the page shows it.
+      if (!somethingLanded) refresh();
       return proposalApproveState({ status: "success" });
+    case "refused":
+      // The page the Member read is out of date for these, so show them the one
+      // that is current before telling them theirs was.
+      if (flow.code === "not-current-version" || flow.code === "role-changed") {
+        refresh();
+      }
+      return proposalApproveState({ code: flow.code, status: "error" });
     case "time_zone_missing":
       return proposalApproveState({
         code: "activation-failed",
@@ -502,6 +359,10 @@ export async function approveSourcingProposalAction(
       });
     case "activation_read":
       return flow.outcome === "actor_forbidden"
+        ? redirect("/not-authorized")
+        : proposalApproveState({ code: "not-found", status: "error" });
+    case "workspace_read":
+      return flow.code === "sourcing_workspace_forbidden"
         ? redirect("/not-authorized")
         : proposalApproveState({ code: "not-found", status: "error" });
     case "approval":
@@ -524,6 +385,67 @@ export async function approveSourcingProposalAction(
       }
       return proposalRunRefusal(flow.run.error, data.threadId);
   }
+}
+
+/**
+ * What the action can see before it writes that the doors would refuse, in the
+ * order the Member can fix it. Null when nothing foreseeable stands in the way.
+ */
+function foreseeableApproveRefusal(
+  facts: Readonly<{
+    activation: Extract<
+      Awaited<ReturnType<typeof loadRoleSourcingActivation>>,
+      { outcome: "loaded" }
+    >["snapshot"];
+    data: Readonly<{
+      lockVersion: string;
+      roleLockVersion: string;
+      threadId: string;
+      versionId: string;
+    }>;
+    snapshot: Extract<
+      Awaited<ReturnType<typeof loadSourcingWorkspace>>,
+      { ok: true }
+    >["snapshot"];
+  }>,
+): SourcingProposalApproveActionErrorCode | null {
+  const { activation, data, snapshot } = facts;
+  if (activation.roleStatus !== "draft" && activation.roleStatus !== "active") {
+    return "role-locked";
+  }
+  if (activation.readiness === "company_inactive") return "company-inactive";
+  if (
+    snapshot.currentVersion === null ||
+    snapshot.currentVersionId !== data.versionId ||
+    snapshot.lockVersion?.toString() !== data.lockVersion
+  ) {
+    return "not-current-version";
+  }
+  if (
+    activation.roleStatus === "draft" &&
+    data.roleLockVersion !== "" &&
+    activation.roleLockVersion.toString() !== data.roleLockVersion
+  ) {
+    return "role-changed";
+  }
+  if (!snapshot.roleBrainApproved) return "role-brain-not-approved";
+  if (!isSourcingChecklistV2Spec(snapshot.currentVersion.spec)) {
+    return "plan-missing";
+  }
+  const turnInFlight =
+    snapshot.turns.some(
+      (turn) => turn.status === "pending" || turn.status === "processing",
+    ) ||
+    snapshot.threads.some(
+      (thread) => thread.id === data.threadId && thread.hasActiveTurn,
+    );
+  if (turnInFlight) return "turn-in-flight";
+  if (snapshot.activeRun !== null) {
+    return snapshot.activeRun.strategyId === data.threadId
+      ? "run-active"
+      : "other-thread-run-active";
+  }
+  return null;
 }
 
 function proposalApprovalRefusal(
@@ -562,6 +484,11 @@ function proposalApprovalRefusal(
   }
 }
 
+/**
+ * A refusal from the search request, which comes after the approval stored:
+ * the version stays approved and the card offers Start search, so none of these
+ * says the approval failed.
+ */
 function proposalRunRefusal(
   error: Extract<
     Awaited<ReturnType<typeof requestSourcingRun>>,
@@ -605,7 +532,7 @@ function proposalRunRefusal(
     case "sourcing_run_plan_exhausted":
       refresh();
       return proposalApproveState({
-        code: "not-current-version",
+        code: "search-not-started",
         status: "error",
       });
     case "sourcing_run_spec_invalid":
@@ -1080,7 +1007,9 @@ function utcToday(): string {
 
 function syntheticRunRefusal(
   code:
-    "sourcing_run_continuation_unavailable" | "sourcing_strategy_not_approved",
+    | "sourcing_run_conflict"
+    | "sourcing_run_continuation_unavailable"
+    | "sourcing_strategy_not_approved",
 ) {
   return Object.freeze({
     error: Object.freeze({ code, kind: "conflict" as const }),
@@ -1092,6 +1021,10 @@ const retrySearchInputSchema = z
   .object({
     idempotencyKey: z.uuid(),
     roleId: z.uuid(),
+    /** The search the Member is looking at. A new search is paid for, so the
+     * action acts only while this is still the chat's newest search and in the
+     * state its button was drawn for. */
+    runId: z.uuid(),
     /** PRO-327. The chat whose current version is searched. */
     threadId: z.uuid(),
   })
@@ -1138,8 +1071,11 @@ function runRefusal(
     case "run_active":
       return runState({ code: "run-active", status: "error" });
     case "sourcing_run_continuation_unavailable":
+      // The button was drawn from a state that has changed: show the current one.
+      refresh();
       return runState({ code: "continuation-unavailable", status: "error" });
     case "sourcing_run_plan_exhausted":
+      refresh();
       return runState({ code: "plan-exhausted", status: "error" });
     case "sourcing_run_plan_missing":
       return runState({ code: "plan-missing", status: "error" });
@@ -1165,7 +1101,10 @@ export async function runSourcingSearchAction(
 ): Promise<SourcingRunActionState> {
   const actor = await requireActiveMember();
   const input = retrySearchInputSchema.safeParse(
-    exactFormData(formData, new Set(["idempotencyKey", "roleId", "threadId"])),
+    exactFormData(
+      formData,
+      new Set(["idempotencyKey", "roleId", "runId", "threadId"]),
+    ),
   );
   if (!input.success) {
     return runState({ code: "invalid-request", status: "error" });
@@ -1194,6 +1133,16 @@ export async function runSourcingSearchAction(
       snapshot.latestApprovedVersionId !== snapshot.currentVersionId
     ) {
       return syntheticRunRefusal("sourcing_strategy_not_approved");
+    }
+    // Try again follows a search that failed. Another search has been
+    // requested since, or this one was repaired or continued, when it is no
+    // longer the newest or no longer failed: a stale tab asks for nothing.
+    if (
+      snapshot.latestRun === null ||
+      snapshot.latestRun.id !== input.data.runId ||
+      snapshot.latestRun.status !== "failed"
+    ) {
+      return syntheticRunRefusal("sourcing_run_conflict");
     }
     return requestExaRun(database, {
       actor: session,
@@ -1236,7 +1185,10 @@ export async function findMoreSourcingMatchesAction(
 ): Promise<SourcingRunActionState> {
   const actor = await requireActiveMember();
   const input = retrySearchInputSchema.safeParse(
-    exactFormData(formData, new Set(["idempotencyKey", "roleId", "threadId"])),
+    exactFormData(
+      formData,
+      new Set(["idempotencyKey", "roleId", "runId", "threadId"]),
+    ),
   );
   if (!input.success) {
     return runState({ code: "invalid-request", status: "error" });
@@ -1265,6 +1217,12 @@ export async function findMoreSourcingMatchesAction(
       latestRun.source !== "exa_search"
     ) {
       return syntheticRunRefusal("sourcing_run_continuation_unavailable");
+    }
+    // Find more continues the search the Member is looking at, and only while
+    // it is still the newest and completed: a stale tab never continues a
+    // different run.
+    if (latestRun.id !== input.data.runId || latestRun.status !== "completed") {
+      return syntheticRunRefusal("sourcing_run_conflict");
     }
     return requestExaRun(database, {
       actor: session,

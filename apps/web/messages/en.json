@@ -1112,7 +1112,7 @@
               "notFound": "This chat could not be found. Reload the page.",
               "questionTurnStale": "These questions were already answered or replaced. Reload the chat to see the latest.",
               "roleBrainNotApproved": "The Role Brain needs approval before this chat can continue.",
-              "roleLocked": "This Role is archived, so the chat can't continue.",
+              "roleLocked": "This Role is archived or paused, so the chat can't continue.",
               "turnInFlight": "The agent is still answering. Try again when it has finished.",
               "unavailable": "The answers couldn't be sent right now. Try again."
             }
@@ -1120,6 +1120,16 @@
           "proposal": {
             "heading": "Is this who you want?",
             "additionDescription": "added by the agent",
+            "additionMarker": " (added by the agent)",
+            "notStarted": "Approved, but the search has not started.",
+            "startSearch": "Start search",
+            "starting": "Starting",
+            "startSearchLabel": "Start search for proposal {number, number}",
+            "blocked": {
+              "answering": "The agent is answering. Approve once it has finished.",
+              "otherChat": "Another chat on this Role is searching. Approve once it has finished or been stopped.",
+              "searching": "A search is running on this Role. Approve once it has finished or been stopped."
+            },
             "note": "Underlined details are what I added to your request.",
             "searchNote": "Approving starts a search with Exa that costs up to {cap, number, usd}.",
             "activationNote": "This Role is still a draft. Approving also activates it.",
@@ -1138,11 +1148,15 @@
               "invalidRequest": "That approval couldn't be sent. Reload the chat and try again.",
               "notCurrentVersion": "The search changed before this was approved. Review the latest proposal.",
               "notFound": "This chat could not be found. Reload the page.",
-              "otherThreadRunActive": "Another chat on this Role is running a search. Approving here is possible once it has finished or been stopped.",
+              "otherThreadRunActive": "Another chat on this Role is searching, so a new search could not start. Try again once it has finished or been stopped.",
+              "companyInactive": "This Role's company is not active, so nothing was approved.",
+              "roleChanged": "The Role changed since this page loaded. Reload the page and try again.",
+              "searchNotStarted": "The proposal is approved, but the search could not start because something changed. Reload the page and use Start search.",
+              "turnInFlight": "The agent is still answering, so nothing was approved. Approve once it has finished.",
               "planMissing": "This proposal has no search plan, so no search was started. Ask the agent to propose it again.",
               "roleBrainNotApproved": "The Role Brain needs approval before this can be approved.",
-              "roleLocked": "This Role is archived, so nothing can be approved.",
-              "runActive": "A search is already running on this Role. It was approved, but no second search was started.",
+              "roleLocked": "This Role is archived or paused, so nothing can be approved.",
+              "runActive": "A search is already running on this Role, so a new one could not start. Try again once it has finished or been stopped.",
               "unavailable": "That approval couldn't be completed right now. Reload the page to see what was saved.",
               "activationFailed": {
                 "companyInactive": "The proposal was approved, but the Role could not be activated because its company is not active. No search was started.",
@@ -1213,6 +1227,9 @@
             "stop": "Stop search",
             "stopping": "Stopping",
             "tryAgain": "Try again",
+            "tryAgainNote": "Starts a new search that costs up to {cap, number, usd}.",
+            "repairNote": "Judges only the profiles that were not judged. No new search starts.",
+            "findMoreNote": "Starts a new search for more people, costing up to {cap, number, usd}.",
             "tryingAgain": "Starting",
             "findMore": "Find more",
             "findingMore": "Starting",
@@ -1225,7 +1242,7 @@
                 "planExhausted": "Every variation of this search has already been tried.",
                 "planMissing": "This proposal has no search plan. Ask the agent to propose it again.",
                 "roleBrainNotApproved": "The Role Brain needs approval before a search can start.",
-                "roleLocked": "This Role is archived, so no search can start.",
+                "roleLocked": "This Role is archived or paused, so no search can start.",
                 "runActive": "A search is already running on this Role.",
                 "strategyNotApproved": "Approve the proposal before searching again.",
                 "unavailable": "The search couldn't be started right now. Try again."
@@ -1235,7 +1252,7 @@
                 "invalidRequest": "That request couldn't be sent. Reload the page and try again.",
                 "notFound": "This search could not be found. Reload the page.",
                 "notStoppable": "This search can't be stopped now.",
-                "roleLocked": "This Role is archived, so the search can't be changed.",
+                "roleLocked": "This Role is archived or paused, so the search can't be changed.",
                 "unavailable": "The search couldn't be stopped right now. Try again."
               },
               "rescore": {

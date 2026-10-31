@@ -9,7 +9,10 @@ import {
   SquareIcon,
 } from "lucide-react";
 
-import type { SourcingChatRunStatusCode } from "@provena/contracts";
+import {
+  sourcingRunDefaultCostCapMicroUsd,
+  type SourcingChatRunStatusCode,
+} from "@provena/contracts";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -39,6 +42,15 @@ import { useSourcingPollHold } from "../sourcing-status-poller";
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
 
 const microUsdPerDollar = 1_000_000;
+const defaultCostCap = sourcingRunDefaultCostCapMicroUsd / microUsdPerDollar;
+
+const findMoreRefusals: ReadonlySet<SourcingRunActionErrorCode> = new Set([
+  "conflict",
+  "continuation-unavailable",
+  "plan-exhausted",
+  "plan-missing",
+  "strategy-not-approved",
+]);
 
 const runErrorKeys = {
   conflict: "components.runStatus.errors.run.conflict",
@@ -265,15 +277,13 @@ function TryAgainButton({
       className="flex flex-col items-start gap-2"
     >
       <input name="roleId" type="hidden" value={roleId} />
+      <input name="runId" type="hidden" value={runId} />
       {repair ? (
-        <>
-          <input
-            name="expectedEvaluationJobId"
-            type="hidden"
-            value={evaluationJobId ?? ""}
-          />
-          <input name="runId" type="hidden" value={runId} />
-        </>
+        <input
+          name="expectedEvaluationJobId"
+          type="hidden"
+          value={evaluationJobId ?? ""}
+        />
       ) : (
         <input name="threadId" type="hidden" value={threadId} />
       )}
@@ -289,6 +299,11 @@ function TryAgainButton({
           ? t("components.runStatus.tryingAgain")
           : t("components.runStatus.tryAgain")}
       </Button>
+      <p className="type-caption text-muted-foreground">
+        {repair
+          ? t("components.runStatus.repairNote")
+          : t("components.runStatus.tryAgainNote", { cap: defaultCostCap })}
+      </p>
       {runState.status === "error" ? (
         <ActionError text={t(runErrorKeys[runState.code])} />
       ) : null}
@@ -301,8 +316,9 @@ function TryAgainButton({
 
 function FindMoreButton({
   roleId,
+  runId,
   threadId,
-}: Readonly<{ roleId: string; threadId: string }>) {
+}: Readonly<{ roleId: string; runId: string; threadId: string }>) {
   const t = useTranslations("Product.Role.sourcing");
   const [state, formAction, isPending] = useActionState(
     (previous: SourcingRunActionState, formData: FormData) => {
@@ -312,22 +328,33 @@ function FindMoreButton({
     idleSourcingRunActionState,
   );
   useSourcingPollHold(isPending);
+  // A refusal says the search cannot be continued (or has changed), so the
+  // button that asked is dropped and only the reason stays.
+  const refused = state.status === "error" && findMoreRefusals.has(state.code);
   return (
     <form action={formAction} className="flex flex-col items-start gap-2">
       <input name="roleId" type="hidden" value={roleId} />
+      <input name="runId" type="hidden" value={runId} />
       <input name="threadId" type="hidden" value={threadId} />
-      <Button
-        aria-busy={isPending}
-        className="min-h-11 lg:min-h-0"
-        disabled={isPending}
-        size="sm"
-        type="submit"
-        variant="outline"
-      >
-        {isPending
-          ? t("components.runStatus.findingMore")
-          : t("components.runStatus.findMore")}
-      </Button>
+      {refused ? null : (
+        <Button
+          aria-busy={isPending}
+          className="min-h-11 lg:min-h-0"
+          disabled={isPending}
+          size="sm"
+          type="submit"
+          variant="outline"
+        >
+          {isPending
+            ? t("components.runStatus.findingMore")
+            : t("components.runStatus.findMore")}
+        </Button>
+      )}
+      {refused ? null : (
+        <p className="type-caption text-muted-foreground">
+          {t("components.runStatus.findMoreNote", { cap: defaultCostCap })}
+        </p>
+      )}
       {state.status === "error" ? (
         <ActionError text={t(runErrorKeys[state.code])} />
       ) : null}
@@ -369,11 +396,7 @@ export function RunStatus({
     !readOnly &&
     status.outcome === "completed" &&
     run !== null &&
-    run.findMoreAvailable &&
-    // Past its cost cap, or with nobody left to read, another page would not
-    // be allowed or would find nothing.
-    run.stopReason !== "pool_exhausted" &&
-    run.stopReason !== "credit_cap";
+    run.findMoreAvailable;
 
   return (
     <div
@@ -447,7 +470,11 @@ export function RunStatus({
         <StopSearchButton roleId={roleId} runId={status.runId} />
       ) : null}
       {canFindMore ? (
-        <FindMoreButton roleId={roleId} threadId={threadId} />
+        <FindMoreButton
+          roleId={roleId}
+          runId={status.runId}
+          threadId={threadId}
+        />
       ) : null}
     </div>
   );

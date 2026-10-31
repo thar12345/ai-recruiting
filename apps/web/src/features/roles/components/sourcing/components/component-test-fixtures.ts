@@ -58,6 +58,7 @@ export function turnView(
     questions: null,
     resultVersionId: null,
     runStatus: null,
+    searchStartable: false,
     status: "succeeded",
     webSources: [],
     ...overrides,

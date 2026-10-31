@@ -531,6 +531,7 @@ function TurnEntry({
   sendDisabled,
   t,
   turn,
+  turnInFlight,
   view,
 }: {
   /** Non-null exactly when the next turn already resolved this turn's own
@@ -548,6 +549,9 @@ function TurnEntry({
   sendDisabled: boolean;
   t: Translate;
   turn: SourcingChatTurnView;
+  /** The Member's message is on its way: any proposal shown is about to be
+   * replaced, so it cannot be approved. */
+  turnInFlight: boolean;
   view: SourcingWorkspaceView;
 }) {
   const legacy = turn.envelopeVersion === null || turn.envelopeVersion <= 5;
@@ -596,6 +600,7 @@ function TurnEntry({
                 readOnly={readOnly}
                 sendDisabled={sendDisabled}
                 turn={turn}
+                turnInFlight={turnInFlight}
                 view={view}
               />
             ),
@@ -893,6 +898,7 @@ export function SourcingChat({
                 sendDisabled={!canSend}
                 t={t}
                 turn={turn}
+                turnInFlight={pendingMessage !== null || isPending}
                 view={view}
               />
             );

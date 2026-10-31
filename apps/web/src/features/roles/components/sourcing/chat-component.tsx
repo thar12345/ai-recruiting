@@ -70,6 +70,7 @@ export function ChatComponent({
   readOnly,
   sendDisabled,
   turn,
+  turnInFlight = false,
   view,
 }: Readonly<{
   /** The suggested replies to draw under a company list. */
@@ -84,6 +85,9 @@ export function ChatComponent({
   sendDisabled: boolean;
   /** The turn the component belongs to; null for one the screen adds itself. */
   turn: SourcingChatTurnView | null;
+  /** An answer is being written for the chat, or the Member's message is on
+   * its way: a proposal on the page is about to be replaced. */
+  turnInFlight?: boolean;
   view: SourcingWorkspaceView;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
@@ -140,8 +144,18 @@ export function ChatComponent({
           lockVersion={view.lockVersion}
           number={turn.proposalNumber}
           onSend={onSend}
+          blockedBy={
+            turnInFlight || view.hasActiveTurn
+              ? "answering"
+              : view.activeRun === null
+                ? null
+                : view.activeRun.ownedByViewedThread
+                  ? "searching"
+                  : "otherChat"
+          }
           readOnly={readOnly}
           roleId={view.roleId}
+          searchStartable={turn.searchStartable}
           sendDisabled={sendDisabled}
           state={turn.proposalState}
           threadId={view.threadId}

@@ -195,6 +195,96 @@ describe("ChatComponent", () => {
     },
   );
 
+  describe("a proposal while something else is going on", () => {
+    const proposal: SourcingChatTurnComponent = {
+      kind: "proposal",
+      promptText: "Find AEs",
+      additions: [],
+      assumptions: [],
+    };
+    const pendingTurn = () =>
+      turnView({
+        proposalNumber: 1,
+        proposalState: "pending",
+        resultVersionId: "22222222-2222-4222-8222-222222222222",
+      });
+    const renderProposal = (
+      view: ReturnType<typeof workspaceView>,
+      turnInFlight = false,
+    ) =>
+      renderWithIntl(
+        <ChatComponent
+          component={proposal}
+          isNewestTurn
+          onSend={vi.fn()}
+          readOnly={false}
+          sendDisabled={false}
+          turn={pendingTurn()}
+          turnInFlight={turnInFlight}
+          view={view}
+        />,
+      );
+
+    it("can be approved when nothing else is going on", () => {
+      renderProposal(workspaceView());
+      expect(
+        screen.getByRole("button", { name: "Approve proposal 1" }),
+      ).toBeEnabled();
+    });
+
+    it("cannot be approved while the agent answers the chat, or the Member's message is on its way", () => {
+      const { unmount } = renderProposal(
+        workspaceView({ hasActiveTurn: true }),
+      );
+      expect(
+        screen.getByRole("button", { name: "Approve proposal 1" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByText(
+          "The agent is answering. Approve once it has finished.",
+        ),
+      ).toBeInTheDocument();
+      unmount();
+      renderProposal(workspaceView(), true);
+      expect(
+        screen.getByRole("button", { name: "Approve proposal 1" }),
+      ).toBeDisabled();
+    });
+
+    it.each([
+      [
+        true,
+        "A search is running on this Role. Approve once it has finished or been stopped.",
+      ],
+      [
+        false,
+        "Another chat on this Role is searching. Approve once it has finished or been stopped.",
+      ],
+    ])(
+      "cannot be approved while a search runs (this chat's: %s)",
+      (owned, reason) => {
+        renderProposal(
+          workspaceView({
+            activeRun: {
+              ownedByViewedThread: owned,
+              runId,
+              runNumber: 1,
+              status: "running",
+              strategyId: "99999999-9999-4999-8999-999999999999",
+              threadNumber: 1,
+              threadTitle: null,
+            },
+            runActive: true,
+          }),
+        );
+        expect(
+          screen.getByRole("button", { name: "Approve proposal 1" }),
+        ).toBeDisabled();
+        expect(screen.getByText(reason)).toBeInTheDocument();
+      },
+    );
+  });
+
   it("places every kind the contract can store", () => {
     // Each stored kind has a case above: rendering all of them on a turn that
     // carries its facts must not throw and must never render nothing, so no

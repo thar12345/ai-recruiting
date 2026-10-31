@@ -7,31 +7,6 @@
  */
 
 /**
- * What approving or withdrawing approval tells the Member who acted.
- *
- * `success` carries which direction landed rather than replaying the request:
- * a stale conflict already refreshes the page before this is read.
- */
-export type SourcingApprovalActionErrorCode =
-  | "conflict"
-  | "invalid-request"
-  | "not-found"
-  | "role-brain-not-approved"
-  | "role-locked"
-  | "run-active"
-  | "strategy-empty"
-  | "unavailable";
-
-export type SourcingApprovalActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ code: SourcingApprovalActionErrorCode; status: "error" }>
-  | Readonly<{ approved: boolean; status: "success" }>;
-
-export const idleSourcingApprovalActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingApprovalActionState);
-
-/**
  * What sending a chat message tells the Member who sent it. `sent` carries
  * nothing but a fresh key: the route revalidates and the chat's own poller
  * picks up the persisted turn, so the message text never round-trips through
@@ -183,11 +158,12 @@ export const idleSourcingRescoreActionState = Object.freeze({
 } as const satisfies SourcingRescoreActionState);
 
 /**
- * What approving a proposal card tells the Member who pressed Approve. One
- * action approves the version, activates a draft Role and requests the search,
- * and each step can be refused after the one before it landed, so an error can
- * leave the version approved: the card reads that from the refreshed page, not
- * from this state.
+ * What approving a proposal card tells the Member who pressed Approve or Start
+ * search. One action approves the version, activates a draft Role and requests
+ * the search. What can be known beforehand is refused before anything is
+ * written; a refusal after an earlier step landed leaves the version approved,
+ * which the card reads from the refreshed page, and `search-not-started` says
+ * the search is what did not start.
  *
  * `activation-failed` names the activation door's refusal in `reason`;
  * `other-thread-run-active` is the Role's one active search belonging to a
@@ -202,14 +178,18 @@ export type SourcingProposalActivationFailureReason =
   | "time-zone-missing";
 
 export type SourcingProposalApproveActionErrorCode =
+  | "company-inactive"
   | "invalid-request"
   | "not-current-version"
   | "not-found"
   | "other-thread-run-active"
   | "plan-missing"
   | "role-brain-not-approved"
+  | "role-changed"
   | "role-locked"
   | "run-active"
+  | "search-not-started"
+  | "turn-in-flight"
   | "unavailable";
 
 export type SourcingProposalApproveActionState =
@@ -228,28 +208,6 @@ export type SourcingProposalApproveActionState =
 export const idleSourcingProposalApproveActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingProposalApproveActionState);
-
-export type SourcingActivationActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ status: "success" }>
-  | Readonly<{
-      status: "error";
-      code:
-        | "invalid-request"
-        | "conflict"
-        | "not-found"
-        | "role-inactive"
-        | "company-inactive"
-        | "time-zone-missing"
-        | "role-brain-not-approved"
-        | "strategy-not-approved"
-        | "strategy-empty"
-        | "unavailable";
-    }>;
-
-export const idleSourcingActivationActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingActivationActionState);
 
 /**
  * PRO-327. What opening, renaming, archiving or restoring a chat tells the

@@ -35,12 +35,24 @@ import {
 import { useSourcingPollHold } from "../sourcing-status-poller";
 import { RequestChangesInput } from "./request-changes-input";
 
+export type ProposalBlockedBy = "answering" | "otherChat" | "searching";
+
 type ProposalComponent = Extract<
   SourcingChatTurnComponent,
   { kind: "proposal" }
 >;
 
+const blockedKeys = {
+  answering: "components.proposal.blocked.answering",
+  otherChat: "components.proposal.blocked.otherChat",
+  searching: "components.proposal.blocked.searching",
+} as const satisfies Record<ProposalBlockedBy, string>;
+
 const approveErrorKeys = {
+  "company-inactive": "components.proposal.errors.companyInactive",
+  "role-changed": "components.proposal.errors.roleChanged",
+  "search-not-started": "components.proposal.errors.searchNotStarted",
+  "turn-in-flight": "components.proposal.errors.turnInFlight",
   "invalid-request": "components.proposal.errors.invalidRequest",
   "not-current-version": "components.proposal.errors.notCurrentVersion",
   "not-found": "components.proposal.errors.notFound",
@@ -113,7 +125,9 @@ export function ProposalCard({
   onSend,
   readOnly,
   roleId,
+  searchStartable,
   sendDisabled,
+  blockedBy,
   state,
   threadId,
   versionId,
@@ -128,8 +142,13 @@ export function ProposalCard({
   /** An archived or locked chat accepts no approval. */
   readOnly: boolean;
   roleId: string;
+  /** True on an approved card whose version has no search: Start search. */
+  searchStartable: boolean;
   sendDisabled: boolean;
   state: SourcingProposalState;
+  /** What keeps the Member from approving right now: the agent is answering
+   * the chat, or a search is running on the Role (this chat's or another's). */
+  blockedBy: ProposalBlockedBy | null;
   threadId: string;
   /** The version the agent produced for this card; null only if it stored none. */
   versionId: string | null;
@@ -179,7 +198,12 @@ export function ProposalCard({
     lockVersion === null ||
     !activationReady ||
     needsTimeZone ||
-    readOnly;
+    readOnly ||
+    blockedBy !== null;
+  const offersSearch =
+    state === "pending" ||
+    state === "stale" ||
+    (state === "approved" && searchStartable && !readOnly);
   const muted = state === "superseded" || state === "stale";
 
   const reason: ReactNode =
@@ -187,11 +211,15 @@ export function ProposalCard({
       ? t("components.proposal.superseded")
       : state === "stale"
         ? t("components.proposal.stale")
-        : state === "pending" && readOnly
-          ? t("components.proposal.readOnly")
-          : state === "pending" && !activationReady
-            ? t("components.proposal.activationUnavailable")
-            : null;
+        : state === "approved" && searchStartable && !readOnly
+          ? t("components.proposal.notStarted")
+          : offersSearch && readOnly
+            ? t("components.proposal.readOnly")
+            : offersSearch && !activationReady
+              ? t("components.proposal.activationUnavailable")
+              : offersSearch && blockedBy !== null
+                ? t(blockedKeys[blockedBy])
+                : null;
 
   return (
     <section
@@ -217,6 +245,9 @@ export function ProposalCard({
               key={index}
             >
               {segment.text}
+              <span className="sr-only">
+                {t("components.proposal.additionMarker")}
+              </span>
             </span>
           ) : (
             <span key={index}>{segment.text}</span>
@@ -224,11 +255,13 @@ export function ProposalCard({
         )}
       </p>
 
-      {state === "pending" ? (
+      {state === "pending" || (state === "approved" && offersSearch) ? (
         <div className="flex flex-col gap-1">
-          <p className="type-caption text-muted-foreground">
-            {t("components.proposal.note")}
-          </p>
+          {state === "pending" ? (
+            <p className="type-caption text-muted-foreground">
+              {t("components.proposal.note")}
+            </p>
+          ) : null}
           <p className="type-caption text-muted-foreground">
             {t("components.proposal.searchNote", { cap: costCap })}
           </p>
@@ -251,7 +284,7 @@ export function ProposalCard({
         <p className="type-caption text-muted-foreground">{reason}</p>
       )}
 
-      {state === "pending" || state === "stale" ? (
+      {offersSearch ? (
         <form
           action={approveAction}
           className="flex flex-col gap-3"
@@ -283,7 +316,7 @@ export function ProposalCard({
             type="hidden"
             value={isDraft ? (timeZone ?? "") : ""}
           />
-          {state === "pending" && isDraft && !readOnly ? (
+          {state !== "stale" && isDraft && !readOnly ? (
             <RoleTimeZoneField
               describedById={timeZoneHelpId}
               disabled={isPending}
@@ -292,7 +325,7 @@ export function ProposalCard({
               value={timeZone}
             />
           ) : null}
-          {state === "pending" && needsTimeZone && !readOnly ? (
+          {state !== "stale" && needsTimeZone && !readOnly ? (
             <p className="type-caption text-muted-foreground">
               {t("components.proposal.timeZoneRequired")}
             </p>
@@ -300,7 +333,11 @@ export function ProposalCard({
           {requesting && state === "pending" ? null : (
             <div className="flex flex-col gap-2 sm:flex-row">
               <Button
-                aria-label={t("components.proposal.approveLabel", { number })}
+                aria-label={
+                  state === "approved"
+                    ? t("components.proposal.startSearchLabel", { number })
+                    : t("components.proposal.approveLabel", { number })
+                }
                 className="min-h-11 w-full sm:w-auto lg:min-h-0"
                 disabled={state === "stale" || approveBlocked || isPending}
                 type="submit"
@@ -311,25 +348,31 @@ export function ProposalCard({
                     className="animate-spin motion-reduce:animate-none"
                   />
                 ) : null}
-                {isPending
-                  ? t("components.proposal.approving")
-                  : t("components.proposal.approve")}
+                {state === "approved"
+                  ? isPending
+                    ? t("components.proposal.starting")
+                    : t("components.proposal.startSearch")
+                  : isPending
+                    ? t("components.proposal.approving")
+                    : t("components.proposal.approve")}
               </Button>
-              <Button
-                aria-label={t("components.proposal.requestChangesLabel", {
-                  number,
-                })}
-                className="min-h-11 w-full sm:w-auto lg:min-h-0"
-                disabled={
-                  state === "stale" || readOnly || sendDisabled || isPending
-                }
-                onClick={() => setRequesting(true)}
-                ref={requestButtonRef}
-                type="button"
-                variant="outline"
-              >
-                {t("components.proposal.requestChanges")}
-              </Button>
+              {state === "approved" ? null : (
+                <Button
+                  aria-label={t("components.proposal.requestChangesLabel", {
+                    number,
+                  })}
+                  className="min-h-11 w-full sm:w-auto lg:min-h-0"
+                  disabled={
+                    state === "stale" || readOnly || sendDisabled || isPending
+                  }
+                  onClick={() => setRequesting(true)}
+                  ref={requestButtonRef}
+                  type="button"
+                  variant="outline"
+                >
+                  {t("components.proposal.requestChanges")}
+                </Button>
+              )}
             </div>
           )}
         </form>

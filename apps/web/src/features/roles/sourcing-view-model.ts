@@ -251,6 +251,10 @@ export type SourcingChatTurnView = Readonly<{
   /** PRO-488. The strategy version the turn produced; null for a turn that
    * wrote none. The proposal card approves exactly this one. */
   resultVersionId: string | null;
+  /** PRO-488. True on an approved proposal whose version has no search: none
+   * was ever started, or the one started was stopped. The card then offers to
+   * start it, so an approval a later step could not follow is never stranded. */
+  searchStartable: boolean;
   /** PRO-488. The run a system turn reports, merged across every entry the
    * run wrote; non-null only on the last system turn of that run, which is
    * the only one the transcript draws. */
@@ -376,35 +380,18 @@ export type SourcingWorkspaceView = Readonly<{
 }>;
 
 /**
- * Whether Find more may continue the run. The snapshot's own `findMore` hint is
- * a Crust affordance: it is false for an Exa run whatever its cursor holds, so
- * an Exa run is judged here from what the snapshot does carry. The run must be
- * a completed search of the version the chat has now, and approved; one that
- * stopped at its page limit or on reaching its target may have variants of its
- * plan left, while one that read the whole pool or reached its cost cap has
- * nothing more it may do. The request door is the authority and refuses a
- * continuation with no variant left, so this only decides whether to offer it.
+ * Whether Find more may continue the run: the workspace's own `findMore` hint,
+ * which the request door's rules back. For an Exa run that is a completed run of
+ * the approved current version whose cursor still holds a variant of its plan;
+ * the dollar cap a run stopped at does not decide it, because a continuation is
+ * a new run with a cap of its own.
  */
-function findMoreOffered(
-  run: SourcingRunSummarySnapshot,
-  snapshot: Pick<
-    SourcingWorkspaceSnapshot,
-    "currentVersionId" | "latestApprovedVersionId"
-  >,
-): boolean {
-  if (run.source !== "exa_search") return run.findMore.available;
-  return (
-    run.status === "completed" &&
-    (run.stopReason === "target_reached" || run.stopReason === "page_cap") &&
-    snapshot.currentVersionId !== null &&
-    snapshot.latestApprovedVersionId === snapshot.currentVersionId &&
-    run.strategyVersionId === snapshot.currentVersionId
-  );
+function findMoreOffered(run: SourcingRunSummarySnapshot): boolean {
+  return run.findMore.available;
 }
 
 function toLatestRunView(
   run: SourcingRunSummarySnapshot | null,
-  snapshot: SourcingWorkspaceSnapshot,
   evaluationJobId: string | null,
 ): SourcingLatestRunView | null {
   if (run === null) return null;
@@ -415,7 +402,7 @@ function toLatestRunView(
     createdAt: run.createdAt.toISOString(),
     evaluationJobId,
     failureCode: run.failureCode,
-    findMoreAvailable: findMoreOffered(run, snapshot),
+    findMoreAvailable: findMoreOffered(run),
     id: run.id,
     queryVariantCap: run.queryVariantCap,
     runNumber: run.runNumber,
@@ -545,6 +532,7 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
     questions: toQuestionsView(turn.questions),
     resultVersionId: turn.resultVersionId,
     runStatus: null,
+    searchStartable: false,
     status: turn.status,
     webSources: Object.freeze(
       turn.webSources.map((source) =>
@@ -569,9 +557,9 @@ function carriesProposal(turn: SourcingChatTurnView): boolean {
  */
 function withProposalStates(
   turns: readonly SourcingChatTurnView[],
-  currentVersionId: string | null,
-  latestApprovedVersionId: string | null,
+  snapshot: SourcingWorkspaceSnapshot,
 ): readonly SourcingChatTurnView[] {
+  const { currentVersionId, latestApprovedVersionId } = snapshot;
   const proposalIndexes = turns.flatMap((turn, index) =>
     carriesProposal(turn) ? [index] : [],
   );
@@ -589,10 +577,18 @@ function withProposalStates(
           : latestApprovedVersionId === turn.resultVersionId
             ? "approved"
             : "pending";
+    // A stopped search is never the newest, so a version whose only search was
+    // stopped has none the snapshot knows of.
+    const searchStartable =
+      proposalState === "approved" &&
+      snapshot.activeRun === null &&
+      (snapshot.latestRun === null ||
+        snapshot.latestRun.strategyVersionId !== turn.resultVersionId);
     return Object.freeze({
       ...turn,
       proposalNumber: proposalIndexes.indexOf(index) + 1,
       proposalState,
+      searchStartable,
     });
   });
 }
@@ -672,15 +668,21 @@ function outcomeFromNewestRun(
 
 function outcomeFromEntries(
   codes: ReadonlySet<SourcingChatRunStatusCode>,
-  laterRunExists: boolean,
+  firstEntryAt: string,
+  latestRun: SourcingRunSummarySnapshot | null,
 ): SourcingRunOutcome {
   if (codes.has("failed")) return "failed";
   if (codes.has("stopped")) return "stopped";
   if (codes.has("done")) return "completed";
-  // A run that is neither active nor the newest records no stop entry yet, so
-  // a stopped run is the one that ended with nothing after it. One a later run
-  // followed has ended, however it did.
-  return laterRunExists ? "ended" : "stopped";
+  // The snapshot describes the newest run that was not stopped, so a run that
+  // is neither it nor active is older than it, or was stopped. One whose first
+  // entry came before the newest run was requested ended before it began and
+  // read as ended, whatever became of the newer one. One whose first entry came
+  // after it was requested later than every run the snapshot knows, and could
+  // only have left the snapshot by being stopped.
+  return latestRun !== null && new Date(firstEntryAt) <= latestRun.createdAt
+    ? "ended"
+    : "stopped";
 }
 
 /**
@@ -704,15 +706,9 @@ function withRunStatuses(
   if (entriesByRun.size === 0) return turns;
 
   const lastTurnOfRun = new Map<string, string>();
-  const runOrder: string[] = [];
   for (const [runId, entries] of entriesByRun) {
     lastTurnOfRun.set(runId, entries[entries.length - 1]!.id);
-    runOrder.push(runId);
   }
-  const lastTurnIndex = (runId: string) =>
-    turns.findIndex((turn) => turn.id === lastTurnOfRun.get(runId));
-  runOrder.sort((a, b) => lastTurnIndex(a) - lastTurnIndex(b));
-  const newestWrittenRunId = runOrder.at(-1) ?? null;
 
   const views = new Map<string, SourcingRunStatusView>();
   for (const [runId, entries] of entriesByRun) {
@@ -724,7 +720,7 @@ function withRunStatuses(
       ? outcomeFromNewestRun(latestRun, isActiveRun)
       : isActiveRun
         ? "in_progress"
-        : outcomeFromEntries(codes, runId !== newestWrittenRunId);
+        : outcomeFromEntries(codes, entries[0]!.createdAt, latestRun);
     const rows = allSteps.filter(
       (step) => !terminalRunStatusCodes.has(step.code),
     );
@@ -742,7 +738,7 @@ function withRunStatuses(
               costMicroUsd: latestRun.costMicroUsd,
               evaluationJobId,
               failureCode: latestRun.failureCode,
-              findMoreAvailable: findMoreOffered(latestRun, snapshot),
+              findMoreAvailable: findMoreOffered(latestRun),
               status: latestRun.status,
               stopReason: latestRun.stopReason,
             })
@@ -771,9 +767,11 @@ function withRunStatuses(
 }
 
 /**
- * PRO-488. The viewed chat's search that is queued or running before the worker
- * has written its first entry: the transcript has nothing to draw for it yet,
- * but the Member just started it and can stop it. Null once an entry exists.
+ * PRO-488. The viewed chat's newest search when the transcript has no entry of
+ * its own for it: one the Member just started, which the worker has not written
+ * a line for yet and which can be stopped, or one that failed before the worker
+ * ever claimed it, which has nothing to say but how it failed and can be tried
+ * again. Null once an entry exists, and for a search that is none of those.
  */
 function pendingRunStatus(
   turns: readonly SourcingChatTurnView[],
@@ -781,33 +779,48 @@ function pendingRunStatus(
   evaluationJobId: string | null,
 ): SourcingRunStatusView | null {
   const { activeRun, latestRun, strategyId } = snapshot;
-  if (activeRun === null || activeRun.strategyId !== strategyId) return null;
-  if (turns.some((turn) => runStatusRunId(turn) === activeRun.runId)) {
+  const runView = (run: SourcingRunSummarySnapshot) =>
+    Object.freeze({
+      costCapMicroUsd: run.costCapMicroUsd,
+      costMicroUsd: run.costMicroUsd,
+      evaluationJobId,
+      failureCode: run.failureCode,
+      findMoreAvailable: findMoreOffered(run),
+      status: run.status,
+      stopReason: run.stopReason,
+    });
+  if (activeRun !== null && activeRun.strategyId === strategyId) {
+    if (turns.some((turn) => runStatusRunId(turn) === activeRun.runId)) {
+      return null;
+    }
+    return Object.freeze({
+      outcome: "in_progress" as const,
+      run: latestRun?.id === activeRun.runId ? runView(latestRun) : null,
+      runId: activeRun.runId,
+      steps: Object.freeze([
+        Object.freeze({
+          code: "searching" as const,
+          detailCount: null,
+          inFlight: true,
+        }),
+      ]),
+      stoppable: stoppableRunStatuses.has(activeRun.status),
+    });
+  }
+  if (
+    latestRun === null ||
+    latestRun.source !== "exa_search" ||
+    outcomeFromNewestRun(latestRun, false) !== "failed" ||
+    turns.some((turn) => runStatusRunId(turn) === latestRun.id)
+  ) {
     return null;
   }
   return Object.freeze({
-    outcome: "in_progress" as const,
-    run:
-      latestRun?.id === activeRun.runId
-        ? Object.freeze({
-            costCapMicroUsd: latestRun.costCapMicroUsd,
-            costMicroUsd: latestRun.costMicroUsd,
-            evaluationJobId,
-            failureCode: latestRun.failureCode,
-            findMoreAvailable: findMoreOffered(latestRun, snapshot),
-            status: latestRun.status,
-            stopReason: latestRun.stopReason,
-          })
-        : null,
-    runId: activeRun.runId,
-    steps: Object.freeze([
-      Object.freeze({
-        code: "searching" as const,
-        detailCount: null,
-        inFlight: true,
-      }),
-    ]),
-    stoppable: stoppableRunStatuses.has(activeRun.status),
+    outcome: "failed" as const,
+    run: runView(latestRun),
+    runId: latestRun.id,
+    steps: Object.freeze([]),
+    stoppable: false,
   });
 }
 
@@ -861,11 +874,7 @@ export function toSourcingWorkspaceView(
     .map(toTurnView);
   const turns = Object.freeze(
     withRunStatuses(
-      withProposalStates(
-        conversation,
-        snapshot.currentVersionId,
-        snapshot.latestApprovedVersionId,
-      ),
+      withProposalStates(conversation, snapshot),
       snapshot,
       evaluationJobId,
     ),
@@ -914,7 +923,7 @@ export function toSourcingWorkspaceView(
     hasActiveTurn:
       activeTurnSnapshot !== undefined || viewedThread?.hasActiveTurn === true,
     latestApprovedVersionId: snapshot.latestApprovedVersionId,
-    latestRun: toLatestRunView(snapshot.latestRun, snapshot, evaluationJobId),
+    latestRun: toLatestRunView(snapshot.latestRun, evaluationJobId),
     locked:
       (storedSpec !== null && !isSourcingChecklistV2Spec(storedSpec)) ||
       viewedThread?.newestRunSource === "crust_search",

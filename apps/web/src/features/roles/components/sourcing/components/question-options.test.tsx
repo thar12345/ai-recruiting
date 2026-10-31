@@ -165,6 +165,51 @@ describe("QuestionOptions", () => {
     ]);
   });
 
+  it("puts back the agent's default when typed words are cleared, and leaves no option when there is none", () => {
+    renderQuestions();
+    // The location question has no default: clearing leaves it unanswered.
+    fireEvent.change(freeText(), { target: { value: "Boston" } });
+    fireEvent.change(freeText(), { target: { value: "  " } });
+    expect(screen.getByRole("radio", { name: "New York" })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "Remote" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Send answers" })).toBeDisabled();
+  });
+
+  it("restores a question's default option when the words typed over it are cleared", () => {
+    renderWithIntl(
+      <QuestionOptions
+        component={{
+          kind: "question_options",
+          questions: [
+            {
+              allowFreeText: true,
+              defaultOptionId: "a",
+              id: "q",
+              options: [
+                { id: "a", label: "Option A" },
+                { id: "b", label: "Option B" },
+              ],
+              prompt: "Which?",
+            },
+          ],
+        }}
+        roleId={roleId}
+        sendDisabled={false}
+        threadId={threadId}
+        turnId={turnId}
+      />,
+    );
+    const field = screen.getByRole("textbox", {
+      name: "Your own answer to: Which?",
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "Option B" }));
+    fireEvent.change(field, { target: { value: "Neither" } });
+    expect(screen.getByRole("radio", { name: "Option A" })).not.toBeChecked();
+    fireEvent.change(field, { target: { value: "" } });
+    expect(screen.getByRole("radio", { name: "Option A" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Send answers" })).toBeEnabled();
+  });
+
   it("sends on Enter from a radio too, but not while an answer is missing", async () => {
     renderQuestions();
     const experience = screen.getByRole("radio", { name: "1 to 3 years" });

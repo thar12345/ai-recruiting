@@ -11,7 +11,7 @@ import type {
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { roleId, versionId } from "./component-test-fixtures";
-import { ProposalCard } from "./proposal-card";
+import { ProposalCard, type ProposalBlockedBy } from "./proposal-card";
 
 const approveAction = vi.fn<
   (
@@ -89,6 +89,8 @@ const draftRole: SourcingActivationView = {
 function renderCard(
   props: {
     activation?: SourcingActivationView;
+    blockedBy?: ProposalBlockedBy | null;
+    searchStartable?: boolean;
     onSend?: (message: string) => void;
     readOnly?: boolean;
     sendDisabled?: boolean;
@@ -103,8 +105,10 @@ function renderCard(
       lockVersion="2"
       number={2}
       onSend={onSend}
+      blockedBy={props.blockedBy ?? null}
       readOnly={props.readOnly ?? false}
       roleId={roleId}
+      searchStartable={props.searchStartable ?? false}
       sendDisabled={props.sendDisabled ?? false}
       state={props.state ?? "pending"}
       threadId={threadId}
@@ -148,19 +152,32 @@ describe("ProposalCard", () => {
     renderCard();
     const container = document.body;
     const added = container.querySelectorAll("[aria-description]");
-    expect(Array.from(added).map((node) => node.textContent)).toEqual([
-      promptText.slice(12, 26),
-      promptText.slice(28, 41),
-    ]);
+    expect(
+      Array.from(added).map((node) => {
+        const clone = node.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll(".sr-only").forEach((hidden) => hidden.remove());
+        return clone.textContent;
+      }),
+    ).toEqual([promptText.slice(12, 26), promptText.slice(28, 41)]);
+    // Screen readers hear it too: the description attribute is not announced on
+    // a plain span, so each addition carries visually hidden words.
+    for (const node of Array.from(added)) {
+      expect(node.querySelector(".sr-only")).toHaveTextContent(
+        "(added by the agent)",
+      );
+    }
     for (const node of Array.from(added)) {
       expect(node).toHaveAttribute("aria-description", "added by the agent");
       expect(node).toHaveClass("underline");
     }
     expect(container.querySelector("mark")).toBeNull();
     // The words read as one sentence however they are cut.
-    expect(
-      screen.getByRole("region", { name: "Is this who you want?" }),
-    ).toHaveTextContent(promptText);
+    const sentence = screen
+      .getByRole("region", { name: "Is this who you want?" })
+      .querySelector("p")!
+      .cloneNode(true) as HTMLElement;
+    sentence.querySelectorAll(".sr-only").forEach((node) => node.remove());
+    expect(sentence.textContent).toBe(promptText);
   });
 
   it("explains the underlines and says a search will run and what it can cost", () => {
@@ -198,6 +215,8 @@ describe("ProposalCard", () => {
     renderCard();
     fireEvent.click(approveButton());
     await waitFor(() => expect(approveAction).toHaveBeenCalledTimes(1));
+    // The button is disabled until the first press has settled.
+    await waitFor(() => expect(approveButton()).toBeEnabled());
     fireEvent.click(approveButton());
     await waitFor(() => expect(approveAction).toHaveBeenCalledTimes(2));
     expect(approveAction.mock.calls[0]![1].get("idempotencyKey")).not.toBe(
@@ -298,6 +317,105 @@ describe("ProposalCard", () => {
     ).toBeInTheDocument();
   });
 
+  describe("while something else is going on", () => {
+    it.each([
+      ["answering", "The agent is answering. Approve once it has finished."],
+      [
+        "searching",
+        "A search is running on this Role. Approve once it has finished or been stopped.",
+      ],
+      [
+        "otherChat",
+        "Another chat on this Role is searching. Approve once it has finished or been stopped.",
+      ],
+    ] as const)(
+      "cannot approve while %s, and says why",
+      (blockedBy, reason) => {
+        renderCard({ blockedBy });
+        expect(approveButton()).toBeDisabled();
+        expect(screen.getByText(reason)).toBeInTheDocument();
+        fireEvent.click(approveButton());
+        expect(approveAction).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe("an approved version whose search never started", () => {
+    const startButton = () =>
+      screen.getByRole("button", { name: "Start search for proposal 2" });
+
+    it("offers Start search, stays approved and says the search has not started", () => {
+      renderCard({ searchStartable: true, state: "approved" });
+      expect(screen.getByText("Approved")).toBeInTheDocument();
+      expect(
+        screen.getByText("Approved, but the search has not started."),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Approving starts a search with Exa that costs up to $2.50.",
+        ),
+      ).toBeInTheDocument();
+      expect(startButton()).toBeEnabled();
+      expect(
+        screen.queryByRole("button", { name: /Request changes/u }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("posts the same fields as Approve, so the action starts the search", async () => {
+      renderCard({ searchStartable: true, state: "approved" });
+      fireEvent.click(startButton());
+      await waitFor(() => expect(approveAction).toHaveBeenCalledOnce());
+      expect(
+        Object.fromEntries(approveAction.mock.calls[0]![1].entries()),
+      ).toMatchObject({ lockVersion: "2", roleId, threadId, versionId });
+    });
+
+    it("asks for the time zone of a draft Role", async () => {
+      renderCard({
+        activation: draftRole,
+        searchStartable: true,
+        state: "approved",
+      });
+      fireEvent.change(
+        screen.getByRole("textbox", { name: "Role time zone" }),
+        {
+          target: { value: "Europe/London" },
+        },
+      );
+      fireEvent.click(startButton());
+      await waitFor(() => expect(approveAction).toHaveBeenCalledOnce());
+      expect(approveAction.mock.calls[0]![1].get("timeZone")).toBe(
+        "Europe/London",
+      );
+    });
+
+    it("is blocked by a search or an answer, and offers nothing in a read-only chat", () => {
+      const first = renderCard({
+        blockedBy: "searching",
+        searchStartable: true,
+        state: "approved",
+      });
+      expect(startButton()).toBeDisabled();
+      document.body.innerHTML = "";
+      void first;
+      renderCard({ readOnly: true, searchStartable: true, state: "approved" });
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("keeps the refusal on the card and still offers the button", async () => {
+      approveAction.mockResolvedValue({
+        code: "search-not-started",
+        status: "error",
+      });
+      renderCard({ searchStartable: true, state: "approved" });
+      fireEvent.click(startButton());
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "The proposal is approved, but the search could not start because something changed. Reload the page and use Start search.",
+      );
+      expect(startButton()).toBeInTheDocument();
+    });
+  });
+
   describe("approved", () => {
     it("reads Approved, drops the note and the buttons, and keeps the underlines", () => {
       renderCard({ state: "approved" });
@@ -356,11 +474,11 @@ describe("ProposalCard", () => {
       ],
       [
         { code: "run-active", status: "error" },
-        "A search is already running on this Role. It was approved, but no second search was started.",
+        "A search is already running on this Role, so a new one could not start. Try again once it has finished or been stopped.",
       ],
       [
         { code: "other-thread-run-active", status: "error" },
-        "Another chat on this Role is running a search. Approving here is possible once it has finished or been stopped.",
+        "Another chat on this Role is searching, so a new search could not start. Try again once it has finished or been stopped.",
       ],
       [
         { code: "plan-missing", status: "error" },

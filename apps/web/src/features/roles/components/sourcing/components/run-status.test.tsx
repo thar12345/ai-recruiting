@@ -10,6 +10,7 @@ import type {
   SourcingRunStatusRunView,
   SourcingRunStatusView,
 } from "@/features/roles/sourcing-view-model";
+import englishMessages from "../../../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { roleId, runId } from "./component-test-fixtures";
@@ -63,6 +64,8 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
 vi.mock("../sourcing-status-poller", () => ({
   useSourcingPollHold: (pending: boolean) => pollHold(pending),
 }));
+
+const runStatus = englishMessages.Product.Role.sourcing.components.runStatus;
 
 const threadId = "99999999-9999-4999-8999-999999999999";
 const evaluationJobId = "44444444-4444-4444-8444-444444444444";
@@ -301,7 +304,7 @@ describe("RunStatus Find more", () => {
   const completed = (run: Partial<SourcingRunStatusRunView>) =>
     statusView({ run: runView({ findMoreAvailable: true, ...run }) });
 
-  it("continues a completed search, posting the Role, the chat and a key", async () => {
+  it("continues a completed search, posting the Role, the search shown, the chat and a key", async () => {
     renderStatus(completed({ stopReason: "target_reached" }));
     fireEvent.click(screen.getByRole("button", { name: "Find more" }));
 
@@ -311,24 +314,37 @@ describe("RunStatus Find more", () => {
     ).toEqual({
       idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
       roleId,
+      runId,
       threadId,
     });
     await waitFor(() => expect(pollHold).toHaveBeenCalledWith(true));
   });
 
-  it.each(["credit_cap", "pool_exhausted"] as const)(
-    "is hidden once the search stopped at %s",
-    (stopReason) => {
-      renderStatus(completed({ stopReason }));
-      expect(
-        screen.queryByRole("button", { name: "Find more" }),
-      ).not.toBeInTheDocument();
-    },
-  );
+  it("says a new search will run and what it can cost, beside the button", () => {
+    renderStatus(completed({ stopReason: "target_reached" }));
+    expect(
+      screen.getByText(
+        "Starts a new search for more people, costing up to $2.50.",
+      ),
+    ).toBeInTheDocument();
+  });
 
-  it("is hidden when no variants are left, or the search did not complete", () => {
+  it("is offered after a search that stopped at its dollar cap, because the child has a cap of its own", () => {
+    renderStatus(completed({ stopReason: "credit_cap" }));
+    expect(screen.getByRole("button", { name: "Find more" })).toBeEnabled();
+    expect(
+      screen.getByText(runStatus.stopReasons.creditCap),
+    ).toBeInTheDocument();
+  });
+
+  it("is hidden when the workspace says no variant is left, or the search did not complete", () => {
     const { unmount } = renderStatus(
-      statusView({ run: runView({ findMoreAvailable: false }) }),
+      statusView({
+        run: runView({
+          findMoreAvailable: false,
+          stopReason: "target_reached",
+        }),
+      }),
     );
     expect(screen.queryByRole("button", { name: "Find more" })).toBeNull();
     unmount();
@@ -344,16 +360,34 @@ describe("RunStatus Find more", () => {
     expect(screen.queryByRole("button", { name: "Find more" })).toBeNull();
   });
 
-  it("says why a continuation was refused", async () => {
-    findMoreAction.mockResolvedValue({
-      code: "plan-exhausted",
-      status: "error",
-    });
+  it.each([
+    [
+      "plan-exhausted",
+      "Every variation of this search has already been tried.",
+    ],
+    ["continuation-unavailable", "This search can't be continued."],
+    [
+      "conflict",
+      "The search changed before this could start. Reload the page and try again.",
+    ],
+  ] as const)(
+    "drops the button and says why when the door refuses with %s",
+    async (code, text) => {
+      findMoreAction.mockResolvedValue({ code, status: "error" });
+      renderStatus(completed({ stopReason: "target_reached" }));
+      fireEvent.click(screen.getByRole("button", { name: "Find more" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(text);
+      expect(screen.queryByRole("button", { name: "Find more" })).toBeNull();
+      expect(screen.queryByText(/costing up to/u)).toBeNull();
+    },
+  );
+
+  it("keeps the button when the refusal is not about the search", async () => {
+    findMoreAction.mockResolvedValue({ code: "run-active", status: "error" });
     renderStatus(completed({ stopReason: "target_reached" }));
     fireEvent.click(screen.getByRole("button", { name: "Find more" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Every variation of this search has already been tried.",
-    );
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Find more" })).toBeEnabled();
   });
 });
 
@@ -408,7 +442,40 @@ describe("RunStatus failure", () => {
     expect(screen.getByText("Something went wrong.")).toBeInTheDocument();
   });
 
-  it("requests the search again for any failure but scoring, posting no run", async () => {
+  it("says Try again starts a new search and what it can cost, and a repair that it does not", () => {
+    const { unmount } = renderStatus(failed("provider_rate_limited"));
+    expect(
+      screen.getByText("Starts a new search that costs up to $2.50."),
+    ).toBeInTheDocument();
+    unmount();
+    renderStatus(failed("sourcing_scoring_incomplete"));
+    expect(
+      screen.getByText(
+        "Judges only the profiles that were not judged. No new search starts.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/costs up to/u)).toBeNull();
+  });
+
+  it("draws a failed search the worker never wrote a row for, with its reason and Try again", () => {
+    renderStatus(
+      statusView({
+        outcome: "failed",
+        run: runView({
+          failureCode: "workflow_retries_exhausted",
+          status: "failed",
+        }),
+        steps: [],
+      }),
+    );
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    expect(
+      screen.getByText(runStatus.failures.workflowRetriesExhausted),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+  });
+
+  it("requests the search again for any failure but scoring, posting no job", async () => {
     renderStatus(failed("provider_rate_limited"));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
@@ -417,6 +484,7 @@ describe("RunStatus failure", () => {
       {
         idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
         roleId,
+        runId,
         threadId,
       },
     );

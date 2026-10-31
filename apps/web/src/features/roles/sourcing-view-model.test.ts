@@ -673,6 +673,53 @@ describe("toSourcingWorkspaceView proposals", () => {
     expect(view.turns[1]?.proposalState).toBeNull();
   });
 
+  describe("whether an approved proposal can start its search", () => {
+    const approved = (overrides: Partial<SourcingWorkspaceSnapshot>) =>
+      toSourcingWorkspaceView(
+        snapshot({
+          latestApprovedVersionId: versionId,
+          turns: [proposalTurn(firstTurnId, versionId)],
+          ...overrides,
+        }),
+        roleId,
+      ).turns[0]?.searchStartable;
+
+    it("can when its version has no search the snapshot knows of: never started, or stopped", () => {
+      expect(approved({})).toBe(true);
+    });
+
+    it("cannot once a search of that version exists, whatever became of it", () => {
+      expect(
+        approved({
+          latestRun: latestRunSnapshot({
+            status: "failed",
+            failureCode: "provider_timeout",
+          }),
+        }),
+      ).toBe(false);
+      expect(approved({ latestRun: latestRunSnapshot() })).toBe(false);
+    });
+
+    it("cannot while a search is active, and can after an earlier version's search", () => {
+      expect(
+        approved({ activeRun: activeRunIn(strategyId), runActive: true }),
+      ).toBe(false);
+      expect(
+        approved({
+          latestRun: latestRunSnapshot({ strategyVersionId: secondVersionId }),
+        }),
+      ).toBe(true);
+    });
+
+    it("is never true for a pending, stale or replaced card", () => {
+      const view = toSourcingWorkspaceView(
+        snapshot({ turns: [proposalTurn(firstTurnId, versionId)] }),
+        roleId,
+      );
+      expect(view.turns[0]?.searchStartable).toBe(false);
+    });
+  });
+
   it("reads a proposal that stored no version as stale", () => {
     const view = toSourcingWorkspaceView(
       snapshot({ turns: [proposalTurn(firstTurnId, null)] }),
@@ -696,8 +743,10 @@ function systemTurn(
       | "stopped";
     detailCount: number | null;
   }[],
+  createdAt?: Date,
 ) {
   return turnSnapshot({
+    ...(createdAt === undefined ? {} : { createdAt }),
     agentReply: null,
     components: [{ kind: "run_status", runId: forRun, steps: [...steps] }],
     id,
@@ -777,6 +826,7 @@ describe("toSourcingWorkspaceView run status", () => {
         latestApprovedVersionId: versionId,
         latestRun: latestRunSnapshot({
           costMicroUsd: 210_000,
+          findMore: Object.freeze({ available: true, reason: "none" }),
           status: "completed",
           stopReason: "target_reached",
         }),
@@ -827,55 +877,38 @@ describe("toSourcingWorkspaceView run status", () => {
   });
 
   describe("whether Find more is offered", () => {
-    const offered = (
-      run: Parameters<typeof latestRunSnapshot>[0],
-      workspace: Partial<SourcingWorkspaceSnapshot> = {
-        latestApprovedVersionId: versionId,
-      },
-    ) =>
+    const offered = (run: Parameters<typeof latestRunSnapshot>[0]) =>
       toSourcingWorkspaceView(
-        snapshot({ latestRun: latestRunSnapshot(run), ...workspace }),
+        snapshot({ latestRun: latestRunSnapshot(run) }),
         roleId,
       ).latestRun?.findMoreAvailable;
+    const hint = (available: boolean) =>
+      Object.freeze({
+        available,
+        reason: available ? ("none" as const) : ("no_cursor" as const),
+      });
 
-    it("offers it for an approved Exa run that stopped with variants left", () => {
-      expect(offered({ stopReason: "target_reached" })).toBe(true);
-      expect(offered({ stopReason: "page_cap" })).toBe(true);
+    it("follows the workspace's own hint, which holds the cursor and the plan", () => {
+      expect(offered({ findMore: hint(true) })).toBe(true);
+      expect(offered({ findMore: hint(false) })).toBe(false);
     });
 
-    it.each(["credit_cap", "pool_exhausted", null] as const)(
-      "does not offer it for an Exa run that stopped as %s",
-      (stopReason) => {
-        expect(offered({ stopReason })).toBe(false);
-      },
-    );
-
-    it("does not offer it for an Exa run that did not complete, or whose version is not the approved current one", () => {
-      expect(offered({ status: "failed", stopReason: "target_reached" })).toBe(
-        false,
+    it("does not second-guess the hint from why the run stopped", () => {
+      // A run that stopped at its dollar cap may still have variants left, and
+      // a continuation is a run with a cap of its own.
+      expect(offered({ findMore: hint(true), stopReason: "credit_cap" })).toBe(
+        true,
       );
+      // One that stopped at its target may have none.
       expect(
-        offered(
-          { stopReason: "target_reached" },
-          { latestApprovedVersionId: null },
-        ),
-      ).toBe(false);
-      expect(
-        offered(
-          { stopReason: "target_reached", strategyVersionId: secondVersionId },
-          { latestApprovedVersionId: versionId },
-        ),
+        offered({ findMore: hint(false), stopReason: "target_reached" }),
       ).toBe(false);
     });
 
-    it("leaves a Crust run to the snapshot's own hint", () => {
-      expect(
-        offered({
-          findMore: Object.freeze({ available: true, reason: "none" }),
-          source: "crust_search",
-          stopReason: "credit_cap",
-        }),
-      ).toBe(true);
+    it("reads a Crust run's hint the same way", () => {
+      expect(offered({ findMore: hint(true), source: "crust_search" })).toBe(
+        true,
+      );
     });
   });
 
@@ -894,14 +927,19 @@ describe("toSourcingWorkspaceView run status", () => {
     expect(view.turns[0]?.runStatus?.outcome).toBe("stopped");
   });
 
-  it("derives stopped for a run that is neither active nor the newest and ended with no entry", () => {
+  it("reads a run requested after the newest run, and no longer active, as stopped", () => {
+    // Only a stopped run leaves the snapshot's newest-run slot, so a run whose
+    // first entry came after the newest run was requested was stopped.
     const view = toSourcingWorkspaceView(
       snapshot({
         latestRun: latestRunSnapshot({ id: laterRunId }),
         turns: [
-          systemTurn(entryOne, runId, [
-            { code: "searching", detailCount: null },
-          ]),
+          systemTurn(
+            entryOne,
+            runId,
+            [{ code: "searching", detailCount: null }],
+            new Date("2026-10-02T01:00:00.000Z"),
+          ),
         ],
       }),
       roleId,
@@ -913,23 +951,102 @@ describe("toSourcingWorkspaceView run status", () => {
     });
   });
 
-  it("reads an older run a later one followed as ended, never as stopped", () => {
+  it("reads a run that is the only one the transcript knows, and not active, as stopped when no other run exists", () => {
     const view = toSourcingWorkspaceView(
       snapshot({
-        latestRun: latestRunSnapshot({ id: laterRunId }),
         turns: [
-          systemTurn(entryOne, runId, [{ code: "judging", detailCount: 3 }]),
-          systemTurn(entryTwo, laterRunId, [
+          systemTurn(entryOne, runId, [
             { code: "searching", detailCount: null },
           ]),
         ],
       }),
       roleId,
     );
-    expect(view.turns.map((turn) => turn.runStatus?.outcome)).toEqual([
-      "ended",
-      "completed",
-    ]);
+    expect(view.turns[0]?.runStatus?.outcome).toBe("stopped");
+  });
+
+  it("reads an older run, judged and complete, as ended while a newer run waits for its first entry", () => {
+    // The judged completion writes no terminal entry, so the older run has
+    // only its steps. It must not read as stopped because a newer one is
+    // queued, nor stay wrong if the newer one then fails.
+    const olderEntries = [
+      systemTurn(entryOne, runId, [{ code: "judging", detailCount: 3 }]),
+    ];
+    const queued = toSourcingWorkspaceView(
+      snapshot({
+        activeRun: Object.freeze({
+          ...activeRunIn(strategyId),
+          runId: laterRunId,
+          status: "queued" as const,
+        }),
+        latestRun: latestRunSnapshot({
+          createdAt: new Date("2026-10-03T00:00:00.000Z"),
+          id: laterRunId,
+          status: "queued",
+        }),
+        runActive: true,
+        turns: olderEntries,
+      }),
+      roleId,
+    );
+    expect(queued.turns[0]?.runStatus?.outcome).toBe("ended");
+    expect(queued.pendingRunStatus?.runId).toBe(laterRunId);
+
+    const failed = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({
+          createdAt: new Date("2026-10-03T00:00:00.000Z"),
+          failureCode: "workflow_retries_exhausted",
+          id: laterRunId,
+          status: "failed",
+        }),
+        turns: olderEntries,
+      }),
+      roleId,
+    );
+    expect(failed.turns[0]?.runStatus?.outcome).toBe("ended");
+  });
+
+  it("draws a failed newest run that the worker never wrote an entry for, with what Try again needs", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({
+          costMicroUsd: 0,
+          failureCode: "workflow_retries_exhausted",
+          status: "failed",
+        }),
+      }),
+      roleId,
+    );
+    expect(view.pendingRunStatus).toEqual({
+      outcome: "failed",
+      run: expect.objectContaining({
+        failureCode: "workflow_retries_exhausted",
+        status: "failed",
+      }),
+      runId,
+      steps: [],
+      stoppable: false,
+    });
+  });
+
+  it("draws nothing for a newest run with no entry unless it failed, and nothing for a Crust one", () => {
+    const completed = toSourcingWorkspaceView(
+      snapshot({ latestRun: latestRunSnapshot({ status: "completed" }) }),
+      roleId,
+    );
+    expect(completed.pendingRunStatus).toBeNull();
+    const crust = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({
+          failureCode: "provider_timeout",
+          source: "crust_search",
+          status: "failed",
+        }),
+      }),
+      roleId,
+    );
+    expect(crust.pendingRunStatus).toBeNull();
   });
 
   it("reads an older run's own terminal entry when the snapshot does not describe it", () => {

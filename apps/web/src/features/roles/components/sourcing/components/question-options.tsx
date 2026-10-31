@@ -169,10 +169,11 @@ export function QuestionOptions({
                   setChoices((current) => ({
                     ...current,
                     [question.id]: {
+                      // Words replace the option; clearing them puts back the
+                      // agent's default, so a question is never left empty by
+                      // a field the Member only touched.
                       optionId:
-                        text.trim() === ""
-                          ? (current[question.id]?.optionId ?? null)
-                          : null,
+                        text.trim() === "" ? question.defaultOptionId : null,
                       text,
                     },
                   }));

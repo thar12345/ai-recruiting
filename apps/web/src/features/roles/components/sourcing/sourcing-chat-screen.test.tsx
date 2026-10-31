@@ -285,6 +285,7 @@ describe("SourcingChatScreen", () => {
               questions: null,
               resultVersionId: null,
               runStatus: null,
+              searchStartable: false,
               status: "processing",
               webSources: [],
             },
