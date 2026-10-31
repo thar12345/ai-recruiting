@@ -466,6 +466,17 @@ begin
 
     person_id_value := coalesce(provider_identifier.person_id, network_identifier.person_id);
 
+    -- A person already stored under the other spelling of the URL, or matched
+    -- only by the provider's id, is not found by the URL lookup above when the
+    -- Company suppressed them by person, so the suppression is asked of the
+    -- person before anything is written for the new spelling.
+    if connection_record.provider = 'exa' and person_id_value is not null
+      and private.find_person_suppression(company_id_value, person_id_value) is not null
+    then
+      suppressed_delta := suppressed_delta + 1;
+      continue;
+    end if;
+
     -- S2 (PRO-301): a checklist scan's pages share one run, so the same
     -- person returned on an earlier page (a provider reordering its own
     -- index mid-scan, or two adjacent pages briefly overlapping) is skipped
@@ -497,13 +508,22 @@ begin
       perform 1 from app.people where id = person_id_value for update;
     end if;
 
+    -- person_identifiers_one_primary_idx allows one primary identifier of a
+    -- kind per person whatever its provider, so an identifier a known person
+    -- gains from another provider, or a changed spelling of their URL, is
+    -- stored beside the existing primary instead of replacing it.
     if provider_person_id_value is not null and provider_identifier.id is null then
       insert into app.person_identifiers (
         person_id, kind, provider_connection_id, raw_value, normalized_value,
         is_primary, first_seen_at, last_seen_at
       ) values (
         person_id_value, 'provider_person_id', connection_id_value,
-        provider_person_id_value, provider_person_id_value, true,
+        provider_person_id_value, provider_person_id_value,
+        not exists (
+          select 1 from app.person_identifiers as primary_row
+          where primary_row.person_id = person_id_value
+            and primary_row.kind = 'provider_person_id' and primary_row.is_primary
+        ),
         observed_at_value, observed_at_value
       );
     end if;
@@ -514,7 +534,13 @@ begin
         is_primary, first_seen_at, last_seen_at
       ) values (
         person_id_value, 'linkedin_url', null, linkedin_normalized_value,
-        linkedin_normalized_value, true, observed_at_value, observed_at_value
+        linkedin_normalized_value,
+        not exists (
+          select 1 from app.person_identifiers as primary_row
+          where primary_row.person_id = person_id_value
+            and primary_row.kind = 'linkedin_url' and primary_row.is_primary
+        ),
+        observed_at_value, observed_at_value
       );
     end if;
 
