@@ -27,6 +27,8 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/sourcing-chat.spec.ts 'sends a message, shows the pending turn and settles the reply' 'Sourcing chat'
     run_selected playwright.config.ts e2e/sourcing-threads.spec.ts 'opens a second persona, keeps the two apart, then closes and restores it' 'Sourcing chats'
     run_selected playwright.config.ts e2e/sourcing-candidate-cards.spec.ts 'approves and rejects from a chat card and stores where the card sat' 'Sourcing candidate cards'
+    run_selected playwright.config.ts e2e/sourcing-calibration.spec.ts 'labels a sampled profile from the Calibration card and stores independent labels' 'Calibration labels'
+    run_selected playwright.config.ts e2e/sourcing-linkedin-import.spec.ts 'offers Import for pasted URLs, records each URL.s outcome as cards in the chat and retries only the failed one' 'Sourcing LinkedIn import'
     run_selected playwright.config.ts e2e/sourcing-approval.spec.ts 'approves the proposal, survives reload and the run starts' 'Sourcing approval'
     run_selected playwright.config.ts e2e/sourcing-activation-journey.spec.ts 'a created Draft crosses Brain, proposal approval with time zone, search and saved candidate review' 'Sourcing activation journey'
     run_selected playwright.config.ts e2e/heyreach-export.spec.ts 'recovers a committed export whose response was lost without changing its bytes or history' 'Regenerate candidate CSV'

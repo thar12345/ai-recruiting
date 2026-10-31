@@ -8,10 +8,10 @@ import {
   type CompanyFactsView,
 } from "@provena/application";
 import {
+  isSourcingChecklistAnySpec,
   isSourcingChecklistSpec,
   sourcingProfileV3Schema,
   sourcingProfileV4Schema,
-  sourcingCrustSearchSpecSchema,
   sourcingSearchSpecSchema,
 } from "@provena/contracts";
 import type { RoleBrainCoverage, RoleBrainSection } from "@provena/domain";
@@ -1406,8 +1406,9 @@ function fixtureNormalizedRow(
 
 /**
  * Browser expectations use the same pure, pinned scorer/evaluator as worker
- * settlement. S1 (PRO-300): a checklist spec is banded through the real
- * `evaluateSourcingChecklist`, exactly as `runSourcingRun` branches in
+ * settlement. S1 (PRO-300): a checklist spec of either schema version (PRO-491:
+ * a LinkedIn import into an Exa chat scores a v2 spec) is banded through the
+ * real `evaluateSourcingChecklist`, exactly as `runSourcingRun` branches in
  * production; a legacy spec keeps the F7 code scorer, with `band` and
  * `checklistEvidence` normalized to `null` so `settleQueuedSourcingRun` can
  * spread either shape onto a chunk row the same way.
@@ -1417,7 +1418,7 @@ export function scoreSourcingFixtureRows(
   rows: readonly SourcingRunResultFixtureRow[],
   companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ) {
-  const spec = sourcingCrustSearchSpecSchema.parse(specInput);
+  const spec = sourcingSearchSpecSchema.parse(specInput);
   const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
   const inputRows = normalizedRows.map((row) => ({
     profileJson: row.profileJson as Record<string, unknown>,
@@ -1425,7 +1426,7 @@ export function scoreSourcingFixtureRows(
   }));
   const asOfDateUtc = new Date().toISOString().slice(0, 10);
 
-  if (isSourcingChecklistSpec(spec)) {
+  if (isSourcingChecklistAnySpec(spec)) {
     return evaluateSourcingChecklist(spec, inputRows, {
       asOfDateUtc,
       ...(companyFacts === undefined ? {} : { companyFacts }),
