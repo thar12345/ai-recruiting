@@ -1254,7 +1254,7 @@ select is(
 );
 
 select is(
-  (select claimed.prompt_template like 'Turn a recruiter''s message into a checklist strategy%'
+  (select claimed.prompt_template like 'You are a recruiting sourcer for the Company and Role named in the input.%'
     from later_claim as claimed limit 1),
   true,
   'a message is still pinned to the sourcing chat prompt'
