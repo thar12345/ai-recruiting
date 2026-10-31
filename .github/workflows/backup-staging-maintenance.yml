@@ -20,6 +20,7 @@ on:
           - outreach
           - weekly_sending
           - blank_subjects
+          - company_brain
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true
