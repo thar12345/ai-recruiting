@@ -771,6 +771,14 @@ async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {
     // The company lookups admit through the shared Exa pacing gate; reset it so
     // a later run of this or another verifier never inherits its state.
     await owner.query("delete from app.exa_rate_gate where singleton");
+    // Synthetic company-facts cache rows are global, not Role-scoped, so a
+    // leftover is removed by id range. The id is text, and only digit ids are
+    // compared as numbers.
+    await owner.query(
+      `delete from app.company_facts
+       where case when provider_company_id ~ '^[0-9]{1,9}$'
+                  then provider_company_id::integer end between 9500000 and 9500400`,
+    );
     await owner.query(
       `delete from app.outbox_events where aggregate_id in (
          select id from app.sourcing_chat_turns where role_id = $1::uuid
