@@ -47,6 +47,11 @@ function executor(
   const port = progressPort();
   const gate = admission();
   const lookup = lookupPort();
+  const spend = {
+    recordSourcingChatTurnSpend: vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" }),
+  };
   const built = createSourcingChatToolExecutor({
     baseSpec: null,
     baseVersionEstimated: false,
@@ -61,10 +66,11 @@ function executor(
     preview: unavailableSourcingPeoplePreview,
     resolve: unavailableSourcingResolve,
     sleep: () => Promise.resolve(),
+    spend,
     v6: true,
     ...config,
   });
-  return { built, gate, lookup, port };
+  return { built, gate, lookup, port, spend };
 }
 
 let counter = 0;
@@ -121,7 +127,7 @@ describe("a search-provider tool set", () => {
 
 describe("company_lookup", () => {
   it("dispatches an admitted lookup and wraps the facts as untrusted data", async () => {
-    const { built, gate, lookup, port } = executor();
+    const { built, gate, lookup, port, spend } = executor();
     const result = await built.toolSet.executeRound([lookupCall()]);
     expect(result.outcome).toBe("completed");
     if (result.outcome !== "completed") return;
@@ -153,15 +159,15 @@ describe("company_lookup", () => {
       new Map([["synthetic-company-1", "Northwind Synthetic 1"]]),
     );
     expect(built.costMicroUsd()).toBe(7_000);
+    expect(spend.recordSourcingChatTurnSpend).toHaveBeenCalledExactlyOnceWith({
+      costMicroUsd: 7_000,
+      jobId: claim.jobId,
+    });
     expect(port.recordSourcingChatTurnProgress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        costMicroUsd: 0,
-        progressLabel: "looking_up_companies",
-      }),
+      expect.objectContaining({ progressLabel: "looking_up_companies" }),
     );
     expect(port.recordSourcingChatTurnProgress).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        costMicroUsd: 7_000,
         progressDetail: null,
         progressLabel: "drafting_proposal",
         toolCallCount: 1,
@@ -213,12 +219,15 @@ describe("company_lookup", () => {
     });
   });
 
-  it("records no cooldown when the provider names none", async () => {
+  it("records a short default cooldown when the provider names none", async () => {
     const { built, gate } = executor({
       companyLookup: lookupPort(rateLimitedLookup(null)),
     });
     await built.toolSet.executeRound([lookupCall()]);
-    expect(gate.recordExaCompanyLookupCooldown).not.toHaveBeenCalled();
+    expect(gate.recordExaCompanyLookupCooldown).toHaveBeenCalledWith({
+      admissionId: "admission-1",
+      retryAfterMs: 5_000,
+    });
   });
 
   it("does not retry an ambiguous lookup", async () => {
@@ -331,6 +340,80 @@ describe("company_lookup", () => {
     expect(stale.lookup.lookup).not.toHaveBeenCalled();
     expect(built.isStale()).toBe(false);
     expect(lookup.lookup).not.toHaveBeenCalled();
+  });
+
+  it("fences before every lookup of a round, so a stop in the middle reaches no further provider", async () => {
+    const lookup = lookupPort();
+    lookup.lookup
+      .mockResolvedValueOnce(acceptedLookup([syntheticCompany(1)], 7_000))
+      .mockResolvedValueOnce(acceptedLookup([syntheticCompany(2)], 7_000))
+      .mockResolvedValueOnce(acceptedLookup([syntheticCompany(3)], 7_000));
+    const port = progressPort({
+      recordSourcingChatTurnProgress: vi
+        .fn()
+        .mockResolvedValueOnce({ outcome: "recorded" })
+        .mockResolvedValueOnce({ outcome: "stale" }),
+    });
+    const { built, gate, spend } = executor({ companyLookup: lookup, port });
+    const result = await built.toolSet.executeRound([
+      lookupCall("a"),
+      lookupCall("b"),
+      lookupCall("c"),
+    ]);
+    expect(result).toEqual({ outcome: "stale" });
+    expect(built.isStale()).toBe(true);
+    // The first lookup ran; the second was fenced off before it reached the
+    // gate or the provider, and the third was never considered.
+    expect(lookup.lookup).toHaveBeenCalledOnce();
+    expect(gate.admitExaCompanyLookup).toHaveBeenCalledOnce();
+    expect(port.recordSourcingChatTurnProgress).toHaveBeenCalledTimes(2);
+    // What the first lookup spent is kept even though the claim is gone.
+    expect(spend.recordSourcingChatTurnSpend).toHaveBeenCalledExactlyOnceWith({
+      costMicroUsd: 7_000,
+      jobId: claim.jobId,
+    });
+  });
+
+  it("writes one progress fence per lookup and none for a call refused before dispatch", async () => {
+    const { built, port } = executor();
+    await built.toolSet.executeRound([
+      lookupCall("a"),
+      { callId: "bad", name: "company_lookup", rawArguments: '{"query":"x"}' },
+      lookupCall("b"),
+    ]);
+    const labels = port.recordSourcingChatTurnProgress.mock.calls.map(
+      ([command]) => (command as { progressLabel: string }).progressLabel,
+    );
+    expect(labels).toEqual([
+      "looking_up_companies",
+      "looking_up_companies",
+      "drafting_proposal",
+    ]);
+  });
+
+  it("adds each lookup's spend as it happens, a failed one's included, and skips an unreported or zero one", async () => {
+    const lookup = lookupPort();
+    lookup.lookup
+      .mockResolvedValueOnce(acceptedLookup([syntheticCompany(1)], 7_000))
+      .mockResolvedValueOnce(acceptedLookup([syntheticCompany(2)], null))
+      .mockResolvedValueOnce(acceptedLookup([syntheticCompany(3)], 0))
+      .mockResolvedValueOnce({
+        ...rateLimitedLookup(1_000),
+        metadata: { costMicroUsd: 3_000, requestId: null, retryAfterMs: 1_000 },
+      });
+    const { built, spend } = executor({ companyLookup: lookup });
+    await built.toolSet.executeRound([
+      lookupCall("a"),
+      lookupCall("b"),
+      lookupCall("c"),
+      lookupCall("d"),
+    ]);
+    expect(
+      spend.recordSourcingChatTurnSpend.mock.calls.map(
+        ([command]) => (command as { costMicroUsd: number }).costMicroUsd,
+      ),
+    ).toEqual([7_000, 3_000]);
+    expect(built.costMicroUsd()).toBe(10_000);
   });
 
   it("counts web searches inside the twelve-call cap and writes searching_web", async () => {

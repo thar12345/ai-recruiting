@@ -265,6 +265,9 @@ function fakePort(testCase: EvaluationCase) {
               },
         ),
       ),
+    recordSourcingChatTurnSpend: vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" }),
     recordSourcingSystemTurn: vi.fn(),
   };
   const admission: SourcingChatExaAdmission = {

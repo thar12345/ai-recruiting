@@ -64,6 +64,36 @@ describe("checkSourcingProposalForSave", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("shows a carried-over company under the name the persona gives it, not the model's", () => {
+    const base = sourcingChecklistSpecV2Schema.parse(
+      withEmployer(["carried-id"], ["Carried Co"]),
+    );
+    const result = checkSourcingProposalForSave(
+      proposalPayload(withEmployer(["carried-id"], ["A guess at the name"])),
+      { baseSpec: base, grounded: new Map() },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.groundedProposal.spec.requirements[0]!.rule).toMatchObject({
+      values: ["Carried Co"],
+    });
+  });
+
+  it("lets a lookup of this turn rename a company the persona carries", () => {
+    const base = sourcingChecklistSpecV2Schema.parse(
+      withEmployer(["synthetic-company-1"], ["Old Name"]),
+    );
+    const result = checkSourcingProposalForSave(
+      proposalPayload(withEmployer(["synthetic-company-1"], ["Old Name"])),
+      { baseSpec: base, grounded },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.groundedProposal.spec.requirements[0]!.rule).toMatchObject({
+      values: ["Northwind Synthetic 1"],
+    });
+  });
+
   it("refuses a payload that is not a v2 proposal", () => {
     const result = checkSourcingProposalForSave(
       proposalPayload(specV2({ schemaVersion: 1 })),
@@ -131,6 +161,108 @@ describe("checkSourcingProposalForSave", () => {
               "estimated-age",
               predicate("estimated_age", { max: 27 }),
               "member",
+            ),
+          ],
+        }),
+      ),
+      { baseSpec: null, grounded },
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it.each([
+    ["estimated_age", predicate("estimated_age", { max: 27 })],
+    ["inferred_gender", predicate("inferred_gender", { value: "female" })],
+  ])(
+    "refuses an %s requirement the agent wrote without the Member asking",
+    (_name, rule) => {
+      for (const origin of ["agent", "assumed", "chosen"]) {
+        const result = checkSourcingProposalForSave(
+          proposalPayload(
+            specV2({ requirements: [requirement("protected", rule, origin)] }),
+          ),
+          { baseSpec: null, grounded },
+        );
+        expect(result.ok).toBe(false);
+        if (result.ok) continue;
+        expect(result.detail).toEqual({
+          issues: [
+            { code: "protected_predicate", path: "requirements[0].rule" },
+          ],
+          reason: "spec_protected_attribute",
+        });
+        expect(result.repairIssues[0]?.path).toBe(
+          "proposal.spec.requirements[0].rule",
+        );
+      }
+    },
+  );
+
+  it("accepts a gender requirement the Member asked for, with the origin member", () => {
+    const result = checkSourcingProposalForSave(
+      proposalPayload(
+        specV2({
+          requirements: [
+            requirement(
+              "inferred-gender",
+              predicate("inferred_gender", { value: "female" }),
+              "member",
+            ),
+          ],
+        }),
+      ),
+      { baseSpec: null, grounded },
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses a judgement requirement and a preference that ask for an age or a gender", () => {
+    const result = checkSourcingProposalForSave(
+      proposalPayload(
+        specV2({
+          ranking: [
+            {
+              companyIds: null,
+              kind: "judgement",
+              max: null,
+              min: null,
+              signal: null,
+              text: "Looks too old for the role",
+              values: null,
+              weight: "low",
+            },
+          ],
+          requirements: [
+            requirement(
+              "young",
+              predicate("judgement", { text: "Is a young founder" }),
+            ),
+          ],
+        }),
+      ),
+      { baseSpec: null, grounded },
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.detail).toEqual({
+      issues: [
+        { code: "protected_text", path: "requirements[0].rule.text" },
+        { code: "protected_text", path: "ranking[0].text" },
+      ],
+      reason: "spec_protected_attribute",
+    });
+  });
+
+  it("does not take seniority or years of experience in judgement text for an age", () => {
+    const result = checkSourcingProposalForSave(
+      proposalPayload(
+        specV2({
+          requirements: [
+            requirement(
+              "experience",
+              predicate("judgement", {
+                text: "Is a senior seller with 1 to 3 years of experience?",
+              }),
             ),
           ],
         }),
