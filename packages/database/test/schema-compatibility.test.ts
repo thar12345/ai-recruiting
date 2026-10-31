@@ -486,10 +486,13 @@ describe("schema compatibility", () => {
     // the head moves and every floor stays at the Company Brain revision. The
     // Candidates found-by doors are additive and read only by web: the new web
     // build needs them, so its minimum moves to their revision, while the
-    // ledger floor and the worker stay at the Company Brain revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261030202300");
+    // ledger floor and the worker stay at the Company Brain revision. The Exa
+    // scan doors are additive too, and the worker that runs an Exa scan calls
+    // the claim and request doors this revision completes, so its minimum
+    // moves to it, while the ledger floor and the web minimum stay put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261031040848");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030202300");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030202059");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031040848");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030202059");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
