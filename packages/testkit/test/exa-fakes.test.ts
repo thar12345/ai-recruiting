@@ -22,7 +22,14 @@ const envelope = {
     {
       url: "https://www.linkedin.com/in/synthetic-person",
       title: "Synthetic Person",
-      entities: [{ type: "person", id: "p", workHistory: [] }],
+      entities: [
+        {
+          id: "p",
+          type: "person",
+          version: 1,
+          properties: { workHistory: [] },
+        },
+      ],
     },
   ],
 };
@@ -179,7 +186,19 @@ describe("FakeExaCompanySearch", () => {
   it("a response scenario matches the adapter for a 200 and a 402", async () => {
     const body = {
       costDollars: { total: 0.007 },
-      results: [{ url: "u", entities: [{ name: "Synthetic Co" }] }],
+      results: [
+        {
+          url: "u",
+          entities: [
+            {
+              id: "c",
+              type: "company",
+              version: 1,
+              properties: { name: "Synthetic Co" },
+            },
+          ],
+        },
+      ],
     };
     for (const [status, payload] of [
       [200, body],
