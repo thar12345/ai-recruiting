@@ -10,7 +10,7 @@
 -- the only search.
 begin;
 
-select plan(144);
+select plan(149);
 
 -- ---------------------------------------------------------------------------
 -- Structure
@@ -1546,6 +1546,75 @@ select is(
       'memberMessage', 'Find senior engineers from Acme',
       'agentReply', 'Here is a proposal.', 'questions', null, 'answers', null))),
   'the recent turns the agent sees leave out a system turn that sits between them'
+);
+
+-- The locked rule is a real boolean for every kind of current version: a legacy
+-- spec with no kind or schemaVersion compares to null, and must still lock the
+-- thread rather than answer null; a thread with no version yet is not locked.
+create function pg_temp.locked_for_spec(
+  p_n integer, p_filters jsonb
+) returns text language plpgsql as $fn$
+declare
+  strategy_value uuid := ('00000000-0000-4000-8000-0000000244' || pg_catalog.lpad(p_n::text, 2, '0'))::uuid;
+  version_value uuid := ('00000000-0000-4000-8000-0000000245' || pg_catalog.lpad(p_n::text, 2, '0'))::uuid;
+  job_value uuid;
+  answer text;
+begin
+  insert into app.strategies (id, role_id, current_version_id, latest_approved_version_id)
+  values (strategy_value, '00000000-0000-4000-8000-000000024331',
+    case when p_filters is null then null else version_value end, null);
+  if p_filters is not null then
+    insert into app.strategy_versions (
+      id, strategy_id, version_number, source, role_brain_version_id, filters_json,
+      filters_display_text, criteria_display_text, change_reason,
+      created_by_member_id, prompt_text, query_plan_json
+    ) values (
+      version_value, strategy_value, 1, 'human_edit'::app.strategy_version_source,
+      '00000000-0000-4000-8000-000000024342', p_filters,
+      'Synthetic', 'Synthetic', 'Synthetic locked-rule fixture.',
+      '00000000-0000-4000-8000-000000024311', null, null);
+  end if;
+  select requested.job_id into job_value
+  from private.request_sourcing_chat_turn(
+    '00000000-0000-4000-8000-000000024311', '00000000-0000-4000-8000-000000024301',
+    '00000000-0000-4000-8000-000000024331', 'Find engineers',
+    'exa-locked-rule-' || p_n::text, pg_catalog.gen_random_uuid(), null, null,
+    strategy_value, 'message') as requested;
+  select claimed.outcome || ':' || coalesce(claimed.locked::text, '<null>')
+  into answer
+  from private.claim_sourcing_chat_turn_v2(job_value) as claimed;
+  return answer;
+end
+$fn$;
+
+select is(
+  pg_temp.locked_for_spec(1, '{"filters":{"pool":[]},"requirements":[]}'::jsonb),
+  'claimed:true',
+  'a legacy spec with no kind or schemaVersion locks the thread with a real boolean'
+);
+
+select is(
+  pg_temp.locked_for_spec(2, '{"schemaVersion":2,"filters":{"pool":[]}}'::jsonb),
+  'claimed:true',
+  'a spec with a schemaVersion of 2 but no kind is not a checklist v2 spec and locks the thread'
+);
+
+select is(
+  pg_temp.locked_for_spec(3, '{"kind":"checklist","schemaVersion":1,"filters":{"pool":[]},"requirements":[]}'::jsonb),
+  'claimed:true',
+  'a checklist v1 spec locks the thread'
+);
+
+select is(
+  pg_temp.locked_for_spec(4, '{"kind":"checklist","schemaVersion":2,"filters":{"pool":[]},"requirements":[]}'::jsonb),
+  'claimed:false',
+  'a checklist v2 spec with no search run does not lock the thread'
+);
+
+select is(
+  pg_temp.locked_for_spec(5, null),
+  'claimed:false',
+  'a thread with no version yet is not locked'
 );
 
 -- A system turn is not part of the conversation: it never makes a pending
