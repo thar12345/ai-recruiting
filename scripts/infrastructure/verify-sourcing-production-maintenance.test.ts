@@ -130,7 +130,7 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("blank-subject maintenance retires before platform access when the checked head advances", async () => {
+test("Company Brain maintenance retires before platform access after prompt activation advances the head", async () => {
   let calls = 0;
   const candidate = {
     ...environment,

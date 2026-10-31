@@ -481,7 +481,10 @@ describe("schema compatibility", () => {
     // Standalone Company creation adds a web door; existing worker and runtime contracts remain valid.
     // Company Brain claims add pinned reasoning effort and stored research v3.
     // Both runtimes require this contract; older builds must fail readiness.
-    expect(MAX_SCHEMA_REVISION).toBe("20261030202059");
+    // A fresh prompt read after retirement preserves the existing claim shape.
+    // Activating the reviewed v8 seed does not change the runtime contract.
+    // Resolving reasoning after the claim preserves the existing wire contract.
+    expect(MAX_SCHEMA_REVISION).toBe("20261030235629");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030202059");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030202059");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030202059");
