@@ -13,7 +13,7 @@
 -- `sourcing_runs` (20261008000000), and PRO-350's label_samples_drawn_at on
 -- `sourcing_runs` (20261012150700), and PRO-481's prompt_text and
 -- query_plan_json on `strategy_versions` and three cost and budget columns on
--- `sourcing_runs` (20261030202200).
+-- `sourcing_runs` (20261031000100).
 begin;
 
 select no_plan();

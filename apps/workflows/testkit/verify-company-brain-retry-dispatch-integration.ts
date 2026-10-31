@@ -302,6 +302,73 @@ async function removeFixture(
   }
 }
 
+async function generateWhilePromptSwitches(
+  owner: Client,
+  worker: Database,
+  command: Parameters<typeof runCompanyBrainGeneration>[2],
+): ReturnType<typeof runCompanyBrainGeneration> {
+  const successorId = randomUUID();
+  let generation: ReturnType<typeof runCompanyBrainGeneration> | undefined;
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    const active = await owner.query<{ id: string }>(
+      `select id::text from app.ai_prompt_versions
+       where capability='company_brain_generation' and activated_at is not null
+         and retired_at is null for update`,
+    );
+    const previousId = active.rows[0]?.id;
+    if (previousId === undefined || active.rows.length !== 1) fail();
+    await owner.query(
+      "update app.ai_prompt_versions set retired_at=pg_catalog.transaction_timestamp() where id=$1::uuid",
+      [previousId],
+    );
+    await owner.query(
+      `insert into app.ai_prompt_versions (
+         id,capability,version_number,provider,model_default,prompt_template,
+         output_schema_json,schema_hash,reasoning_effort,activated_at
+       ) select $1::uuid,capability,
+         (select max(version_number)+1 from app.ai_prompt_versions where capability='company_brain_generation'),
+         provider,model_default,prompt_template,output_schema_json,schema_hash,
+         reasoning_effort,pg_catalog.transaction_timestamp()
+       from app.ai_prompt_versions where id=$2::uuid`,
+      [successorId, previousId],
+    );
+    generation = runCompanyBrainGeneration(
+      worker,
+      new FakeCompanyBrainResearch("full"),
+      command,
+    );
+    const deadline = Date.now() + 5_000;
+    let blocked = false;
+    while (Date.now() < deadline) {
+      const waiting = await owner.query<{ blocked: boolean }>(
+        `select exists(select 1 from pg_catalog.pg_stat_activity as activity
+         where pg_catalog.pg_backend_pid()=any(pg_catalog.pg_blocking_pids(activity.pid))) as blocked`,
+      );
+      if (waiting.rows[0]?.blocked) {
+        blocked = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    if (!blocked) fail();
+    await owner.query("commit");
+    const result = await generation;
+    const pin = await owner.query<{ id: string }>(
+      "select prompt_version_id::text as id from app.ai_runs where job_run_id=$1::uuid",
+      [command.jobId],
+    );
+    if (result.outcome !== "completed" || pin.rows[0]?.id !== successorId)
+      fail();
+    return result;
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    if (generation !== undefined) await generation.catch(() => undefined);
+    throw error;
+  }
+}
+
 async function exerciseRetryDispatch(
   owner: Client,
   web: Database,
@@ -364,16 +431,12 @@ async function exerciseRetryDispatch(
     workflowRunId: initialRunId,
   });
   if (registered.outcome !== "registered") fail();
-  const initial = await runCompanyBrainGeneration(
-    worker,
-    new FakeCompanyBrainResearch("full"),
-    {
-      claimToken: randomUUID(),
-      jobId: requested.recovery.jobId,
-      outboxEventId: requested.recovery.outboxEventId,
-      workflowRunId: initialRunId,
-    },
-  );
+  const initial = await generateWhilePromptSwitches(owner, worker, {
+    claimToken: randomUUID(),
+    jobId: requested.recovery.jobId,
+    outboxEventId: requested.recovery.outboxEventId,
+    workflowRunId: initialRunId,
+  });
   if (initial.outcome !== "completed" || initial.versionId === null) fail();
 
   await owner.query("begin");

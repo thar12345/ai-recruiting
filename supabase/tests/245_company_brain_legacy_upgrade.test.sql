@@ -13,8 +13,6 @@ insert into app.company_brain_items(company_brain_version_id,section,display_tex
 select '00000000-0000-4000-8000-000000024541',section,case when section='what_they_do' then 'Human confirmed company description.' else 'Historical ' || section end,0,section || ':original',case when section='what_they_do' then 'human_authored' else 'legacy_unverified' end,case when section='what_they_do' then '00000000-0000-4000-8000-000000024511'::uuid else null end
 from pg_catalog.unnest(array['what_they_do','stage_and_funding','competitor','talent_source','selling_point']) as section;
 update app.company_brains set current_version_id='00000000-0000-4000-8000-000000024541',lock_version=1 where id='00000000-0000-4000-8000-000000024531';
-update app.ai_prompt_versions set retired_at=pg_catalog.transaction_timestamp() where capability='company_brain_generation' and activated_at is not null and retired_at is null;
-update app.ai_prompt_versions set activated_at=pg_catalog.transaction_timestamp() where capability='company_brain_generation' and version_number=8;
 create temporary table upgrade_request on commit drop as select * from private.request_company_brain_refresh('00000000-0000-4000-8000-000000024511','00000000-0000-4000-8000-000000024501','00000000-0000-4000-8000-000000024521',1,'00000000-0000-4000-8000-000000024541',null,'00000000-0000-4000-8000-000000024551','00000000-0000-4000-8000-000000024552');
 select is((select outcome from upgrade_request),'created','existing refresh door queues historical five-section upgrade');
 update app.outbox_events set status='succeeded',published_at=pg_catalog.transaction_timestamp() where id=(select outbox_event_id from upgrade_request);
