@@ -3482,3 +3482,128 @@ export async function settleLinkedInImport(
     },
   );
 }
+
+/**
+ * PRO-486. What a settled chat turn of the Exa chat carries: its reply, the
+ * envelope's intent and the generative components it renders.
+ */
+export type SourcingChatTurnV6Settlement = Readonly<{
+  agentReply: string;
+  /** Closed component shapes, as `sourcingChatComponentsSchema` accepts them. */
+  components: readonly unknown[];
+  /** Millionths of a dollar the turn spent. */
+  costMicroUsd?: number;
+  turnIntent?: "acknowledge" | "answer" | "clarify" | "proposal";
+}>;
+
+/**
+ * PRO-486. Settles a seeded turn through the real worker-only claim and the
+ * 23-argument completion door, as `provena_worker`, storing envelope 6 with its
+ * intent, components and cost. It saves no spec, so the chat is not locked and
+ * its composer stays open: the turn is an answer, not a proposal.
+ */
+export async function settleSourcingChatTurnV6(
+  jobId: string,
+  settlement: SourcingChatTurnV6Settlement,
+): Promise<void> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_settle_v6",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const completed = await worker.query<{ outcome: string }>(
+          `select outcome from private.complete_sourcing_chat_turn(
+           $1::uuid, $2::uuid, $3::uuid, null::jsonb, $4::text, null::text,
+           null::text, '[]'::jsonb, '{}'::jsonb, 0, 0, 0, null::jsonb,
+           '[]'::jsonb, null::jsonb, null::jsonb, null::jsonb, $5::text, 6,
+           $6::jsonb, null::text, null::jsonb, $7::bigint
+         )`,
+          [
+            jobId,
+            claim.aiRunId,
+            claim.claimToken,
+            settlement.agentReply,
+            settlement.turnIntent ?? "answer",
+            JSON.stringify(settlement.components),
+            settlement.costMicroUsd ?? 0,
+          ],
+        );
+        if (
+          completed.rows[0] === undefined ||
+          !["completed", "unchanged"].includes(completed.rows[0].outcome)
+        ) {
+          fail(
+            new Error(
+              `Sourcing chat turn completion refused: ${completed.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * PRO-486. A run's lifecycle line in its thread: a system turn with no Member
+ * message and one `run_status` component, written the way
+ * `private.record_sourcing_system_turn` leaves one. The door itself is fenced
+ * by a scan or evaluation job's claim, which the production lane has no worker
+ * to hold, so the row is written directly against the run it names.
+ */
+export async function seedSourcingSystemTurn(
+  runId: string,
+  steps: readonly Readonly<{ code: string; detailCount: number | null }>[],
+): Promise<string> {
+  return withOwnerClient("provena_e2e_sourcing_system_turn", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const components = JSON.stringify([{ kind: "run_status", runId, steps }]);
+      const inserted = await owner.query<{ id: string }>(
+        `insert into app.sourcing_chat_turns (
+           id, role_id, company_id, strategy_id, member_message, agent_reply,
+           status, progress_label, kind, role_brain_version_id,
+           company_brain_version_id, correlation_id, created_by_member_id,
+           completed_at, turn_intent, envelope_version, components_json,
+           system_run_id, system_entry_digest
+         )
+         select gen_random_uuid(), run_row.role_id, role_row.company_id,
+           run_row.strategy_id, null, 'Run update.', 'succeeded', 'queued',
+           'message', run_row.role_brain_version_id,
+           run_row.company_brain_version_id, run_row.correlation_id,
+           run_row.requested_by_member_id, now(), 'system', 6, $2::jsonb,
+           run_row.id, md5($2::text)
+         from app.sourcing_runs as run_row
+         join app.roles as role_row on role_row.id = run_row.role_id
+         where run_row.id = $1::uuid
+         returning id`,
+        [runId, components],
+      );
+      await owner.query("commit");
+      const id = inserted.rows[0]?.id;
+      if (id === undefined) fail(new Error("The system turn was not written"));
+      return id;
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}

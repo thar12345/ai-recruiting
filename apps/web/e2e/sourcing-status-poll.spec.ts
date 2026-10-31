@@ -1,44 +1,36 @@
 import { expect, type Page, type Route } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
-import {
-  approvalTags,
-  openApprovalDialog,
-  submitApproval,
-} from "./candidate-decision";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
-  approveAndNextButton,
-  candidateDetail,
-  candidateItem,
-  openAllowanceEditor,
-  openReviewStep,
-  openSetupStep,
-} from "./sourcing-review-locators";
+  composer,
+  sourcingWorkspace,
+  stopButton,
+  transcript,
+} from "./sourcing-chat-locators";
 import {
   createSourcingFixture,
+  seedActiveSourcingRun,
   seedSourcingChatTurn,
   seedSourcingStrategy,
-  settleQueuedSourcingRun,
-  settleSourcingRescore,
-  settleSourcingRunEvaluation,
-  type SourcingRunResultFixtureRow,
+  settleSourcingChatTurnV6,
 } from "./sourcing-fixture";
 
-const sourcing = englishMessages.Product.Role.sourcing;
+const chat = englishMessages.Product.Role.sourcing.chat;
 
 /**
- * PRO-431. The Sourcing tab polls one small status route while work is in
- * flight and refreshes the route only when that status changes. These stories
- * run on the production lane, where no worker runs: each settlement is written
- * through the real worker-only doors, and the page's clock is faked so a tick
- * is a `runFor` rather than a wait.
+ * PRO-431, PRO-486. The Sourcing tab polls one small status route while work is
+ * in flight and refreshes the route only when that status changes. These
+ * stories run on the production lane, where no worker runs: each settlement is
+ * written through the real worker-only doors, and the page's clock is faked so
+ * a tick is a `runFor` rather than a wait.
  */
 
 const statusPollIntervalMilliseconds = 2_000;
 
-const oneFilterSpec = Object.freeze({
+/** A strategy the previous release saved, which gives a chat a search to own. */
+const crustEraSpec = Object.freeze({
   filters: Object.freeze([
     Object.freeze({
       companyIds: null,
@@ -53,149 +45,6 @@ const oneFilterSpec = Object.freeze({
   ranking: Object.freeze([]),
   sort: "stable",
 });
-
-/** One signal and one judgement criterion, so a settled run stays
- * "evaluating" until its judgement pass is settled. */
-const judgedSpec = Object.freeze({
-  filters: oneFilterSpec.filters,
-  ranking: Object.freeze([
-    Object.freeze({
-      companyIds: null,
-      kind: "signal",
-      max: null,
-      min: null,
-      signal: "company_set",
-      text: null,
-      values: Object.freeze(["Notion"]),
-      weight: "high",
-    }),
-    Object.freeze({
-      companyIds: null,
-      kind: "judgement",
-      max: null,
-      min: null,
-      signal: null,
-      text: "Sold to finance teams",
-      values: null,
-      weight: "medium",
-    }),
-  ]),
-  sort: "stable",
-});
-
-const accountExecutiveFilters = Object.freeze([
-  Object.freeze({
-    companyIds: null,
-    field: "current_title",
-    max: null,
-    min: null,
-    mode: "include",
-    radiusKm: null,
-    values: Object.freeze(["Account Executive"]),
-  }),
-]);
-
-/** "At least 5 years of experience": 8 years matches, 3 years is hidden until
- * the tolerance below the floor is raised to 5. */
-const yearsSpec = Object.freeze({
-  kind: "checklist" as const,
-  schemaVersion: 1 as const,
-  filters: accountExecutiveFilters,
-  ranking: Object.freeze([]),
-  sort: "stable" as const,
-  requirements: Object.freeze([
-    Object.freeze({
-      id: "years-experience",
-      label: "At least 5 years of experience",
-      rule: Object.freeze({
-        kind: "years_of_experience" as const,
-        min: 5,
-        max: null,
-      }),
-      allowance: Object.freeze({ min: null, max: null }),
-      origin: "agent" as const,
-    }),
-  ]),
-  definitions: Object.freeze([]),
-  notes: Object.freeze({
-    assumptions: Object.freeze([]),
-    answers: Object.freeze([]),
-  }),
-});
-
-function monthsAgo(months: number): Readonly<{
-  precision: "day";
-  value: string;
-}> {
-  const date = new Date();
-  date.setUTCMonth(date.getUTCMonth() - months);
-  return { precision: "day", value: date.toISOString().slice(0, 10) };
-}
-
-function yearsRow(
-  name: string,
-  rank: number,
-  months: number,
-): SourcingRunResultFixtureRow {
-  return {
-    currentCompanyName: "Ramp",
-    currentTitle: "Account Executive",
-    employment: {
-      current: [
-        {
-          employerName: "Ramp",
-          startDate: monthsAgo(months),
-          title: "Account Executive",
-        },
-      ],
-    },
-    fullName: name,
-    linkedinUrl: `https://www.linkedin.com/in/${name.toLowerCase().replaceAll(" ", "-")}`,
-    providerRank: rank,
-  };
-}
-
-function fixtureRow(rank: number): SourcingRunResultFixtureRow {
-  return {
-    currentCompanyName: "Ramp",
-    currentTitle: "Founding AE",
-    fullName: `Candidate ${rank}`,
-    linkedinUrl: `https://www.linkedin.com/in/candidate-${rank}`,
-    providerRank: rank,
-  };
-}
-
-async function seedAndApprove(
-  page: Page,
-  roleId: string,
-  memberId: string,
-  spec: unknown,
-  approveLabel: string,
-  criteriaDisplayText = "No ranking criteria yet.",
-): Promise<void> {
-  await seedSourcingStrategy(
-    roleId,
-    memberId,
-    spec,
-    "Current title includes Founding Account Executive",
-    criteriaDisplayText,
-  );
-  await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: approveLabel }).click();
-  await expect(
-    page.getByRole("button", { name: sourcing.approval.undo }),
-  ).toBeVisible();
-}
-
-async function requestRun(page: Page, label: string): Promise<void> {
-  const actionResponse = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname.endsWith("/sourcing"),
-  );
-  await page.getByRole("button", { name: label }).click();
-  expect((await actionResponse).ok()).toBe(true);
-}
 
 type StatusRequests = Readonly<{
   finished: () => number;
@@ -281,30 +130,40 @@ async function freezeClock(
 }
 
 test.describe("the Sourcing tab's status poll", () => {
-  test("one status request per two seconds and no refresh until the status changes, for a queued search", async ({
+  test("one status request per two seconds and no refresh until the status changes, for a turn in flight", async ({
     page,
     syntheticSession,
   }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedAndApprove(
-      page,
+    const turn = await seedSourcingChatTurn(
       fixture.roleId,
+      fixture.companyId,
       fixture.memberId,
-      oneFilterSpec,
-      sourcing.approval.approve,
+      "Find founding account executives",
     );
     await page.clock.install();
-    await requestRun(page, sourcing.footer.runSearch);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      (await sourcingWorkspace(page)).getByText(chat.thinking.queued, {
+        exact: true,
+      }),
+    ).toBeVisible();
     const refreshes = countRefreshes(page, fixture.roleId);
     const statusRequests = watchStatusRequests(page, fixture.roleId);
 
     await expectAtMostOnePollPerInterval(page, statusRequests);
     expect(refreshes()).toBe(0);
 
-    await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
+    await freezeClock(page, statusRequests);
+    await settleSourcingChatTurnV6(turn.jobId, {
+      agentReply: "I found three firms that fit.",
+      components: [],
+    });
     await page.clock.runFor(statusPollIntervalMilliseconds + 100);
     await expect(
-      page.getByText("Found 1 new out of 1 returned.", { exact: true }),
+      transcript(page).getByText("I found three firms that fit.", {
+        exact: true,
+      }),
     ).toBeVisible();
     expect(refreshes()).toBe(1);
 
@@ -315,143 +174,46 @@ test.describe("the Sourcing tab's status poll", () => {
     expect(refreshes()).toBe(1);
   });
 
-  test("one status request per two seconds and no refresh until the status changes, for an evaluating run", async ({
+  test("one status request per two seconds and no refresh while the viewed chat's search runs", async ({
     page,
     syntheticSession,
   }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedAndApprove(
-      page,
+    await seedSourcingStrategy(
       fixture.roleId,
       fixture.memberId,
-      judgedSpec,
-      sourcing.approval.approve,
-      "Company set: Notion (high); Sold to finance teams (medium)",
+      crustEraSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
     );
-    await requestRun(page, sourcing.footer.runSearch);
-    await settleQueuedSourcingRun(fixture.roleId, [
-      fixtureRow(1),
-      fixtureRow(2),
-    ]);
+    await seedActiveSourcingRun(fixture.roleId, fixture.memberId);
     await page.clock.install();
-    await page.reload();
-    await openReviewStep(page);
-    await expect(candidateDetail(page)).toContainText("Scoring…");
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(composer(page)).toBeVisible();
     const refreshes = countRefreshes(page, fixture.roleId);
     const statusRequests = watchStatusRequests(page, fixture.roleId);
 
     await expectAtMostOnePollPerInterval(page, statusRequests);
+    await page.clock.runFor(30_000);
     expect(refreshes()).toBe(0);
-
-    await freezeClock(page, statusRequests);
-    await settleSourcingRunEvaluation(fixture.roleId);
-    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
-    await expect(candidateDetail(page)).not.toContainText("Scoring…");
-    await expect(candidateDetail(page)).toContainText(/Tier \d/u);
-    expect(refreshes()).toBe(1);
-
-    const requestsAtSettlement = statusRequests.started();
-    await page.clock.runFor(60_000);
-    expect(statusRequests.started()).toBe(requestsAtSettlement);
-    expect(refreshes()).toBe(1);
   });
 
-  test("one status request per two seconds and no refresh until the status changes, for a queued rescore", async ({
+  test("a Stop clicked during polling sends its POST immediately", async ({
     page,
     syntheticSession,
   }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedAndApprove(
-      page,
-      fixture.roleId,
-      fixture.memberId,
-      yearsSpec,
-      sourcing.footer.approveChecklist,
-      "Requirements: one",
-    );
-    await requestRun(page, sourcing.footer.runSearch);
-    await settleQueuedSourcingRun(fixture.roleId, [
-      yearsRow("Eli Eightyears", 1, 96),
-      yearsRow("Tess Threeyears", 2, 36),
-    ]);
-    await page.clock.install();
-    await page.reload();
-    await openReviewStep(page);
-    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
-
-    // Raising the tolerance re-checks the scanned people: a rescore is queued.
-    await openSetupStep(page);
-    const label = "At least 5 years of experience";
-    const editor = await openAllowanceEditor(page, label);
-    for (let step = 0; step < 4; step += 1) {
-      await editor.getByRole("button", { name: "Increase" }).click();
-    }
-    const saved = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname.endsWith("/sourcing"),
-    );
-    await page
-      .getByRole("button", { name: `Save allowance: ${label}` })
-      .click();
-    expect((await saved).ok()).toBe(true);
-    await expect(
-      page.getByText("Version 2 saved · re-checking scanned people.", {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await openReviewStep(page);
-    const refreshes = countRefreshes(page, fixture.roleId);
-    const statusRequests = watchStatusRequests(page, fixture.roleId);
-
-    await expectAtMostOnePollPerInterval(page, statusRequests);
-    expect(refreshes()).toBe(0);
-
-    await freezeClock(page, statusRequests);
-    await settleSourcingRescore(fixture.roleId);
-    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
-    await expect(
-      page.getByRole("tab", { name: "Near misses (1)" }),
-    ).toBeVisible();
-    expect(refreshes()).toBe(1);
-
-    const requestsAtSettlement = statusRequests.started();
-    await page.clock.runFor(60_000);
-    expect(statusRequests.started()).toBe(requestsAtSettlement);
-    expect(refreshes()).toBe(1);
-  });
-
-  test("an Approve clicked during polling sends its POST immediately", async ({
-    page,
-    syntheticSession,
-  }) => {
-    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedAndApprove(
-      page,
-      fixture.roleId,
-      fixture.memberId,
-      oneFilterSpec,
-      sourcing.approval.approve,
-    );
-    await requestRun(page, sourcing.footer.runSearch);
-    await settleQueuedSourcingRun(fixture.roleId, [
-      fixtureRow(1),
-      fixtureRow(2),
-    ]);
-    // A turn still waiting in the viewed chat keeps the poll running over a
-    // completed run that can be decided.
     await seedSourcingChatTurn(
       fixture.roleId,
       fixture.companyId,
       fixture.memberId,
-      "Find more founding account executives",
+      "Find founding account executives",
     );
     await page.clock.install();
-    await page.reload();
-    await openReviewStep(page);
-    await expect(candidateItem(page, "Candidate 1")).toBeVisible();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(stopButton(page)).toBeEnabled();
 
-    // The poll's request is out and stays out while the Member decides.
+    // The poll's request is out and stays out while the Member acts.
     const heldStatusRequests: Route[] = [];
     await page.route(
       `**/api/roles/${fixture.roleId}/sourcing/status**`,
@@ -459,7 +221,7 @@ test.describe("the Sourcing tab's status poll", () => {
         heldStatusRequests.push(route);
       },
     );
-    const requests: { at: number; refresh: boolean; action: boolean }[] = [];
+    const requests: { action: boolean; at: number; refresh: boolean }[] = [];
     page.on("request", (request) => {
       const described = describeOutreachRscRequest(
         {
@@ -481,11 +243,8 @@ test.describe("the Sourcing tab's status poll", () => {
     await expect.poll(() => heldStatusRequests.length).toBe(1);
 
     const clickedAt = Date.now();
-    const dialog = await openApprovalDialog(page, approveAndNextButton(page));
-    await submitApproval(dialog, { tags: [approvalTags.strong_trajectory] });
-    await expect(dialog).toBeHidden();
+    await stopButton(page).click();
 
-    // The dialog closes at once; the action follows it a moment later.
     await expect
       .poll(() =>
         requests.some((request) => request.action && request.at >= clickedAt),
@@ -494,7 +253,6 @@ test.describe("the Sourcing tab's status poll", () => {
     const post = requests.find(
       (request) => request.action && request.at >= clickedAt,
     );
-    expect(post).toBeDefined();
     expect(post!.at - clickedAt).toBeLessThan(2_500);
     // Nothing the poll started stood between the click and its POST.
     expect(
@@ -503,78 +261,75 @@ test.describe("the Sourcing tab's status poll", () => {
           request.refresh && request.at >= clickedAt && request.at <= post!.at,
       ),
     ).toEqual([]);
-    expect(heldStatusRequests).toHaveLength(1);
 
     await heldStatusRequests[0]!.continue();
   });
 
-  test("choosing a candidate while a poll refresh is in flight still lands the refreshed rows", async ({
+  test("stops polling and shows the connection-lost line once when the route answers 403", async ({
     page,
     syntheticSession,
   }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedAndApprove(
-      page,
+    await seedSourcingChatTurn(
       fixture.roleId,
+      fixture.companyId,
       fixture.memberId,
-      judgedSpec,
-      sourcing.approval.approve,
-      "Company set: Notion (high); Sold to finance teams (medium)",
+      "Find founding account executives",
     );
-    await requestRun(page, sourcing.footer.runSearch);
-    await settleQueuedSourcingRun(fixture.roleId, [
-      fixtureRow(1),
-      fixtureRow(2),
-    ]);
+    await page.route(
+      `**/api/roles/${fixture.roleId}/sourcing/status**`,
+      (route) => route.fulfill({ status: 403 }),
+    );
     await page.clock.install();
-    await page.reload();
-    await openReviewStep(page);
-    await expect(candidateDetail(page)).toContainText("Scoring…");
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(chat.thinking.queued, { exact: true }),
+    ).toBeVisible();
     const statusRequests = watchStatusRequests(page, fixture.roleId);
+    await expect(page.getByText(chat.connectionLost)).toHaveCount(0);
 
-    // Hold the refresh the poll starts once the judgement pass settles.
-    const heldRefreshes: Route[] = [];
-    await page.route(`**/roles/${fixture.roleId}/sourcing**`, async (route) => {
-      const request = route.request();
-      const described = describeOutreachRscRequest(
-        {
-          headers: request.headers(),
-          method: request.method(),
-          url: request.url(),
-        },
-        `/roles/${fixture.roleId}/sourcing`,
-      );
-      if (described?.kind === "refresh" && described.method === "GET") {
-        heldRefreshes.push(route);
-        return;
-      }
-      await route.continue();
-    });
-    await freezeClock(page, statusRequests);
-    await settleSourcingRunEvaluation(fixture.roleId);
     await page.clock.runFor(statusPollIntervalMilliseconds + 100);
-    await expect.poll(() => heldRefreshes.length).toBe(1);
 
-    // Choosing a candidate now must not make Next drop the refresh in flight:
-    // the selection shows at once and the address waits for the page.
-    await candidateItem(page, "Candidate 2").click();
-    await expect(
-      candidateDetail(page).getByRole("heading", {
-        level: 3,
-        name: /^Candidate 2/u,
-      }),
-    ).toBeVisible();
-    expect(new URL(page.url()).searchParams.has("candidate")).toBe(false);
+    const line = page.getByText(chat.connectionLost, { exact: true });
+    await expect(line).toHaveCount(1);
+    await expect(line).toBeVisible();
+    await expect(line).toHaveAttribute("role", "status");
+    // The line is quiet: it does not take the transcript's place or the
+    // composer's, and the poll never asks again.
+    const asked = statusRequests.started();
+    await page.clock.runFor(60_000);
+    expect(statusRequests.started()).toBe(asked);
+    await expect(page.getByText(chat.connectionLost)).toHaveCount(1);
+  });
 
-    await heldRefreshes[0]!.continue();
-    await expect(candidateDetail(page)).not.toContainText("Scoring…");
-    await expect(candidateDetail(page)).toContainText(/Tier \d/u);
-    await expect(page).toHaveURL(/[?&]candidate=/u);
+  test("keeps polling and shows nothing through a 503", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    let refused = 0;
+    await page.route(
+      `**/api/roles/${fixture.roleId}/sourcing/status**`,
+      (route) => {
+        refused += 1;
+        return route.fulfill({ status: 503 });
+      },
+    );
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      candidateDetail(page).getByRole("heading", {
-        level: 3,
-        name: /^Candidate 2/u,
-      }),
+      page.getByText(chat.thinking.queued, { exact: true }),
     ).toBeVisible();
+
+    await page.clock.runFor(10_000);
+
+    await expect.poll(() => refused).toBeGreaterThan(1);
+    await expect(page.getByText(chat.connectionLost)).toHaveCount(0);
   });
 });
