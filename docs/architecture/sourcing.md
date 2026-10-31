@@ -324,7 +324,8 @@ it today.
 ## Known gaps
 
 - The Sourcing tab has no surface to decide a candidate, approve a strategy,
-  start or stop a search, run the Calibration card or import LinkedIn profiles.
+  activate the Role for Sourcing, start or stop a search, run the Calibration
+  card or import LinkedIn profiles.
   The actions and the components for them exist in `sourcing-actions.ts`,
   `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`,
   `linkedin-import-actions.ts` and `components/sourcing/`, and nothing mounts
@@ -332,5 +333,3 @@ it today.
 - A locked thread is locked in the web only. `request_sourcing_chat_turn` does
   not refuse a send on one, and `claim_sourcing_chat_turn_v2` reports the lock to
   the worker.
-
-None recorded.

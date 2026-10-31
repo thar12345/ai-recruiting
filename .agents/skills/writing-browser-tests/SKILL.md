@@ -29,7 +29,7 @@ Browser tests live in `apps/web/e2e/` and run on the Playwright suites in `apps/
    - New fixture: a fresh Company and Role per call, assigned to `syntheticSession.ids.memberId`. Use the migrator login only for facts with no producer, and the worker or web login for their own functions.
    - If the fixture needs a worker's effect, reuse a bridge such as `apps/web/e2e/sourcing-worker-bridge.ts`. Do not import `apps/workflows` from a new file. The only exception is `apps/web/e2e/outreach-enrichment-worker-fixture.ts` (`dependency-cruiser.config.mjs`).
 
-3. **Write the spec.** Start from `references/spec-template.md`. It is lifted from `apps/web/e2e/sourcing-candidate-cards.spec.ts`. A second model is `apps/web/e2e/triage-inbox.spec.ts` (landmark-scoped helpers, ICU message helper).
+3. **Write the spec.** Start from `references/spec-template.md`. Its shape comes from the Sourcing tab's candidate-card spec, which was deleted with that surface. Read `apps/web/e2e/role-candidates.spec.ts` for the same checks (phone width, dark mode, no sideways scroll) on a surface that still exists, and `apps/web/e2e/sourcing-threads.spec.ts` for a drawer and focus. A further model is `apps/web/e2e/triage-inbox.spec.ts` (landmark-scoped helpers, ICU message helper).
    - Prove persistence against stored rows or a reload, not only the screen.
    - Check phone width (320 is the common choice; 375, 390, 768, 1280 and 1440 also appear), no horizontal overflow, and `expectNoAccessibilityViolations` from `apps/web/e2e/accessibility.ts`.
    - Check dark mode with `test.use({ colorScheme: "dark" })` when colour is involved.

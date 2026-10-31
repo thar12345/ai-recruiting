@@ -448,11 +448,6 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   // Isolated synthetic child denies network while importing the actual manual CLI.
   ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
-  // Reads a picked approval tag's rendered colours against the dialog's.
-  [
-    "apps/web/e2e/sourcing-candidate-cards.spec.ts",
-    new Set(["getComputedStyle"]),
-  ],
   // Test-only component executor: no app route or provider capability is mounted.
   ["apps/web/e2e/publish-candidates.spec.ts", new Set(["publishHarness"])],
   [
