@@ -129,6 +129,11 @@ export {
   type SourcingProfileRedactionStore,
 } from "./sourcing-run-repository.ts";
 export {
+  createSourcingExaRunRepository,
+  type SourcingExaRunQueryExecutor,
+  type SourcingExaRunStore,
+} from "./sourcing-exa-run-repository.ts";
+export {
   createSendingProvisionalSendRepository,
   SendingProvisionalSendRepositoryError,
   type SendingProvisionalSendQueryExecutor,

@@ -188,6 +188,10 @@ import {
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createLinkedInImportRepository } from "./linkedin-import-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
+import {
+  createSourcingExaRunRepository,
+  type SourcingExaRunStore,
+} from "./sourcing-exa-run-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
 import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
 import { createRoleCandidatesRepository } from "./role-candidates-repository.ts";
@@ -368,6 +372,15 @@ export interface Database
     SourcingChecklistRescorePort,
     SourcingRunPort,
     SourcingRunScanPort,
+    Pick<
+      SourcingExaRunStore,
+      | "admitExaRequest"
+      | "ensureGlobalProviderConnectionId"
+      | "persistExaSourcingRunChunk"
+      | "recordExaRateCooldown"
+      | "recordSourcingSystemTurn"
+      | "settleExaSourcingRunPage"
+    >,
     LinkedInImportRequestPort,
     LinkedInImportReadPort,
     Omit<LinkedInImportRunPort, "persistSourcingRunChunk">,
@@ -806,6 +819,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingRun = createSourcingRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingExaRun = createSourcingExaRunRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3740,6 +3757,58 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.deadLetterSourcingScan(...arguments_);
+    },
+    admitExaRequest: async (
+      ...arguments_: Parameters<SourcingExaRunStore["admitExaRequest"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.admitExaRequest(...arguments_);
+    },
+    ensureGlobalProviderConnectionId: async (
+      ...arguments_: Parameters<
+        SourcingExaRunStore["ensureGlobalProviderConnectionId"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.ensureGlobalProviderConnectionId(...arguments_);
+    },
+    persistExaSourcingRunChunk: async (
+      ...arguments_: Parameters<
+        SourcingExaRunStore["persistExaSourcingRunChunk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.persistExaSourcingRunChunk(...arguments_);
+    },
+    recordExaRateCooldown: async (
+      ...arguments_: Parameters<SourcingExaRunStore["recordExaRateCooldown"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.recordExaRateCooldown(...arguments_);
+    },
+    recordSourcingSystemTurn: async (
+      ...arguments_: Parameters<SourcingExaRunStore["recordSourcingSystemTurn"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.recordSourcingSystemTurn(...arguments_);
+    },
+    settleExaSourcingRunPage: async (
+      ...arguments_: Parameters<SourcingExaRunStore["settleExaSourcingRunPage"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.settleExaSourcingRunPage(...arguments_);
     },
     requestLinkedInImport: async (
       ...arguments_: Parameters<

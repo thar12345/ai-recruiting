@@ -58,6 +58,8 @@ const emptyRow = {
   runPersistedRescoreBatches: null,
   runScoredCount: null,
   runStatus: null,
+  threadRunCostCapMicroUsd: null,
+  threadRunCostMicroUsd: null,
   threadRunId: null,
   threadRunMatchCount: null,
   threadRunNearMissCount: null,
@@ -67,6 +69,7 @@ const emptyRow = {
   threadRunPoolTotalCount: null,
   threadRunRecheckedCount: null,
   threadRunScannedCount: null,
+  threadRunSource: null,
   threadRunStatus: null,
   viewedThreadCurrentVersionId: null,
   viewedTurnId: null,
@@ -92,6 +95,8 @@ const loadedRow = {
   runPersistedRescoreBatches: 1,
   runScoredCount: 7,
   runStatus: "evaluating",
+  threadRunCostCapMicroUsd: "2500000",
+  threadRunCostMicroUsd: "21000",
   threadRunId: ids.activeRunId,
   threadRunMatchCount: 7,
   threadRunNearMissCount: 3,
@@ -101,6 +106,7 @@ const loadedRow = {
   threadRunPoolTotalCount: 900,
   threadRunRecheckedCount: null,
   threadRunScannedCount: 40,
+  threadRunSource: "exa_search",
   threadRunStatus: "running",
   viewedThreadCurrentVersionId: ids.versionId,
   viewedTurnId: ids.turnId,
@@ -151,6 +157,11 @@ describe("sourcing status repository", () => {
           scannedCount: 40,
           status: "running",
         },
+        threadRunCost: {
+          costCapMicroUsd: 2_500_000,
+          costMicroUsd: 21_000,
+          source: "exa_search",
+        },
         viewedThreadCurrentVersionId: ids.versionId,
         viewedTurn: {
           id: ids.turnId,
@@ -181,6 +192,7 @@ describe("sourcing status repository", () => {
         otherThreadTurnActive: false,
         run: null,
         threadRun: null,
+        threadRunCost: null,
         viewedThreadCurrentVersionId: null,
         viewedTurn: null,
       },
@@ -192,6 +204,41 @@ describe("sourcing status repository", () => {
       null,
       null,
     ]);
+  });
+
+  it("reads the v2 door and reports a Crust search's cost as zero with no cap", async () => {
+    const { execute, port } = repository([
+      {
+        ...bareLoadedRow,
+        threadRunCostCapMicroUsd: null,
+        threadRunCostMicroUsd: 0,
+        threadRunId: ids.activeRunId,
+        threadRunMatchCount: 1,
+        threadRunNearMissCount: 1,
+        threadRunPendingJudgementCount: 0,
+        threadRunPersistedPages: 1,
+        threadRunScannedCount: 100,
+        threadRunSource: "crust_search",
+        threadRunStatus: "running",
+        viewedThreadCurrentVersionId: ids.versionId,
+      },
+    ]);
+    const result = await port.loadSourcingStatus(actor, {
+      ...bareQuery,
+      strategyId: ids.strategyId,
+    });
+    expect(result).toMatchObject({
+      status: {
+        threadRunCost: {
+          costCapMicroUsd: null,
+          costMicroUsd: 0,
+          source: "crust_search",
+        },
+      },
+    });
+    expect(
+      String((execute.mock.calls[0]![0] as readonly string[]).join("?")),
+    ).toContain("private.load_sourcing_status_v2(");
   });
 
   it("keeps a run without a completion time or job", async () => {
@@ -224,6 +271,7 @@ describe("sourcing status repository", () => {
     const { port } = repository([
       {
         ...bareLoadedRow,
+        threadRunCostMicroUsd: 0,
         threadRunId: ids.activeRunId,
         threadRunMatchCount: 1,
         threadRunNearMissCount: 1,
@@ -233,6 +281,7 @@ describe("sourcing status repository", () => {
         threadRunPoolTotalCount: null,
         threadRunRecheckedCount: 6,
         threadRunScannedCount: null,
+        threadRunSource: "crust_search",
         threadRunStatus: "running",
         viewedThreadCurrentVersionId: ids.versionId,
       },
@@ -317,6 +366,18 @@ describe("sourcing status repository", () => {
     ["a fractional count", [{ ...loadedRow, runPersistedRescoreBatches: 1.5 }]],
     ["a run field without a run", [{ ...loadedRow, runId: null }]],
     ["a search field without a search", [{ ...loadedRow, threadRunId: null }]],
+    [
+      "a cost without a search",
+      [{ ...bareLoadedRow, threadRunCostMicroUsd: 5 }],
+    ],
+    [
+      "a search with an unknown source",
+      [{ ...loadedRow, threadRunSource: "x" }],
+    ],
+    [
+      "a search with a negative cost",
+      [{ ...loadedRow, threadRunCostMicroUsd: -1 }],
+    ],
     ["a search without its status", [{ ...loadedRow, threadRunStatus: null }]],
     ["a negative search count", [{ ...loadedRow, threadRunScannedCount: -1 }]],
     [
