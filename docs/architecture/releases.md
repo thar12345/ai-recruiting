@@ -71,6 +71,8 @@ It refuses later targets and retired production bridge requests. Provisioning
 rechecks maintenance immediately before applying once. The workflow requires
 operator unarchive after canonical worker readiness and before registry sync.
 Changing a bridge does not create sending authority or enable provider execution.
+A schema head advance retires the pinned bridge before database or platform
+access, even when the compatible runtime floor stays unchanged.
 
 Historical production snapshot replay gives the checked LinkedIn suppression
 index a bounded execution budget through

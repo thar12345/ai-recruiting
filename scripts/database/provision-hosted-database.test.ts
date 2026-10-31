@@ -2431,6 +2431,18 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 356"]),
     version: "20261030230042",
   }),
+  Object.freeze({
+    filename: "20261030230359_activate_company_brain_native_research.sql",
+    name: "activate_company_brain_native_research",
+    statements: Object.freeze(["select 357"]),
+    version: "20261030230359",
+  }),
+  Object.freeze({
+    filename: "20261030235629_settle_company_brain_prompt_reasoning.sql",
+    name: "settle_company_brain_prompt_reasoning",
+    statements: Object.freeze(["select 358"]),
+    version: "20261030235629",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4195,165 +4207,41 @@ test("Company Brain maintenance accepts exact source and resumable boundaries on
     );
 });
 
-test("Company Brain bridge confines source and runtime windows while older sources stay retired", async () => {
+test("Company Brain maintenance retires before connecting after activation advances the head", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
-  let revision = "20261026070456";
-  let floor = "20261021042258";
-  let ledger = true;
-  let stateFunction = true;
-  const statements: string[] = [];
-  Object.defineProperties(Client.prototype, {
-    connect: { configurable: true, value: async () => undefined },
-    end: { configurable: true, value: async () => undefined },
-    query: {
-      configurable: true,
-      value: async (sql: string) => {
-        statements.push(sql);
-        if (sql.includes("to_regclass"))
-          return {
-            rows: [
-              {
-                has_migration_ledger: ledger,
-                has_revision_table: true,
-                has_state_function: stateFunction,
-              },
-            ],
-          };
-        if (sql.includes("private.current_schema_state"))
-          return {
-            rows: [
-              { current_revision: revision, minimum_runtime_revision: floor },
-            ],
-          };
-        return { rows: [] };
-      },
+  let connections = 0;
+  Object.defineProperty(Client.prototype, "connect", {
+    configurable: true,
+    value: async () => {
+      connections++;
+      throw new Error("retired bridge must not connect");
     },
   });
-  const production = {
-    ...config,
-    environment: "production" as const,
-    projectRef: "rnhlaavrhzcjalzhsomi",
-  };
-  const verify = (
-    target: HostedDatabaseProvisioningConfig = production,
-    migrations = inventory,
-  ) =>
-    verifyHostedReleaseCompatibility(
-      target,
-      migrations,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      true,
-    );
   try {
-    await assert.rejects(
-      verifyHostedReleaseCompatibility(production, inventory),
-    );
-    statements.length = 0;
-    for (const [head, minimum] of [
-      ["20261026070456", "20261021042258"],
-      ["20261026182753", "20261021042258"],
-      ["20261027234351", "20261021042258"],
-      ["20261027235255", "20261021042258"],
-      ["20261028000029", "20261021042258"],
-    ] as const) {
-      revision = head;
-      floor = minimum;
-      await assert.rejects(verify());
+    for (const environment of ["staging", "production"] as const) {
+      const target = {
+        ...config,
+        environment,
+        projectRef:
+          environment === "staging"
+            ? "awlmdhtbmdygijyshhyp"
+            : "rnhlaavrhzcjalzhsomi",
+      };
       await assert.rejects(
         verifyHostedReleaseCompatibility(
-          { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
+          target,
           inventory,
           false,
           false,
           false,
-          true,
+          environment === "staging",
+          false,
+          false,
+          environment === "production",
         ),
       );
     }
-    for (const [head, minimum] of [
-      ["20261028000544", "20261028000544"],
-      ["20261030175501", "20261030175501"],
-      ["20261030183436", "20261030175501"],
-      ["20261030202059", "20261030202059"],
-      [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
-    ] as const) {
-      revision = head;
-      floor = minimum;
-      await verify();
-      await verifyHostedReleaseCompatibility(
-        { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
-        inventory,
-        false,
-        false,
-        false,
-        true,
-      );
-    }
-    revision = "20261021042258";
-    floor = "20261021042258";
-    await assert.rejects(
-      verifyHostedReleaseCompatibility(production, inventory),
-    );
-    revision = MAX_SCHEMA_REVISION;
-    await assert.rejects(
-      verifyHostedReleaseCompatibility(production, inventory),
-    );
-    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
-    await verifyHostedReleaseCompatibility(production, inventory);
-    assert.ok(
-      statements.some((sql) => sql.includes("private.current_schema_state")),
-    );
-    assert.ok(
-      !statements.some((sql) =>
-        /\b(insert|update|delete|alter|create)\b/iu.test(sql),
-      ),
-    );
-    for (const [head, minimum] of [
-      ["20261017021311", "20261017021311"],
-      ["20261014222656", "20261014222656"],
-      ["20261019162524", "20261014222656"],
-      ["20261019162524", "20261019032012"],
-      ["20261019172537", "20261019032012"],
-      ["20261019064524", "20261019035514"],
-      ["20261019172538", "20261019064524"],
-    ] as const) {
-      revision = head;
-      floor = minimum;
-      await assert.rejects(verify());
-    }
-    revision = "20261021003621";
-    floor = "20261019064524";
-    await assert.rejects(verify({ ...production, projectRef }));
-    await assert.rejects(verify({ ...production, environment: "staging" }));
-    await assert.rejects(
-      verify(
-        production,
-        inventory.filter(({ version }) => version !== MAX_SCHEMA_REVISION),
-      ),
-    );
-    await assert.rejects(
-      verifyHostedReleaseCompatibility(
-        production,
-        inventory,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
-        true,
-      ),
-    );
-    ledger = false;
-    await assert.rejects(verify());
-    ledger = true;
-    stateFunction = false;
-    await assert.rejects(verify());
+    assert.equal(connections, 0);
   } finally {
     Object.defineProperties(Client.prototype, descriptors);
   }
