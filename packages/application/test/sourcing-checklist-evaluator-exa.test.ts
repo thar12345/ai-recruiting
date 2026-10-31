@@ -115,6 +115,67 @@ function exaFacts(overrides: Partial<CompanyFactsView> = {}): CompanyFactsView {
 
 const row = (profileJson: unknown) => [{ profileJson, providerRank: 1 }];
 
+describe("a title requirement over titles written in other words", () => {
+  const spec = specV2([
+    requirement("senior-software-engineer", {
+      kind: "title_held",
+      scope: "current",
+      values: ["Senior Software Engineer"],
+    }),
+  ]);
+  const titled = (title: string) =>
+    exaProfile({
+      currentEmployment: [
+        exaEntry("synthetic-company-1", title, "2025-01-01", null),
+      ],
+      currentTitle: title,
+    });
+  const band = (title: string) =>
+    evaluateSourcingChecklist(spec, row(titled(title)), { asOfDateUtc })[0]!;
+
+  it.each([
+    "Sr Software Engineer",
+    "Sr. Software Engineer",
+    "Senior Software Development Engineer",
+  ])("matches %s", (title) => {
+    expect(band(title).band).toBe("match");
+  });
+
+  it.each([
+    "Senior Full Stack Engineer",
+    "Principal Software Engineer",
+    "Software Engineer III",
+    "SDE-III",
+  ])("keeps %s as a near miss instead of hiding the person", (title) => {
+    const result = band(title);
+    expect(result.band).toBe("near_miss");
+    expect(result.checklistEvidence.requirements[0]!.status).toBe("near");
+  });
+
+  it("still hides a title that has nothing to do with the phrase", () => {
+    expect(band("Account Executive").band).toBe("hidden");
+  });
+
+  it("leaves a profile with no title unverified, never a fail", () => {
+    const result = evaluateSourcingChecklist(
+      spec,
+      row(
+        exaProfile({
+          currentEmployment: [
+            {
+              ...exaEntry("synthetic-company-1", "x", "2025-01-01", null),
+              title: null,
+            },
+          ],
+          currentTitle: null,
+        }),
+      ),
+      { asOfDateUtc },
+    )[0]!;
+    expect(result.checklistEvidence.requirements[0]!.status).toBe("unverified");
+  });
+});
+
 describe("evaluating a v5 (Exa) profile against a checklist v2 spec", () => {
   it("counts the promotion and measures role tenure inside one company, from provider-string company ids", () => {
     const spec = specV2([
