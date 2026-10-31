@@ -44,7 +44,7 @@ Do all of these in the same change.
    - that production's `testIgnore` lists the new specs.
 
 7. Decide on CI smoke (SKILL.md step 5). If a critical journey lives in the new suite, add a `run_selected` line to the `gates` case in `scripts/ci-browser-smoke.sh`. No workflow edit is needed: `browser_gates` in `.github/workflows/ci.yml` already runs that case and nightly `pnpm test:e2e:ci` runs the whole chain.
-8. If the suite needs a hand-started service or spends provider budget, say so in the config header and keep it out of `test:e2e`, `test:e2e:ci` and every workflow, as `apps/web/playwright.live-sourcing.config.ts` does. That is a decision to raise with the user first.
+8. If the suite needs a hand-started service or spends provider budget, say so in the config header and keep it out of `test:e2e`, `test:e2e:ci` and every workflow. That is a decision to raise with the user first; provider-backed runs belong in the owner-approved scripts under `scripts/local/`.
 
 ## Why each place exists
 

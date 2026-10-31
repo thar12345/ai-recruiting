@@ -22,7 +22,6 @@ Browser tests live in `apps/web/e2e/` and run on the Playwright suites in `apps/
    - Default-closed behaviour and gate-off boundaries: production suite (`apps/web/playwright.config.ts`, port 3100).
    - Sending release, Slack or Triage gate open: `playwright.sending-release.config.ts`, `playwright.slack.config.ts` or `playwright.triage.config.ts` (port 3102).
    - A mixed gate state no suite holds, such as Triage inbox on with reply sending off: a new suite. Go to step 6.
-   - Leave `playwright.live-sourcing.config.ts` alone for ordinary work. It spends provider budget, needs hand-started workers and has no CI path.
 
 2. **Write the fixture through SQL producers.** Read `references/fixture-rules.md`, then start from `references/fixture-template.md`.
    - Prefer an existing fixture: `sourcing-fixture.ts`, `triage-fixture.ts`, `outreach-fixture.ts`, `roles-dashboard-fixture.ts` under `apps/web/e2e/`.

@@ -18,9 +18,6 @@ export default createBrowserSuite({
   reportName: "production",
   testIgnore: [
     "**/*.dev.spec.ts",
-    // Spends provider budget through locally started workers; only
-    // playwright.live-sourcing.config.ts selects it.
-    "**/*.live.spec.ts",
     "**/campaign-release-admission.spec.ts",
     "**/campaign-client-review.spec.ts",
     "**/campaign-resume-reflow.spec.ts",
