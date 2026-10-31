@@ -13,6 +13,7 @@ import {
   cardsCopy,
   cardsRegion,
   matchesHeading,
+  matchesList,
   openSourcingChat,
 } from "./sourcing-cards-locators";
 import {
@@ -22,12 +23,18 @@ import {
   seedExaStrategy,
   settleExaScanRun,
 } from "./sourcing-cards-fixture";
+import { runProgress, submitAction } from "./sourcing-component-locators";
 import {
+  countSourcingRuns,
   createSourcingFixture,
   decideSourcingResultAsAnotherMember,
+  readCandidateApprovalFootprint,
+  readNewestSourcingRunFacts,
+  seedSourcingSystemTurn,
 } from "./sourcing-fixture";
 
 const decision = englishMessages.Product.Role.sourcing.results.decision;
+const runStatus = englishMessages.Product.Role.sourcing.components.runStatus;
 const statusPollIntervalMilliseconds = 2_000;
 
 /**
@@ -123,6 +130,68 @@ test.describe("the Sourcing chat's finished search", () => {
     await expect(second.getByRole("alert")).toContainText(
       decision.errors.existingApproved,
     );
+  });
+
+  test("Find more renders a new cards component and the earlier decision is carried forward", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const first = await seedExaCardsChat(
+      fixture.roleId,
+      fixture.memberId,
+      exaCardRows("Match Person", "match", 4),
+      { moreAvailable: true },
+    );
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(4))).toBeVisible();
+    await approveCandidate(
+      page,
+      candidateCard(page, "Match Person 1").getByRole("button", {
+        exact: true,
+        name: decision.approve,
+      }),
+    );
+
+    await submitAction(
+      page,
+      runProgress(page).getByRole("button", { name: runStatus.findMore }),
+    );
+    expect(await countSourcingRuns(fixture.roleId)).toBe(2);
+    const second = await readNewestSourcingRunFacts(fixture.roleId);
+    expect(second.id).not.toBe(first.runId);
+
+    // The worker finds two more people in the next query variant.
+    await settleExaScanRun(
+      second.id,
+      exaCardRows("Match Person", "match", 2, 5),
+    );
+    await seedSourcingSystemTurn(second.id, [{ code: "done", detailCount: 2 }]);
+
+    // The continuation's cards arrive through the poll, as one new component
+    // holding what the first search found and what this one added.
+    await expect(cardsRegion(page, matchesHeading(6))).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(cardsRegion(page, matchesHeading(4))).toHaveCount(0);
+    await expect(matchesList(page).getByRole("article")).toHaveCount(6);
+    await expect(
+      candidateCard(page, "Match Person 1").getByText(
+        approvedText(approvalTags.strong_trajectory),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    // Nobody decided twice: the earlier approval is the only one stored.
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
+      approvalFeedback: 1,
+      reviewActions: 1,
+    });
+    await expect(
+      candidateCard(page, "Match Person 5").getByRole("button", {
+        exact: true,
+        name: decision.approve,
+      }),
+    ).toBeEnabled();
   });
 
   test("the Ready for Outreach link appears once a candidate is approved", async ({

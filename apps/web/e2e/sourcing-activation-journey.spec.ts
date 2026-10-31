@@ -22,11 +22,26 @@ import {
   runProgress,
   submitAction,
 } from "./sourcing-component-locators";
+import { approvalTags, approveCandidate } from "./candidate-decision";
+import {
+  exaCardRows,
+  readRunRequirementId,
+  settleExaScanRun,
+} from "./sourcing-cards-fixture";
+import {
+  approvedText,
+  candidateCard,
+  cardsRegion,
+  matchesHeading,
+} from "./sourcing-cards-locators";
 import {
   countSourcingRuns,
+  readCandidateApprovalFootprint,
+  readCandidateDecisionContexts,
   readNewestSourcingRunFacts,
   readRoleActivationFootprint,
   readRoleTimeZone,
+  seedSourcingSystemTurn,
 } from "./sourcing-fixture";
 
 const roles = englishMessages.Product.Roles;
@@ -85,8 +100,6 @@ test.describe("a created Draft", () => {
     page,
     syntheticSession,
   }, testInfo) => {
-    // The saved candidate review ends this journey once the candidate cards
-    // land; until then it is asserted up to the search's own progress row.
     test.setTimeout(240_000);
     const company = await createSyntheticCompany(syntheticSession.ids.memberId);
     const title = `Synthetic Engineer ${randomUUID().slice(0, 8)}`;
@@ -259,5 +272,59 @@ test.describe("a created Draft", () => {
         exact: true,
       }),
     ).toBeVisible();
+
+    // The search finishes: the worker's settlement is written through its own
+    // doors, and the page brings the candidates in through the poll.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const search = await readNewestSourcingRunFacts(roleId);
+    await settleExaScanRun(
+      search.id,
+      [
+        ...exaCardRows("Journey Match", "match", 2),
+        ...exaCardRows("Journey Near", "near_miss", 1),
+      ],
+      { requirementId: await readRunRequirementId(search.id) },
+    );
+    await seedSourcingSystemTurn(search.id, [{ code: "done", detailCount: 3 }]);
+    await expect(cardsRegion(page, matchesHeading(2))).toBeVisible({
+      timeout: 20_000,
+    });
+    await attachScreenshot(page, testInfo, "synthetic-sourcing-cards-desktop");
+
+    // Saved candidate review: approve from a card, and the decision is stored
+    // where the card sat and survives a reload.
+    await approveCandidate(
+      page,
+      candidateCard(page, "Journey Match 1").getByRole("button", {
+        exact: true,
+        name: sourcing.results.decision.approve,
+      }),
+    );
+    expect(await readCandidateApprovalFootprint(roleId)).toMatchObject({
+      approvalFeedback: 1,
+      ready: 1,
+      reviewActions: 1,
+    });
+    expect(await readCandidateDecisionContexts(roleId)).toEqual([
+      expect.objectContaining({
+        band: "match",
+        cardOrdinal: 1,
+        schemaVersion: 3,
+        view: "chat",
+      }),
+    ]);
+    await page.reload();
+    await sourcingWorkspace(page);
+    await expect(
+      candidateCard(page, "Journey Match 1").getByText(
+        approvedText(approvalTags.strong_trajectory),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "created-role-cards-desktop-axe",
+      page,
+      testInfo,
+    });
   });
 });

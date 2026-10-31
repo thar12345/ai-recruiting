@@ -23,6 +23,7 @@ import {
   rejectedText,
 } from "./sourcing-cards-locators";
 import {
+  cardsJudgedRequirementLabel,
   exaCardRows,
   seedExaCardsChat,
   seedExaContinuation,
@@ -31,6 +32,8 @@ import { composer, hasHorizontalOverflow } from "./sourcing-chat-locators";
 import {
   createSourcingFixture,
   readCandidateApprovalFootprint,
+  readCriterionVerdictCorrections,
+  settleSourcingRunEvaluation,
   readCandidateDecisionContexts,
   readCandidateRejectionFootprint,
   readNewestApprovalFeedback,
@@ -226,6 +229,77 @@ test.describe("the Sourcing chat's candidate cards", () => {
         name: decision.approve,
       }),
     ).toBeEnabled();
+  });
+
+  test("a judged chip's correction is stored with the decision", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedExaCardsChat(
+      fixture.roleId,
+      fixture.memberId,
+      exaCardRows("Match Person", "match", 2),
+      { judged: true },
+    );
+    // The judge answers every person "met"; the search was still being judged.
+    await settleSourcingRunEvaluation(fixture.roleId, {
+      verdicts: { p1: "met", p2: "met" },
+    });
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(2))).toBeVisible();
+
+    const card = candidateCard(page, "Match Person 1");
+    await expect(
+      card.getByText(
+        `${cardsJudgedRequirementLabel} · ${sourcing.results.why.verdict.met}`,
+      ),
+    ).toBeVisible();
+
+    // The Member disagrees with the judge on this person's chip, and the
+    // disagreement waits on the card until the decision sends it.
+    await card
+      .getByRole("button", {
+        name: sourcing.results.why.correction.disagreeFor.replace(
+          "{label}",
+          cardsJudgedRequirementLabel,
+        ),
+      })
+      .click();
+    await page
+      .getByRole("radio", { name: sourcing.results.why.verdict.not })
+      .click();
+    await page
+      .getByRole("button", { name: sourcing.results.why.correction.done })
+      .click();
+    expect(await readCriterionVerdictCorrections(fixture.roleId)).toEqual([]);
+
+    await approveCandidate(
+      page,
+      card.getByRole("button", { exact: true, name: decision.approve }),
+    );
+
+    const corrections = await readCriterionVerdictCorrections(fixture.roleId);
+    expect(corrections).toHaveLength(1);
+    expect(corrections[0]).toMatchObject({
+      action: "approve",
+      humanVerdict: "not",
+      judgeOutcome: "matched",
+      sameDecision: true,
+    });
+    // It is stored beside the chat decision, which keeps its own context.
+    expect(await readCandidateDecisionContexts(fixture.roleId)).toEqual([
+      expect.objectContaining({ schemaVersion: 3, view: "chat" }),
+    ]);
+    await page.reload();
+    await expect(
+      candidateCard(page, "Match Person 1").getByText(
+        sourcing.results.why.correction.stored.replace(
+          "{verdict}",
+          sourcing.results.why.verdict.not,
+        ),
+      ),
+    ).toBeVisible();
   });
 
   test("a decision on a superseded run is refused and nothing is written", async ({

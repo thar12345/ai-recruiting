@@ -7,6 +7,7 @@ import {
 } from "@provena/contracts";
 
 import {
+  approveCurrentSourcingVersion,
   fail,
   seedSourcingSystemTurn,
   withOwnerClient,
@@ -54,6 +55,25 @@ const exaChecklistSpec = sourcingSearchSpecSchema.parse({
   ],
   definitions: [],
   notes: { assumptions: [], answers: [] },
+});
+
+/** The second requirement of a judged search: one the code cannot decide, so
+ * the judge writes a verdict a Member can disagree with. */
+export const cardsJudgedRequirementId = "led-a-team";
+export const cardsJudgedRequirementLabel = "Led a team of five sellers";
+
+const exaJudgedChecklistSpec = sourcingSearchSpecSchema.parse({
+  ...exaChecklistSpec,
+  requirements: [
+    ...(exaChecklistSpec as { requirements: readonly unknown[] }).requirements,
+    {
+      id: cardsJudgedRequirementId,
+      label: cardsJudgedRequirementLabel,
+      rule: { kind: "judgement", text: "Led a team of at least five sellers" },
+      allowance: { min: null, max: null },
+      origin: "agent",
+    },
+  ],
 });
 
 export type ExaCardRow = Readonly<{
@@ -136,7 +156,19 @@ function profileJson(row: ExaCardRow): Record<string, unknown> {
   });
 }
 
-function evidence(row: ExaCardRow): Record<string, unknown> {
+/** How a run's rows are written: the requirement ids the evidence names, and
+ * whether the version carries one only the judge can decide. */
+export type ExaRowOptions = Readonly<{
+  /** The requirement the code decides; null for a version that carries none. */
+  requirementId?: string | null;
+  /** Adds a requirement still awaiting the judge to each row's code evidence. */
+  judged?: boolean;
+}>;
+
+function evidence(
+  row: ExaCardRow,
+  options: ExaRowOptions,
+): Record<string, unknown> {
   const matched = row.band === "match";
   return sourcingChecklistEvidenceV7Schema.parse({
     closeness: matched ? 1 : 0.6,
@@ -145,24 +177,43 @@ function evidence(row: ExaCardRow): Record<string, unknown> {
     profileSchemaVersion: 5,
     provider: "exa",
     requirements: [
-      {
-        closeness: matched ? 1 : 0.6,
-        evidence: { ...emptyEvidenceDetail, months: matched ? 33 : 18 },
-        id: cardsRequirementId,
-        judgement: null,
-        status: matched ? "pass" : "near",
-      },
+      ...(options.requirementId === null
+        ? []
+        : [
+            {
+              closeness: matched ? 1 : 0.6,
+              evidence: { ...emptyEvidenceDetail, months: matched ? 33 : 18 },
+              id: options.requirementId ?? cardsRequirementId,
+              judgement: null,
+              status: matched ? "pass" : "near",
+            },
+          ]),
+      ...(options.judged === true
+        ? [
+            {
+              closeness: null,
+              evidence: emptyEvidenceDetail,
+              id: cardsJudgedRequirementId,
+              judgement: null,
+              status: "pending_judgement",
+            },
+          ]
+        : []),
     ],
     schemaVersion: 7,
   });
 }
 
 /** One row as the scan persists it: v5 profile, band, evidence and ranks. */
-export function exaScoredRow(row: ExaCardRow, providerRank: number) {
+export function exaScoredRow(
+  row: ExaCardRow,
+  providerRank: number,
+  options: ExaRowOptions = {},
+) {
   const profile = profileJson(row);
   return {
     band: row.band,
-    checklistEvidence: evidence(row),
+    checklistEvidence: evidence(row, options),
     contentChecksum: createHash("sha256")
       .update(JSON.stringify(profile))
       .digest("hex"),
@@ -200,6 +251,7 @@ export function exaScoredRow(row: ExaCardRow, providerRank: number) {
 export async function seedExaStrategy(
   roleId: string,
   strategyId?: string,
+  options: Readonly<{ judged?: boolean }> = {},
 ): Promise<Readonly<{ strategyId: string; versionId: string }>> {
   return withOwnerClient("provena_e2e_exa_strategy_seed", async (owner) => {
     await owner.query("begin");
@@ -253,7 +305,9 @@ export async function seedExaStrategy(
           versionId,
           threadId,
           roleBrainVersionId,
-          JSON.stringify(exaChecklistSpec),
+          JSON.stringify(
+            options.judged === true ? exaJudgedChecklistSpec : exaChecklistSpec,
+          ),
           "Account executives",
           "Held the current role for two years",
           "Account executives who have held their current role for two years.",
@@ -374,9 +428,16 @@ type ClaimedExaPage = Readonly<{
 /** Claims page one, persists every row, settles the page and completes the run
  * through the worker-only doors, as `execute-sourcing-scan-v1` does for a plan
  * whose first variant held the whole pool. */
+export type ExaSettlement = ExaRowOptions &
+  Readonly<{
+    /** Leaves the next query variant for Find more. */
+    moreAvailable?: boolean;
+  }>;
+
 export async function settleExaScanRun(
   runId: string,
   rows: readonly ExaCardRow[],
+  options: ExaSettlement = {},
 ): Promise<void> {
   const jobId = await withOwnerClient(
     "provena_e2e_exa_run_lookup",
@@ -390,7 +451,9 @@ export async function settleExaScanRun(
       return id;
     },
   );
-  const scored = rows.map((row, index) => exaScoredRow(row, index + 1));
+  const scored = rows.map((row, index) =>
+    exaScoredRow(row, index + 1, options),
+  );
 
   await withWorkerClient("provena_e2e_exa_run_settle", async (worker) => {
     await worker.query("begin");
@@ -443,7 +506,7 @@ export async function settleExaScanRun(
         `select outcome
          from private.settle_sourcing_run_page(
            $1::uuid, $2::uuid, $3::uuid, 'persisted', $4::integer,
-           null::bigint, null::text, 'provider_exhausted', $4::integer,
+           null::bigint, $6::text, $7::text, $4::integer,
            null::text,
            $5::jsonb
          )`,
@@ -452,12 +515,21 @@ export async function settleExaScanRun(
           claim.claimToken,
           claim.pageId,
           rows.length,
-          JSON.stringify([
-            {
-              id: cardsRequirementId,
-              passedCount: rows.filter((row) => row.band === "match").length,
-            },
-          ]),
+          JSON.stringify(
+            options.requirementId === null
+              ? []
+              : [
+                  {
+                    id: options.requirementId ?? cardsRequirementId,
+                    passedCount: rows.filter((row) => row.band === "match")
+                      .length,
+                  },
+                ],
+          ),
+          options.moreAvailable === true ? "1" : null,
+          options.moreAvailable === true
+            ? "more_available"
+            : "provider_exhausted",
         ],
       );
       if (settled.rows[0]?.outcome !== "persisted") {
@@ -466,9 +538,14 @@ export async function settleExaScanRun(
       const completed = await worker.query<{ outcome: string }>(
         `select outcome
          from private.complete_sourcing_run(
-           $1::uuid, $2::uuid, $3::integer, 0, null::bigint, 'pool_exhausted'
+           $1::uuid, $2::uuid, $3::integer, 0, null::bigint, $4::text
          )`,
-        [jobId, claim.claimToken, rows.length],
+        [
+          jobId,
+          claim.claimToken,
+          rows.length,
+          options.moreAvailable === true ? "target_reached" : "pool_exhausted",
+        ],
       );
       const outcome = completed.rows[0]?.outcome;
       if (outcome !== "completed" && outcome !== "evaluating") {
@@ -499,18 +576,26 @@ export async function seedExaCardsChat(
   roleId: string,
   memberId: string,
   rows: readonly ExaCardRow[],
-  options: Readonly<{ strategyId?: string }> = {},
+  options: ExaSettlement & Readonly<{ strategyId?: string }> = {},
 ): Promise<ExaCardsChat> {
-  const strategy = await seedExaStrategy(roleId, options.strategyId);
+  const strategy = await seedExaStrategy(roleId, options.strategyId, {
+    judged: options.judged === true,
+  });
   const runId = await queueExaScanRun(
     roleId,
     memberId,
     strategy.strategyId,
     null,
   );
-  await settleExaScanRun(runId, rows);
+  // Find more continues a search only on the approved version.
+  if (options.moreAvailable === true) {
+    await approveCurrentSourcingVersion(strategy.strategyId);
+  }
+  await settleExaScanRun(runId, rows, options);
   const turnId = await seedSourcingSystemTurn(runId, [
-    { code: "done", detailCount: rows.length },
+    options.judged === true
+      ? { code: "judging", detailCount: rows.length }
+      : { code: "done", detailCount: rows.length },
   ]);
   return Object.freeze({
     runId,
@@ -540,4 +625,24 @@ export async function seedExaContinuation(
   );
   await settleExaScanRun(runId, rows);
   return runId;
+}
+
+/** The id of the first requirement the run's pinned version carries, so rows
+ * written for a run whose proposal the chat agent made name its own checklist;
+ * null when the version carries none. */
+export async function readRunRequirementId(
+  runId: string,
+): Promise<string | null> {
+  return withOwnerClient("provena_e2e_run_requirement", async (owner) => {
+    const found = await owner.query<{ id: string | null }>(
+      `select version_row.filters_json -> 'requirements' -> 0 ->> 'id' as id
+       from app.sourcing_runs as run_row
+       join app.strategy_versions as version_row
+         on version_row.id = run_row.strategy_version_id
+       where run_row.id = $1::uuid`,
+      [runId],
+    );
+    if (found.rows.length !== 1) fail(new Error("The run was not found"));
+    return found.rows[0]?.id ?? null;
+  });
 }
