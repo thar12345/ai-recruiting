@@ -199,9 +199,9 @@ export function ProposalCard({
       className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
       data-proposal-state={state}
     >
-      <h3 className="type-label font-semibold" id={headingId}>
+      <h2 className="type-label font-semibold" id={headingId}>
         {t("components.proposal.heading")}
-      </h3>
+      </h2>
       <p
         className={
           muted

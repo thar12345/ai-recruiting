@@ -18,6 +18,7 @@ import {
   createSourcingFixture,
   exaProposalSpec,
   readNewestSourcingRunFacts,
+  readSourcingRunAuditActions,
   seedExaSourcingRun,
   seedSourcingProposal,
   seedSourcingSystemTurn,
@@ -41,6 +42,23 @@ const threeVariantSpec = Object.freeze({
   }),
 });
 
+/** A plan with a judgement criterion, so a repair has the judge to enqueue. */
+const judgedSpec = Object.freeze({
+  ...exaProposalSpec,
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "judgement",
+      max: null,
+      min: null,
+      signal: null,
+      text: "Has sold to insurance companies",
+      values: null,
+      weight: "medium",
+    }),
+  ]),
+});
+
 type Seeded = Readonly<{
   fixture: SourcingFixture;
   runId: string;
@@ -52,13 +70,13 @@ async function seedSearch(
   memberId: string,
   run: Parameters<typeof seedExaSourcingRun>[2],
   steps: readonly Readonly<{ code: string; detailCount: number | null }>[],
-  options: { approved?: boolean } = {},
+  options: { approved?: boolean; spec?: unknown } = {},
 ): Promise<Seeded> {
   const fixture = await createSourcingFixture(memberId);
   const saved = await seedSourcingProposal(fixture, {
     additions: [],
     promptText,
-    spec: threeVariantSpec,
+    spec: options.spec ?? threeVariantSpec,
   });
   if (options.approved ?? true) {
     await approveCurrentSourcingVersion(saved.strategyId);
@@ -257,14 +275,19 @@ test.describe("the Sourcing tab's search progress", () => {
     });
   });
 
-  test("asks for the rescore repair, not a new search, when only the judging failed", async ({
+  test("repairs a search whose judging failed through the rescore door, without searching again", async ({
     page,
     syntheticSession,
   }) => {
-    const { fixture } = await seedSearch(
+    const { fixture, runId } = await seedSearch(
       syntheticSession.ids.memberId,
-      { failureCode: "sourcing_scoring_incomplete", status: "failed" },
-      [{ code: "judging", detailCount: 9 }],
+      {
+        failureCode: "sourcing_scoring_incomplete",
+        status: "failed",
+        unevaluatedResults: 2,
+      },
+      [{ code: "judging", detailCount: 2 }],
+      { spec: judgedSpec },
     );
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await sourcingWorkspace(page);
@@ -277,13 +300,29 @@ test.describe("the Sourcing tab's search progress", () => {
         },
       ),
     ).toBeVisible();
+    expect(await readSourcingRunAuditActions(runId)).toEqual([]);
     await submitAction(
       page,
       runProgress(page).getByRole("button", { name: runStatus.tryAgain }),
     );
 
-    // A repair judges the profiles the search already read; it never searches.
+    // The real door accepted the Exa run it was named and enqueued the judge:
+    // the run is evaluating again, a repair was recorded, and no search ran.
+    await expect(runProgress(page).getByRole("alert")).toHaveCount(0);
+    expect(await readSourcingRunAuditActions(runId)).toEqual([
+      "sourcing.rescore_requested",
+    ]);
     expect(await countSourcingRuns(fixture.roleId)).toBe(1);
+    expect(await readNewestSourcingRunFacts(fixture.roleId)).toMatchObject({
+      id: runId,
+      status: "evaluating",
+    });
+    await expect(
+      runProgress(page).getByText(runStatus.failed, { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      runProgress(page).getByText("Judging 2 profiles", { exact: true }),
+    ).toBeVisible();
   });
 });
 

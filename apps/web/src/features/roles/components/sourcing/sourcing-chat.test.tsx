@@ -642,7 +642,9 @@ describe("SourcingChat transcript", () => {
                 },
               ],
               id: "turn-2",
-              memberMessage: "",
+              // The line the database composes from the answers is audit text.
+              memberMessage:
+                "Which locations count?: The metro area\nAnything else?: Only people who sold to insurers",
             }),
           ],
         })}
@@ -656,7 +658,8 @@ describe("SourcingChat transcript", () => {
     expect(
       screen.getByText("Only people who sold to insurers"),
     ).toBeInTheDocument();
-    // A blank message is not a bubble of its own.
+    // The composed line is not a bubble of its own.
+    expect(screen.queryByText(/Which locations count\?: /u)).toBeNull();
     expect(screen.getAllByText("You", { selector: "span" })).toHaveLength(3);
   });
 

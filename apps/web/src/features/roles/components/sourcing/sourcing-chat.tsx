@@ -560,7 +560,10 @@ function TurnEntry({
 
   return (
     <li className="flex flex-col gap-3" data-turn-id={turn.id}>
-      {legacy || turn.answers === null
+      {/* An answering turn stores the Member's words as one composed line
+          ("Prompt: answer"), which is audit text: the Member sees each answer
+          as a bubble of its own. */}
+      {turn.answers === null
         ? null
         : turn.answers.map((answer) => (
             <MemberBubble
@@ -569,7 +572,8 @@ function TurnEntry({
               t={t}
             />
           ))}
-      {turn.memberMessage === null ||
+      {turn.answers !== null ||
+      turn.memberMessage === null ||
       turn.memberMessage.trim() === "" ? null : (
         <MemberBubble message={turn.memberMessage} t={t} />
       )}

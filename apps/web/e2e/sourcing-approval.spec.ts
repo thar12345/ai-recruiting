@@ -205,18 +205,10 @@ test.describe("the Sourcing tab's proposal card", () => {
         proposalCards(page).getByText(proposal.activationNote, { exact: true }),
       ).toBeVisible();
 
-      // Approve waits for a zone: with none chosen, it cannot be pressed.
-      await page
-        .getByRole("button", { name: sourcing.activation.timeZoneField.clear })
-        .click();
-      await expect(field).toHaveValue("");
-      await expect(approveButton(page)).toBeDisabled();
-      await expect(
-        proposalCards(page).getByText(proposal.timeZoneRequired, {
-          exact: true,
-        }),
-      ).toBeVisible();
-
+      // The field offers no way to leave a zone unchosen once one is shown,
+      // so the Approve-waits-for-a-zone branch is proven by the card's unit
+      // tests; here the Member changes the suggestion and Approve stays usable.
+      await expect(approveButton(page)).toBeEnabled();
       await page
         .getByRole("button", {
           name: sourcing.activation.timeZoneField.trigger,

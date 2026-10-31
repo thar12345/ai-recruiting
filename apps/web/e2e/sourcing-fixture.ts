@@ -3797,6 +3797,13 @@ export type ExaSourcingRunSeed = Readonly<{
   failureCode?: string;
   /** What the run left for a continuation: `{ cursor, state }`. */
   providerCursor?: unknown;
+  /**
+   * How many people the run stored awaiting the judge with no evaluation yet,
+   * which is what a scoring repair finds to do. The chat's version must carry
+   * a judgement criterion for the repair to enqueue the judge. The run's search job is then a
+   * succeeded one, because the search finished before its scoring failed.
+   */
+  unevaluatedResults?: number;
   /** The run searched the chat's current version. */
   status:
     "cancelled" | "completed" | "evaluating" | "failed" | "queued" | "running";
@@ -3853,7 +3860,8 @@ export async function seedExaSourcingRun(
           runId,
           correlationId,
           terminal
-            ? seed.status === "failed"
+            ? seed.status === "failed" &&
+              seed.failureCode !== "sourcing_scoring_incomplete"
               ? "failed"
               : seed.status === "cancelled"
                 ? "cancelled"
@@ -3904,12 +3912,81 @@ export async function seedExaSourcingRun(
             : JSON.stringify(seed.providerCursor),
         ],
       );
+      for (let index = 0; index < (seed.unevaluatedResults ?? 0); index += 1) {
+        await insertUnevaluatedResult(owner, {
+          index,
+          roleId,
+          runId,
+          strategyVersionId: currentVersionId,
+        });
+      }
       await owner.query("commit");
       return runId;
     } catch (error) {
       await owner.query("rollback").catch(() => undefined);
       fail(error);
     }
+  });
+}
+
+/** One person a run stored for the judge and nothing has evaluated. */
+async function insertUnevaluatedResult(
+  owner: Client,
+  input: Readonly<{
+    index: number;
+    roleId: string;
+    runId: string;
+    strategyVersionId: string;
+  }>,
+): Promise<void> {
+  const fullName = `Unevaluated Candidate ${String(input.index + 1).padStart(3, "0")}`;
+  const person = await owner.query<{ id: string }>(
+    `insert into app.people (full_name) values ($1::text) returning id`,
+    [fullName],
+  );
+  const personId = person.rows[0]?.id;
+  if (personId === undefined) fail(new Error("The person was not written"));
+  const snapshot = await owner.query<{ id: string }>(
+    `insert into app.person_profile_snapshots (
+       person_id, profile_schema_version, full_name, profile_json,
+       content_checksum, observed_at
+     ) values ($1::uuid, 4, $2::text, $3::jsonb, md5($2::text), now())
+     returning id`,
+    [personId, fullName, JSON.stringify({ fullName })],
+  );
+  const snapshotId = snapshot.rows[0]?.id;
+  if (snapshotId === undefined) fail(new Error("The snapshot was not written"));
+  await owner.query(
+    `insert into app.sourcing_run_results (
+       sourcing_run_id, role_id, strategy_version_id, person_id,
+       profile_snapshot_id, is_net_new, eligibility, signal_scores_json,
+       band, match_rank, review_disposition, code_checklist_evidence_json
+     ) values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, true,
+       'awaiting_judgement', '{}'::jsonb, 'match', $6::integer,
+       'not_reviewable', '{}'::jsonb)`,
+    [
+      input.runId,
+      input.roleId,
+      input.strategyVersionId,
+      personId,
+      snapshotId,
+      input.index + 1,
+    ],
+  );
+}
+
+/** PRO-488. The audit actions the Role's search run has recorded. */
+export async function readSourcingRunAuditActions(
+  runId: string,
+): Promise<readonly string[]> {
+  return withOwnerClient("provena_e2e_run_audit_actions", async (owner) => {
+    const found = await owner.query<{ action: string }>(
+      `select action from app.audit_events
+       where resource_type = 'sourcing_run' and resource_id = $1::uuid
+       order by occurred_at, id`,
+      [runId],
+    );
+    return found.rows.map((row) => row.action);
   });
 }
 

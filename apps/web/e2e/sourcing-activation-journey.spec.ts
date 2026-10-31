@@ -81,8 +81,6 @@ async function createSyntheticCompany(memberId: string) {
 }
 
 test.describe("a created Draft", () => {
-  test.use({ timezoneId: "America/Chicago" });
-
   test("a created Draft crosses Brain, proposal approval with time zone, search and saved candidate review", async ({
     page,
     syntheticSession,
@@ -193,7 +191,8 @@ test.describe("a created Draft", () => {
     const zone = page.getByRole("combobox", {
       name: sourcing.activation.timeZoneField.label,
     });
-    await expect(zone).toHaveValue("America/Chicago");
+    // The Role stores no zone of its own, so the Company's is suggested.
+    await expect(zone).toHaveValue("America/Toronto");
     await expect(approveButton(page)).toBeEnabled();
     expect(await readRoleActivationFootprint(roleId)).toMatchObject({
       activationAudits: 0,
@@ -216,7 +215,7 @@ test.describe("a created Draft", () => {
         exact: true,
       }),
     ).toBeVisible();
-    expect(await readRoleTimeZone(roleId)).toBe("America/Chicago");
+    expect(await readRoleTimeZone(roleId)).toBe("America/Toronto");
     expect(await readRoleActivationFootprint(roleId)).toEqual({
       activationAudits: 1,
       runCount: 1,
