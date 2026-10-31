@@ -167,6 +167,56 @@ describe("Exa transport", () => {
     });
   });
 
+  it("reads the nested live shape through the port, keeping dates and null ids", async () => {
+    const outcome = await port(
+      scriptedFetch(() => jsonResponse(syntheticExaPeopleSearchResponse)),
+    ).search(request, context());
+    if (outcome.outcome !== "accepted") throw new Error("must be accepted");
+    const entity = outcome.value[0]?.entity;
+    expect(entity?.name).toBe("Avery Quillfeather");
+    expect(entity?.workHistory[0]?.dates).toEqual({
+      from: "2025-01-15",
+      to: null,
+    });
+    expect(entity?.workHistory[1]?.company?.id).toBeNull();
+    expect(entity?.educationHistory[0]?.dates).toEqual({
+      from: "2015",
+      to: "2019",
+    });
+    expect(entity?.educationHistory[1]?.institution?.id).toBeNull();
+  });
+
+  it("refuses a flat entity through the port as malformed, never as empty rows", async () => {
+    const flat = {
+      requestId: "synthetic-exa-request-0009",
+      costDollars: { total: 0.007 },
+      results: [
+        {
+          url: "https://linkedin.com/in/synthetic-person",
+          title: "Synthetic Person",
+          entities: [
+            {
+              id: "synthetic-person",
+              type: "person",
+              name: "Synthetic Person",
+            },
+          ],
+        },
+      ],
+    };
+    const outcome = await port(scriptedFetch(() => jsonResponse(flat))).search(
+      request,
+      context(),
+    );
+    expect(outcome).toEqual({
+      outcome: "failed",
+      errorCode: "provider_response_malformed",
+      retryable: false,
+      dispatched: true,
+      metadata: { costMicroUsd: null, requestId: null, retryAfterMs: null },
+    });
+  });
+
   it("fails a malformed envelope as malformed with the spend unknown", async () => {
     const outcome = await port(
       scriptedFetch(() => jsonResponse({ results: "nope" })),

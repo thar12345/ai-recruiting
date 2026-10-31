@@ -18,12 +18,50 @@ import {
 
 vi.mock("server-only", () => ({}));
 
+function personResult(
+  properties: Record<string, unknown>,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    url: "https://linkedin.com/in/synthetic-person",
+    title: "Synthetic Person",
+    entities: [
+      {
+        id: "synthetic-person",
+        type: "person",
+        version: 1,
+        properties,
+        ...overrides,
+      },
+    ],
+  };
+}
+
+function companyResult(
+  properties: Record<string, unknown>,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    url: "https://synthetic.example.test",
+    title: "Synthetic Co",
+    entities: [
+      {
+        id: "synthetic-company",
+        type: "company",
+        version: 1,
+        properties,
+        ...overrides,
+      },
+    ],
+  };
+}
+
 describe("Exa people search response", () => {
   const interpreted = interpretExaPeopleSearchResponse(
     syntheticExaPeopleSearchResponse,
   );
 
-  it("types every entity field and preserves date strings and nulls", () => {
+  it("reads every attribute from entity.properties and the id from the entity", () => {
     if (!interpreted.ok) throw new Error("fixture must parse");
     const entity = interpreted.value[0]?.entity;
     expect(entity).toMatchObject({
@@ -33,17 +71,39 @@ describe("Exa people search response", () => {
       lastName: "Quillfeather",
       location: "Synthetic City, Nowhere",
     });
-    expect(entity?.workHistory[0]).toEqual({
+    expect(entity?.workHistory).toHaveLength(2);
+    expect(entity?.educationHistory).toHaveLength(2);
+  });
+
+  it("preserves full work dates, a null end for a current job and null employer ids", () => {
+    if (!interpreted.ok) throw new Error("fixture must parse");
+    const [current, previous] = interpreted.value[0]?.entity?.workHistory ?? [];
+    expect(current).toEqual({
       title: "Staff Synthetic Engineer",
       location: "Synthetic City, Nowhere",
-      dates: { from: "2025-01-01", to: null },
+      dates: { from: "2025-01-15", to: null },
       company: { id: "synthetic-company-1", name: "Northwind Synthetic" },
     });
-    expect(entity?.workHistory[1]?.location).toBeNull();
-    expect(entity?.educationHistory[0]).toEqual({
+    expect(previous).toEqual({
+      title: "Synthetic Engineer",
+      location: null,
+      dates: { from: "2021-06-01", to: "2024-12-31" },
+      company: { id: null, name: "Contoso Synthetic" },
+    });
+  });
+
+  it("preserves year-only education dates and a null institution id", () => {
+    if (!interpreted.ok) throw new Error("fixture must parse");
+    const [dated, bare] = interpreted.value[0]?.entity?.educationHistory ?? [];
+    expect(dated).toEqual({
       degree: "BSc Synthetic Studies",
       dates: { from: "2015", to: "2019" },
       institution: { id: "synthetic-school-1", name: "Synthetic Institute" },
+    });
+    expect(bare).toEqual({
+      degree: null,
+      dates: { from: null, to: null },
+      institution: { id: null, name: "Fabricated College" },
     });
   });
 
@@ -53,15 +113,28 @@ describe("Exa people search response", () => {
     expect(interpreted.requestId).toBe(syntheticExaRequestId);
   });
 
-  it("returns url, title and a null publishedDate as received", () => {
+  it("returns the raw url and title, and publishedDate as sent or null", () => {
     if (!interpreted.ok) throw new Error("fixture must parse");
     expect(interpreted.value[0]).toMatchObject({
-      url: "https://www.linkedin.com/in/synthetic-avery-quillfeather",
+      url: "https://linkedin.com/in/synthetic-avery-quillfeather",
       title: "Avery Quillfeather",
       publishedDate: "2026-03-14T00:00:00.000Z",
     });
-    expect(interpreted.value[1]?.publishedDate).toBeNull();
-    expect(interpreted.value[1]?.url).toMatch(/^https:\/\/linkedin\.com\//u);
+    expect(interpreted.value.map((row) => row.publishedDate)).toEqual([
+      "2026-03-14T00:00:00.000Z",
+      null,
+      null,
+    ]);
+  });
+
+  it("returns an entity with empty histories as such", () => {
+    if (!interpreted.ok) throw new Error("fixture must parse");
+    expect(interpreted.value[1]?.entity).toMatchObject({
+      name: "Blake Ottersby",
+      location: null,
+      workHistory: [],
+      educationHistory: [],
+    });
   });
 
   it("returns a result without entities as entity null and still succeeds", () => {
@@ -71,48 +144,74 @@ describe("Exa people search response", () => {
       title: "Casey Mossgrove",
       entity: null,
     });
+    for (const entities of [undefined, null, []]) {
+      const result = interpretExaPeopleSearchResponse({
+        results: [{ url: "u", title: "t", entities }],
+      });
+      expect(result).toMatchObject({ ok: true });
+      if (result.ok) expect(result.value[0]?.entity).toBeNull();
+    }
   });
 
-  it("returns a malformed or non-person entity as entity null", () => {
-    const result = interpretExaPeopleSearchResponse({
-      results: [
-        { url: "u", title: "t", entities: [{ type: "person", name: 5 }] },
-        { url: "u", title: "t", entities: [{ type: "company", name: "x" }] },
-        { url: "u", title: "t", entities: [] },
-        { url: "u", title: "t", entities: null },
-      ],
-    });
-    if (!result.ok) throw new Error("must succeed");
-    expect(result.value.map((row) => row.entity)).toEqual([
-      null,
-      null,
-      null,
-      null,
-    ]);
-    expect(result.costMicroUsd).toBeNull();
-    expect(result.requestId).toBeNull();
+  it("refuses a flat entity instead of yielding empty rows", () => {
+    expect(
+      interpretExaPeopleSearchResponse({
+        results: [
+          {
+            url: "u",
+            title: "t",
+            entities: [
+              {
+                id: "synthetic-person",
+                type: "person",
+                name: "Avery Quillfeather",
+                workHistory: [{ title: "Engineer" }],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
   });
 
-  it("accepts an entity whose every field is null or absent", () => {
+  it("refuses a null properties, a wrong type and a wrongly typed attribute", () => {
+    for (const result of [
+      personResult({}, { properties: null }),
+      personResult({ name: 5 }),
+      personResult({ workHistory: "none" }),
+      companyResult({ name: "Synthetic Co" }),
+    ])
+      expect(interpretExaPeopleSearchResponse({ results: [result] })).toEqual({
+        ok: false,
+        errorCode: "provider_response_malformed",
+      });
+  });
+
+  it("fails the whole response when one of several entities is flat", () => {
+    expect(
+      interpretExaPeopleSearchResponse({
+        results: [
+          personResult({ name: "Synthetic Person" }),
+          { url: "u", title: "t", entities: [{ type: "person", name: "x" }] },
+        ],
+      }),
+    ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+  });
+
+  it("reads an entity whose every attribute is null or absent", () => {
     const result = interpretExaPeopleSearchResponse({
       results: [
-        {
-          url: null,
-          title: null,
-          entities: [
-            {
-              type: "person",
-              id: null,
-              workHistory: [{ title: null, dates: null, company: null }],
-              educationHistory: null,
-            },
-          ],
-        },
+        personResult({
+          name: null,
+          research: null,
+          workHistory: [{ title: null, dates: null, company: null }],
+          educationHistory: null,
+        }),
       ],
     });
     if (!result.ok) throw new Error("must succeed");
     expect(result.value[0]?.entity).toEqual({
-      id: null,
+      id: "synthetic-person",
       name: null,
       firstName: null,
       lastName: null,
@@ -122,6 +221,8 @@ describe("Exa people search response", () => {
       ],
       educationHistory: [],
     });
+    expect(result.costMicroUsd).toBeNull();
+    expect(result.requestId).toBeNull();
   });
 
   it("rejects a malformed envelope and an over-cardinality one", () => {
@@ -142,7 +243,7 @@ describe("Exa people search response", () => {
 });
 
 describe("Exa company search response", () => {
-  it("maps the entity onto the lookup shape, including financials null", () => {
+  it("reads facts from entity.properties and the URL-form id from the entity", () => {
     const result = interpretExaCompanySearchResponse(
       syntheticExaCompanySearchResponse,
     );
@@ -150,7 +251,8 @@ describe("Exa company search response", () => {
     expect(result.costMicroUsd).toBe(7000);
     expect(result.value).toEqual([
       {
-        providerCompanyId: "synthetic-company-1",
+        providerCompanyId:
+          "https://exa.ai/library/synthetic-aaaa/synthetic-bbbb",
         name: "Northwind Synthetic",
         foundedYear: 2018,
         headcount: 120,
@@ -163,12 +265,13 @@ describe("Exa company search response", () => {
         headquarters: {
           address: "1 Synthetic Way",
           city: "Synthetic City",
-          postalCode: "00000",
+          postalCode: null,
           country: "Nowhere",
         },
       },
       {
-        providerCompanyId: "synthetic-company-2",
+        providerCompanyId:
+          "https://exa.ai/library/synthetic-cccc/synthetic-dddd",
         name: "Contoso Synthetic",
         foundedYear: null,
         headcount: null,
@@ -176,12 +279,76 @@ describe("Exa company search response", () => {
         latestRound: null,
         headquarters: null,
       },
+      {
+        providerCompanyId:
+          "https://exa.ai/library/synthetic-eeee/synthetic-ffff",
+        name: "Fabrikam Synthetic",
+        foundedYear: 2020,
+        headcount: 8,
+        fundingTotalUsd: null,
+        latestRound: { name: "Seed", date: null, amountUsd: null },
+        headquarters: {
+          address: null,
+          city: "Synthetic City",
+          postalCode: null,
+          country: null,
+        },
+      },
+      {
+        providerCompanyId:
+          "https://exa.ai/library/synthetic-gggg/synthetic-hhhh",
+        name: "Litware Synthetic",
+        foundedYear: 2016,
+        headcount: 40,
+        fundingTotalUsd: 3_000_000,
+        latestRound: null,
+        headquarters: null,
+      },
     ]);
   });
 
-  it("drops results with no entity and rejects more than ten", () => {
+  it("ignores extra keys such as description, revenueAnnual and webTraffic", () => {
+    const result = interpretExaCompanySearchResponse(
+      syntheticExaCompanySearchResponse,
+    );
+    if (!result.ok) throw new Error("fixture must parse");
+    expect(JSON.stringify(result.value)).not.toMatch(
+      /description|revenueAnnual|webTraffic/u,
+    );
+  });
+
+  it("refuses a flat entity instead of returning companies with null names", () => {
+    expect(
+      interpretExaCompanySearchResponse({
+        results: [
+          {
+            url: "u",
+            entities: [
+              {
+                id: "x",
+                type: "company",
+                name: "Synthetic Co",
+                foundedYear: 2018,
+              },
+            ],
+          },
+        ],
+      }),
+    ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+    expect(
+      interpretExaCompanySearchResponse({
+        results: [personResult({ name: "Synthetic Person" })],
+      }),
+    ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+  });
+
+  it("drops results with no entities and rejects more than ten", () => {
     const dropped = interpretExaCompanySearchResponse({
-      results: [{ url: "u" }, { url: "u", entities: ["not an object"] }],
+      results: [
+        { url: "u" },
+        { url: "u", entities: [] },
+        { url: "u", entities: null },
+      ],
     });
     expect(dropped).toMatchObject({ ok: true, value: [] });
     expect(
