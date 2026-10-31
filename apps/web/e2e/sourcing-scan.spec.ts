@@ -112,10 +112,12 @@ test.describe("the Sourcing tab's search progress", () => {
     const progress = runProgress(page);
     // One row says both that the search runs and how far it has read.
     await expect(progress.getByRole("listitem")).toHaveText([
-      "Searching with Exa, 12 profiles read so far",
+      "Searching with Exa, 12 profiles returned so far",
     ]);
     await expect(
-      progress.getByText("Spent $0.10 of $2.50", { exact: true }),
+      progress.getByText("Spent $0.10 of $2.50 on Exa searches", {
+        exact: true,
+      }),
     ).toBeVisible();
     await attachScreenshot(page, testInfo, "sourcing-search-progress-running");
 
@@ -159,7 +161,7 @@ test.describe("the Sourcing tab's search progress", () => {
 
     const progress = runProgress(page);
     await expect(
-      progress.getByText("Searched with Exa and read 87 profiles", {
+      progress.getByText("Searched with Exa, which returned 87 profiles", {
         exact: true,
       }),
     ).toBeVisible();
@@ -167,7 +169,9 @@ test.describe("the Sourcing tab's search progress", () => {
       progress.getByText(runStatus.stopReasons.creditCap, { exact: true }),
     ).toBeVisible();
     await expect(
-      progress.getByText("Spent $2.50 of $2.50", { exact: true }),
+      progress.getByText("Spent $2.50 of $2.50 on Exa searches", {
+        exact: true,
+      }),
     ).toBeVisible();
     // The cap is per search: a continuation is a new search with its own, and
     // the button says what it can cost.
@@ -176,7 +180,7 @@ test.describe("the Sourcing tab's search progress", () => {
     ).toBeEnabled();
     await expect(
       progress.getByText(
-        "Starts a new search for more people, costing up to $2.50.",
+        "Starts a new search with Exa for more people, costing up to $2.50.",
         { exact: true },
       ),
     ).toBeVisible();
@@ -211,7 +215,7 @@ test.describe("the Sourcing tab's search progress", () => {
 
         await expect(
           runProgress(page).getByText(
-            "Searched with Exa and read 50 profiles",
+            "Searched with Exa, which returned 50 profiles",
             {
               exact: true,
             },
@@ -241,7 +245,9 @@ test.describe("the Sourcing tab's search progress", () => {
     await sourcingWorkspace(page);
 
     await expect(
-      runProgress(page).getByText("Spent $0.21 of $2.50", { exact: true }),
+      runProgress(page).getByText("Spent $0.21 of $2.50 on Exa searches", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       runProgress(page).getByText(runStatus.stopReasons.poolExhausted, {
@@ -288,7 +294,9 @@ test.describe("the Sourcing tab's search progress", () => {
       page.getByText(runStatus.steps.searching.active, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText("Searched with Exa and read 50 profiles", { exact: true }),
+      page.getByText("Searched with Exa, which returned 50 profiles", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByText(runStatus.stopped, { exact: true }),
@@ -420,13 +428,15 @@ test.describe("the Sourcing tab's search progress", () => {
 
     // The earlier search is as it ended; the stopped one reads as stopped.
     await expect(
-      page.getByText("Searched with Exa and read 40 profiles", { exact: true }),
+      page.getByText("Searched with Exa, which returned 40 profiles", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByText(runStatus.stopped, { exact: true }),
     ).toHaveCount(1);
     await expect(
-      page.getByText("Spent $0.30 of $2.50", { exact: true }),
+      page.getByText("Spent $0.30 of $2.50 on Exa searches", { exact: true }),
     ).toBeVisible();
     await page.reload();
     await sourcingWorkspace(page);
@@ -434,7 +444,9 @@ test.describe("the Sourcing tab's search progress", () => {
       page.getByText(runStatus.stopped, { exact: true }),
     ).toHaveCount(1);
     await expect(
-      page.getByText("Searched with Exa and read 40 profiles", { exact: true }),
+      page.getByText("Searched with Exa, which returned 40 profiles", {
+        exact: true,
+      }),
     ).toBeVisible();
   });
 
@@ -464,12 +476,17 @@ test.describe("the Sourcing tab's search progress", () => {
     });
 
     await expect(
-      runProgress(page).getByText("Searched with Exa and read 64 profiles", {
-        exact: true,
-      }),
+      runProgress(page).getByText(
+        "Searched with Exa, which returned 64 profiles",
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible({ timeout: 15_000 });
     await expect(
-      runProgress(page).getByText("Spent $0.41 of $2.50", { exact: true }),
+      runProgress(page).getByText("Spent $0.41 of $2.50 on Exa searches", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       runProgress(page).getByRole("button", { name: runStatus.stop }),

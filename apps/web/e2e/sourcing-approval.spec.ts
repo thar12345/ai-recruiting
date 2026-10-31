@@ -164,7 +164,9 @@ test.describe("the Sourcing tab's proposal card", () => {
       runProgress(page).getByRole("button", { name: runStatus.stop }),
     ).toBeEnabled();
     await expect(
-      runProgress(page).getByText("Spent $0.00 of $2.50", { exact: true }),
+      runProgress(page).getByText("Spent $0.00 of $2.50 on Exa searches", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     const footprint = await readSourcingStrategyFootprint(saved.strategyId);

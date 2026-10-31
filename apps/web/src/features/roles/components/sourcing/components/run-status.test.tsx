@@ -153,7 +153,7 @@ describe("RunStatus steps", () => {
     expect(rows[0]!.querySelector("svg.animate-spin")).toBeNull();
   });
 
-  it("says how many profiles were read, so far and in the end", () => {
+  it("says how many profiles Exa returned, so far and in the end", () => {
     const { unmount } = renderStatus(
       statusView({
         outcome: "in_progress",
@@ -167,13 +167,13 @@ describe("RunStatus steps", () => {
     // One row says both the search and the reading.
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(
-      screen.getByText("Searching with Exa, 12 profiles read so far"),
+      screen.getByText("Searching with Exa, 12 profiles returned so far"),
     ).toBeInTheDocument();
     unmount();
 
     renderStatus(statusView());
     expect(
-      screen.getByText("Searched with Exa and read 87 profiles"),
+      screen.getByText("Searched with Exa, which returned 87 profiles"),
     ).toBeInTheDocument();
   });
 
@@ -184,7 +184,7 @@ describe("RunStatus steps", () => {
       }),
     );
     expect(
-      screen.getByText("Searched with Exa and read 1 profile"),
+      screen.getByText("Searched with Exa, which returned 1 profile"),
     ).toBeInTheDocument();
     unmount();
     renderStatus(
@@ -217,14 +217,16 @@ describe("RunStatus steps", () => {
 describe("RunStatus cost and stop reasons", () => {
   it("reads the spend against the cap from micro-dollars", () => {
     renderStatus(statusView());
-    expect(screen.getByText("Spent $0.21 of $2.50")).toBeInTheDocument();
+    expect(
+      screen.getByText("Spent $0.21 of $2.50 on Exa searches"),
+    ).toBeInTheDocument();
   });
 
   it("reads a spend with no cap on its own", () => {
     renderStatus(
       statusView({ run: runView({ costCapMicroUsd: null, costMicroUsd: 0 }) }),
     );
-    expect(screen.getByText("Spent $0.00")).toBeInTheDocument();
+    expect(screen.getByText("Spent $0.00 on Exa searches")).toBeInTheDocument();
   });
 
   it("shows no cost for a run the snapshot does not describe", () => {
@@ -324,7 +326,7 @@ describe("RunStatus Find more", () => {
     renderStatus(completed({ stopReason: "target_reached" }));
     expect(
       screen.getByText(
-        "Starts a new search for more people, costing up to $2.50.",
+        "Starts a new search with Exa for more people, costing up to $2.50.",
       ),
     ).toBeInTheDocument();
   });
@@ -445,7 +447,7 @@ describe("RunStatus failure", () => {
   it("says Try again starts a new search and what it can cost, and a repair that it does not", () => {
     const { unmount } = renderStatus(failed("provider_rate_limited"));
     expect(
-      screen.getByText("Starts a new search that costs up to $2.50."),
+      screen.getByText("Starts a new search with Exa that costs up to $2.50."),
     ).toBeInTheDocument();
     unmount();
     renderStatus(failed("sourcing_scoring_incomplete"));
