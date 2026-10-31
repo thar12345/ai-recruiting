@@ -23,10 +23,18 @@ import { localWorkerDatabaseUrl } from "./environment.js";
  * script never seeds work of its own.
  */
 
-export type ProtectedAttributeRunSource = "crust_search" | "exa_search";
+/** Every value of `app.run_source`: the two provider searches and the two
+ * imports, which keep their runs and so must not break the audit. */
+export type ProtectedAttributeRunSource =
+  "candidate_csv" | "crust_search" | "exa_search" | "linkedin_url_import";
 export type ProtectedAttributeSnapshotProvider = "crust" | "exa" | "import";
 
-const runSources: ReadonlySet<string> = new Set(["crust_search", "exa_search"]);
+const runSources: ReadonlySet<string> = new Set([
+  "candidate_csv",
+  "crust_search",
+  "exa_search",
+  "linkedin_url_import",
+]);
 const snapshotProviders: ReadonlySet<string> = new Set([
   "crust",
   "exa",
@@ -68,6 +76,8 @@ export interface ProtectedAttributeUsageSummary {
   readonly versions: number;
   readonly versionsRunOnCrust: number;
   readonly versionsRunOnExa: number;
+  /** Versions with at least one import run (a CSV or a LinkedIn URL list). */
+  readonly versionsRunOnImport: number;
   readonly versionsWithEstimatedAge: number;
   readonly versionsWithInferredGender: number;
 }
@@ -80,6 +90,7 @@ export interface ProtectedAttributeUsageRollup {
    * version that holds both counts in both. */
   readonly versionsRunOnCrust: number;
   readonly versionsRunOnExa: number;
+  readonly versionsRunOnImport: number;
   readonly withEstimatedAge: number;
   readonly withInferredGender: number;
 }
@@ -185,6 +196,9 @@ const ranOnCrust = (row: ProtectedAttributeUsageRow): boolean =>
   row.runSources.includes("crust_search");
 const ranOnExa = (row: ProtectedAttributeUsageRow): boolean =>
   row.runSources.includes("exa_search");
+const ranOnImport = (row: ProtectedAttributeUsageRow): boolean =>
+  row.runSources.includes("candidate_csv") ||
+  row.runSources.includes("linkedin_url_import");
 
 export function summarizeProtectedAttributeRuleUsage(
   rows: readonly ProtectedAttributeUsageRow[],
@@ -204,6 +218,7 @@ export function summarizeProtectedAttributeRuleUsage(
     versions: rows.length,
     versionsRunOnCrust: rows.filter(ranOnCrust).length,
     versionsRunOnExa: rows.filter(ranOnExa).length,
+    versionsRunOnImport: rows.filter(ranOnImport).length,
     versionsWithEstimatedAge: rows.filter((row) => row.hasEstimatedAge).length,
     versionsWithInferredGender: rows.filter((row) => row.hasInferredGender)
       .length,
@@ -227,6 +242,7 @@ function rollupBy(
       versions: group.length,
       versionsRunOnCrust: group.filter(ranOnCrust).length,
       versionsRunOnExa: group.filter(ranOnExa).length,
+      versionsRunOnImport: group.filter(ranOnImport).length,
       withEstimatedAge: group.filter((row) => row.hasEstimatedAge).length,
       withInferredGender: group.filter((row) => row.hasInferredGender).length,
     }))

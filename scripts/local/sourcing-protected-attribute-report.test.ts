@@ -160,6 +160,7 @@ test("summarizes distinct Roles and Companies and sums the counts", () => {
     versions: 3,
     versionsRunOnCrust: 3,
     versionsRunOnExa: 0,
+    versionsRunOnImport: 0,
     versionsWithEstimatedAge: 2,
     versionsWithInferredGender: 2,
   });
@@ -170,6 +171,7 @@ test("summarizes distinct Roles and Companies and sums the counts", () => {
       versions: 2,
       versionsRunOnCrust: 2,
       versionsRunOnExa: 0,
+      versionsRunOnImport: 0,
       withEstimatedAge: 1,
       withInferredGender: 2,
     },
@@ -179,6 +181,7 @@ test("summarizes distinct Roles and Companies and sums the counts", () => {
       versions: 1,
       versionsRunOnCrust: 1,
       versionsRunOnExa: 0,
+      versionsRunOnImport: 0,
       withEstimatedAge: 1,
       withInferredGender: 0,
     },
@@ -206,6 +209,7 @@ test("empty rows yield zero totals", () => {
     versions: 0,
     versionsRunOnCrust: 0,
     versionsRunOnExa: 0,
+    versionsRunOnImport: 0,
     versionsWithEstimatedAge: 0,
     versionsWithInferredGender: 0,
   });
@@ -256,6 +260,16 @@ test("reports a Crust-era and an Exa-era version separately by provider", async 
         run_sources: [],
         snapshot_providers: [],
       },
+      {
+        ...doorRow(5),
+        run_sources: ["candidate_csv", "linkedin_url_import"],
+        snapshot_providers: [],
+      },
+      {
+        ...doorRow(6),
+        run_sources: ["crust_search", "linkedin_url_import"],
+        snapshot_providers: ["crust", "import"],
+      },
     ],
   ]);
   const rows = await collectProtectedAttributeRuleUsage(worker, {
@@ -272,26 +286,37 @@ test("reports a Crust-era and an Exa-era version separately by provider", async 
         ["crust", "exa"],
       ],
       [[], []],
+      [["candidate_csv", "linkedin_url_import"], []],
+      [
+        ["crust_search", "linkedin_url_import"],
+        ["crust", "import"],
+      ],
     ],
   );
   const summary = summarizeProtectedAttributeRuleUsage(rows);
-  assert.equal(summary.versionsRunOnCrust, 2);
+  assert.equal(summary.versionsRunOnCrust, 3);
   assert.equal(summary.versionsRunOnExa, 2);
+  // An import run is reported, not rejected: a version with a Crust run and an
+  // import run counts in both.
+  assert.equal(summary.versionsRunOnImport, 2);
   assert.deepEqual(
     rollupByRole(rows).map((rollup) => [
       rollup.versionsRunOnCrust,
       rollup.versionsRunOnExa,
+      rollup.versionsRunOnImport,
     ]),
-    [[2, 2]],
+    [[3, 2, 2]],
   );
   assert.deepEqual(
-    [tableRow(rows[0]!), tableRow(rows[2]!), tableRow(rows[3]!)].map(
-      (entry) => [entry["runSources"], entry["snapshotProviders"]],
-    ),
+    [rows[0]!, rows[2]!, rows[3]!, rows[4]!].map((row) => {
+      const printed = tableRow(row);
+      return [printed["runSources"], printed["snapshotProviders"]];
+    }),
     [
       ["crust_search", "crust"],
       ["crust_search,exa_search", "crust,exa"],
       ["none", "none"],
+      ["candidate_csv,linkedin_url_import", "none"],
     ],
   );
 });
