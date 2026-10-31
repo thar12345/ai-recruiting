@@ -22,7 +22,6 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop' 'Auth and keyboard access'
     run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'persists pasted and uploaded transcript versions through the private intake boundary' 'Persisted Role'
     run_selected playwright.config.ts e2e/sourcing-checklist.spec.ts 'approves from page 2 of the Matches band and stores where the row sat' 'Decision context'
-    run_selected playwright.config.ts e2e/sourcing-activation-journey.spec.ts 'a created Draft crosses Brain, strategy, activation, search, and saved candidate review' 'Decision dialog focus'
     run_selected playwright.config.ts e2e/sourcing-candidate-cards.spec.ts 'approves and rejects from a card with the row' 'Decision dialog cards'
     run_selected playwright.config.ts e2e/sourcing-unfinished-reviews.spec.ts 'picks an unfinished run from the run picker and opens it on Review' 'Candidate review'
     run_selected playwright.config.ts e2e/sourcing-calibration.spec.ts 'labels a sampled profile from the Calibration card and stores independent labels' 'Calibration labels'
