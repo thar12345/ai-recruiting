@@ -20,16 +20,24 @@ import {
 import {
   createSourcingFixture,
   drawSourcingLabelSamples,
+  labelSourcingSampleAsAnotherMember,
   readSourcingPipelineFootprint,
   readSourcingSampleLabels,
+  readSourcingSampleLabelsByMember,
   readSourcingSampleNames,
   redactSourcingSampleProfiles,
+  settleSourcingRunEvaluation,
   suppressSourcingSamplePerson,
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
 const copy = sourcing.calibration;
 const threads = sourcing.threads;
+const verdict = sourcing.results.why.verdict;
+
+/** The judgement requirement of the judged Exa version, which the sample asks
+ * about: the text of the rule, not its label. */
+const judgedCriterion = "Led a team of at least five sellers";
 
 /**
  * Three eligible matches and one near miss, each with a saved Exa profile, so
@@ -45,14 +53,21 @@ function sampledRows(tag: string): readonly ExaCardRow[] {
   ];
 }
 
-/** A Role whose chat holds a finished Exa search. */
+/**
+ * A Role whose chat holds a finished, judged Exa search: the version carries one
+ * requirement only the judge can decide, so each sample asks one criterion
+ * question and the overall one. The judge's verdicts are the worker bridge's
+ * defaults; no provider is called.
+ */
 async function roleWithSearch(memberId: string) {
   const fixture = await createSourcingFixture(memberId);
   await seedExaCardsChat(
     fixture.roleId,
     fixture.memberId,
     sampledRows(randomUUID().slice(0, 8)),
+    { judged: true },
   );
+  await settleSourcingRunEvaluation(fixture.roleId);
   return fixture;
 }
 
@@ -129,17 +144,31 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
       contentType: "image/png",
     });
 
-    // Fully by keyboard: Space on the overall answer, Tab to the note and Save.
+    // Fully by keyboard: Space on the criterion, Tab to the overall answer, the
+    // note and Save.
     const card = articles.first();
     const labelledName = await card
       .getByRole("heading", { level: 3 })
       .innerText();
+    const criterion = card.getByRole("group", { name: judgedCriterion });
     const overall = card.getByRole("group", { name: copy.overall.legend });
+    await expect(criterion.getByRole("radio")).toHaveCount(4);
     await expect(overall.getByRole("radio")).toHaveCount(2);
     const save = card.getByRole("button", { name: copy.submit });
     await expect(save).toBeDisabled();
 
-    await overall.getByRole("radio", { name: copy.overall.yes }).focus();
+    await criterion
+      .getByRole("radio", { exact: true, name: verdict.met })
+      .focus();
+    await page.keyboard.press("Space");
+    await expect(
+      criterion.getByRole("radio", { exact: true, name: verdict.met }),
+    ).toBeChecked();
+    await expect(save).toBeDisabled();
+    await page.keyboard.press("Tab");
+    await expect(
+      overall.getByRole("radio", { name: copy.overall.yes }),
+    ).toBeFocused();
     await page.keyboard.press("Space");
     await expect(
       overall.getByRole("radio", { name: copy.overall.yes }),
@@ -166,13 +195,13 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
       contentType: "image/png",
     });
 
-    // One overall row for the Member and none for the others, the sample's
-    // retention shortened to 30 days from the label, and nothing in the review
-    // pipeline touched.
+    // One row for the judgement criterion plus the overall row for the Member
+    // and none for the others, the sample's retention shortened to 30 days from
+    // the label, and nothing in the review pipeline touched.
     const stored = await readSourcingSampleLabels(fixture.roleId);
     expect(stored.filter((sample) => sample.labelled)).toEqual([
       {
-        criterionRows: 0,
+        criterionRows: 1,
         fullName: labelledName,
         labelled: true,
         note: "Strong profile for the Role.",
@@ -189,7 +218,52 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
       pipelineBefore,
     );
 
-    // A reload lists one fewer sample, counts this label and closes the card.
+    // A second Member labels the same person, and another one the first
+    // Member has not labelled, through the same door. Each label is a set of
+    // its own: nothing of the first Member's is overwritten or shared.
+    const others = sampled.filter((name) => name !== labelledName);
+    const [alsoLabelled] = others;
+    expect(alsoLabelled).toBeDefined();
+    const second = await labelSourcingSampleAsAnotherMember(
+      fixture.roleId,
+      labelledName,
+      { verdict: "not", wouldApprove: false },
+    );
+    expect(second.outcome).toBe("labelled");
+    const secondOther = await labelSourcingSampleAsAnotherMember(
+      fixture.roleId,
+      alsoLabelled!,
+      { verdict: "partly", wouldApprove: true },
+    );
+    expect(secondOther.outcome).toBe("labelled");
+    const byMember = await readSourcingSampleLabelsByMember(fixture.roleId);
+    const firstMemberRows = byMember.filter(
+      (entry) => entry.actorMemberId === fixture.memberId,
+    );
+    expect(firstMemberRows).toEqual([
+      {
+        actorMemberId: fixture.memberId,
+        criterionRows: 1,
+        fullName: labelledName,
+        overallRows: 1,
+        wouldApprove: true,
+      },
+    ]);
+    expect(
+      byMember.filter((entry) => entry.fullName === labelledName),
+    ).toHaveLength(2);
+    expect(
+      byMember.find((entry) => entry.actorMemberId === second.actorMemberId),
+    ).toMatchObject({
+      criterionRows: 1,
+      fullName: labelledName,
+      overallRows: 1,
+      wouldApprove: false,
+    });
+
+    // A reload lists one fewer sample for the first Member, counts only the
+    // first Member's label, and closes the card. The person the second Member
+    // labelled is still the first Member's to label.
     await page.reload();
     await sourcingWorkspace(page);
     await expect(calibrationRow(page)).toHaveText(rowName(sampled.length - 1));
@@ -206,6 +280,9 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     await expect(
       reloaded.getByRole("heading", { level: 3, name: labelledName }),
     ).toHaveCount(0);
+    await expect(
+      reloaded.getByRole("heading", { level: 3, name: alsoLabelled! }),
+    ).toHaveCount(1);
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-calibration-card-axe-results",

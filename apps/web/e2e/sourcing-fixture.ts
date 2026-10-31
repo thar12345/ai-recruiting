@@ -3181,6 +3181,141 @@ export async function readSourcingSampleLabels(roleId: string) {
 }
 
 /**
+ * PRO-491. Every label row of the Role's samples, one entry per Member and
+ * sample, so a spec can tell two Members' labels apart. Names and counts only.
+ */
+export async function readSourcingSampleLabelsByMember(roleId: string) {
+  return withOwnerClient(
+    "provena_e2e_sourcing_sample_labels_by_member",
+    async (owner) => {
+      const result = await owner.query<{
+        actorMemberId: string;
+        criterionRows: number;
+        fullName: string;
+        overallRows: number;
+        wouldApprove: boolean | null;
+      }>(
+        `select label.actor_member_id as "actorMemberId",
+           person.full_name as "fullName",
+           (count(label.id) filter (where label.strategy_criterion_id is not null))::int
+             as "criterionRows",
+           (count(label.id) filter (where label.strategy_criterion_id is null))::int
+             as "overallRows",
+           bool_or(label.overall_would_approve)
+             filter (where label.strategy_criterion_id is null) as "wouldApprove"
+         from app.sourcing_sample_labels as label
+         join app.sourcing_label_samples as sample on sample.id = label.sample_id
+         join app.people as person on person.id = sample.person_id
+         where sample.role_id = $1::uuid
+         group by label.actor_member_id, person.full_name
+         order by person.full_name, label.actor_member_id`,
+        [roleId],
+      );
+      return result.rows;
+    },
+  );
+}
+
+/**
+ * PRO-491. A second Member labels a sampled person through the real labelling
+ * door, as the web runtime would: every judgement criterion `verdict` and the
+ * overall answer `wouldApprove`. The Member is created active for the call
+ * and revoked after it, so nothing else sees them. Returns the door's outcome
+ * and the new Member's id.
+ */
+export async function labelSourcingSampleAsAnotherMember(
+  roleId: string,
+  fullName: string,
+  label: Readonly<{
+    verdict: "met" | "not" | "not_enough_evidence" | "partly";
+    wouldApprove: boolean;
+  }>,
+): Promise<Readonly<{ actorMemberId: string; outcome: string }>> {
+  const authUserId = randomUUID();
+  const memberId = randomUUID();
+  return withOwnerClient("provena-e2e-second-labeller", async (client) => {
+    await client.query("begin");
+    try {
+      await client.query("insert into auth.users (id) values ($1::uuid)", [
+        authUserId,
+      ]);
+      await client.query("set local role provena_migrator");
+      await client.query(
+        `insert into app.members (id, auth_user_id, email, display_name)
+         values ($1::uuid, $2::uuid, $3::extensions.citext, 'Second Labeller')`,
+        [memberId, authUserId, `second-labeller-${memberId}@example.test`],
+      );
+      await client.query("reset role");
+      const target = await client.query<{
+        sampleId: string;
+        strategyVersionId: string;
+      }>(
+        `select sample.id as "sampleId",
+           sample.strategy_version_id as "strategyVersionId"
+         from app.sourcing_label_samples as sample
+         join app.people as person on person.id = sample.person_id
+         where sample.role_id = $1::uuid and person.full_name = $2::text`,
+        [roleId, fullName],
+      );
+      const sample = target.rows[0];
+      if (target.rows.length !== 1 || sample === undefined) fail("sample");
+      const criteria = await client.query<{ criterionId: string }>(
+        `select distinct label.strategy_criterion_id as "criterionId"
+         from app.sourcing_sample_labels as label
+         where label.strategy_version_id = $1::uuid
+           and label.strategy_criterion_id is not null`,
+        [sample.strategyVersionId],
+      );
+      const verdicts = criteria.rows.map((row) => ({
+        strategyCriterionId: row.criterionId,
+        verdict: label.verdict,
+      }));
+      // The door is granted to the web runtime role alone; the local owner
+      // holds the admin option but not SET, so take it the way pgTAP does.
+      await client.query(
+        "grant provena_web to current_user with inherit false, set true",
+      );
+      await client.query("set local role provena_web");
+      const labelled = await client.query<{ outcome: string }>(
+        `select outcome from private.label_sourcing_sample(
+           $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::jsonb,
+           $7::boolean, null::text, $8::uuid, $9::uuid)`,
+        [
+          memberId,
+          authUserId,
+          roleId,
+          sample.sampleId,
+          sample.strategyVersionId,
+          JSON.stringify(verdicts),
+          label.wouldApprove,
+          randomUUID(),
+          randomUUID(),
+        ],
+      );
+      await client.query("reset role");
+      await client.query("set local role provena_migrator");
+      await client.query(
+        `update app.members
+            set status = 'revoked'::app.member_status,
+                revoked_at = pg_catalog.transaction_timestamp(),
+                lock_version = lock_version + 1,
+                updated_at = pg_catalog.transaction_timestamp()
+          where id = $1::uuid`,
+        [memberId],
+      );
+      await client.query("commit");
+      return Object.freeze({
+        actorMemberId: memberId,
+        outcome: labelled.rows[0]?.outcome ?? "none",
+      });
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
+    }
+  });
+}
+
+/**
  * PRO-351. What the review pipeline holds for the Role: Candidacies, their
  * state events, review actions and every result's eligibility and disposition.
  * A label must leave all of it as it found it.
