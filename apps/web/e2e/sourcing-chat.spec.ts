@@ -1070,6 +1070,15 @@ test.describe("the Sourcing tab's stored audit text", () => {
     syntheticSession,
   }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    // A run belongs to a strategy, so the chat has a saved one; a Crust-era
+    // spec is what a run can be seeded against.
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      crustEraSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+    );
     const turn = await seedSourcingChatTurn(
       fixture.roleId,
       fixture.companyId,
