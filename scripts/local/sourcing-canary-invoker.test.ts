@@ -22,6 +22,7 @@ import {
 } from "./sourcing-canary-core.js";
 import {
   createInvoker,
+  evidenceContents,
   type SourcingCanaryProviders,
 } from "./sourcing-canary.js";
 import type { SourcingCanaryContext } from "./sourcing-canary-system.js";
@@ -595,6 +596,69 @@ describe("canary invoker, the Exa session ledger", () => {
     assert.equal(fixture.search.requests.length, 1);
     assert.equal(fixture.judge.requests.length, 0);
     assert.equal(report.cases.length, 3);
+  });
+});
+
+describe("canary invoker, a case that throws after the ledger charged it", () => {
+  it("records the dollars the ledger charged, not zero, and the evidence sum matches the ledger", async () => {
+    const fixture = rig({ steps: [stepOf(clarifyCase), proposalStep(4)] });
+    // The search is sent and paid for (7,000 micro-dollars), then its answer
+    // cannot be read: the page throws outside the search call's own guard.
+    const unreadable = new Proxy([personRow(1)], {
+      get(target, property, receiver) {
+        if (property === "length" || property === Symbol.iterator) {
+          throw new Error("synthetic unreadable answer");
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const throwing: SourcingCanaryProviders = {
+      ...fixture.providers,
+      exaPorts: async () => ({
+        companyLookup: fixture.lookup,
+        configured: true,
+        peopleSearch: {
+          provider: "exa",
+          search: async () =>
+            Object.freeze({
+              dispatched: true as const,
+              metadata: Object.freeze({
+                costMicroUsd: 7_000,
+                requestId: "synthetic-request",
+                retryAfterMs: null,
+              }),
+              outcome: "accepted" as const,
+              value: unreadable,
+            }),
+        },
+      }),
+    };
+    const report = await runSourcingCanary(
+      "execute",
+      "c".repeat(40),
+      { operator: "workspace-owner", project: "workflows-openai-project" },
+      {
+        createInvoker: async () => createInvoker(context, throwing),
+        now: () => new Date(0),
+        preflight: async () => readyPreflight(),
+        record: async () => undefined,
+      },
+      sourcingCanaryCases.filter((item) =>
+        (nycChain as readonly string[]).includes(item.id),
+      ),
+    );
+    assert.equal(report.status, "failed");
+    const thrown = report.cases.at(-1);
+    assert.equal(thrown?.caseId, "nyc_sdr_scan");
+    assert.equal(thrown?.errorCategory, "provider_failure");
+    assert.equal(thrown?.exaCostMicroUsd, 7_000);
+    assert.equal(thrown?.usage.status, "unknown");
+    assert.doesNotMatch(JSON.stringify(thrown), /unreadable/u);
+    // The evidence's sum is what the ledger holds.
+    const evidence = JSON.parse(evidenceContents(report, undefined)) as {
+      exaSpend: { spentMicroUsd: number };
+    };
+    assert.equal(evidence.exaSpend.spentMicroUsd, 7_000);
   });
 });
 

@@ -1474,7 +1474,30 @@ export function createInvoker(
   return async (caseId) => {
     planOf(caseId);
     const refusalsBefore = ledger.refusals();
-    return withLedgerFinding(await run(caseId), refusalsBefore, ledger);
+    const spentBefore = ledger.spentMicroUsd();
+    let invocation: SourcingCanaryInvocation;
+    try {
+      invocation = await run(caseId);
+    } catch {
+      // A case that threw may already have been charged: the ledger charges a
+      // call that was sent even when it then fails. Read what it holds now, so
+      // the evidence shows the dollars the session spent and not zero. The
+      // error itself is dropped; only the closed category is recorded.
+      invocation = Object.freeze({
+        ...noDispatchInvocation(
+          emptySourcingCanaryObservations(),
+          "provider_failure",
+        ),
+        exaCostMicroUsd: ledger.spentMicroUsd() - spentBefore,
+        usage: Object.freeze({
+          inputTokens: 0,
+          outputTokens: 0,
+          status: "unknown" as const,
+          toolCalls: 0,
+        }),
+      });
+    }
+    return withLedgerFinding(invocation, refusalsBefore, ledger);
   };
 }
 
