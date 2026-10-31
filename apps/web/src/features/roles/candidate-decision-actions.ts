@@ -192,7 +192,11 @@ export async function approveCandidateFromResultsAction(
     )
   )
     return { status: "error", code: "invalid" };
-  const context = toCandidateDecisionContext(parsed.data, Date.now());
+  const context = toCandidateDecisionContext(
+    parsed.data,
+    Date.now(),
+    parsed.data.strategyVersionId,
+  );
   if (context === null) return { status: "error", code: "invalid" };
   const actor = await requireActiveMember();
   let database: Database | undefined;
@@ -223,6 +227,8 @@ export async function approveCandidateFromResultsAction(
         return { status: "error", code: "forbidden" };
       if (result.outcome === "run_superseded")
         return { status: "error", code: "superseded" };
+      if (result.outcome === "suppressed")
+        return { status: "error", code: "suppressed" };
       if (
         result.outcome === "reason_required" ||
         result.outcome === "reason_invalid" ||
@@ -335,7 +341,11 @@ export async function rejectCandidateFromResultsAction(
     (reason.value.kind === "standard" ? reason.value.code : "")
   )
     return { status: "error", code: "invalid" };
-  const context = toCandidateDecisionContext(common.data, Date.now());
+  const context = toCandidateDecisionContext(
+    common.data,
+    Date.now(),
+    common.data.strategyVersionId,
+  );
   if (context === null) return { status: "error", code: "invalid" };
 
   const actor = await requireActiveMember();
@@ -367,6 +377,8 @@ export async function rejectCandidateFromResultsAction(
         return { status: "error", code: "forbidden" };
       if (result.outcome === "run_superseded")
         return { status: "error", code: "superseded" };
+      if (result.outcome === "suppressed")
+        return { status: "error", code: "suppressed" };
       if (result.outcome === "reason_stale") {
         refreshSourcingPage();
         return { status: "error", code: "stale_reason" };

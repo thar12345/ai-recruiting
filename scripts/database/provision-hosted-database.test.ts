@@ -2468,9 +2468,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261031000400",
   }),
   Object.freeze({
+    filename: "20261031000500_sourcing_version_requirement_labels.sql",
+    name: "sourcing_version_requirement_labels",
+    statements: Object.freeze(["select 363"]),
+    version: "20261031000500",
+  }),
+  Object.freeze({
     filename: "20261031085646_protected_attribute_rule_usage_provider.sql",
     name: "protected_attribute_rule_usage_provider",
-    statements: Object.freeze(["select 363"]),
+    statements: Object.freeze(["select 364"]),
     version: "20261031085646",
   }),
 ]);

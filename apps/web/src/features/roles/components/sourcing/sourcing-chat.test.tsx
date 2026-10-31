@@ -1650,9 +1650,11 @@ describe("SourcingChat candidate cards (PRO-489)", () => {
       <SourcingChat
         actor={actor}
         archived={false}
+        asOfUtc="2026-01-15"
         cards={cards}
         view={baseView({
           cardsRun: {
+            banded: true,
             runId: cardsRun.id,
             strategyVersionId,
             turnId: hostTurnId,
@@ -1674,9 +1676,11 @@ describe("SourcingChat candidate cards (PRO-489)", () => {
       <SourcingChat
         actor={actor}
         archived={false}
+        asOfUtc="2026-01-15"
         cards={cards}
         view={baseView({
           cardsRun: {
+            banded: true,
             runId: cardsRun.id,
             strategyVersionId,
             turnId: null,
@@ -1703,9 +1707,11 @@ describe("SourcingChat candidate cards (PRO-489)", () => {
       <SourcingChat
         actor={actor}
         archived={false}
+        asOfUtc="2026-01-15"
         cards={cards}
         view={baseView({
           cardsRun: {
+            banded: true,
             runId: cardsRun.id,
             strategyVersionId,
             turnId: null,
@@ -1733,9 +1739,11 @@ describe("SourcingChat candidate cards (PRO-489)", () => {
       <SourcingChat
         actor={actor}
         archived={false}
+        asOfUtc="2026-01-15"
         cards={cards}
         view={baseView({
           cardsRun: {
+            banded: true,
             runId: cardsRun.id,
             strategyVersionId,
             turnId: null,
@@ -1753,13 +1761,161 @@ describe("SourcingChat candidate cards (PRO-489)", () => {
     expect(screen.getByRole("article", { name: "River Bista" })).toBeVisible();
   });
 
+  describe("earlier searches", () => {
+    const earlierHostId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const earlierRunId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const earlierStatusTurn = turn({
+      agentReply: null,
+      components: [
+        {
+          kind: "run_status",
+          runId: earlierRunId,
+          steps: [{ code: "done", detailCount: 2 }],
+        },
+      ],
+      id: earlierHostId,
+      intent: "system",
+      isSystem: true,
+      memberMessage: null,
+    });
+    const toggle = (count: number) =>
+      screen.getByRole("button", {
+        name: `${String(count)} undecided from an earlier search`,
+      });
+
+    it("draws a collapsed group in the entry of the search's own status turn, before the newest cards", () => {
+      renderWithIntl(
+        <SourcingChat
+          actor={actor}
+          archived={false}
+          asOfUtc="2026-01-15"
+          cards={cards}
+          view={baseView({
+            cardsRun: {
+              banded: true,
+              runId: cardsRun.id,
+              strategyVersionId,
+              turnId: hostTurnId,
+            },
+            earlierCards: [
+              {
+                runId: earlierRunId,
+                runNumber: 1,
+                turnId: earlierHostId,
+                undecidedCount: 3,
+              },
+            ],
+            turns: [earlierStatusTurn, statusTurn],
+          })}
+        />,
+      );
+
+      const entry = toggle(3).closest("[data-turn-id]");
+      expect(entry).toHaveAttribute("data-turn-id", earlierHostId);
+      expect(toggle(3)).toHaveAttribute("aria-expanded", "false");
+      // The newest search's cards are drawn, and come after the earlier group.
+      expect(
+        screen.getByRole("article", { name: "River Bista" }),
+      ).toBeVisible();
+      expect(
+        toggle(3).compareDocumentPosition(
+          screen.getByRole("article", { name: "River Bista" }),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("opens the transcript with a group whose status turn is outside its window", () => {
+      renderWithIntl(
+        <SourcingChat
+          actor={actor}
+          archived={false}
+          asOfUtc="2026-01-15"
+          cards={cards}
+          view={baseView({
+            earlierCards: [
+              {
+                runId: earlierRunId,
+                runNumber: 1,
+                turnId: null,
+                undecidedCount: 1,
+              },
+            ],
+            turns: [turn()],
+          })}
+        />,
+      );
+
+      const entries = screen
+        .getAllByRole("listitem")
+        .filter((item) => item.hasAttribute("data-turn-id"));
+      expect(entries.map((item) => item.getAttribute("data-turn-id"))).toEqual([
+        `earlier-${earlierRunId}`,
+        "turn-1",
+      ]);
+    });
+
+    it("keeps an earlier search reachable while the newest has no cards, and in a locked chat", () => {
+      renderWithIntl(
+        <SourcingChat
+          actor={actor}
+          archived={false}
+          asOfUtc="2026-01-15"
+          cards={cards}
+          view={baseView({
+            earlierCards: [
+              {
+                runId: earlierRunId,
+                runNumber: 1,
+                turnId: null,
+                undecidedCount: 2,
+              },
+            ],
+            locked: true,
+            turns: [turn()],
+          })}
+        />,
+      );
+
+      expect(toggle(2)).toBeEnabled();
+      expect(screen.getByLabelText(composerLabel)).toBeDisabled();
+    });
+
+    it("is not an empty chat when only earlier searches have cards", () => {
+      renderWithIntl(
+        <SourcingChat
+          actor={actor}
+          archived={false}
+          asOfUtc="2026-01-15"
+          cards={cards}
+          view={baseView({
+            earlierCards: [
+              {
+                runId: earlierRunId,
+                runNumber: 1,
+                turnId: null,
+                undecidedCount: 4,
+              },
+            ],
+          })}
+        />,
+      );
+
+      expect(toggle(4)).toBeVisible();
+      expect(
+        screen.queryByRole("heading", { name: "Who are we looking for?" }),
+      ).toBeNull();
+    });
+  });
+
   it("says the cards are unavailable when the page read none", () => {
     renderWithIntl(
       <SourcingChat
         actor={actor}
         archived={false}
+        asOfUtc="2026-01-15"
         view={baseView({
           cardsRun: {
+            banded: true,
             runId: cardsRun.id,
             strategyVersionId,
             turnId: hostTurnId,

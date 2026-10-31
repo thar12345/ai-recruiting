@@ -247,6 +247,7 @@ describe("ChatComponent", () => {
       data: { [run.id]: data },
       env: {
         actor: { displayName: "Synthetic Operator", memberId: "member-id" },
+        asOfUtc: "2026-01-15",
         locked: false,
         roleId: cardsRoleId,
         threadId,

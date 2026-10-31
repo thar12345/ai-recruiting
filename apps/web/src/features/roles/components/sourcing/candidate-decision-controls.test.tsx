@@ -516,6 +516,18 @@ describe("CandidateDecisionControls", () => {
     ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
   });
 
+  it("tells a Member a suppressed person was not recorded, without offering a retry", async () => {
+    mocks.approve.mockResolvedValue({ status: "error", code: "suppressed" });
+    render();
+    await clickApprove();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This person is on a do-not-contact list for this Company, so the decision was not recorded.",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry same request" }),
+    ).toBeNull();
+  });
+
   it("retries an uncertain response under the same key and request", async () => {
     mocks.approve
       .mockResolvedValueOnce({ status: "error", code: "unavailable" })

@@ -20,6 +20,10 @@ export {
   type SourcingReviewFacetsQueryExecutor,
 } from "./sourcing-review-facets-repository.ts";
 export {
+  createSourcingVersionRequirementLabelsRepository,
+  type SourcingVersionRequirementLabelsQueryExecutor,
+} from "./sourcing-version-requirement-labels-repository.ts";
+export {
   createLinkedInImportRepository,
   type LinkedInImportQueryExecutor,
 } from "./linkedin-import-repository.ts";

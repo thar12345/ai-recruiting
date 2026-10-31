@@ -126,7 +126,7 @@ function Harness(
   props: Readonly<{
     row?: SourcingResultsRowView;
     run?: SourcingResultsRunView;
-    review?: SourcingResultsReviewRunView | null;
+    review?: SourcingResultsReviewRunView;
     presentation?: SourcingResultsDecisionPresentation;
     nearMiss?: boolean;
     requirementLabels?: Readonly<Record<string, string>>;
@@ -141,7 +141,7 @@ function Harness(
         nearMiss={props.nearMiss ?? false}
         presentation={props.presentation ?? pagePresentation}
         requirementLabels={props.requirementLabels ?? labels}
-        review={props.review === undefined ? reviewRun : props.review}
+        review={props.review ?? reviewRun}
         roleId={roleId}
         row={shown}
         run={props.run ?? checklistRun}
@@ -525,7 +525,7 @@ describe("CandidateCard", () => {
       true,
     ],
     ["no profile", { profile: null }, reviewRun, true],
-    ["no review facet", null, null, false],
+    ["no review facet on the row", null, reviewRun, false],
   ])(
     "keeps the header and controls when it has %s",
     (_label, reviewOverrides, runFacet, hasButtons) => {
@@ -557,11 +557,6 @@ describe("CandidateCard", () => {
       );
     },
   );
-
-  it("offers no control when the run's review read failed, whatever the row says", () => {
-    renderWithIntl(<Harness review={null} />);
-    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
-  });
 
   it("approves from the card and stores where it sat in the page", async () => {
     let settle: (value: unknown) => void = () => undefined;

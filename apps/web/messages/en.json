@@ -919,6 +919,7 @@
               "existingRejected": "This candidate was already rejected: {reason}",
               "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept.",
               "supersededLink": "Go to the newest run",
+              "suppressed": "This person is on a do-not-contact list for this Company, so the decision was not recorded.",
               "unavailable": "We could not confirm whether the decision was recorded. Retry this same request to check without creating a duplicate."
             }
           },
@@ -1277,7 +1278,10 @@
               "supersededTitle": "This search has newer results",
               "superseded": "A newer search already carried these candidates forward with their decisions kept.",
               "supersededLink": "Go to the newest results"
-            }
+            },
+            "earlier": "{count, plural, one {# undecided from an earlier search} other {# undecided from an earlier search}}",
+            "earlierFailed": "This earlier search's candidates couldn't be loaded. Try again.",
+            "earlierRetry": "Try again"
           }
         },
         "linkedinImport": {
@@ -1556,6 +1560,7 @@
         "conflict": "Another reviewer or workflow changed this candidate. The page now shows where it stands; review it before deciding again.",
         "refused": "This candidate can no longer be rejected. Reload the review to see where it stands.",
         "forbidden": "Your Member access changed. Reload before continuing.",
+        "suppressed": "This person is on a do-not-contact list for this Company, so the rejection was not recorded.",
         "unavailable": "We could not confirm whether the rejection was recorded. Retry this same request to check without creating a duplicate.",
         "existingApproved": "This candidate was already approved.",
         "existingRejected": "This candidate was already rejected: {reason}",

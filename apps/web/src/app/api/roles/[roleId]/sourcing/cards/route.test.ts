@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  readRunRequirementLabels: vi.fn(),
   readSourcingCardsPage: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
@@ -16,10 +17,20 @@ vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
-vi.mock("@/features/roles/sourcing-chat-cards-data", () => ({
+vi.mock("@/features/roles/sourcing-chat-cards-data", async (original) => ({
+  ...(await original<
+    typeof import("@/features/roles/sourcing-chat-cards-data")
+  >()),
+  readRunRequirementLabels: mocks.readRunRequirementLabels,
   readSourcingCardsPage: mocks.readSourcingCardsPage,
 }));
 
+import {
+  loaded,
+  reviewRow,
+  row as fixtureRow,
+  run as fixtureRun,
+} from "@/features/roles/components/sourcing/results-test-fixtures";
 import { sourcingCardsPageResponseSchema } from "@/features/roles/sourcing-cards-contract";
 
 import { GET, runtime } from "./route";
@@ -63,7 +74,7 @@ const read = {
     unavailableCount: 0,
   },
   rows: [],
-  run: {},
+  run: { ...fixtureRun, kind: "checklist" },
 } as const;
 
 function get(search = query, params: { roleId: string } = { roleId }) {
@@ -79,6 +90,9 @@ describe("sourcing cards route", () => {
     mocks.createDatabase.mockReturnValue(database);
     mocks.close.mockResolvedValue(undefined);
     mocks.readSourcingCardsPage.mockResolvedValue(read);
+    mocks.readRunRequirementLabels.mockResolvedValue({
+      "req-1": "5+ years",
+    });
   });
 
   it("runs on the Node.js runtime", () => {
@@ -95,8 +109,10 @@ describe("sourcing cards route", () => {
     expect(sourcingCardsPageResponseSchema.parse(body)).toEqual({
       band: "match",
       pagination: read.pagination,
+      requirementLabels: null,
       review: read.review,
       rows: [],
+      run: JSON.parse(JSON.stringify(read.run)),
     });
     expect(mocks.createDatabase).toHaveBeenCalledWith(
       "postgresql://test-only",
@@ -108,6 +124,67 @@ describe("sourcing cards route", () => {
       { band: "match", page: 2, roleId, runId, strategyId: threadId },
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  describe("the requirement labels of the run's own version", () => {
+    const withRows = {
+      ...read,
+      rows: [
+        {
+          ...fixtureRow,
+          band: "match",
+          review: reviewRow(fixtureRow.resultId, { profile: loaded() }),
+        },
+      ],
+    };
+    const labelled = `${query}&labels=1`;
+    const answer = async () =>
+      sourcingCardsPageResponseSchema.parse(await (await get(labelled)).json());
+
+    it("reads none for a page of Show more, which asks for none", async () => {
+      mocks.readSourcingCardsPage.mockResolvedValue(withRows);
+
+      const body = sourcingCardsPageResponseSchema.parse(
+        await (await get()).json(),
+      );
+
+      expect(body.requirementLabels).toBeNull();
+      expect(mocks.readRunRequirementLabels).not.toHaveBeenCalled();
+    });
+
+    it("reads them from the version of the rows when the first read asks", async () => {
+      mocks.readSourcingCardsPage.mockResolvedValue(withRows);
+
+      expect((await answer()).requirementLabels).toEqual({
+        "req-1": "5+ years",
+      });
+      expect(mocks.readRunRequirementLabels).toHaveBeenCalledExactlyOnceWith(
+        database,
+        actor,
+        {
+          roleId,
+          rows: withRows.rows,
+          run: withRows.run,
+          runVersionId: null,
+        },
+      );
+    });
+
+    it("answers 503 rather than a page whose cards would have no words", async () => {
+      mocks.readSourcingCardsPage.mockResolvedValue(withRows);
+      mocks.readRunRequirementLabels.mockResolvedValue(null);
+
+      const response = await get(labelled);
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(mocks.close).toHaveBeenCalledOnce();
+    });
+
+    it("refuses a labels flag that is not 1", async () => {
+      expect((await get(`${query}&labels=2`)).status).toBe(400);
+      expect((await get(`${query}&labels=1&labels=1`)).status).toBe(400);
+    });
   });
 
   it("lets the guard's rejection stop everything before params, query and database", async () => {

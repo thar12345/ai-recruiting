@@ -9,7 +9,10 @@ import {
   sourcingCardsPageResponseSchema,
   type SourcingCardsPageResponse,
 } from "@/features/roles/sourcing-cards-contract";
-import { readSourcingCardsPage } from "@/features/roles/sourcing-chat-cards-data";
+import {
+  readRunRequirementLabels,
+  readSourcingCardsPage,
+} from "@/features/roles/sourcing-chat-cards-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 export const runtime = "nodejs";
@@ -17,6 +20,7 @@ export const runtime = "nodejs";
 const paramsSchema = z.strictObject({ roleId: z.uuid() });
 const querySchema = z.strictObject({
   band: z.enum(sourcingCardsBands),
+  labels: z.literal("1").optional(),
   page: z.string().regex(/^[1-9][0-9]{0,5}$/u),
   run: z.uuid(),
   thread: z.uuid(),
@@ -70,12 +74,27 @@ export async function GET(
       if (read.refusal === "forbidden") return refusal(403);
       return refusal(read.refusal === "not_found" ? 404 : 503);
     }
+    // The labels are asked for by the first read of a run, by the version the
+    // run's own rows were evaluated against and by no other; a page of Show more
+    // does not read them again.
+    let requirementLabels: Readonly<Record<string, string>> | null = null;
+    if (query.labels === "1") {
+      requirementLabels = await readRunRequirementLabels(database, actor, {
+        roleId: params.data.roleId,
+        rows: read.rows,
+        run: read.run,
+        runVersionId: null,
+      });
+      if (requirementLabels === null) return refusal(503);
+    }
     const body: SourcingCardsPageResponse =
       sourcingCardsPageResponseSchema.parse({
         band: query.band,
         pagination: read.pagination,
+        requirementLabels,
         review: read.review,
         rows: read.rows,
+        run: read.run,
       });
     return Response.json(body, { headers: privateHeaders });
   } catch {

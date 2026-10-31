@@ -290,7 +290,8 @@ describe("approveCandidateFromResultsAction", () => {
 
   it("stores a card in a chat turn as a version 3 context", async () => {
     const turnId = "00000000-0000-4000-8000-000000000401";
-    const promptVersionId = "00000000-0000-4000-8000-000000000402";
+    // The version the form fences, which the card's context names too.
+    const promptVersionId = fields.strategyVersionId;
     await approveCandidateFromResultsAction(
       idle,
       approvalForm({
@@ -326,6 +327,23 @@ describe("approveCandidateFromResultsAction", () => {
         },
       }),
     );
+  });
+
+  it("refuses a chat card whose prompt version is not the version the form fences, before any database use", async () => {
+    await expect(
+      approveCandidateFromResultsAction(
+        idle,
+        approvalForm({
+          contextSchemaVersion: "3",
+          contextTurnId: "00000000-0000-4000-8000-000000000401",
+          contextCardOrdinal: "1",
+          contextCardsShown: "1",
+          contextPromptVersionId: "00000000-0000-4000-8000-000000000999",
+          contextView: "chat",
+        }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
   });
 
   it("refuses a chat card whose turn is not named before any database use", async () => {
@@ -586,7 +604,7 @@ describe("approveCandidateFromResultsAction", () => {
     ["run_not_finished", "unavailable"],
     ["not_found", "unavailable"],
     ["ineligible", "unavailable"],
-    ["suppressed", "unavailable"],
+    ["suppressed", "suppressed"],
   ])("maps %s to %s without refreshing", async (outcome, code) => {
     mocks.approveReviewedCandidate.mockResolvedValueOnce({ outcome });
     await expect(
@@ -747,6 +765,23 @@ describe("rejectCandidateFromResultsAction", () => {
       outcome: "rejected",
       receipt: { ...receipt, feedbackEventId: brainItemId },
     });
+  });
+
+  it("refuses a chat card whose prompt version is not the version the form fences, before any database use", async () => {
+    const submitted = rejectionForm({ kind: "standard", code: "too_senior" });
+    submitted.set("contextSchemaVersion", "3");
+    submitted.set("contextTurnId", "00000000-0000-4000-8000-000000000401");
+    submitted.set("contextCardOrdinal", "1");
+    submitted.set("contextCardsShown", "1");
+    submitted.set(
+      "contextPromptVersionId",
+      "00000000-0000-4000-8000-000000000999",
+    );
+    submitted.set("contextView", "chat");
+    await expect(
+      rejectCandidateFromResultsAction(idle, submitted),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -971,7 +1006,7 @@ describe("rejectCandidateFromResultsAction", () => {
     ["reason_too_long", "reason"],
     ["role_inactive", "refused"],
     ["role_brain_not_approved", "refused"],
-    ["suppressed", "refused"],
+    ["suppressed", "suppressed"],
     ["not_found", "refused"],
   ])("maps %s to %s without refreshing", async (outcome, code) => {
     mocks.rejectReviewedCandidate.mockResolvedValueOnce({ outcome });

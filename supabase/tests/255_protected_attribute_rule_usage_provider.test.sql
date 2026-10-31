@@ -10,7 +10,7 @@ begin;
 select plan(19);
 
 create function pg_temp.tid(p_n integer) returns uuid language sql immutable as $fn$
-  select ('00000000-0000-4000-8000-0000000254' || pg_catalog.lpad(p_n::text, 2, '0'))::uuid;
+  select ('00000000-0000-4000-8000-0000000255' || pg_catalog.lpad(p_n::text, 2, '0'))::uuid;
 $fn$;
 
 -- ---------------------------------------------------------------------------

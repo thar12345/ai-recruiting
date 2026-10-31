@@ -27,6 +27,7 @@ export function SourcingChatScreen({
   activeImport = null,
   actor,
   archived,
+  asOfUtc,
   cards = {},
   data,
 }: {
@@ -36,6 +37,8 @@ export function SourcingChatScreen({
    * running until its URLs have settled. */
   activeImport?: Readonly<{ id: string; status: string }> | null;
   archived: boolean;
+  /** PRO-489. Today's UTC day, which measures a stint that has no end. */
+  asOfUtc?: string | undefined;
   /** PRO-489. The candidate cards the page read, by run id. */
   cards?: Readonly<Record<string, SourcingChatCardsData>>;
   data: SourcingWorkspaceData;
@@ -113,6 +116,7 @@ export function SourcingChatScreen({
             <SourcingChat
               actor={actor}
               archived={archived}
+              asOfUtc={asOfUtc}
               cards={cards}
               key={view.threadId ?? "no-thread"}
               view={view}

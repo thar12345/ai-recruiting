@@ -57,7 +57,7 @@ import {
 export type CandidateCardProps = Readonly<{
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
-  review: SourcingResultsReviewRunView | null;
+  review: SourcingResultsReviewRunView;
   /** PRO-344. Where this card sits in the chat, stored with a decision. */
   presentation: SourcingResultsDecisionPresentation;
   /** A near miss names what it falls short of in one muted line. */
@@ -225,9 +225,7 @@ export function CandidateCard({
   // still says where it stands, so the footer is never empty.
   const status = candidateStatus(row, saves.decisionFor(row.resultId));
   const footer =
-    review !== null &&
-    row.review !== null &&
-    decisionControlsShown(review, row) ? (
+    row.review !== null && decisionControlsShown(review, row) ? (
       <CandidateDecisionControls
         corrections={criterionCorrections.draftsOf(row)}
         presentation={presentation}

@@ -172,6 +172,7 @@ describe("Role Sourcing route", () => {
     const cardsRun = {
       runId: "30000000-0000-4000-8000-000000000001",
       strategyVersionId: "30000000-0000-4000-8000-000000000002",
+      banded: true,
       turnId: null,
     };
 
@@ -192,6 +193,37 @@ describe("Role Sourcing route", () => {
       expect(screen.props.actor).toBeUndefined();
     });
 
+    it("reads no run's cards, but still names the Member, for a chat that only has earlier searches", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce({
+        status: "ready",
+        view: {
+          ...readySourcing.view,
+          earlierCards: [
+            {
+              runId: "30000000-0000-4000-8000-000000000009",
+              runNumber: 1,
+              turnId: null,
+              undecidedCount: 2,
+            },
+          ],
+        },
+      });
+      mocks.loadSourcingChatCardsData.mockClear();
+
+      const screen = (await renderSection()) as ReactElement<{
+        actor: unknown;
+        cards: unknown;
+      }>;
+
+      expect(mocks.loadSourcingChatCardsData).not.toHaveBeenCalled();
+      expect(screen.props.cards).toEqual({});
+      expect(screen.props.actor).toEqual({
+        displayName: "Synthetic Operator",
+        memberId: "member-id",
+      });
+    });
+
     it("reads the newest run's cards for the viewed chat and hands them to the screen with the Member", async () => {
       mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
       mocks.loadSourcingWorkspaceData.mockResolvedValueOnce({
@@ -203,6 +235,7 @@ describe("Role Sourcing route", () => {
 
       const screen = (await renderSection()) as ReactElement<{
         actor: unknown;
+        asOfUtc: string;
         cards: unknown;
       }>;
 
@@ -211,11 +244,13 @@ describe("Role Sourcing route", () => {
         soleThreadView.threadId,
         [
           {
+            banded: true,
             runId: cardsRun.runId,
             strategyVersionId: cardsRun.strategyVersionId,
           },
         ],
       );
+      expect(screen.props.asOfUtc).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
       expect(screen.props.cards).toEqual(cards);
       expect(screen.props.actor).toEqual({
         displayName: "Synthetic Operator",

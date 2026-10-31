@@ -232,8 +232,9 @@ newest run was requested, and as ended when it came before.
 The turn stores no candidate cards. The web attaches a `candidate_cards`
 component (`runId` and `strategyVersionId`) to the newest status turn that names
 the chat's newest finished run, and draws it from the run's own results (see
-[sourcing.md](sourcing.md)). A decision on a card records that turn's id in its
-decision context.
+[sourcing.md](sourcing.md)). An earlier completed run that still has undecided
+candidates gets a collapsed group on its own status turn. A decision on a card
+records that turn's id in its decision context.
 
 ## Tables
 

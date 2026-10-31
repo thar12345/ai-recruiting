@@ -159,10 +159,18 @@ function clientClock(value: string): number | null {
   return Number.isNaN(reading) ? null : reading;
 }
 
-/** The context to store, or null when any field is outside its vocabulary. */
+/**
+ * The context to store, or null when any field is outside its vocabulary.
+ * `strategyVersionId` is the one the same form fences the decision to: a chat
+ * card's `promptVersionId` names the strategy version its run was pinned to, so
+ * a form that names another version is not a card the Member decided and is
+ * refused. The turn id is checked by its shape alone; no read confirms that the
+ * turn exists.
+ */
 export function toCandidateDecisionContext(
   fields: CandidateDecisionContextFields,
   nowMs: number,
+  strategyVersionId: string,
 ): CandidateDecisionContext | null {
   const shownAt = clientClock(fields.contextShownAt);
   const dialogOpenedAt = clientClock(fields.contextDialogOpenedAt);
@@ -171,6 +179,7 @@ export function toCandidateDecisionContext(
   const firstReasonCode =
     fields.contextFirstReasonCode === "" ? null : fields.contextFirstReasonCode;
   if (fields.contextSchemaVersion === "3") {
+    if (fields.contextPromptVersionId !== strategyVersionId) return null;
     const parsed = candidateDecisionContextSchema.safeParse({
       schemaVersion: 3,
       view: fields.contextView,
