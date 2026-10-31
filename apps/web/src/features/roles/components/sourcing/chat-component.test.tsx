@@ -6,20 +6,47 @@ import { sourcingChatComponentKinds } from "@provena/contracts";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { ChatComponent } from "./chat-component";
+import type { SourcingChatTurnView } from "@/features/roles/sourcing-view-model";
 
-const runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+import { ChatComponent } from "./chat-component";
+import {
+  runId,
+  turnView,
+  workspaceView,
+} from "./components/component-test-fixtures";
+
+vi.mock("@/features/roles/sourcing-actions", () => ({
+  answerSourcingChatQuestionsAction: vi.fn(),
+  approveSourcingProposalAction: vi.fn(),
+  findMoreSourcingMatchesAction: vi.fn(),
+  requestSourcingRunRescoreAction: vi.fn(),
+  runSourcingSearchAction: vi.fn(),
+  stopSourcingRunAction: vi.fn(),
+}));
+
+vi.mock("./sourcing-status-poller", () => ({
+  useSourcingPollHold: () => undefined,
+}));
 
 function renderComponent(
   component: SourcingChatTurnComponent,
-  props: { onSend?: (message: string) => void; sendDisabled?: boolean } = {},
+  props: {
+    isNewestTurn?: boolean;
+    onSend?: (message: string) => void;
+    sendDisabled?: boolean;
+    turn?: SourcingChatTurnView | null;
+  } = {},
 ) {
   const onSend = props.onSend ?? vi.fn();
   return renderWithIntl(
     <ChatComponent
       component={component}
+      isNewestTurn={props.isNewestTurn ?? true}
       onSend={onSend}
+      readOnly={false}
       sendDisabled={props.sendDisabled ?? false}
+      turn={props.turn === undefined ? turnView() : props.turn}
+      view={workspaceView()}
     />,
   );
 }
@@ -150,44 +177,6 @@ describe("ChatComponent", () => {
 
   it.each<[string, SourcingChatTurnComponent, string]>([
     [
-      "question_options",
-      {
-        kind: "question_options",
-        questions: [
-          {
-            id: "q",
-            prompt: "Which?",
-            options: [
-              { id: "a", label: "A" },
-              { id: "b", label: "B" },
-            ],
-            defaultOptionId: null,
-            allowFreeText: false,
-          },
-        ],
-      },
-      "Questions from the agent aren't shown here yet.",
-    ],
-    [
-      "proposal",
-      {
-        kind: "proposal",
-        promptText: "Find AEs",
-        additions: [],
-        assumptions: [],
-      },
-      "The proposed search isn't shown here yet.",
-    ],
-    [
-      "run_status",
-      {
-        kind: "run_status",
-        runId,
-        steps: [{ code: "searching", detailCount: null }],
-      },
-      "Search progress isn't shown here yet.",
-    ],
-    [
       "candidate_cards",
       { kind: "candidate_cards", runId, strategyVersionId: runId },
       "Candidate cards aren't shown here yet.",
@@ -207,8 +196,9 @@ describe("ChatComponent", () => {
   );
 
   it("places every kind the contract can store", () => {
-    // Each stored kind has a case above: rendering all of them must not throw
-    // and must never render nothing, so no component can disappear silently.
+    // Each stored kind has a case above: rendering all of them on a turn that
+    // carries its facts must not throw and must never render nothing, so no
+    // component can disappear silently.
     const samples: Record<
       (typeof sourcingChatComponentKinds)[number],
       SourcingChatTurnComponent
@@ -263,8 +253,20 @@ describe("ChatComponent", () => {
       },
       text: { kind: "text", paragraphs: ["Hello"] },
     };
+    const turn = turnView({
+      proposalNumber: 1,
+      proposalState: "pending",
+      resultVersionId: "22222222-2222-4222-8222-222222222222",
+      runStatus: {
+        outcome: "in_progress",
+        run: null,
+        runId,
+        steps: [{ code: "searching", detailCount: null, inFlight: true }],
+        stoppable: false,
+      },
+    });
     for (const kind of sourcingChatComponentKinds) {
-      const { container, unmount } = renderComponent(samples[kind]);
+      const { container, unmount } = renderComponent(samples[kind], { turn });
       expect(container).not.toBeEmptyDOMElement();
       unmount();
     }

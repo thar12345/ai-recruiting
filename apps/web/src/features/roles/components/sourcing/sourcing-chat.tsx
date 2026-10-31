@@ -54,7 +54,12 @@ import type {
   SourcingChatTurnProgressLabel,
 } from "@provena/application";
 
-import { ChatComponent } from "./chat-component";
+import {
+  actionsAttachedTo,
+  ChatComponent,
+  isAttachedActions,
+} from "./chat-component";
+import { RunStatus } from "./components/run-status";
 import { currentRoleText } from "./sourcing-current-role-text";
 import { composerFocus, composerInputId } from "./sourcing-composer-focus";
 import {
@@ -517,24 +522,33 @@ function showsAgentReply(turn: SourcingChatTurnView): boolean {
  */
 function TurnEntry({
   answeringAnswers,
+  isNewestTurn,
   onResend,
   onSend,
+  readOnly,
   resendDisabled,
   resendPending,
   sendDisabled,
   t,
   turn,
+  view,
 }: {
   /** Non-null exactly when the next turn already resolved this turn's own
    * bundle -- `answers` never points back at the question turn it answered. */
   answeringAnswers: readonly SourcingChatAnswerView[] | null;
+  /** Whether this is the newest turn of the conversation: the only one whose
+   * questions and suggested replies can still be used. */
+  isNewestTurn: boolean;
   onResend: (message: string) => void;
   onSend: (message: string) => void;
+  /** An archived or locked chat accepts no approval or search. */
+  readOnly: boolean;
   resendDisabled: boolean;
   resendPending: boolean;
   sendDisabled: boolean;
   t: Translate;
   turn: SourcingChatTurnView;
+  view: SourcingWorkspaceView;
 }) {
   const legacy = turn.envelopeVersion === null || turn.envelopeVersion <= 5;
   const answered =
@@ -546,7 +560,17 @@ function TurnEntry({
 
   return (
     <li className="flex flex-col gap-3" data-turn-id={turn.id}>
-      {turn.memberMessage === null ? null : (
+      {legacy || turn.answers === null
+        ? null
+        : turn.answers.map((answer) => (
+            <MemberBubble
+              key={answer.questionId}
+              message={answer.label}
+              t={t}
+            />
+          ))}
+      {turn.memberMessage === null ||
+      turn.memberMessage.trim() === "" ? null : (
         <MemberBubble message={turn.memberMessage} t={t} />
       )}
       {answered ? (
@@ -557,14 +581,21 @@ function TurnEntry({
           {turn.agentReply === null || !showsAgentReply(turn) ? null : (
             <ReplyText reply={turn.agentReply} />
           )}
-          {turn.components.map((component, index) => (
-            <ChatComponent
-              component={component}
-              key={index}
-              onSend={onSend}
-              sendDisabled={sendDisabled}
-            />
-          ))}
+          {turn.components.map((component, index) =>
+            isAttachedActions(turn.components, index) ? null : (
+              <ChatComponent
+                attachedActions={actionsAttachedTo(turn.components, index)}
+                component={component}
+                isNewestTurn={isNewestTurn}
+                key={index}
+                onSend={onSend}
+                readOnly={readOnly}
+                sendDisabled={sendDisabled}
+                turn={turn}
+                view={view}
+              />
+            ),
+          )}
           {legacy ? (
             <>
               <AssumptionsList assumptions={turn.assumptions} t={t} />
@@ -764,6 +795,8 @@ export function SourcingChat({
   const inFlight = pendingMessage !== null || activeTurn !== null;
   const newestCompletedId =
     turns.findLast((turn) => !turn.isActive)?.id ?? null;
+  const newestConversationTurnId =
+    turns.findLast((turn) => !turn.isSystem)?.id ?? null;
   const endsWithLockedNotice = turns.some((turn) =>
     turn.components.some((component) => component.kind === "locked_notice"),
   );
@@ -844,9 +877,11 @@ export function SourcingChat({
             return (
               <TurnEntry
                 answeringAnswers={nextTurn?.answers ?? null}
+                isNewestTurn={turn.id === newestConversationTurnId}
                 key={turn.id}
                 onResend={sendWords}
                 onSend={sendWords}
+                readOnly={archived || view.locked}
                 // One active turn per Role: while one is queued or being
                 // answered, the request door would refuse a resend anyway.
                 resendDisabled={!canSend}
@@ -854,9 +889,20 @@ export function SourcingChat({
                 sendDisabled={!canSend}
                 t={t}
                 turn={turn}
+                view={view}
               />
             );
           })}
+          {view.pendingRunStatus === null || view.threadId === null ? null : (
+            <li>
+              <RunStatus
+                readOnly={archived || view.locked}
+                roleId={view.roleId}
+                status={view.pendingRunStatus}
+                threadId={view.threadId}
+              />
+            </li>
+          )}
           {pendingMessage === null ? null : (
             <li>
               <MemberBubble message={pendingMessage} t={t} />
@@ -867,8 +913,12 @@ export function SourcingChat({
             <li>
               <ChatComponent
                 component={lockedNotice}
+                isNewestTurn={false}
                 onSend={sendWords}
+                readOnly
                 sendDisabled
+                turn={null}
+                view={view}
               />
             </li>
           ) : null}

@@ -11,7 +11,9 @@ import {
   isSourcingChecklistV2Spec,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
+  type SourcingChatRunStatusCode,
   type SourcingChatTurnEstimate,
+  type SourcingScanStopReason,
 } from "@provena/contracts";
 
 /**
@@ -75,14 +77,36 @@ export type SourcingLatestRunView = Readonly<{
   costCapMicroUsd: number | null;
   costMicroUsd: number;
   createdAt: string;
+  /** The most recent evaluation job of a run that failed scoring, which the
+   * repair names so it only acts on the state the Member saw; null otherwise. */
+  evaluationJobId: string | null;
   failureCode: string | null;
+  /** Whether Find more may continue this run: the snapshot's own hint. */
+  findMoreAvailable: boolean;
   id: string;
   queryVariantCap: number | null;
   runNumber: number;
   source: SourcingSearchRunSource;
   status: SourcingRunSummarySnapshot["status"];
+  stopReason: SourcingScanStopReason | null;
   strategyVersionId: string;
 }>;
+
+/**
+ * The inline activation facts the proposal card needs to approve a draft Role
+ * in the same action, as the page read them. `unavailable` means the read
+ * failed: the card cannot tell whether the Role is a draft, so it will not
+ * approve rather than guess.
+ */
+export type SourcingActivationView =
+  | Readonly<{
+      status: "ready";
+      roleLockVersion: string;
+      roleStatus: "active" | "archived" | "draft" | "paused";
+      /** The zone the Role already stores; null until activation stores one. */
+      timeZone: string | null;
+    }>
+  | Readonly<{ status: "unavailable" }>;
 
 /** F9 (PRO-259). One sample profile in a kept preview -- display-only,
  * never crossed to the model. */
@@ -215,13 +239,76 @@ export type SourcingChatTurnView = Readonly<{
   /** The looking_up label's bounded query-name detail; null otherwise. */
   progressDetail: string | null;
   progressLabel: string;
+  /** PRO-488. Where a proposal turn's card stands, or null for a turn that
+   * carries no proposal. */
+  proposalState: SourcingProposalState | null;
+  /** PRO-488. This proposal's place among the transcript's proposals, from
+   * one; null for a turn that carries none. */
+  proposalNumber: number | null;
   /** S4 (PRO-304). The bundle this turn itself asked instead of guessing, or
    * null. */
   questions: readonly SourcingChatQuestionView[] | null;
+  /** PRO-488. The strategy version the turn produced; null for a turn that
+   * wrote none. The proposal card approves exactly this one. */
+  resultVersionId: string | null;
+  /** PRO-488. The run a system turn reports, merged across every entry the
+   * run wrote; non-null only on the last system turn of that run, which is
+   * the only one the transcript draws. */
+  runStatus: SourcingRunStatusView | null;
   status: SourcingChatTurnSnapshot["status"];
   /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
    * consulted; empty when no search ran. */
   webSources: readonly SourcingChatWebSourceView[];
+}>;
+
+/**
+ * PRO-488. Where a proposal card stands against the thread's versions.
+ * `approved` and `pending` are the thread's current version; `superseded` is a
+ * card a newer proposal in the transcript replaced; `stale` is a card whose
+ * version is no longer current and has no newer proposal on the page.
+ */
+export type SourcingProposalState =
+  "approved" | "pending" | "stale" | "superseded";
+
+/** PRO-488. One row of a run's progress. */
+export type SourcingRunStatusStepView = Readonly<{
+  code: SourcingChatRunStatusCode;
+  detailCount: number | null;
+  /** True for the step the run is on right now; a finished step is ticked. */
+  inFlight: boolean;
+}>;
+
+/**
+ * PRO-488. How a run stands. `in_progress` is a queued, running or evaluating
+ * run. `ended` is an older run a later one replaced: its rows are history and
+ * it shows no outcome of its own. `stopped` is a run the Member stopped, which
+ * is never the thread's newest run and records no entry, so it is read from the
+ * run being neither active nor the newest one.
+ */
+export type SourcingRunOutcome =
+  "completed" | "ended" | "failed" | "in_progress" | "stopped";
+
+/** PRO-488. The facts of the run itself, present only for the thread's newest
+ * run, which is the only one the snapshot describes. */
+export type SourcingRunStatusRunView = Readonly<{
+  costCapMicroUsd: number | null;
+  costMicroUsd: number;
+  /** The evaluation job a scoring repair names; null when none. */
+  evaluationJobId: string | null;
+  failureCode: string | null;
+  findMoreAvailable: boolean;
+  status: SourcingRunSummarySnapshot["status"];
+  stopReason: SourcingScanStopReason | null;
+}>;
+
+export type SourcingRunStatusView = Readonly<{
+  outcome: SourcingRunOutcome;
+  run: SourcingRunStatusRunView | null;
+  runId: string;
+  /** Whether Stop search applies: the Role's active search is this run and is
+   * queued, running or being judged. */
+  stoppable: boolean;
+  steps: readonly SourcingRunStatusStepView[];
 }>;
 
 /** The viewed chat's pending or processing turn of any kind, with what the
@@ -236,6 +323,8 @@ export type SourcingActiveTurnView = Readonly<{
 }>;
 
 export type SourcingWorkspaceView = Readonly<{
+  /** PRO-488. What the proposal card needs to activate a draft Role. */
+  activation: SourcingActivationView;
   /** The pending or processing turn of the viewed chat; null when none. */
   activeTurn: SourcingActiveTurnView | null;
   /** PRO-327. The Role's one active search wherever it lives; null when none. */
@@ -245,6 +334,9 @@ export type SourcingWorkspaceView = Readonly<{
   /** True while any turn of the viewed chat is pending or processing: the
    * composer stays closed. */
   hasActiveTurn: boolean;
+  /** PRO-488. The version the approval pointer names; null while none is
+   * approved. */
+  latestApprovedVersionId: string | null;
   /** Null until any search has been requested in the viewed chat. */
   latestRun: SourcingLatestRunView | null;
   /**
@@ -257,6 +349,9 @@ export type SourcingWorkspaceView = Readonly<{
   locked: boolean;
   /** Decimal string: a bigint cannot cross the server/client boundary. */
   lockVersion: string | null;
+  /** PRO-488. The viewed chat's search that is under way before the worker has
+   * written its first entry; null otherwise. */
+  pendingRunStatus: SourcingRunStatusView | null;
   roleId: string;
   /** Whether a search is currently running against this Role. */
   runActive: boolean;
@@ -280,8 +375,37 @@ export type SourcingWorkspaceView = Readonly<{
   versionMeta: SourcingVersionMetaView | null;
 }>;
 
+/**
+ * Whether Find more may continue the run. The snapshot's own `findMore` hint is
+ * a Crust affordance: it is false for an Exa run whatever its cursor holds, so
+ * an Exa run is judged here from what the snapshot does carry. The run must be
+ * a completed search of the version the chat has now, and approved; one that
+ * stopped at its page limit or on reaching its target may have variants of its
+ * plan left, while one that read the whole pool or reached its cost cap has
+ * nothing more it may do. The request door is the authority and refuses a
+ * continuation with no variant left, so this only decides whether to offer it.
+ */
+function findMoreOffered(
+  run: SourcingRunSummarySnapshot,
+  snapshot: Pick<
+    SourcingWorkspaceSnapshot,
+    "currentVersionId" | "latestApprovedVersionId"
+  >,
+): boolean {
+  if (run.source !== "exa_search") return run.findMore.available;
+  return (
+    run.status === "completed" &&
+    (run.stopReason === "target_reached" || run.stopReason === "page_cap") &&
+    snapshot.currentVersionId !== null &&
+    snapshot.latestApprovedVersionId === snapshot.currentVersionId &&
+    run.strategyVersionId === snapshot.currentVersionId
+  );
+}
+
 function toLatestRunView(
   run: SourcingRunSummarySnapshot | null,
+  snapshot: SourcingWorkspaceSnapshot,
+  evaluationJobId: string | null,
 ): SourcingLatestRunView | null {
   if (run === null) return null;
   return Object.freeze({
@@ -289,12 +413,15 @@ function toLatestRunView(
     costCapMicroUsd: run.costCapMicroUsd,
     costMicroUsd: run.costMicroUsd,
     createdAt: run.createdAt.toISOString(),
+    evaluationJobId,
     failureCode: run.failureCode,
+    findMoreAvailable: findMoreOffered(run, snapshot),
     id: run.id,
     queryVariantCap: run.queryVariantCap,
     runNumber: run.runNumber,
     source: run.source,
     status: run.status,
+    stopReason: run.stopReason,
     strategyVersionId: run.strategyVersionId,
   });
 }
@@ -413,13 +540,274 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
     preview: toPreviewView(turn.preview),
     progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
+    proposalNumber: null,
+    proposalState: null,
     questions: toQuestionsView(turn.questions),
+    resultVersionId: turn.resultVersionId,
+    runStatus: null,
     status: turn.status,
     webSources: Object.freeze(
       turn.webSources.map((source) =>
         Object.freeze({ title: source.title, url: source.url }),
       ),
     ),
+  });
+}
+
+function carriesProposal(turn: SourcingChatTurnView): boolean {
+  return (
+    turn.status === "succeeded" &&
+    turn.components.some((component) => component.kind === "proposal")
+  );
+}
+
+/**
+ * PRO-488. Each proposal turn's card state, from the thread's versions and the
+ * proposals that follow it. A newer proposal in the transcript replaces an
+ * older card whatever its version; otherwise the card is the current version,
+ * approved when the approval pointer names it, or it is stale.
+ */
+function withProposalStates(
+  turns: readonly SourcingChatTurnView[],
+  currentVersionId: string | null,
+  latestApprovedVersionId: string | null,
+): readonly SourcingChatTurnView[] {
+  const proposalIndexes = turns.flatMap((turn, index) =>
+    carriesProposal(turn) ? [index] : [],
+  );
+  const lastProposalIndex = proposalIndexes.at(-1) ?? -1;
+  return turns.map((turn, index) => {
+    if (!carriesProposal(turn)) return turn;
+    const isCurrent =
+      turn.resultVersionId !== null &&
+      turn.resultVersionId === currentVersionId;
+    const proposalState: SourcingProposalState =
+      index < lastProposalIndex
+        ? "superseded"
+        : !isCurrent
+          ? "stale"
+          : latestApprovedVersionId === turn.resultVersionId
+            ? "approved"
+            : "pending";
+    return Object.freeze({
+      ...turn,
+      proposalNumber: proposalIndexes.indexOf(index) + 1,
+      proposalState,
+    });
+  });
+}
+
+const terminalRunStatusCodes: ReadonlySet<SourcingChatRunStatusCode> = new Set([
+  "done",
+  "failed",
+  "stopped",
+]);
+
+const stoppableRunStatuses: ReadonlySet<string> = new Set([
+  "evaluating",
+  "queued",
+  "running",
+]);
+
+function runStatusRunId(turn: SourcingChatTurnView): string | null {
+  if (!turn.isSystem) return null;
+  const component = turn.components.find(
+    (candidate) => candidate.kind === "run_status",
+  );
+  return component === undefined || component.kind !== "run_status"
+    ? null
+    : component.runId;
+}
+
+/** The entries a run wrote, merged in the order they were written: a step that
+ * repeats (a profile count that moved) keeps its place and takes the newer
+ * count. Terminal entries are not rows; the run's outcome says how it ended. */
+function mergedRunSteps(
+  entries: readonly SourcingChatTurnView[],
+): readonly Readonly<{
+  code: SourcingChatRunStatusCode;
+  detailCount: number | null;
+}>[] {
+  const merged = new Map<
+    SourcingChatRunStatusCode,
+    { code: SourcingChatRunStatusCode; detailCount: number | null }
+  >();
+  for (const entry of entries) {
+    for (const component of entry.components) {
+      if (component.kind !== "run_status") continue;
+      for (const step of component.steps) {
+        const existing = merged.get(step.code);
+        if (existing === undefined) {
+          merged.set(step.code, {
+            code: step.code,
+            detailCount: step.detailCount,
+          });
+        } else if (step.detailCount !== null) {
+          existing.detailCount = step.detailCount;
+        }
+      }
+    }
+  }
+  return Array.from(merged.values());
+}
+
+function outcomeFromNewestRun(
+  run: SourcingRunSummarySnapshot,
+  isActive: boolean,
+): SourcingRunOutcome {
+  if (isActive) return "in_progress";
+  if (run.failureCode !== null || run.status === "failed") return "failed";
+  switch (run.status) {
+    case "cancelled":
+      return "stopped";
+    case "completed":
+    case "partially_completed":
+      return "completed";
+    case "evaluating":
+    case "queued":
+    case "running":
+      return "in_progress";
+  }
+}
+
+function outcomeFromEntries(
+  codes: ReadonlySet<SourcingChatRunStatusCode>,
+  laterRunExists: boolean,
+): SourcingRunOutcome {
+  if (codes.has("failed")) return "failed";
+  if (codes.has("stopped")) return "stopped";
+  if (codes.has("done")) return "completed";
+  // A run that is neither active nor the newest records no stop entry yet, so
+  // a stopped run is the one that ended with nothing after it. One a later run
+  // followed has ended, however it did.
+  return laterRunExists ? "ended" : "stopped";
+}
+
+/**
+ * PRO-488. Groups the system turns by the run they report, merges each run's
+ * entries into one view and keeps it on the run's last turn; the run's earlier
+ * turns leave the transcript. The terminal state comes from the snapshot's own
+ * records where they describe the run, and from the entries otherwise.
+ */
+function withRunStatuses(
+  turns: readonly SourcingChatTurnView[],
+  snapshot: SourcingWorkspaceSnapshot,
+  evaluationJobId: string | null,
+): readonly SourcingChatTurnView[] {
+  const { activeRun, latestRun } = snapshot;
+  const entriesByRun = new Map<string, SourcingChatTurnView[]>();
+  for (const turn of turns) {
+    const runId = runStatusRunId(turn);
+    if (runId === null) continue;
+    entriesByRun.set(runId, [...(entriesByRun.get(runId) ?? []), turn]);
+  }
+  if (entriesByRun.size === 0) return turns;
+
+  const lastTurnOfRun = new Map<string, string>();
+  const runOrder: string[] = [];
+  for (const [runId, entries] of entriesByRun) {
+    lastTurnOfRun.set(runId, entries[entries.length - 1]!.id);
+    runOrder.push(runId);
+  }
+  const lastTurnIndex = (runId: string) =>
+    turns.findIndex((turn) => turn.id === lastTurnOfRun.get(runId));
+  runOrder.sort((a, b) => lastTurnIndex(a) - lastTurnIndex(b));
+  const newestWrittenRunId = runOrder.at(-1) ?? null;
+
+  const views = new Map<string, SourcingRunStatusView>();
+  for (const [runId, entries] of entriesByRun) {
+    const allSteps = mergedRunSteps(entries);
+    const codes = new Set(allSteps.map((step) => step.code));
+    const isActiveRun = activeRun?.runId === runId;
+    const isNewestRun = latestRun?.id === runId;
+    const outcome = isNewestRun
+      ? outcomeFromNewestRun(latestRun, isActiveRun)
+      : isActiveRun
+        ? "in_progress"
+        : outcomeFromEntries(codes, runId !== newestWrittenRunId);
+    const rows = allSteps.filter(
+      (step) => !terminalRunStatusCodes.has(step.code),
+    );
+    const stoppable =
+      isActiveRun &&
+      activeRun !== null &&
+      stoppableRunStatuses.has(activeRun.status);
+    views.set(
+      runId,
+      Object.freeze({
+        outcome,
+        run: isNewestRun
+          ? Object.freeze({
+              costCapMicroUsd: latestRun.costCapMicroUsd,
+              costMicroUsd: latestRun.costMicroUsd,
+              evaluationJobId,
+              failureCode: latestRun.failureCode,
+              findMoreAvailable: findMoreOffered(latestRun, snapshot),
+              status: latestRun.status,
+              stopReason: latestRun.stopReason,
+            })
+          : null,
+        runId,
+        steps: Object.freeze(
+          rows.map((step, index) =>
+            Object.freeze({
+              code: step.code,
+              detailCount: step.detailCount,
+              inFlight: outcome === "in_progress" && index === rows.length - 1,
+            }),
+          ),
+        ),
+        stoppable,
+      }),
+    );
+  }
+
+  return turns.flatMap((turn) => {
+    const runId = runStatusRunId(turn);
+    if (runId === null) return [turn];
+    if (lastTurnOfRun.get(runId) !== turn.id) return [];
+    return [Object.freeze({ ...turn, runStatus: views.get(runId) ?? null })];
+  });
+}
+
+/**
+ * PRO-488. The viewed chat's search that is queued or running before the worker
+ * has written its first entry: the transcript has nothing to draw for it yet,
+ * but the Member just started it and can stop it. Null once an entry exists.
+ */
+function pendingRunStatus(
+  turns: readonly SourcingChatTurnView[],
+  snapshot: SourcingWorkspaceSnapshot,
+  evaluationJobId: string | null,
+): SourcingRunStatusView | null {
+  const { activeRun, latestRun, strategyId } = snapshot;
+  if (activeRun === null || activeRun.strategyId !== strategyId) return null;
+  if (turns.some((turn) => runStatusRunId(turn) === activeRun.runId)) {
+    return null;
+  }
+  return Object.freeze({
+    outcome: "in_progress" as const,
+    run:
+      latestRun?.id === activeRun.runId
+        ? Object.freeze({
+            costCapMicroUsd: latestRun.costCapMicroUsd,
+            costMicroUsd: latestRun.costMicroUsd,
+            evaluationJobId,
+            failureCode: latestRun.failureCode,
+            findMoreAvailable: findMoreOffered(latestRun, snapshot),
+            status: latestRun.status,
+            stopReason: latestRun.stopReason,
+          })
+        : null,
+    runId: activeRun.runId,
+    steps: Object.freeze([
+      Object.freeze({
+        code: "searching" as const,
+        detailCount: null,
+        inFlight: true,
+      }),
+    ]),
+    stoppable: stoppableRunStatuses.has(activeRun.status),
   });
 }
 
@@ -442,16 +830,45 @@ function toThreadView(
   });
 }
 
+const unavailableActivation: SourcingActivationView = Object.freeze({
+  status: "unavailable",
+});
+
+/** PRO-488. The view with the activation facts the page read beside it. */
+export function withSourcingActivation(
+  view: SourcingWorkspaceView,
+  activation: SourcingActivationView,
+): SourcingWorkspaceView {
+  return Object.freeze({ ...view, activation });
+}
+
 export function toSourcingWorkspaceView(
   snapshot: SourcingWorkspaceSnapshot,
   roleId: string,
-  options: Readonly<{ threadNotFound?: boolean }> = {},
+  options: Readonly<{
+    /** The evaluation job a scoring repair names, read only for a run that
+     * failed scoring. */
+    evaluationJobId?: string | null;
+    threadNotFound?: boolean;
+  }> = {},
 ): SourcingWorkspaceView {
   const storedSpec = snapshot.currentVersion?.spec ?? null;
-  const turns = Object.freeze(
+  const evaluationJobId = options.evaluationJobId ?? null;
+  const conversation = snapshot.turns
     // An analysis is not conversation: no surface asks for one any more, and
     // one left from before only keeps the thread busy while it runs.
-    snapshot.turns.filter((turn) => turn.kind === "message").map(toTurnView),
+    .filter((turn) => turn.kind === "message")
+    .map(toTurnView);
+  const turns = Object.freeze(
+    withRunStatuses(
+      withProposalStates(
+        conversation,
+        snapshot.currentVersionId,
+        snapshot.latestApprovedVersionId,
+      ),
+      snapshot,
+      evaluationJobId,
+    ),
   );
   const activeRunStrategyId = snapshot.activeRun?.strategyId ?? null;
   const threads = Object.freeze(
@@ -481,6 +898,7 @@ export function toSourcingWorkspaceView(
   );
 
   return Object.freeze({
+    activation: unavailableActivation,
     activeRun,
     activeTurn:
       activeTurnSnapshot === undefined
@@ -495,11 +913,13 @@ export function toSourcingWorkspaceView(
     currentVersionId: snapshot.currentVersionId,
     hasActiveTurn:
       activeTurnSnapshot !== undefined || viewedThread?.hasActiveTurn === true,
-    latestRun: toLatestRunView(snapshot.latestRun),
+    latestApprovedVersionId: snapshot.latestApprovedVersionId,
+    latestRun: toLatestRunView(snapshot.latestRun, snapshot, evaluationJobId),
     locked:
       (storedSpec !== null && !isSourcingChecklistV2Spec(storedSpec)) ||
       viewedThread?.newestRunSource === "crust_search",
     lockVersion: snapshot.lockVersion?.toString() ?? null,
+    pendingRunStatus: pendingRunStatus(turns, snapshot, evaluationJobId),
     roleId,
     runActive: snapshot.runActive,
     threadArchived: viewedThread?.archivedAt != null,
