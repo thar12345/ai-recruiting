@@ -50,6 +50,7 @@ import {
   estimateAge,
   graduationYear,
 } from "./sourcing-age-estimate.ts";
+import { titleCloseness } from "./sourcing-title-match.ts";
 import {
   employerDefinitionCloseness,
   employerDefinitionEvidence,
@@ -480,11 +481,6 @@ function evaluateTitleHeldRule(
   rule: Extract<AnyRule, { kind: "title_held" }>,
   context: RequirementEvaluationContext,
 ): LeafOutcome {
-  const targets = rule.values.map(normalizedText);
-  const titleMatches = (entry: SourcingProfileEmploymentEntry): boolean =>
-    entry.title !== null &&
-    targets.some((target) => normalizedText(entry.title!).includes(target));
-
   const scope =
     rule.scope === "current"
       ? context.profile.currentEmployment
@@ -496,10 +492,12 @@ function evaluateTitleHeldRule(
   if (titled.length === 0) {
     return { closeness: null, evidence: { ...emptyEvidenceDetail } };
   }
-  return {
-    closeness: titled.some(titleMatches) ? 1 : 0,
-    evidence: { ...emptyEvidenceDetail },
-  };
+  // A title that names the same job in other words (an abbreviation, a
+  // neighbouring seniority) is near, not a fail: a fail hides the person.
+  const closeness = Math.max(
+    ...titled.map((entry) => titleCloseness(entry.title!, rule.values)),
+  );
+  return { closeness, evidence: { ...emptyEvidenceDetail } };
 }
 
 function evaluateSchoolRule(
