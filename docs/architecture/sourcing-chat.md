@@ -223,7 +223,11 @@ fenced by the scan job's claim token. `judging` is written in SQL by
 `private.begin_sourcing_run_evaluation_unchecked` through
 `private.write_sourcing_system_turn`, because an evaluation job holds no
 job-level claim token. A turn carries counts and states only, never candidate
-data. A stopped run and a judged `done` write no turn yet.
+data. A stopped run and a judged `done` write no turn yet, so the web derives them:
+`sourcing-view-model.ts` merges a run's turns onto the last one and reads the
+outcome from the thread's newest run. A run that is neither active nor the newest
+and wrote no terminal entry reads as stopped, and an older run a later one
+followed reads as ended.
 
 ## Tables
 

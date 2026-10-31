@@ -6,9 +6,15 @@ flow is in [sourcing.md](sourcing.md). Provider adapters are in
 
 ## Run request
 
-`runSourcingSearchAction` in `apps/web/src/features/roles/sourcing-actions.ts`
-calls the door `request_sourcing_run`. A checklist run records the requested
-match count, page size, credit cap in milli-credits and `pool_as_of_date`
+The web requests an Exa run through `requestExaRun` in
+`apps/web/src/features/roles/sourcing-actions.ts`, from three actions:
+`approveSourcingProposalAction` (Approve), `runSourcingSearchAction` (Try again,
+for the approved current version) and `findMoreSourcingMatchesAction`. Each calls
+the door `request_sourcing_run` with `source: 'exa_search'`, the default dollar
+cap, 50 requested matches, no credit cap, no provider query and no variant cap,
+so the door clamps the variants to the plan. The browser posts identifiers only.
+A Crust checklist run records the requested match count, page size, credit cap in
+milli-credits and `pool_as_of_date`
 (`packages/contracts/src/sourcing-run.ts`). The door inserts a `queued` run, a
 job run and an outbox row. A partial unique index,
 `sourcing_runs_one_active_search_idx`, allows one active search run per Role
@@ -279,7 +285,9 @@ head and the two runtime minimums move with this feature.
 ## Continuation and rescore
 
 - "Find more" (`findMoreSourcingMatchesAction`) creates a `continuation` child
-  run from the stored provider cursor.
+  run from the stored provider cursor. The chat's search progress offers it for an
+  Exa run that completed on the approved current version and stopped at its target
+  or page limit, never after the dollar cap or an exhausted pool.
 - For `exa_search`, the 17-argument `request_sourcing_run_unchecked` continues
   from the newest non-cancelled Exa run of the Role when it is `completed`, on
   the same version, and stopped as `more_available` or `provider_exhausted`. The

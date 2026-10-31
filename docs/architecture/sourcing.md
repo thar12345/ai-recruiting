@@ -51,14 +51,23 @@ describes the removed engine.
 7. **Edit, tune, approve.** See [Strategy versions](#strategy-versions-and-approval).
    Analysis turns are retired. See
    [sourcing-chat.md](sourcing-chat.md#analysis-turns-retired).
-8. **Activate the Role** once, from draft to active, with an approved version, an
-   approved Role Brain and a reviewed time zone (`activateRoleForSourcingAction`,
-   `packages/application/src/role-sourcing-activation.ts`).
-9. **Run.** `runSourcingSearchAction` compiles the approved version and calls
-   `request_sourcing_run`. A checklist version emits
-   `provena/sourcing-scan.requested.v1`. A legacy-spec version emits
-   `provena/sourcing-run.requested.v1`. A Member can stop the run before it
-   finishes. See [sourcing-runs.md](sourcing-runs.md#stopping-a-run).
+8. **Approve.** The proposal card posts `approveSourcingProposalAction`, one
+   action with three doors in the one order they accept. It approves the card's
+   exact version (`setSourcingStrategyApproval`, fenced by the version id and the
+   strategy lock). For a draft Role it then activates the Role once, with the
+   reviewed time zone and the approved Role Brain
+   (`activateRoleForSourcing`, `packages/application/src/role-sourcing-activation.ts`).
+   Last it requests the search. A draft Role's missing time zone is refused before
+   anything is written. A later step can be refused after an earlier one landed,
+   and the page then reads what is stored.
+9. **Run.** The same action calls `request_sourcing_run` for the source
+   `exa_search`, with the default dollar cap, a requested match count of 50 and the
+   plan's own variants (`requestExaRun` in `sourcing-actions.ts`). The browser
+   chooses none of them. Try again (`runSourcingSearchAction`) requests the same
+   approved version again, and Find more (`findMoreSourcingMatchesAction`)
+   continues the newest run. A search emits `provena/sourcing-scan.requested.v1`. A
+   Member can stop the run before it finishes. See
+   [sourcing-runs.md](sourcing-runs.md#stopping-a-run).
 10. **Scan, judge, continue, review.** See [sourcing-runs.md](sourcing-runs.md).
     An approved Candidacy joins the Role's Ready pool. The publish gate then hands
     it to [outreach-and-sending.md](outreach-and-sending.md).
@@ -122,10 +131,11 @@ The stored prompt states the same split. Prompt versioning is in
   analysis. The application commands behind them (`removeSourcingStrategyFilter`,
   `saveSourcingChecklistTuning` and the analysis commands) and their doors remain
   in `packages/application/src/` and `supabase/migrations/`, with no web caller.
-- Approval is `setSourcingStrategyApprovalAction`. It writes
+- Approval is the first door of `approveSourcingProposalAction`. It writes
   `strategies.latest_approved_version_id` and an immutable `strategy_approvals`
   row. Any newer version withdraws approval, because the two pointers no longer
-  match.
+  match. `setSourcingStrategyApprovalAction` and `activateRoleForSourcingAction`
+  stay in `sourcing-actions.ts` with no web caller.
 - An analysis is a chat turn of kind `analysis`. It appends no version, moves no
   pointer and changes no approval. The web loader leaves analysis turns out of the
   transcript, and one that is still running keeps its chat busy until it settles.
@@ -192,6 +202,28 @@ pending or processing analysis left from before the Exa chat is not in the
 transcript, but `activeTurn` carries it, so the closed composer, the status row,
 Stop and the poller all read the same turn.
 
+The generative parts live in `components/sourcing/components/`:
+
+| Part             | File                                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Answer parts     | `text-component.tsx`, `company-list-component.tsx`, `fact-list-component.tsx`, `suggested-actions.tsx`                |
+| Question options | `question-options.tsx`: a radio group per question, optional own words, one Send answers                              |
+| Proposal         | `proposal-card.tsx`: underlined additions, time zone for a draft Role, Approve, `request-changes-input.tsx` for edits |
+| Search progress  | `run-status.tsx`: step rows, outcome in words, cost line, Stop search, Try again and Find more                        |
+
+The view model derives what these draw. A proposal turn is `pending`, `approved`,
+`superseded` or `stale` from its result version, the thread's current version, the
+approval pointer and the proposals after it. A run's system turns are merged onto
+the run's last turn, and its outcome comes from the snapshot's newest run. A run
+that is neither active nor the newest, and wrote no terminal entry, reads as
+stopped, because a stopped run records no entry and is never the newest. An older
+run a later one followed reads as ended. A queued run with no entry yet draws a
+searching row from the active run. Find more is offered for an Exa run that
+completed on the approved current version and stopped at its target or page limit,
+because the workspace's own `findMore` hint is true for a Crust run only. The page
+reads `loadSourcingActivationData` beside the workspace, and an unreadable
+activation never reads as an active Role.
+
 A thread is locked when its current strategy is not a checklist v2 spec or its
 newest search run is a `crust_search` run. `sourcing-view-model.ts` and
 `claim_sourcing_chat_turn_v2` apply the same rule. A locked thread renders its
@@ -199,14 +231,16 @@ turns read-only, ends with a `locked_notice` component the web adds when the
 transcript has none, and disables the composer.
 
 The transcript renders each stored component through `ChatComponent`. `text`,
-`fact_list`, `company_list`, `suggested_actions` and `locked_notice` draw.
-`question_options`, `proposal`, `run_status` and `candidate_cards` draw one neutral
-line, and a component the build cannot parse is kept as `unsupported` by the
+`fact_list`, `company_list`, `suggested_actions`, `question_options`, `proposal`,
+`run_status` and `locked_notice` draw. `candidate_cards` draws one neutral line,
+and a component the build cannot parse is kept as `unsupported` by the
 application snapshot and draws a line saying so. A turn whose envelope version is
 5 or less keeps its assumptions, web sources, preview, estimate and question
 bundle, read-only. A suggested action sends its own words through the composer's
-path. A system turn and a locked turn's acknowledgement store a reply only to
-satisfy the column (`Run update.` and `lockedSourcingChatTurnReply`); the
+path. Suggested actions and question options belong to the newest conversation
+turn only, and suggested actions that follow a company list draw under it. A
+system turn and a locked turn's acknowledgement store a reply only to satisfy the
+column (`Run update.` and `lockedSourcingChatTurnReply`); the
 transcript shows their components and not that text.
 
 ### Change detection and refresh
@@ -335,13 +369,14 @@ it today.
 
 ## Known gaps
 
-- The Sourcing tab has no surface to decide a candidate, approve a strategy,
-  activate the Role for Sourcing, start or stop a search, run the Calibration
+- The Sourcing tab has no surface to decide a candidate, run the Calibration
   card or import LinkedIn profiles.
-  The actions and the components for them exist in `sourcing-actions.ts`,
+  The actions and the components for them exist in
   `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`,
   `linkedin-import-actions.ts` and `components/sourcing/`, and nothing mounts
   them.
+- A stopped run and a judged completion write no system turn, so the web derives
+  them. The workspace's `findMore` hint does not describe an Exa run.
 - A locked thread is locked in the web only. `request_sourcing_chat_turn` does
   not refuse a send on one, and `claim_sourcing_chat_turn_v2` reports the lock to
   the worker.
