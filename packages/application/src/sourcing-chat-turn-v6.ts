@@ -27,7 +27,10 @@ import {
   zodIssuesToFailureIssues,
   zodIssuesToRepairIssues,
 } from "./sourcing-spec-check.ts";
-import { knownSourcingSpecV2CompanyIds } from "./sourcing-chat-tools.ts";
+import {
+  knownSourcingSpecV2CompanyIds,
+  knownSourcingSpecV2CompanyNames,
+} from "./sourcing-chat-tools.ts";
 import type {
   SourcingChatRepairIssue,
   SourcingChatTurnFailureDetail,
@@ -159,7 +162,8 @@ function checkKindPayloads(
 /**
  * Company lists name companies the Member will read as fact, so each id must
  * come from this turn's lookups (or the persona the turn stands on), and a
- * lookup-grounded company is shown under the lookup's own name.
+ * grounded company is shown under its own name: the lookup's, or the one the
+ * persona it was carried over from gives it.
  */
 function groundedModelComponents(
   components: readonly SourcingChatModelComponent[],
@@ -222,7 +226,10 @@ export function checkSourcingChatEnvelopeV6(
   const listed = groundedModelComponents(
     envelope.components,
     known,
-    context.grounded,
+    new Map([
+      ...knownSourcingSpecV2CompanyNames(context.baseSpec),
+      ...context.grounded,
+    ]),
   );
   if (!listed.ok) {
     return refusal(

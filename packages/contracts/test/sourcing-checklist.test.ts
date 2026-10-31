@@ -6,6 +6,7 @@ import {
   isSourcingChecklistV2Spec,
   isSourcingCrustSearchSpec,
   queryPlanMentionsProtectedAttribute,
+  sourcingChecklistV2ProtectedAttributeFindings,
   sourcingChecklistAllowanceUnit,
   sourcingChecklistDefaultAllowance,
   sourcingChecklistEvaluatorVersion,
@@ -2649,6 +2650,22 @@ describe("queryPlanMentionsProtectedAttribute", () => {
     "WOMEN in sales",
     "Women’s health product managers",
     "millennial recruiters",
+    "twenty-something SDRs in Austin",
+    "gen z account executives",
+    "Gen Alpha content creators",
+    "a 35 years of age product lead",
+    "managers close to retirement",
+    "non-binary designers",
+    "digital natives in sales",
+    "girls who code alumni",
+    "not too old for a startup",
+    "too young to lead a team",
+    "an old sales rep",
+    "AEs who are older than 45",
+    "SDRs over 50",
+    "50+ year olds in sales",
+    "junior in age but senior in title",
+    "people at retirement age",
   ])("flags %s", (query) => {
     expect(mentions(query)).toBe(true);
   });
@@ -2667,6 +2684,19 @@ describe("queryPlanMentionsProtectedAttribute", () => {
     "software engineers at companies founded in 2019",
     "customer success managers in 2024",
     "1990s hardware engineers",
+    "1 to 3 years of experience in sales",
+    "SDRs with 2-4 years of experience",
+    "3 years of experience as an AE",
+    "AEs with 10+ yrs in enterprise software",
+    "companies with 25 years of history",
+    "general counsel at generic software firms",
+    "senior account executives",
+    "junior developers in Berlin",
+    "junior SDRs with 1 to 3 years of experience",
+    "senior and staff engineers",
+    "Old Navy store managers",
+    "gold standard retail managers",
+    "50+ employees fintech startups",
   ])("does not flag %s", (query) => {
     expect(mentions(query)).toBe(false);
   });
@@ -2683,6 +2713,98 @@ describe("queryPlanMentionsProtectedAttribute", () => {
     expect(mentions("YOUNG SDRs")).toBe(true);
     expect(mentions("Fémale founders")).toBe(false);
     expect(mentions("FEMALE founders")).toBe(true);
+  });
+});
+
+describe("sourcingChecklistV2ProtectedAttributeFindings", () => {
+  const findingsOf = (overrides: Record<string, unknown>) =>
+    sourcingChecklistV2ProtectedAttributeFindings(
+      sourcingChecklistSpecV2Schema.parse(v2Spec(overrides)),
+    );
+
+  it("finds nothing in a spec that decides no age or gender", () => {
+    expect(findingsOf({})).toEqual([]);
+  });
+
+  it.each([
+    ["inferred_gender", { kind: "inferred_gender", value: "female" }],
+    ["estimated_age", { kind: "estimated_age", min: null, max: 30 }],
+  ])(
+    "refuses a %s predicate on a requirement the agent did not get from the Member",
+    (_kind, rule) => {
+      for (const origin of ["agent", "assumed", "chosen"]) {
+        expect(
+          findingsOf({
+            requirements: [v2Requirement({ origin, rule })],
+          }),
+        ).toEqual([
+          { path: "requirements[0].rule", reason: "protected_predicate" },
+        ]);
+      }
+    },
+  );
+
+  it("leaves the Member's own explicit rule alone", () => {
+    expect(
+      findingsOf({
+        requirements: [
+          v2Requirement({
+            origin: "member",
+            rule: { kind: "estimated_age", min: null, max: 30 },
+          }),
+          v2Requirement({
+            id: "women-led",
+            origin: "member",
+            rule: { kind: "judgement", text: "Is a woman-led company?" },
+          }),
+        ],
+      }),
+    ).toEqual([]);
+  });
+
+  it("screens the text of a judgement requirement and of a preference", () => {
+    expect(
+      findingsOf({
+        ranking: [
+          v2Criterion({
+            kind: "judgement",
+            signal: null,
+            text: "Is a young founder",
+            values: null,
+          }),
+          v2Criterion(),
+        ],
+        requirements: [
+          v2Requirement({
+            id: "payments",
+            rule: { kind: "judgement", text: "Worked on payments?" },
+          }),
+          v2Requirement({
+            id: "female-led",
+            rule: { kind: "judgement", text: "Is a female founder" },
+          }),
+        ],
+      }),
+    ).toEqual([
+      { path: "requirements[1].rule.text", reason: "protected_text" },
+      { path: "ranking[0].text", reason: "protected_text" },
+    ]);
+  });
+
+  it("does not take years of experience in judgement text for an age", () => {
+    expect(
+      findingsOf({
+        requirements: [
+          v2Requirement({
+            id: "experience",
+            rule: {
+              kind: "judgement",
+              text: "Has 1 to 3 years of experience selling software?",
+            },
+          }),
+        ],
+      }),
+    ).toEqual([]);
   });
 });
 

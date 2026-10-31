@@ -41,6 +41,7 @@ import {
   createSourcingChatToolExecutor,
   type SourcingChatExaAdmission,
   type SourcingChatToolSet,
+  type SourcingChatTurnSpendPort,
 } from "./sourcing-chat-tools.ts";
 import {
   checkSourcingChatEnvelopeV6,
@@ -172,8 +173,9 @@ export const sourcingChatTurnFailureReasons = [
   "questions_invalid",
   // PRO-484: a search-provider (envelope v6) answer. `envelope_kind_mismatch`
   // is a kind whose questions or proposal do not fit it; the `proposal_*`
-  // reasons and the two `query_plan_*` ones are `checkSourcingProposalForSave`'s
-  // own, and `component_company_ungrounded` is a company list naming an id no
+  // reasons, the two `query_plan_*` ones and `spec_protected_attribute` (an age
+  // or gender condition outside a requirement the Member asked for) are
+  // `checkSourcingProposalForSave`'s own, and `component_company_ungrounded` is a company list naming an id no
   // lookup of the turn returned.
   "envelope_kind_mismatch",
   "proposal_schema_invalid",
@@ -181,6 +183,7 @@ export const sourcingChatTurnFailureReasons = [
   "proposal_regrounded_invalid",
   "query_plan_protected_attribute",
   "query_plan_over_cost_cap",
+  "spec_protected_attribute",
   "component_company_ungrounded",
 ] as const;
 
@@ -541,10 +544,6 @@ export type RecordSourcingChatTurnProgressCommand = Readonly<{
   progressDetail: string | null;
   progressLabel: Exclude<SourcingChatTurnProgressLabel, "queued">;
   toolCallCount: number;
-  /** PRO-484. Micro-USD the turn has spent with the search provider so far,
-   * written monotonically like `creditsUsedMilli`; present only on a
-   * search-provider turn. */
-  costMicroUsd?: number;
 }>;
 
 export type RecordSourcingChatTurnProgressPortResult = Readonly<{
@@ -638,7 +637,7 @@ export type SourcingChatTurnEnvelopeCompletion =
  * claim that carries the thread, the completion that stores the envelope, and
  * the worker's run lifecycle entry.
  */
-export interface SourcingChatTurnEnvelopeStore {
+export interface SourcingChatTurnEnvelopeStore extends SourcingChatTurnSpendPort {
   readonly claimSourcingChatTurnV2: (
     jobId: string,
   ) => Promise<ClaimSourcingChatTurnV2Result>;
@@ -1315,6 +1314,7 @@ async function runSearchProviderTurn(
           port,
           preview: tools.preview,
           resolve: tools.resolve,
+          spend: port,
           v6: true,
         });
   const toolCallCount = (): number => executor?.toolCallCount() ?? 0;
@@ -1332,7 +1332,6 @@ async function runSearchProviderTurn(
   // or taken over is not worth a model call.
   const reading = await port.recordSourcingChatTurnProgress({
     claimToken: claim.claimToken,
-    costMicroUsd: 0,
     creditsUsedMilli: 0,
     jobId,
     progressDetail: null,
@@ -1353,7 +1352,7 @@ async function runSearchProviderTurn(
       errorCode,
       errorDetail,
       jobId,
-      output,
+      output: boundedFailureOutput(output),
       retryable: false,
     });
     return safeRunResult(
@@ -1523,6 +1522,52 @@ async function runSearchProviderTurn(
   );
 }
 
+/** The failure door keeps a rejected envelope only as an object whose
+ * `jsonb` text is at most 20,000 bytes; this leaves headroom under that. */
+const maximumFailureOutputBytes = 19_000;
+
+const textEncoder = new TextEncoder();
+
+/** The byte length of the text PostgreSQL gives a `jsonb` value: JSON with one
+ * space after every colon and comma, which `JSON.stringify` does not write. */
+function jsonbTextBytes(value: unknown): number {
+  if (Array.isArray(value)) {
+    return (
+      2 +
+      value.reduce<number>((sum, item) => sum + jsonbTextBytes(item), 0) +
+      2 * Math.max(0, value.length - 1)
+    );
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value).filter(
+      ([, item]) => item !== undefined,
+    );
+    return (
+      2 +
+      entries.reduce(
+        (sum, [key, item]) =>
+          sum +
+          textEncoder.encode(JSON.stringify(key)).length +
+          2 +
+          jsonbTextBytes(item),
+        0,
+      ) +
+      2 * Math.max(0, entries.length - 1)
+    );
+  }
+  return textEncoder.encode(JSON.stringify(value) ?? "null").length;
+}
+
+/** What a terminal failure stores of the envelope it rejected: the envelope
+ * when it fits the failure door's bound, otherwise nothing. The door refuses
+ * a larger one outright, which would leave the turn unsettled. */
+function boundedFailureOutput(output: unknown): unknown {
+  if (typeof output !== "object" || output === null || Array.isArray(output)) {
+    return null;
+  }
+  return jsonbTextBytes(output) <= maximumFailureOutputBytes ? output : null;
+}
+
 /**
  * Run one attempt to answer a chat turn.
  *
@@ -1608,7 +1653,7 @@ export async function runSourcingChatTurn(
       errorCode,
       errorDetail,
       jobId,
-      output,
+      output: boundedFailureOutput(output),
       retryable: false,
     });
     // A stale settlement means the turn was stopped or taken over while the

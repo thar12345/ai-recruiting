@@ -1338,13 +1338,13 @@ function wordPattern(source: string, flags: string): RegExp {
 }
 
 const protectedGenderPattern = wordPattern(
-  "male|males|female|females|men|woman|women|womens|mens|gender|genders|gentleman|gentlemen|lady|ladies|guys|girls|boys",
+  "male|males|female|females|men|woman|women|womens|mens|gender|genders|gentleman|gentlemen|lady|ladies|guy|guys|girl|girls|boy|boys|sex|sexes|transgender|non[\\s-]?binary|cisgender",
   "u",
 );
 
 /** Words that make a person's age (or generation) the thing being asked for. */
 const protectedAgeWordPattern = wordPattern(
-  String.raw`young|younger|youngest|youngster|youngsters|youthful|youth|elderly|older|oldest|middle[\s-]aged|teens?|teenagers?|millennials?|gen[\s-]?z|boomers?|age[\s-](?:range|group|bracket|limit)|[2-6]0s|twenties|thirties|forties|fifties|sixties|born\s+(?:in|before|after|between|around|since)\s+(?:19|20)\d{2}`,
+  String.raw`young|younger|youngest|youngster|youngsters|youthful|youth|elderly|older|oldest|middle[\s-]aged|teens?|teenagers?|millennials?|gen[\s-]?(?:x|y|z|alpha)|boomers?|digital\s+natives?|age[\s-](?:range|group|bracket|limit)|[2-6]0s|twenties|thirties|forties|fifties|sixties|(?:twenty|thirty|forty|fifty|sixty)[\s-]?somethings?|junior\s+in\s+age|senior\s+in\s+age|old(?!\s+(?:navy|school|money|guard|economy|world|republic|national|dominion|mutual|spice|town|city|tech|line))|retirement[\s-]age|(?:near|nearing|close\s+to)\s+retirement|born\s+(?:in|before|after|between|around|since)\s+(?:19|20)\d{2}`,
   "u",
 );
 
@@ -1362,6 +1362,18 @@ const protectedAgeStatedPattern = new RegExp(
   "gu",
 );
 
+/** "50+ year olds", "40 plus olds". */
+const protectedAgePlusPattern = new RegExp(
+  String.raw`${wordStart}(\d{2})\s*(?:\+|plus)\s*(?:(?:years?|yrs?)[\s-]*)?olds?${wordEnd}`,
+  "gu",
+);
+
+/** "35 years of age". */
+const protectedAgeYearsOfAgePattern = new RegExp(
+  String.raw`${wordStart}(\d{2})\s*(?:years?|yrs?)\s+of\s+age${wordEnd}`,
+  "gu",
+);
+
 const minimumPlausibleAge = 16;
 const maximumPlausibleAge = 79;
 
@@ -1371,7 +1383,13 @@ function isPlausibleAge(value: string | undefined): boolean {
   return age >= minimumPlausibleAge && age <= maximumPlausibleAge;
 }
 
-function textMentionsProtectedAttribute(text: string): boolean {
+/**
+ * True when a piece of text asks for, or states, a person's age, generation or
+ * gender. It leans to refusing: a company or school name that happens to
+ * contain one of the words is flagged too. A number of years of experience is
+ * not an age.
+ */
+export function textMentionsProtectedAttribute(text: string): boolean {
   const normalized = text.normalize("NFC").toLowerCase().replace(/[‘’]/gu, "'");
   if (
     protectedGenderPattern.test(normalized) ||
@@ -1384,6 +1402,12 @@ function textMentionsProtectedAttribute(text: string): boolean {
   }
   for (const match of normalized.matchAll(protectedAgeStatedPattern)) {
     if (isPlausibleAge(match[1]) || isPlausibleAge(match[2])) return true;
+  }
+  for (const match of normalized.matchAll(protectedAgeYearsOfAgePattern)) {
+    if (isPlausibleAge(match[1])) return true;
+  }
+  for (const match of normalized.matchAll(protectedAgePlusPattern)) {
+    if (isPlausibleAge(match[1])) return true;
   }
   return false;
 }
@@ -1401,6 +1425,64 @@ export function queryPlanMentionsProtectedAttribute(
   return plan.variants.some((variant) =>
     textMentionsProtectedAttribute(variant.query),
   );
+}
+
+/** One place a checklist v2 spec decides a person's age or gender itself
+ * rather than on the Member's say-so. */
+export type SourcingChecklistProtectedAttributeFinding = Readonly<{
+  /** `requirements[2].rule`, `requirements[0].rule.text` or `ranking[1].text`. */
+  path: string;
+  reason: "protected_predicate" | "protected_text";
+}>;
+
+/**
+ * D4 for the rest of a checklist v2 spec, beside the query plan's own rule:
+ * age and gender are requirements the Member asked for (origin `member`) and
+ * nothing else. A requirement the agent, an assumption or a chosen option
+ * authored may not use an `inferred_gender` or `estimated_age` predicate nor
+ * a judgement text that asks for an age or a gender, and no preference may,
+ * because a preference carries no origin to show the Member asked. A requirement
+ * with origin `member` is the Member's own explicit rule and is left alone.
+ */
+export function sourcingChecklistV2ProtectedAttributeFindings(
+  spec: Pick<SourcingChecklistSpecV2, "ranking" | "requirements">,
+): readonly SourcingChecklistProtectedAttributeFinding[] {
+  const findings: SourcingChecklistProtectedAttributeFinding[] = [];
+  spec.requirements.forEach((requirement, index) => {
+    if (requirement.origin === "member") return;
+    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+      if (
+        predicate.kind === "inferred_gender" ||
+        predicate.kind === "estimated_age"
+      ) {
+        findings.push({
+          path: `requirements[${String(index)}].rule`,
+          reason: "protected_predicate",
+        });
+      } else if (
+        predicate.kind === "judgement" &&
+        textMentionsProtectedAttribute(predicate.text)
+      ) {
+        findings.push({
+          path: `requirements[${String(index)}].rule.text`,
+          reason: "protected_text",
+        });
+      }
+    });
+  });
+  spec.ranking.forEach((criterion, index) => {
+    if (
+      criterion.kind === "judgement" &&
+      criterion.text !== null &&
+      textMentionsProtectedAttribute(criterion.text)
+    ) {
+      findings.push({
+        path: `ranking[${String(index)}].text`,
+        reason: "protected_text",
+      });
+    }
+  });
+  return Object.freeze(findings);
 }
 
 /** Ranking signals checklist v2 can score: every signal but

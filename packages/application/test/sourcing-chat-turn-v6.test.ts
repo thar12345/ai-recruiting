@@ -127,6 +127,9 @@ function port(
     recordSourcingChatTurnProgress: vi
       .fn()
       .mockResolvedValue(options.progress ?? { outcome: "recorded" }),
+    recordSourcingChatTurnSpend: vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" }),
     recordSourcingSystemTurn: vi.fn(),
     requestSourcingChatTurn: vi.fn(),
     stopSourcingChatTurn: vi.fn(),
@@ -254,6 +257,55 @@ describe("running a search-provider turn: answer", () => {
     ]);
   });
 
+  it("shows a company carried over from the persona under the name the persona gives it", async () => {
+    const base = specV2({
+      requirements: [
+        requirement("worked-at", employerRule(["carried-id"], ["Carried Co"])),
+      ],
+    });
+    const database = port({ claim: claim({ baseSpec: base }) });
+    const result = await run(
+      database,
+      agent(() =>
+        answered(
+          envelope({
+            components: [
+              {
+                companies: [
+                  {
+                    headcount: null,
+                    name: "A guess at the name",
+                    note: null,
+                    providerCompanyId: "carried-id",
+                  },
+                ],
+                kind: "company_list",
+                title: null,
+              },
+            ],
+          }),
+        ),
+      ).port,
+    );
+    expect(result.outcome).toBe("completed");
+    expect(
+      database.completeSourcingChatTurnEnvelope.mock.calls[0]![0].components,
+    ).toEqual([
+      {
+        companies: [
+          {
+            headcount: null,
+            name: "Carried Co",
+            note: null,
+            providerCompanyId: "carried-id",
+          },
+        ],
+        kind: "company_list",
+        title: null,
+      },
+    ]);
+  });
+
   it("refuses a company list naming an id no lookup returned", async () => {
     const database = port();
     const result = await run(
@@ -340,10 +392,7 @@ describe("running a search-provider turn: answer", () => {
     expect(result.outcome).toBe("stale");
     expect(fake.respond).not.toHaveBeenCalled();
     expect(database.recordSourcingChatTurnProgress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        costMicroUsd: 0,
-        progressLabel: "reading_context",
-      }),
+      expect.objectContaining({ progressLabel: "reading_context" }),
     );
     expect(database.completeSourcingChatTurnEnvelope).not.toHaveBeenCalled();
   });
@@ -692,8 +741,52 @@ describe("running a search-provider turn: locked and mismatched", () => {
       lookupThen(envelope({ kind: "proposal", proposal: null })).port,
       tools(costed),
     );
-    expect(database.recordSourcingChatTurnProgress).toHaveBeenLastCalledWith(
-      expect.objectContaining({ costMicroUsd: 9_000 }),
+    expect(
+      database.recordSourcingChatTurnSpend,
+    ).toHaveBeenCalledExactlyOnceWith({
+      costMicroUsd: 9_000,
+      jobId: ids.job,
+    });
+  });
+
+  it("keeps what a lookup cost on a turn that is stopped right after it", async () => {
+    const database = port();
+    database.recordSourcingChatTurnProgress
+      .mockResolvedValueOnce({ outcome: "recorded" })
+      .mockResolvedValueOnce({ outcome: "recorded" })
+      .mockResolvedValue({ outcome: "stale" });
+    const costed = lookupPort(acceptedLookup([syntheticCompany(1)], 9_000));
+    const result = await run(
+      database,
+      lookupThen(envelope({ kind: "acknowledge" })).port,
+      tools(costed),
+    );
+    expect(result.outcome).toBe("stale");
+    expect(
+      database.recordSourcingChatTurnSpend,
+    ).toHaveBeenCalledExactlyOnceWith({
+      costMicroUsd: 9_000,
+      jobId: ids.job,
+    });
+  });
+
+  it("stores no rejected envelope the failure door would refuse for size", async () => {
+    const database = port();
+    const huge = envelope({
+      kind: "proposal",
+      proposal: { padding: "x".repeat(30_000) },
+    });
+    await run(database, agent(() => answered(huge)).port);
+    expect(database.failSourcingChatTurn).toHaveBeenCalledOnce();
+    expect(database.failSourcingChatTurn.mock.calls[0]![0].output).toBeNull();
+  });
+
+  it("stores a small rejected envelope for the operator", async () => {
+    const database = port();
+    const small = envelope({ kind: "proposal", proposal: { promptText: "x" } });
+    await run(database, agent(() => answered(small)).port);
+    expect(database.failSourcingChatTurn.mock.calls[0]![0].output).toEqual(
+      small,
     );
   });
 });

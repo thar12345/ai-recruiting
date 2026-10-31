@@ -15,9 +15,13 @@ flow around it is in [sourcing.md](sourcing.md). The adapter pattern is in
   (`packages/database/src/sourcing-chat-turn-repository.ts`). The claim adds the
   Role's job description text, the thread's current persona text and query plan,
   and whether the thread is locked.
-- Branches: a message turn whose claim carries envelope version 6 takes the
-  search-provider branch. A message claim with an older version and an analysis
-  keep the earlier branches in `packages/application/src/sourcing-chat-turn.ts`.
+- Branches: the claim reports the envelope version the turn's pinned prompt asks
+  for (`private.sourcing_chat_prompt_envelope_version` reads the prompt's output
+  schema). A message turn on version 6 takes the search-provider branch. A
+  message turn on version 5, requested under the previous prompt and still pinned
+  to it, and an analysis keep the earlier branches in
+  `packages/application/src/sourcing-chat-turn.ts`, so a deploy needs no drain.
+  `ai_runs.output_schema_version` records the same version.
 - Adapter: `packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts`.
   It uses the Responses API with `store: false` and a strict JSON schema. It
   sends each tool's description and quotes the input as untrusted data.
@@ -56,14 +60,24 @@ Schema, which a drift test compares byte for byte.
 - A proposal passes `checkSourcingProposalForSave` in
   `packages/application/src/sourcing-proposal-check.ts`: the payload schema,
   grounding, a re-parse after names are regrounded, no age or gender word in any
-  query variant (`queryPlanMentionsProtectedAttribute`), and a projected cost
-  inside the run cap. Age and gender the Member asked for are requirements, never
-  query text.
+  query variant (`queryPlanMentionsProtectedAttribute`), the same screen over the
+  spec (`sourcingChecklistV2ProtectedAttributeFindings`), and a projected cost
+  inside the run cap. Age and gender the Member asked for are requirements with
+  origin `member`, never query text. A requirement of any other origin may not
+  use `estimated_age` or `inferred_gender` or a judgement text asking for an age
+  or gender, and no preference may, because a preference carries no origin
+  (`spec_protected_attribute`). A `member` requirement is left alone; the
+  application cannot check that the Member really asked. A company the persona
+  already names keeps the name it has there, and a lookup of the turn overrides
+  it.
 - The version's display texts come from `renderSourcingChecklistV2Text` in
   `packages/application/src/sourcing-workspace.ts`. The completion door
   `private.complete_sourcing_chat_turn` stores the intent, envelope version,
   components, `prompt_text`, the query plan copy and the dollar cost. The
-  database refuses a plan that differs from the spec's own.
+  database refuses a plan that differs from the spec's own. A spec equal to the
+  base version's is unchanged only when its persona text is too, so new text on
+  an unchanged spec writes a version. A rejected envelope is stored on the failed
+  run only when its `jsonb` text fits the failure door's 20,000 bytes.
 - The request door accepts an answer as an option or, for a question that allows
   it, the Member's words (1 to 500 characters). The stored answer carries `text`
   and no option or label.
@@ -145,10 +159,10 @@ composed in `apps/workflows/src/app/api/inngest/route.ts` from
 A search-provider turn offers `company_lookup` and hosted `web_search`, and only
 when `EXA_API_KEY` is set. Without it the model is offered no tool.
 
-| Tool             | Provider call                        | Per-turn cap                      | Output and grounding                                                                                                                               |
-| ---------------- | ------------------------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `company_lookup` | Exa company search through the port. | Ten lookups, inside twelve calls. | Returns id, name, headcount, funding, latest round, founding year and city. Ids with a usable name become the turn's grounded set. Cost is summed. |
-| `web_search`     | OpenAI hosted tool, run server-side. | Two, inside the twelve calls.     | Finds names only. Names must be grounded by a lookup. Sources are normalized by `normalizePublicSourceUrl` and stored in `web_sources_json`.       |
+| Tool             | Provider call                        | Per-turn cap                                   | Output and grounding                                                                                                                               |
+| ---------------- | ------------------------------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `company_lookup` | Exa company search through the port. | Ten lookups, inside twelve calls, per attempt. | Returns id, name, headcount, funding, latest round, founding year and city. Ids with a usable name become the turn's grounded set. Cost is summed. |
+| `web_search`     | OpenAI hosted tool, run server-side. | Two, inside the twelve calls.                  | Finds names only. Names must be grounded by a lookup. Sources are normalized by `normalizePublicSourceUrl` and stored in `web_sources_json`.       |
 
 The previous provider's tools stay in the executor and are offered to no new
 turn: `resolve`, `explore_values`, `preview_people`, `find_companies` and
@@ -159,14 +173,23 @@ turn: `resolve`, `explore_values`, `preview_people`, `find_companies` and
 - Every Exa lookup passes the shared gate `app.exa_rate_gate` through
   `private.admit_exa_request`, adapted by
   `packages/database/src/sourcing-chat-exa-admission.ts`. A gate that is a moment
-  from open is waited for. A 429's Retry-After is recorded with
+  from open is waited for. A 429's Retry-After (five seconds when it names none) is recorded with
   `private.record_exa_rate_cooldown`. A call is never retried, because Exa has
   no idempotency key.
-- The gate carries no claim fence. The executor writes progress before the first
-  lookup of a round, and `private.record_sourcing_chat_turn_progress` fences on
-  the claim token, so a stopped or taken-over turn reaches no provider.
-- Dollars spent are written with the progress as `cost_micro_usd`, kept as the
-  largest value written, so a failed turn keeps its spend.
+- The gate carries no claim fence. The executor writes progress before each
+  lookup, and `private.record_sourcing_chat_turn_progress` fences on the claim
+  token, so a stopped or taken-over turn dispatches no further company lookup
+  after its next lookup. The hosted `web_search` runs inside the OpenAI call and
+  is not fenced before it starts; a round that shows the claim gone ends the turn.
+- The caps (ten lookups, two web searches, twelve calls) belong to one attempt.
+  A retried turn starts a fresh executor, so its attempts together may spend
+  more; the Inngest retry count bounds that.
+- Each lookup that reports a cost adds it to `cost_micro_usd` through
+  `private.record_sourcing_chat_turn_spend`, keyed by job id and not fenced by
+  the claim token, because Exa was paid whatever happened to the claim.
+  Completion keeps the larger of the stored value and the attempt's own total, so
+  it never lowers what the lookups added. A 429 with no Retry-After records a
+  five-second cooldown.
 - Tool results reach the model wrapped as `{"untrustedToolResult": ...}`. They
   never enter events, step results or logs. The job description, Brains, earlier
   turns and answers are quoted under `untrustedRequest`.

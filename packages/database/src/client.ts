@@ -3602,6 +3602,18 @@ export function createDatabase(
         ...arguments_,
       );
     },
+    recordSourcingChatTurnSpend: async (
+      ...arguments_: Parameters<
+        SourcingChatTurnEnvelopeStore["recordSourcingChatTurnSpend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurnEnvelope.recordSourcingChatTurnSpend(
+        ...arguments_,
+      );
+    },
     recordSourcingSystemTurn: async (
       ...arguments_: Parameters<
         SourcingChatTurnEnvelopeStore["recordSourcingSystemTurn"]
