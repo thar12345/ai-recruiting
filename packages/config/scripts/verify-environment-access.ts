@@ -74,6 +74,7 @@ const REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS = new Map<
 
 const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/crust-probe.ts",
+  "packages/config/src/exa-probe.ts",
   "packages/config/src/backup.ts",
   "packages/config/src/dataset.ts",
   "packages/config/src/staging-backup.ts",
@@ -522,6 +523,7 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
     ]),
   ],
   ["packages/config/src/crust-probe.ts", new Set(["CRUSTDATA_API_KEY"])],
+  ["packages/config/src/exa-probe.ts", new Set(["EXA_API_KEY"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
   [
     "apps/web/src/instrumentation-client.ts",
@@ -1757,6 +1759,10 @@ function verifyRuleFixtures(): number {
         "const environment = { CRUSTDATA_API_KEY: process.env.CRUSTDATA_API_KEY };",
     },
     {
+      path: "packages/config/src/exa-probe.ts",
+      source: "const environment = { EXA_API_KEY: process.env.EXA_API_KEY };",
+    },
+    {
       path: "scripts/providers/crustdata-probe.ts",
       source:
         "const args = process.argv; const input = process.stdin; process.stdout.write(args.join()); process.exitCode = 0;",
@@ -2000,6 +2006,10 @@ function verifyRuleFixtures(): number {
     },
     {
       path: "packages/config/src/crust-probe.ts",
+      source: "const key = process.env.DATABASE_URL;",
+    },
+    {
+      path: "packages/config/src/exa-probe.ts",
       source: "const key = process.env.DATABASE_URL;",
     },
     {
