@@ -312,7 +312,7 @@ describe("SourcingChatList", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "New persona" }));
       await screen.findByRole("alert");
-      asked = composerFocus.consume();
+      asked = composerFocus.consume(composerFocus.enter());
 
       expect(asked).toBe(false);
     });
@@ -332,7 +332,7 @@ describe("SourcingChatList", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "New persona" }));
       await waitFor(() => expect(mocks.create).toHaveBeenCalled());
-      asked = composerFocus.consume();
+      asked = composerFocus.consume(composerFocus.enter());
       expect(asked).toBe(true);
       await act(async () => settle({ status: "idle" }));
     });
