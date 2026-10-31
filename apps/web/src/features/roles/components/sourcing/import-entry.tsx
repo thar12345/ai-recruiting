@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef } from "react";
+import { useActionState, useId, useRef } from "react";
 
 import { CircleAlertIcon, LoaderCircleIcon, UserPlusIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -18,8 +18,12 @@ import { importLinkedInProfilesAction } from "@/features/roles/linkedin-import-a
 import type { LinkedInImportRowDisplay } from "@/features/roles/linkedin-import-view-model";
 import type { SourcingImportEntryView } from "@/features/roles/sourcing-view-model";
 
-import { CandidateCardsComponent } from "./candidate-cards-component";
+import {
+  CandidateCardsComponent,
+  EarlierRunCards,
+} from "./candidate-cards-component";
 import type { ChatComponentCards } from "./chat-component";
+import { TryAgainButton } from "./components/run-status";
 import { useSourcingPollHold } from "./sourcing-status-poller";
 
 const errorKeys = {
@@ -87,6 +91,10 @@ function ReasonText({ row }: Readonly<{ row: LinkedInImportRowDisplay }>) {
   return null;
 }
 
+/** Why the chat cannot start an import now; the words are `retryBlocked.*`. */
+export type ImportRetryBlockedReason =
+  "busy" | "importActive" | "notApproved" | "readOnly";
+
 /**
  * One LinkedIn import in the chat: what became of the URLs, then the people it
  * made candidates as cards the Member approves or rejects. An import writes no
@@ -97,18 +105,25 @@ function ReasonText({ row }: Readonly<{ row: LinkedInImportRowDisplay }>) {
  */
 export function ImportEntry({
   cards,
+  cardsMode,
   entry,
-  retryDisabled,
+  retryBlockedReason,
   roleId,
 }: Readonly<{
   cards: ChatComponentCards | undefined;
+  /** `eager`: the page read this import's cards. `lazy`: an older import,
+   * whose cards are read when the Member opens its group. */
+  cardsMode: "eager" | "lazy";
   entry: SourcingImportEntryView;
-  /** The chat cannot start an import now: it is read-only, or the Role's
-   * approval has moved on from the chat's current proposal. */
-  retryDisabled: boolean;
+  /** Why the chat cannot start an import now, or null when it can: another
+   * import is running, the Role's approval has moved on from the chat's
+   * current proposal, the agent is answering, or the chat is read-only. */
+  retryBlockedReason: ImportRetryBlockedReason | null;
   roleId: string;
 }>) {
   const t = useTranslations("Product.Role.sourcing.components.import");
+  const tCards = useTranslations("Product.Role.sourcing.components.cards");
+  const retryHintId = useId();
   const idempotencyKey = useRef<string | null>(null);
   const [state, retryAction, pending] = useActionState(
     async (
@@ -126,6 +141,11 @@ export function ImportEntry({
   );
   useSourcingPollHold(pending);
 
+  // The scoring repair names the run's latest evaluation job, which only the
+  // cards the page read carry.
+  const runCards = cards?.data[entry.runId];
+  const repairJobId =
+    runCards?.status === "ready" ? runCards.run.evaluationJobId : undefined;
   const listed = entry.rows.filter((row) => row.detail.kind !== "imported");
   const retryCount = entry.retryUrls.length;
   const date = new Date(entry.createdAt);
@@ -158,14 +178,45 @@ export function ImportEntry({
         </p>
       </div>
 
-      {entry.showsCards ? (
+      {entry.scoringIncomplete ? (
+        <div className="flex flex-col items-start gap-2">
+          <p className="type-caption text-muted-foreground" role="status">
+            {t("judgingIncomplete")}
+          </p>
+          {repairJobId === undefined || cards === undefined ? null : (
+            <TryAgainButton
+              evaluationJobId={repairJobId}
+              repair
+              roleId={roleId}
+              runId={entry.runId}
+              threadId={entry.strategyId}
+            />
+          )}
+        </div>
+      ) : null}
+
+      {!entry.showsCards ? null : cardsMode === "eager" ? (
         <CandidateCardsComponent
           data={cards?.data[entry.runId]}
           env={cards?.env}
           turnId={null}
           watchRun={false}
         />
-      ) : null}
+      ) : (
+        <EarlierRunCards
+          env={cards?.env}
+          label={tCards("headingImport", {
+            count: entry.summary.importedCount,
+          })}
+          run={{
+            runId: entry.runId,
+            runNumber: entry.runNumber,
+            turnId: null,
+            undecidedCount: entry.summary.importedCount,
+          }}
+          turnId={null}
+        />
+      )}
 
       {listed.length === 0 ? null : (
         <ul
@@ -193,7 +244,10 @@ export function ImportEntry({
           <Button
             aria-busy={pending}
             className="min-h-11 lg:min-h-0"
-            disabled={pending || retryDisabled}
+            aria-describedby={
+              retryBlockedReason === null ? undefined : retryHintId
+            }
+            disabled={pending || retryBlockedReason !== null}
             size="sm"
             type="submit"
             variant="outline"
@@ -209,6 +263,11 @@ export function ImportEntry({
             )}
             {pending ? t("retrying") : t("retry", { count: retryCount })}
           </Button>
+          {retryBlockedReason === null ? null : (
+            <p className="type-caption text-muted-foreground" id={retryHintId}>
+              {t(`retryBlocked.${retryBlockedReason}`)}
+            </p>
+          )}
           <ImportRefusal state={state} />
         </form>
       )}

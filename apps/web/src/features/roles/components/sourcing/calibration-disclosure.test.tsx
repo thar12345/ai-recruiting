@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ label: vi.fn() }));
@@ -21,6 +22,7 @@ import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibrat
 import type { SourcingCalibrationView } from "@/features/roles/sourcing-calibration-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { CalibrationDisclosure } from "./calibration-disclosure";
+import { CalibrationLabelsProvider } from "./calibration-labels";
 
 const copy = englishMessages.Product.Role.sourcing.calibration;
 const verdicts = englishMessages.Product.Role.sourcing.results.why.verdict;
@@ -98,7 +100,11 @@ describe("CalibrationDisclosure", () => {
   });
 
   it("is a closed row headed with the count to label, and shows no sample", () => {
-    renderWithIntl(<CalibrationDisclosure data={ready()} roleId={roleId} />);
+    renderWithIntl(
+      <CalibrationLabelsProvider>
+        <CalibrationDisclosure data={ready()} roleId={roleId} />
+      </CalibrationLabelsProvider>,
+    );
 
     const { inline, sheet } = triggers("Calibration (3 to label)");
     expect(inline).toHaveAttribute("aria-expanded", "false");
@@ -109,7 +115,11 @@ describe("CalibrationDisclosure", () => {
   });
 
   it("opens in place with the card, one sample per row, and closes again", () => {
-    renderWithIntl(<CalibrationDisclosure data={ready()} roleId={roleId} />);
+    renderWithIntl(
+      <CalibrationLabelsProvider>
+        <CalibrationDisclosure data={ready()} roleId={roleId} />
+      </CalibrationLabelsProvider>,
+    );
     const { inline } = triggers("Calibration (3 to label)");
 
     fireEvent.click(inline);
@@ -159,7 +169,11 @@ describe("CalibrationDisclosure", () => {
   });
 
   it("opens a sheet below lg, names it, and returns focus to its row on Escape", async () => {
-    renderWithIntl(<CalibrationDisclosure data={ready()} roleId={roleId} />);
+    renderWithIntl(
+      <CalibrationLabelsProvider>
+        <CalibrationDisclosure data={ready()} roleId={roleId} />
+      </CalibrationLabelsProvider>,
+    );
     const { sheet } = triggers("Calibration (3 to label)");
 
     fireEvent.click(sheet);
@@ -184,7 +198,11 @@ describe("CalibrationDisclosure", () => {
       sampleId: sample(1).sampleId,
       status: "success",
     });
-    renderWithIntl(<CalibrationDisclosure data={ready()} roleId={roleId} />);
+    renderWithIntl(
+      <CalibrationLabelsProvider>
+        <CalibrationDisclosure data={ready()} roleId={roleId} />
+      </CalibrationLabelsProvider>,
+    );
     const { inline } = triggers("Calibration (3 to label)");
     fireEvent.click(inline);
 
@@ -212,5 +230,124 @@ describe("CalibrationDisclosure", () => {
     expect(within(again).getByRole("status")).toHaveTextContent(copy.labelled);
     expect(within(again).queryByRole("radio")).toBeNull();
     expect(mocks.label).toHaveBeenCalledOnce();
+  });
+
+  describe("what the row counts across refreshes and remounts", () => {
+    async function labelCard(name: string) {
+      const card = screen.getByRole("article", { name });
+      fireEvent.click(
+        within(
+          within(card).getByRole("group", { name: "Seems ambitious" }),
+        ).getByRole("radio", { name: verdicts.met }),
+      );
+      fireEvent.click(
+        within(
+          within(card).getByRole("group", { name: copy.overall.legend }),
+        ).getByRole("radio", { name: copy.overall.yes }),
+      );
+      await act(async () => {
+        fireEvent.click(
+          within(card).getByRole("button", { name: copy.submit }),
+        );
+      });
+    }
+
+    /** A page that can be refreshed to newer data and whose row can be
+     * unmounted, as the phone drawer's list is, with the labels held above. */
+    function Page({
+      next,
+      first,
+    }: Readonly<{
+      first: SourcingCalibrationData;
+      next: SourcingCalibrationData;
+    }>) {
+      const [data, setData] = useState(first);
+      const [shown, setShown] = useState(true);
+      return (
+        <CalibrationLabelsProvider>
+          <button onClick={() => setData(next)} type="button">
+            refresh
+          </button>
+          <button onClick={() => setShown((value) => !value)} type="button">
+            toggle
+          </button>
+          {shown ? <CalibrationDisclosure data={data} roleId={roleId} /> : null}
+        </CalibrationLabelsProvider>
+      );
+    }
+
+    beforeEach(() => {
+      mocks.label.mockResolvedValue({
+        labelCount: 2,
+        sampleId: sample(1).sampleId,
+        status: "success",
+      });
+    });
+
+    it("counts a label once after the page refreshes with the door's own count", async () => {
+      // The refreshed read already leaves the labelled sample out and says two
+      // remain; subtracting the Member's label again would say one.
+      renderWithIntl(
+        <Page
+          first={ready()}
+          next={ready({
+            labelledByYouCount: 1,
+            remainingCount: 2,
+            samples: [sample(2), sample(3)],
+          })}
+        />,
+      );
+      fireEvent.click(triggers("Calibration (3 to label)").inline);
+      await labelCard("Sample Person 1");
+      expect(triggers("Calibration (2 to label)").inline).toBeDefined();
+
+      fireEvent.click(screen.getByRole("button", { name: "refresh" }));
+
+      expect(triggers("Calibration (2 to label)").inline).toBeDefined();
+      expect(screen.queryByText("Calibration (1 to label)")).toBeNull();
+      expect(
+        screen.getByText("2 left to label · 1 labelled by you"),
+      ).toBeVisible();
+    });
+
+    it("never says every sample is labelled while one is still open", async () => {
+      renderWithIntl(
+        <Page
+          first={ready({ samples: [sample(1), sample(2)] })}
+          next={ready()}
+        />,
+      );
+      fireEvent.click(triggers("Calibration (2 to label)").inline);
+
+      await labelCard("Sample Person 1");
+
+      expect(screen.queryByText(copy.empty.allLabelled.title)).toBeNull();
+      expect(triggers("Calibration (1 to label)").inline).toBeDefined();
+
+      await labelCard("Sample Person 2");
+
+      expect(
+        screen.getByText(copy.empty.allLabelled.title, { selector: "p" }),
+      ).toBeVisible();
+    });
+
+    it("keeps a labelled sample confirmed when the row is unmounted and mounted again", async () => {
+      renderWithIntl(<Page first={ready()} next={ready()} />);
+      fireEvent.click(triggers("Calibration (3 to label)").inline);
+      await labelCard("Sample Person 1");
+
+      fireEvent.click(screen.getByRole("button", { name: "toggle" }));
+      expect(screen.queryByRole("region", { name: copy.title })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "toggle" }));
+
+      expect(triggers("Calibration (2 to label)").inline).toBeDefined();
+      fireEvent.click(triggers("Calibration (2 to label)").inline);
+      const again = screen.getByRole("article", { name: "Sample Person 1" });
+      expect(within(again).getByRole("status")).toHaveTextContent(
+        copy.labelled,
+      );
+      expect(within(again).queryByRole("radio")).toBeNull();
+      expect(mocks.label).toHaveBeenCalledOnce();
+    });
   });
 });

@@ -12,6 +12,7 @@ import {
   type ExaCardRow,
 } from "./sourcing-cards-fixture";
 import {
+  chatLink,
   chatList,
   drawerStrip,
   hasHorizontalOverflow,
@@ -139,6 +140,20 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     );
     await expect(region.locator("[data-slot=badge]")).toHaveCount(0);
     await expect(region.getByRole("radio", { checked: true })).toHaveCount(0);
+    // The sample fits the 16rem column: nothing in the card scrolls sideways
+    // or runs out past the column's edge.
+    expect(
+      await region.evaluate(
+        (element) => element.scrollWidth > element.clientWidth,
+      ),
+    ).toBe(false);
+    const column = await chatList(page).boundingBox();
+    const firstCard = await articles.first().boundingBox();
+    expect(column).not.toBeNull();
+    expect(firstCard).not.toBeNull();
+    expect(firstCard!.x + firstCard!.width).toBeLessThanOrEqual(
+      column!.x + column!.width + 1,
+    );
     await testInfo.attach("calibration-card-1280", {
       body: await region.screenshot({ animations: "disabled" }),
       contentType: "image/png",
@@ -194,6 +209,32 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
       body: await card.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });
+
+    // Closing the card and opening it again keeps the confirmation: the sample
+    // is not offered a second time.
+    await row.click();
+    await row.click();
+    await expect(
+      articles.filter({ hasText: labelledName }).getByRole("status"),
+    ).toHaveText(copy.labelled);
+    await expect(
+      articles.filter({ hasText: labelledName }).getByRole("radio"),
+    ).toHaveCount(0);
+
+    // A refresh without a reload, as the status poll does (the chat's own link
+    // asks the server for the page again): the count stays what the door says,
+    // so the label is not taken off it a second time.
+    const refreshed = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).searchParams.has("_rsc"),
+    );
+    await chatLink(page, threads.untitled).click();
+    await refreshed;
+    await expect(row).toHaveText(rowName(sampled.length - 1));
+    await expect(
+      region.getByText(countsLine(sampled.length - 1, 1), { exact: true }),
+    ).toBeVisible();
 
     // One row for the judgement criterion plus the overall row for the Member
     // and none for the others, the sample's retention shortened to 30 days from
@@ -425,5 +466,47 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     await expect(sheet).toBeHidden();
     await expect(drawer).toBeVisible();
     await expect(row).toBeFocused();
+
+    // Labels are held above the drawer: label a sample, close the sheet and the
+    // drawer, open them again, and the sample is confirmed, not offered again.
+    await row.click();
+    const card = sheet.getByRole("article").first();
+    const labelledName = await card
+      .getByRole("heading", { level: 3 })
+      .innerText();
+    await card
+      .getByRole("group", { name: judgedCriterion })
+      .getByRole("radio", { exact: true, name: verdict.met })
+      .check();
+    await card
+      .getByRole("group", { name: copy.overall.legend })
+      .getByRole("radio", { name: copy.overall.yes })
+      .check();
+    await card.getByRole("button", { name: copy.submit }).click();
+    await expect(card.getByRole("status")).toHaveText(copy.labelled);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+
+    await drawerStrip(page).click();
+    const reopened = page.getByRole("dialog", {
+      exact: true,
+      name: threads.navLabel,
+    });
+    const reopenedRow = reopened.getByRole("button", {
+      name: rowName(sampled.length - 1),
+    });
+    await expect(reopenedRow).toBeVisible();
+    await reopenedRow.click();
+    const again = page.getByRole("dialog", {
+      exact: true,
+      name: copy.disclosure.sheetTitle,
+    });
+    const confirmed = again
+      .getByRole("article")
+      .filter({ hasText: labelledName });
+    await expect(confirmed.getByRole("status")).toHaveText(copy.labelled);
+    await expect(confirmed.getByRole("radio")).toHaveCount(0);
   });
 });

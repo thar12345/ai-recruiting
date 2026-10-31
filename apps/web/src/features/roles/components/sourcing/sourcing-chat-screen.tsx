@@ -1,13 +1,13 @@
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
-import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import type {
   SourcingChatCardsData,
   SourcingReviewActor,
 } from "@/features/roles/sourcing-chat-cards-data";
 
-import { CalibrationDisclosure } from "./calibration-disclosure";
+import { CalibrationLabelsProvider } from "./calibration-labels";
 import { SourcingChat } from "./sourcing-chat";
 import { SourcingChatDrawer } from "./sourcing-chat-drawer";
 import { SourcingChatList } from "./sourcing-chat-list";
@@ -31,7 +31,7 @@ export function SourcingChatScreen({
   actor,
   archived,
   asOfUtc,
-  calibration = { status: "hidden" },
+  calibration = null,
   cards = {},
   data,
 }: {
@@ -43,9 +43,10 @@ export function SourcingChatScreen({
   archived: boolean;
   /** PRO-489. Today's UTC day, which measures a stint that has no end. */
   asOfUtc?: string | undefined;
-  /** PRO-491. The Role's Calibration samples, which close the chat list
-   * column in every chat; hidden when the Role is not one the tab shows. */
-  calibration?: SourcingCalibrationData;
+  /** PRO-491. The Calibration row that closes the chat list column in every
+   * chat. The page hands it in already inside a Suspense boundary of its own,
+   * so the samples never hold up the chat. */
+  calibration?: ReactNode;
   /** PRO-489. The candidate cards the page read, by run id. */
   cards?: Readonly<Record<string, SourcingChatCardsData>>;
   data: SourcingWorkspaceData;
@@ -57,10 +58,7 @@ export function SourcingChatScreen({
   }
 
   const { view } = data;
-  const footer =
-    calibration.status === "hidden" ? null : (
-      <CalibrationDisclosure data={calibration} roleId={view.roleId} />
-    );
+  const footer = calibration;
   const activeTurn = view.activeTurn;
   const otherChatBusy = view.threads.some(
     (thread) =>
@@ -110,38 +108,41 @@ export function SourcingChatScreen({
               }
         }
       >
-        <div className="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
-          <div className="hidden min-w-0 flex-col lg:flex lg:border-r lg:pr-4">
-            <SourcingChatList
-              footer={footer}
-              roleArchived={archived}
-              view={view}
-            />
-          </div>
-          <div className="flex min-w-0 flex-col gap-3">
-            <div className="lg:hidden">
-              <SourcingChatDrawer
+        <CalibrationLabelsProvider>
+          <div className="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+            <div className="hidden min-w-0 flex-col lg:flex lg:border-r lg:pr-4">
+              <SourcingChatList
                 footer={footer}
                 roleArchived={archived}
                 view={view}
               />
             </div>
-            <SourcingThreadNotice
-              notFound={view.threadNotFound}
-              threadId={view.threadId}
-            />
-            {/* Keyed by chat so a draft message, a refusal or a scroll
+            <div className="flex min-w-0 flex-col gap-3">
+              <div className="lg:hidden">
+                <SourcingChatDrawer
+                  footer={footer}
+                  roleArchived={archived}
+                  view={view}
+                />
+              </div>
+              <SourcingThreadNotice
+                notFound={view.threadNotFound}
+                threadId={view.threadId}
+              />
+              {/* Keyed by chat so a draft message, a refusal or a scroll
                   position never carries from one chat to the next. */}
-            <SourcingChat
-              actor={actor}
-              archived={archived}
-              asOfUtc={asOfUtc}
-              cards={cards}
-              key={view.threadId ?? "no-thread"}
-              view={view}
-            />
+              <SourcingChat
+                actor={actor}
+                archived={archived}
+                asOfUtc={asOfUtc}
+                cards={cards}
+                importInFlight={activeImport !== null}
+                key={view.threadId ?? "no-thread"}
+                view={view}
+              />
+            </div>
           </div>
-        </div>
+        </CalibrationLabelsProvider>
       </SourcingStatusPoller>
     </section>
   );

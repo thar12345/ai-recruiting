@@ -229,14 +229,15 @@ test.describe("importing LinkedIn profiles through the composer (PRO-491)", () =
     ]);
     expect(settled.completion).toBe("completed");
 
-    await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await sourcingWorkspace(page);
+    // The page follows the import by itself: the status poll sees it finish and
+    // refreshes the chat, with no reload, so the entry moves from progress to
+    // its summary and the cards arrive.
     const done = importEntry(page);
     await expect(
       done.getByText(
         "2 imported · 1 already on this role · 1 suppressed · 1 failed",
       ),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 20_000 });
 
     // The imported people are cards under the import's own heading, the one
     // who fell short in the near-miss group; the URLs that were not imported

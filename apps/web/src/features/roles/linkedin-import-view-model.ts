@@ -75,9 +75,14 @@ export type LinkedInImportDisplay = Readonly<{
   rows: readonly LinkedInImportRowDisplay[];
   runId: string;
   runNumber: number;
+  /** The run failed because judging some of its profiles ran out. The people
+   * it did persist are still candidates, and the scoring repair can judge the
+   * rest. */
+  scoringIncomplete: boolean;
   settledCount: number;
-  /** Whether the import's candidates are cards in the chat: the run finished
-   * or is being judged, and at least one profile became a candidate. */
+  /** Whether the import's candidates are cards in the chat: the run finished,
+   * is being judged or failed only in judging, and at least one profile became
+   * a candidate. */
   showsCards: boolean;
   strategyId: string;
   summary: Readonly<{
@@ -173,6 +178,10 @@ function toRow(row: LinkedInImportRowView): LinkedInImportRowDisplay {
   }
 }
 
+/** The failure code of a run whose only failure is unfinished judging, which
+ * the results door still reads as it does a completed run's. */
+const scoringIncompleteCode = "sourcing_scoring_incomplete";
+
 /** The run statuses whose candidates the results door reads. */
 const readableRunStatuses: ReadonlySet<string> = new Set([
   "completed",
@@ -190,6 +199,9 @@ export function toLinkedInImportDisplays(
       const failedCount = rows.filter(
         (row) => row.detail.kind === "failure",
       ).length;
+      const scoringIncomplete =
+        importView.runStatus === "failed" &&
+        importView.failureCode === scoringIncompleteCode;
       const inFlight =
         importView.runStatus === "queued" ||
         importView.runStatus === "running" ||
@@ -208,9 +220,11 @@ export function toLinkedInImportDisplays(
         rows: Object.freeze(rows),
         runId: importView.runId,
         runNumber: importView.runNumber,
+        scoringIncomplete,
         settledCount: rows.filter((row) => !row.inFlight).length,
         showsCards:
-          readableRunStatuses.has(importView.runStatus) &&
+          (readableRunStatuses.has(importView.runStatus) ||
+            scoringIncomplete) &&
           importView.rows.some((row) => row.outcome === "imported"),
         strategyId: importView.strategyId,
         summary: Object.freeze({

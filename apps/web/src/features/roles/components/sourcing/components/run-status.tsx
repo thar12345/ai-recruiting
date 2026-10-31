@@ -241,7 +241,7 @@ function StopSearchButton({
 
 /** Asks for the same approved search again, or, when only the judging of some
  * profiles failed, for the repair that judges just those. */
-function TryAgainButton({
+export function TryAgainButton({
   evaluationJobId,
   repair,
   roleId,

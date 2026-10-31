@@ -1295,7 +1295,7 @@
             "actionDisabled": "Import profiles",
             "importing": "Importing",
             "sendInstead": "Send to the agent instead",
-            "hint": "Enter to import · Shift+Enter for a new line",
+            "hint": "Enter fetches and imports {count, plural, one {# profile} other {# profiles}} from LinkedIn · Shift+Enter for a new line",
             "approveFirst": "Approve the proposal to import these profiles. You can still send them to the agent.",
             "validation": {
               "empty": "Paste at least one LinkedIn profile URL.",
@@ -1354,7 +1354,15 @@
               "specInvalid": "The checklist could not be applied",
               "retriesExhausted": "The import stopped before this URL",
               "roleInactive": "The role stopped being active"
-            }
+            },
+            "overLimitHint": "Line {line, number} is past the limit of {max, number} profiles, so Enter does nothing. Remove some to import them.",
+            "retryBlocked": {
+              "importActive": "Another import is still running. Retry when it finishes.",
+              "notApproved": "Approve the proposal to retry these URLs.",
+              "busy": "The agent is answering. Retry when it has finished.",
+              "readOnly": "This chat is read-only, so these URLs can't be retried here."
+            },
+            "judgingIncomplete": "Judging some of these profiles didn't finish. The people below are listed without a verdict for them; judging can be tried again."
           }
         }
       },

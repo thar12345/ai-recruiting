@@ -41,6 +41,7 @@ function importView(
     completedAt: "2026-10-19T12:00:00.000Z",
     createdAt: "2026-10-19T11:00:00.000Z",
     failedRowCount: 0,
+    failureCode: null,
     importId: "00000000-0000-4000-8000-000000000206",
     importedByName: "Synthetic Operator",
     rowCount: rows.length,
@@ -241,6 +242,37 @@ describe("toLinkedInImportDisplays imports", () => {
       expect(shown?.showsCards).toBe(expected);
     },
   );
+
+  it.each([
+    ["sourcing_scoring_incomplete", true, true],
+    ["workflow_retries_exhausted", false, false],
+    [null, false, false],
+  ] as const)(
+    "reads a failed run with code %s as scoring incomplete %s, showing its cards %s",
+    (failureCode, scoringIncomplete, showsCards) => {
+      const [shown] = toLinkedInImportDisplays([
+        importView([row()], {
+          failureCode,
+          runStatus: "failed",
+          status: "failed",
+        }),
+      ]);
+      expect(shown?.scoringIncomplete).toBe(scoringIncomplete);
+      expect(shown?.showsCards).toBe(showsCards);
+      expect(shown?.inFlight).toBe(false);
+    },
+  );
+
+  it("shows no cards for a scoring-incomplete run that imported no one", () => {
+    const [shown] = toLinkedInImportDisplays([
+      importView([row({ outcome: "failed", errorCode: "profile_not_found" })], {
+        failureCode: "sourcing_scoring_incomplete",
+        runStatus: "failed",
+      }),
+    ]);
+    expect(shown?.scoringIncomplete).toBe(true);
+    expect(shown?.showsCards).toBe(false);
+  });
 
   it("carries a missing imported-by name as null", () => {
     const [shown] = toLinkedInImportDisplays([

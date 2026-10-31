@@ -1998,6 +1998,7 @@ describe("SourcingChat LinkedIn import (PRO-491)", () => {
       ],
       runId: "99999999-9999-4999-8999-999999999993",
       runNumber: 6,
+      scoringIncomplete: false,
       settledCount: 1,
       showsCards: false,
       strategyId: soleThreadView.threadId,
@@ -2097,7 +2098,60 @@ describe("SourcingChat LinkedIn import (PRO-491)", () => {
     expect(
       screen.queryByRole("button", { name: "Send" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/Enter to import/u)).toBeVisible();
+    expect(
+      screen.getByText("Enter fetches and imports 3 profiles from LinkedIn", {
+        exact: false,
+      }),
+    ).toBeVisible();
+  });
+
+  it("tells a screen reader what Enter now does, through the composer's description and a polite status", () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    const composerField = screen.getByLabelText(composerLabel);
+    expect(composerField).toHaveAccessibleDescription(
+      "Enter to send · Shift+Enter for a new line",
+    );
+
+    paste(threeUrls);
+
+    expect(composerField).toHaveAccessibleDescription(
+      /^Enter fetches and imports 3 profiles from LinkedIn/u,
+    );
+    expect(
+      screen.getByText(/^Enter fetches and imports 3 profiles/u),
+    ).toHaveAttribute("role", "status");
+  });
+
+  it("says why Enter does nothing past fifty URLs, in the composer's description", () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(
+      Array.from({ length: 51 }, (_, index) => profile(`p-${index}`)).join(
+        "\n",
+      ),
+    );
+    expect(screen.getByLabelText(composerLabel)).toHaveAccessibleDescription(
+      /so Enter does nothing/u,
+    );
+  });
+
+  it("drops a refused import's message when the URLs are sent to the agent instead", async () => {
+    importLinkedInProfilesAction.mockResolvedValue({
+      code: "import-active",
+      status: "error",
+    });
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(threeUrls);
+    fireEvent.click(screen.getByRole("button", { name: "Import 3 profiles" }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Send to the agent instead" }),
+    );
+
+    await waitFor(() =>
+      expect(sendSourcingMessageAction).toHaveBeenCalledOnce(),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("says one profile in the singular", () => {
@@ -2194,7 +2248,9 @@ describe("SourcingChat LinkedIn import (PRO-491)", () => {
       screen.getByRole("button", { name: "Import profiles" }),
     ).toBeDisabled();
     expect(
-      screen.getByText("Line 51 is past the limit of 50 profiles."),
+      screen.getByText(
+        "Line 51 is past the limit of 50 profiles, so Enter does nothing. Remove some to import them.",
+      ),
     ).toBeVisible();
     fireEvent.keyDown(screen.getByLabelText(composerLabel), { key: "Enter" });
     expect(importLinkedInProfilesAction).not.toHaveBeenCalled();

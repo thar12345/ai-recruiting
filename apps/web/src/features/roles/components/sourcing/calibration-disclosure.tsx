@@ -20,8 +20,10 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
+import { calibrationRemaining } from "@/features/roles/sourcing-calibration-view-model";
 
 import { CalibrationCard } from "./calibration-card";
+import { useCalibrationLabels } from "./calibration-labels";
 
 /**
  * PRO-491. The Calibration card at the foot of the chat list column, closed
@@ -39,26 +41,25 @@ export function CalibrationDisclosure({
   roleId,
 }: Readonly<{ data: SourcingCalibrationData; roleId: string }>) {
   const t = useTranslations("Product.Role.sourcing.calibration");
-  const [labelled, setLabelled] = useState<readonly string[]>([]);
+  const { labelled, markLabelled } = useCalibrationLabels();
   const [open, setOpen] = useState(false);
 
   if (data.status === "hidden") return null;
 
+  // The door's remaining count already leaves out what the Member labelled
+  // before this page was read, so only a label given since, to a sample still
+  // listed, comes off it.
   const header =
     data.status === "ready" && data.view.labellable
       ? t("disclosure.header", {
-          count: Math.max(0, data.view.remainingCount - labelled.length),
+          count: calibrationRemaining(data.view, labelled),
         })
       : t("disclosure.headerNoCount");
   const card = (
     <CalibrationCard
       data={data}
       labelled={labelled}
-      onLabelled={(sampleId) =>
-        setLabelled((previous) =>
-          previous.includes(sampleId) ? previous : [...previous, sampleId],
-        )
-      }
+      onLabelled={markLabelled}
       roleId={roleId}
     />
   );

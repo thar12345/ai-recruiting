@@ -1,38 +1,27 @@
-import { screen, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import englishMessages from "../../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import {
-  CalibrationCardSkeleton,
+  CalibrationRowSkeleton,
   CandidateProfileSkeleton,
   SourcingSkeleton,
 } from "./sourcing-skeleton";
 
-const calibration = englishMessages.Product.Role.sourcing.calibration;
+describe("CalibrationRowSkeleton", () => {
+  it("is a busy placeholder of the closed row's height that says nothing and stills for reduced motion", () => {
+    const { container } = renderWithIntl(<CalibrationRowSkeleton />);
 
-describe("CalibrationCardSkeleton", () => {
-  it("draws the card's own heading and description with a busy body", () => {
-    renderWithIntl(<CalibrationCardSkeleton />);
-
-    const section = screen.getByRole("region", { name: calibration.title });
-    expect(section).toHaveAttribute("aria-busy", "true");
-    expect(
-      within(section).getByRole("heading", {
-        level: 2,
-        name: calibration.title,
-      }),
-    ).toBeVisible();
-    expect(within(section).getByText(calibration.description)).toBeVisible();
-  });
-
-  it("holds the height of the card's shortest state and stills for reduced motion", () => {
-    const { container } = renderWithIntl(<CalibrationCardSkeleton />);
-
+    const placeholder = container.querySelector(
+      '[data-slot="calibration-row-skeleton"]',
+    );
+    expect(placeholder).toHaveAttribute("aria-busy", "true");
+    expect(placeholder).toHaveTextContent("");
     const body = container.querySelector('[data-slot="skeleton"]');
     expect(body).toHaveAttribute("aria-hidden", "true");
-    expect(body).toHaveClass("min-h-36", "motion-reduce:animate-none");
+    expect(body).toHaveClass("h-11", "lg:h-8", "motion-reduce:animate-none");
   });
 });
 

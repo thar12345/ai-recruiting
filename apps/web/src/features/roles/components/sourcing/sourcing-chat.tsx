@@ -4,6 +4,7 @@ import {
   useActionState,
   useEffect,
   useLayoutEffect,
+  useId,
   useOptimistic,
   useRef,
   useState,
@@ -74,7 +75,11 @@ import {
 } from "./chat-component";
 import { EarlierRunCards } from "./candidate-cards-component";
 import { RunStatus } from "./components/run-status";
-import { ImportEntry, ImportRefusal } from "./import-entry";
+import {
+  ImportEntry,
+  ImportRefusal,
+  type ImportRetryBlockedReason,
+} from "./import-entry";
 import { currentRoleText } from "./sourcing-current-role-text";
 import { composerFocus, composerInputId } from "./sourcing-composer-focus";
 import {
@@ -681,6 +686,15 @@ function TurnEntry({
   );
 }
 
+/** The page reads the newest import's cards; an older import's are read when
+ * its group is opened. */
+function importCardsMode(
+  importId: string,
+  eagerImportId: string | undefined,
+): "eager" | "lazy" {
+  return importId === eagerImportId ? "eager" : "lazy";
+}
+
 /**
  * The Sourcing tab's chat: the transcript, the status of a turn in flight and
  * the composer. Everything the Member does here is a message, so a suggested
@@ -691,6 +705,7 @@ export function SourcingChat({
   archived: roleArchived,
   asOfUtc,
   cards,
+  importInFlight = false,
   view,
 }: {
   /** The signed-in Member, whom a decision on a card is shown as made by. */
@@ -700,6 +715,9 @@ export function SourcingChat({
   asOfUtc?: string | undefined;
   /** PRO-489. The candidate cards the page read, by run id. */
   cards?: Readonly<Record<string, SourcingChatCardsData>> | undefined;
+  /** PRO-491. An import is running on the Role, in this chat or another: a
+   * second one is refused until it finishes. */
+  importInFlight?: boolean;
   view: SourcingWorkspaceView;
 }) {
   // PRO-327: an archived chat is as read-only as an archived Role, with its
@@ -754,6 +772,7 @@ export function SourcingChat({
 
   const pendingMessage = optimisticMessage;
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerHintId = useId();
   const logRef = useRef<HTMLDivElement>(null);
   const connectionLost = useSourcingConnectionLost();
   const pollingStalled = useSourcingPollingStalled();
@@ -836,6 +855,8 @@ export function SourcingChat({
   const sendComposerMessage = () => {
     const trimmed = message.trim();
     if (trimmed.length === 0 || !canSend) return;
+    // An import refusal belongs to the press that caused it, not to this send.
+    setImportRefusalShown(false);
     setMessage("");
     dispatchSend(trimmed);
   };
@@ -903,6 +924,21 @@ export function SourcingChat({
 
   const turns = view.turns;
   const transcript = interleaveSourcingImports(turns, view.imports);
+  // The page reads only the newest import's cards; older imports' are read
+  // when their group is opened.
+  const eagerImportId = view.imports.findLast(
+    (entry) => entry.showsCards,
+  )?.importId;
+  const retryBlockedReason: ImportRetryBlockedReason | null =
+    archived || view.locked
+      ? "readOnly"
+      : importInFlight
+        ? "importActive"
+        : !approvedIsCurrent
+          ? "notApproved"
+          : !canSend
+            ? "busy"
+            : null;
   const activeTurn = view.activeTurn;
   const inFlight = pendingMessage !== null || activeTurn !== null;
   const newestCompletedId =
@@ -979,13 +1015,13 @@ export function SourcingChat({
     !archived && pendingMessage === null ? activeTurn : null;
   const importHint =
     importIntent.kind === "over_limit"
-      ? t("components.import.validation.overLimit", {
+      ? t("components.import.overLimitHint", {
           line: importIntent.line,
           max: importIntent.max,
         })
       : importIntent.kind === "import"
         ? approvedIsCurrent
-          ? t("components.import.hint")
+          ? t("components.import.hint", { count: importIntent.count })
           : t("components.import.approveFirst")
         : null;
   const disabledReason = roleArchived
@@ -1042,8 +1078,12 @@ export function SourcingChat({
                 >
                   <ImportEntry
                     cards={cardsProps}
+                    cardsMode={importCardsMode(
+                      item.entry.importId,
+                      eagerImportId,
+                    )}
                     entry={item.entry}
-                    retryDisabled={!approvedIsCurrent || !canSend}
+                    retryBlockedReason={retryBlockedReason}
                     roleId={view.roleId}
                   />
                 </li>
@@ -1170,6 +1210,7 @@ export function SourcingChat({
           <Textarea
             className="max-h-40 min-h-12 resize-none border-0 p-1 shadow-none dark:bg-transparent"
             disabled={!canSend}
+            aria-describedby={composerHintId}
             id={composerInputId}
             name="message"
             onChange={(event) => {
@@ -1184,7 +1225,13 @@ export function SourcingChat({
             value={message}
           />
           <div className="flex items-center justify-between gap-2">
-            <span className="type-caption text-muted-foreground">
+            {/* A polite status, so a screen reader hears that Enter now fetches
+                profiles when the paste turns the draft into an import. */}
+            <span
+              className="type-caption text-muted-foreground"
+              id={composerHintId}
+              role="status"
+            >
               {disabledReason ?? importHint ?? t("chat.inputHint")}
             </span>
             {stoppableTurn !== null ? (

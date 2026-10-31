@@ -11,6 +11,8 @@ import {
   loadSourcingActivationData,
   type SourcingActivationData,
 } from "@/features/roles/sourcing-activation-data";
+import { CalibrationSlot } from "@/features/roles/components/sourcing/calibration-slot";
+import { CalibrationRowSkeleton } from "@/features/roles/components/sourcing/sourcing-skeleton";
 import {
   loadSourcingCalibrationData,
   type SourcingCalibrationData,
@@ -27,7 +29,6 @@ import {
 import {
   loadLinkedInImportsData,
   loadLinkedInImportStatusData,
-  type LinkedInImportsData,
   type LinkedInImportStatusData,
 } from "@/features/roles/linkedin-import-data";
 import { toLinkedInImportDisplays } from "@/features/roles/linkedin-import-view-model";
@@ -76,7 +77,6 @@ async function SourcingSection({
   activation: activationRead,
   calibration: calibrationRead,
   importStatus: importStatusRead,
-  imports: importsRead,
   roleId,
   sourcing: sourcingRead,
   workspace: workspaceRead,
@@ -84,30 +84,29 @@ async function SourcingSection({
   activation: Promise<SourcingActivationData>;
   calibration: Promise<SourcingCalibrationData>;
   importStatus: Promise<LinkedInImportStatusData>;
-  imports: Promise<LinkedInImportsData>;
   roleId: string;
   sourcing: Promise<SourcingWorkspaceData>;
   workspace: Promise<RoleWorkspaceDataState>;
 }) {
-  const [
-    workspace,
-    loadedSourcing,
-    importStatus,
-    activation,
-    calibration,
-    imports,
-  ] = await Promise.all([
-    workspaceRead,
-    sourcingRead,
-    importStatusRead,
-    activationRead,
-    calibrationRead,
-    importsRead,
-  ]);
-  // An unreadable import list is read as none: the chat's own transcript does
-  // not depend on it, and the next poll or reload corrects the page.
+  const [workspace, loadedSourcing, importStatus, activation] =
+    await Promise.all([
+      workspaceRead,
+      sourcingRead,
+      importStatusRead,
+      activationRead,
+    ]);
+  // The chat's imports are read for the chat the workspace resolved, which the
+  // URL may not name. An unreadable list is read as none: the chat's own
+  // transcript does not depend on it, and the next poll or reload corrects the
+  // page.
+  const imports =
+    loadedSourcing.status === "ready"
+      ? await loadLinkedInImportsData(roleId, loadedSourcing.view.threadId)
+      : null;
   const importDisplays =
-    imports.status === "ready" ? toLinkedInImportDisplays(imports.imports) : [];
+    imports?.status === "ready"
+      ? toLinkedInImportDisplays(imports.imports)
+      : [];
   const sourcing: SourcingWorkspaceData =
     loadedSourcing.status === "ready"
       ? Object.freeze({
@@ -142,13 +141,22 @@ async function SourcingSection({
   // when the chat has no cards.
   const view = sourcing.status === "ready" ? sourcing.view : null;
   const cardsRun = view?.cardsRun ?? null;
-  const importCardRuns = (view?.imports ?? [])
-    .filter((entry) => entry.showsCards)
-    .map((entry) => ({
-      banded: true,
-      runId: entry.runId,
-      strategyVersionId: null,
-    }));
+  // Only the newest import's cards are read here; an older import's are read
+  // when the Member opens its group, as an earlier search's are, so a long
+  // chat of imports does not cost a read of each on every refresh.
+  const newestImportWithCards = (view?.imports ?? []).findLast(
+    (entry) => entry.showsCards,
+  );
+  const importCardRuns =
+    newestImportWithCards === undefined
+      ? []
+      : [
+          {
+            banded: true,
+            runId: newestImportWithCards.runId,
+            strategyVersionId: null,
+          },
+        ];
   const hasCards =
     view !== null &&
     (cardsRun !== null ||
@@ -180,7 +188,11 @@ async function SourcingSection({
     <SourcingChatScreen
       actor={actor}
       asOfUtc={new Date().toISOString().slice(0, 10)}
-      calibration={calibration}
+      calibration={
+        <Suspense fallback={<CalibrationRowSkeleton />}>
+          <CalibrationSlot read={calibrationRead} roleId={roleId} />
+        </Suspense>
+      }
       cards={cards}
       activeImport={
         activeImport === null
@@ -220,8 +232,8 @@ export default async function RoleSourcingPage(
   const sourcing = started(loadSourcingWorkspaceData(roleId, threadId));
   const activation = started(loadSourcingActivationData(roleId, threadId));
   const importStatus = started(loadLinkedInImportStatusData(roleId));
-  const imports = started(loadLinkedInImportsData(roleId));
-  // Role-wide: the same samples whichever chat is in view.
+  // Role-wide: the same samples whichever chat is in view. Its own Suspense
+  // boundary below keeps it from holding up the transcript.
   const calibration = started(loadSourcingCalibrationData(roleId, null));
 
   return (
@@ -231,7 +243,6 @@ export default async function RoleSourcingPage(
           activation={activation}
           calibration={calibration}
           importStatus={importStatus}
-          imports={imports}
           roleId={roleId}
           sourcing={sourcing}
           workspace={workspace}

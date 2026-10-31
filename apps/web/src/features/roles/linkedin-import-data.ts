@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  loadLinkedInImports,
+  loadLinkedInImportsByThread,
   loadLinkedInImportStatus,
   type LinkedInImportStatusView,
   type LinkedInImportView,
@@ -27,21 +27,27 @@ export type LinkedInImportStatusData =
   | Readonly<{ status: "not_found" }>
   | Readonly<{ status: "unavailable" }>;
 
-/** The Role's recent LinkedIn imports with every URL's outcome. A failed read
- * is `unavailable`, never an empty list. */
+/** The chat's recent LinkedIn imports with every URL's outcome and each run's
+ * failure code. A failed read is `unavailable`, never an empty list. A Role
+ * with no chat yet has no import. */
 export async function loadLinkedInImportsData(
   roleId: string,
+  threadId: string | null,
 ): Promise<LinkedInImportsData> {
   const actor = await requireActiveMember();
+  if (threadId === null) {
+    return Object.freeze({ imports: [], status: "ready" as const });
+  }
   let database: Database | undefined;
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await loadLinkedInImports(database, {
+    const result = await loadLinkedInImportsByThread(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       roleId,
+      strategyId: threadId,
     });
     if (result.ok) {
       return Object.freeze({

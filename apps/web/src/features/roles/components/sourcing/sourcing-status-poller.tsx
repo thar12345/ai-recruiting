@@ -496,19 +496,18 @@ export function useSourcingStatusRun(
   const pendingJudgementCount = registration?.pendingJudgementCount ?? 0;
   const waitingForRepair = registration?.waitingForRepair ?? false;
   useLayoutEffect(() => {
-    if (context === null) return;
-    context.registerRun(
-      runId === null || status === null
-        ? null
-        : {
-            completed,
-            evaluationJobId,
-            pendingJudgementCount,
-            runId,
-            status,
-            waitingForRepair,
-          },
-    );
+    // A component with no run to watch leaves the registration alone: the poller
+    // follows one run, and clearing it here would drop the one another
+    // component registered.
+    if (context === null || runId === null || status === null) return;
+    context.registerRun({
+      completed,
+      evaluationJobId,
+      pendingJudgementCount,
+      runId,
+      status,
+      waitingForRepair,
+    });
     return () => context.registerRun(null);
   }, [
     completed,

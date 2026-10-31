@@ -1581,6 +1581,7 @@ describe("LinkedIn imports in the view (PRO-491)", () => {
     rows: [],
     runId: importRunId,
     runNumber: 6,
+    scoringIncomplete: false,
     settledCount: 1,
     showsCards: true,
     strategyId,

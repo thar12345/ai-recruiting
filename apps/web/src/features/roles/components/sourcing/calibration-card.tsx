@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/empty";
 import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
 import {
+  calibrationGivenSinceRead,
+  calibrationRemaining,
   sourcingCalibrationEmptyState,
   type SourcingCalibrationView,
 } from "@/features/roles/sourcing-calibration-view-model";
@@ -50,7 +52,7 @@ function CalibrationBody({
   view: SourcingCalibrationView;
 }>) {
   const t = useTranslations("Product.Role.sourcing.calibration");
-  const remaining = Math.max(0, view.remainingCount - labelled.length);
+  const remaining = calibrationRemaining(view, labelled);
   const empty = sourcingCalibrationEmptyState(view);
 
   if (empty === "not_labellable") {
@@ -95,7 +97,8 @@ function CalibrationBody({
     <div className="flex flex-col gap-4">
       <p className="type-caption text-muted-foreground">
         {t("counts", {
-          labelled: view.labelledByYouCount + labelled.length,
+          labelled:
+            view.labelledByYouCount + calibrationGivenSinceRead(view, labelled),
           remaining,
         })}
       </p>
@@ -115,7 +118,8 @@ function CalibrationBody({
           </li>
         ))}
       </ul>
-      {remaining === 0 ? (
+      {remaining === 0 &&
+      view.samples.every((sample) => labelled.includes(sample.sampleId)) ? (
         <p className="text-sm" role="status">
           {t("empty.allLabelled.title")}
         </p>

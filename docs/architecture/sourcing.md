@@ -181,22 +181,23 @@ Repositories are `packages/database/src/sourcing-*-repository.ts` and
 `role-sourcing-activation-repository.ts`.
 
 The tab is one chat. `?thread=` is its only URL state, and every other parameter
-is ignored. The page starts the Role, workspace, import-status, import-list and
-Calibration reads once and renders `SourcingChatScreen`
+is ignored. The page starts the Role, workspace, import-status and Calibration
+reads once, reads the viewed chat's imports once the workspace has named the
+chat, and renders `SourcingChatScreen`
 (`apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx`) in
 one Suspense boundary, whose fallback is the chat skeleton.
 
-| Part                 | File                                                                                                  |
-| -------------------- | ----------------------------------------------------------------------------------------------------- |
-| Screen               | `sourcing-chat-screen.tsx`, a list column beside the chat of the chat in view                         |
-| Chat list            | `sourcing-chat-list.tsx`: New persona, rename, close, archived chats, restore                         |
-| Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint                             |
-| Transcript, composer | `sourcing-chat.tsx`                                                                                   |
-| Generative parts     | `chat-component.tsx`: one switch over the stored component kinds                                      |
-| Unknown-chat notice  | `sourcing-thread-notice.tsx`: in the chat pane, so a phone reads it                                   |
-| Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module |
-| Calibration row      | `calibration-disclosure.tsx`: the Role's samples, closed at the foot of the list and the drawer       |
-| Import               | `sourcing-chat.tsx` offers Import for a draft of profile URLs; `import-entry.tsx` draws each import   |
+| Part                 | File                                                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Screen               | `sourcing-chat-screen.tsx`, a list column beside the chat of the chat in view                                                                                                  |
+| Chat list            | `sourcing-chat-list.tsx`: New persona, rename, close, archived chats, restore                                                                                                  |
+| Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint                                                                                                      |
+| Transcript, composer | `sourcing-chat.tsx`                                                                                                                                                            |
+| Generative parts     | `chat-component.tsx`: one switch over the stored component kinds                                                                                                               |
+| Unknown-chat notice  | `sourcing-thread-notice.tsx`: in the chat pane, so a phone reads it                                                                                                            |
+| Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module                                                                          |
+| Calibration row      | `calibration-slot.tsx` reads the samples in a Suspense boundary of its own; `calibration-disclosure.tsx` draws the closed row; `calibration-labels.tsx` holds the labels given |
+| Import               | `sourcing-chat.tsx` offers Import for a draft of profile URLs; `import-entry.tsx` draws each import                                                                            |
 
 `sourcing-data.ts` reads `private.load_sourcing_workspace_v2` through
 `packages/database/src/sourcing-workspace-repository.ts`. The v2 keys are decoded

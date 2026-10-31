@@ -290,17 +290,23 @@ are labelled by source. An import never approves, publishes or sends. Approval i
 the Member's separate decision.
 
 An import writes no status system turn: `record_sourcing_system_turn` accepts
-only scan and evaluation jobs of a search source. The page reads the Role's ten
-newest imports (`load_linkedin_imports`) and keeps those of the viewed chat.
-The transcript places each by its request time (`interleaveSourcingImports`)
-as an `ImportEntry` with a progress or summary line, the imported people as
-`candidate_cards` headed "imported profiles", and a list of every URL that was
-not imported with its reason in words. The cards hang on no turn, so a decision
+only scan and evaluation jobs of a search source. The page reads the viewed
+chat's ten newest imports through `private.load_linkedin_imports_v2`, which
+scopes to the chat before it applies the limit, so another chat's imports never
+displace them, and returns each run's `failureCode`. The Role-wide
+`load_linkedin_imports` is kept for older builds. The transcript places each
+import by its request time (`interleaveSourcingImports`) as an `ImportEntry`
+with a progress or summary line, the imported people as `candidate_cards` headed
+"imported profiles", and a list of every URL that was not imported with its
+reason in words. The newest import's cards are read with the page. An older
+import's cards are read when the Member opens its group, through the cards
+route, as an earlier search's are. The cards hang on no turn, so a decision
 stores decision context version 2, the page the card sat on. The run is also
 removed from the chat's earlier searches so its people are drawn once. An import
-older than the ten newest has no entry and can still appear as an earlier-search
-group, headed by what it imported. The status poller follows the import itself, so
-the cards do not register their run with it.
+whose judging ran out fails the run with `sourcing_scoring_incomplete`. Its
+people are still readable as cards, and the entry offers the same scoring repair
+a search does. The status poller follows the import itself, so the cards do not
+register their run with it.
 
 A run's `source` and requester name are not keys of the existing results, review
 and unfinished-run reads, whose key sets an older web build checks exactly. The
@@ -537,7 +543,10 @@ The Calibration card lists up to five samples of a Role and stores a Member's
 labels. It closes the chat list column in every chat of the Role: a collapsed
 "Calibration (n to label)" row that opens in place from the `lg` breakpoint and
 as a sheet below it (`calibration-disclosure.tsx`). The page reads it once for
-the Role (`loadSourcingCalibrationData`). Samples are drawn from every completed
+the Role (`loadSourcingCalibrationData`) inside a Suspense boundary of its own, so
+the queue read never holds up the transcript. The labels the Member gives are
+held above the list and the drawer (`calibration-labels.tsx`), and count against
+the door's own figures only while their sample is still listed. Samples are drawn from every completed
 run, so an Exa run's version 5 profiles are listed, decoded by
 `decodeCandidateReviewProfile`, and an import run is sampled like a search. Labels teach the judge and never reach the pipeline:
 a label creates no Candidacy and no state event, writes no review action and

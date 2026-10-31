@@ -715,10 +715,14 @@ async function readEarlierRun(
  */
 export function EarlierRunCards({
   env,
+  label,
   run,
   turnId,
 }: Readonly<{
   env: CandidateCardsEnv | undefined;
+  /** The words on the group's trigger; an earlier search's by default. An
+   * older import names what it imported instead. */
+  label?: string;
   run: SourcingEarlierCardsRunView;
   turnId: string | null;
 }>) {
@@ -761,7 +765,7 @@ export function EarlierRunCards({
           />
         }
       >
-        {tc("earlier", { count: run.undecidedCount })}
+        {label ?? tc("earlier", { count: run.undecidedCount })}
         <ChevronDownIcon aria-hidden="true" className={chevronClass} />
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-3">

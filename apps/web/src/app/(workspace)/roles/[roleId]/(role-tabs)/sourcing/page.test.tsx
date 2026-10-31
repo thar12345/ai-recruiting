@@ -4,6 +4,7 @@ import { soleThreadView } from "@/test/sourcing-thread-view";
 import {
   Children,
   isValidElement,
+  Suspense,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -62,7 +63,7 @@ const readySourcing = {
 
 const mocks = vi.hoisted(() => ({
   loadLinkedInImportsData: vi.fn<
-    (roleId: string) => Promise<LinkedInImportsData>
+    (roleId: string, threadId: string | null) => Promise<LinkedInImportsData>
   >(async () => ({ imports: [], status: "ready" })),
   loadSourcingCalibrationData: vi.fn<
     (roleId: string, runId: string | null) => Promise<SourcingCalibrationData>
@@ -120,7 +121,11 @@ vi.mock("@/features/roles/components/sourcing/sourcing-chat-screen", () => ({
   }),
 }));
 vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
+  CalibrationRowSkeleton: () => null,
   SourcingSkeleton: () => null,
+}));
+vi.mock("@/features/roles/components/sourcing/calibration-slot", () => ({
+  CalibrationSlot: () => null,
 }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireMember: mocks.requireMember,
@@ -416,35 +421,51 @@ describe("Role Sourcing route", () => {
   });
 
   describe("the Calibration samples (PRO-491)", () => {
+    const calibration = {
+      asOfUtc: "2026-10-31",
+      status: "ready",
+      view: {
+        expiredCount: 0,
+        labellable: true,
+        labelledByYouCount: 0,
+        remainingCount: 0,
+        roleActive: true,
+        roleBrainApproved: true,
+        sampleCount: 0,
+        samples: [],
+      },
+    } satisfies SourcingCalibrationData;
+
     it("reads the Role's samples for no run, whichever chat is in view", async () => {
       mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
       mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
       mocks.loadSourcingCalibrationData.mockClear();
-      const calibration = {
-        asOfUtc: "2026-10-31",
-        status: "ready",
-        view: {
-          expiredCount: 0,
-          labellable: true,
-          labelledByYouCount: 0,
-          remainingCount: 0,
-          roleActive: true,
-          roleBrainApproved: true,
-          sampleCount: 0,
-          samples: [],
-        },
-      } satisfies SourcingCalibrationData;
       mocks.loadSourcingCalibrationData.mockResolvedValueOnce(calibration);
 
-      const screen = (await renderSection({
-        thread: "30000000-0000-4000-8000-000000000001",
-      })) as ReactElement<{ calibration: unknown }>;
+      await renderSection({ thread: "30000000-0000-4000-8000-000000000001" });
 
       expect(mocks.loadSourcingCalibrationData).toHaveBeenCalledExactlyOnceWith(
         roleId,
         null,
       );
-      expect(screen.props.calibration).toEqual(calibration);
+    });
+
+    it("hands the screen the row inside a Suspense boundary of its own, so the samples never hold up the chat", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      // A read that never answers: the screen must still be returned.
+      mocks.loadSourcingCalibrationData.mockReturnValueOnce(
+        new Promise<SourcingCalibrationData>(() => undefined),
+      );
+
+      const screen = (await renderSection()) as ReactElement<{
+        calibration: ReactElement<{
+          children: ReactElement<{ roleId: string }>;
+        }>;
+      }>;
+
+      expect(screen.props.calibration.type).toBe(Suspense);
+      expect(screen.props.calibration.props.children.props.roleId).toBe(roleId);
     });
   });
 
@@ -459,6 +480,7 @@ describe("Role Sourcing route", () => {
         completedAt: "2026-10-31T10:05:00.000Z",
         createdAt: "2026-10-31T10:00:00.000Z",
         failedRowCount: 0,
+        failureCode: null,
         importId: "70000000-0000-4000-8000-0000000000a1",
         importedByName: null,
         rowCount: 1,
@@ -513,6 +535,10 @@ describe("Role Sourcing route", () => {
       expect(
         screen.props.data.view.imports.map((entry) => entry.runId),
       ).toEqual([importRunId]);
+      expect(mocks.loadLinkedInImportsData).toHaveBeenCalledWith(
+        roleId,
+        threadId,
+      );
       expect(mocks.loadSourcingChatCardsData).toHaveBeenCalledExactlyOnceWith(
         roleId,
         threadId,
@@ -522,6 +548,59 @@ describe("Role Sourcing route", () => {
         displayName: "Synthetic Operator",
         memberId: "member-id",
       });
+    });
+
+    it("reads only the newest import's cards, and leaves an older import's to its group", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      const olderRunId = "70000000-0000-4000-8000-000000000009";
+      mocks.loadLinkedInImportsData.mockResolvedValueOnce({
+        imports: [
+          importView(),
+          importView({
+            createdAt: "2026-10-31T09:00:00.000Z",
+            importId: "70000000-0000-4000-8000-0000000000a9",
+            runId: olderRunId,
+          }),
+        ],
+        status: "ready",
+      });
+      mocks.loadSourcingChatCardsData.mockClear();
+
+      await renderSection();
+
+      expect(mocks.loadSourcingChatCardsData).toHaveBeenCalledExactlyOnceWith(
+        roleId,
+        threadId,
+        [{ banded: true, runId: importRunId, strategyVersionId: null }],
+      );
+    });
+
+    it("reads the cards of an import whose judging ran out, which are still readable", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadLinkedInImportsData.mockResolvedValueOnce({
+        imports: [
+          importView({
+            failureCode: "sourcing_scoring_incomplete",
+            runStatus: "failed",
+            status: "completed",
+          }),
+        ],
+        status: "ready",
+      });
+      mocks.loadSourcingChatCardsData.mockClear();
+
+      const screen = (await renderSection()) as ReactElement<{
+        data: { view: { earlierCards: unknown[]; imports: unknown[] } };
+      }>;
+
+      expect(mocks.loadSourcingChatCardsData).toHaveBeenCalledExactlyOnceWith(
+        roleId,
+        threadId,
+        [{ banded: true, runId: importRunId, strategyVersionId: null }],
+      );
+      expect(screen.props.data.view.imports).toHaveLength(1);
     });
 
     it("draws an import's candidates once: its run leaves the earlier searches", async () => {

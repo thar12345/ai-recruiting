@@ -59,6 +59,7 @@ import {
   row as cardRow,
   run as cardsRun,
 } from "./results-test-fixtures";
+import { CalibrationDisclosure } from "./calibration-disclosure";
 import { SourcingChatScreen } from "./sourcing-chat-screen";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
@@ -155,7 +156,7 @@ describe("SourcingChatScreen", () => {
   });
 
   describe("the Calibration row (PRO-491)", () => {
-    const calibration = {
+    const calibrationData = {
       asOfUtc: "2026-10-31",
       status: "ready",
       view: {
@@ -169,6 +170,9 @@ describe("SourcingChatScreen", () => {
         samples: [],
       },
     } as const;
+    const calibration = (
+      <CalibrationDisclosure data={calibrationData} roleId={roleId} />
+    );
 
     it("closes the chat list column, beneath the chats", () => {
       renderScreen(ready(), { calibration });
@@ -212,7 +216,7 @@ describe("SourcingChatScreen", () => {
     });
 
     it("is absent for a Role the tab does not show it for", () => {
-      renderScreen(ready(), { calibration: { status: "hidden" } });
+      renderScreen(ready(), { calibration: null });
       expect(screen.queryByRole("region", { name: "Calibration" })).toBeNull();
     });
 

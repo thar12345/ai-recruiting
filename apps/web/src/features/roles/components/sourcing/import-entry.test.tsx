@@ -15,6 +15,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/features/roles/linkedin-import-actions", () => ({
   importLinkedInProfilesAction: mocks.importAction,
 }));
+vi.mock("@/features/roles/sourcing-actions", () => ({
+  findMoreSourcingMatchesAction: vi.fn(),
+  requestSourcingRunRescoreAction: vi.fn(),
+  runSourcingSearchAction: vi.fn(),
+  stopSourcingRunAction: vi.fn(),
+}));
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
   approveCandidateFromResultsAction: vi.fn(),
   rejectCandidateFromResultsAction: vi.fn(),
@@ -34,7 +40,7 @@ import { toLinkedInImportDisplays } from "@/features/roles/linkedin-import-view-
 import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
 import { renderWithIntl } from "@/test/render-with-intl";
 import type { CandidateCardsEnv } from "./candidate-cards-component";
-import { ImportEntry } from "./import-entry";
+import { ImportEntry, type ImportRetryBlockedReason } from "./import-entry";
 import {
   loaded,
   reviewRow,
@@ -88,6 +94,7 @@ function entryFor(
     completedAt: "2026-10-31T10:05:00.000Z",
     createdAt: "2026-10-31T10:00:00.000Z",
     failedRowCount: 0,
+    failureCode: null,
     importId: "70000000-0000-4000-8000-0000000000a1",
     importedByName: "Synthetic Operator",
     rowCount: rows.length,
@@ -187,13 +194,17 @@ const cardsData: Readonly<Record<string, SourcingChatCardsData>> = {
 
 function renderEntry(
   entry: ReturnType<typeof entryFor>,
-  props: Partial<{ retryDisabled: boolean }> = {},
+  props: Partial<{
+    cardsMode: "eager" | "lazy";
+    retryBlockedReason: ImportRetryBlockedReason | null;
+  }> = {},
 ) {
   return renderWithIntl(
     <ImportEntry
       cards={{ data: cardsData, env }}
+      cardsMode={props.cardsMode ?? "eager"}
       entry={entry}
-      retryDisabled={props.retryDisabled ?? false}
+      retryBlockedReason={props.retryBlockedReason ?? null}
       roleId={roleId}
     />,
   );
@@ -284,6 +295,68 @@ describe("ImportEntry", () => {
     );
   });
 
+  describe("an older import", () => {
+    it("is a closed group that names what it imported, with no cards read yet", () => {
+      renderEntry(entryFor(settledRows), { cardsMode: "lazy" });
+      const group = screen.getByRole("button", { name: "1 imported profile" });
+      expect(group).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a run whose judging ran out", () => {
+    const incomplete = () =>
+      entryFor(settledRows, {
+        failureCode: "sourcing_scoring_incomplete",
+        runStatus: "failed",
+        status: "completed",
+      });
+
+    it("still draws the imported people and says judging did not finish", () => {
+      renderEntry(incomplete());
+      expect(screen.getByText(copy.judgingIncomplete)).toBeVisible();
+      expect(screen.getAllByRole("article")).toHaveLength(1);
+    });
+
+    it("offers the scoring repair for the run's evaluation job, once the cards are read", () => {
+      const withJob = {
+        ...cardsData,
+        [runId]: {
+          ...(cardsData[runId] as Extract<
+            SourcingChatCardsData,
+            { status: "ready" }
+          >),
+          run: {
+            ...(
+              cardsData[runId] as Extract<
+                SourcingChatCardsData,
+                { status: "ready" }
+              >
+            ).run,
+            evaluationJobId: "99999999-9999-4999-8999-999999999999",
+          },
+        },
+      };
+      renderWithIntl(
+        <ImportEntry
+          cards={{ data: withJob, env }}
+          cardsMode="eager"
+          entry={incomplete()}
+          retryBlockedReason={null}
+          roleId={roleId}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    });
+
+    it("says nothing of judging for an import that finished", () => {
+      renderEntry(entryFor(settledRows));
+      expect(
+        screen.queryByText(copy.judgingIncomplete),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   describe("Retry failed", () => {
     it("re-submits only the failed URLs, for the chat the import belongs to", async () => {
       mocks.importAction.mockResolvedValue({
@@ -323,11 +396,28 @@ describe("ImportEntry", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("is disabled when the chat cannot import now", () => {
-      renderEntry(entryFor(settledRows), { retryDisabled: true });
-      expect(
-        screen.getByRole("button", { name: "Retry 2 failed URLs" }),
-      ).toBeDisabled();
+    it.each([
+      ["importActive", copy.retryBlocked.importActive],
+      ["notApproved", copy.retryBlocked.notApproved],
+      ["busy", copy.retryBlocked.busy],
+      ["readOnly", copy.retryBlocked.readOnly],
+    ] as const)(
+      "is disabled when %s, and says why where the button is described",
+      (reason, words) => {
+        renderEntry(entryFor(settledRows), { retryBlockedReason: reason });
+        const retry = screen.getByRole("button", {
+          name: "Retry 2 failed URLs",
+        });
+        expect(retry).toBeDisabled();
+        expect(retry).toHaveAccessibleDescription(words);
+      },
+    );
+
+    it("has no reason to give when it can retry", () => {
+      renderEntry(entryFor(settledRows));
+      const retry = screen.getByRole("button", { name: "Retry 2 failed URLs" });
+      expect(retry).toBeEnabled();
+      expect(retry).not.toHaveAttribute("aria-describedby");
     });
 
     it("shows the refusal in words and holds the poll while it runs", async () => {
