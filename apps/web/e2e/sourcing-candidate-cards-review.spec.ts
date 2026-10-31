@@ -2,6 +2,7 @@ import { expect, type Page, type Route } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import {
   approvalTags,
   approveCandidate,
@@ -95,6 +96,7 @@ test.describe("the Sourcing chat's earlier searches", () => {
         .locator(`[data-turn-id="${refined.turnId}"]`)
         .getByRole("region", { name: matchesHeading(2) }),
     ).toHaveCount(1);
+    await expectHydrated(nearMissToggle(page, 1));
     await nearMissToggle(page, 1).click();
     await expect(
       page.getByText(
@@ -127,10 +129,15 @@ test.describe("the Sourcing chat's earlier searches", () => {
 
     // Opened, its people are decidable and name the requirement as the version
     // they were found under worded it, not as the refined persona does.
+    await expectHydrated(toggle);
     await toggle.click();
     const group = page.locator('[data-slot="earlier-cards"]');
     await expect(candidateCard(page, "Old Person 1")).toBeVisible();
-    await group.getByRole("button", { name: /^Near misses/u }).click();
+    const groupNearMisses = group.getByRole("button", {
+      name: /^Near misses/u,
+    });
+    await expectHydrated(groupNearMisses);
+    await groupNearMisses.click();
     await expect(
       group.getByText(
         cardsCopy.shortfall.replace(
@@ -173,6 +180,7 @@ test.describe("the Sourcing chat's earlier searches", () => {
     await openSourcingChat(page, fixture.roleId);
     await expect(cardsRegion(page, matchesHeading(2))).toBeVisible();
 
+    await expectHydrated(earlierToggle(page, 3));
     await earlierToggle(page, 3).click();
     await expect(candidateCard(page, "Old Person 2")).toBeVisible();
     await expect(candidateCard(page, "Old Person 3")).toBeVisible();
@@ -228,6 +236,7 @@ test.describe("the Sourcing chat's earlier searches", () => {
     // The failed search holds no decidable rows, so it draws no cards; the
     // completed one before it is what is left to decide.
     await expect(cardsRegion(page, matchesHeading(3))).toHaveCount(0);
+    await expectHydrated(earlierToggle(page, 3));
     await earlierToggle(page, 3).click();
     await expect(candidateCard(page, "Old Person 1")).toBeVisible();
 
@@ -266,6 +275,7 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
       name: cardsCopy.showMoreMatches,
     });
     await more.scrollIntoViewIfNeeded();
+    await expectHydrated(more);
     await more.click();
     await expect(matchesList(page).getByRole("article")).toHaveCount(120);
 
@@ -310,6 +320,7 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     ]);
     await openSourcingChat(page, fixture.roleId);
     await expect(cardsRegion(page, matchesHeading(6))).toBeVisible();
+    await expectHydrated(nearMissToggle(page, 2));
     await nearMissToggle(page, 2).click();
 
     await approveCandidate(page, approveButton(page, "Near Person 2"));
@@ -590,6 +601,7 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
         subtree: true,
       });
     });
+    await expectHydrated(more);
     await more.click();
 
     await expect.poll(() => held.length).toBe(1);
