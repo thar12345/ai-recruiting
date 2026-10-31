@@ -627,6 +627,9 @@ export function SourcingChat({
   // own reason (Restore, not "this Role is archived").
   const archived = roleArchived || view.threadArchived;
   const t = useTranslations("Product.Role.sourcing");
+  // This chat's place in the order of chats that have rendered, which says
+  // which focus requests are its to honour.
+  const [focusTicket] = useState(() => composerFocus.enter());
   const [message, setMessage] = useState("");
   // The Member's own message is painted on the current frame through
   // `useOptimistic`: a plain `useState` setter called in the same event as
@@ -670,7 +673,7 @@ export function SourcingChat({
           const restored = result.memberMessage;
           setMessage((current) => (current.trim() === "" ? restored : current));
         }
-        composerFocus.request();
+        composerFocus.request(focusTicket);
       }
       return result;
     },
@@ -700,8 +703,10 @@ export function SourcingChat({
   // module because the first message of a Role with no chat yet starts a chat,
   // and the screen remounts for it.
   useEffect(() => {
-    if (canSend && composerFocus.consume()) composerRef.current?.focus();
-  }, [canSend]);
+    if (canSend && composerFocus.consume(focusTicket)) {
+      composerRef.current?.focus();
+    }
+  }, [canSend, focusTicket]);
 
   // The request action refreshes the route when it queues the work, but the
   // workflow answers it later: the tab's status poller watches the turn, and
@@ -718,7 +723,7 @@ export function SourcingChat({
     // Whatever sent the words (the composer, a suggested prompt or action, or
     // Resend), focus comes back to the composer once it opens again, so a
     // keyboard user is never left on a control that has just gone.
-    composerFocus.request();
+    composerFocus.request(focusTicket);
     startMessageTransition(() => {
       setOptimisticMessage(text);
       formAction(formData);
