@@ -190,6 +190,31 @@ describe("createExaCompanyFactsProvider", () => {
     expect(result.costMicroUsd).toBe(7_000);
   });
 
+  it("makes no further lookup once one is refused, in a later call as in the same one", async () => {
+    const lookup = lookupReturning({
+      dispatched: true,
+      errorCode: "provider_rate_limited",
+      metadata: { costMicroUsd: null, requestId: null, retryAfterMs: 7_000 },
+      outcome: "failed",
+      retryable: true,
+    });
+    const provider = createExaCompanyFactsProvider(
+      lookup,
+      new Map([
+        ["synthetic-company-1", "Northwind Synthetic"],
+        ["synthetic-company-2", "Contoso Synthetic"],
+      ]),
+      context,
+    );
+    expect(provider.halted?.()).toBe(false);
+    await provider.searchByIds(["synthetic-company-1"]);
+    expect(provider.halted?.()).toBe(true);
+    const later = await provider.searchByIds(["synthetic-company-2"]);
+    expect(later.results).toEqual([]);
+    expect(later.costMicroUsd).toBe(0);
+    expect(lookup.calls).toHaveLength(1);
+  });
+
   it("reports an unknown cost for an ambiguous lookup, so the caller charges the worst case", async () => {
     const lookup = lookupReturning({
       dispatched: true,
@@ -350,6 +375,26 @@ describe("ensureCompanyFacts for Exa", () => {
     // A lookup is billed in micro-dollars, never as Crust credits.
     expect(result.companyCostMicroUsd).toBe(14_000);
     expect(result.companyCreditsUsedMilli).toBe(0);
+  });
+
+  it("stops every lookup after a refused one, with one admission, at the batch size the scan uses", async () => {
+    const { store } = fakeExaStore();
+    const lookup = lookupReturning({
+      dispatched: true,
+      errorCode: "provider_rate_limited",
+      metadata: { costMicroUsd: null, requestId: null, retryAfterMs: 7_000 },
+      outcome: "failed",
+      retryable: true,
+    });
+    const result = await run(lookup, store, 1_000_000, [
+      "synthetic-company-1",
+      "synthetic-company-2",
+      "synthetic-company-3",
+    ]);
+    expect(lookup.calls).toHaveLength(1);
+    expect(store.admit).toHaveBeenCalledTimes(1);
+    expect(result.snapshotCalls).toBe(1);
+    expect(result.companyCostMicroUsd).toBe(0);
   });
 
   it("stops at the dollar budget instead of looking up a company it cannot pay for", async () => {
