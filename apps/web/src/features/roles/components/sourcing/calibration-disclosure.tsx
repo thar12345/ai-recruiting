@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
@@ -89,7 +89,12 @@ export function CalibrationDisclosure({
             className={open ? "rotate-180" : undefined}
           />
         </CollapsibleTrigger>
-        <CollapsibleContent className="pt-2">{card}</CollapsibleContent>
+        <CollapsibleContent className="pt-2">
+          {/* The samples' names are third-level headings, so the open card
+              needs the second level above them. */}
+          <h2 className="sr-only">{t("title")}</h2>
+          {card}
+        </CollapsibleContent>
       </Collapsible>
 
       <Sheet>
@@ -103,6 +108,7 @@ export function CalibrationDisclosure({
           }
         >
           <span className="min-w-0 truncate">{header}</span>
+          <ChevronRightIcon aria-hidden="true" />
         </SheetTrigger>
         <SheetContent
           className="data-[side=right]:w-full data-[side=right]:sm:max-w-md"

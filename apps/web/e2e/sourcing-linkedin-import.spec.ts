@@ -205,9 +205,9 @@ test.describe("importing LinkedIn profiles through the composer (PRO-491)", () =
     // A second import while one is in flight is refused and keeps the draft.
     await composer(page).fill(missingUrl);
     await pressImport(page, 1);
-    await expect(page.getByRole("alert")).toHaveText(
-      imports.errors.importActive,
-    );
+    await expect(
+      page.getByRole("alert").filter({ hasText: imports.errors.importActive }),
+    ).toBeVisible();
     await expect(composer(page)).toHaveValue(missingUrl);
     await composer(page).fill("");
 

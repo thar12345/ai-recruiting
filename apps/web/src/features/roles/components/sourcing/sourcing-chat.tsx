@@ -946,6 +946,13 @@ export function SourcingChat({
   // A turn in flight keeps the end of the transcript in view; a settled
   // transcript opens on its newest completed entry, so a refresh neither
   // leaves the reader at the top of a long chat nor jumps past a long reply.
+  // An import asked after the last turn is that newest entry: without it the
+  // Member who pressed Import would see nothing happen below the fold.
+  const lastItem = transcript.at(-1);
+  const scrollTargetId =
+    lastItem?.kind === "import"
+      ? `import-${lastItem.entry.importId}`
+      : newestCompletedId;
   useLayoutEffect(() => {
     const log = logRef.current;
     if (log === null) return;
@@ -953,12 +960,12 @@ export function SourcingChat({
       log.scrollTop = log.scrollHeight;
       return;
     }
-    if (newestCompletedId === null) return;
+    if (scrollTargetId === null) return;
     const entry = log.querySelector<HTMLElement>(
-      `[data-turn-id="${newestCompletedId}"]`,
+      `[data-turn-id="${scrollTargetId}"]`,
     );
     if (entry !== null) log.scrollTop = Math.max(0, entry.offsetTop - 16);
-  }, [inFlight, newestCompletedId]);
+  }, [inFlight, scrollTargetId]);
 
   const sendFeedback =
     state.status === "error" ? t(sendErrorKeys[state.code]) : null;

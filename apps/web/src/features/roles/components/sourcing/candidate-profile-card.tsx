@@ -295,7 +295,7 @@ export function CandidateProfileCard({
   return (
     <article
       aria-labelledby={headingId}
-      className="flex h-full min-w-0 flex-col"
+      className="@container flex h-full min-w-0 flex-col"
     >
       <Card className="h-full min-w-0 break-words">
         <CardHeader>
@@ -352,7 +352,11 @@ export function CandidateProfileCard({
                 target="_blank"
               >
                 <ExternalLinkIcon aria-hidden="true" />
-                {tc("linkedin")}
+                {/* The link already has its name; in a narrow column the word
+                    would take the room the person's name needs. */}
+                <span className="hidden @min-[20rem]:inline">
+                  {tc("linkedin")}
+                </span>
               </a>
             )}
           </div>
