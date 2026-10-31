@@ -14,6 +14,7 @@ import {
   SourcingStatusPoller,
   useSourcingConnectionLost,
   useSourcingPollHold,
+  useSourcingPollingStalled,
   useSourcingStatusRun,
   type SourcingStatusRunRegistration,
 } from "./sourcing-status-poller";
@@ -188,7 +189,13 @@ function Run({ run }: { run: SourcingStatusRunRegistration | null }) {
 
 function ConnectionLost() {
   const lost = useSourcingConnectionLost();
-  return lost ? <p role="status">lost</p> : null;
+  const stalled = useSourcingPollingStalled();
+  return (
+    <>
+      {lost ? <p role="status">lost</p> : null}
+      {stalled ? <p role="status">stalled</p> : null}
+    </>
+  );
 }
 
 async function advance(milliseconds: number) {
@@ -895,8 +902,12 @@ describe("SourcingStatusPoller", () => {
       expect(screen.getAllByRole("status")).toHaveLength(1);
     });
 
+    // Behaviour change: these used to stop with no word, which left a page
+    // that still showed work in flight frozen without saying so. They now ask
+    // for a reload, as a lost connection does, but with the stalled prompt
+    // because no Member loss explains them.
     it.each([400, 410])(
-      "stays silent on a %s answer, which no Member loss explains",
+      "asks for a reload on a %s answer, which no Member loss explains",
       async (status) => {
         fetchMock.mockResolvedValue(answer(null, status));
         render(
@@ -908,19 +919,99 @@ describe("SourcingStatusPoller", () => {
         await advance(30_000);
 
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(screen.queryByRole("status")).toBeNull();
+        expect(screen.getByRole("status")).toHaveTextContent("stalled");
       },
     );
 
-    it("stays silent on an answer that is not the contract", async () => {
+    it("asks for a reload on an answer that is not the contract, as when a deploy lands", async () => {
       fetchMock.mockResolvedValue(answer({ activeRun: "nope" }));
       render(
         <Poller runActive>
           <ConnectionLost />
         </Poller>,
       );
+      expect(screen.queryByRole("status")).toBeNull();
 
       await advance(30_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+    });
+
+    it("asks for a reload when the requests run out with the work still in flight", async () => {
+      fetchMock.mockResolvedValue(answer(running));
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      // Two hundred and thirty-five requests so far, five before the cap.
+      await advance(470_000);
+      expect(screen.queryByRole("status")).toBeNull();
+
+      await advance(30_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(240);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+    });
+
+    it("spends requests on a 503 and asks for a reload only once they are gone", async () => {
+      fetchMock.mockResolvedValue(answer(null, 503));
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      await advance(60_000);
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(20);
+      expect(screen.queryByRole("status")).toBeNull();
+
+      await advance(20 * 60 * 1_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(240);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+    });
+
+    it("drops the prompt once the page no longer expects a change", async () => {
+      fetchMock.mockResolvedValue(answer({ activeRun: "nope" }));
+      const view = render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+      await advance(2_000);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+
+      view.rerender(
+        <Poller runActive={false}>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("clears the prompt when a later poll is answered", async () => {
+      fetchMock.mockResolvedValueOnce(answer({ activeRun: "nope" }));
+      const view = render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+      await advance(2_000);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+
+      fetchMock.mockResolvedValue(answer(running));
+      view.rerender(
+        <Poller runActive turnActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+      await advance(2_000);
 
       expect(screen.queryByRole("status")).toBeNull();
     });

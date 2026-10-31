@@ -173,20 +173,24 @@ renders `SourcingChatScreen`
 (`apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx`) in
 one Suspense boundary, whose fallback is the chat skeleton.
 
-| Part                 | File                                                                          |
-| -------------------- | ----------------------------------------------------------------------------- |
-| Screen               | `sourcing-chat-screen.tsx`, a list column beside the chat of the chat in view |
-| Chat list            | `sourcing-chat-list.tsx`: New persona, rename, close, archived chats, restore |
-| Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint     |
-| Transcript, composer | `sourcing-chat.tsx`                                                           |
-| Generative parts     | `chat-component.tsx`: one switch over the stored component kinds              |
-| Composer focus       | `sourcing-composer-focus.ts`: New persona's focus request, held in the module |
+| Part                 | File                                                                                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| Screen               | `sourcing-chat-screen.tsx`, a list column beside the chat of the chat in view                         |
+| Chat list            | `sourcing-chat-list.tsx`: New persona, rename, close, archived chats, restore                         |
+| Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint                             |
+| Transcript, composer | `sourcing-chat.tsx`                                                                                   |
+| Generative parts     | `chat-component.tsx`: one switch over the stored component kinds                                      |
+| Unknown-chat notice  | `sourcing-thread-notice.tsx`: in the chat pane, so a phone reads it                                   |
+| Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module |
 
 `sourcing-data.ts` reads `private.load_sourcing_workspace_v2` through
 `packages/database/src/sourcing-workspace-repository.ts`. The v2 keys are decoded
 by `packages/database/src/sourcing-exa-reads.ts`. The view model drops analysis
-turns, keeps system turns (a run's lifecycle, with no Member message) and reads
-each turn's intent, envelope version, components and cost.
+turns from the transcript, keeps system turns (a run's lifecycle, with no Member
+message) and reads each turn's intent, envelope version, components and cost. A
+pending or processing analysis left from before the Exa chat is not in the
+transcript, but `activeTurn` carries it, so the closed composer, the status row,
+Stop and the poller all read the same turn.
 
 A thread is locked when its current strategy is not a checklist v2 spec or its
 newest search run is a `crust_search` run. `sourcing-view-model.ts` and
@@ -201,7 +205,9 @@ line, and a component the build cannot parse is kept as `unsupported` by the
 application snapshot and draws a line saying so. A turn whose envelope version is
 5 or less keeps its assumptions, web sources, preview, estimate and question
 bundle, read-only. A suggested action sends its own words through the composer's
-path.
+path. A system turn and a locked turn's acknowledgement store a reply only to
+satisfy the column (`Run update.` and `lockedSourcingChatTurnReply`); the
+transcript shows their components and not that text.
 
 ### Change detection and refresh
 
@@ -244,12 +250,18 @@ and refreshes the route when something it shows has changed.
 6. 401, 403, 404, an unexpected status or a body outside the contract stop the
    poller. A 401, 403, 404 or a redirect (an ended session) also sets
    `connectionLost`, which the chat shows once as a status line under the
-   transcript. A body outside the contract stops the poller without the line. A
-   5xx or a network failure retries on the next tick.
+   transcript. Any other stop, a body outside the contract (a deploy between the
+   page and the route) or an unexpected status, and the end of the 240 requests,
+   sets `stalled` while the page still shows work in flight, and the chat shows a
+   status line asking for a reload. A 5xx or a network failure retries on the
+   next tick and spends one of the 240 requests.
 
 Components register a hold with `useSourcingPollHold` while an action, decision or
 save is pending, so a poll refresh never queues ahead of the Member's action. The
-chat keeps the composer's focus through a refresh, and it scrolls a settled
+composer takes focus back after a send, a suggested prompt or action, Resend or
+Stop once it opens again, including after the remount a Role's first chat
+causes, and the phone drawer leaves focus on the new persona's composer rather
+than returning it to the strip. The chat keeps the composer's focus through a refresh, and it scrolls a settled
 transcript to the top of its newest completed entry and a transcript with a turn
 in flight to its end.
 

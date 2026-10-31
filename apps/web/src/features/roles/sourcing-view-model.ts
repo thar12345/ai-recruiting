@@ -224,7 +224,20 @@ export type SourcingChatTurnView = Readonly<{
   webSources: readonly SourcingChatWebSourceView[];
 }>;
 
+/** The viewed chat's pending or processing turn of any kind, with what the
+ * status row and the poller read. An analysis left from before the Exa chat is
+ * not in the transcript, but it keeps the composer closed while it runs, so it
+ * is the active turn all the same. */
+export type SourcingActiveTurnView = Readonly<{
+  id: string;
+  progressDetail: string | null;
+  progressLabel: string;
+  status: SourcingChatTurnSnapshot["status"];
+}>;
+
 export type SourcingWorkspaceView = Readonly<{
+  /** The pending or processing turn of the viewed chat; null when none. */
+  activeTurn: SourcingActiveTurnView | null;
   /** PRO-327. The Role's one active search wherever it lives; null when none. */
   activeRun: SourcingActiveRunView | null;
   brainApproved: boolean;
@@ -463,14 +476,25 @@ export function toSourcingWorkspaceView(
           threadTitle: snapshot.activeRun.threadTitle,
         });
 
+  const activeTurnSnapshot = snapshot.turns.find((turn) =>
+    (activeTurnStatuses as readonly string[]).includes(turn.status),
+  );
+
   return Object.freeze({
     activeRun,
+    activeTurn:
+      activeTurnSnapshot === undefined
+        ? null
+        : Object.freeze({
+            id: activeTurnSnapshot.id,
+            progressDetail: activeTurnSnapshot.progressDetail,
+            progressLabel: activeTurnSnapshot.progressLabel,
+            status: activeTurnSnapshot.status,
+          }),
     brainApproved: snapshot.roleBrainApproved,
     currentVersionId: snapshot.currentVersionId,
     hasActiveTurn:
-      snapshot.turns.some((turn) =>
-        (activeTurnStatuses as readonly string[]).includes(turn.status),
-      ) || viewedThread?.hasActiveTurn === true,
+      activeTurnSnapshot !== undefined || viewedThread?.hasActiveTurn === true,
     latestRun: toLatestRunView(snapshot.latestRun),
     locked:
       (storedSpec !== null && !isSourcingChecklistV2Spec(storedSpec)) ||

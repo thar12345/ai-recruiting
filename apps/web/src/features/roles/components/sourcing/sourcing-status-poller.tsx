@@ -42,6 +42,10 @@ type PollerContext = Readonly<{
   /** True once the status route answered 401, 403 or 404: the Member no
    * longer sees this Role, so the page will not update until it is reloaded. */
   connectionLost: boolean;
+  /** True once the poller gave up while the page still expects a change: it
+   * used up its requests, or the route did not answer as this build expects (a
+   * deploy in between). The page will not update until it is reloaded. */
+  stalled: boolean;
   registerRun: (run: SourcingStatusRunRegistration | null) => void;
 }>;
 
@@ -180,8 +184,11 @@ function differsFromRender(
  * An answer of 401, 403 or 404, or one that is not the contract, stops the
  * poller: the Member no longer sees this Role, or the route is not the one this
  * build expects. A 401, 403, 404 or a redirect also sets `connectionLost`,
- * which the chat shows as a quiet line; a contract mismatch stays silent. A 5xx or a network
- * failure tries again on the next tick.
+ * which the chat shows as a quiet line. A 5xx or a network failure tries again
+ * on the next tick and spends one of the requests like any other. Whenever the
+ * poller stops while the page still expects a change (the requests ran out, or
+ * the answer was not the contract) it sets `stalled`, which the chat shows as a
+ * prompt to reload, so the page never freezes without saying so.
  */
 export function SourcingStatusPoller({
   activeImport,
@@ -217,6 +224,7 @@ export function SourcingStatusPoller({
   const [refreshPending, startRefresh] = useTransition();
   const [run, setRun] = useState<SourcingStatusRunRegistration | null>(null);
   const [connectionLost, setConnectionLost] = useState(false);
+  const [pollingStopped, setPollingStopped] = useState(false);
 
   const holds = useRef(0);
   const refreshPendingRef = useRef(false);
@@ -229,6 +237,9 @@ export function SourcingStatusPoller({
     otherChatBusy ||
     run?.status === "evaluating" ||
     run?.waitingForRepair === true;
+  // A stop only matters while the page expects a change: once the work is
+  // over the page needs nothing more, and the prompt goes with it.
+  const stalled = pollingStopped && active;
 
   // What the loop below watches for. A new fact (a turn sent while a search is
   // scanning, a run that moved on) starts a fresh period, so the cap on polls
@@ -294,12 +305,13 @@ export function SourcingStatusPoller({
         };
       },
       connectionLost,
+      stalled,
       registerRun: (next) =>
         setRun((previous) =>
           sameRegistration(previous, next) ? previous : next,
         ),
     }),
-    [connectionLost],
+    [connectionLost, stalled],
   );
 
   useEffect(() => {
@@ -352,6 +364,7 @@ export function SourcingStatusPoller({
       if (document.visibilityState !== "visible") return;
       if (holds.current > 0 || refreshPendingRef.current) return;
       if (polls >= maximumPolls) {
+        setPollingStopped(true);
         stop();
         return;
       }
@@ -392,6 +405,10 @@ export function SourcingStatusPoller({
             response.type === "opaqueredirect"
           ) {
             setConnectionLost(true);
+          } else {
+            // Any other refusal is not one a retry fixes, and no Member loss
+            // explains it, so the page asks for a reload instead.
+            setPollingStopped(true);
           }
           stop();
           return;
@@ -401,6 +418,9 @@ export function SourcingStatusPoller({
         );
         if (signal.aborted) return;
         if (!parsed.success) {
+          // Not the contract this build reads, as when a deploy lands between
+          // the page and the route: the page cannot follow the work any more.
+          setPollingStopped(true);
           stop();
           return;
         }
@@ -408,6 +428,7 @@ export function SourcingStatusPoller({
         // was and compare again on the next tick.
         if (holds.current > 0 || refreshPendingRef.current) return;
         setConnectionLost(false);
+        setPollingStopped(false);
         settle(parsed.data, key);
       } catch {
         // A network failure, or a body that is not JSON, is tried again.
@@ -495,6 +516,15 @@ export function useSourcingStatusRun(
     status,
     waitingForRepair,
   ]);
+}
+
+/**
+ * True once the poller gave up, with the page still expecting a change, because
+ * it ran out of requests or the route did not answer as this build expects.
+ * Outside the poller it is false.
+ */
+export function useSourcingPollingStalled(): boolean {
+  return useContext(SourcingStatusPollerContext)?.stalled ?? false;
 }
 
 /**

@@ -1,4 +1,6 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+
+import { lockedSourcingChatTurnReply } from "@provena/application";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -28,6 +30,7 @@ import {
   markSourcingChatTurnFindingCompanies,
   markSourcingChatTurnLookingUp,
   markSourcingChatTurnPreviewing,
+  markSourcingChatTurnProgress,
   readNewestSourcingChatTurnJob,
   readSourcingChatTurnKinds,
   readSourcingStrategyFootprint,
@@ -114,6 +117,21 @@ const richComponents = Object.freeze([
     assumptions: Object.freeze([]),
   }),
 ]);
+
+/** Resolves when the request door answers the next message post. */
+function nextMessagePost(page: Page, roleId: string) {
+  return page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith(`/roles/${roleId}/sourcing`),
+  );
+}
+
+/** Settles the Role's newest queued turn as a plain answer. */
+async function answerNewestTurn(roleId: string, reply: string) {
+  const { jobId } = await readNewestSourcingChatTurnJob(roleId);
+  await settleSourcingChatTurnV6(jobId, { agentReply: reply, components: [] });
+}
 
 /**
  * PRO-486. The Sourcing tab is one chat. These stories run on the production
@@ -469,6 +487,30 @@ test.describe("the Sourcing tab's chat", () => {
       [markSourcingChatTurnPreviewing, chat.thinking.previewingPeople],
       [markSourcingChatTurnExploring, chat.thinking.exploringValues],
       [markSourcingChatTurnFindingCompanies, chat.thinking.findingCompanies],
+      // The Exa chat's own states: none of them may read as waiting to start.
+      [
+        (jobId: string) =>
+          markSourcingChatTurnProgress(jobId, "reading_context"),
+        chat.thinking.readingContext,
+      ],
+      [
+        (jobId: string) =>
+          markSourcingChatTurnProgress(jobId, "looking_up_companies"),
+        chat.thinking.lookingUpCompanies,
+      ],
+      [
+        (jobId: string) => markSourcingChatTurnProgress(jobId, "searching_web"),
+        chat.thinking.searchingWeb,
+      ],
+      [
+        (jobId: string) =>
+          markSourcingChatTurnProgress(jobId, "drafting_proposal"),
+        chat.thinking.draftingProposal,
+      ],
+      [
+        (jobId: string) => markSourcingChatTurnProgress(jobId, "answering"),
+        chat.thinking.answering,
+      ],
     ] as const;
 
     for (const [index, [mark, text]] of labels.entries()) {
@@ -1015,5 +1057,220 @@ test.describe("the Sourcing tab's chat with reduced motion", () => {
       .first()
       .evaluate((icon) => getComputedStyle(icon).animationName);
     expect(animationName).toBe("none");
+  });
+});
+
+/**
+ * PRO-486. What the transcript shows of a stored turn: the components, not the
+ * audit text the database keeps beside them to satisfy its columns.
+ */
+test.describe("the Sourcing tab's stored audit text", () => {
+  test("shows a locked turn's notice and a run's line, and neither one's stored reply", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find me competitors",
+    );
+    await settleSourcingChatTurnV6(turn.jobId, {
+      agentReply: lockedSourcingChatTurnReply,
+      components: [{ kind: "locked_notice", reason: "crust_era" }],
+      turnIntent: "acknowledge",
+    });
+    const runId = await seedActiveSourcingRun(fixture.roleId, fixture.memberId);
+    await seedSourcingSystemTurn(runId, [
+      { code: "searching", detailCount: null },
+    ]);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    const log = transcript(page);
+    await expect(
+      log.getByText(components.placeholder.runStatus, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      log.getByText(components.locked.crustEra, { exact: true }),
+    ).toHaveCount(1);
+    // The strings the database stores for the two turns are audit text.
+    await expect(log.getByText("Run update.")).toHaveCount(0);
+    await expect(log.getByText(lockedSourcingChatTurnReply)).toHaveCount(0);
+  });
+});
+
+/**
+ * PRO-486. Keyboard use of the chat: an empty chat has no hidden tab stop, and
+ * a prompt, a suggested action or Resend sends from the keyboard and hands
+ * focus back to the composer once the answer has settled.
+ */
+test.describe("the Sourcing tab's chat by keyboard", () => {
+  test("keeps the hidden transcript out of the tab order on an empty chat", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByRole("heading", { name: chat.emptyTitle, exact: true }),
+    ).toBeVisible();
+
+    await expect(page.locator('[role="log"]')).not.toHaveAttribute("tabindex");
+    await newPersonaButton(page).focus();
+    const stops: string[] = [];
+    for (let press = 0; press < 8; press += 1) {
+      await page.keyboard.press("Tab");
+      stops.push(
+        await page.evaluate(
+          () => document.activeElement?.getAttribute("role") ?? "",
+        ),
+      );
+      if (
+        await composer(page).evaluate((el) => el === document.activeElement)
+      ) {
+        break;
+      }
+    }
+    expect(stops).not.toContain("log");
+    await expect(composer(page)).toBeFocused();
+  });
+
+  test("returns focus to the composer after a suggested prompt is sent from the keyboard", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", { name: chat.suggestedPrompts.competitors })
+      .focus();
+
+    const answered = nextMessagePost(page, fixture.roleId);
+    await page.keyboard.press("Enter");
+    expect((await answered).ok()).toBe(true);
+    await answerNewestTurn(fixture.roleId, "Here are the competitors.");
+
+    await expect(
+      transcript(page).getByText("Here are the competitors.", { exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(composer(page)).toBeFocused();
+  });
+
+  test("returns focus to the composer after a suggested action and after Resend", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const first = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find me competitors",
+    );
+    await settleSourcingChatTurnV6(first.jobId, {
+      agentReply: "Here is what I found.",
+      components: richComponents,
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await transcript(page)
+      .getByRole("button", { name: "Narrow to New York" })
+      .focus();
+
+    const acted = nextMessagePost(page, fixture.roleId);
+    await page.keyboard.press("Enter");
+    expect((await acted).ok()).toBe(true);
+    await answerNewestTurn(fixture.roleId, "Narrowed to New York.");
+    await expect(
+      transcript(page).getByText("Narrowed to New York.", { exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(composer(page)).toBeFocused();
+
+    const failed = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find me more",
+    );
+    await failSourcingChatTurn(failed.jobId, "provider_timeout");
+    await page.reload();
+    await page.getByRole("button", { name: chat.resend, exact: true }).focus();
+
+    const resent = nextMessagePost(page, fixture.roleId);
+    await page.keyboard.press("Enter");
+    expect((await resent).ok()).toBe(true);
+    await answerNewestTurn(fixture.roleId, "Here is more.");
+    await expect(
+      transcript(page).getByText("Here is more.", { exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(composer(page)).toBeFocused();
+  });
+});
+
+/**
+ * PRO-486. Whatever the model writes, at the longest the contract allows and
+ * with no break a browser could use, stays inside a 390px page.
+ */
+test.describe("the Sourcing tab's chat at 390px with the longest model text", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("wraps paragraphs, facts, companies and action labels without sideways scroll", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find me competitors",
+    );
+    const run = (character: string, length: number) => character.repeat(length);
+    await settleSourcingChatTurnV6(turn.jobId, {
+      agentReply: run("R", 4_000),
+      components: [
+        { kind: "text", paragraphs: [run("P", 2_000), run("Q", 2_000)] },
+        {
+          kind: "fact_list",
+          title: run("T", 120),
+          facts: [{ label: run("L", 60), value: run("V", 200) }],
+        },
+        {
+          kind: "company_list",
+          title: run("C", 120),
+          companies: [
+            {
+              providerCompanyId: "long",
+              name: run("N", 200),
+              headcount: 1_234_567,
+              note: run("O", 200),
+            },
+          ],
+        },
+        {
+          kind: "suggested_actions",
+          actions: [
+            { id: "one", label: run("A", 60), message: "One" },
+            { id: "two", label: run("B", 60), message: "Two" },
+            {
+              id: "three",
+              label: "Words that are long enough to need two lines on a phone",
+              message: "Three",
+            },
+          ],
+        },
+      ],
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    await expect(
+      transcript(page).getByRole("button", { name: run("A", 60) }),
+    ).toBeVisible();
+    expect(await hasHorizontalOverflow(page)).toBe(false);
+    const actionBox = await transcript(page)
+      .getByRole("button", { name: run("B", 60) })
+      .boundingBox();
+    expect(actionBox).not.toBeNull();
+    expect(actionBox!.x + actionBox!.width).toBeLessThanOrEqual(390);
   });
 });

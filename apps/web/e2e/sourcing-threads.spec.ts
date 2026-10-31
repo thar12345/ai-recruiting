@@ -513,6 +513,47 @@ test.describe("the chat list at phone width", () => {
   });
 });
 
+test.describe("the new persona and the unknown chat notice at phone width", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("leaves the new persona's composer in focus once the drawer has closed", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await createSourcingChatThread(fixture.roleId, "Fintech SDRs");
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    await drawerStrip(page).click();
+    await newPersonaButton(page).click();
+
+    await expect.poll(() => threadParam(page)).not.toBeNull();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(composer(page)).toBeFocused();
+    await expect(drawerStrip(page)).not.toBeFocused();
+  });
+
+  test("shows the notice for an unknown chat in the chat pane, where a phone reads it", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await createSourcingChatThread(fixture.roleId, "Fintech SDRs");
+
+    await page.goto(
+      `/roles/${fixture.roleId}/sourcing?thread=00000000-0000-4000-8000-000000000042`,
+    );
+
+    const notice = (await sourcingWorkspace(page)).getByRole("status").filter({
+      hasText: threads.notFound,
+    });
+    await expect(notice).toBeVisible();
+    expect(await hasHorizontalOverflow(page)).toBe(false);
+    await notice.getByRole("button", { name: threads.dismissNotice }).click();
+    await expect(page.getByText(threads.notFound)).toHaveCount(0);
+  });
+});
+
 test.describe("the chat list in dark mode", () => {
   test("renders the list, a read-only archived chat and the notice without contrast violations", async ({
     page,

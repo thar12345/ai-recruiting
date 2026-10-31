@@ -8,6 +8,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  lockedSourcingChatTurnReply,
+  sourcingChatTurnProgressLabels,
+} from "@provena/application";
+
 import type {
   SourcingChatActionState,
   SourcingChatStopActionState,
@@ -30,7 +35,7 @@ const stopSourcingMessageAction = vi.fn<
 >(async () => ({ memberMessage: "Find founding AEs", status: "stopped" }));
 
 const pollHold = vi.fn<(pending: boolean) => void>();
-const connection = vi.hoisted(() => ({ lost: false }));
+const connection = vi.hoisted(() => ({ lost: false, stalled: false }));
 
 vi.mock("@/features/roles/sourcing-actions", () => ({
   sendSourcingMessageAction: (
@@ -46,6 +51,7 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
 vi.mock("./sourcing-status-poller", () => ({
   useSourcingConnectionLost: () => connection.lost,
   useSourcingPollHold: (pending: boolean) => pollHold(pending),
+  useSourcingPollingStalled: () => connection.stalled,
 }));
 
 import { SourcingChat } from "./sourcing-chat";
@@ -53,11 +59,28 @@ import { composerFocus } from "./sourcing-composer-focus";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 
+/** The view's active turn as the view model derives it: the first turn the
+ * test marks as pending or processing, or none. */
+function activeTurnOf(
+  turns: SourcingWorkspaceView["turns"],
+): SourcingWorkspaceView["activeTurn"] {
+  const active = turns.find((candidate) => candidate.isActive);
+  return active === undefined
+    ? null
+    : {
+        id: active.id,
+        progressDetail: active.progressDetail,
+        progressLabel: active.progressLabel,
+        status: active.status,
+      };
+}
+
 function baseView(
   overrides: Partial<SourcingWorkspaceView> = {},
 ): SourcingWorkspaceView {
   return Object.freeze({
     ...soleThreadView,
+    activeTurn: activeTurnOf(overrides.turns ?? []),
     brainApproved: true,
     currentVersionId: null,
     hasActiveTurn: false,
@@ -122,6 +145,7 @@ beforeEach(() => {
   });
   pollHold.mockClear();
   connection.lost = false;
+  connection.stalled = false;
 });
 
 describe("SourcingChat empty state", () => {
@@ -298,7 +322,8 @@ describe("SourcingChat transcript", () => {
         view={baseView({
           turns: [
             turn({
-              agentReply: null,
+              // The line the database stores for every run's lifecycle entry.
+              agentReply: "Run update.",
               components: [{ kind: "text", paragraphs: ["Searching now."] }],
               intent: "system",
               isSystem: true,
@@ -309,8 +334,54 @@ describe("SourcingChat transcript", () => {
       />,
     );
     expect(screen.getByText("Searching now.")).toBeInTheDocument();
+    expect(screen.queryByText("Run update.")).not.toBeInTheDocument();
     expect(screen.queryByText("You")).not.toBeInTheDocument();
     expect(screen.queryByText("Sourcing agent")).not.toBeInTheDocument();
+  });
+
+  it("shows a locked turn's notice and not the audit text stored beside it", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          locked: true,
+          turns: [
+            turn({
+              agentReply: lockedSourcingChatTurnReply,
+              components: [{ kind: "locked_notice", reason: "crust_era" }],
+              intent: "acknowledge",
+            }),
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.queryByText(lockedSourcingChatTurnReply),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText(
+        "This chat was made with the previous search. Start a new persona to search again.",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("still shows the reply of an acknowledgement that has no locked notice", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            turn({
+              agentReply: "Got it, I will keep that in mind.",
+              intent: "acknowledge",
+            }),
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("Got it, I will keep that in mind."),
+    ).toBeInTheDocument();
   });
 
   it("sends a suggested action's own words through the composer's path", async () => {
@@ -631,14 +702,29 @@ describe("SourcingChat transcript", () => {
     expect(screen.getByRole("button", { name: "Resend" })).toBeDisabled();
   });
 
-  it.each([
-    ["queued", "Waiting to start…"],
-    ["drafting_filters", "Drafting filters…"],
-    ["previewing_people", "Checking who matches…"],
-    ["finding_companies", "Finding companies that fit…"],
-  ])(
-    "labels a turn in flight at %s as %s, with a spinner that stills for reduced motion",
-    (label, text) => {
+  // Every label the worker can write, so a label with no words of its own
+  // reads "Waiting to start…" here and fails.
+  const thinkingWords: Record<
+    (typeof sourcingChatTurnProgressLabels)[number],
+    string
+  > = {
+    answering: "Writing a reply…",
+    drafting_filters: "Drafting filters…",
+    drafting_proposal: "Drafting a proposal…",
+    estimating: "Estimating pool size and cost…",
+    exploring_values: "Checking what the data calls this…",
+    finding_companies: "Finding companies that fit…",
+    looking_up: "Looking something up…",
+    looking_up_companies: "Looking up companies…",
+    previewing_people: "Checking who matches…",
+    queued: "Waiting to start…",
+    reading_context: "Reading the conversation…",
+    searching_web: "Searching the web…",
+  };
+
+  it.each(sourcingChatTurnProgressLabels.map((label) => [label] as const))(
+    "labels a turn in flight at %s with its own words, with a spinner that stills for reduced motion",
+    (label) => {
       renderWithIntl(
         <SourcingChat
           archived={false}
@@ -648,12 +734,25 @@ describe("SourcingChat transcript", () => {
           })}
         />,
       );
-      const row = screen.getByText(text).closest("li")!;
+      const row = screen.getByText(thinkingWords[label]).closest("li")!;
       expect(row.querySelector("svg")).toHaveClass(
         "motion-reduce:animate-none",
       );
     },
   );
+
+  it("reads a label it does not know as waiting to start", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [runningTurn({ progressLabel: "from_a_newer_build" })],
+        })}
+      />,
+    );
+    expect(screen.getByText("Waiting to start…")).toBeInTheDocument();
+  });
 
   it("names the thing being looked up", () => {
     renderWithIntl(
@@ -960,6 +1059,123 @@ describe("SourcingChat composer", () => {
   });
 });
 
+describe("SourcingChat keyboard focus", () => {
+  it("puts the composer back in focus after a suggested prompt is sent", async () => {
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
+    const prompt = screen.getByRole("button", {
+      name: "Find me competitors for this company",
+    });
+    prompt.focus();
+
+    fireEvent.click(prompt);
+
+    await waitFor(() => expect(sendSourcingMessageAction).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByLabelText(composerLabel)).toHaveFocus(),
+    );
+  });
+
+  it("puts the composer back in focus after a suggested action is sent", async () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            turn({
+              components: [
+                {
+                  kind: "suggested_actions",
+                  actions: [
+                    { id: "narrow", label: "Narrow it", message: "Only NYC" },
+                  ],
+                },
+              ],
+            }),
+          ],
+        })}
+      />,
+    );
+    const action = screen.getByRole("button", { name: "Narrow it" });
+    action.focus();
+
+    fireEvent.click(action);
+
+    await waitFor(() => expect(sendSourcingMessageAction).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByLabelText(composerLabel)).toHaveFocus(),
+    );
+  });
+
+  it("puts the composer back in focus after Resend", async () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            turn({
+              agentReply: null,
+              errorCode: "provider_timeout",
+              status: "failed",
+            }),
+          ],
+        })}
+      />,
+    );
+    const resend = screen.getByRole("button", { name: "Resend" });
+    resend.focus();
+
+    fireEvent.click(resend);
+
+    await waitFor(() => expect(sendSourcingMessageAction).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByLabelText(composerLabel)).toHaveFocus(),
+    );
+  });
+});
+
+describe("SourcingChat tab stops", () => {
+  it("keeps no tab stop on the log while the empty state hides it", () => {
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
+
+    expect(screen.getByRole("log")).not.toHaveAttribute("tabindex");
+  });
+
+  it("makes a transcript's scrolling log a tab stop", () => {
+    renderWithIntl(
+      <SourcingChat archived={false} view={baseView({ turns: [turn()] })} />,
+    );
+
+    expect(screen.getByRole("log")).toHaveAttribute("tabindex", "0");
+  });
+});
+
+describe("SourcingChat an active turn that is not in the transcript", () => {
+  // An analysis turn from before the Exa chat keeps the composer closed while
+  // it runs, though the transcript leaves it out: the status row and Stop must
+  // agree with the composer.
+  it("shows the status row and Stop beside the closed composer", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          activeTurn: {
+            id: "analysis-turn",
+            progressDetail: null,
+            progressLabel: "queued",
+            status: "processing",
+          },
+          hasActiveTurn: true,
+          turns: [],
+        })}
+      />,
+    );
+
+    expect(screen.getByLabelText(composerLabel)).toBeDisabled();
+    expect(screen.getByText("Waiting to start…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+  });
+});
+
 describe("SourcingChat connection lost", () => {
   it("shows a quiet status line once under the transcript", () => {
     connection.lost = true;
@@ -971,6 +1187,16 @@ describe("SourcingChat connection lost", () => {
     ).toHaveLength(1);
     expect(
       screen.getByText("Connection lost. Reload to continue."),
+    ).toHaveAttribute("role", "status");
+  });
+
+  it("asks for a reload once the page has stopped updating", () => {
+    connection.stalled = true;
+    renderWithIntl(
+      <SourcingChat archived={false} view={baseView({ turns: [turn()] })} />,
+    );
+    expect(
+      screen.getByText("This page stopped updating. Reload to see the latest."),
     ).toHaveAttribute("role", "status");
   });
 

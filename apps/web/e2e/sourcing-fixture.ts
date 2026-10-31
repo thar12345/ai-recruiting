@@ -2636,6 +2636,62 @@ export async function markSourcingChatTurnLookingUp(
 }
 
 /**
+ * PRO-486. Claims a seeded turn and records `label` as its progress, with no
+ * detail, through the real worker-only doors, then leaves it processing. For
+ * the labels of the Exa chat (`reading_context`, `looking_up_companies`,
+ * `searching_web`, `drafting_proposal`, `answering`). Returns the live claim so
+ * the caller can settle the same turn with completeClaimedSourcingChatTurn.
+ */
+export async function markSourcingChatTurnProgress(
+  jobId: string,
+  label: string,
+): Promise<SourcingChatTurnLookingUpClaim> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_progress",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const progress = await worker.query<{ outcome: string }>(
+          `select outcome from private.record_sourcing_chat_turn_progress(
+           $1::uuid, $2::uuid, $3::text, null::text, 1::int4, 0::int4
+         )`,
+          [jobId, claim.claimToken, label],
+        );
+        if (progress.rows[0]?.outcome !== "recorded") {
+          fail(
+            new Error(
+              `Could not record ${label} progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          aiRunId: claim.aiRunId,
+          claimToken: claim.claimToken,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
  * F9 (PRO-259). Claim a seeded turn and record it as `previewing_people`
  * through the real worker-only doors, then leave it processing (no
  * completion) so the tab's thinking bubble renders the label a live

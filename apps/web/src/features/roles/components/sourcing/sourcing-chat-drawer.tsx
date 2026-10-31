@@ -16,13 +16,16 @@ import {
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
 
 import { SourcingChatList } from "./sourcing-chat-list";
+import { composerFocus, composerInputId } from "./sourcing-composer-focus";
 
 /**
  * Below the `lg` breakpoint the chat list is not a column but a drawer: a strip
  * above the chat shows the current chat's name and a list icon, and activating
  * it opens the same list in a sheet. Escape closes it and focus returns to the
  * strip. The drawer is open for one chat only, so it closes once another chat
- * is in view, whether chosen from the list or arrived at as a new persona.
+ * is in view, whether chosen from the list or arrived at as a new persona. A
+ * new persona asks the composer for focus, and the drawer closing after that
+ * leaves focus on the composer rather than taking it back to the strip.
  */
 export function SourcingChatDrawer({
   footer = null,
@@ -42,7 +45,10 @@ export function SourcingChatDrawer({
 
   return (
     <Sheet
-      onOpenChange={(next) => setOpenFor(next ? viewing : null)}
+      onOpenChange={(next) => {
+        if (next) composerFocus.resetHonoured();
+        setOpenFor(next ? viewing : null);
+      }}
       open={open}
     >
       <SheetTrigger
@@ -61,7 +67,11 @@ export function SourcingChatDrawer({
       </SheetTrigger>
       <SheetContent
         closeLabel={t("threads.closeList")}
-        finalFocus={stripRef}
+        finalFocus={() =>
+          composerFocus.takeHonoured()
+            ? (document.getElementById(composerInputId) ?? stripRef.current)
+            : stripRef.current
+        }
         side="left"
       >
         <SheetHeader className="sr-only">

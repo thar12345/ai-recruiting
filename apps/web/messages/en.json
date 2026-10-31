@@ -669,7 +669,12 @@
             "exploringValues": "Checking what the data calls this…",
             "findingCompanies": "Finding companies that fit…",
             "estimating": "Estimating pool size and cost…",
-            "previewingPeople": "Checking who matches…"
+            "previewingPeople": "Checking who matches…",
+            "readingContext": "Reading the conversation…",
+            "lookingUpCompanies": "Looking up companies…",
+            "searchingWeb": "Searching the web…",
+            "draftingProposal": "Drafting a proposal…",
+            "answering": "Writing a reply…"
           },
           "preview": {
             "label": "Sample matches",
@@ -731,6 +736,7 @@
             "example": "Find me Ramp SDRs who have a CS degree and have been working for 1-2 years who have been promoted recently"
           },
           "connectionLost": "Connection lost. Reload to continue.",
+          "pollingStopped": "This page stopped updating. Reload to see the latest.",
           "notEditableLocked": "This chat is read-only. Start a new persona to search again.",
           "notEditableOtherChatBusy": "Another chat is being answered. Wait for it to finish."
         },
@@ -1014,7 +1020,7 @@
           },
           "notLabellable": {
             "title": "Labelling is paused",
-            "roleInactive": "This Role is not active. Activate it from the Role activation card before labelling.",
+            "roleInactive": "This Role is not active. Activate the Role before labelling.",
             "brainNotApproved": "Approve the current Role Brain before labelling."
           },
           "loadError": {

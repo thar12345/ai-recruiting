@@ -37,6 +37,7 @@ vi.mock("./sourcing-status-poller", () => ({
   },
   useSourcingConnectionLost: () => false,
   useSourcingPollHold: () => undefined,
+  useSourcingPollingStalled: () => false,
 }));
 
 import { SourcingChatScreen } from "./sourcing-chat-screen";
@@ -103,6 +104,24 @@ describe("SourcingChatScreen", () => {
     expect(
       within(region).getByRole("heading", { name: "Who are we looking for?" }),
     ).toBeInTheDocument();
+  });
+
+  it("says an unknown chat was swapped in the chat pane, not in the list column", () => {
+    renderScreen(ready({ threadNotFound: true }));
+
+    const notice = screen.getByText(
+      "That chat wasn't found, so the most recent chat is shown.",
+    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Chats" })).queryByText(
+        /That chat wasn't found/u,
+      ),
+    ).toBeNull();
+    expect(
+      screen.getByRole("log").parentElement?.parentElement,
+    ).toContainElement(notice);
+    expect(notice.closest("[class*='lg:hidden']")).toBeNull();
+    expect(notice.closest("[class*='hidden']")).toBeNull();
   });
 
   it("has no Set up or Review step, checklist, strategy card, footer or results", () => {
@@ -232,6 +251,12 @@ describe("SourcingChatScreen", () => {
     it("hands it the viewed chat's turn in flight", () => {
       renderScreen(
         ready({
+          activeTurn: {
+            id: "turn-1",
+            progressDetail: "Ramp",
+            progressLabel: "looking_up",
+            status: "processing",
+          },
           hasActiveTurn: true,
           turns: [
             {
@@ -266,6 +291,24 @@ describe("SourcingChatScreen", () => {
           progressLabel: "looking_up",
           status: "processing",
         },
+      });
+    });
+
+    it("hands it a turn in flight that the transcript leaves out, so it polls for it", () => {
+      renderScreen(
+        ready({
+          activeTurn: {
+            id: "analysis-turn",
+            progressDetail: null,
+            progressLabel: "queued",
+            status: "pending",
+          },
+          hasActiveTurn: true,
+          turns: [],
+        }),
+      );
+      expect(pollerProps.at(-1)).toMatchObject({
+        turn: { id: "analysis-turn", status: "pending" },
       });
     });
 

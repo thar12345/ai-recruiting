@@ -484,12 +484,17 @@ describe("toSourcingWorkspaceView turns", () => {
       roleId,
     );
     expect(idle.hasActiveTurn).toBe(false);
+    expect(idle.activeTurn).toBeNull();
     const pending = toSourcingWorkspaceView(
       snapshot({ turns: [turnSnapshot({ status: "pending" })] }),
       roleId,
     );
     expect(pending.hasActiveTurn).toBe(true);
     expect(pending.turns[0]?.isActive).toBe(true);
+    expect(pending.activeTurn).toMatchObject({
+      id: pending.turns[0]?.id,
+      status: "pending",
+    });
     const analyzing = toSourcingWorkspaceView(
       snapshot({
         turns: [turnSnapshot({ kind: "analysis", status: "processing" })],
@@ -498,6 +503,9 @@ describe("toSourcingWorkspaceView turns", () => {
     );
     expect(analyzing.hasActiveTurn).toBe(true);
     expect(analyzing.turns).toEqual([]);
+    // The transcript leaves it out, but the poller and the Stop control read
+    // it, so they agree with the closed composer.
+    expect(analyzing.activeTurn).toMatchObject({ status: "processing" });
   });
 });
 

@@ -17,7 +17,6 @@ import {
   CheckIcon,
   CircleAlertIcon,
   EllipsisIcon,
-  InfoIcon,
   LoaderCircleIcon,
   PlusIcon,
   XIcon,
@@ -519,9 +518,6 @@ export function SourcingChatList({
   const t = useTranslations("Product.Role.sourcing");
   const limitId = useId();
   const newChatErrorId = useId();
-  const [dismissedNoticeFor, setDismissedNoticeFor] = useState<string | null>(
-    null,
-  );
   const [newChatState, newChatAction, newChatPending] = useActionState(
     async (previous: SourcingThreadActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
@@ -564,8 +560,6 @@ export function SourcingChatList({
         "")
       : (view.threadId ?? "");
 
-  const noticeVisible =
-    view.threadNotFound && dismissedNoticeFor !== view.threadId;
   const limitReached = view.threadsBlockedReason !== null;
 
   return (
@@ -604,25 +598,6 @@ export function SourcingChatList({
       <NavigationPendingStatus
         target={opening === undefined ? null : threadLabel(t, opening)}
       />
-
-      {noticeVisible ? (
-        <Alert role="status" variant="info">
-          <InfoIcon aria-hidden="true" />
-          <AlertDescription className="flex items-start justify-between gap-2">
-            <span>{t("threads.notFound")}</span>
-            <Button
-              className="size-11 lg:size-6"
-              onClick={() => setDismissedNoticeFor(view.threadId)}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <XIcon aria-hidden="true" />
-              <span className="sr-only">{t("threads.dismissNotice")}</span>
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
 
       {openThreads.length === 0 ? null : (
         <ul className="flex min-w-0 flex-col gap-0.5">

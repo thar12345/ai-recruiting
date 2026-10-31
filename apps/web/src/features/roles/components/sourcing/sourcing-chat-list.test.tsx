@@ -713,18 +713,6 @@ describe("SourcingChatList", () => {
     });
   });
 
-  it("shows a dismissible notice when the URL named a chat that is not the Role's", () => {
-    renderList(view(twoChats, { threadNotFound: true }));
-
-    expect(
-      screen.getByText(
-        "That chat wasn't found, so the most recent chat is shown.",
-      ),
-    ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByText(/That chat wasn't found/u)).toBeNull();
-  });
-
   it("holds an empty slot for the Calibration card and draws what fills it", () => {
     const { rerender } = renderList(view(twoChats));
     expect(screen.queryByText("Calibration slot")).toBeNull();

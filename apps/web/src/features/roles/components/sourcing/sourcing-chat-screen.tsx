@@ -6,6 +6,7 @@ import { SourcingChat } from "./sourcing-chat";
 import { SourcingChatDrawer } from "./sourcing-chat-drawer";
 import { SourcingChatList } from "./sourcing-chat-list";
 import { SourcingStatusPoller } from "./sourcing-status-poller";
+import { SourcingThreadNotice } from "./sourcing-thread-notice";
 import { SourcingUnavailableCard } from "./sourcing-unavailable-card";
 
 /**
@@ -36,7 +37,7 @@ export function SourcingChatScreen({
   }
 
   const { view } = data;
-  const activeTurn = view.turns.find((turn) => turn.isActive);
+  const activeTurn = view.activeTurn;
   const otherChatBusy = view.threads.some(
     (thread) =>
       thread.archivedAt === null &&
@@ -63,7 +64,7 @@ export function SourcingChatScreen({
         runActive={view.runActive}
         threadId={view.threadId}
         turn={
-          activeTurn === undefined
+          activeTurn === null
             ? null
             : {
                 id: activeTurn.id,
@@ -92,6 +93,10 @@ export function SourcingChatScreen({
             <div className="lg:hidden">
               <SourcingChatDrawer roleArchived={archived} view={view} />
             </div>
+            <SourcingThreadNotice
+              notFound={view.threadNotFound}
+              threadId={view.threadId}
+            />
             {/* Keyed by chat so a draft message, a refusal or a scroll
                   position never carries from one chat to the next. */}
             <SourcingChat

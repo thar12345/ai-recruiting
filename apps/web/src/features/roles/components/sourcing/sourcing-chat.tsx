@@ -49,14 +49,18 @@ import type {
   SourcingChatWebSourceView,
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
-import type { SourcingChatTurnComponent } from "@provena/application";
+import type {
+  SourcingChatTurnComponent,
+  SourcingChatTurnProgressLabel,
+} from "@provena/application";
 
 import { ChatComponent } from "./chat-component";
 import { currentRoleText } from "./sourcing-current-role-text";
-import { composerFocus } from "./sourcing-composer-focus";
+import { composerFocus, composerInputId } from "./sourcing-composer-focus";
 import {
   useSourcingConnectionLost,
   useSourcingPollHold,
+  useSourcingPollingStalled,
 } from "./sourcing-status-poller";
 
 // A bare JSX string literal is refused by `react/jsx-no-literals`
@@ -452,28 +456,56 @@ function StatusRow({ label }: { label: string }) {
   );
 }
 
+/** The words for each progress label a turn in flight can carry. `looking_up`
+ * has a second form, with the names being looked up, chosen below. Typed
+ * against the label union, so a label added to the worker fails to compile
+ * here until it has words. */
+const thinkingKeys = {
+  answering: "chat.thinking.answering",
+  drafting_filters: "chat.thinking.draftingFilters",
+  drafting_proposal: "chat.thinking.draftingProposal",
+  estimating: "chat.thinking.estimating",
+  exploring_values: "chat.thinking.exploringValues",
+  finding_companies: "chat.thinking.findingCompanies",
+  looking_up: "chat.thinking.lookingUpGeneric",
+  looking_up_companies: "chat.thinking.lookingUpCompanies",
+  previewing_people: "chat.thinking.previewingPeople",
+  queued: "chat.thinking.queued",
+  reading_context: "chat.thinking.readingContext",
+  searching_web: "chat.thinking.searchingWeb",
+} as const satisfies Record<SourcingChatTurnProgressLabel, string>;
+
+function isProgressLabel(
+  label: string,
+): label is SourcingChatTurnProgressLabel {
+  return Object.hasOwn(thinkingKeys, label);
+}
+
 function thinkingLabel(
   t: Translate,
-  turn: SourcingChatTurnView | null,
+  turn: Pick<SourcingChatTurnView, "progressDetail" | "progressLabel"> | null,
 ): string {
-  switch (turn?.progressLabel) {
-    case "looking_up":
-      return turn.progressDetail !== null
-        ? t("chat.thinking.lookingUp", { names: turn.progressDetail })
-        : t("chat.thinking.lookingUpGeneric");
-    case "exploring_values":
-      return t("chat.thinking.exploringValues");
-    case "finding_companies":
-      return t("chat.thinking.findingCompanies");
-    case "estimating":
-      return t("chat.thinking.estimating");
-    case "previewing_people":
-      return t("chat.thinking.previewingPeople");
-    case "drafting_filters":
-      return t("chat.thinking.draftingFilters");
-    default:
-      return t("chat.thinking.queued");
+  if (turn === null || !isProgressLabel(turn.progressLabel)) {
+    return t(thinkingKeys.queued);
   }
+  if (turn.progressLabel === "looking_up" && turn.progressDetail !== null) {
+    return t("chat.thinking.lookingUp", { names: turn.progressDetail });
+  }
+  return t(thinkingKeys[turn.progressLabel]);
+}
+
+/**
+ * Whether the turn's own reply text is shown. A system turn stores a fixed
+ * line only to satisfy the column, and a locked turn's acknowledgement stores
+ * audit text beside the notice that is what the Member reads; for both the
+ * components are the visible content.
+ */
+function showsAgentReply(turn: SourcingChatTurnView): boolean {
+  if (turn.isSystem) return false;
+  return !(
+    turn.intent === "acknowledge" &&
+    turn.components.some((component) => component.kind === "locked_notice")
+  );
 }
 
 /**
@@ -522,7 +554,7 @@ function TurnEntry({
           {turn.isSystem ? null : (
             <span className="sr-only">{t("chat.agentLabel")}</span>
           )}
-          {turn.agentReply === null ? null : (
+          {turn.agentReply === null || !showsAgentReply(turn) ? null : (
             <ReplyText reply={turn.agentReply} />
           )}
           {turn.components.map((component, index) => (
@@ -622,8 +654,8 @@ export function SourcingChat({
   const pendingMessage = optimisticMessage;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
-  const restoreFocusRef = useRef(false);
   const connectionLost = useSourcingConnectionLost();
+  const pollingStalled = useSourcingPollingStalled();
   // A stop refusal belongs to the press that caused it, so the next send
   // clears it rather than leaving it beside an unrelated turn.
   const [stopFeedbackDismissed, setStopFeedbackDismissed] = useState(false);
@@ -638,7 +670,7 @@ export function SourcingChat({
           const restored = result.memberMessage;
           setMessage((current) => (current.trim() === "" ? restored : current));
         }
-        restoreFocusRef.current = true;
+        composerFocus.request();
       }
       return result;
     },
@@ -661,19 +693,15 @@ export function SourcingChat({
     !isPending &&
     pendingMessage === null;
 
-  // The composer is disabled while a turn runs, so focus can only return to it
-  // once the stopped or answered turn has left the page.
+  // A request for the composer is honoured once it can take focus. A new
+  // persona asks for it, and so does a message sent or stopped: the composer
+  // is disabled while a turn runs, so focus can only return to it once the
+  // stopped or answered turn has left the page. The request is kept in the
+  // module because the first message of a Role with no chat yet starts a chat,
+  // and the screen remounts for it.
   useEffect(() => {
-    if (canSend && restoreFocusRef.current) {
-      restoreFocusRef.current = false;
-      composerRef.current?.focus();
-    }
+    if (canSend && composerFocus.consume()) composerRef.current?.focus();
   }, [canSend]);
-
-  // A new persona asks for the composer; the chat made for it takes focus.
-  useEffect(() => {
-    if (composerFocus.consume()) composerRef.current?.focus();
-  }, []);
 
   // The request action refreshes the route when it queues the work, but the
   // workflow answers it later: the tab's status poller watches the turn, and
@@ -687,9 +715,10 @@ export function SourcingChat({
     formData.set("message", text);
     formData.set("idempotencyKey", crypto.randomUUID());
     setStopFeedbackDismissed(true);
-    if (document.activeElement === composerRef.current) {
-      restoreFocusRef.current = true;
-    }
+    // Whatever sent the words (the composer, a suggested prompt or action, or
+    // Resend), focus comes back to the composer once it opens again, so a
+    // keyboard user is never left on a control that has just gone.
+    composerFocus.request();
     startMessageTransition(() => {
       setOptimisticMessage(text);
       formAction(formData);
@@ -731,7 +760,7 @@ export function SourcingChat({
   };
 
   const turns = view.turns;
-  const activeTurn = turns.find((turn) => turn.isActive) ?? null;
+  const activeTurn = view.activeTurn;
   const inFlight = pendingMessage !== null || activeTurn !== null;
   const newestCompletedId =
     turns.findLast((turn) => !turn.isActive)?.id ?? null;
@@ -802,7 +831,9 @@ export function SourcingChat({
         }
         ref={logRef}
         role="log"
-        tabIndex={0}
+        // The empty state hides the log from sight, so it must not hold a
+        // tab stop either; a scrollable transcript does, to be read by key.
+        tabIndex={isEmpty ? undefined : 0}
       >
         <ul className="flex flex-col gap-5">
           {turns.map((turn, index) => {
@@ -848,7 +879,11 @@ export function SourcingChat({
         className="type-caption text-muted-foreground empty:hidden"
         role="status"
       >
-        {connectionLost ? t("chat.connectionLost") : ""}
+        {connectionLost
+          ? t("chat.connectionLost")
+          : pollingStalled
+            ? t("chat.pollingStopped")
+            : ""}
       </p>
 
       {sendFeedback === null ? null : (
@@ -872,14 +907,14 @@ export function SourcingChat({
         className="rounded-xl border border-input bg-background p-2"
         onSubmit={(event) => event.preventDefault()}
       >
-        <label htmlFor="sourcing-chat-input" className="sr-only">
+        <label htmlFor={composerInputId} className="sr-only">
           {t("chat.inputLabel")}
         </label>
         <div className="flex flex-col gap-2">
           <Textarea
             className="max-h-40 min-h-12 resize-none border-0 p-1 shadow-none dark:bg-transparent"
             disabled={!canSend}
-            id="sourcing-chat-input"
+            id={composerInputId}
             name="message"
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={handleKeyDown}

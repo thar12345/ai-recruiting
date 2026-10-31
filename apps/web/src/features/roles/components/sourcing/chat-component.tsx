@@ -36,7 +36,7 @@ export function ChatComponent({
       return (
         <div className="flex flex-col gap-2">
           {component.paragraphs.map((paragraph, index) => (
-            <p className="type-body" key={index}>
+            <p className="type-body break-words" key={index}>
               {paragraph}
             </p>
           ))}
@@ -51,7 +51,9 @@ export function ChatComponent({
           <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1 type-body">
             {component.facts.map((fact, index) => (
               <div className="contents" key={index}>
-                <dt className="text-muted-foreground">{fact.label}</dt>
+                <dt className="min-w-0 break-words text-muted-foreground">
+                  {fact.label}
+                </dt>
                 <dd className="min-w-0 break-words">{fact.value}</dd>
               </div>
             ))}
@@ -67,9 +69,9 @@ export function ChatComponent({
           className="flex flex-wrap gap-2"
         >
           {component.actions.map((action) => (
-            <li key={action.id}>
+            <li className="max-w-full min-w-0" key={action.id}>
               <Button
-                className="min-h-11 lg:min-h-0"
+                className="h-auto min-h-11 max-w-full py-1.5 text-left break-words whitespace-normal lg:min-h-0"
                 disabled={sendDisabled}
                 onClick={() => onSend(action.message)}
                 size="sm"
@@ -126,14 +128,14 @@ function CompanyList({
   const label = component.title ?? t("components.companyList.label");
   return (
     <div className="flex flex-col gap-1">
-      <p className="type-label text-muted-foreground">{label}</p>
+      <p className="type-label break-words text-muted-foreground">{label}</p>
       <ul aria-label={label} className="flex flex-col gap-1.5">
         {component.companies.map((company) => (
           <li
             className="flex flex-col type-body"
             key={company.providerCompanyId}
           >
-            <span className="font-medium">{company.name}</span>
+            <span className="font-medium break-words">{company.name}</span>
             {company.headcount === null ? null : (
               <span className="type-caption text-muted-foreground">
                 {t("components.companyList.headcount", {
@@ -142,7 +144,7 @@ function CompanyList({
               </span>
             )}
             {company.note === null ? null : (
-              <span className="type-caption text-muted-foreground">
+              <span className="type-caption break-words text-muted-foreground">
                 {company.note}
               </span>
             )}
