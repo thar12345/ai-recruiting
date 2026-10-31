@@ -4,8 +4,16 @@ import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SourcingRunScanPort } from "@provena/application";
-import { FakeSourcingRunSearch } from "@provena/testkit";
+import type {
+  SourcingExaRunScanStore,
+  SourcingRunScanPort,
+} from "@provena/application";
+import { sourcingChecklistSpecV2Schema } from "@provena/contracts";
+import {
+  FakeExaCompanySearch,
+  FakeExaPeopleSearch,
+  FakeSourcingRunSearch,
+} from "@provena/testkit";
 
 import {
   createExecuteSourcingScan,
@@ -73,8 +81,10 @@ function database(): SourcingRunScanPort {
       roleId: ids.role,
       runId: ids.run,
       poolAsOfDate: null,
+      remainingCostMicroUsd: null,
       remainingCreditMilli: 30_000,
       specJson: spec,
+      variant: null,
     }),
     completeSourcingRun: vi.fn().mockResolvedValue({
       netNewCount: 0,
@@ -150,8 +160,10 @@ describe("execute-sourcing-scan-v1", () => {
         roleId: ids.role,
         runId: ids.run,
         poolAsOfDate: null,
+        remainingCostMicroUsd: null,
         remainingCreditMilli: 30_000,
         specJson: spec,
+        variant: null,
       })
       .mockResolvedValueOnce({
         claimToken: ids.claim2,
@@ -195,8 +207,10 @@ describe("execute-sourcing-scan-v1", () => {
         roleId: ids.role,
         runId: ids.run,
         poolAsOfDate: null,
+        remainingCostMicroUsd: null,
         remainingCreditMilli: 30_000,
         specJson: spec,
+        variant: null,
       })
       .mockResolvedValueOnce({
         claimToken: ids.claim2,
@@ -210,8 +224,10 @@ describe("execute-sourcing-scan-v1", () => {
         roleId: ids.role,
         runId: ids.run,
         poolAsOfDate: null,
+        remainingCostMicroUsd: null,
         remainingCreditMilli: 30_000,
         specJson: spec,
+        variant: null,
       })
       .mockResolvedValueOnce({
         claimToken: ids.claim2,
@@ -253,10 +269,12 @@ describe("execute-sourcing-scan-v1", () => {
             pageOrdinal,
             pageSize: 100,
             poolAsOfDate: null,
+            remainingCostMicroUsd: null,
             remainingCreditMilli: 30_000,
             roleId: ids.role,
             runId: ids.run,
             specJson: spec,
+            variant: null,
           };
         }
         return {
@@ -301,10 +319,12 @@ describe("execute-sourcing-scan-v1", () => {
               pageOrdinal,
               pageSize: 100,
               poolAsOfDate: null,
+              remainingCostMicroUsd: null,
               remainingCreditMilli: 250_000,
               roleId: ids.role,
               runId: ids.run,
               specJson: spec,
+              variant: null,
             }
           : {
               claimToken: ids.claim2,
@@ -354,8 +374,10 @@ describe("execute-sourcing-scan-v1", () => {
         roleId: ids.role,
         runId: ids.run,
         poolAsOfDate: null,
+        remainingCostMicroUsd: null,
         remainingCreditMilli: 30_000,
         specJson: spec,
+        variant: null,
       })
       .mockResolvedValueOnce({ outcome: "already_settled" });
     const search = new FakeSourcingRunSearch("accepted");
@@ -425,6 +447,215 @@ describe("execute-sourcing-scan-v1", () => {
     );
     expect(db.completeSourcingRun).not.toHaveBeenCalled();
     expect(search.requests).toHaveLength(0);
+  });
+});
+
+describe("execute-sourcing-scan-v1 on an Exa run", () => {
+  const exaSpec = sourcingChecklistSpecV2Schema.parse({
+    definitions: [],
+    kind: "checklist",
+    notes: { answers: [], assumptions: [] },
+    queryPlan: {
+      schemaVersion: 1,
+      variants: [
+        { numResults: 10, query: "staff synthetic engineers" },
+        { numResults: 10, query: "principal synthetic engineers" },
+      ],
+    },
+    ranking: [],
+    requirements: [
+      {
+        allowance: { max: null, min: null },
+        id: "tenure",
+        label: "Held the role for a month",
+        origin: "agent",
+        rule: { kind: "role_tenure_months", max: null, min: 1 },
+      },
+    ],
+    schemaVersion: 2,
+  });
+
+  const exaClaim = {
+    claimToken: ids.claim,
+    companyId: ids.company,
+    cursorIn: "0",
+    jobId: ids.job,
+    outcome: "page" as const,
+    pageId: ids.page1,
+    pageOrdinal: 1,
+    pageSize: 100,
+    poolAsOfDate: "2026-10-15",
+    remainingCostMicroUsd: 2_500_000,
+    remainingCreditMilli: null,
+    roleId: ids.role,
+    runId: ids.run,
+    specJson: exaSpec,
+    variant: { index: 0, numResults: 10, query: "staff synthetic engineers" },
+  };
+
+  function exaStore(): SourcingExaRunScanStore {
+    return {
+      admitExaRequest: vi.fn().mockResolvedValue({
+        nextEligibleAt: new Date(),
+        outcome: "admitted",
+      }),
+      ensureGlobalProviderConnectionId: vi
+        .fn()
+        .mockResolvedValue("12121212-1212-4212-8212-121212121212"),
+      persistExaSourcingRunChunk: vi.fn().mockResolvedValue({
+        identityConflictCount: 0,
+        outcome: "persisted",
+        persistedCount: 1,
+        runDuplicateCount: 0,
+        suppressedBeforeStorageCount: 0,
+      }),
+      recordExaRateCooldown: vi.fn().mockResolvedValue(undefined),
+      recordSourcingSystemTurn: vi
+        .fn()
+        .mockResolvedValue("99999999-9999-4999-8999-999999999999"),
+      settleExaSourcingRunPage: vi.fn().mockResolvedValue({
+        hiddenCount: 0,
+        matchCount: 1,
+        nearMissCount: 0,
+        outcome: "persisted",
+        scannedCount: 1,
+      }),
+    };
+  }
+
+  function exaWorkflow(
+    store: SourcingExaRunScanStore,
+    people: FakeExaPeopleSearch,
+  ) {
+    const fn = createExecuteSourcingScan(
+      new Inngest({ id: "execute-sourcing-scan-exa-test", isDev: true }),
+      db,
+      new FakeSourcingRunSearch("accepted"),
+      undefined,
+      {
+        companyLookup: new FakeExaCompanySearch(),
+        search: people,
+        store,
+      },
+    );
+    return new InngestTestEngine({ function: fn });
+  }
+
+  it("issues one request for the variant, persists what survives normalization and settles in dollars", async () => {
+    vi.mocked(db.claimSourcingScanPage)
+      .mockResolvedValueOnce(exaClaim)
+      .mockResolvedValueOnce({
+        claimToken: ids.claim2,
+        jobId: ids.job,
+        outcome: "stop",
+        runId: ids.run,
+        specJson: exaSpec,
+        stopReason: "pool_exhausted",
+      });
+    const store = exaStore();
+    const people = new FakeExaPeopleSearch("ok");
+
+    const result = await exaWorkflow(store, people).execute({
+      events: [event()],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      outcome: "completed",
+      stopReason: "pool_exhausted",
+    });
+    // The fake returns one usable person and one row with no entity.
+    expect(people.requests).toHaveLength(1);
+    expect(people.requests[0]!.request).toEqual({
+      numResults: 10,
+      query: "staff synthetic engineers",
+    });
+    const persisted = vi.mocked(store.persistExaSourcingRunChunk).mock
+      .calls[0]![0];
+    expect(persisted.rows).toHaveLength(1);
+    expect(persisted.rows[0]!.checklistEvidence).toMatchObject({
+      provider: "exa",
+      schemaVersion: 7,
+    });
+    expect(store.settleExaSourcingRunPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        costMicroUsd: 7_000,
+        cursorOut: "1",
+        cursorState: "more_available",
+        outcome: "persisted",
+        returnedCount: 2,
+      }),
+    );
+    // The Crust page door is never used to settle or search an Exa page.
+    expect(db.settleSourcingScanPage).not.toHaveBeenCalled();
+    // Inngest persists step outputs: counts only, never a name or a URL.
+    const serialized = JSON.stringify(result.result);
+    expect(serialized).not.toContain("Quillfeather");
+    expect(serialized).not.toContain("linkedin");
+    // The run is done, with no judgement stage after it.
+    const turns = vi
+      .mocked(store.recordSourcingSystemTurn)
+      .mock.calls.map((call) => JSON.stringify(call[0].components));
+    expect(turns.some((turn) => turn.includes('"code":"done"'))).toBe(true);
+  });
+
+  it("records the cooldown, fails the page and ends the function on a 429, with a single request", async () => {
+    vi.mocked(db.claimSourcingScanPage).mockResolvedValue(exaClaim);
+    const store = exaStore();
+    const people = new FakeExaPeopleSearch("rate_limited");
+
+    const result = await exaWorkflow(store, people).execute({
+      events: [event()],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ outcome: "failed" });
+    expect(people.requests).toHaveLength(1);
+    expect(store.recordExaRateCooldown).toHaveBeenCalledWith({
+      admissionId: ids.page1,
+      retryAfterMs: 7_000,
+    });
+    expect(store.settleExaSourcingRunPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        failureCode: "provider_rate_limited",
+        outcome: "failed",
+      }),
+    );
+    expect(db.claimSourcingScanPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("never reissues a request whose outcome is lost: the retry finds the page ambiguous", async () => {
+    vi.mocked(db.claimSourcingScanPage).mockResolvedValue({
+      outcome: "ambiguous",
+    });
+    const store = exaStore();
+    const people = new FakeExaPeopleSearch("ok");
+
+    const result = await exaWorkflow(store, people).execute({
+      events: [event()],
+    });
+
+    expect(result.result).toEqual({ outcome: "failed" });
+    expect(people.requests).toHaveLength(0);
+    expect(store.admitExaRequest).not.toHaveBeenCalled();
+  });
+
+  it("fails an Exa page on a worker composed without Exa ports, without a request", async () => {
+    vi.mocked(db.claimSourcingScanPage).mockResolvedValue(exaClaim);
+    const people = new FakeExaPeopleSearch("ok");
+
+    const result = await workflow(
+      db,
+      new FakeSourcingRunSearch("accepted"),
+    ).execute({
+      events: [event()],
+    });
+
+    expect(result.result).toEqual({ outcome: "failed" });
+    expect(people.requests).toHaveLength(0);
+    expect(db.settleSourcingScanPage).toHaveBeenCalledWith(
+      expect.objectContaining({ failureCode: "configuration_unavailable" }),
+    );
   });
 });
 

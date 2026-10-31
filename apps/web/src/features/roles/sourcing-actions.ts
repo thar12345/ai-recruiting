@@ -1642,6 +1642,11 @@ export async function runSourcingSearchAction(
       case "sourcing_run_continuation_unavailable":
       case "sourcing_run_pool_changed":
         return runState({ code: "conflict", status: "error" });
+      // PRO-485: only an Exa run can be refused these; this action requests a
+      // Crust run, and the Exa actions are PRO-488 and PRO-489.
+      case "sourcing_run_plan_missing":
+      case "sourcing_run_plan_exhausted":
+        return runState({ code: "conflict", status: "error" });
     }
   }
 
@@ -1853,7 +1858,10 @@ export async function findMoreSourcingMatchesAction(
       case "run_active":
         return runState({ code: "run-active", status: "error" });
       case "sourcing_run_continuation_unavailable":
+      case "sourcing_run_plan_exhausted":
         return runState({ code: "continuation-unavailable", status: "error" });
+      case "sourcing_run_plan_missing":
+        return runState({ code: "invalid-request", status: "error" });
       case "sourcing_run_pool_changed":
         return runState({ code: "pool-changed", status: "error" });
     }

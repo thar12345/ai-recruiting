@@ -2,6 +2,7 @@ import type {
   CompanyFactsAdmitEndpoint,
   CompanyFactsAdmitOutcome,
   CompanyFactsClockPort,
+  CompanyFactsProviderName,
   CompanyFactsProviderPort,
   CompanyFactsReserveOutcome,
   CompanyFactsView,
@@ -69,11 +70,11 @@ export interface InMemoryCompanyFactsStore extends SourcingRunScanCompanyFactsSt
 export function createInMemoryCompanyFactsStore(
   clock: CompanyFactsClockPort,
 ): InMemoryCompanyFactsStore {
-  const facts = new Map<number, CompanyFactsView>();
-  const historyRequestedByRun = new Map<string, Set<number>>();
+  const facts = new Map<string, CompanyFactsView>();
+  const historyRequestedByRun = new Map<string, Set<string>>();
   const lastAdmissionAt = new Map<CompanyFactsAdmitEndpoint, number>();
 
-  const blank = (providerCompanyId: number): CompanyFactsView =>
+  const blank = (providerCompanyId: string): CompanyFactsView =>
     Object.freeze({
       acquisitionStatus: null,
       fundingRounds: Object.freeze([]),
@@ -84,6 +85,7 @@ export function createInMemoryCompanyFactsStore(
       ipoOn: null,
       lastFundraiseOn: null,
       lastRoundType: null,
+      provider: "crust" as const,
       providerCompanyId,
       snapshotObservedAt: null,
       totalInvestmentUsd: null,
@@ -108,16 +110,19 @@ export function createInMemoryCompanyFactsStore(
       lastAdmissionAt.set(endpoint, now);
       return Object.freeze({ outcome: "admitted" as const });
     },
-    loadCompanyFacts: async (companyIds: readonly number[]) => {
-      const result = new Map<number, CompanyFactsView>();
+    loadCompanyFacts: async (
+      _provider: CompanyFactsProviderName,
+      companyIds: readonly string[],
+    ) => {
+      const result = new Map<string, CompanyFactsView>();
       for (const id of companyIds) {
         const existing = facts.get(id);
         if (existing !== undefined) result.set(id, existing);
       }
-      return result as ReadonlyMap<number, CompanyFactsView>;
+      return result as ReadonlyMap<string, CompanyFactsView>;
     },
     recordHistory: async (params: {
-      companyId: number;
+      companyId: string;
       status: "complete" | "unavailable";
       write: CompanyHistoryWrite | null;
     }) => {
@@ -167,13 +172,13 @@ export function createInMemoryCompanyFactsStore(
       }
     },
     reserveHistory: async (params: {
-      companyIds: readonly number[];
+      companyIds: readonly string[];
       runId: string;
     }) => {
       const requested =
-        historyRequestedByRun.get(params.runId) ?? new Set<number>();
+        historyRequestedByRun.get(params.runId) ?? new Set<string>();
       historyRequestedByRun.set(params.runId, requested);
-      const outcomes = new Map<number, CompanyFactsReserveOutcome>();
+      const outcomes = new Map<string, CompanyFactsReserveOutcome>();
       for (const id of params.companyIds) {
         const existing = facts.get(id);
         if (existing?.historyStatus === "complete") {
@@ -188,11 +193,11 @@ export function createInMemoryCompanyFactsStore(
           outcomes.set(id, "reserve");
         }
       }
-      return outcomes as ReadonlyMap<number, CompanyFactsReserveOutcome>;
+      return outcomes as ReadonlyMap<string, CompanyFactsReserveOutcome>;
     },
-    reserveSnapshots: async (params: { companyIds: readonly number[] }) => {
+    reserveSnapshots: async (params: { companyIds: readonly string[] }) => {
       const now = clock.now().getTime();
-      const outcomes = new Map<number, CompanyFactsReserveOutcome>();
+      const outcomes = new Map<string, CompanyFactsReserveOutcome>();
       for (const id of params.companyIds) {
         const observedAt = facts.get(id)?.snapshotObservedAt ?? null;
         outcomes.set(
@@ -203,7 +208,7 @@ export function createInMemoryCompanyFactsStore(
             : "reserve",
         );
       }
-      return outcomes as ReadonlyMap<number, CompanyFactsReserveOutcome>;
+      return outcomes as ReadonlyMap<string, CompanyFactsReserveOutcome>;
     },
     snapshotCount: () =>
       [...facts.values()].filter((view) => view.snapshotObservedAt !== null)
@@ -232,7 +237,7 @@ export function ledgerGatedCompanyFactsProvider(
   let reportedCreditsMilli = 0;
 
   const provider: CompanyFactsProviderPort = Object.freeze({
-    enrich: async (companyIds: readonly number[]) => {
+    enrich: async (companyIds: readonly string[]) => {
       const reserved =
         companyIds.length * sourcingCanaryHistoryWorstCaseCreditsPerCompany;
       if (!ledger.reserveSearchCall(reserved)) {
@@ -252,7 +257,7 @@ export function ledgerGatedCompanyFactsProvider(
       reportedCreditsMilli += response.creditsUsedMilli ?? 0;
       return response;
     },
-    searchByIds: async (companyIds: readonly number[]) => {
+    searchByIds: async (companyIds: readonly string[]) => {
       const reserved =
         companyIds.length * sourcingCanarySnapshotWorstCaseCreditsPerCompany;
       if (!ledger.reserveSearchCall(reserved)) {
@@ -316,6 +321,15 @@ export function composeLocalCompanyFacts(
   });
 }
 
+/** The application carries every provider's company id as text; a Crust id is
+ * the positive integer it spells. */
+function crustCompanyIds(companyIds: readonly string[]): readonly number[] {
+  return companyIds.flatMap((id) => {
+    const parsed = Number(id);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? [parsed] : [];
+  });
+}
+
 /** The real provider: the two Crust adapters behind one API key. */
 export async function createLocalCompanyFactsProvider(
   apiKey: string,
@@ -337,21 +351,31 @@ export async function createLocalCompanyFactsProvider(
     });
 
   return Object.freeze({
-    enrich: async (companyIds: readonly number[]) => {
-      const result = await enrichPort.enrich(companyIds, callContext());
-      return Object.freeze({
-        creditsUsedMilli: result.creditsUsedMilli,
-        results: result.results,
-      });
-    },
-    searchByIds: async (companyIds: readonly number[]) => {
-      const result = await searchByIdsPort.searchByIds(
-        companyIds,
+    enrich: async (companyIds: readonly string[]) => {
+      const result = await enrichPort.enrich(
+        crustCompanyIds(companyIds),
         callContext(),
       );
       return Object.freeze({
         creditsUsedMilli: result.creditsUsedMilli,
-        results: result.results,
+        results: result.results.map((history): CompanyHistoryWrite => ({
+          ...history,
+          providerCompanyId: String(history.providerCompanyId),
+        })),
+      });
+    },
+    searchByIds: async (companyIds: readonly string[]) => {
+      const result = await searchByIdsPort.searchByIds(
+        crustCompanyIds(companyIds),
+        callContext(),
+      );
+      return Object.freeze({
+        creditsUsedMilli: result.creditsUsedMilli,
+        results: result.results.map((snapshot): CompanySnapshotWrite => ({
+          ...snapshot,
+          provider: "crust",
+          providerCompanyId: String(snapshot.providerCompanyId),
+        })),
       });
     },
   });

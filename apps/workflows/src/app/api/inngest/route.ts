@@ -181,8 +181,8 @@ function createHandlers(config: WorkflowsConfig) {
       : createOpenAISourcingProfileJudge(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
-  // Composed with no caller yet; the scan and chat-agent functions take these
-  // ports (PRO-484, PRO-485).
+  // The scan takes the people search and the company lookup; the chat agent
+  // takes the company lookup (PRO-484).
   const exaSourcing = createExaSourcingPorts(config);
   const sourcingCompanyFactsProvider = createSourcingCompanyFacts(config);
   // S3 (PRO-302): `ensureCompanyFacts`'s own in-process admission wait needs
@@ -316,7 +316,7 @@ function createHandlers(config: WorkflowsConfig) {
   );
   return {
     database,
-    // Handed back rather than dropped: no function consumes the Exa ports yet.
+    // Handed back so a test can read which adapters were composed.
     exaSourcing,
     handlers: serve({
       client,
@@ -441,6 +441,11 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           sourcingRunSearch,
           sourcingCompanyFacts,
+          {
+            companyLookup: exaSourcing.companyLookup,
+            search: exaSourcing.peopleSearch,
+            store: database,
+          },
         ),
         createImportLinkedInProfiles(
           client,

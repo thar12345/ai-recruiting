@@ -1406,7 +1406,7 @@ function fixtureNormalizedRow(
 export function scoreSourcingFixtureRows(
   specInput: unknown,
   rows: readonly SourcingRunResultFixtureRow[],
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ) {
   const spec = sourcingCrustSearchSpecSchema.parse(specInput);
   const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
@@ -1502,7 +1502,7 @@ async function claimSourcingFixturePage(
 export async function settleQueuedSourcingRun(
   roleId: string,
   rows: readonly SourcingRunResultFixtureRow[],
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ): Promise<Readonly<{ netNewCount: number; runId: string }>> {
   return withWorkerClient("provena_e2e_sourcing_run_settle", async (worker) => {
     await worker.query("begin");
@@ -1940,7 +1940,7 @@ export async function finishSourcingScanRun(
  */
 export async function settleSourcingRescore(
   roleId: string,
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ): Promise<
   Readonly<{
     hiddenCount: number;

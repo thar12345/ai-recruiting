@@ -245,10 +245,12 @@ export function createInMemoryScanRun(
       pageOrdinal: page.ordinal,
       pageSize: options.pageSize,
       poolAsOfDate: options.poolAsOfDate,
+      remainingCostMicroUsd: null,
       remainingCreditMilli: remainingCreditMilli(),
       roleId: randomUUID(),
       runId: options.runId,
       specJson: options.specJson,
+      variant: null,
     });
   };
 

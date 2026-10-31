@@ -1563,13 +1563,13 @@ const estimateSpec = Object.freeze({
  * identical, definition-passing snapshot, and `enrich` (history) is never
  * called -- the estimate only ever prices a snapshot. */
 class FakeChatEstimateCompanyFactsProvider implements CompanyFactsProviderPort {
-  public requestedIds: number[] = [];
+  public requestedIds: string[] = [];
 
   async enrich(): Promise<never> {
     throw new Error("The estimate must never request company history.");
   }
 
-  async searchByIds(companyIds: readonly number[]) {
+  async searchByIds(companyIds: readonly string[]) {
     this.requestedIds.push(...companyIds);
     return Object.freeze({
       creditsUsedMilli: companyIds.length * estimateCompanySnapshotPriceMilli,
@@ -1583,6 +1583,7 @@ class FakeChatEstimateCompanyFactsProvider implements CompanyFactsProviderPort {
             lastFundraiseOn: null,
             lastRoundType: null,
             name: null,
+            provider: "crust" as const,
             providerCompanyId: id,
             totalInvestmentUsd: 30_000_000,
             yearFounded: 2015,

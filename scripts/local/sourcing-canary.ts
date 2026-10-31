@@ -1503,6 +1503,7 @@ async function invokeNycJudgementCase(
   // with a judgement criterion: everything the code checks did not hide is
   // held for the judge, with the evidence the code produced.
   const companyFacts = await store.loadCompanyFacts(
+    "crust",
     collectEmployerCompanyIds(scan.rows.map((entry) => entry.row)),
   );
   const evaluated = evaluateSourcingChecklist(

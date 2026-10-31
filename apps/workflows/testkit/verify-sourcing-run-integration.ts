@@ -9,11 +9,14 @@ import {
   type CompanyFactsProviderPort,
   type CompanyHistoryWrite,
   type CompanySnapshotWrite,
+  type ExaSourcingRunSearchPort,
+  type ExaSourcingRunSearchRow,
   type RequestedSourcingRun,
   type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
 import {
+  FakeExaCompanySearch,
   FakeSourcingProfileJudge,
   FakeSourcingRunSearch,
   RecordingEventPublisher,
@@ -255,12 +258,14 @@ async function runScanWorkerOnce(
   search: Parameters<typeof createExecuteSourcingScan>[2],
   envelope: unknown,
   companyFacts?: Parameters<typeof createExecuteSourcingScan>[3],
+  exa?: Parameters<typeof createExecuteSourcingScan>[4],
 ) {
   const workerFunction = createExecuteSourcingScan(
     new Inngest({ id: "local-sourcing-scan-worker", isDev: true }),
     worker,
     search,
     companyFacts,
+    exa,
   );
   return new InngestTestEngine({ function: workerFunction }).execute({
     events: [{ data: envelope, name: "provena/sourcing-scan.requested.v1" }],
@@ -369,23 +374,40 @@ async function requestAndDispatchChecklist(
   worker: Database,
   input: RunFixture,
   overrides: Readonly<{
+    costCapMicroUsd?: number;
     creditCapMilli?: number;
     parentRunId?: string | null;
+    queryVariantCap?: number;
     requestedMatchCount?: SourcingRunRequestedMatchCount;
+    /** PRO-485: an Exa run names its dollar budget, not a credit cap. */
+    source?: "exa_search";
     versionId?: string;
   }> = {},
 ): Promise<Readonly<{ envelope: unknown; run: RequestedSourcingRun }>> {
+  const exa = overrides.source === "exa_search";
   const requested = await requestSourcingRun(web, {
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     batchSize: 100,
     correlationId: randomUUID(),
-    creditCapMilli:
-      overrides.creditCapMilli ?? sourcingRunDefaultCreditCapMilli,
+    ...(exa
+      ? {
+          source: "exa_search" as const,
+          ...(overrides.costCapMicroUsd === undefined
+            ? {}
+            : { costCapMicroUsd: overrides.costCapMicroUsd }),
+          ...(overrides.queryVariantCap === undefined
+            ? {}
+            : { queryVariantCap: overrides.queryVariantCap }),
+        }
+      : {
+          creditCapMilli:
+            overrides.creditCapMilli ?? sourcingRunDefaultCreditCapMilli,
+        }),
     idempotencyKey: randomUUID(),
     parentRunId: overrides.parentRunId ?? null,
     poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
-    providerQuery: { filters: {}, sorts: [] },
+    providerQuery: exa ? null : { filters: {}, sorts: [] },
     requestedMatchCount: overrides.requestedMatchCount ?? 50,
     roleId: input.roleId,
     strategyId: input.strategyId,
@@ -1017,6 +1039,10 @@ async function removeChecklistRoleFixture(
     await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
     await owner.query(
+      `delete from app.sourcing_label_samples where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
       `delete from app.candidate_evaluations where role_id = $1::uuid`,
       [scenario.roleId],
     );
@@ -1032,6 +1058,10 @@ async function removeChecklistRoleFixture(
       scenario.roleId,
     ]);
     await owner.query(
+      `delete from app.sourcing_chat_turns where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
       `delete from app.outbox_events where aggregate_id in (
          select id from app.sourcing_runs where role_id = $1::uuid
        )`,
@@ -1039,6 +1069,12 @@ async function removeChecklistRoleFixture(
     );
     await owner.query(
       `delete from app.job_runs where subject_id in (
+         select id from app.sourcing_runs where role_id = $1::uuid
+       )`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_run_pages where sourcing_run_id in (
          select id from app.sourcing_runs where role_id = $1::uuid
        )`,
       [scenario.roleId],
@@ -2238,10 +2274,10 @@ class FakeCompanyFactsProvider implements CompanyFactsProviderPort {
     private readonly histories: ReadonlyMap<number, CompanyHistoryWrite>,
   ) {}
 
-  async enrich(companyIds: readonly number[]) {
+  async enrich(companyIds: readonly string[]) {
     this.enrichCalls += 1;
     const results = companyIds
-      .map((id) => this.histories.get(id))
+      .map((id) => this.histories.get(Number(id)))
       .filter((value): value is CompanyHistoryWrite => value !== undefined);
     return Object.freeze({
       creditsUsedMilli: results.length * 2_000,
@@ -2249,10 +2285,10 @@ class FakeCompanyFactsProvider implements CompanyFactsProviderPort {
     });
   }
 
-  async searchByIds(companyIds: readonly number[]) {
+  async searchByIds(companyIds: readonly string[]) {
     this.searchByIdsCalls += 1;
     const results = companyIds
-      .map((id) => this.snapshots.get(id))
+      .map((id) => this.snapshots.get(Number(id)))
       .filter((value): value is CompanySnapshotWrite => value !== undefined);
     return Object.freeze({
       creditsUsedMilli: results.length * 30,
@@ -2296,6 +2332,10 @@ async function insertCompanyFactsRoleFixture(
   owner: Client,
   input: RunFixture,
   roleTitle: string,
+  version: Readonly<{ queryPlan: unknown; spec: unknown }> = {
+    queryPlan: null,
+    spec: companyFactsSpec,
+  },
 ): Promise<RunFixture> {
   const roleId = randomUUID();
   const roleBrainId = randomUUID();
@@ -2347,19 +2387,21 @@ async function insertCompanyFactsRoleFixture(
       `insert into app.strategy_versions (
          id, strategy_id, version_number, source, role_brain_version_id,
          filters_json, filters_display_text, criteria_display_text,
-         change_reason, created_by_member_id
+         change_reason, created_by_member_id, query_plan_json
        ) values (
          $1::uuid, $2::uuid, 1, 'human_edit', $3::uuid, $4::jsonb,
          'Title includes Founding Account Executive',
          'Requirements: worked at a high-growth company',
-         'Synthetic S3 company-facts integration fixture.', $5::uuid
+         'Synthetic S3 company-facts integration fixture.', $5::uuid,
+         $6::jsonb
        )`,
       [
         strategyVersionId,
         strategyId,
         roleBrainVersionId,
-        JSON.stringify(companyFactsSpec),
+        JSON.stringify(version.spec),
         input.memberId,
+        version.queryPlan === null ? null : JSON.stringify(version.queryPlan),
       ],
     );
     await owner.query(
@@ -2978,7 +3020,8 @@ async function exerciseCompanyFacts(
         lastFundraiseOn: "2022-03-15",
         lastRoundType: "series_b",
         name: "Synthetic Ramp",
-        providerCompanyId: companyFactsCompanyId,
+        provider: "crust" as const,
+        providerCompanyId: String(companyFactsCompanyId),
         totalInvestmentUsd: null,
         yearFounded: null,
       }),
@@ -2993,7 +3036,8 @@ async function exerciseCompanyFacts(
         lastFundraiseOn: null,
         lastRoundType: null,
         name: null,
-        providerCompanyId: companyFactsPastCompanyId,
+        provider: "crust" as const,
+        providerCompanyId: String(companyFactsPastCompanyId),
         totalInvestmentUsd: null,
         yearFounded: null,
       }),
@@ -3016,7 +3060,7 @@ async function exerciseCompanyFacts(
           Object.freeze({ headcount: 50, observedOn: "2022-01-10" }),
           Object.freeze({ headcount: 5_000, observedOn: todayIso }),
         ]),
-        providerCompanyId: companyFactsCompanyId,
+        providerCompanyId: String(companyFactsCompanyId),
         rounds: Object.freeze([
           Object.freeze({
             amountUsd: 10_000_000,
@@ -3030,7 +3074,7 @@ async function exerciseCompanyFacts(
       companyFactsPastCompanyId,
       Object.freeze({
         history: Object.freeze([]),
-        providerCompanyId: companyFactsPastCompanyId,
+        providerCompanyId: String(companyFactsPastCompanyId),
         rounds: Object.freeze([]),
       }),
     ],
@@ -3083,6 +3127,8 @@ async function exerciseCompanyFacts(
     band: string | null;
     checklist_evidence_json: {
       evaluatorVersion: number;
+      profileSchemaVersion: number;
+      provider: string;
       requirements: readonly {
         evidence: {
           definitionId: string | null;
@@ -3104,8 +3150,10 @@ async function exerciseCompanyFacts(
     firstResult.rows[0]?.checklist_evidence_json.requirements[0];
   if (
     firstResult.rows[0]?.band !== "match" ||
-    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 6 ||
-    firstResult.rows[0]?.checklist_evidence_json.evaluatorVersion !== 1 ||
+    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 7 ||
+    firstResult.rows[0]?.checklist_evidence_json.evaluatorVersion !== 2 ||
+    firstResult.rows[0]?.checklist_evidence_json.provider !== "crust" ||
+    firstResult.rows[0]?.checklist_evidence_json.profileSchemaVersion !== 4 ||
     firstRequirement?.status !== "pass" ||
     firstRequirement.evidence.definitionId !== "high-growth" ||
     firstRequirement.evidence.growthMeasured !== "while_there" ||
@@ -3183,6 +3231,627 @@ async function exerciseCompanyFacts(
 
   await removeChecklistRoleFixture(owner, secondRole);
   await removeChecklistRoleFixture(owner, firstRole);
+}
+
+// ---------------------------------------------------------------------------
+// PRO-485: an Exa version's scan through the real doors, against scripted Exa
+// fakes -- never a real Exa call. A page is one query variant: it is claimed,
+// admitted through the Exa gate, paid in dollars, normalized to profile
+// schema v5, evaluated, persisted (a suppressed profile leaves no row, only a
+// count) and settled, and the run's thread records one turn per transition.
+// ---------------------------------------------------------------------------
+
+const exaEmployerName = "Synthetic Exa Employer";
+const exaSuppressedSlug = "synthetic-exa-suppressed";
+
+const exaQueryPlan = Object.freeze({
+  schemaVersion: 1,
+  variants: Object.freeze([
+    Object.freeze({ numResults: 10, query: "synthetic account executives" }),
+    Object.freeze({ numResults: 10, query: "synthetic sales managers" }),
+    Object.freeze({ numResults: 10, query: "synthetic revenue leaders" }),
+  ]),
+});
+
+const exaSpec = Object.freeze({
+  kind: "checklist",
+  schemaVersion: 2,
+  queryPlan: exaQueryPlan,
+  ranking: Object.freeze([]),
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "held-the-role",
+      label: "Held the current role for two years",
+      rule: Object.freeze({ kind: "role_tenure_months", min: 24, max: null }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent",
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({ assumptions: [], answers: [] }),
+});
+
+function exaIntegrationRow(
+  slug: string,
+  name: string,
+  roleStart: string | null,
+  url: string = `https://www.linkedin.com/in/${slug}`,
+): ExaSourcingRunSearchRow {
+  return Object.freeze({
+    entity: Object.freeze({
+      educationHistory: Object.freeze([]),
+      firstName: name.split(" ")[0] ?? null,
+      id: `exa-${slug}`,
+      lastName: name.split(" ").slice(1).join(" ") || null,
+      location: "Synthetic City, Nowhere",
+      name,
+      workHistory: Object.freeze([
+        Object.freeze({
+          company: Object.freeze({
+            id: "synthetic-exa-employer-1",
+            name: exaEmployerName,
+          }),
+          dates: Object.freeze({ from: roleStart, to: null }),
+          location: null,
+          title: "Account Executive",
+        }),
+      ]),
+    }),
+    publishedDate: null,
+    title: name,
+    url,
+  });
+}
+
+/** Answers each query variant from a script, and takes longer than the Exa
+ * gate's 100 ms spacing, so the next page's admission never answers `waiting`:
+ * `execute-sourcing-scan-v1` would otherwise `step.sleepUntil` it, which
+ * `InngestTestEngine` cannot resolve. */
+class ScriptedExaPeopleSearch implements ExaSourcingRunSearchPort {
+  readonly provider = "exa" as const;
+  readonly queries: string[] = [];
+
+  constructor(
+    private readonly rowsByQuery: ReadonlyMap<
+      string,
+      readonly ExaSourcingRunSearchRow[]
+    >,
+  ) {}
+
+  search: ExaSourcingRunSearchPort["search"] = async (request) => {
+    this.queries.push(request.query);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return Object.freeze({
+      dispatched: true as const,
+      metadata: Object.freeze({
+        costMicroUsd: 7_000,
+        requestId: null,
+        retryAfterMs: null,
+      }),
+      outcome: "accepted" as const,
+      value: this.rowsByQuery.get(request.query) ?? [],
+    });
+  };
+}
+
+async function resetExaRateGate(owner: Client): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query("delete from app.exa_rate_gate where singleton");
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function insertExaSuppression(
+  owner: Client,
+  input: RunFixture,
+): Promise<void> {
+  const suppressionId = randomUUID();
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.company_suppressions (
+         id, company_id, person_id, reason, source_type, is_active,
+         created_by_actor_kind, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, null, 'client_dnc', 'cpl_manual', true,
+         'member', $3::uuid
+       )`,
+      [suppressionId, input.companyId, input.memberId],
+    );
+    await owner.query(
+      `insert into app.company_suppression_identifiers (
+         suppression_id, company_id, kind, raw_value, normalized_value
+       ) values (
+         $1::uuid, $2::uuid, 'linkedin_url', $3::text, $4::text
+       )`,
+      [
+        suppressionId,
+        input.companyId,
+        `https://www.linkedin.com/in/${exaSuppressedSlug}`,
+        `linkedin.com/in/${exaSuppressedSlug}`,
+      ],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Removes what an Exa scenario leaves outside its Role: the people it
+ * persisted, the shared Exa connection (other checks require the table's
+ * global rows absent), the Exa gate row and the suppression it inserted. */
+async function removeExaScenarioResidue(
+  owner: Client,
+  input: RunFixture,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `delete from app.person_profile_snapshots where person_id in (
+         select id from app.people where current_company_name = $1::text
+       )`,
+      [exaEmployerName],
+    );
+    await owner.query(
+      `delete from app.person_identifiers where person_id in (
+         select id from app.people where current_company_name = $1::text
+       )`,
+      [exaEmployerName],
+    );
+    await owner.query(
+      "delete from app.people where current_company_name = $1::text",
+      [exaEmployerName],
+    );
+    await owner.query(
+      `delete from app.provider_connections
+       where provider = 'exa' and scope_type = 'global' and scope_key = 'global'`,
+    );
+    await owner.query("delete from app.exa_rate_gate where singleton");
+    await owner.query(
+      `delete from app.company_suppression_identifiers where company_id = $1::uuid`,
+      [input.companyId],
+    );
+    await owner.query(
+      `delete from app.company_suppressions where company_id = $1::uuid`,
+      [input.companyId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function exerciseExaScan(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  const currentMonth = `${new Date().toISOString().slice(0, 7)}-01`;
+  const exaPorts = (search: ExaSourcingRunSearchPort) =>
+    Object.freeze({
+      companyLookup: new FakeExaCompanySearch(),
+      search,
+      store: worker,
+    });
+
+  try {
+    await insertExaSuppression(owner, input);
+    const firstRole = await insertCompanyFactsRoleFixture(
+      owner,
+      input,
+      "Synthetic Exa Role 1",
+      { queryPlan: exaQueryPlan, spec: exaSpec },
+    );
+
+    // One page per variant. The first returns a match, a near miss (no start
+    // date: the tenure is unverified), a hidden row (a role of zero months)
+    // and a suppressed profile spelled in a different case; the second returns
+    // the hidden person again (a cross-page duplicate) and one more match; the
+    // third returns nobody.
+    const search = new ScriptedExaPeopleSearch(
+      new Map([
+        [
+          "synthetic account executives",
+          [
+            exaIntegrationRow(
+              "exa-match-one",
+              "Synthetic Matchone",
+              "2020-01-01",
+            ),
+            exaIntegrationRow("exa-near-one", "Synthetic Nearone", null),
+            exaIntegrationRow(
+              "exa-hidden-one",
+              "Synthetic Hiddenone",
+              currentMonth,
+            ),
+            exaIntegrationRow(
+              exaSuppressedSlug,
+              "Synthetic Exa Suppressed",
+              "2020-01-01",
+              `https://www.linkedin.com/in/${exaSuppressedSlug.toUpperCase()}/`,
+            ),
+          ],
+        ],
+        [
+          "synthetic sales managers",
+          [
+            exaIntegrationRow(
+              "exa-hidden-one",
+              "Synthetic Hiddenone",
+              currentMonth,
+            ),
+            exaIntegrationRow(
+              "exa-match-two",
+              "Synthetic Matchtwo",
+              "2021-03-01",
+            ),
+          ],
+        ],
+      ]),
+    );
+
+    await resetExaRateGate(owner);
+    const requested = await requestAndDispatchChecklist(
+      web,
+      worker,
+      firstRole,
+      {
+        source: "exa_search",
+      },
+    );
+    const scanned = await runScanWorkerOnce(
+      worker,
+      unavailableSourcingRunSearch,
+      requested.envelope,
+      undefined,
+      exaPorts(search),
+    );
+    if (scanned.error !== undefined) fail();
+    if (
+      search.queries.join("|") !==
+      exaQueryPlan.variants.map((variant) => variant.query).join("|")
+    ) {
+      fail();
+    }
+
+    const run = await owner.query<{
+      cost_cap_micro_usd: string;
+      cost_micro_usd: string;
+      hidden_count: number;
+      match_count: number;
+      near_miss_count: number;
+      scanned_count: number;
+      source: string;
+      status: string;
+      stop_reason: string;
+    }>(
+      `select source::text as source, status::text as status, stop_reason,
+              cost_micro_usd::text as cost_micro_usd,
+              cost_cap_micro_usd::text as cost_cap_micro_usd,
+              scanned_count, match_count, near_miss_count, hidden_count
+       from app.sourcing_runs where id = $1::uuid`,
+      [requested.run.runId],
+    );
+    const runRow = run.rows[0];
+    if (
+      runRow?.source !== "exa_search" ||
+      runRow.status !== "completed" ||
+      runRow.stop_reason !== "pool_exhausted" ||
+      runRow.cost_micro_usd !== "21000" ||
+      runRow.cost_cap_micro_usd !== "2500000" ||
+      runRow.scanned_count !== 6 ||
+      runRow.match_count !== 2 ||
+      runRow.near_miss_count !== 1 ||
+      runRow.hidden_count !== 1
+    ) {
+      fail();
+    }
+
+    const pages = await owner.query<{
+      cost_micro_usd: string;
+      cursor_in: string | null;
+      cursor_out: string | null;
+      cursor_state: string | null;
+      returned_count: number;
+      status: string;
+      suppressed_before_storage_count: number;
+    }>(
+      `select status, cost_micro_usd::text as cost_micro_usd, cursor_in,
+              cursor_out, cursor_state, returned_count,
+              suppressed_before_storage_count
+       from app.sourcing_run_pages where sourcing_run_id = $1::uuid
+       order by page_ordinal`,
+      [requested.run.runId],
+    );
+    const pageSummary = pages.rows
+      .map(
+        (page) =>
+          `${page.status}:${page.cost_micro_usd}:${String(page.cursor_in)}:${String(page.cursor_out)}:${String(page.cursor_state)}:${String(page.returned_count)}:${String(page.suppressed_before_storage_count)}`,
+      )
+      .join("|");
+    if (
+      pageSummary !==
+      [
+        "persisted:7000:0:1:more_available:4:1",
+        "persisted:7000:1:2:more_available:2:0",
+        "persisted:7000:2:null:provider_exhausted:0:0",
+      ].join("|")
+    ) {
+      fail();
+    }
+
+    // A suppressed profile leaves no person, identifier, snapshot or result.
+    const suppressedResidue = await owner.query<{ count: string }>(
+      `select (
+         (select count(*) from app.person_identifiers
+          where normalized_value = $1::text)
+         + (select count(*) from app.people where full_name = 'Synthetic Exa Suppressed')
+         + (select count(*) from app.person_profile_snapshots
+            where full_name = 'Synthetic Exa Suppressed')
+       )::text as count`,
+      [`https://www.linkedin.com/in/${exaSuppressedSlug}`],
+    );
+    if (suppressedResidue.rows[0]?.count !== "0") fail();
+
+    // The same person on two variants is one result row, not two.
+    const bands = await owner.query<{ band: string; count: string }>(
+      `select band, count(*)::text as count from app.sourcing_run_results
+       where sourcing_run_id = $1::uuid group by band order by band`,
+      [requested.run.runId],
+    );
+    if (
+      bands.rows.map((row) => `${row.band}:${row.count}`).join("|") !==
+      "hidden:1|match:2|near_miss:1"
+    ) {
+      fail();
+    }
+
+    const snapshots = await owner.query<{ count: string }>(
+      `select count(*)::text as count
+       from app.sourcing_run_results rr
+       join app.person_profile_snapshots s on s.id = rr.profile_snapshot_id
+       where rr.sourcing_run_id = $1::uuid and s.provider = 'exa'
+         and s.profile_schema_version = 5 and s.evidence_scope = 'exa_search'
+         and s.profile_json ->> 'schemaVersion' = '5'`,
+      [requested.run.runId],
+    );
+    if (snapshots.rows[0]?.count !== "4") fail();
+
+    const evidence = await owner.query<{ evidence: Record<string, unknown> }>(
+      `select ce.checklist_evidence_json as evidence
+       from app.sourcing_run_results rr
+       join app.candidate_evaluations ce on ce.sourcing_run_result_id = rr.id
+       where rr.sourcing_run_id = $1::uuid`,
+      [requested.run.runId],
+    );
+    if (
+      evidence.rows.length !== 3 ||
+      evidence.rows.some(
+        (row) =>
+          row.evidence.schemaVersion !== 7 ||
+          row.evidence.provider !== "exa" ||
+          row.evidence.evaluatorVersion !== 2 ||
+          row.evidence.profileSchemaVersion !== 5,
+      )
+    ) {
+      fail();
+    }
+
+    // One turn per transition, with counts and codes and nothing about a person.
+    const turns = await owner.query<{ body: string; step: string }>(
+      `select (t.components_json -> 0 -> 'steps' -> 0 ->> 'code') || ':'
+                || coalesce(t.components_json -> 0 -> 'steps' -> 0 ->> 'detailCount', '') as step,
+              t.components_json::text as body
+       from app.sourcing_chat_turns t
+       where t.system_run_id = $1::uuid and t.turn_intent = 'system'
+       order by t.created_at, t.id`,
+      [requested.run.runId],
+    );
+    if (
+      turns.rows.map((row) => row.step).join("|") !==
+        "searching:|reading_profiles:4|reading_profiles:6|done:" ||
+      turns.rows.some((row) => /Synthetic|linkedin/iu.test(row.body))
+    ) {
+      fail();
+    }
+
+    // The calibration draw samples an Exa run by band exactly as a Crust run.
+    for (let batch = 0; batch < 20; batch += 1) {
+      const drawn = await worker.drawSourcingLabelSamples({
+        batchSize: 25,
+        now: new Date(),
+        perKind: 5,
+      });
+      if (drawn.runsDrawn < 25) break;
+    }
+    const samples = await owner.query<{ count: string; sample_kind: string }>(
+      `select sample_kind, count(*)::text as count
+       from app.sourcing_label_samples where sourcing_run_id = $1::uuid
+       group by sample_kind order by sample_kind`,
+      [requested.run.runId],
+    );
+    if (
+      samples.rows.map((row) => `${row.sample_kind}:${row.count}`).join("|") !==
+      "hidden_random:1|match_undecided:2|near_miss_random:1"
+    ) {
+      fail();
+    }
+
+    // A run that exhausted its plan has no variant left for Find more.
+    const exhausted = await requestSourcingRun(web, {
+      actorAuthUserId: input.authUserId,
+      actorMemberId: input.memberId,
+      batchSize: 100,
+      correlationId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      parentRunId: requested.run.runId,
+      poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
+      providerQuery: null,
+      requestedMatchCount: 50,
+      roleId: firstRole.roleId,
+      source: "exa_search",
+      strategyId: firstRole.strategyId,
+      versionId: firstRole.strategyVersionId,
+      versionLockVersion: null,
+    });
+    if (
+      exhausted.ok ||
+      exhausted.error.code !== "sourcing_run_plan_exhausted"
+    ) {
+      fail();
+    }
+
+    // A run capped to one variant stops with variants left, and Find more
+    // continues from the next one with a cap bounded by what remains.
+    const secondRole = await insertCompanyFactsRoleFixture(
+      owner,
+      input,
+      "Synthetic Exa Role 2",
+      { queryPlan: exaQueryPlan, spec: exaSpec },
+    );
+    const cappedSearch = new ScriptedExaPeopleSearch(
+      new Map([
+        [
+          "synthetic account executives",
+          [
+            exaIntegrationRow(
+              "exa-match-one",
+              "Synthetic Matchone",
+              "2020-01-01",
+            ),
+          ],
+        ],
+        [
+          "synthetic sales managers",
+          [
+            exaIntegrationRow(
+              "exa-match-two",
+              "Synthetic Matchtwo",
+              "2021-03-01",
+            ),
+          ],
+        ],
+      ]),
+    );
+    await resetExaRateGate(owner);
+    const capped = await requestAndDispatchChecklist(web, worker, secondRole, {
+      queryVariantCap: 1,
+      source: "exa_search",
+    });
+    const cappedScan = await runScanWorkerOnce(
+      worker,
+      unavailableSourcingRunSearch,
+      capped.envelope,
+      undefined,
+      exaPorts(cappedSearch),
+    );
+    if (cappedScan.error !== undefined) fail();
+    if (cappedSearch.queries.length !== 1) fail();
+    const cappedRun = await owner.query<{
+      provider_cursor_json: { cursor: string | null; state: string };
+      status: string;
+      stop_reason: string;
+    }>(
+      `select status::text as status, stop_reason, provider_cursor_json
+       from app.sourcing_runs where id = $1::uuid`,
+      [capped.run.runId],
+    );
+    if (
+      cappedRun.rows[0]?.status !== "completed" ||
+      cappedRun.rows[0].stop_reason !== "page_cap" ||
+      cappedRun.rows[0].provider_cursor_json.cursor !== "1" ||
+      cappedRun.rows[0].provider_cursor_json.state !== "more_available"
+    ) {
+      fail();
+    }
+
+    // The second variant finds someone new, so the third is still issued; it
+    // finds nobody, and the plan is spent.
+    const continuedSearch = new ScriptedExaPeopleSearch(
+      new Map([
+        [
+          "synthetic sales managers",
+          [
+            exaIntegrationRow(
+              "exa-match-three",
+              "Synthetic Matchthree",
+              "2019-05-01",
+            ),
+          ],
+        ],
+      ]),
+    );
+    await resetExaRateGate(owner);
+    const continued = await requestAndDispatchChecklist(
+      web,
+      worker,
+      secondRole,
+      {
+        parentRunId: capped.run.runId,
+        source: "exa_search",
+      },
+    );
+    const continuedScan = await runScanWorkerOnce(
+      worker,
+      unavailableSourcingRunSearch,
+      continued.envelope,
+      undefined,
+      exaPorts(continuedSearch),
+    );
+    if (continuedScan.error !== undefined) fail();
+    // The child starts at variant 1 and issues exactly the variants left.
+    if (
+      continuedSearch.queries.join("|") !==
+      "synthetic sales managers|synthetic revenue leaders"
+    ) {
+      fail();
+    }
+    const child = await owner.query<{
+      cost_micro_usd: string;
+      lineage_kind: string;
+      lineage_root_run_id: string;
+      parent_run_id: string;
+      query_variant_cap: number;
+      status: string;
+      stop_reason: string;
+      variant_index: string;
+    }>(
+      `select status::text as status, stop_reason, lineage_kind,
+              lineage_root_run_id, parent_run_id, query_variant_cap,
+              cost_micro_usd::text as cost_micro_usd,
+              provider_cursor_json ->> 'variantIndex' as variant_index
+       from app.sourcing_runs where id = $1::uuid`,
+      [continued.run.runId],
+    );
+    const childRow = child.rows[0];
+    if (
+      childRow?.status !== "completed" ||
+      childRow.stop_reason !== "pool_exhausted" ||
+      childRow.lineage_kind !== "continuation" ||
+      childRow.lineage_root_run_id !== capped.run.runId ||
+      childRow.parent_run_id !== capped.run.runId ||
+      childRow.query_variant_cap !== 2 ||
+      childRow.cost_micro_usd !== "14000"
+    ) {
+      fail();
+    }
+
+    await removeChecklistRoleFixture(owner, secondRole);
+    await removeChecklistRoleFixture(owner, firstRole);
+  } finally {
+    await removeExaScenarioResidue(owner, input);
+  }
 }
 
 async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
@@ -3381,6 +4050,8 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await exerciseChecklistRescore(owner, web, worker, input);
     step = "company-facts";
     await exerciseCompanyFacts(owner, web, worker, input);
+    step = "exa-scan";
+    await exerciseExaScan(owner, web, worker, input);
   } catch (caught) {
     reportWorkflowRuntimeChildFailure(stage, caught, undefined, step);
     failed = true;

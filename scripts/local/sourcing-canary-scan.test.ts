@@ -790,7 +790,7 @@ function fakeCompanyProvider() {
         calls.enrich += 1;
         return { creditsUsedMilli: 0, results: [] };
       },
-      searchByIds: async (ids: readonly number[]) => {
+      searchByIds: async (ids: readonly string[]) => {
         calls.search += 1;
         return {
           creditsUsedMilli: ids.length * 30,
@@ -802,6 +802,7 @@ function fakeCompanyProvider() {
             lastFundraiseOn: null,
             lastRoundType: null,
             name: null,
+            provider: "crust" as const,
             providerCompanyId: id,
             totalInvestmentUsd: null,
             yearFounded: null,

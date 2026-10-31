@@ -9,6 +9,7 @@ import {
   type CompanyFactsAdmitOutcome,
   type CompanyFactsProviderPort,
   type CompanyFactsReserveOutcome,
+  type CompanyFactsProviderName,
   type CompanyFactsView,
   type CompanySnapshotWrite,
   type CompleteSourcingChatTurnCommand,
@@ -870,16 +871,17 @@ const estimateSampleProfiles = Object.freeze([
  * one fake provider call below always fires exactly once per distinct id.
  */
 class InMemoryCompanyFactsStore {
-  private readonly facts = new Map<number, CompanyFactsView>();
+  private readonly facts = new Map<string, CompanyFactsView>();
 
   async admitCompanyFactFetch(): Promise<CompanyFactsAdmitOutcome> {
     return Object.freeze({ outcome: "admitted" as const });
   }
 
   async loadCompanyFacts(
-    companyIds: readonly number[],
-  ): Promise<ReadonlyMap<number, CompanyFactsView>> {
-    const result = new Map<number, CompanyFactsView>();
+    _provider: CompanyFactsProviderName,
+    companyIds: readonly string[],
+  ): Promise<ReadonlyMap<string, CompanyFactsView>> {
+    const result = new Map<string, CompanyFactsView>();
     for (const id of companyIds) {
       const existing = this.facts.get(id);
       if (existing !== undefined) result.set(id, existing);
@@ -907,6 +909,7 @@ class InMemoryCompanyFactsStore {
           ipoOn: snapshot.ipoOn,
           lastFundraiseOn: snapshot.lastFundraiseOn,
           lastRoundType: snapshot.lastRoundType,
+          provider: snapshot.provider,
           providerCompanyId: snapshot.providerCompanyId,
           snapshotObservedAt: clock.now().toISOString(),
           totalInvestmentUsd: snapshot.totalInvestmentUsd,
@@ -917,15 +920,15 @@ class InMemoryCompanyFactsStore {
   }
 
   async reserveHistory(): Promise<
-    ReadonlyMap<number, CompanyFactsReserveOutcome>
+    ReadonlyMap<string, CompanyFactsReserveOutcome>
   > {
     throw new Error("The estimate never reserves company history.");
   }
 
   async reserveSnapshots(params: {
-    companyIds: readonly number[];
-  }): Promise<ReadonlyMap<number, CompanyFactsReserveOutcome>> {
-    const result = new Map<number, CompanyFactsReserveOutcome>();
+    companyIds: readonly string[];
+  }): Promise<ReadonlyMap<string, CompanyFactsReserveOutcome>> {
+    const result = new Map<string, CompanyFactsReserveOutcome>();
     for (const id of params.companyIds) {
       result.set(id, this.facts.has(id) ? "fresh" : "reserve");
     }
@@ -945,10 +948,11 @@ function estimateCompanyFactsPortsFor(
   if (!hasEstimateRound) return null;
   const store = new InMemoryCompanyFactsStore();
   const provider: CompanyFactsProviderPort = Object.freeze({
+    name: "crust" as const,
     enrich: async (): Promise<never> => {
       throw new Error("The estimate must never request company history.");
     },
-    searchByIds: async (companyIds: readonly number[]) =>
+    searchByIds: async (companyIds: readonly string[]) =>
       Object.freeze({
         creditsUsedMilli: companyIds.length * 30,
         results: Object.freeze(
@@ -961,6 +965,7 @@ function estimateCompanyFactsPortsFor(
               lastFundraiseOn: null,
               lastRoundType: null,
               name: null,
+              provider: "crust" as const,
               providerCompanyId: id,
               totalInvestmentUsd: 30_000_000,
               yearFounded: 2015,

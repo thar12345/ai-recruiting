@@ -444,8 +444,16 @@ const companyDefinitionSpec = Object.freeze({
 // threshold.
 const companyDefinitionStintStart = monthsAgo(24).value;
 
-function companyDefinitionFacts(): ReadonlyMap<number, CompanyFactsView> {
-  return new Map([
+/** Fixtures name companies by the integers their profiles carry; the cache
+ * is keyed by the same id as text. */
+function factsByCompany(
+  entries: readonly (readonly [number, CompanyFactsView])[],
+): ReadonlyMap<string, CompanyFactsView> {
+  return new Map(entries.map(([id, view]) => [String(id), view] as const));
+}
+
+function companyDefinitionFacts(): ReadonlyMap<string, CompanyFactsView> {
+  return factsByCompany([
     [
       highGrowthCompanyId,
       Object.freeze({
@@ -467,7 +475,8 @@ function companyDefinitionFacts(): ReadonlyMap<number, CompanyFactsView> {
         ipoOn: null,
         lastFundraiseOn: null,
         lastRoundType: null,
-        providerCompanyId: highGrowthCompanyId,
+        provider: "crust" as const,
+        providerCompanyId: String(highGrowthCompanyId),
         snapshotObservedAt: new Date().toISOString(),
         totalInvestmentUsd: null,
         yearFounded: null,
@@ -2108,7 +2117,8 @@ function companyFacts(
     acquisitionStatus: null,
     growthPctTwelveMonthToday: null,
     ipoOn: null,
-    providerCompanyId,
+    provider: "crust" as const,
+    providerCompanyId: String(providerCompanyId),
     snapshotObservedAt: new Date().toISOString(),
     totalInvestmentUsd: null,
     yearFounded: null,
@@ -2122,8 +2132,8 @@ const seriesCRound = Object.freeze({
   roundType: "series_c",
 });
 
-function attributeCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
-  return new Map([
+function attributeCompanyFacts(): ReadonlyMap<string, CompanyFactsView> {
+  return factsByCompany([
     [
       seriesCWhileThereCompanyId,
       companyFacts(seriesCWhileThereCompanyId, {
@@ -2389,13 +2399,13 @@ const stageSizeSpec = Object.freeze({
   ]),
 });
 
-function stageSizeCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
-  return new Map([
+function stageSizeCompanyFacts(): ReadonlyMap<string, CompanyFactsView> {
+  return new Map<string, CompanyFactsView>([
     ...attributeCompanyFacts(),
     // Neither a dated stage event nor a headcount history, and a Series E
     // dated after the stint ended: the stage at the time cannot be read.
     [
-      seriesCUnreadableCompanyId,
+      String(seriesCUnreadableCompanyId),
       companyFacts(seriesCUnreadableCompanyId, {
         fundingRounds: [],
         headcountTotal: 120,
@@ -2407,7 +2417,7 @@ function stageSizeCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
     ],
     // A dated Series C before the stint, and no headcount history.
     [
-      seriesCStageOnlyCompanyId,
+      String(seriesCStageOnlyCompanyId),
       companyFacts(seriesCStageOnlyCompanyId, {
         fundingRounds: [seriesCRound],
         headcountTotal: 120,
@@ -3444,8 +3454,8 @@ function milestoneFacts(
   });
 }
 
-function milestoneCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
-  return new Map([
+function milestoneCompanyFacts(): ReadonlyMap<string, CompanyFactsView> {
+  return factsByCompany([
     [
       milestoneRecentId,
       milestoneFacts(milestoneRecentId, {

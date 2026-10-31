@@ -425,7 +425,7 @@ describe("recordedToolRoundsFromWire", () => {
     const facts = composeLocalCompanyFacts(
       {
         enrich: async () => ({ creditsUsedMilli: 0, results: [] }),
-        searchByIds: async (ids: readonly number[]) => ({
+        searchByIds: async (ids: readonly string[]) => ({
           creditsUsedMilli: ids.length * 30,
           results: ids.map((id) => ({
             acquisitionStatus: null,
@@ -435,6 +435,7 @@ describe("recordedToolRoundsFromWire", () => {
             lastFundraiseOn: null,
             lastRoundType: null,
             name: null,
+            provider: "crust" as const,
             providerCompanyId: id,
             totalInvestmentUsd: 30_000_000,
             yearFounded: 2015,
