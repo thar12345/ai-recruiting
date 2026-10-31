@@ -11,6 +11,7 @@ import {
   generalizeRareTrainingDatasetTitles,
   normalizeTrainingDatasetTitle,
   overlayTrainingDatasetProfile,
+  pseudonymizeTrainingDatasetEmployerKeys,
   partitionTrainingDatasetEvidence,
   partitionTrainingDatasetStrategyFilters,
   projectTrainingDatasetJudgeOutput,
@@ -576,7 +577,7 @@ describe("profile overlay", () => {
     });
   });
 
-  it("exports a v4 company id as a string employer key", () => {
+  it("reads a v4 company id as a namespaced employer key", () => {
     const { profile } = overlayTrainingDatasetProfile(
       {
         schemaVersion: 4,
@@ -595,7 +596,7 @@ describe("profile overlay", () => {
       null,
       [],
     );
-    expect(profile.currentEmployment[0]?.employerKey).toBe("42");
+    expect(profile.currentEmployment[0]?.employerKey).toBe("crust:42");
   });
 
   it("reads a v5 profile: provider employer key, scrubbed degree, year dates", () => {
@@ -606,7 +607,7 @@ describe("profile overlay", () => {
     );
     expect(profile.currentEmployment).toEqual([
       {
-        employerKey: "exa-company-5001",
+        employerKey: "exa:exa-company-5001",
         employerName: "Northwind Analytics",
         endDate: null,
         startDate: { precision: "month", value: "2022-05" },
@@ -633,6 +634,76 @@ describe("profile overlay", () => {
     for (const dropped of ["exa-person-0007", "linkedin", "Austin", "Mina"]) {
       expect(serialized).not.toContain(dropped);
     }
+  });
+
+  it("drops the employer key together with a scrubbed employer name", () => {
+    const entry = (employerName: string) => ({
+      employerName,
+      endDate: null,
+      providerCompanyId: "company-of-one",
+      startDate: null,
+      title: "Founder",
+    });
+    const { profile } = overlayTrainingDatasetProfile(
+      {
+        pastEmployment: [entry("Mina Okoro Consulting"), entry("Contoso Labs")],
+        schemaVersion: 5,
+      },
+      null,
+      exaTerms,
+    );
+    expect(profile.pastEmployment.map((stint) => stint.employerName)).toEqual([
+      null,
+      "Contoso Labs",
+    ]);
+    expect(profile.pastEmployment.map((stint) => stint.employerKey)).toEqual([
+      null,
+      "exa:company-of-one",
+    ]);
+  });
+
+  it("pseudonymises employer keys so no provider id, whatever its shape, is exported", () => {
+    const stint = (employerKey: string | null) => ({
+      employerKey,
+      employerName: "Contoso Labs",
+      endDate: null,
+      startDate: null,
+      title: null,
+    });
+    const profile: TrainingDatasetProfile = {
+      countryCode: null,
+      currentCompanyName: null,
+      currentEmployment: [
+        stint("crust:123456789"),
+        stint("exa:3f2504e0-4f89-41d3-9a0c-0305e82c3301"),
+        stint("exa:3f2504e0-4f89-41d3-9a0c-0305e82c3301"),
+        stint(null),
+      ],
+      currentTitle: null,
+      pastEmployment: [stint("exa:123456789")],
+      schools: [],
+    };
+    const output = pseudonymizeTrainingDatasetEmployerKeys(profile, hmac);
+    const keys = [...output.currentEmployment, ...output.pastEmployment].map(
+      (entry) => entry.employerKey,
+    );
+    expect(keys[3]).toBeNull();
+    expect(keys[1]).toBe(keys[2]);
+    expect(new Set(keys.filter((key) => key !== null)).size).toBe(3);
+    for (const key of keys.filter((key) => key !== null)) {
+      expect(key).toMatch(/^[0-9a-f]{32}$/u);
+    }
+    expect(JSON.stringify(output)).not.toMatch(/123456789|3f2504e0/u);
+    expect(findTrainingDatasetPersonalData(output)).toEqual([]);
+    expect(pseudonymizeTrainingDatasetEmployerKeys(profile, hmac)).toEqual(
+      output,
+    );
+    expect(
+      pseudonymizeTrainingDatasetEmployerKeys(
+        profile,
+        syntheticHmac("another-key"),
+      ).currentEmployment[0]?.employerKey,
+    ).not.toBe(keys[0]);
   });
 
   it("bounds entries and text like the judge projection", () => {

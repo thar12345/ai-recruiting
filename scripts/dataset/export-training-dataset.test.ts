@@ -1422,6 +1422,7 @@ test("applies consent, the projection guard, the calibration hold-out and person
         personCrossSplitOverlap: 1,
         profilesRedacted: 0,
         projectionVersionMismatch: 1,
+        protectedWordingRouted: 2,
         rootIncompleteDecisions: 0,
         samplesExcludedByConsent: 1,
         titlesGeneralized: 8,
@@ -1776,7 +1777,12 @@ test("exports a Crust-era decision and an Exa-era decision side by side", async 
     const exaProfile = profiles.find((row) => row.provider === "exa");
     const employment = (exaProfile?.profile_json as Row)
       .currentEmployment as Row[];
-    assert.equal(employment[0]?.employerKey, "exa-company-42");
+    const employerPseudonym = (key: string) =>
+      trainingDatasetHmac(productionKey)(`employer:text:${key}`).slice(0, 32);
+    assert.equal(
+      employment[0]?.employerKey,
+      employerPseudonym("exa:exa-company-42"),
+    );
     assert.equal(
       ((exaProfile?.profile_json as Row).schools as Row[])[0]?.degree,
       "BSc Computer Science",
@@ -1785,7 +1791,7 @@ test("exports a Crust-era decision and an Exa-era decision side by side", async 
     assert.equal(
       ((crustProfile?.profile_json as Row).currentEmployment as Row[])[0]
         ?.employerKey,
-      "42",
+      employerPseudonym("crust:42"),
     );
 
     const runs = readJsonl(root, "tables/runs.jsonl");
@@ -1805,21 +1811,148 @@ test("exports a Crust-era decision and an Exa-era decision side by side", async 
   });
 });
 
-test("exports prompt text through the free-text gate", async () => {
+/** Drops the protected requirement, so a version is protected only by its wording. */
+function withoutProtectedRequirement(data: ReturnType<typeof fixture>): void {
+  for (const version of data.tables.strategy_versions ?? []) {
+    const spec = version.filters_json as Row;
+    spec.requirements = (spec.requirements as Row[]).filter(
+      (requirement) => requirement.id !== "female-only",
+    );
+  }
+  for (const result of data.tables.sourcing_run_results ?? []) {
+    result.code_checklist_evidence_json = null;
+  }
+  for (const evaluation of data.tables.candidate_evaluations ?? []) {
+    evaluation.checklist_evidence_json = null;
+  }
+  for (const version of data.tables.strategy_versions ?? []) {
+    (version.filters_json as Row).notes = { assumptions: [] };
+  }
+}
+
+test("exports harmless prompt text through the free-text gate", async () => {
   await withOutput(async (output) => {
-    const run = dependencies(fakeDatabase(productionKey));
+    const run = dependencies(
+      fakeDatabase(productionKey, { mutate: withoutProtectedRequirement }),
+    );
     assert.equal(
       await runTrainingDatasetExportCli(productionArguments(output), run.value),
       0,
     );
-    const versions = readJsonl(
-      path.join(output, "release"),
-      "tables/strategy_versions.jsonl",
-    );
+    const root = path.join(output, "release");
+    const versions = readJsonl(root, "tables/strategy_versions.jsonl");
     assert.deepEqual(versions.map((row) => row.prompt_text).sort(), [
       "Find payments platform engineers",
       null,
     ]);
+    assert.equal(
+      readJsonl(root, trainingDatasetAuditPath).filter(
+        (row) => row.kind === "protected_wording",
+      ).length,
+      0,
+    );
+  });
+});
+
+const protectedWording = /female|woman|women|under 2\d|under 3\d|young/iu;
+
+function auditOnlyWording(root: string): Row[] {
+  const files = bundleFiles(root).filter((file) => file.endsWith(".jsonl"));
+  for (const file of files.filter(
+    (name) => name !== trainingDatasetAuditPath,
+  )) {
+    assert.doesNotMatch(
+      readFileSync(path.join(root, file), "utf8"),
+      protectedWording,
+      file,
+    );
+  }
+  return readJsonl(root, trainingDatasetAuditPath).filter(
+    (row) => row.kind === "protected_wording",
+  );
+}
+
+test("keeps age and gender wording of a protected persona in the audit partition only", async () => {
+  await withOutput(async (output) => {
+    const run = dependencies(
+      fakeDatabase(productionKey, {
+        mutate: (data) => {
+          for (const version of data.tables.strategy_versions ?? []) {
+            version.prompt_text =
+              "Senior engineers under 28, female, from Acme";
+            const spec = version.filters_json as Row;
+            spec.notes = {
+              answers: ["Women preferred"],
+              assumptions: ["Candidates under 30 fit the team"],
+            };
+          }
+        },
+      }),
+    );
+    assert.equal(
+      await runTrainingDatasetExportCli(productionArguments(output), run.value),
+      0,
+    );
+    const root = path.join(output, "release");
+    const routed = auditOnlyWording(root);
+    assert.deepEqual([...new Set(routed.map((row) => row.source))].sort(), [
+      "notes.answers.0",
+      "notes.assumptions.0",
+      "prompt_text",
+    ]);
+    assert.ok(
+      routed.some((row) =>
+        String(row.text).includes("Senior engineers under 28"),
+      ),
+    );
+    for (const version of readJsonl(root, "tables/strategy_versions.jsonl")) {
+      assert.equal(version.prompt_text, null);
+    }
+    const { manifest } = await verifyTrainingDatasetBundle(root);
+    assert.equal(manifest.rowCounts.protectedWordingRouted, routed.length);
+  });
+});
+
+test("routes wording the matcher hits even when no requirement is protected", async () => {
+  await withOutput(async (output) => {
+    const run = dependencies(
+      fakeDatabase(productionKey, {
+        mutate: (data) => {
+          withoutProtectedRequirement(data);
+          for (const version of data.tables.strategy_versions ?? []) {
+            version.prompt_text = "Looking for women engineers";
+            const spec = version.filters_json as Row;
+            spec.ranking = [{ text: "Young and hungry" }];
+            spec.notes = { assumptions: ["Under 30 is fine"] };
+            const requirements = spec.requirements as Row[];
+            const judgement = requirements.find(
+              (requirement) => requirement.id === "judgement-1",
+            );
+            if (judgement !== undefined) {
+              judgement.label = "Female leadership";
+            }
+          }
+          for (const criterion of data.tables.strategy_criteria ?? []) {
+            criterion.label = "Female role models";
+          }
+        },
+      }),
+    );
+    assert.equal(
+      await runTrainingDatasetExportCli(productionArguments(output), run.value),
+      0,
+    );
+    const root = path.join(output, "release");
+    const sources = new Set(auditOnlyWording(root).map((row) => row.source));
+    for (const source of [
+      "prompt_text",
+      "ranking.0.text",
+      "notes.assumptions.0",
+      "strategy_criteria.label",
+    ]) {
+      assert.ok(sources.has(source), source);
+    }
+    assert.ok([...sources].some((source) => String(source).endsWith(".label")));
   });
 });
 

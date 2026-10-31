@@ -431,6 +431,7 @@ export {
   overlayTrainingDatasetProfile,
   partitionTrainingDatasetEvidence,
   partitionTrainingDatasetStrategyFilters,
+  pseudonymizeTrainingDatasetEmployerKeys,
   projectTrainingDatasetJudgeOutput,
   scrubTrainingDatasetFreeText,
   trainingDatasetEntityScopes,
