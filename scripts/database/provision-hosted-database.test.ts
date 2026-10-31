@@ -2458,7 +2458,7 @@ const inventory: readonly MigrationFile[] = Object.freeze([
   Object.freeze({
     filename: "20261031000300_sourcing_chat_prompt_v24.sql",
     name: "sourcing_chat_prompt_v24",
-    statements: Object.freeze(["select 358"]),
+    statements: Object.freeze(["select 361"]),
     version: "20261031000300",
   }),
 ]);
