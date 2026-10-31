@@ -22,13 +22,14 @@ import {
 } from "@provena/domain";
 import {
   isSourcingChecklistSpec,
+  isSourcingChecklistV2Spec,
   linkedInImportMaximumRows,
   sourcingSearchSpecSchema,
   type LinkedInImportRowErrorCode,
   type LinkedInImportRowFailureCode,
   type LinkedInImportRowOutcome,
+  type SourcingChecklistAnySpec,
   type SourcingChecklistBand,
-  type SourcingChecklistSpec,
   type SourcingRunScoredRow,
 } from "@provena/contracts";
 
@@ -755,13 +756,19 @@ export async function runLinkedInImportRow(
   }
 
   const parsedSpec = sourcingSearchSpecSchema.safeParse(claim.specJson);
-  if (!parsedSpec.success || !isSourcingChecklistSpec(parsedSpec.data)) {
-    // An import is requested only against an approved checklist; anything
-    // else reaching here is corrupted state, not a normal outcome. Nothing
-    // was fetched, so nothing is spent.
+  if (
+    !parsedSpec.success ||
+    !(
+      isSourcingChecklistSpec(parsedSpec.data) ||
+      isSourcingChecklistV2Spec(parsedSpec.data)
+    )
+  ) {
+    // An import is requested only against an approved checklist, either
+    // schema version; anything else reaching here is corrupted state, not a
+    // normal outcome. Nothing was fetched, so nothing is spent.
     return settleFailed(port, claim, "sourcing_run_spec_invalid", null);
   }
-  const spec: SourcingChecklistSpec = parsedSpec.data;
+  const spec: SourcingChecklistAnySpec = parsedSpec.data;
 
   const now = clock.now();
   const asOfDateUtc = claim.poolAsOfDate ?? now.toISOString().slice(0, 10);
@@ -860,8 +867,12 @@ export async function runLinkedInImportRow(
 
   let companyFactsView: ReadonlyMap<string, CompanyFactsView> | undefined;
   let companyCreditsUsedMilli = 0;
+  // A v2 spec's definition requirements read unverified: its company ids are
+  // Exa's, which the Crust company-facts lookups cannot resolve, and the
+  // import run carries no Exa budget. The evaluator reports that honestly.
   if (
     companyFacts !== undefined &&
+    isSourcingChecklistSpec(spec) &&
     sourcingChecklistSpecNeedsCompanyFacts(spec)
   ) {
     const selection = selectRowsNeedingCompanyFacts(

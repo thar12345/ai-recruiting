@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { linkedInImportMaximumRows } from "@provena/contracts";
+import {
+  linkedInImportMaximumRows,
+  sourcingChecklistSpecV2Schema,
+} from "@provena/contracts";
 
 import {
   floorImportBand,
@@ -361,6 +364,19 @@ function profile(
   };
 }
 
+const checklistSpecV2 = sourcingChecklistSpecV2Schema.parse({
+  definitions: [],
+  kind: "checklist",
+  notes: { answers: [], assumptions: [] },
+  queryPlan: {
+    schemaVersion: 1,
+    variants: [{ numResults: 10, query: "founding account executives" }],
+  },
+  ranking: [],
+  requirements: checklistSpec.requirements,
+  schemaVersion: 2,
+});
+
 const rowClaim = Object.freeze({
   claimToken: ids.claim,
   companyId: ids.company,
@@ -693,8 +709,126 @@ describe("runLinkedInImportRow a claimed row", () => {
     expect(port.persistSourcingRunChunk).toHaveBeenCalledOnce();
   });
 
-  it("settles a spec that is not an approved checklist failed, before any fetch", async () => {
-    const port = runPort({ ...rowClaim, specJson: { kind: "legacy" } });
+  it("persists a v2 spec on a v4 profile, banded by the evaluator with the import provider", async () => {
+    const port = runPort({ ...rowClaim, specJson: checklistSpecV2 });
+    const enrich = enrichPort(matched(profile(url)));
+
+    await expect(
+      runLinkedInImportRow(port, enrich, ids.job, 2, clock),
+    ).resolves.toEqual({ outcome: "continue" });
+
+    expect(enrich.enrich).toHaveBeenCalledOnce();
+    const row = persistedChunk(port)?.rows[0];
+    expect(row).toMatchObject({ band: "near_miss", linkedinUrl: url });
+    expect(row?.checklistEvidence).toMatchObject({
+      profileSchemaVersion: 4,
+      provider: "import",
+    });
+    expect(
+      row?.checklistEvidence?.requirements.map(
+        (requirement) => requirement.status,
+      ),
+    ).toEqual(["pass", "fail"]);
+    expect(settledWith(port)).toEqual([
+      expect.objectContaining({ errorCode: null, outcome: "imported" }),
+    ]);
+  });
+
+  it("floors a v2 spec's Hidden profile at Near miss", async () => {
+    const port = runPort({
+      ...rowClaim,
+      specJson: checklistSpecV2,
+    });
+    await runLinkedInImportRow(
+      port,
+      enrichPort(
+        matched(
+          profile(url, {
+            basic_profile: {
+              current_title: "Plumber",
+              headline: "Pipes",
+              name: "Jane Doe",
+            },
+            experience: {
+              employment_details: {
+                current: [
+                  {
+                    crustdata_company_id: 1,
+                    end_date: null,
+                    name: "Acme",
+                    start_date: "2022-01-01T00:00:00",
+                    title: "Plumber",
+                  },
+                ],
+                past: [],
+              },
+            },
+          }),
+        ),
+      ),
+      ids.job,
+      2,
+      clock,
+    );
+    expect(persistedChunk(port)?.rows[0]?.band).toBe("near_miss");
+  });
+
+  it("looks up no company facts for a v2 spec, whatever its definitions need", async () => {
+    const definitionSpec = sourcingChecklistSpecV2Schema.parse({
+      ...checklistSpecV2,
+      definitions: [
+        {
+          id: "recently-funded",
+          kind: "company_class",
+          name: "Raised in the last year",
+          predicate: {
+            foundedAfter: null,
+            fundingStages: null,
+            maxHeadcount: null,
+            minHeadcount: null,
+            minTotalRaisedUsd: 0,
+            raisedWithinMonths: 12,
+          },
+        },
+      ],
+      requirements: [
+        {
+          allowance: { max: null, min: null },
+          id: "funded",
+          label: "Worked at a recently funded company",
+          origin: "member",
+          rule: {
+            definitionId: "recently-funded",
+            kind: "employer_definition",
+            minMonths: null,
+            quantifier: "current",
+          },
+        },
+      ],
+    });
+    const port = runPort({ ...rowClaim, specJson: definitionSpec });
+    const admitCompanyFactFetch = vi.fn();
+    await runLinkedInImportRow(
+      port,
+      enrichPort(matched(profile(url))),
+      ids.job,
+      2,
+      clock,
+      {
+        clock,
+        provider: { fetchCompanies: vi.fn() },
+        store: { admitCompanyFactFetch },
+      } as never,
+    );
+    expect(admitCompanyFactFetch).not.toHaveBeenCalled();
+    expect(port.persistSourcingRunChunk).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a legacy spec", { kind: "legacy" }],
+    ["a spec of no known schema", { kind: "checklist", schemaVersion: 3 }],
+  ])("settles %s failed, before any fetch", async (_name, specJson) => {
+    const port = runPort({ ...rowClaim, specJson });
     const enrich = enrichPort(matched(profile(url)));
     await expect(
       runLinkedInImportRow(port, enrich, ids.job, 2, clock),
