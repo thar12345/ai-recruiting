@@ -646,3 +646,171 @@ export async function readRunRequirementId(
     return found.rows[0]?.id ?? null;
   });
 }
+
+/**
+ * A refinement of the thread's persona that keeps its requirement id and
+ * changes its words, saved as the thread's next version and made current. A
+ * search run after it is pinned to this version; one run before it stays
+ * pinned to the version it was found under, whose label the new version does
+ * not share.
+ */
+export async function seedExaRefinedVersion(
+  roleId: string,
+  strategyId: string,
+  label: string,
+): Promise<string> {
+  return withOwnerClient("provena_e2e_exa_refined_version", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const current = await owner.query<{
+        brainVersionId: string;
+        filters: Record<string, unknown> & {
+          requirements: readonly Record<string, unknown>[];
+        };
+        versionNumber: number;
+      }>(
+        `select version_row.role_brain_version_id as "brainVersionId",
+           version_row.filters_json as filters,
+           version_row.version_number as "versionNumber"
+         from app.strategies as strategy_row
+         join app.strategy_versions as version_row
+           on version_row.id = strategy_row.current_version_id
+         where strategy_row.id = $1::uuid and strategy_row.role_id = $2::uuid`,
+        [strategyId, roleId],
+      );
+      const base = current.rows[0];
+      if (base === undefined) fail(new Error("The thread has no version"));
+      const refined = sourcingSearchSpecSchema.parse({
+        ...base.filters,
+        requirements: base.filters.requirements.map((requirement) => ({
+          ...requirement,
+          label,
+        })),
+      });
+      const versionId = randomUUID();
+      await owner.query(
+        `insert into app.strategy_versions (
+           id, strategy_id, version_number, source, role_brain_version_id,
+           filters_json, filters_display_text, criteria_display_text,
+           prompt_text, query_plan_json
+         ) values (
+           $1::uuid, $2::uuid, $3::integer,
+           'brain_generated'::app.strategy_version_source, $4::uuid,
+           $5::jsonb, $6::text, $7::text, $8::text, $9::jsonb
+         )`,
+        [
+          versionId,
+          strategyId,
+          base.versionNumber + 1,
+          base.brainVersionId,
+          JSON.stringify(refined),
+          "Account executives",
+          label,
+          `Account executives. ${label}.`,
+          JSON.stringify(exaQueryPlan),
+        ],
+      );
+      await owner.query(
+        `update app.strategies set current_version_id = $1::uuid where id = $2::uuid`,
+        [versionId, strategyId],
+      );
+      await owner.query("commit");
+      return versionId;
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/**
+ * Puts a do-not-contact suppression on one person a run holds, the way a
+ * Member's list does after the search found them, so a card shown before it
+ * is the stale one.
+ */
+export async function suppressRunResultPerson(
+  roleId: string,
+  memberId: string,
+  fullName: string,
+): Promise<void> {
+  return withOwnerClient(
+    "provena_e2e_run_result_suppression",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const inserted = await owner.query(
+          `insert into app.company_suppressions (
+           company_id, person_id, reason, source_type,
+           created_by_actor_kind, created_by_member_id
+         )
+         select role_row.company_id, result_row.person_id, 'client_dnc',
+           'client_list', 'member'::app.actor_kind, $2::uuid
+         from app.sourcing_run_results as result_row
+         join app.roles as role_row on role_row.id = result_row.role_id
+         join app.people as person on person.id = result_row.person_id
+         where result_row.role_id = $1::uuid and person.full_name = $3::text
+         limit 1`,
+          [roleId, memberId, fullName],
+        );
+        if (inserted.rowCount !== 1) fail(new Error("Suppression not written"));
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * A second finished search on a refined persona: a new version of the thread
+ * (`label` words the same requirement differently), a run pinned to it that
+ * is not a continuation, and its status turn. The earlier search keeps the
+ * version it was found under.
+ */
+export async function seedExaRefinedSearch(
+  roleId: string,
+  memberId: string,
+  strategyId: string,
+  label: string,
+  rows: readonly ExaCardRow[],
+): Promise<ExaCardsChat> {
+  const versionId = await seedExaRefinedVersion(roleId, strategyId, label);
+  const runId = await queueExaScanRun(roleId, memberId, strategyId, null);
+  await settleExaScanRun(runId, rows);
+  const turnId = await seedSourcingSystemTurn(runId, [
+    { code: "done", detailCount: rows.length },
+  ]);
+  return Object.freeze({ runId, strategyId, turnId, versionId });
+}
+
+/**
+ * A second finished search on the thread's current version that is not a
+ * continuation: the earlier search's people were not carried into it.
+ */
+export async function seedExaRepeatSearch(
+  roleId: string,
+  memberId: string,
+  strategyId: string,
+  rows: readonly ExaCardRow[],
+): Promise<ExaCardsChat> {
+  const runId = await queueExaScanRun(roleId, memberId, strategyId, null);
+  await settleExaScanRun(runId, rows);
+  const turnId = await seedSourcingSystemTurn(runId, [
+    { code: "done", detailCount: rows.length },
+  ]);
+  const version = await withOwnerClient(
+    "provena_e2e_exa_repeat_version",
+    async (owner) => {
+      const found = await owner.query<{ id: string }>(
+        `select strategy_version_id as id from app.sourcing_runs where id = $1::uuid`,
+        [runId],
+      );
+      return found.rows[0]?.id;
+    },
+  );
+  if (version === undefined) fail(new Error("The repeat run was not found"));
+  return Object.freeze({ runId, strategyId, turnId, versionId: version });
+}
