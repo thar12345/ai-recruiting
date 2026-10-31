@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -1168,7 +1169,54 @@ describe("SourcingChat composer", () => {
       expect(screen.getByLabelText(composerLabel)).toHaveFocus(),
     );
     // The request is spent: a later chat does not take focus.
-    expect(composerFocus.consume()).toBe(false);
+    expect(composerFocus.consume(composerFocus.enter())).toBe(false);
+  });
+
+  // A New persona clicked before the page has hydrated is replayed after the
+  // chat has rendered and before its mount effect, so the chat that is about to
+  // be replaced finds the request. The request is for the chat that does not
+  // exist yet: the one on the page must leave it, and the next one must take it.
+  it("leaves a new persona's request, made as it mounts, for the chat that replaces it", async () => {
+    function ReplayedNewPersona() {
+      useEffect(() => composerFocus.request(), []);
+      return null;
+    }
+    const first = renderWithIntl(
+      <>
+        <ReplayedNewPersona />
+        <SourcingChat archived={false} view={baseView()} />
+      </>,
+    );
+    expect(screen.getByLabelText(composerLabel)).not.toHaveFocus();
+    first.unmount();
+
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
+    await waitFor(() =>
+      expect(screen.getByLabelText(composerLabel)).toHaveFocus(),
+    );
+  });
+
+  it("leaves a new persona's request alone when the chat on the page opens its composer", async () => {
+    const view = baseView({
+      hasActiveTurn: true,
+      turns: [runningTurn()],
+    });
+    const first = renderWithIntl(<SourcingChat archived={false} view={view} />);
+
+    composerFocus.request();
+    first.rerender(
+      <SourcingChat archived={false} view={baseView({ turns: [turn()] })} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText(composerLabel)).toBeEnabled(),
+    );
+    expect(screen.getByLabelText(composerLabel)).not.toHaveFocus();
+    first.unmount();
+
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
+    await waitFor(() =>
+      expect(screen.getByLabelText(composerLabel)).toHaveFocus(),
+    );
   });
 
   it("does not take focus unasked", () => {
@@ -2181,6 +2229,22 @@ describe("SourcingChat LinkedIn import (PRO-491)", () => {
       expect(screen.getByLabelText(composerLabel)).toHaveValue(""),
     );
     expect(pollHold).toHaveBeenCalledWith(true);
+  });
+
+  it("puts the composer back in focus after an import, in this chat and not the next", async () => {
+    renderWithIntl(<SourcingChat archived={false} view={approvedView()} />);
+    paste(threeUrls);
+    const importButton = screen.getByRole("button", {
+      name: "Import 3 profiles",
+    });
+    importButton.focus();
+
+    fireEvent.click(importButton);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(composerLabel)).toHaveFocus(),
+    );
+    expect(composerFocus.consume(composerFocus.enter())).toBe(false);
   });
 
   it("imports on Enter and sends nothing", async () => {

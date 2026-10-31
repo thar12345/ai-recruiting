@@ -195,7 +195,7 @@ one Suspense boundary, whose fallback is the chat skeleton.
 | Transcript, composer | `sourcing-chat.tsx`                                                                                                                                                            |
 | Generative parts     | `chat-component.tsx`: one switch over the stored component kinds                                                                                                               |
 | Unknown-chat notice  | `sourcing-thread-notice.tsx`: in the chat pane, so a phone reads it                                                                                                            |
-| Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module                                                                          |
+| Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module with the chat that may honour it                                         |
 | Calibration row      | `calibration-slot.tsx` reads the samples in a Suspense boundary of its own; `calibration-disclosure.tsx` draws the closed row; `calibration-labels.tsx` holds the labels given |
 | Import               | `sourcing-chat.tsx` offers Import for a draft of profile URLs; `import-entry.tsx` draws each import                                                                            |
 
