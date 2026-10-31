@@ -1176,9 +1176,9 @@
                 "done": "Searched with Exa"
               },
               "readingProfiles": {
-                "active": "Searching with Exa, {count, plural, one {# profile read so far} other {# profiles read so far}}",
+                "active": "Searching with Exa, {count, plural, one {# profile returned so far} other {# profiles returned so far}}",
                 "activeUnknown": "Searching with Exa and reading profiles",
-                "done": "Searched with Exa and read {count, plural, one {# profile} other {# profiles}}",
+                "done": "Searched with Exa, which returned {count, plural, one {# profile} other {# profiles}}",
                 "doneUnknown": "Searched with Exa and read the profiles"
               },
               "judging": {
@@ -1212,14 +1212,14 @@
               "pageCap": "The search stopped because it reached its page limit.",
               "creditCap": "The search stopped because it reached its cost cap."
             },
-            "cost": "Spent {spent, number, usd} of {cap, number, usd}",
-            "costUncapped": "Spent {spent, number, usd}",
+            "cost": "Spent {spent, number, usd} of {cap, number, usd} on Exa searches",
+            "costUncapped": "Spent {spent, number, usd} on Exa searches",
             "stop": "Stop search",
             "stopping": "Stopping",
             "tryAgain": "Try again",
-            "tryAgainNote": "Starts a new search that costs up to {cap, number, usd}.",
+            "tryAgainNote": "Starts a new search with Exa that costs up to {cap, number, usd}.",
             "repairNote": "Judges only the profiles that were not judged. No new search starts.",
-            "findMoreNote": "Starts a new search for more people, costing up to {cap, number, usd}.",
+            "findMoreNote": "Starts a new search with Exa for more people, costing up to {cap, number, usd}.",
             "tryingAgain": "Starting",
             "findMore": "Find more",
             "findingMore": "Starting",
