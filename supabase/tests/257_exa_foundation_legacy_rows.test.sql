@@ -13,7 +13,7 @@
 -- migration file, is scripts/database/rehearse-exa-foundation.ts.
 begin;
 
-select plan(32);
+select plan(33);
 
 -- ---------------------------------------------------------------------------
 -- The migration leaves the immutability guard enabled.
@@ -382,11 +382,21 @@ select throws_ok(
 select throws_ok(
   $sql$
     insert into app.company_facts (provider_company_id, name)
-    values ('0', 'Zero'), ('007', 'Leading Zeros')
+    values ('0', 'Zero')
   $sql$,
   '23514',
   null,
-  'a Crust id that is not a positive integer without leading zeros is refused'
+  'a Crust id of zero is refused'
+);
+
+select throws_ok(
+  $sql$
+    insert into app.company_facts (provider_company_id, name)
+    values ('007', 'Leading Zeros')
+  $sql$,
+  '23514',
+  null,
+  'a Crust id with leading zeros is refused'
 );
 
 select throws_ok(
