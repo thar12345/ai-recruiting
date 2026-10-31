@@ -229,6 +229,11 @@ outcome from the thread's newest run. A run that is neither active nor the newes
 and wrote no terminal entry reads as stopped when its first entry came after the
 newest run was requested, and as ended when it came before.
 
+A LinkedIn import writes no system turn: the door accepts only a scan or
+evaluation job of a search source. Its entry and cards are drawn from the Role's
+import read instead, and its cards hang on no turn (see
+[sourcing-runs.md](sourcing-runs.md)).
+
 The turn stores no candidate cards. The web attaches a `candidate_cards`
 component (`runId` and `strategyVersionId`) to the newest status turn that names
 the chat's newest finished run, and draws it from the run's own results (see

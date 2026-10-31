@@ -246,6 +246,17 @@ row per URL, a job run, a `linkedin_url_import` sourcing run with
 `source_import_id` and an outbox row. The run is pinned to the chat's approved
 checklist version. It needs no active search and does not block one.
 
+The Member starts an import from the chat composer. When the draft is only
+LinkedIn profile URLs (`composerImportIntent` in
+`apps/web/src/features/roles/composer-import-intent.ts`, which uses
+`parseLinkedInImportUrls`) and the chat's approved version is its current one,
+Import is the composer's primary action and Send becomes secondary. A URL beside
+any other word is a message to the agent. `importLinkedInProfilesAction` re-reads
+the chat's workspace and refuses a locked chat before the database door
+(`isSourcingThreadLocked` in `sourcing-view-model.ts`, the rule the view uses),
+because the door only checks that the version is a checklist and a Crust-era one
+passes. It posts no actor, version or lock.
+
 `runLinkedInImportRow` handles one URL per Inngest step:
 
 - `claim_linkedin_import_row` leases the row and decides before any paid call. A
@@ -256,10 +267,13 @@ checklist version. It needs no active search and does not block one.
   shared Crust pacing gate, so a retried step never bills a URL twice. The
   profile passes the same normalizer as a search row. A profile that reports a
   different address than the one requested fails `profile_mismatch`.
-- The row is evaluated with the pinned checklist and persisted through
+- The row is evaluated with the pinned checklist, a v1 or v2 spec, and persisted through
   `private.persist_sourcing_run_chunk`, which owns identity, duplicate and
   suppression admission. A Hidden band is floored to Near miss, because the
-  Member asked for this person. The evidence is stored as evaluated.
+  Member asked for this person. The evidence is stored as evaluated. A v1 spec
+  looks up company facts on Crust as a search does. A v2 spec skips them: its
+  company ids are Exa's, and the import run carries no Exa budget, so a
+  definition requirement reads `unverified` on an imported profile.
 - `settle_linkedin_import_row` records `imported`, `failed` with a closed error
   code, or `ambiguous` when a paid call's outcome is unknown. An ambiguous row is
   never retried automatically.
@@ -274,6 +288,19 @@ failed in the web app submits only the failed URLs as a new import with a new
 idempotency key. Persisted people enter the run's results like a searched run and
 are labelled by source. An import never approves, publishes or sends. Approval is
 the Member's separate decision.
+
+An import writes no status system turn: `record_sourcing_system_turn` accepts
+only scan and evaluation jobs of a search source. The page reads the Role's ten
+newest imports (`load_linkedin_imports`) and keeps those of the viewed chat.
+The transcript places each by its request time (`interleaveSourcingImports`)
+as an `ImportEntry` with a progress or summary line, the imported people as
+`candidate_cards` headed "imported profiles", and a list of every URL that was
+not imported with its reason in words. The cards hang on no turn, so a decision
+stores decision context version 2, the page the card sat on. The run is also
+removed from the chat's earlier searches so its people are drawn once. An import
+older than the ten newest has no entry and can still appear as an earlier-search
+group, headed by what it imported. The status poller follows the import itself, so
+the cards do not register their run with it.
 
 A run's `source` and requester name are not keys of the existing results, review
 and unfinished-run reads, whose key sets an older web build checks exactly. The
@@ -506,8 +533,13 @@ random sample from every completed run, and redaction honours it.
 
 ### Labelling a sample
 
-The Calibration card on the Sourcing tab lists up to five samples of a Role and
-stores a Member's labels. Labels teach the judge and never reach the pipeline:
+The Calibration card lists up to five samples of a Role and stores a Member's
+labels. It closes the chat list column in every chat of the Role: a collapsed
+"Calibration (n to label)" row that opens in place from the `lg` breakpoint and
+as a sheet below it (`calibration-disclosure.tsx`). The page reads it once for
+the Role (`loadSourcingCalibrationData`). Samples are drawn from every completed
+run, so an Exa run's version 5 profiles are listed, decoded by
+`decodeCandidateReviewProfile`, and an import run is sampled like a search. Labels teach the judge and never reach the pipeline:
 a label creates no Candidacy and no state event, writes no review action and
 changes no result's eligibility or disposition.
 

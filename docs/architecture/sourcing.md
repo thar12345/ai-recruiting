@@ -181,8 +181,8 @@ Repositories are `packages/database/src/sourcing-*-repository.ts` and
 `role-sourcing-activation-repository.ts`.
 
 The tab is one chat. `?thread=` is its only URL state, and every other parameter
-is ignored. The page starts the Role, workspace and import-status reads once and
-renders `SourcingChatScreen`
+is ignored. The page starts the Role, workspace, import-status, import-list and
+Calibration reads once and renders `SourcingChatScreen`
 (`apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx`) in
 one Suspense boundary, whose fallback is the chat skeleton.
 
@@ -195,6 +195,8 @@ one Suspense boundary, whose fallback is the chat skeleton.
 | Generative parts     | `chat-component.tsx`: one switch over the stored component kinds                                      |
 | Unknown-chat notice  | `sourcing-thread-notice.tsx`: in the chat pane, so a phone reads it                                   |
 | Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module |
+| Calibration row      | `calibration-disclosure.tsx`: the Role's samples, closed at the foot of the list and the drawer       |
+| Import               | `sourcing-chat.tsx` offers Import for a draft of profile URLs; `import-entry.tsx` draws each import   |
 
 `sourcing-data.ts` reads `private.load_sourcing_workspace_v2` through
 `packages/database/src/sourcing-workspace-repository.ts`. The v2 keys are decoded
@@ -434,14 +436,12 @@ collection evidence, because the provider returns each entity whole.
 
 ## Known gaps
 
-- The Sourcing tab has no surface to decide a candidate, run the Calibration
-  card or import LinkedIn profiles.
-  The actions and the components for them exist in
-  `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`,
-  `linkedin-import-actions.ts` and `components/sourcing/`, and nothing mounts
-  them.
+- An import into an Exa chat skips company facts, so a definition requirement
+  reads `unverified` on an imported profile. See
+  [sourcing-runs.md](sourcing-runs.md).
 - A stopped run and a judged completion write no system turn, so the web derives
   them. A stopped run is not in the workspace read, so its cost is not shown.
-- A locked thread is locked in the web only. `request_sourcing_chat_turn` does
-  not refuse a send on one, and `claim_sourcing_chat_turn_v2` reports the lock to
-  the worker.
+- A locked thread is locked in the web only. For an import the lock is checked
+  in `importLinkedInProfilesAction`, not in `request_linkedin_import`.
+  `request_sourcing_chat_turn` does not refuse a send on one, and
+  `claim_sourcing_chat_turn_v2` reports the lock to the worker.
