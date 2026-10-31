@@ -283,9 +283,12 @@ test.describe("the Sourcing tab's chat", () => {
     ).toBeVisible();
     await expect(log.getByText("What I read", { exact: true })).toBeVisible();
     await expect(log.getByText("New York", { exact: true })).toBeVisible();
-    await expect(
-      log.getByRole("list", { name: "Competitors" }).getByRole("listitem"),
-    ).toContainText(["Acme Payments", "240 people", "Closest on product"]);
+    const company = log
+      .getByRole("list", { name: "Competitors" })
+      .getByRole("listitem");
+    await expect(company).toContainText("Acme Payments");
+    await expect(company).toContainText("240 people");
+    await expect(company).toContainText("Closest on product");
     // A kind whose own screen has not landed draws a neutral line.
     await expect(
       log.getByText(components.placeholder.proposal, { exact: true }),
@@ -868,20 +871,11 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
       null,
       null,
       null,
-      "I can start with a preview.",
+      "I can start with a question.",
       ['Read "founding" as an early-hire signal.'],
-      {
-        matchCount: 1_240,
-        matchCountRelation: null,
-        samples: [
-          {
-            currentCompanyName: "Fake Fintech Co",
-            currentTitle: "Founding Account Executive",
-            fullName: "Fake Preview Person",
-            linkedinUrl: "https://www.linkedin.com/in/fake-preview-person",
-          },
-        ],
-      },
+      null,
+      [],
+      [teamSizeQuestion],
     );
     const newer = await seedSourcingChatTurn(
       fixture.roleId,
@@ -899,7 +893,7 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
       transcript(page).getByText("Here is what I found.", { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText("Fake Preview Person", { exact: true }),
+      page.getByText(teamSizeQuestion.prompt, { exact: true }),
     ).toBeVisible();
     const toggle = page.getByRole("button", {
       name: "1 assumption",

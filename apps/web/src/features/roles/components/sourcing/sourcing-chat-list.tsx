@@ -64,7 +64,7 @@ import type {
 } from "@/features/roles/sourcing-view-model";
 import { cn } from "@/lib/utils";
 
-import { useSourcingComposerFocus } from "./sourcing-composer-focus";
+import { composerFocus } from "./sourcing-composer-focus";
 import { useSourcingPollHold } from "./sourcing-status-poller";
 
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
@@ -329,7 +329,7 @@ function ThreadRow({
 }: Readonly<{
   landOnThreadId: string;
   onChoose: (threadId: string) => void;
-  onNavigate: (() => void) | undefined;
+  onNavigate: ((threadId: string) => void) | undefined;
   readOnly: boolean;
   roleId: string;
   selected: boolean;
@@ -380,7 +380,7 @@ function ThreadRow({
         href={threadHref(roleId, thread.id)}
         onNavigate={() => {
           onChoose(thread.id);
-          onNavigate?.();
+          onNavigate?.(thread.id);
         }}
       >
         {thread.running ? (
@@ -416,7 +416,7 @@ function ArchivedRow({
   thread,
 }: Readonly<{
   onChoose: (threadId: string) => void;
-  onNavigate: (() => void) | undefined;
+  onNavigate: ((threadId: string) => void) | undefined;
   roleArchived: boolean;
   roleId: string;
   selected: boolean;
@@ -447,7 +447,7 @@ function ArchivedRow({
           href={threadHref(roleId, thread.id)}
           onNavigate={() => {
             onChoose(thread.id);
-            onNavigate?.();
+            onNavigate?.(thread.id);
           }}
         >
           <span className="flex w-full min-w-0 items-center gap-2">
@@ -510,15 +510,15 @@ export function SourcingChatList({
   view,
 }: Readonly<{
   footer?: ReactNode;
-  /** Called when the Member chooses a chat, so a drawer can close. */
-  onNavigate?: () => void;
+  /** Called with the chat the Member chose, so a drawer can close when it is
+   * the one already in view. */
+  onNavigate?: (threadId: string) => void;
   roleArchived: boolean;
   view: SourcingWorkspaceView;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const limitId = useId();
   const newChatErrorId = useId();
-  const composerFocus = useSourcingComposerFocus();
   const [dismissedNoticeFor, setDismissedNoticeFor] = useState<string | null>(
     null,
   );
@@ -527,9 +527,11 @@ export function SourcingChatList({
       formData.set("idempotencyKey", crypto.randomUUID());
       // The chat made for the new persona takes the composer's focus. The
       // request is dropped again if the action answers instead of redirecting.
-      composerFocus?.request();
+      composerFocus.request();
       const next = await createSourcingChatThreadAction(previous, formData);
-      composerFocus?.cancel();
+      // A redirect lands the new chat before this resolves, so only a refusal
+      // drops the request.
+      if (next.status === "error") composerFocus.cancel();
       return next;
     },
     idleSourcingThreadActionState,
@@ -646,9 +648,9 @@ export function SourcingChatList({
             aria-label={t("threads.archivedHeading")}
             className="flex min-w-0 flex-col gap-1"
           >
-            <h3 className="px-3 type-label text-muted-foreground">
+            <h2 className="px-3 type-label text-muted-foreground">
               {t("threads.archivedHeading")}
-            </h3>
+            </h2>
             <ul className="flex min-w-0 flex-col gap-0.5">
               {archivedThreads.map((thread) => (
                 <ArchivedRow

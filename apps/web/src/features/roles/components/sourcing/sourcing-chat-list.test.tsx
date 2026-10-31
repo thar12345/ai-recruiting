@@ -57,10 +57,7 @@ vi.mock("./sourcing-status-poller", () => ({
 }));
 
 import { SourcingChatList } from "./sourcing-chat-list";
-import {
-  SourcingComposerFocusProvider,
-  useSourcingComposerFocus,
-} from "./sourcing-composer-focus";
+import { composerFocus } from "./sourcing-composer-focus";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const chatA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -117,13 +114,11 @@ function renderList(
   footer?: React.ReactNode,
 ) {
   return renderWithIntl(
-    <SourcingComposerFocusProvider>
-      <SourcingChatList
-        footer={footer}
-        roleArchived={roleArchived}
-        view={workspace}
-      />
-    </SourcingComposerFocusProvider>,
+    <SourcingChatList
+      footer={footer}
+      roleArchived={roleArchived}
+      view={workspace}
+    />,
   );
 }
 
@@ -142,6 +137,7 @@ function chatLink(name: string | RegExp) {
 describe("SourcingChatList", () => {
   beforeEach(() => {
     mocks.search = "";
+    composerFocus.cancel();
     mocks.archive.mockReset().mockResolvedValue({ status: "idle" });
     mocks.create.mockReset().mockResolvedValue({ status: "idle" });
     mocks.pollHold.mockReset();
@@ -255,12 +251,10 @@ describe("SourcingChatList", () => {
       expect(screen.getByRole("status")).toHaveTextContent(opening("New chat"));
 
       rerender(
-        <SourcingComposerFocusProvider>
-          <SourcingChatList
-            roleArchived={false}
-            view={view(twoChats, { threadId: chatB })}
-          />
-        </SourcingComposerFocusProvider>,
+        <SourcingChatList
+          roleArchived={false}
+          view={view(twoChats, { threadId: chatB })}
+        />,
       );
 
       expect(screen.getByRole("status")).toBeEmptyDOMElement();
@@ -273,17 +267,13 @@ describe("SourcingChatList", () => {
       expect(screen.getByRole("status")).not.toBeEmptyDOMElement();
 
       mocks.search = "thread=elsewhere";
-      rerender(
-        <SourcingComposerFocusProvider>
-          <SourcingChatList roleArchived={false} view={view(twoChats)} />
-        </SourcingComposerFocusProvider>,
-      );
+      rerender(<SourcingChatList roleArchived={false} view={view(twoChats)} />);
 
       expect(screen.getByRole("status")).toBeEmptyDOMElement();
       expect(chatLink("Fintech SDRs")).toHaveAttribute("aria-current", "page");
     });
 
-    it("tells a drawer that a chat was chosen", () => {
+    it("tells a drawer which chat was chosen", () => {
       const onNavigate = vi.fn();
       renderWithIntl(
         <SourcingChatList
@@ -293,7 +283,7 @@ describe("SourcingChatList", () => {
         />,
       );
       fireEvent.click(chatLink("New chat"));
-      expect(onNavigate).toHaveBeenCalledOnce();
+      expect(onNavigate).toHaveBeenCalledExactlyOnceWith(chatB);
     });
   });
 
@@ -316,29 +306,13 @@ describe("SourcingChatList", () => {
         code: "thread-limit",
         status: "error",
       });
-      function FocusProbe() {
-        const focus = useSourcingComposerFocus();
-        return (
-          <button
-            onClick={() => {
-              asked = focus?.consume() ?? null;
-            }}
-            type="button"
-          >
-            probe
-          </button>
-        );
-      }
       renderWithIntl(
-        <SourcingComposerFocusProvider>
-          <SourcingChatList roleArchived={false} view={view(twoChats)} />
-          <FocusProbe />
-        </SourcingComposerFocusProvider>,
+        <SourcingChatList roleArchived={false} view={view(twoChats)} />,
       );
 
       fireEvent.click(screen.getByRole("button", { name: "New persona" }));
       await screen.findByRole("alert");
-      fireEvent.click(screen.getByRole("button", { name: "probe" }));
+      asked = composerFocus.consume();
 
       expect(asked).toBe(false);
     });
@@ -352,29 +326,13 @@ describe("SourcingChatList", () => {
             settle = resolve;
           }),
       );
-      function FocusProbe() {
-        const focus = useSourcingComposerFocus();
-        return (
-          <button
-            onClick={() => {
-              asked = focus?.consume() ?? null;
-            }}
-            type="button"
-          >
-            probe
-          </button>
-        );
-      }
       renderWithIntl(
-        <SourcingComposerFocusProvider>
-          <SourcingChatList roleArchived={false} view={view(twoChats)} />
-          <FocusProbe />
-        </SourcingComposerFocusProvider>,
+        <SourcingChatList roleArchived={false} view={view(twoChats)} />,
       );
 
       fireEvent.click(screen.getByRole("button", { name: "New persona" }));
       await waitFor(() => expect(mocks.create).toHaveBeenCalled());
-      fireEvent.click(screen.getByRole("button", { name: "probe" }));
+      asked = composerFocus.consume();
       expect(asked).toBe(true);
       await act(async () => settle({ status: "idle" }));
     });
@@ -772,13 +730,11 @@ describe("SourcingChatList", () => {
     expect(screen.queryByText("Calibration slot")).toBeNull();
 
     rerender(
-      <SourcingComposerFocusProvider>
-        <SourcingChatList
-          footer={<p>Calibration slot</p>}
-          roleArchived={false}
-          view={view(twoChats)}
-        />
-      </SourcingComposerFocusProvider>,
+      <SourcingChatList
+        footer={<p>Calibration slot</p>}
+        roleArchived={false}
+        view={view(twoChats)}
+      />,
     );
     expect(screen.getByText("Calibration slot")).toBeVisible();
   });

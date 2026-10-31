@@ -53,7 +53,7 @@ import type { SourcingChatTurnComponent } from "@provena/application";
 
 import { ChatComponent } from "./chat-component";
 import { currentRoleText } from "./sourcing-current-role-text";
-import { useSourcingComposerFocus } from "./sourcing-composer-focus";
+import { composerFocus } from "./sourcing-composer-focus";
 import {
   useSourcingConnectionLost,
   useSourcingPollHold,
@@ -623,7 +623,6 @@ export function SourcingChat({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef(false);
-  const composerFocus = useSourcingComposerFocus();
   const connectionLost = useSourcingConnectionLost();
   // A stop refusal belongs to the press that caused it, so the next send
   // clears it rather than leaving it beside an unrelated turn.
@@ -673,8 +672,8 @@ export function SourcingChat({
 
   // A new persona asks for the composer; the chat made for it takes focus.
   useEffect(() => {
-    if (composerFocus?.consume() === true) composerRef.current?.focus();
-  }, [composerFocus]);
+    if (composerFocus.consume()) composerRef.current?.focus();
+  }, []);
 
   // The request action refreshes the route when it queues the work, but the
   // workflow answers it later: the tab's status poller watches the turn, and

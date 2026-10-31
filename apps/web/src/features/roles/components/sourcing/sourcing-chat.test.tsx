@@ -49,10 +49,7 @@ vi.mock("./sourcing-status-poller", () => ({
 }));
 
 import { SourcingChat } from "./sourcing-chat";
-import {
-  SourcingComposerFocusProvider,
-  useSourcingComposerFocus,
-} from "./sourcing-composer-focus";
+import { composerFocus } from "./sourcing-composer-focus";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 
@@ -115,6 +112,7 @@ const runningTurn = (overrides: Partial<Turn> = {}) =>
 const composerLabel = "Message the sourcing agent";
 
 beforeEach(() => {
+  composerFocus.cancel();
   sendSourcingMessageAction.mockClear();
   sendSourcingMessageAction.mockResolvedValue({ status: "sent" });
   stopSourcingMessageAction.mockClear();
@@ -792,19 +790,13 @@ describe("SourcingChat composer", () => {
   });
 
   it("takes focus when a new persona asked for it", async () => {
-    function Requester() {
-      useSourcingComposerFocus()?.request();
-      return null;
-    }
-    renderWithIntl(
-      <SourcingComposerFocusProvider>
-        <Requester />
-        <SourcingChat archived={false} view={baseView()} />
-      </SourcingComposerFocusProvider>,
-    );
+    composerFocus.request();
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
     await waitFor(() =>
       expect(screen.getByLabelText(composerLabel)).toHaveFocus(),
     );
+    // The request is spent: a later chat does not take focus.
+    expect(composerFocus.consume()).toBe(false);
   });
 
   it("does not take focus unasked", () => {

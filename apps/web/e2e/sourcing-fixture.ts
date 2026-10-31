@@ -892,6 +892,9 @@ export async function seedActiveSourcingRun(
   roleId: string,
   memberId: string,
   strategyId?: string,
+  /** `queued` is in flight to the archive door's rule (queued within one lease
+   * horizon); `running` is an open run whose job holds no lease. */
+  status: "queued" | "running" = "running",
 ): Promise<string> {
   return withOwnerClient("provena_e2e_sourcing_run_seed", async (owner) => {
     await owner.query("begin");
@@ -926,10 +929,15 @@ export async function seedActiveSourcingRun(
            attempt_number, idempotency_key, input_json, correlation_id
          ) values (
            $1::uuid, 'execute-sourcing-run-v1', 'bulk', 'sourcing_run',
-           $2::uuid, 'processing'::app.work_status, 1, $1::text, '{}'::jsonb,
+           $2::uuid, $4::app.work_status, 1, $1::text, '{}'::jsonb,
            $3::uuid
          )`,
-        [jobId, runId, correlationId],
+        [
+          jobId,
+          runId,
+          correlationId,
+          status === "queued" ? "pending" : "processing",
+        ],
       );
       await owner.query(
         `insert into app.sourcing_runs (
@@ -947,7 +955,7 @@ export async function seedActiveSourcingRun(
              1
            ),
            'crust_search'::app.run_source, $3::uuid, $4::uuid, 300,
-           'running'::app.run_status, $5::uuid, $6::uuid, $7::uuid
+           $9::app.run_status, $5::uuid, $6::uuid, $7::uuid
          )`,
         [
           runId,
@@ -958,6 +966,7 @@ export async function seedActiveSourcingRun(
           jobId,
           correlationId,
           strategy.id,
+          status,
         ],
       );
       await owner.query("commit");

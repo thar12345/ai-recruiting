@@ -129,11 +129,24 @@ describe("SourcingChatDrawer", () => {
     await waitFor(() => expect(strip()).toHaveFocus());
   });
 
-  it("closes when a chat is chosen", async () => {
+  it("stays open with the choice marked when another chat is chosen", async () => {
     renderWithIntl(<SourcingChatDrawer roleArchived={false} view={view()} />);
     fireEvent.click(strip());
 
     fireEvent.click(await screen.findByRole("link", { name: "New chat" }));
+
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.getByRole("link", { name: "New chat" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("closes when the chat already in view is chosen", async () => {
+    renderWithIntl(<SourcingChatDrawer roleArchived={false} view={view()} />);
+    fireEvent.click(strip());
+
+    fireEvent.click(await screen.findByRole("link", { name: "Fintech SDRs" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(strip()).toHaveFocus());

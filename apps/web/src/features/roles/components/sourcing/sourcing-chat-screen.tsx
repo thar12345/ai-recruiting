@@ -5,7 +5,6 @@ import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { SourcingChat } from "./sourcing-chat";
 import { SourcingChatDrawer } from "./sourcing-chat-drawer";
 import { SourcingChatList } from "./sourcing-chat-list";
-import { SourcingComposerFocusProvider } from "./sourcing-composer-focus";
 import { SourcingStatusPoller } from "./sourcing-status-poller";
 import { SourcingUnavailableCard } from "./sourcing-unavailable-card";
 
@@ -85,25 +84,23 @@ export function SourcingChatScreen({
               }
         }
       >
-        <SourcingComposerFocusProvider>
-          <div className="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
-            <div className="hidden min-w-0 flex-col lg:flex lg:border-r lg:pr-4">
-              <SourcingChatList roleArchived={archived} view={view} />
-            </div>
-            <div className="flex min-w-0 flex-col gap-3">
-              <div className="lg:hidden">
-                <SourcingChatDrawer roleArchived={archived} view={view} />
-              </div>
-              {/* Keyed by chat so a draft message, a refusal or a scroll
-                  position never carries from one chat to the next. */}
-              <SourcingChat
-                archived={archived}
-                key={view.threadId ?? "no-thread"}
-                view={view}
-              />
-            </div>
+        <div className="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+          <div className="hidden min-w-0 flex-col lg:flex lg:border-r lg:pr-4">
+            <SourcingChatList roleArchived={archived} view={view} />
           </div>
-        </SourcingComposerFocusProvider>
+          <div className="flex min-w-0 flex-col gap-3">
+            <div className="lg:hidden">
+              <SourcingChatDrawer roleArchived={archived} view={view} />
+            </div>
+            {/* Keyed by chat so a draft message, a refusal or a scroll
+                  position never carries from one chat to the next. */}
+            <SourcingChat
+              archived={archived}
+              key={view.threadId ?? "no-thread"}
+              view={view}
+            />
+          </div>
+        </div>
       </SourcingStatusPoller>
     </section>
   );

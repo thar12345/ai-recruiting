@@ -21,8 +21,8 @@ import { SourcingChatList } from "./sourcing-chat-list";
  * Below the `lg` breakpoint the chat list is not a column but a drawer: a strip
  * above the chat shows the current chat's name and a list icon, and activating
  * it opens the same list in a sheet. Escape closes it and focus returns to the
- * strip. The drawer is open for one chat only, so choosing a chat, or arriving
- * on a new persona, closes it without anyone having to.
+ * strip. The drawer is open for one chat only, so it closes once another chat
+ * is in view, whether chosen from the list or arrived at as a new persona.
  */
 export function SourcingChatDrawer({
   footer = null,
@@ -71,7 +71,12 @@ export function SourcingChatDrawer({
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 pt-12">
           <SourcingChatList
             footer={footer}
-            onNavigate={() => setOpenFor(null)}
+            onNavigate={(chosen) => {
+              // Choosing another chat keeps the drawer open, with the choice
+              // marked, until that chat is the one in view; choosing the one
+              // already in view has nothing to wait for.
+              if (chosen === view.threadId) setOpenFor(null);
+            }}
             roleArchived={roleArchived}
             view={view}
           />

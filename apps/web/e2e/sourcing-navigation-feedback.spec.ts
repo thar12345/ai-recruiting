@@ -225,6 +225,22 @@ const chatChange = (title: string): Change => ({
     '"] a[aria-current="page"]',
 });
 
+/** The chat in view: marked in the list on a desktop, named on the strip on a
+ * phone, where the drawer closes once the chat has landed. */
+async function expectChatInView(
+  page: Page,
+  width: number,
+  title: string,
+): Promise<void> {
+  if (width >= 1024) {
+    await expectViewedChat(page, title);
+    return;
+  }
+  await expect(drawerStrip(page)).toHaveAccessibleName(
+    sourcing.threads.openList.replace("{title}", title),
+  );
+}
+
 /** On a phone the list is a drawer: open it before a chat can be chosen. */
 async function openListIfDrawer(page: Page, width: number): Promise<void> {
   if (width >= 1024) return;
@@ -266,6 +282,7 @@ for (const viewport of viewports) {
       click: () => chatLink(page, "Fintech ICs").click(),
       landed: async () => {
         await expect(page).toHaveURL(/[?&]thread=/u);
+        await expectChatInView(page, viewport.width, "Fintech ICs");
         await expect(announced(page, opening("Fintech ICs"))).toHaveCount(0);
       },
       shown: async () => {
@@ -288,7 +305,7 @@ for (const viewport of viewports) {
         }),
     });
     await sourcingWorkspace(page);
-    await expectViewedChat(page, "Fintech ICs");
+    await expectChatInView(page, viewport.width, "Fintech ICs");
 
     // The role header's tab: current at once.
     await clickWhileHeld(page, navigation, testInfo, "role tab", {

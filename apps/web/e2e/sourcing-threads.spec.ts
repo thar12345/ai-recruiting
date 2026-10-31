@@ -279,7 +279,12 @@ test.describe("a Role's chats on the Sourcing tab", () => {
       "No ranking criteria yet.",
       searching.id,
     );
-    await seedActiveSourcingRun(fixture.roleId, fixture.memberId, searching.id);
+    await seedActiveSourcingRun(
+      fixture.roleId,
+      fixture.memberId,
+      searching.id,
+      "queued",
+    );
 
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${other.id}`);
     await expectViewedChat(page, "NYC sellers");
@@ -416,6 +421,9 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     // focus returns to the options button.
     const dialog = page.getByRole("dialog");
     await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("menuitem", { name: threads.rename }),
+    ).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(
       page.getByRole("menuitem", { name: threads.close }),
@@ -429,6 +437,9 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     // Tab reaches the confirm button, and Enter closes the chat onto its
     // neighbour.
     await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("menuitem", { name: threads.rename }),
+    ).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
