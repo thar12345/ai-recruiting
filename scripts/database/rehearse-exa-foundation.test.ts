@@ -11,6 +11,8 @@ import {
   migrate,
   parseScale,
   runRehearsal,
+  withVerifiedLocalDatabase,
+  type RehearsalDependencies,
   seedStatements,
   statementBudgets,
   statementLabel,
@@ -289,4 +291,145 @@ test("arguments are bounded and the run needs the disposable-local confirmation"
     console.error = original;
   }
   assert.equal(errors.length, 1);
+});
+
+function guarded(options: {
+  readonly prepared?: unknown;
+  readonly topology?: readonly unknown[];
+}): {
+  readonly dependencies: RehearsalDependencies;
+  readonly events: string[];
+} {
+  const events: string[] = [];
+  const topology = [...(options.topology ?? [{ state: "ready" }])];
+  const dependencies = {
+    createClient: () => ({
+      connect: async () => events.push("connect"),
+      end: async () => events.push("end"),
+      query: async () => ({ rows: [] }),
+    }),
+    prepareSession: () =>
+      (options.prepared ?? {
+        session: {
+          dispose: () => events.push("dispose"),
+          runtime: {},
+        },
+      }) as ReturnType<RehearsalDependencies["prepareSession"]>,
+    resetToBase: () => events.push("reset"),
+    verifyTopology: async () => {
+      events.push("verify");
+      return (topology.shift() ?? { state: "ready" }) as Awaited<
+        ReturnType<RehearsalDependencies["verifyTopology"]>
+      >;
+    },
+  } satisfies RehearsalDependencies;
+  return { dependencies, events };
+}
+
+test("the rehearsal never connects without the lifecycle lock and a verified stack", async () => {
+  const busy = guarded({ prepared: { failure: "busy" } });
+  assert.equal(
+    await withVerifiedLocalDatabase(
+      { resetToBase: true },
+      busy.dependencies,
+      async () => "ran",
+    ),
+    "refused",
+  );
+  assert.deepEqual(busy.events, []);
+
+  for (const state of ["unsafe", "absent"]) {
+    const unverified = guarded({ topology: [{ state }] });
+    assert.equal(
+      await withVerifiedLocalDatabase(
+        { resetToBase: true },
+        unverified.dependencies,
+        async () => "ran",
+      ),
+      "refused",
+    );
+    assert.deepEqual(unverified.events, ["verify", "dispose"]);
+  }
+
+  const failed = guarded({ topology: [{ failure: "probe" }] });
+  assert.equal(
+    await withVerifiedLocalDatabase(
+      { resetToBase: false },
+      failed.dependencies,
+      async () => "ran",
+    ),
+    "refused",
+  );
+  assert.deepEqual(failed.events, ["verify", "dispose"]);
+});
+
+test("a reset to base happens only after verification and is verified again before connecting", async () => {
+  const reset = guarded({});
+  assert.equal(
+    await withVerifiedLocalDatabase(
+      { resetToBase: true },
+      reset.dependencies,
+      async () => {
+        reset.events.push("work");
+        return "ran";
+      },
+    ),
+    "ran",
+  );
+  assert.deepEqual(reset.events, [
+    "verify",
+    "reset",
+    "verify",
+    "connect",
+    "work",
+    "end",
+    "dispose",
+  ]);
+
+  const unsafeAfter = guarded({
+    topology: [{ state: "ready" }, { state: "unsafe" }],
+  });
+  assert.equal(
+    await withVerifiedLocalDatabase(
+      { resetToBase: true },
+      unsafeAfter.dependencies,
+      async () => "ran",
+    ),
+    "refused",
+  );
+  assert.deepEqual(unsafeAfter.events, [
+    "verify",
+    "reset",
+    "verify",
+    "dispose",
+  ]);
+
+  const plain = guarded({});
+  await withVerifiedLocalDatabase(
+    { resetToBase: false },
+    plain.dependencies,
+    async () => "ran",
+  );
+  assert.ok(!plain.events.includes("reset"));
+  assert.deepEqual(plain.events.slice(-2), ["end", "dispose"]);
+});
+
+test("a refused session makes the whole run refuse with exit 2 and never connect", async () => {
+  const busy = guarded({ prepared: { failure: "busy" } });
+  const errors: string[] = [];
+  const original = console.error;
+  console.error = (message: unknown) => errors.push(String(message));
+  try {
+    assert.equal(
+      await runRehearsal(
+        ["--confirm-disposable-local", "--reset-to-base"],
+        busy.dependencies,
+      ),
+      2,
+    );
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(busy.events, []);
+  assert.match(errors.join("\n"), /lifecycle lock is busy/u);
 });

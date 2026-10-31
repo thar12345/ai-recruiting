@@ -1,16 +1,34 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "./local-database-connection.js";
+import { prepareLocalSupabaseSession } from "./local-supabase-session.js";
+import { verifyLocalSupabaseTopology } from "./local-supabase-topology.js";
 import {
   readMigrationInventory,
   type MigrationFile,
 } from "./migration-contract.js";
 import { migrationBodyStatements } from "./migration-transaction.js";
-import { repositoryRoot } from "./supabase-cli.js";
+import {
+  localSupabaseEnvironment,
+  repositoryRoot,
+  resolveSupabaseCliBinary,
+} from "./supabase-cli.js";
+import {
+  localSupabaseApiPort,
+  localSupabaseDatabasePort,
+  localSupabaseShadowDatabasePort,
+  localSupabaseSmtpPort,
+  localSupabaseStudioPort,
+} from "./supabase-runtime.js";
+import {
+  createIsolatedSupabaseHome,
+  localSupabaseIdentity,
+} from "./supabase-identity.js";
 
 /**
  * Timed local rehearsal of the chat sourcing on Exa migrations over populated
@@ -19,12 +37,15 @@ import { repositoryRoot } from "./supabase-cli.js";
  * under a 120 second statement budget, and no seed holds those rows, so the
  * checked migrations have only ever run on empty tables.
  *
- * It needs a disposable local database reset to the base revision, runs the
- * remaining checked migrations statement by statement with a wall clock, and
- * compares what the tables hold before and after. Rows are synthetic and are
- * stored with triggers off, so nothing here touches a hosted database or a
- * provider. It leaves the database at the target revision with synthetic rows:
- * run `pnpm local:setup` afterwards.
+ * It writes only while it holds the local Supabase lifecycle lock and the
+ * topology of this worktree's stack is verified ready, as the development seed
+ * does, because the fixed local database port is shared by every worktree.
+ * `--reset-to-base` resets that verified stack to the base revision under the
+ * same lock. The script then runs the remaining checked migrations statement by
+ * statement with a wall clock and compares what the tables hold before and
+ * after. Rows are synthetic and are stored with triggers off, so nothing here
+ * touches a hosted database or a provider. It leaves the database at the target
+ * revision with synthetic rows: run `pnpm local:setup` afterwards.
  */
 export const baseRevision = "20261030235629";
 export const baseFloor = "20261030202059";
@@ -247,7 +268,7 @@ export async function assertRehearsalBase(database: Queryable): Promise<void> {
   assert.deepEqual(
     ledger.rows,
     [{ revision: baseRevision, minimum_runtime_revision: baseFloor }],
-    `The database must be reset to ${baseRevision} first: supabase db reset --local --version ${baseRevision} --no-seed`,
+    `The database must be reset to ${baseRevision} first: rerun with --reset-to-base to reset the verified local stack to it under the local lifecycle lock.`,
   );
   const counts = await database.query(
     `select
@@ -506,7 +527,11 @@ export function parseScale(
     "--threshold-ms": "thresholdMilliseconds",
   };
   for (const argument of argumentsList) {
-    if (argument === "--confirm-disposable-local") continue;
+    if (
+      argument === "--confirm-disposable-local" ||
+      argument === "--reset-to-base"
+    )
+      continue;
     const [flag, raw] = argument.split("=");
     const name = flag === undefined ? undefined : names[flag];
     const value = Number(raw);
@@ -535,8 +560,110 @@ export function parseScale(
   return scale;
 }
 
+type RehearsalClient = Queryable & {
+  readonly connect: () => Promise<unknown>;
+  readonly end: () => Promise<unknown>;
+};
+
+export interface RehearsalDependencies {
+  readonly createClient: () => RehearsalClient;
+  readonly prepareSession: typeof prepareLocalSupabaseSession;
+  readonly resetToBase: () => void;
+  readonly verifyTopology: typeof verifyLocalSupabaseTopology;
+}
+
+/** Reset the verified local stack to the base revision, as `db reset` does for the head. */
+export function resetLocalDatabaseToBase(): void {
+  const home = createIsolatedSupabaseHome();
+  try {
+    const result = spawnSync(
+      resolveSupabaseCliBinary(),
+      [
+        "--workdir",
+        localSupabaseIdentity.workdir,
+        "--network-id",
+        localSupabaseIdentity.networkId,
+        "db",
+        "reset",
+        "--local",
+        "--version",
+        baseRevision,
+        "--no-seed",
+        "--yes",
+      ],
+      {
+        cwd: localSupabaseIdentity.workdir,
+        encoding: "utf8",
+        env: localSupabaseEnvironment({
+          apiPort: localSupabaseApiPort,
+          databasePort: localSupabaseDatabasePort,
+          homeDirectory: home.directory,
+          projectId: localSupabaseIdentity.projectId,
+          shadowPort: localSupabaseShadowDatabasePort,
+          smtpPort: localSupabaseSmtpPort,
+          studioPort: localSupabaseStudioPort,
+        }),
+        shell: false,
+        stdio: ["ignore", "ignore", "ignore"],
+      },
+    );
+    if (result.status !== 0)
+      throw new Error(`The reset to ${baseRevision} did not complete.`);
+  } finally {
+    home.dispose();
+  }
+}
+
+export const systemRehearsalDependencies: RehearsalDependencies = {
+  createClient: () =>
+    new Client({
+      connectionString: resolveLocalDatabaseConnectionUrl(),
+      application_name: "provena_exa_foundation_rehearsal",
+      query_timeout: 15 * 60 * 1000,
+    }),
+  prepareSession: prepareLocalSupabaseSession,
+  resetToBase: resetLocalDatabaseToBase,
+  verifyTopology: verifyLocalSupabaseTopology,
+};
+
+/**
+ * Hold the local lifecycle lock and prove this worktree owns the stack on the
+ * fixed port before connecting, or refuse without ever connecting.
+ */
+export async function withVerifiedLocalDatabase<T>(
+  options: { readonly resetToBase: boolean },
+  dependencies: RehearsalDependencies,
+  work: (database: Queryable) => Promise<T>,
+): Promise<T | "refused"> {
+  const prepared = dependencies.prepareSession();
+  if (!("session" in prepared)) return "refused";
+  try {
+    const verified = async (): Promise<boolean> => {
+      const topology = await dependencies.verifyTopology(
+        prepared.session.runtime,
+      );
+      return "state" in topology && topology.state === "ready";
+    };
+    if (!(await verified())) return "refused";
+    if (options.resetToBase) {
+      dependencies.resetToBase();
+      if (!(await verified())) return "refused";
+    }
+    const client = dependencies.createClient();
+    await client.connect();
+    try {
+      return await work(client);
+    } finally {
+      await client.end();
+    }
+  } finally {
+    prepared.session.dispose();
+  }
+}
+
 export async function runRehearsal(
   argumentsList: readonly string[],
+  dependencies: RehearsalDependencies = systemRehearsalDependencies,
 ): Promise<number> {
   if (!argumentsList.includes("--confirm-disposable-local")) {
     console.error(
@@ -552,31 +679,34 @@ export async function runRehearsal(
   );
   const pending = inventory.filter(({ version }) => version > baseRevision);
   assert.equal(pending.at(-1)?.version, targetRevision);
-  const client = new Client({
-    connectionString: resolveLocalDatabaseConnectionUrl(),
-    application_name: "provena_exa_foundation_rehearsal",
-    query_timeout: 15 * 60 * 1000,
-  });
-  await client.connect();
-  try {
-    await assertRehearsalBase(client);
-    const seedMilliseconds = await seed(client, options);
-    const before = await fingerprint(client);
-    const run = await migrate(client, pending);
-    const failures =
-      run.failure === null ? await verifyAfter(client, before) : [];
-    for (const line of formatReport(
-      options,
-      seedMilliseconds,
-      run,
-      failures,
-      options.thresholdMilliseconds,
-    ))
-      console.log(line);
-    return run.failure === null && failures.length === 0 ? 0 : 1;
-  } finally {
-    await client.end();
+  const outcome = await withVerifiedLocalDatabase(
+    { resetToBase: argumentsList.includes("--reset-to-base") },
+    dependencies,
+    async (database) => {
+      await assertRehearsalBase(database);
+      const seedMilliseconds = await seed(database, options);
+      const before = await fingerprint(database);
+      const run = await migrate(database, pending);
+      const failures =
+        run.failure === null ? await verifyAfter(database, before) : [];
+      for (const line of formatReport(
+        options,
+        seedMilliseconds,
+        run,
+        failures,
+        options.thresholdMilliseconds,
+      ))
+        console.log(line);
+      return run.failure === null && failures.length === 0 ? 0 : 1;
+    },
+  );
+  if (outcome === "refused") {
+    console.error(
+      "Refusing to run: the local Supabase lifecycle lock is busy or this worktree's stack is not verified ready. Run pnpm supabase:start from this worktree first.",
+    );
+    return 2;
   }
+  return outcome;
 }
 
 if (
