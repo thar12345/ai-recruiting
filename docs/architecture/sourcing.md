@@ -99,6 +99,15 @@ because the judge addresses a criterion by index. The helper
 `sourcingChecklistJudgementCriteria` is mirrored in SQL by
 `private.sourcing_version_judgement_criteria`.
 
+A `title_held` rule reads titles as words in `packages/application/src/sourcing-title-match.ts`:
+abbreviations are written out (`Sr.` is senior, `SDE` is software development
+engineer), developer and engineer read as one, and word order is ignored. A title
+that covers every word of a phrase passes. One that covers half or more of them,
+including the phrase's last word, is `near` (a title of the same kind of job at a
+neighbouring seniority), so the person is kept as a near miss instead of hidden. A
+profile with no title is `unverified`. The `title_match` ranking signal uses the
+same reading.
+
 Banding is `computeBand` in `packages/application/src/sourcing-checklist-evaluator.ts`.
 All requirements passing is `match`. Exactly one near or one unverified is
 `near_miss`. Anything else is `hidden`. Unverified never passes alone. A hidden
