@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 
 import type { SourcingChatTurnComponent } from "@provena/application";
 
+import { CitedText } from "../cited-text";
 import {
   SuggestedActions,
   type SuggestedActionsComponentValue,
@@ -60,7 +61,7 @@ export function CompanyListComponent({
             </div>
             {company.note === null ? null : (
               <span className="type-caption break-words text-muted-foreground">
-                {company.note}
+                <CitedText text={company.note} />
               </span>
             )}
           </li>

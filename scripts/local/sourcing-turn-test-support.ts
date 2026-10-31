@@ -86,14 +86,38 @@ export function companiesRecordedBy(
   );
 }
 
-/** A company lookup fake answering with every company the case recorded. */
+/** A company lookup fake answering each call with the companies the case
+ * recorded for that query, and nothing for a query it never recorded. A live
+ * recording's lookups return different rows per query, so one pooled answer
+ * would not reproduce the rounds it holds. */
+export class RecordedCompanyLookup extends FakeExaCompanySearch {
+  constructor(testCase: RawEvaluationCase) {
+    super("ok");
+    const rowsByQuery = new Map<
+      string,
+      readonly SourcingCompanyLookupCompany[]
+    >();
+    for (const round of testCase.recordedToolRounds) {
+      round.calls.forEach((call, index) => {
+        rowsByQuery.set(call.query, round.results[index]?.companies ?? []);
+      });
+    }
+    const pooled = this.lookup;
+    this.lookup = async (request, context) => {
+      this.setScenario({
+        kind: "ok",
+        rows: rowsByQuery.get(request.query) ?? [],
+      });
+      return pooled(request, context);
+    };
+  }
+}
+
+/** A company lookup fake answering as the case recorded. */
 export function fakeLookupFor(
   testCase: RawEvaluationCase,
 ): FakeExaCompanySearch {
-  return new FakeExaCompanySearch({
-    kind: "ok",
-    rows: companiesRecordedBy(testCase),
-  });
+  return new RecordedCompanyLookup(testCase);
 }
 
 export function v6Claim(

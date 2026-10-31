@@ -75,6 +75,7 @@ import {
 } from "./chat-component";
 import { EarlierRunCards } from "./candidate-cards-component";
 import { RunStatus } from "./components/run-status";
+import { CitedText } from "./cited-text";
 import {
   ImportEntry,
   ImportRefusal,
@@ -163,8 +164,8 @@ function MemberBubble({ message, t }: { message: string; t: Translate }) {
   );
 }
 
-/** The agent's reply as plain paragraphs: a blank line starts a new one and
- * nothing is read as markup. */
+/** The agent's reply as paragraphs: a blank line starts a new one, a citation
+ * is a link and nothing else is read as markup. */
 function ReplyText({ reply }: { reply: string }) {
   const paragraphs = reply
     .split(/\n{2,}/u)
@@ -174,7 +175,7 @@ function ReplyText({ reply }: { reply: string }) {
     <div className="flex flex-col gap-2">
       {paragraphs.map((paragraph, index) => (
         <p className="type-body break-words whitespace-pre-line" key={index}>
-          {paragraph}
+          <CitedText text={paragraph} />
         </p>
       ))}
     </div>

@@ -409,10 +409,10 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
   const caseById = (id: string): EvaluationCase =>
     fixture.cases.find((entry) => entry.id === id)!;
 
-  it("says it is hand-authored until a live recording replaces it", () => {
-    expect(fixture.recording.status).toBe("provisional_hand_authored");
-    expect(fixture.recording.commit).toBeUndefined();
-    expect(fixture.recording.templateHash).toBeUndefined();
+  it("says it is a live recording, and names the commit and template that made it", () => {
+    expect(fixture.recording.status).toBe("recorded");
+    expect(fixture.recording.commit).toMatch(/^[0-9a-f]{40}$/u);
+    expect(fixture.recording.templateHash).toMatch(/^[0-9a-f]{64}$/u);
   });
 
   it("holds the cases the prompt is judged on, each once", () => {
@@ -467,15 +467,14 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
     expect(completion.envelopeVersion).toBe(6);
     expect(lookup.lookup.mock.calls.length).toBeGreaterThan(0);
     expect(lookup.lookup.mock.calls.length).toBeLessThanOrEqual(10);
-    expect(completion.costMicroUsd).toBe(7_000);
+    expect(completion.costMicroUsd).toBe(42_000);
     const list = completion.components?.find(
       (component) => component.kind === "company_list",
     ) as unknown as { companies: { providerCompanyId: string }[] };
     expect(list.companies.map((entry) => entry.providerCompanyId)).toEqual([
-      "synthetic-company-0102",
-      "synthetic-company-0103",
-      "synthetic-company-0104",
-      "synthetic-company-0105",
+      "https://exa.ai/library/organization/qkkjyj7l31j",
+      "https://exa.ai/library/organization/2vydd96vt3l",
+      "https://exa.ai/library/organization/twjgv9glnjt",
     ]);
     expect(completion.components?.map((c) => c.kind)).toContain(
       "suggested_actions",
@@ -495,8 +494,8 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
       prompt: string;
     }[];
     expect(questions.map((question) => question.id)).toEqual([
-      "location-scope",
-      "employer-kind",
+      "location",
+      "employer-background",
     ]);
     expect(questions.every((question) => question.allowFreeText === true)).toBe(
       true,
@@ -521,9 +520,10 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
     const spec = savedSpec(completion);
     expect(ruleKinds(spec)).toEqual(
       expect.arrayContaining([
+        "title_held",
         "employer",
-        "school",
-        "years_of_experience",
+        "judgement",
+        "company_tenure_months",
         "promotion_count",
       ]),
     );
@@ -531,14 +531,16 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
     expect(queryPlanMentionsProtectedAttribute(spec.queryPlan)).toBe(false);
     expect(completion.queryPlan).toEqual(spec.queryPlan);
     expect(completion.filtersDisplayText).toBe(
-      "3 search variants, up to 100 results each",
+      "2 search variants, up to 50 results each",
     );
     // The employer is the one the lookup grounded, under the lookup's own name.
     const employer = spec.requirements.find(
       (requirement) => requirement.rule.kind === "employer",
     )!.rule as unknown as { companyIds: string[]; values: string[] };
-    expect(employer.companyIds).toEqual(["synthetic-company-0101"]);
-    expect(employer.values).toEqual(["Quillbank"]);
+    expect(employer.companyIds).toEqual([
+      "https://exa.ai/library/organization/xhxr2kqssb6",
+    ]);
+    expect(employer.values).toEqual(["HubSpot"]);
     // Only the agent's own additions are marked, and they sit inside the text.
     const proposal = completion.components?.find(
       (component) => component.kind === "proposal",
@@ -550,7 +552,7 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
       proposal.additions.map((range) =>
         proposal.promptText.slice(range.start, range.end),
       ),
-    ).toEqual(["computer science", "recent promotion"]);
+    ).toEqual([]);
   });
 
   it("turns an answered bundle, one answer typed, into a proposal whose requirements the Member chose", async () => {
