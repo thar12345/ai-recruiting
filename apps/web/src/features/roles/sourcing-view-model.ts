@@ -70,6 +70,9 @@ export const maximumOpenSourcingThreads = 10;
 /** The Role's newest search run in the viewed chat, of any status, with what
  * it spent. The run status component reads it. */
 export type SourcingLatestRunView = Readonly<{
+  /** PRO-489. Matches and near misses together, which is how many candidate
+   * cards the run shows; null until the run has banded its rows. */
+  cardCount: number | null;
   completedAt: string | null;
   /** PRO-481. Dollar cost so far and its cap, in millionths of a dollar. */
   costCapMicroUsd: number | null;
@@ -82,6 +85,21 @@ export type SourcingLatestRunView = Readonly<{
   source: SourcingSearchRunSource;
   status: SourcingRunSummarySnapshot["status"];
   strategyVersionId: string;
+}>;
+
+/**
+ * PRO-489. The run whose candidate cards the chat shows. Only the chat's newest
+ * search run has cards in release 1: a continuation carries the earlier run's
+ * rows forward, so the cards of a superseded run would only repeat them.
+ * `turnId` is the newest status turn written for the run, the transcript entry
+ * the cards hang on and the turn a decision on a card is recorded against; it is
+ * null for a run with no status turn (one searched before the Exa chat, or one
+ * whose completion wrote none), whose cards follow the last turn.
+ */
+export type SourcingCardsRunView = Readonly<{
+  runId: string;
+  strategyVersionId: string;
+  turnId: string | null;
 }>;
 
 /** F9 (PRO-259). One sample profile in a kept preview -- display-only,
@@ -238,6 +256,9 @@ export type SourcingActiveTurnView = Readonly<{
 export type SourcingWorkspaceView = Readonly<{
   /** The pending or processing turn of the viewed chat; null when none. */
   activeTurn: SourcingActiveTurnView | null;
+  /** PRO-489. The run whose candidate cards the transcript shows; null while
+   * the newest run has none to show (still searching, stopped, failed). */
+  cardsRun: SourcingCardsRunView | null;
   /** PRO-327. The Role's one active search wherever it lives; null when none. */
   activeRun: SourcingActiveRunView | null;
   brainApproved: boolean;
@@ -285,6 +306,10 @@ function toLatestRunView(
 ): SourcingLatestRunView | null {
   if (run === null) return null;
   return Object.freeze({
+    cardCount:
+      run.matchCount === null || run.nearMissCount === null
+        ? null
+        : run.matchCount + run.nearMissCount,
     completedAt: run.completedAt?.toISOString() ?? null,
     costCapMicroUsd: run.costCapMicroUsd,
     costMicroUsd: run.costMicroUsd,
@@ -300,6 +325,43 @@ function toLatestRunView(
 }
 
 const activeTurnStatuses = Object.freeze(["pending", "processing"] as const);
+
+/**
+ * Whether a run's results are readable: the states the results door answers
+ * for. A run still scanning has none yet, a stopped or cancelled one never
+ * will, and a run that failed for any reason but unfinished judgement keeps
+ * nothing to decide.
+ */
+function showsCards(run: SourcingRunSummarySnapshot): boolean {
+  return (
+    run.status === "completed" ||
+    run.status === "evaluating" ||
+    (run.status === "failed" &&
+      run.failureCode === "sourcing_scoring_incomplete")
+  );
+}
+
+/** The cards of the newest run and the status turn they hang on. */
+function toCardsRun(
+  snapshot: SourcingWorkspaceSnapshot,
+): SourcingCardsRunView | null {
+  const run = snapshot.latestRun;
+  if (run === null || !showsCards(run)) return null;
+  const host = snapshot.turns.findLast(
+    (turn) =>
+      turn.kind === "message" &&
+      turn.turnIntent === "system" &&
+      turn.components.some(
+        (component) =>
+          component.kind === "run_status" && component.runId === run.id,
+      ),
+  );
+  return Object.freeze({
+    runId: run.id,
+    strategyVersionId: run.strategyVersionId,
+    turnId: host?.id ?? null,
+  });
+}
 
 function toPreviewView(
   preview: SourcingChatTurnSnapshot["preview"],
@@ -448,10 +510,28 @@ export function toSourcingWorkspaceView(
   options: Readonly<{ threadNotFound?: boolean }> = {},
 ): SourcingWorkspaceView {
   const storedSpec = snapshot.currentVersion?.spec ?? null;
+  const cardsRun = toCardsRun(snapshot);
   const turns = Object.freeze(
     // An analysis is not conversation: no surface asks for one any more, and
     // one left from before only keeps the thread busy while it runs.
-    snapshot.turns.filter((turn) => turn.kind === "message").map(toTurnView),
+    snapshot.turns
+      .filter((turn) => turn.kind === "message")
+      .map(toTurnView)
+      .map((turn) =>
+        cardsRun === null || turn.id !== cardsRun.turnId
+          ? turn
+          : Object.freeze({
+              ...turn,
+              components: Object.freeze([
+                ...turn.components,
+                {
+                  kind: "candidate_cards" as const,
+                  runId: cardsRun.runId,
+                  strategyVersionId: cardsRun.strategyVersionId,
+                },
+              ]),
+            }),
+      ),
   );
   const activeRunStrategyId = snapshot.activeRun?.strategyId ?? null;
   const threads = Object.freeze(
@@ -482,6 +562,7 @@ export function toSourcingWorkspaceView(
 
   return Object.freeze({
     activeRun,
+    cardsRun,
     activeTurn:
       activeTurnSnapshot === undefined
         ? null

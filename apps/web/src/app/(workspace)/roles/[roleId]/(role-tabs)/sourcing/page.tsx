@@ -16,6 +16,10 @@ import {
   type LinkedInImportStatusData,
 } from "@/features/roles/linkedin-import-data";
 import { parseScopedId } from "@/features/roles/scoped-id";
+import {
+  loadSourcingChatCardsData,
+  loadSourcingReviewActor,
+} from "@/features/roles/sourcing-chat-cards-data";
 import { requireMember } from "@/lib/auth/require-member";
 
 /**
@@ -37,10 +41,12 @@ function started<Value>(read: Promise<Value>): Promise<Value> {
 
 async function SourcingSection({
   importStatus: importStatusRead,
+  roleId,
   sourcing: sourcingRead,
   workspace: workspaceRead,
 }: {
   importStatus: Promise<LinkedInImportStatusData>;
+  roleId: string;
   sourcing: Promise<SourcingWorkspaceData>;
   workspace: Promise<RoleWorkspaceDataState>;
 }) {
@@ -62,8 +68,26 @@ async function SourcingSection({
   const activeImport =
     importStatus.status === "ready" ? importStatus.active : null;
 
+  // The candidate cards of the chat's newest finished run, which depend on the
+  // workspace read above. Nothing is read when the chat has none to show.
+  const cardsRun = sourcing.status === "ready" ? sourcing.view.cardsRun : null;
+  const [cards, actor] =
+    cardsRun === null || sourcing.status !== "ready"
+      ? [{}, undefined]
+      : await Promise.all([
+          loadSourcingChatCardsData(roleId, sourcing.view.threadId, [
+            {
+              runId: cardsRun.runId,
+              strategyVersionId: cardsRun.strategyVersionId,
+            },
+          ]),
+          loadSourcingReviewActor(),
+        ]);
+
   return (
     <SourcingChatScreen
+      actor={actor}
+      cards={cards}
       activeImport={
         activeImport === null
           ? null
@@ -107,6 +131,7 @@ export default async function RoleSourcingPage(
       <Suspense fallback={<SourcingSkeleton />}>
         <SourcingSection
           importStatus={importStatus}
+          roleId={roleId}
           sourcing={sourcing}
           workspace={workspace}
         />

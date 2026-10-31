@@ -6,6 +6,7 @@ export const soleThreadViewId = "99999999-9999-4999-8999-999999999999";
 export const soleThreadView = Object.freeze({
   activeRun: null,
   activeTurn: null,
+  cardsRun: null,
   locked: false,
   threadArchived: false,
   threadId: soleThreadViewId,
@@ -34,6 +35,7 @@ export const soleThreadView = Object.freeze({
   SourcingWorkspaceView,
   | "activeRun"
   | "activeTurn"
+  | "cardsRun"
   | "locked"
   | "threadArchived"
   | "threadId"

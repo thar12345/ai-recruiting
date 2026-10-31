@@ -523,6 +523,7 @@ describe("toSourcingWorkspaceView runs", () => {
       roleId,
     );
     expect(view.latestRun).toEqual({
+      cardCount: null,
       completedAt: "2026-10-02T00:10:00.000Z",
       costCapMicroUsd: 2_500_000,
       costMicroUsd: 97_000,
@@ -698,5 +699,134 @@ describe("toSourcingWorkspaceView chats", () => {
       source: "prompt_generated",
       versionNumber: 3,
     });
+  });
+});
+
+describe("toSourcingWorkspaceView candidate cards (PRO-489)", () => {
+  const statusTurnId = "77777777-7777-4777-8777-777777777777";
+  const newerStatusTurnId = "88888888-8888-4888-8888-888888888888";
+  const otherRunId = "99999999-9999-4999-8999-999999999999";
+  const statusTurn = (id: string, forRunId: string) =>
+    turnSnapshot({
+      components: [
+        {
+          kind: "run_status",
+          runId: forRunId,
+          steps: [{ code: "searching", detailCount: null }],
+        },
+      ],
+      id,
+      memberMessage: null,
+      turnIntent: "system",
+    });
+  const cardsFor = (
+    components: readonly { kind: string }[],
+  ): readonly { kind: string }[] =>
+    components.filter((component) => component.kind === "candidate_cards");
+
+  it("hangs a finished run's cards on its newest status turn", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot(),
+        turns: [
+          statusTurn(statusTurnId, runId),
+          statusTurn(newerStatusTurnId, runId),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.cardsRun).toEqual({
+      runId,
+      strategyVersionId: versionId,
+      turnId: newerStatusTurnId,
+    });
+    expect(cardsFor(view.turns[0]?.components ?? [])).toEqual([]);
+    expect(view.turns[1]?.components.at(-1)).toEqual({
+      kind: "candidate_cards",
+      runId,
+      strategyVersionId: versionId,
+    });
+  });
+
+  it("ignores a status turn that names another run", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot(),
+        turns: [statusTurn(statusTurnId, otherRunId)],
+      }),
+      roleId,
+    );
+    expect(view.cardsRun).toEqual({
+      runId,
+      strategyVersionId: versionId,
+      turnId: null,
+    });
+    expect(view.turns.flatMap((turn) => cardsFor(turn.components))).toEqual([]);
+  });
+
+  it("gives a run with no status turn cards that hang on none", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({ source: "crust_search" }),
+        turns: [turnSnapshot()],
+      }),
+      roleId,
+    );
+    expect(view.cardsRun?.turnId).toBeNull();
+    expect(view.turns.flatMap((turn) => cardsFor(turn.components))).toEqual([]);
+  });
+
+  it.each([
+    ["evaluating", { status: "evaluating" as const }],
+    [
+      "failed on unfinished judgement",
+      {
+        failureCode: "sourcing_scoring_incomplete" as const,
+        status: "failed" as const,
+      },
+    ],
+  ])("shows cards for a run that is %s", (_name, overrides) => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ latestRun: latestRunSnapshot(overrides) }),
+      roleId,
+    );
+    expect(view.cardsRun?.runId).toBe(runId);
+  });
+
+  it.each([
+    ["queued", { status: "queued" as const }],
+    ["running", { status: "running" as const }],
+    ["cancelled", { status: "cancelled" as const }],
+    [
+      "failed for another reason",
+      {
+        failureCode: "provider_unavailable" as const,
+        status: "failed" as const,
+      },
+    ],
+  ])("shows no cards for a run that is %s", (_name, overrides) => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot(overrides),
+        turns: [statusTurn(statusTurnId, runId)],
+      }),
+      roleId,
+    );
+    expect(view.cardsRun).toBeNull();
+    expect(view.turns.flatMap((turn) => cardsFor(turn.components))).toEqual([]);
+  });
+
+  it("counts the matches and near misses a run shows", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({ matchCount: 6, nearMissCount: 2 }),
+      }),
+      roleId,
+    );
+    expect(view.latestRun?.cardCount).toBe(8);
+  });
+
+  it("shows no cards before any search", () => {
+    expect(toSourcingWorkspaceView(snapshot(), roleId).cardsRun).toBeNull();
   });
 });

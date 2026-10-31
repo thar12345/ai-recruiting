@@ -6,9 +6,25 @@ import { sourcingChatComponentKinds } from "@provena/contracts";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { ChatComponent } from "./chat-component";
+import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
+
+import { ChatComponent, type ChatComponentCards } from "./chat-component";
+import {
+  loaded,
+  reviewRow,
+  reviewRun,
+  roleId,
+  row,
+  run,
+  threadId,
+} from "./results-test-fixtures";
 
 const runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+vi.mock("@/features/roles/candidate-decision-actions", () => ({
+  approveCandidateFromResultsAction: vi.fn(),
+  rejectCandidateFromResultsAction: vi.fn(),
+}));
 
 function renderComponent(
   component: SourcingChatTurnComponent,
@@ -188,11 +204,6 @@ describe("ChatComponent", () => {
       "Search progress isn't shown here yet.",
     ],
     [
-      "candidate_cards",
-      { kind: "candidate_cards", runId, strategyVersionId: runId },
-      "Candidate cards aren't shown here yet.",
-    ],
-    [
       "unsupported",
       { kind: "unsupported" },
       "This message has content this version can't show.",
@@ -205,6 +216,109 @@ describe("ChatComponent", () => {
       expect(container.querySelectorAll("button")).toHaveLength(0);
     },
   );
+
+  describe("candidate cards", () => {
+    const component = {
+      kind: "candidate_cards",
+      runId: run.id,
+      strategyVersionId: runId,
+    } as const;
+    const data: SourcingChatCardsData = {
+      asOfUtc: "2026-01-15",
+      matches: {
+        pagination: {
+          hasNext: false,
+          hasPrevious: false,
+          page: 1,
+          pageSize: 100,
+          rangeEnd: 1,
+          rangeStart: 1,
+          totalCount: 1,
+          totalPages: 1,
+        },
+        rows: [
+          {
+            ...row,
+            band: "match",
+            fullName: "River Bista",
+            review: reviewRow(row.resultId, { profile: loaded() }),
+          },
+        ],
+      },
+      nearMisses: {
+        pagination: {
+          hasNext: false,
+          hasPrevious: false,
+          page: 1,
+          pageSize: 100,
+          rangeEnd: 0,
+          rangeStart: 0,
+          totalCount: 0,
+          totalPages: 0,
+        },
+        rows: [],
+      },
+      requirementLabels: {},
+      review: reviewRun,
+      run: { ...run, kind: "checklist" },
+      status: "ready",
+    };
+    const cards: ChatComponentCards = {
+      data: { [run.id]: data },
+      env: {
+        actor: { displayName: "Synthetic Operator", memberId: "member-id" },
+        locked: false,
+        roleId,
+        threadId,
+      },
+    };
+
+    it("draws the cards the page read for the run it names", () => {
+      renderWithIntl(
+        <ChatComponent
+          cards={cards}
+          component={component}
+          onSend={vi.fn()}
+          sendDisabled={false}
+          turnId="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        />,
+      );
+
+      expect(
+        screen.getByRole("region", {
+          name: "1 person matches. Approve the ones you want to reach out to.",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("article", { name: "River Bista" }),
+      ).toBeInTheDocument();
+    });
+
+    it("says the cards are unavailable when the page read none for the run", () => {
+      renderWithIntl(
+        <ChatComponent
+          cards={{ ...cards, data: {} }}
+          component={component}
+          onSend={vi.fn()}
+          sendDisabled={false}
+        />,
+      );
+
+      expect(
+        screen.getByText(
+          "The candidates from this search couldn't be loaded. Reload the page to try again.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("says the cards are unavailable when it was given no cards at all", () => {
+      renderComponent(component);
+
+      expect(
+        screen.getByText(/couldn't be loaded\. Reload the page/u),
+      ).toBeInTheDocument();
+    });
+  });
 
   it("places every kind the contract can store", () => {
     // Each stored kind has a case above: rendering all of them must not throw

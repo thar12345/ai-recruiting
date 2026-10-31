@@ -120,14 +120,15 @@ export const candidateDecisionContextV3Schema = z
     /** A decision made from a card in the sourcing chat. It never validates
      * through the table, cards or focus views of versions 1 and 2. */
     view: z.literal("chat"),
-    /** The chat turn the card was shown in. */
+    /** The chat turn the card was shown in: the run's newest status turn. */
     turnId: z.string().uuid(),
     /** The card's place among the cards of that turn, from one. */
     cardOrdinal: z.number().int().min(1).max(candidateDecisionPageMaximum),
     /** How many cards the turn showed, never fewer than the card's place. */
     cardsShown: z.number().int().min(1).max(candidateDecisionPageMaximum),
     band: z.enum(["match", "near_miss"]),
-    /** The chat prompt version the turn was produced under. */
+    /** The sourcing strategy version the run was pinned to. The web cannot read
+     * the chat prompt version the turn was produced under. */
     promptVersionId: z.string().uuid(),
     dwellMs: z
       .number()

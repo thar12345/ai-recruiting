@@ -144,6 +144,7 @@ describe("sourcing status route", () => {
       },
       viewedThreadCurrentVersionId: id(8),
       viewedThreadRun: {
+        cardCount: 10,
         costCapMicroUsd: 2_500_000,
         costMicroUsd: 97_000,
         id: id(6),
@@ -199,6 +200,24 @@ describe("sourcing status route", () => {
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
       { roleId, runId: null, strategyId: null },
     );
+  });
+
+  it.each([
+    ["an unbanded matches count", { matchCount: null }],
+    ["an unbanded near-miss count", { nearMissCount: null }],
+  ])("reads the number of cards as unknown for %s", async (_name, override) => {
+    mocks.loadSourcingStatus.mockResolvedValue({
+      ...loaded,
+      status: {
+        ...loaded.status,
+        threadRun: { ...loaded.status.threadRun, ...override },
+      },
+    });
+
+    const response = await get(`?thread=${threadId}`);
+
+    const body = sourcingStatusResponseSchema.parse(await response.json());
+    expect(body.viewedThreadRun?.cardCount).toBeNull();
   });
 
   it("lets the guard's rejection stop everything before params, query and database", async () => {

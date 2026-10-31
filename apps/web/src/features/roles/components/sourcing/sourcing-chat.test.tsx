@@ -48,14 +48,29 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
   ) => stopSourcingMessageAction(previous, formData),
 }));
 
+vi.mock("@/features/roles/candidate-decision-actions", () => ({
+  approveCandidateFromResultsAction: vi.fn(),
+  rejectCandidateFromResultsAction: vi.fn(),
+}));
+
 vi.mock("./sourcing-status-poller", () => ({
   useSourcingConnectionLost: () => connection.lost,
   useSourcingPollHold: (pending: boolean) => pollHold(pending),
   useSourcingPollingStalled: () => connection.stalled,
+  useSourcingStatusRun: () => undefined,
 }));
+
+import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
 
 import { SourcingChat } from "./sourcing-chat";
 import { composerFocus } from "./sourcing-composer-focus";
+import {
+  loaded,
+  reviewRow,
+  reviewRun,
+  row as cardRow,
+  run as cardsRun,
+} from "./results-test-fixtures";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 
@@ -1401,5 +1416,206 @@ describe("SourcingChat scroll anchor", () => {
     rerender(<SourcingChat archived={false} view={{ ...view }} />);
 
     expect(log.scrollTop).toBe(55);
+  });
+});
+
+describe("SourcingChat candidate cards (PRO-489)", () => {
+  const actor = {
+    displayName: "Synthetic Operator",
+    memberId: "77777777-7777-4777-8777-777777777777",
+  };
+  const strategyVersionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const hostTurnId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const cardsData: SourcingChatCardsData = {
+    asOfUtc: "2026-01-15",
+    matches: {
+      pagination: {
+        hasNext: false,
+        hasPrevious: false,
+        page: 1,
+        pageSize: 100,
+        rangeEnd: 1,
+        rangeStart: 1,
+        totalCount: 1,
+        totalPages: 1,
+      },
+      rows: [
+        {
+          ...cardRow,
+          band: "match",
+          fullName: "River Bista",
+          review: reviewRow(cardRow.resultId, { profile: loaded() }),
+        },
+      ],
+    },
+    nearMisses: {
+      pagination: {
+        hasNext: false,
+        hasPrevious: false,
+        page: 1,
+        pageSize: 100,
+        rangeEnd: 0,
+        rangeStart: 0,
+        totalCount: 0,
+        totalPages: 0,
+      },
+      rows: [],
+    },
+    requirementLabels: {},
+    review: reviewRun,
+    run: { ...cardsRun, kind: "checklist" },
+    status: "ready",
+  };
+  const cards = { [cardsRun.id]: cardsData };
+  const component = {
+    kind: "candidate_cards",
+    runId: cardsRun.id,
+    strategyVersionId,
+  } as const;
+  const statusTurn = turn({
+    agentReply: null,
+    components: [
+      {
+        kind: "run_status",
+        runId: cardsRun.id,
+        steps: [{ code: "done", detailCount: 1 }],
+      },
+      component,
+    ],
+    id: hostTurnId,
+    intent: "system",
+    isSystem: true,
+    memberMessage: null,
+  });
+  const heading =
+    "1 person matches. Approve the ones you want to reach out to.";
+
+  it("draws the cards in the status turn they hang on", () => {
+    renderWithIntl(
+      <SourcingChat
+        actor={actor}
+        archived={false}
+        cards={cards}
+        view={baseView({
+          cardsRun: {
+            runId: cardsRun.id,
+            strategyVersionId,
+            turnId: hostTurnId,
+          },
+          turns: [statusTurn],
+        })}
+      />,
+    );
+
+    const entry = screen
+      .getByRole("region", { name: heading })
+      .closest("[data-turn-id]");
+    expect(entry).toHaveAttribute("data-turn-id", hostTurnId);
+    expect(screen.getByRole("article", { name: "River Bista" })).toBeVisible();
+  });
+
+  it("puts the cards of a run with no status turn after the last turn", () => {
+    renderWithIntl(
+      <SourcingChat
+        actor={actor}
+        archived={false}
+        cards={cards}
+        view={baseView({
+          cardsRun: {
+            runId: cardsRun.id,
+            strategyVersionId,
+            turnId: null,
+          },
+          turns: [turn()],
+        })}
+      />,
+    );
+
+    const entries = screen
+      .getAllByRole("listitem")
+      .filter((item) => item.hasAttribute("data-turn-id"));
+    expect(entries.map((item) => item.getAttribute("data-turn-id"))).toEqual([
+      "turn-1",
+      `cards-${cardsRun.id}`,
+    ]);
+    expect(
+      within(entries[1]!).getByRole("region", { name: heading }),
+    ).toBeVisible();
+  });
+
+  it("keeps the cards of a locked chat decidable, above its notice, with the composer closed", () => {
+    renderWithIntl(
+      <SourcingChat
+        actor={actor}
+        archived={false}
+        cards={cards}
+        view={baseView({
+          cardsRun: {
+            runId: cardsRun.id,
+            strategyVersionId,
+            turnId: null,
+          },
+          locked: true,
+          turns: [turn()],
+        })}
+      />,
+    );
+
+    const card = within(screen.getByRole("article", { name: "River Bista" }));
+    expect(card.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(card.getByRole("button", { name: "Reject" })).toBeEnabled();
+    expect(screen.getByLabelText(composerLabel)).toBeDisabled();
+    const notice = screen.getByText(/made with the previous search/u);
+    expect(
+      screen
+        .getByRole("article", { name: "River Bista" })
+        .compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("shows a chat of cards with no turns as a transcript, not the empty state", () => {
+    renderWithIntl(
+      <SourcingChat
+        actor={actor}
+        archived={false}
+        cards={cards}
+        view={baseView({
+          cardsRun: {
+            runId: cardsRun.id,
+            strategyVersionId,
+            turnId: null,
+          },
+        })}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("heading", {
+        level: 2,
+        name: "Who are we looking for?",
+      }),
+    ).toBeNull();
+    expect(screen.getByRole("article", { name: "River Bista" })).toBeVisible();
+  });
+
+  it("says the cards are unavailable when the page read none", () => {
+    renderWithIntl(
+      <SourcingChat
+        actor={actor}
+        archived={false}
+        view={baseView({
+          cardsRun: {
+            runId: cardsRun.id,
+            strategyVersionId,
+            turnId: hostTurnId,
+          },
+          turns: [statusTurn],
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText(/couldn't be loaded\. Reload the page/u),
+    ).toBeVisible();
   });
 });

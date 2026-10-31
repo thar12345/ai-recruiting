@@ -7,13 +7,10 @@ import type {
 import {
   candidateStatus,
   decisionControlsShown,
-  focusSelection,
-  hasActiveResultsFilters,
   isUndecidedReviewable,
   parseSourcingResultsPage,
   sourcingCandidateHref,
   sourcingResultsHref,
-  toSourcingResultsDecisionPresentation,
   toSourcingResultsReviewRowView,
   toSourcingResultsView,
   type SourcingResultsDecisionView,
@@ -539,48 +536,6 @@ describe("toSourcingResultsView", () => {
   });
 });
 
-describe("toSourcingResultsDecisionPresentation", () => {
-  const pagination = {
-    page: 2,
-    pageSize: 50,
-    totalCount: 120,
-    totalPages: 3,
-    rangeStart: 51,
-    rangeEnd: 100,
-    hasPrevious: true,
-    hasNext: true,
-  } as const;
-
-  it("names the filters and view of the query, the page that was served and the row's place on it (PRO-344)", () => {
-    expect(
-      toSourcingResultsDecisionPresentation(
-        {
-          ...defaults,
-          page: 9,
-          pageSize: 25,
-          band: "near_miss",
-          review: "undecided",
-          score: "50_to_80",
-          company: "name:Acme",
-          view: "cards",
-        },
-        pagination,
-        7,
-      ),
-    ).toEqual({
-      band: "near_miss",
-      review: "undecided",
-      tier: "all",
-      score: "50_to_80",
-      company: "name:Acme",
-      view: "cards",
-      page: 2,
-      pageSize: 50,
-      ordinalOnPage: 7,
-    });
-  });
-});
-
 describe("candidateStatus (PRO-357)", () => {
   const alsoIn = {
     decision: "approved",
@@ -736,7 +691,7 @@ describe("candidateStatus (PRO-357)", () => {
   });
 });
 
-describe("Focus selection helpers (PRO-370)", () => {
+describe("Review row helpers (PRO-370)", () => {
   const review = (
     overrides: Partial<SourcingResultsReviewRowView> = {},
   ): SourcingResultsReviewRowView => ({
@@ -761,20 +716,6 @@ describe("Focus selection helpers (PRO-370)", () => {
     reasonText: null,
     note: null,
   };
-  const undecided = (id: string) => ({
-    resultId: id,
-    review: review({ resultId: id }),
-  });
-  const approved = (id: string) => ({
-    resultId: id,
-    review: review({
-      resultId: id,
-      decision,
-      reviewDisposition: "approved",
-      reviewable: false,
-    }),
-  });
-
   describe("isUndecidedReviewable", () => {
     it.each([
       ["pending", true],
@@ -838,50 +779,6 @@ describe("Focus selection helpers (PRO-370)", () => {
     });
   });
 
-  describe("focusSelection", () => {
-    const rows = [approved("a"), undecided("b"), undecided("c")];
-
-    it("selects the candidate the URL names, explicitly", () => {
-      expect(focusSelection(rows, "c")).toEqual({
-        selectedId: "c",
-        explicit: true,
-        notOnPage: false,
-      });
-    });
-
-    it("defaults to the first undecided candidate without writing it down", () => {
-      expect(focusSelection(rows, null)).toEqual({
-        selectedId: "b",
-        explicit: false,
-        notOnPage: false,
-      });
-    });
-
-    it("falls back to the first row when everything is decided", () => {
-      expect(focusSelection([approved("a"), approved("b")], null)).toEqual({
-        selectedId: "a",
-        explicit: false,
-        notOnPage: false,
-      });
-    });
-
-    it("names a candidate this page does not hold and shows the default instead", () => {
-      expect(focusSelection(rows, "elsewhere")).toEqual({
-        selectedId: "b",
-        explicit: false,
-        notOnPage: true,
-      });
-    });
-
-    it("selects nothing on an empty page", () => {
-      expect(focusSelection([], null)).toEqual({
-        selectedId: null,
-        explicit: false,
-        notOnPage: false,
-      });
-    });
-  });
-
   describe("sourcingCandidateHref", () => {
     it("writes the candidate before the results keys, where the canonicalizer keeps it", () => {
       const search = "step=review&thread=chat-a&run=run-a&resultsBand=match";
@@ -923,28 +820,5 @@ describe("Focus selection helpers (PRO-370)", () => {
         sourcingCandidateHref("role-1", search, { ...defaults, page: 2 }, null),
       ).toBe("/roles/role-1/sourcing?step=review&resultsPage=2");
     });
-  });
-});
-
-describe("hasActiveResultsFilters", () => {
-  it("is false for the defaults", () => {
-    expect(hasActiveResultsFilters(defaults, false)).toBe(false);
-  });
-
-  it.each([
-    ["a company", { company: "unknown" }],
-    ["a tier", { tier: "1" }],
-    ["a score", { score: "80_plus" }],
-    ["a decision", { review: "approved" }],
-  ])("is true for %s", (_name, patch) => {
-    expect(
-      hasActiveResultsFilters({ ...defaults, ...patch } as never, false),
-    ).toBe(true);
-  });
-
-  it("ignores the legacy tier on a checklist run, which has bands", () => {
-    expect(
-      hasActiveResultsFilters({ ...defaults, tier: "1" } as never, true),
-    ).toBe(false);
   });
 });

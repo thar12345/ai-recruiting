@@ -751,20 +751,9 @@
           }
         },
         "results": {
-          "emptyAfterRunTitle": "No candidates found",
-          "emptyAfterRunDescription": "This search returned no eligible candidates.",
-          "filters": {
-            "noMatchesTitle": "No matching candidates",
-            "noMatchesDescription": "Try changing or clearing the filters."
-          },
-          "band": {
-            "emptyTitle": "No candidates in this band",
-            "emptyDescription": "No candidates fell into this band for this run."
-          },
           "columns": {
             "match": "Match",
             "score": "Score",
-            "why": "Why",
             "tier": "Tier",
             "reason": "Reason",
             "trajectory": "Growth trajectory",
@@ -889,9 +878,6 @@
             "undecidedEligible": "Undecided · eligible"
           },
           "linkedinLink": "LinkedIn profile for {name}",
-          "view": {
-            "openInFocus": "Opens this candidate in the Focus view"
-          },
           "decision": {
             "approve": "Approve",
             "byMemberOn": "by {name} · {date}",
@@ -936,7 +922,6 @@
               "unavailable": "We could not confirm whether the decision was recorded. Retry this same request to check without creating a duplicate."
             }
           },
-          "caption": "Candidates from this completed search, {returnedCount, number} returned.",
           "alsoIn": {
             "chat": "Also in <link>“{title}”</link> · {decision}",
             "run": "Also in <link>Run {run, number}</link> · {decision}",
@@ -1088,8 +1073,7 @@
           "placeholder": {
             "questionOptions": "Questions from the agent aren't shown here yet.",
             "proposal": "The proposed search isn't shown here yet.",
-            "runStatus": "Search progress isn't shown here yet.",
-            "candidateCards": "Candidate cards aren't shown here yet."
+            "runStatus": "Search progress isn't shown here yet."
           },
           "locked": {
             "crustEra": "This chat was made with the previous search. Start a new persona to search again."
@@ -1103,6 +1087,38 @@
           },
           "suggestedActions": {
             "label": "Suggested replies"
+          },
+          "cards": {
+            "heading": "{count, plural, one {# person matches. Approve the ones you want to reach out to.} other {# people match. Approve the ones you want to reach out to.}}",
+            "headingNearMissesOnly": "No one matched every requirement. Look through the near misses and approve the ones worth reaching out to.",
+            "headingCandidates": "{count, plural, one {# candidate from this search. Approve the ones you want to reach out to.} other {# candidates from this search. Approve the ones you want to reach out to.}}",
+            "headingImport": "{count, plural, one {# imported profile} other {# imported profiles}}",
+            "matchesLabel": "Matches",
+            "nearMissesLabel": "Near misses",
+            "nearMisses": "Near misses ({count, number})",
+            "shortfall": "Falls short on {items}",
+            "fitLabel": "Fit with your persona",
+            "roleAtCompany": "{title} at {company}",
+            "details": "Experience and education",
+            "showMoreMatches": "Show more matches",
+            "showMoreNearMisses": "Show more near misses",
+            "loadingMore": "Loading more candidates",
+            "loadedMore": "{count, plural, one {# more candidate shown.} other {# more candidates shown.}}",
+            "loadMoreFailed": "More candidates couldn't be loaded. Try again.",
+            "readyForOutreach": "View {count, number} in Outreach",
+            "empty": "No one matched this persona yet. Change the prompt or widen it.",
+            "changePrompt": "Change the prompt",
+            "unavailable": "The candidates from this search couldn't be loaded. Reload the page to try again.",
+            "banner": {
+              "roleInactiveTitle": "Role not active",
+              "roleInactive": "This Role is not active. Activate it before approving or rejecting candidates.",
+              "roleBrainNotApprovedTitle": "Role Brain not approved",
+              "roleBrainNotApproved": "Approve the current Role Brain before reviewing candidates.",
+              "roleBrainLink": "Open the Role overview",
+              "supersededTitle": "This search has newer results",
+              "superseded": "A newer search already carried these candidates forward with their decisions kept.",
+              "supersededLink": "Go to the newest results"
+            }
           }
         },
         "linkedinImport": {

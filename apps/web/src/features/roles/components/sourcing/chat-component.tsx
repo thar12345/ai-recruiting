@@ -7,27 +7,48 @@ import type { SourcingChatTurnComponent } from "@provena/application";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
+
+import {
+  CandidateCardsComponent,
+  type CandidateCardsEnv,
+} from "./candidate-cards-component";
 
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
+
+/** What a `candidate_cards` component draws from: the cards the page read for
+ * each run, and the chat around them. */
+export type ChatComponentCards = Readonly<{
+  data: Readonly<Record<string, SourcingChatCardsData>>;
+  env: CandidateCardsEnv;
+}>;
 
 /**
  * One entry of a turn's `components`. The kinds the foundation can store are
  * closed, so the switch is exhaustive: a kind added to the contract fails to
- * compile here until it is placed. Four kinds draw today. Four more
- * (`question_options`, `proposal`, `run_status`, `candidate_cards`) draw a
- * neutral line until the screens that own them replace it, and a component this
+ * compile here until it is placed. Five kinds draw today. Three more
+ * (`question_options`, `proposal`, `run_status`) draw a neutral line until the
+ * screens that own them replace it, and a component this
  * build cannot describe says so rather than vanishing. No text is rendered as
  * markup: every string is plain text.
  */
 export function ChatComponent({
+  cards,
   component,
   onSend,
   sendDisabled,
+  turnId = null,
 }: Readonly<{
+  /** The cards of the page's runs; without it a `candidate_cards` component
+   * says its cards are unavailable. */
+  cards?: ChatComponentCards | undefined;
   component: SourcingChatTurnComponent;
   /** Sends a message as the Member, through the composer's own path. */
   onSend: (message: string) => void;
   sendDisabled: boolean;
+  /** The turn the component is drawn in, which a decision on a card is
+   * recorded against; null for a component that hangs on no stored turn. */
+  turnId?: string | null;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
 
@@ -109,8 +130,11 @@ export function ChatComponent({
       );
     case "candidate_cards":
       return (
-        <ChatComponentPlaceholder
-          text={t("components.placeholder.candidateCards")}
+        <CandidateCardsComponent
+          data={cards?.data[component.runId]}
+          env={cards?.env}
+          strategyVersionId={component.strategyVersionId}
+          turnId={turnId}
         />
       );
     case "unsupported":

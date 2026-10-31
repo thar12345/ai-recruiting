@@ -59,6 +59,11 @@ const mocks = vi.hoisted(() => ({
     (roleId: string) => Promise<LinkedInImportStatusData>
   >(async () => ({ active: null, status: "ready" })),
   loadRoleWorkspaceData: vi.fn<() => Promise<RoleWorkspaceDataState>>(),
+  loadSourcingChatCardsData: vi.fn(async () => ({})),
+  loadSourcingReviewActor: vi.fn(async () => ({
+    displayName: "Synthetic Operator",
+    memberId: "member-id",
+  })),
   loadSourcingWorkspaceData:
     vi.fn<
       (
@@ -77,6 +82,10 @@ vi.mock("@/features/roles/linkedin-import-data", () => ({
 }));
 vi.mock("@/features/roles/role-workspace-data", () => ({
   loadRoleWorkspaceData: mocks.loadRoleWorkspaceData,
+}));
+vi.mock("@/features/roles/sourcing-chat-cards-data", () => ({
+  loadSourcingChatCardsData: mocks.loadSourcingChatCardsData,
+  loadSourcingReviewActor: mocks.loadSourcingReviewActor,
 }));
 vi.mock("@/features/roles/sourcing-data", () => ({
   loadSourcingWorkspaceData: mocks.loadSourcingWorkspaceData,
@@ -150,6 +159,62 @@ describe("Role Sourcing route", () => {
     }>;
     expect(screen.props.archived).toBe(true);
     expect(screen.props.data).toEqual(readySourcing);
+  });
+
+  describe("candidate cards", () => {
+    const cardsRun = {
+      runId: "30000000-0000-4000-8000-000000000001",
+      strategyVersionId: "30000000-0000-4000-8000-000000000002",
+      turnId: null,
+    };
+
+    it("reads no cards, and no actor, for a chat with none to show", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadSourcingChatCardsData.mockClear();
+      mocks.loadSourcingReviewActor.mockClear();
+
+      const screen = (await renderSection()) as ReactElement<{
+        actor: unknown;
+        cards: unknown;
+      }>;
+
+      expect(mocks.loadSourcingChatCardsData).not.toHaveBeenCalled();
+      expect(mocks.loadSourcingReviewActor).not.toHaveBeenCalled();
+      expect(screen.props.cards).toEqual({});
+      expect(screen.props.actor).toBeUndefined();
+    });
+
+    it("reads the newest run's cards for the viewed chat and hands them to the screen with the Member", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce({
+        status: "ready",
+        view: { ...readySourcing.view, cardsRun },
+      });
+      const cards = { [cardsRun.runId]: { status: "unavailable" as const } };
+      mocks.loadSourcingChatCardsData.mockResolvedValueOnce(cards);
+
+      const screen = (await renderSection()) as ReactElement<{
+        actor: unknown;
+        cards: unknown;
+      }>;
+
+      expect(mocks.loadSourcingChatCardsData).toHaveBeenLastCalledWith(
+        roleId,
+        soleThreadView.threadId,
+        [
+          {
+            runId: cardsRun.runId,
+            strategyVersionId: cardsRun.strategyVersionId,
+          },
+        ],
+      );
+      expect(screen.props.cards).toEqual(cards);
+      expect(screen.props.actor).toEqual({
+        displayName: "Synthetic Operator",
+        memberId: "member-id",
+      });
+    });
   });
 
   it("reads active as not archived", async () => {

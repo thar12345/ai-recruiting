@@ -54,7 +54,10 @@ import type {
   SourcingChatTurnProgressLabel,
 } from "@provena/application";
 
-import { ChatComponent } from "./chat-component";
+import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
+
+import type { CandidateDecisionActor } from "./candidate-decision-saves";
+import { ChatComponent, type ChatComponentCards } from "./chat-component";
 import { currentRoleText } from "./sourcing-current-role-text";
 import { composerFocus, composerInputId } from "./sourcing-composer-focus";
 import {
@@ -517,6 +520,7 @@ function showsAgentReply(turn: SourcingChatTurnView): boolean {
  */
 function TurnEntry({
   answeringAnswers,
+  cards,
   onResend,
   onSend,
   resendDisabled,
@@ -528,6 +532,8 @@ function TurnEntry({
   /** Non-null exactly when the next turn already resolved this turn's own
    * bundle -- `answers` never points back at the question turn it answered. */
   answeringAnswers: readonly SourcingChatAnswerView[] | null;
+  /** The candidate cards the page read, for a `candidate_cards` component. */
+  cards: ChatComponentCards | undefined;
   onResend: (message: string) => void;
   onSend: (message: string) => void;
   resendDisabled: boolean;
@@ -559,10 +565,12 @@ function TurnEntry({
           )}
           {turn.components.map((component, index) => (
             <ChatComponent
+              cards={cards}
               component={component}
               key={index}
               onSend={onSend}
               sendDisabled={sendDisabled}
+              turnId={turn.id}
             />
           ))}
           {legacy ? (
@@ -617,10 +625,16 @@ function TurnEntry({
  * prompt, a suggested action and the composer all send through one path.
  */
 export function SourcingChat({
+  actor,
   archived: roleArchived,
+  cards,
   view,
 }: {
+  /** The signed-in Member, whom a decision on a card is shown as made by. */
+  actor?: CandidateDecisionActor | undefined;
   archived: boolean;
+  /** PRO-489. The candidate cards the page read, by run id. */
+  cards?: Readonly<Record<string, SourcingChatCardsData>> | undefined;
   view: SourcingWorkspaceView;
 }) {
   // PRO-327: an archived chat is as read-only as an archived Role, with its
@@ -767,7 +781,30 @@ export function SourcingChat({
   const endsWithLockedNotice = turns.some((turn) =>
     turn.components.some((component) => component.kind === "locked_notice"),
   );
-  const isEmpty = turns.length === 0 && pendingMessage === null && !view.locked;
+  const isEmpty =
+    turns.length === 0 &&
+    pendingMessage === null &&
+    !view.locked &&
+    view.cardsRun === null;
+  // A run with no status turn has no entry of its own to hang its cards on, so
+  // they follow the last turn: a chat made with the previous search, or one
+  // whose completion stored no status.
+  const trailingCards =
+    view.cardsRun !== null && view.cardsRun.turnId === null
+      ? view.cardsRun
+      : null;
+  const cardsProps: ChatComponentCards | undefined =
+    cards === undefined || actor === undefined
+      ? undefined
+      : {
+          data: cards,
+          env: {
+            actor,
+            locked: view.locked,
+            roleId: view.roleId,
+            threadId: view.threadId,
+          },
+        };
 
   // A turn in flight keeps the end of the transcript in view; a settled
   // transcript opens on its newest completed entry, so a refresh neither
@@ -844,6 +881,7 @@ export function SourcingChat({
             return (
               <TurnEntry
                 answeringAnswers={nextTurn?.answers ?? null}
+                cards={cardsProps}
                 key={turn.id}
                 onResend={sendWords}
                 onSend={sendWords}
@@ -863,6 +901,21 @@ export function SourcingChat({
             </li>
           )}
           {inFlight ? <StatusRow label={thinkingLabel(t, activeTurn)} /> : null}
+          {trailingCards === null ? null : (
+            <li data-turn-id={`cards-${trailingCards.runId}`}>
+              <ChatComponent
+                cards={cardsProps}
+                component={{
+                  kind: "candidate_cards",
+                  runId: trailingCards.runId,
+                  strategyVersionId: trailingCards.strategyVersionId,
+                }}
+                onSend={sendWords}
+                sendDisabled={!canSend}
+                turnId={null}
+              />
+            </li>
+          )}
           {view.locked && !endsWithLockedNotice ? (
             <li>
               <ChatComponent
