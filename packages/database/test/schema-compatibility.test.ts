@@ -501,7 +501,9 @@ describe("schema compatibility", () => {
     // worker minimum moves to it. The request door it completes is called by
     // web (Find more), and an older database answers that call the refusal it
     // already gives, so the ledger floor and the web minimum stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261031000400");
+    // The protected attribute usage report adds two columns to a door only the
+    // local worker-run audit script reads, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261031085646");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031000200");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031000400");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261031000300");

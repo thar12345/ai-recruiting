@@ -9,6 +9,7 @@ import {
   rollupByCompany,
   rollupByRole,
   summarizeProtectedAttributeRuleUsage,
+  tableRow,
   type ProtectedAttributeUsageRow,
 } from "./sourcing-protected-attribute-report.js";
 
@@ -31,6 +32,8 @@ function row(
     resultCount: 0,
     roleId: "role-1",
     runCount: 0,
+    runSources: ["crust_search"],
+    snapshotProviders: ["crust"],
     strategyId: "strategy-1",
     strategyVersionId: "version-1",
     versionCreatedAt: "2026-10-12T00:00:00.000Z",
@@ -52,6 +55,8 @@ function doorRow(index: number): Record<string, unknown> {
     result_count: 3,
     role_id: "role-1",
     run_count: 1,
+    run_sources: ["crust_search"],
+    snapshot_providers: ["crust"],
     strategy_id: "strategy-1",
     strategy_version_id: `version-${index}`,
     version_created_at: new Date("2026-10-12T00:00:00.000Z"),
@@ -153,6 +158,8 @@ test("summarizes distinct Roles and Companies and sums the counts", () => {
     roles: 2,
     runs: 1,
     versions: 3,
+    versionsRunOnCrust: 3,
+    versionsRunOnExa: 0,
     versionsWithEstimatedAge: 2,
     versionsWithInferredGender: 2,
   });
@@ -161,6 +168,8 @@ test("summarizes distinct Roles and Companies and sums the counts", () => {
       decisions: 2,
       id: companyA,
       versions: 2,
+      versionsRunOnCrust: 2,
+      versionsRunOnExa: 0,
       withEstimatedAge: 1,
       withInferredGender: 2,
     },
@@ -168,6 +177,8 @@ test("summarizes distinct Roles and Companies and sums the counts", () => {
       decisions: 0,
       id: companyB,
       versions: 1,
+      versionsRunOnCrust: 1,
+      versionsRunOnExa: 0,
       withEstimatedAge: 1,
       withInferredGender: 0,
     },
@@ -193,6 +204,8 @@ test("empty rows yield zero totals", () => {
     roles: 0,
     runs: 0,
     versions: 0,
+    versionsRunOnCrust: 0,
+    versionsRunOnExa: 0,
     versionsWithEstimatedAge: 0,
     versionsWithInferredGender: 0,
   });
@@ -222,4 +235,79 @@ test("parses a company uuid and an ISO since, and refuses anything else", () => 
     ["--unknown", "x"],
   ])
     assert.equal(parseProtectedAttributeReportArguments(bad), null);
+});
+
+test("reports a Crust-era and an Exa-era version separately by provider", async () => {
+  const worker = fakeClient([
+    [
+      doorRow(1),
+      {
+        ...doorRow(2),
+        run_sources: ["exa_search"],
+        snapshot_providers: ["exa"],
+      },
+      {
+        ...doorRow(3),
+        run_sources: ["crust_search", "exa_search"],
+        snapshot_providers: ["crust", "exa"],
+      },
+      {
+        ...doorRow(4),
+        run_sources: [],
+        snapshot_providers: [],
+      },
+    ],
+  ]);
+  const rows = await collectProtectedAttributeRuleUsage(worker, {
+    companyId: null,
+    since: null,
+  });
+  assert.deepEqual(
+    rows.map((entry) => [entry.runSources, entry.snapshotProviders]),
+    [
+      [["crust_search"], ["crust"]],
+      [["exa_search"], ["exa"]],
+      [
+        ["crust_search", "exa_search"],
+        ["crust", "exa"],
+      ],
+      [[], []],
+    ],
+  );
+  const summary = summarizeProtectedAttributeRuleUsage(rows);
+  assert.equal(summary.versionsRunOnCrust, 2);
+  assert.equal(summary.versionsRunOnExa, 2);
+  assert.deepEqual(
+    rollupByRole(rows).map((rollup) => [
+      rollup.versionsRunOnCrust,
+      rollup.versionsRunOnExa,
+    ]),
+    [[2, 2]],
+  );
+  assert.deepEqual(
+    [tableRow(rows[0]!), tableRow(rows[2]!), tableRow(rows[3]!)].map(
+      (entry) => [entry["runSources"], entry["snapshotProviders"]],
+    ),
+    [
+      ["crust_search", "crust"],
+      ["crust_search,exa_search", "crust,exa"],
+      ["none", "none"],
+    ],
+  );
+});
+
+test("refuses a provider list outside the closed vocabulary", async () => {
+  for (const bad of [
+    { run_sources: ["instantly"] },
+    { snapshot_providers: ["https://example.test"] },
+    { run_sources: "crust_search" },
+    { snapshot_providers: [1] },
+  ]) {
+    await assert.rejects(
+      collectProtectedAttributeRuleUsage(
+        fakeClient([[{ ...doorRow(1), ...bad }]]),
+        { companyId: null, since: null },
+      ),
+    );
+  }
 });
