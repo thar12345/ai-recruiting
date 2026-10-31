@@ -5,7 +5,9 @@
 -- snapshots, so the migration itself has only ever run on empty tables. This
 -- suite stores rows in the shapes the deployed build wrote before the migration
 -- and proves that the live constraints admit them and that the backfill
--- statement, replayed over them, gives the value each shape must end up with.
+-- statement, replayed over them, gives the value each shape must end up with. It
+-- also proves that provider is held immutable like the other provenance columns
+-- and that redaction still works.
 --
 -- It cannot run the migration's own UPDATE: pgTAP runs after every migration,
 -- so the statement below is a copy and must be kept equal to the migration's
@@ -13,7 +15,7 @@
 -- migration file, is scripts/database/rehearse-exa-foundation.ts.
 begin;
 
-select plan(33);
+select plan(36);
 
 -- ---------------------------------------------------------------------------
 -- The migration leaves the immutability guard enabled.
@@ -193,6 +195,36 @@ select throws_ok(
   '55000',
   'Person profile snapshot content is immutable.',
   'a snapshot''s content is immutable again after the backfill'
+);
+
+select throws_ok(
+  $sql$
+    update app.person_profile_snapshots
+    set provider = 'exa'
+    where id = '00000000-0000-4000-8000-000000025711'
+  $sql$,
+  '55000',
+  'Person profile snapshot content is immutable.',
+  'the provider of an unredacted snapshot cannot be changed'
+);
+
+select lives_ok(
+  $sql$
+    update app.person_profile_snapshots
+    set profile_json = '{"redacted":true}'::pg_catalog.jsonb,
+        profile_redacted_at = '2026-10-31T00:00:00Z'
+    where id = '00000000-0000-4000-8000-000000025712'
+  $sql$,
+  'redaction still moves only the profile and its timestamp on a snapshot that has a provider'
+);
+
+select is(
+  (select snapshot_row.provider
+     || ':' || (snapshot_row.profile_json = '{"redacted":true}'::pg_catalog.jsonb)::pg_catalog.text
+   from app.person_profile_snapshots as snapshot_row
+   where snapshot_row.id = '00000000-0000-4000-8000-000000025712'),
+  'crust:true',
+  'the redacted snapshot keeps its provider'
 );
 
 select throws_ok(
