@@ -176,7 +176,7 @@ one Suspense boundary, whose fallback is the chat skeleton.
 | Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint     |
 | Transcript, composer | `sourcing-chat.tsx`                                                           |
 | Generative parts     | `chat-component.tsx`: one switch over the stored component kinds              |
-| Composer focus       | `sourcing-composer-focus.tsx`: carries New persona's focus request            |
+| Composer focus       | `sourcing-composer-focus.ts`: New persona's focus request, held in the module |
 
 `sourcing-data.ts` reads `private.load_sourcing_workspace_v2` through
 `packages/database/src/sourcing-workspace-repository.ts`. The v2 keys are decoded
