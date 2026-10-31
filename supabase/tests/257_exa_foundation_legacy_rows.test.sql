@@ -15,7 +15,7 @@
 -- migration file, is scripts/database/rehearse-exa-foundation.ts.
 begin;
 
-select plan(36);
+select plan(37);
 
 -- ---------------------------------------------------------------------------
 -- The migration leaves the immutability guard enabled.
@@ -114,18 +114,31 @@ select throws_ok(
   'the provider check refuses a provider outside crust, exa and import'
 );
 
--- Without the guard switched off, the backfill cannot reach a redacted row, and
--- the refused statement changes nothing: the migration therefore has to disable
--- the guard for this one statement, as its section 5 does.
+-- Without the guard switched off, the backfill cannot reach any snapshot: it
+-- refuses a redacted row outright and, since provider is held like the other
+-- provenance columns, an unredacted row too. The refused statements change
+-- nothing: the migration therefore has to disable the guard for this one
+-- statement, as its section 5 does, and re-create the guard afterwards.
 select throws_ok(
   $sql$
     update app.person_profile_snapshots
     set provider = case evidence_scope when 'import' then 'import' else 'crust' end
-    where provider is null
+    where provider is null and profile_redacted_at is not null
   $sql$,
   '55000',
   'A redacted person profile snapshot cannot be changed again.',
   'the immutability guard refuses a backfill that reaches a redacted snapshot'
+);
+
+select throws_ok(
+  $sql$
+    update app.person_profile_snapshots
+    set provider = case evidence_scope when 'import' then 'import' else 'crust' end
+    where provider is null and profile_redacted_at is null
+  $sql$,
+  '55000',
+  'Person profile snapshot content is immutable.',
+  'the immutability guard refuses a backfill that reaches an unredacted snapshot'
 );
 
 select is(
