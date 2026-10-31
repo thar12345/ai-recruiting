@@ -205,8 +205,24 @@ interface RowContext {
 }
 
 interface Writer {
+  readonly audit: JsonRecord[];
   readonly freeTextDropped: Map<string, number>;
+  readonly protectedWording: { routed: number };
   readonly pseudonymize: TrainingDatasetPseudonymizer;
+}
+
+/** The pseudonym of the row a routed text came from, under its table's id scope. */
+function auditRowId(
+  writer: Writer,
+  table: TrainingDatasetClassifiedTable,
+  row: Row,
+): string {
+  const id = table.columns.find((column) => column.name === "id");
+  if (id?.disposition !== "pseudonymize") fail();
+  return writer.pseudonymize(
+    trainingDatasetEntityScopes.find((scope) => scope === id.scope) ?? fail(),
+    text(row, "id"),
+  );
 }
 
 /**
@@ -241,10 +257,23 @@ function classifiedValue(
         : coarsenInstantToMonth(value);
     case "gate": {
       if (value === null || value === undefined) return null;
-      const scrubbed = scrubTrainingDatasetFreeText(
-        typeof value === "string" ? value : fail(),
-        context.terms,
-      );
+      const raw = typeof value === "string" ? value : fail();
+      // Every free-text column obeys the audit rule for protected wording
+      // (owner decision D4): a Member's reason, a judge's explanation or a
+      // note that asks for an age or a gender is kept out of the features, and
+      // over-flagging costs the model only that one text.
+      if (mentionsProtectedAttribute(raw)) {
+        writer.protectedWording.routed += 1;
+        writer.audit.push({
+          kind: "protected_wording",
+          row_id: auditRowId(writer, table, row),
+          source: `${table.name}.${column.name}`,
+          split: context.split,
+          text: scrubTrainingDatasetFreeText(raw, context.terms).value,
+        });
+        return null;
+      }
+      const scrubbed = scrubTrainingDatasetFreeText(raw, context.terms);
       if (scrubbed.reason !== null) {
         increment(writer.freeTextDropped, `${table.name}.${column.name}`);
       }
@@ -538,7 +567,9 @@ export function buildTrainingDatasetRelease(
   const table = (name: string) =>
     classification.tables.find((entry) => entry.name === name) ?? fail();
   const writer: Writer = {
+    audit: [],
     freeTextDropped: new Map(),
+    protectedWording: { routed: 0 },
     pseudonymize: createTrainingDatasetPseudonymizer(hmac),
   };
   const pseudonymize = writer.pseudonymize;
@@ -858,8 +889,7 @@ export function buildTrainingDatasetRelease(
   const emit = (path: string, row: JsonRecord) => {
     (files.get(path) ?? fail()).push(row);
   };
-  const audit: JsonRecord[] = [];
-  let protectedWordingRouted = 0;
+  const audit = writer.audit;
 
   // Strategy versions first: their protected requirement ids drive evidence.
   const protectedRequirements = new Map<string, readonly string[]>();
@@ -919,7 +949,7 @@ export function buildTrainingDatasetRelease(
       // Scrubbed like the feature text it replaces: the audit partition may
       // hold a protected value, never a name or a contact.
       const scrubbed = scrubTrainingDatasetFreeText(entry.text, clientTerms);
-      protectedWordingRouted += 1;
+      writer.protectedWording.routed += 1;
       audit.push({
         kind: "protected_wording",
         source: entry.source,
@@ -1106,37 +1136,13 @@ export function buildTrainingDatasetRelease(
     split: splitOfRole(text(row, "role_id")),
     terms: [],
   }));
-  write(
-    "app.strategy_criteria",
-    strategyCriteria,
-    (row) => {
-      const versionId = text(row, "strategy_version_id");
-      return {
-        split: strategySplit(versionId),
-        terms: clientTermsOfRole(strategyRole(versionId)),
-      };
-    },
-    (row, context) => {
-      const overrides: JsonRecord = {};
-      for (const column of ["label", "description"]) {
-        const raw = optionalText(row, column);
-        if (raw === null || !mentionsProtectedAttribute(raw)) continue;
-        overrides[column] = null;
-        protectedWordingRouted += 1;
-        audit.push({
-          kind: "protected_wording",
-          source: `strategy_criteria.${column}`,
-          split: context.split,
-          strategy_version_id: pseudonymize(
-            "strategy_version",
-            text(row, "strategy_version_id"),
-          ),
-          text: scrubTrainingDatasetFreeText(raw, context.terms).value,
-        });
-      }
-      return overrides;
-    },
-  );
+  write("app.strategy_criteria", strategyCriteria, (row) => {
+    const versionId = text(row, "strategy_version_id");
+    return {
+      split: strategySplit(versionId),
+      terms: clientTermsOfRole(strategyRole(versionId)),
+    };
+  });
   write(
     "app.candidacies",
     tableRows(source, "app.candidacies").filter((row) =>
@@ -1368,7 +1374,7 @@ export function buildTrainingDatasetRelease(
     ["outcomeRowsExcludedByConsent", outcomeRowsExcludedByConsent],
     ["personCrossSplitOverlap", personCrossSplitOverlap],
     ["profilesRedacted", profilesRedacted],
-    ["protectedWordingRouted", protectedWordingRouted],
+    ["protectedWordingRouted", writer.protectedWording.routed],
     ["projectionVersionMismatch", projectionVersionMismatch],
     ["rootIncompleteDecisions", source.rootIncompleteDecisions],
     ["samplesExcludedByConsent", allSamples.length - samples.length],

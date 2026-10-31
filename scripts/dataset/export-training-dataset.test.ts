@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { queryPlanMentionsProtectedAttribute } from "@provena/contracts";
 import {
   findTrainingDatasetPersonalData,
   trainingDatasetSplitForRole,
@@ -1913,6 +1914,80 @@ test("keeps age and gender wording of a protected persona in the audit partition
   });
 });
 
+test("routes protected wording from every other free-text column to audit and counts it", async () => {
+  // Whatever the matcher's list is today, at least one of these must hit.
+  const wording = [
+    "Candidate is too old for the team",
+    "Only candidates under 28",
+    "Female candidates preferred",
+    "Young energetic women",
+  ].find((candidate) =>
+    queryPlanMentionsProtectedAttribute({ variants: [{ query: candidate }] }),
+  );
+  assert.ok(
+    wording !== undefined,
+    "the matcher recognises none of the samples",
+  );
+  await withOutput(async (output) => {
+    const run = dependencies(
+      fakeDatabase(productionKey, {
+        mutate: (data) => {
+          for (const [table, column] of [
+            ["criterion_evaluations", "explanation"],
+            ["feedback_events", "reason_text"],
+            ["sourcing_sample_labels", "note"],
+            ["criterion_verdict_corrections", "note"],
+            ["candidate_evaluations", "ranking_reason"],
+          ] as const) {
+            for (const row of data.tables[table] ?? []) row[column] = wording;
+          }
+        },
+      }),
+    );
+    assert.equal(
+      await runTrainingDatasetExportCli(productionArguments(output), run.value),
+      0,
+    );
+    const root = path.join(output, "release");
+    for (const file of bundleFiles(root).filter(
+      (name) => name.endsWith(".jsonl") && name !== trainingDatasetAuditPath,
+    )) {
+      assert.equal(
+        readFileSync(path.join(root, file), "utf8").includes(wording),
+        false,
+        file,
+      );
+    }
+    const routed = readJsonl(root, trainingDatasetAuditPath).filter(
+      (row) => row.kind === "protected_wording",
+    );
+    const sources = new Set(routed.map((row) => String(row.source)));
+    for (const source of [
+      "app.criterion_evaluations.explanation",
+      "app.feedback_events.reason_text",
+      "app.sourcing_sample_labels.note",
+      "app.criterion_verdict_corrections.note",
+      "app.candidate_evaluations.ranking_reason",
+    ]) {
+      assert.ok(sources.has(source), source);
+    }
+    assert.ok(
+      routed
+        .filter((row) => String(row.source).startsWith("app."))
+        .every((row) => /^[0-9a-f]{32}$/u.test(String(row.row_id))),
+    );
+    assert.ok(routed.some((row) => row.text === wording));
+    const { manifest } = await verifyTrainingDatasetBundle(root);
+    assert.ok(
+      Number(manifest.rowCounts.protectedWordingRouted) >= routed.length,
+    );
+    assert.equal(
+      Number(manifest.rowCounts.protectedWordingRouted),
+      routed.length,
+    );
+  });
+});
+
 test("routes wording the matcher hits even when no requirement is protected", async () => {
   await withOutput(async (output) => {
     const run = dependencies(
@@ -1948,7 +2023,7 @@ test("routes wording the matcher hits even when no requirement is protected", as
       "prompt_text",
       "ranking.0.text",
       "notes.assumptions.0",
-      "strategy_criteria.label",
+      "app.strategy_criteria.label",
     ]) {
       assert.ok(sources.has(source), source);
     }

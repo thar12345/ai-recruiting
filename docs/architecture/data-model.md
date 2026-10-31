@@ -381,7 +381,7 @@ Protection layers:
    provider. A spec v2 `queryPlan` never becomes a feature: only its variant
    count and `numResults` reach the audit partition. Free text that asks for an age or a gender (a
    strategy version's `prompt_text`, notes, labels, ranking and judgement texts,
-   strategy criteria) moves to the audit partition as `protected_wording`,
+   and every other `gate` column: criteria, judge explanations, reasons, correction and label notes) moves to the audit partition as `protected_wording`,
    always for `prompt_text` and notes of a version with a protected requirement. Each release is one
    immutable `app.training_dataset_releases` row written by
    `private.record_training_dataset_release`.
