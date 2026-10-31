@@ -165,11 +165,12 @@ select is(
 );
 
 select is(
-  (select snapshot_row.provider || ':' || snapshot_row.profile_json::pg_catalog.text
+  (select snapshot_row.provider
+     || ':' || (snapshot_row.profile_json = '{"redacted":true}'::pg_catalog.jsonb)::pg_catalog.text
      || ':' || (snapshot_row.profile_redacted_at is not null)::pg_catalog.text
    from app.person_profile_snapshots as snapshot_row
    where snapshot_row.id = '00000000-0000-4000-8000-000000025714'),
-  'crust:{"redacted":true}:true',
+  'crust:true:true',
   'the redacted snapshot got its provider and is still redacted'
 );
 
