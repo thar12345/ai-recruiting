@@ -285,9 +285,13 @@ head and the two runtime minimums move with this feature.
 ## Continuation and rescore
 
 - "Find more" (`findMoreSourcingMatchesAction`) creates a `continuation` child
-  run from the stored provider cursor. The chat's search progress offers it for an
-  Exa run that completed on the approved current version and stopped at its target
-  or page limit, never after the dollar cap or an exhausted pool.
+  run from the stored provider cursor. The chat's search progress offers it when
+  the workspace's `findMore` hint is true: for an Exa run, a completed run of the
+  approved current version whose
+  cursor is `more_available` and still names a variant of the plan. A dollar cap
+  the run stopped at does not decide it, because a continuation is a new run with
+  a cap of its own. The action names the run it continues and refuses unless that
+  is still the newest run and completed.
 - For `exa_search`, the 17-argument `request_sourcing_run_unchecked` continues
   from the newest non-cancelled Exa run of the Role when it is `completed`, on
   the same version, and stopped as `more_available` or `provider_exhausted`. The

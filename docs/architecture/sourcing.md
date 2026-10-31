@@ -57,9 +57,13 @@ describes the removed engine.
    strategy lock). For a draft Role it then activates the Role once, with the
    reviewed time zone and the approved Role Brain
    (`activateRoleForSourcing`, `packages/application/src/role-sourcing-activation.ts`).
-   Last it requests the search. A draft Role's missing time zone is refused before
-   anything is written. A later step can be refused after an earlier one landed,
-   and the page then reads what is stored.
+   Last it requests the search. Everything the action can see that a door would
+   refuse is refused before any write: a stale version or lock, the Role's status
+   and lock, its Company, the Role Brain, a search running anywhere on the Role, an
+   answer in flight on the chat, and a missing plan or time zone. A refusal a door
+   gives after an earlier step landed leaves that step stored. An approved version
+   whose search never started, or was stopped, shows Start search on its card,
+   which posts the same action and skips the approval it already has.
 9. **Run.** The same action calls `request_sourcing_run` for the source
    `exa_search`, with the default dollar cap, a requested match count of 50 and the
    plan's own variants (`requestExaRun` in `sourcing-actions.ts`). The browser
@@ -134,8 +138,7 @@ The stored prompt states the same split. Prompt versioning is in
 - Approval is the first door of `approveSourcingProposalAction`. It writes
   `strategies.latest_approved_version_id` and an immutable `strategy_approvals`
   row. Any newer version withdraws approval, because the two pointers no longer
-  match. `setSourcingStrategyApprovalAction` and `activateRoleForSourcingAction`
-  stay in `sourcing-actions.ts` with no web caller.
+  match.
 - An analysis is a chat turn of kind `analysis`. It appends no version, moves no
   pointer and changes no approval. The web loader leaves analysis turns out of the
   transcript, and one that is still running keeps its chat busy until it settles.
@@ -217,10 +220,13 @@ approval pointer and the proposals after it. A run's system turns are merged ont
 the run's last turn, and its outcome comes from the snapshot's newest run. A run
 that is neither active nor the newest, and wrote no terminal entry, reads as
 stopped, because a stopped run records no entry and is never the newest. An older
-run a later one followed reads as ended. A queued run with no entry yet draws a
-searching row from the active run. Find more is offered for an Exa run that
-completed on the approved current version and stopped at its target or page limit,
-because the workspace's own `findMore` hint is true for a Crust run only. The page
+run a later one followed reads as ended. The snapshot's newest run excludes a
+stopped one, so a run is stopped when its first entry came after that run was
+requested, and ended when it came before. A queued run with no entry yet draws a
+searching row from the active run, and a failed newest run with no entry draws
+its failure with Try again. Try again and Find more name the run they were drawn
+for and refuse unless it is still the newest and in that state. Find more follows the workspace's `findMore` hint, which for an Exa run holds the
+cursor and the plan's length (`20261031000400`). The page
 reads `loadSourcingActivationData` beside the workspace, and an unreadable
 activation never reads as an active Role.
 
@@ -376,7 +382,7 @@ it today.
   `linkedin-import-actions.ts` and `components/sourcing/`, and nothing mounts
   them.
 - A stopped run and a judged completion write no system turn, so the web derives
-  them. The workspace's `findMore` hint does not describe an Exa run.
+  them. A stopped run is not in the workspace read, so its cost is not shown.
 - A locked thread is locked in the web only. `request_sourcing_chat_turn` does
   not refuse a send on one, and `claim_sourcing_chat_turn_v2` reports the lock to
   the worker.
