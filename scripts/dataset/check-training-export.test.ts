@@ -86,8 +86,19 @@ function validBundle(): Bundle {
     decision_context_json: context,
     id: pseudonymize("review_action", id),
   });
-  const employment = [{ employerKey: "exa-company-1" }];
+  const employment = [{ employerKey: "c".repeat(32) }];
   return {
+    "audit/protected_attributes.jsonl": [
+      { kind: "rule", rule: { alias: "protected-1" } },
+      { evidence: { provider: "exa" }, kind: "evidence" },
+      { evidence: { provider: null }, kind: "evidence" },
+      {
+        kind: "query_plan",
+        query_plan: { numResults: [25], variantCount: 1 },
+      },
+      { kind: "protected_wording", source: "prompt_text", text: "under 28" },
+      { kind: "protected_wording", source: "notes.assumptions.0", text: "x" },
+    ],
     "calibration/samples.jsonl": [{ id: "x" }],
     "tables/decisions.jsonl": [
       decision(uuid(0x11), v2),
@@ -338,6 +349,73 @@ test("fails on every way the export can lose an era, a context or the consent ru
       },
       undefined,
       /both sources/u,
+    ],
+    [
+      "no audit evidence provider",
+      (bundle) => {
+        bundle["audit/protected_attributes.jsonl"] = (
+          bundle["audit/protected_attributes.jsonl"] ?? []
+        ).filter((row) => row.kind !== "evidence");
+      },
+      undefined,
+      /provider for both eras/u,
+    ],
+    [
+      "no query plan in audit",
+      (bundle) => {
+        bundle["audit/protected_attributes.jsonl"] = (
+          bundle["audit/protected_attributes.jsonl"] ?? []
+        ).filter((row) => row.kind !== "query_plan");
+      },
+      undefined,
+      /no query plan structure/u,
+    ],
+    [
+      "no routed prompt text",
+      (bundle) => {
+        bundle["audit/protected_attributes.jsonl"] = (
+          bundle["audit/protected_attributes.jsonl"] ?? []
+        ).filter((row) => row.kind !== "protected_wording");
+      },
+      undefined,
+      /routed prompt text or notes/u,
+    ],
+    [
+      "prompt wording in a feature file",
+      (bundle) => {
+        bundle["tables/strategy_versions.jsonl"] = [
+          { prompt_text: "Senior engineers under 28, female" },
+        ];
+      },
+      undefined,
+      /outside the audit partition/u,
+    ],
+    [
+      "query text in a feature file",
+      (bundle) => {
+        bundle["tables/runs.jsonl"] = [
+          {
+            source: "crust_search",
+            q: "senior engineers who worked at Acme on payments",
+          },
+          { source: "exa_search" },
+        ];
+      },
+      undefined,
+      /outside the audit partition/u,
+    ],
+    [
+      "a raw employer key",
+      (bundle) => {
+        const row = bundle["tables/profiles.jsonl"]?.[1];
+        if (row !== undefined) {
+          row.profile_json = {
+            currentEmployment: [{ employerKey: "exa:123456789" }],
+          };
+        }
+      },
+      undefined,
+      /employer key/u,
     ],
     [
       "no calibration sample",
