@@ -27,7 +27,7 @@ describe("Exa company lookup port", () => {
       fetchApi,
     }).lookup({ query: "synthetic fintech", numResults: 2 }, context());
     if (outcome.outcome !== "accepted") throw new Error("must be accepted");
-    expect(outcome.value).toHaveLength(2);
+    expect(outcome.value).toHaveLength(4);
     expect(outcome.metadata).toMatchObject({
       costMicroUsd: 7000,
       requestId: "synthetic-exa-request-0002",
@@ -36,6 +36,28 @@ describe("Exa company lookup port", () => {
       query: "synthetic fintech",
       category: "company",
       numResults: 2,
+    });
+  });
+
+  it("refuses a flat company entity through the port as malformed", async () => {
+    const outcome = await createExaCompanySearchFromFetch({
+      apiKey: syntheticApiKey,
+      fetchApi: scriptedFetch(() =>
+        jsonResponse({
+          results: [
+            {
+              url: "u",
+              entities: [{ id: "x", type: "company", name: "Synthetic Co" }],
+            },
+          ],
+        }),
+      ),
+    }).lookup({ query: "q", numResults: 1 }, context());
+    expect(outcome).toMatchObject({
+      outcome: "failed",
+      errorCode: "provider_response_malformed",
+      retryable: false,
+      dispatched: true,
     });
   });
 
