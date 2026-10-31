@@ -444,7 +444,7 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
     }
   });
 
-  it("holds only synthetic data: invented companies and no email or profile address", () => {
+  it("holds no email or profile address, and its hand-written cases name invented companies", () => {
     const text = readFileSync(
       new URL("./fixtures/sourcing-chat-evaluation.json", import.meta.url),
       "utf8",
