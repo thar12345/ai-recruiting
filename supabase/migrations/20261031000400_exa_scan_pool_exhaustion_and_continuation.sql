@@ -17,6 +17,14 @@ set search_path = '';
 --     exa_search request, so "Find more" had nothing to continue.
 --   * An evaluation job holds no job-level claim for the worker's fenced
 --     system-turn door, so the turn that says judging began is written here.
+--   * A request that may have been billed is lost without a settlement when
+--     the worker crashes or its lease expires, and three doors then end the
+--     page as ambiguous (the re-claim, the lease_expired answer of the
+--     settlement and the dead letter) without charging it. They charge the
+--     variant's projected price, or the cost the worker reports, once.
+--   * The settlement priced an ambiguous page at the variant its ordinal
+--     names, but a continuation child numbers its variants from the parent's
+--     cursor, so it reads the page's own variant index (cursor_in).
 --
 -- Each definition is derived from the one the database holds, and a patch
 -- refuses to run unless its marker occurs exactly as many times as expected,
@@ -24,6 +32,91 @@ set search_path = '';
 -- A run's variant index is the page's cursor_in (the index as text): the
 -- previous page's index plus one, or the run's own starting variant for its
 -- first page. cursor_out records the same next index for Find more.
+
+-- Charges a dispatched Exa page that is being ended without a settlement,
+-- once. The page keeps its status: the caller (or a later re-claim) ends it.
+-- A page that already carries a cost is left alone, so a re-claim after a
+-- lease_expired answer, or a late report after a re-claim, never charges twice.
+create function private.charge_lost_exa_scan_page(
+  p_job_id uuid,
+  p_page_id uuid,
+  p_cost_micro_usd bigint,
+  p_outcome text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  run_record app.sourcing_runs%rowtype;
+  page_record app.sourcing_run_pages%rowtype;
+  variant_value jsonb;
+  charged_cost bigint;
+begin
+  if p_job_id is null or p_page_id is null
+    or p_outcome is null
+    or p_outcome not in ('persisted', 'failed', 'ambiguous')
+    or coalesce(p_cost_micro_usd, 0) < 0
+  then
+    return;
+  end if;
+
+  select run_row.* into run_record
+  from app.sourcing_runs as run_row
+  where run_row.job_run_id = p_job_id
+  for update;
+
+  if run_record.id is null
+    or run_record.source::pg_catalog.text <> 'exa_search'
+  then
+    return;
+  end if;
+
+  select page_row.* into page_record
+  from app.sourcing_run_pages as page_row
+  where page_row.id = p_page_id
+    and page_row.sourcing_run_id = run_record.id
+    and page_row.status = 'dispatched'
+    and page_row.cost_micro_usd is null
+  for update;
+
+  if page_record.id is null then
+    return;
+  end if;
+
+  -- The cost the worker reports, else the price of the variant: a refused
+  -- request (a failed outcome with no cost) is free, any other may be billed.
+  charged_cost := p_cost_micro_usd;
+  if charged_cost is null and p_outcome <> 'failed' then
+    select version_row.query_plan_json -> 'variants'
+      -> coalesce(page_record.cursor_in::integer, page_record.page_ordinal - 1)
+    into variant_value
+    from app.strategy_versions as version_row
+    where version_row.id = run_record.strategy_version_id;
+    charged_cost := private.exa_variant_price_micro_usd(variant_value);
+  end if;
+
+  if charged_cost is null then
+    return;
+  end if;
+
+  update app.sourcing_run_pages as page_row
+  set cost_micro_usd = charged_cost
+  where page_row.id = page_record.id;
+
+  update app.sourcing_runs as run_row
+  set cost_micro_usd = run_row.cost_micro_usd + charged_cost
+  where run_row.id = run_record.id;
+end
+$function$;
+
+comment on function private.charge_lost_exa_scan_page(uuid, uuid, bigint, text) is
+  'PRO-485: charges the dollar cost of a dispatched exa_search page that is ending without a settlement (a re-claim after a lost worker, a lease_expired settlement, the dead letter), once: the reported cost, else the variant''s projected price. Internal: no runtime role can execute it.';
+
+revoke all privileges on function private.charge_lost_exa_scan_page(uuid, uuid, bigint, text)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
 
 do $patch_exa_scan_doors$
 declare
@@ -94,6 +187,55 @@ begin
       ('private.claim_sourcing_run_page_v2(uuid, integer)',
         $m$    case when is_exa then p_page_ordinal - 1 end,$m$,
         $r$    case when is_exa then variant_index_value end,$r$,
+        1),
+      -- A page found dispatched at a re-claim was lost after its request may
+      -- have been billed.
+      ('private.claim_sourcing_run_page_v2(uuid, integer)',
+        $m$      update app.sourcing_run_pages
+      set status = 'ambiguous', settled_at = pg_catalog.transaction_timestamp(),
+        failure_code = 'sourcing_search_outcome_unknown'
+      where id = page_record.id;$m$,
+        $r$      perform private.charge_lost_exa_scan_page(
+        job_record.id, page_record.id, null, 'ambiguous'
+      );
+      update app.sourcing_run_pages
+      set status = 'ambiguous', settled_at = pg_catalog.transaction_timestamp(),
+        failure_code = 'sourcing_search_outcome_unknown'
+      where id = page_record.id;$r$,
+        1),
+      -- A settlement whose lease ran out still records the cost its worker
+      -- already knows.
+      ('private.settle_sourcing_run_page(uuid, uuid, uuid, text, integer, bigint, text, text, integer, text, jsonb, bigint, integer)',
+        $m$    return query select 'lease_expired'::text, null::integer, null::integer,
+      null::integer, null::integer;$m$,
+        $r$    perform private.charge_lost_exa_scan_page(
+      p_job_id, p_page_id, p_cost_micro_usd, p_outcome
+    );
+    return query select 'lease_expired'::text, null::integer, null::integer,
+      null::integer, null::integer;$r$,
+        1),
+      -- A continuation child numbers its variants from the parent's cursor, so
+      -- the page's own variant index prices it, not its ordinal.
+      ('private.settle_sourcing_run_page(uuid, uuid, uuid, text, integer, bigint, text, text, integer, text, jsonb, bigint, integer)',
+        $m$    select version_row.query_plan_json -> 'variants'
+      -> (page_record.page_ordinal - 1)
+    into variant_value$m$,
+        $r$    select version_row.query_plan_json -> 'variants'
+      -> coalesce(page_record.cursor_in::integer, page_record.page_ordinal - 1)
+    into variant_value$r$,
+        1),
+      ('private.dead_letter_sourcing_scan(uuid, text)',
+        $m$        update app.sourcing_run_pages
+        set status = 'ambiguous', settled_at = pg_catalog.transaction_timestamp(),
+          failure_code = 'sourcing_search_outcome_unknown'
+        where id = page_record.id;$m$,
+        $r$        perform private.charge_lost_exa_scan_page(
+          p_job_id, page_record.id, null, 'ambiguous'
+        );
+        update app.sourcing_run_pages
+        set status = 'ambiguous', settled_at = pg_catalog.transaction_timestamp(),
+          failure_code = 'sourcing_search_outcome_unknown'
+        where id = page_record.id;$r$,
         1),
       ('private.request_sourcing_run_unchecked(uuid, uuid, uuid, uuid, bigint, integer, jsonb, text, uuid, integer, bigint, uuid, date, uuid, text, bigint, integer)',
         $m$  effective_cost_cap bigint;$m$,
@@ -371,6 +513,18 @@ begin
     'private.begin_sourcing_run_evaluation_unchecked(uuid)'::pg_catalog.regprocedure);
   if pg_catalog.strpos(claim_definition, 'variant_index_value') = 0 then
     raise exception 'claim_sourcing_run_page_v2 does not number an Exa variant';
+  end if;
+  if pg_catalog.strpos(claim_definition, 'charge_lost_exa_scan_page') = 0
+    or pg_catalog.strpos(
+      pg_catalog.pg_get_functiondef(
+        'private.dead_letter_sourcing_scan(uuid, text)'::pg_catalog.regprocedure),
+      'charge_lost_exa_scan_page') = 0
+    or pg_catalog.strpos(
+      pg_catalog.pg_get_functiondef(
+        'private.settle_sourcing_run_page(uuid, uuid, uuid, text, integer, bigint, text, text, integer, text, jsonb, bigint, integer)'::pg_catalog.regprocedure),
+      'charge_lost_exa_scan_page') = 0
+  then
+    raise exception 'A door that ends a lost Exa page does not charge it';
   end if;
   if pg_catalog.strpos(request_definition, 'newest_exa_run') = 0 then
     raise exception 'request_sourcing_run_unchecked does not continue an Exa run';

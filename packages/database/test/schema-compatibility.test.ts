@@ -497,8 +497,10 @@ describe("schema compatibility", () => {
     // shapes, so against a database without them it still works: its own
     // minimum stays at the found-by revision.
     // The Exa scan revision is additive too. The worker that runs an Exa scan
-    // calls the claim and request doors it completes, so the worker minimum
-    // moves to it, while the ledger floor and the web minimum stay put.
+    // calls the claim, settlement and dead-letter doors it completes, so the
+    // worker minimum moves to it. The request door it completes is called by
+    // web (Find more), and an older database answers that call the refusal it
+    // already gives, so the ledger floor and the web minimum stay put.
     expect(MAX_SCHEMA_REVISION).toBe("20261031000400");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031000200");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031000400");
