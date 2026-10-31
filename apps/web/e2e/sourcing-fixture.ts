@@ -451,11 +451,11 @@ export async function saveCandidateReviewPublicationSequence(
   );
 }
 
-function fail(cause: unknown): never {
+export function fail(cause: unknown): never {
   throw new Error(fixtureFailureMessage, { cause });
 }
 
-async function withOwnerClient<T>(
+export async function withOwnerClient<T>(
   applicationName: string,
   operation: (client: Client) => Promise<T>,
 ): Promise<T> {
@@ -475,7 +475,7 @@ async function withOwnerClient<T>(
 }
 
 /** Use the real runtime login: the fixture owner may not assume worker roles. */
-async function withWorkerClient<T>(
+export async function withWorkerClient<T>(
   applicationName: string,
   operation: (client: Client) => Promise<T>,
 ): Promise<T> {

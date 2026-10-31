@@ -3,6 +3,13 @@ import { expect, type Page, type Route } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
+import { approvalTags, openApprovalDialog } from "./candidate-decision";
+import {
+  candidateCard,
+  cardsRegion,
+  matchesHeading,
+} from "./sourcing-cards-locators";
+import { exaCardRows, seedExaCardsChat } from "./sourcing-cards-fixture";
 import {
   composer,
   sourcingWorkspace,
@@ -244,6 +251,99 @@ test.describe("the Sourcing tab's status poll", () => {
 
     const clickedAt = Date.now();
     await stopButton(page).click();
+
+    await expect
+      .poll(() =>
+        requests.some((request) => request.action && request.at >= clickedAt),
+      )
+      .toBe(true);
+    const post = requests.find(
+      (request) => request.action && request.at >= clickedAt,
+    );
+    expect(post!.at - clickedAt).toBeLessThan(2_500);
+    // Nothing the poll started stood between the click and its POST.
+    expect(
+      requests.filter(
+        (request) =>
+          request.refresh && request.at >= clickedAt && request.at <= post!.at,
+      ),
+    ).toEqual([]);
+
+    await heldStatusRequests[0]!.continue();
+  });
+
+  test("an Approve clicked during polling sends its POST immediately", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedExaCardsChat(
+      fixture.roleId,
+      fixture.memberId,
+      exaCardRows("Match Person", "match", 3),
+    );
+    // A turn in flight keeps the poll running beside the finished search.
+    await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(cardsRegion(page, matchesHeading(3))).toBeVisible();
+
+    // The poll's request is out and stays out while the Member decides.
+    const heldStatusRequests: Route[] = [];
+    await page.route(
+      `**/api/roles/${fixture.roleId}/sourcing/status**`,
+      (route) => {
+        heldStatusRequests.push(route);
+      },
+    );
+    const requests: { action: boolean; at: number; refresh: boolean }[] = [];
+    page.on("request", (request) => {
+      const described = describeOutreachRscRequest(
+        {
+          headers: request.headers(),
+          method: request.method(),
+          url: request.url(),
+        },
+        `/roles/${fixture.roleId}/sourcing`,
+      );
+      requests.push({
+        action:
+          request.method() === "POST" &&
+          request.headers()["next-action"] !== undefined,
+        at: Date.now(),
+        refresh: described?.kind === "refresh" && described.method === "GET",
+      });
+    });
+    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
+    await expect.poll(() => heldStatusRequests.length).toBe(1);
+
+    const card = candidateCard(page, "Match Person 1");
+    const dialog = await openApprovalDialog(
+      page,
+      card.getByRole("button", {
+        exact: true,
+        name: englishMessages.Product.Role.sourcing.results.decision.approve,
+      }),
+    );
+    await dialog
+      .getByRole("button", {
+        exact: true,
+        name: approvalTags.strong_trajectory,
+      })
+      .click();
+    const clickedAt = Date.now();
+    await dialog
+      .getByRole("button", {
+        exact: true,
+        name: englishMessages.Product.Role.sourcing.results.decision
+          .approveDialog.save,
+      })
+      .click();
 
     await expect
       .poll(() =>

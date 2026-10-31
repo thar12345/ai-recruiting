@@ -11,6 +11,15 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
+  candidateCard,
+  cardsCopy,
+  cardsRegion,
+  matchesHeading,
+  nearMissToggle,
+  openSourcingChat,
+} from "./sourcing-cards-locators";
+import { exaCardRows, seedExaCardsChat } from "./sourcing-cards-fixture";
+import {
   chatLink,
   drawerStrip,
   expectViewedChat,
@@ -408,5 +417,47 @@ test.describe("with reduced motion", () => {
       page,
       testInfo,
     });
+  });
+});
+
+test.describe("the chat's candidate cards", () => {
+  test.use({ viewport: { height: 800, width: 1280 } });
+
+  test("answers a near-miss toggle click within 100 ms and keeps both groups usable", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedExaCardsChat(fixture.roleId, fixture.memberId, [
+      ...exaCardRows("Match Person", "match", 3),
+      ...exaCardRows("Near Person", "near_miss", 2),
+    ]);
+    await installFeedbackProbe(page);
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(3))).toBeVisible();
+
+    await armFeedbackProbe(page, {
+      selector: `ul[aria-label="${cardsCopy.nearMissesLabel}"]`,
+    });
+    await nearMissToggle(page, 2).click();
+    const elapsed = await readFeedbackMs(page);
+    await testInfo.attach("near-miss toggle click to first paint", {
+      body: `${elapsed.toFixed(1)} ms`,
+      contentType: "text/plain",
+    });
+    expect(elapsed, `the toggle took ${elapsed.toFixed(1)} ms`).toBeLessThan(
+      feedbackBudgetMs,
+    );
+
+    // Both groups stay usable once the near misses are open.
+    await expect(candidateCard(page, "Near Person 1")).toBeVisible();
+    for (const name of ["Match Person 1", "Near Person 1"]) {
+      await expect(
+        candidateCard(page, name).getByRole("button", {
+          exact: true,
+          name: sourcing.results.decision.approve,
+        }),
+      ).toBeEnabled();
+    }
   });
 });
