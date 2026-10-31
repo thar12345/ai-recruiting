@@ -152,8 +152,14 @@ begin
       raise exception 'fixture import % was %', position, imported.outcome;
     end if;
     perform private.terminalize_linkedin_import(imported.job_id,
-      case when position = 11 then 'sourcing_scoring_incomplete'
-        else 'workflow_retries_exhausted' end);
+      'workflow_retries_exhausted');
+    -- A row's error code cannot be the scoring one, so the newest run is given
+    -- the failure code a run gets when its judging ran out.
+    if position = 11 then
+      update app.sourcing_runs
+      set failure_code = 'sourcing_scoring_incomplete'
+      where id = imported.run_id;
+    end if;
     update app.imports
     set created_at = pg_catalog.transaction_timestamp()
       - (12 - position) * interval '1 minute'
