@@ -1645,9 +1645,11 @@ export {
   planCompanyHistoryNeeds,
   stageToday,
   stageWhileThere,
+  toChecklistDefinition,
   type CompanyFactsAdmitEndpoint,
   type CompanyFactsAdmitOutcome,
   type CompanyFactsClockPort,
+  type CompanyFactsProviderName,
   type CompanyFactsProviderPort,
   type CompanyFactsReserveOutcome,
   type CompanyFactsStorePort,
@@ -1662,6 +1664,13 @@ export {
   type SourcingCompanyFactsInputRow,
   type StageReading,
 } from "./sourcing-company-facts.ts";
+// PRO-485.
+export {
+  createExaCompanyFactsProvider,
+  exaCompanyLookupPriceMicroUsd,
+  exaRoundToken,
+  type ExaCompanyFactsContext,
+} from "./sourcing-company-facts-exa.ts";
 export {
   blendSourcingJudgement,
   type SourcingCriterionEvaluationOutcome,
@@ -2007,6 +2016,7 @@ export {
   type SourcingStatusRun,
   type SourcingStatusRunScoring,
   type SourcingStatusThreadRun,
+  type SourcingStatusThreadRunCost,
   type SourcingStatusTurnStatus,
   type SourcingStatusViewedTurn,
 } from "./sourcing-status.ts";
@@ -2072,17 +2082,33 @@ export {
   type StopSourcingRunResult,
 } from "./sourcing-run.ts";
 export {
+  normalizeExaSearchRow,
+  normalizeExaSearchRows,
   normalizeSourcingSearchRow,
   normalizeSourcingSearchRows,
   type NormalizeSourcingSearchRowsOptions,
+  type SourcingRunExaNormalizeBatchResult,
   type SourcingRunNormalizeBatchResult,
   type SourcingRunNormalizeRowResult,
 } from "./sourcing-run-normalizer.ts";
+export {
+  exaRequestsPerSecond,
+  recordExaRunStatus,
+  runStatusComponent,
+  type ExaScanAdmission,
+  type ExaScanPersistChunkResult,
+  type SettleExaScanPageCommand,
+  type SourcingExaRunScanStore,
+  type SourcingRunExaScanPorts,
+} from "./sourcing-run-scan-exa.ts";
 export {
   requirementPassCountsForPage,
   runSourcingScanPage,
   sourcingChecklistSpecNeedsCompanyFacts,
   type ClaimSourcingScanPagePortResult,
+  type CrustScanPageClaim,
+  type ExaScanPageClaim,
+  type ExaScanPageSummary,
   type MarkSourcingScanPageDispatchedPortResult,
   type RunSourcingScanPageOutcome,
   type SettleSourcingScanPageCommand,

@@ -17,6 +17,9 @@ import {
   isSourcingChecklistSpec,
   sourcingRunBatchSizeSchema,
   sourcingRunFailFunctionCodes,
+  sourcingRunMaximumCostCapMicroUsd,
+  sourcingRunMinimumCostCapMicroUsd,
+  sourcingRunQueryVariantCap,
   sourcingRunRequestedMatchCountSchema,
   sourcingScanStopReasons,
   sourcingCrustSearchSpecSchema,
@@ -26,6 +29,7 @@ import {
   type SourcingRunFailFunctionCode,
   type SourcingRunFailureCode,
   type SourcingRunNormalizedRow,
+  type SourcingRunRequestRefusalCode,
   type SourcingRunRequestedMatchCount,
   type SourcingRunResultEligibility,
   type SourcingRunScoredRow,
@@ -80,6 +84,17 @@ export type RequestSourcingRunCommand = SourcingRunActor &
      * request keeps `batchSize`'s single-call path exactly as F6 built it. */
     requestedMatchCount?: SourcingRunRequestedMatchCount | null;
     creditCapMilli?: number | null;
+    /** PRO-485. Which provider the run searches: Crust when omitted. An Exa
+     * run needs a version with a query plan and a requested match count, takes
+     * no credit cap, and may name its own dollar cap and variant cap. */
+    source?: "crust_search" | "exa_search";
+    /** Micro-dollars, `sourcingRunMinimumCostCapMicroUsd` to
+     * `sourcingRunMaximumCostCapMicroUsd`; the door's default when null or
+     * omitted. Exa only. */
+    costCapMicroUsd?: number | null;
+    /** At most `sourcingRunQueryVariantCap`; the door bounds it by the plan's
+     * length. Exa only. */
+    queryVariantCap?: number | null;
     /** S5a (PRO-303): the run this one continues ("Find N more"). Null/
      * omitted requests a fresh lineage root. */
     parentRunId?: string | null;
@@ -122,7 +137,10 @@ export type RequestSourcingRunPortResult =
         | "continuation_unavailable"
         /** S5a (PRO-303): the compiled provider query is byte-different from
          * the parent lineage's own paged query. */
-        | "pool_changed";
+        | "pool_changed"
+        /** PRO-485: an Exa request for a version without a query plan, or a
+         * Find more whose parent has no variant left to issue. */
+        | SourcingRunRequestRefusalCode;
     }>
   | Readonly<{
       /** PRO-326. The Role runs one search at a time across threads; this
@@ -146,6 +164,8 @@ export type RequestSourcingRunResult =
           | "role_locked"
           | "run_active"
           | "sourcing_run_continuation_unavailable"
+          | "sourcing_run_plan_exhausted"
+          | "sourcing_run_plan_missing"
           | "sourcing_run_pool_changed"
           | "sourcing_run_thread_archived"
           | "sourcing_run_thread_not_found";
@@ -860,6 +880,14 @@ const requestErrors = {
     code: "sourcing_run_pool_changed" as const,
     kind: "conflict" as const,
   },
+  plan_missing: {
+    code: "sourcing_run_plan_missing" as const,
+    kind: "conflict" as const,
+  },
+  plan_exhausted: {
+    code: "sourcing_run_plan_exhausted" as const,
+    kind: "conflict" as const,
+  },
 } as const;
 
 const uuidPattern =
@@ -880,8 +908,24 @@ function validRequest(command: RequestSourcingRunCommand): boolean {
   const requestedMatchCount = command.requestedMatchCount ?? null;
   const creditCapMilli = command.creditCapMilli ?? null;
   const parentRunId = command.parentRunId ?? null;
+  const costCapMicroUsd = command.costCapMicroUsd ?? null;
+  const queryVariantCap = command.queryVariantCap ?? null;
+  const exa = command.source === "exa_search";
   return (
     identifiers.every((value) => uuidPattern.test(value)) &&
+    // The caps belong to an Exa run and the credit cap to a Crust one; the
+    // door refuses the same mixes.
+    (exa
+      ? creditCapMilli === null
+      : costCapMicroUsd === null && queryVariantCap === null) &&
+    (costCapMicroUsd === null ||
+      (Number.isSafeInteger(costCapMicroUsd) &&
+        costCapMicroUsd >= sourcingRunMinimumCostCapMicroUsd &&
+        costCapMicroUsd <= sourcingRunMaximumCostCapMicroUsd)) &&
+    (queryVariantCap === null ||
+      (Number.isSafeInteger(queryVariantCap) &&
+        queryVariantCap >= 1 &&
+        queryVariantCap <= sourcingRunQueryVariantCap)) &&
     sourcingRunBatchSizeSchema.safeParse(command.batchSize).success &&
     (requestedMatchCount === null ||
       sourcingRunRequestedMatchCountSchema.safeParse(requestedMatchCount)

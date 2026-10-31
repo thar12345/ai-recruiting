@@ -148,3 +148,114 @@ describe("toModelPreviewSample byte stability", () => {
     expect(sourcingJudgeProfileProjectionVersion).toBe(1);
   });
 });
+
+// PRO-485: a v5 (Exa) snapshot carries string company ids, school years and
+// no headline. The judge's input must not change with the provider, so a v5
+// snapshot and a v4 one with the same fields project to the same bytes, and
+// the projection version stays 1.
+describe("toModelPreviewSample for a v5 snapshot", () => {
+  const v4Fixture = {
+    collectionEvidence: {
+      currentEmployment: { receivedCount: 1 },
+      employmentTruncated: false,
+      pastEmployment: { receivedCount: 1 },
+      schools: { receivedCount: 1 },
+    },
+    currentCompanyName: "Example Co",
+    currentEmployment: [
+      {
+        companyId: null,
+        employerName: "Example Co",
+        endDate: null,
+        startDate: { precision: "month", value: "2024-02" },
+        title: "Staff Engineer",
+      },
+    ],
+    currentTitle: "Staff Engineer",
+    headline: null,
+    linkedinUrl: "https://www.linkedin.com/in/person",
+    location: "Toronto, Canada",
+    pastEmployment: [
+      {
+        companyId: null,
+        employerName: "Prior Co",
+        endDate: { precision: "month", value: "2024-01" },
+        startDate: { precision: "month", value: "2020-06" },
+        title: "Engineer",
+      },
+    ],
+    schemaVersion: 4,
+    schools: [
+      {
+        degree: "BSc",
+        endDate: { precision: "year", value: "2020" },
+        name: "Example University",
+        startDate: { precision: "year", value: "2016" },
+      },
+    ],
+  };
+
+  const v5Fixture = {
+    currentCompanyName: "Example Co",
+    currentEmployment: [
+      {
+        employerName: "Example Co",
+        endDate: null,
+        location: "Toronto, Canada",
+        providerCompanyId: "synthetic-company-42",
+        startDate: { precision: "month", value: "2024-02" },
+        title: "Staff Engineer",
+      },
+    ],
+    currentTitle: "Staff Engineer",
+    exaPersonId: "synthetic-person-1",
+    firstName: "Person",
+    fullName: "Person Name",
+    linkedinUrl: "https://www.linkedin.com/in/person",
+    location: "Toronto, Canada",
+    observedAt: "2026-03-14T00:00:00.000Z",
+    pastEmployment: [
+      {
+        employerName: "Prior Co",
+        endDate: { precision: "month", value: "2024-01" },
+        location: null,
+        providerCompanyId: "synthetic-company-41",
+        startDate: { precision: "month", value: "2020-06" },
+        title: "Engineer",
+      },
+    ],
+    schemaVersion: 5,
+    schools: [
+      {
+        degree: "BSc",
+        endYear: 2020,
+        name: "Example University",
+        startYear: 2016,
+      },
+    ],
+  };
+
+  it("projects to the same bytes as a v4 snapshot with the same fields", () => {
+    expect(JSON.stringify(toModelPreviewSample(v5Fixture))).toBe(
+      JSON.stringify(toModelPreviewSample(v4Fixture)),
+    );
+  });
+
+  it("matches the pinned bytes, which carry no provider company id", () => {
+    expect(JSON.stringify(toModelPreviewSample(v5Fixture))).toBe(
+      '{"currentCompanyName":"Example Co","currentEmployment":[{"companyId":null,"employerName":"Example Co","endDate":null,"startDate":{"precision":"month","value":"2024-02"},"title":"Staff Engineer"}],"currentTitle":"Staff Engineer","headline":null,"location":"Toronto, Canada","pastEmployment":[{"companyId":null,"employerName":"Prior Co","endDate":{"precision":"month","value":"2024-01"},"startDate":{"precision":"month","value":"2020-06"},"title":"Engineer"}],"schools":[{"endDate":{"precision":"year","value":"2020"},"name":"Example University","startDate":{"precision":"year","value":"2016"}}]}',
+    );
+  });
+
+  it("keeps the projection version at 1", () => {
+    expect(sourcingJudgeProfileProjectionVersion).toBe(1);
+  });
+
+  it("sends the model neither the provider's ids nor the person's own", () => {
+    const serialized = JSON.stringify(toModelPreviewSample(v5Fixture));
+    expect(serialized).not.toContain("synthetic-company");
+    expect(serialized).not.toContain("synthetic-person");
+    expect(serialized).not.toContain("Person Name");
+    expect(serialized).not.toContain("linkedin");
+  });
+});

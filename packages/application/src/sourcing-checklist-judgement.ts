@@ -175,7 +175,18 @@ export function resolveSourcingChecklistJudgement(
   const matchScore =
     band === "hidden" ? null : hasScorableCriterion ? blend.score : null;
 
+  // The judge decides requirements, not where the profile came from: a v7
+  // staged envelope keeps its provider and profile schema version.
+  const envelope =
+    input.codeEvidence.schemaVersion === 7
+      ? {
+          profileSchemaVersion: input.codeEvidence.profileSchemaVersion,
+          provider: input.codeEvidence.provider,
+          schemaVersion: 7 as const,
+        }
+      : { schemaVersion: 6 as const };
   const checklistEvidence: SourcingChecklistEvidence = {
+    ...envelope,
     closeness,
     evaluatorVersion: input.codeEvidence.evaluatorVersion,
     judgement: { state: "complete" },
@@ -195,7 +206,6 @@ export function resolveSourcingChecklistJudgement(
         status: result.status,
       };
     }),
-    schemaVersion: 6,
   };
 
   return Object.freeze({

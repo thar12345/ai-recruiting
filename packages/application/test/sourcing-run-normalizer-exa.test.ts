@@ -1,0 +1,353 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  sourcingProfileV5Schema,
+  sourcingRunScoredRowSchema,
+} from "@provena/contracts";
+
+import {
+  normalizeExaSearchRow,
+  normalizeExaSearchRows,
+} from "../src/sourcing-run-normalizer.ts";
+import type {
+  ExaPersonEntity,
+  ExaSourcingRunSearchRow,
+} from "../src/sourcing-run-search-port.ts";
+
+const entity = (overrides: Partial<ExaPersonEntity> = {}): ExaPersonEntity => ({
+  educationHistory: [
+    {
+      dates: { from: "2012", to: "2016" },
+      degree: "BSc Synthetic Studies",
+      institution: { id: "synthetic-school-1", name: "Synthetic University" },
+    },
+  ],
+  firstName: "Avery",
+  id: "synthetic-person-1",
+  lastName: "Quillfeather",
+  location: "Synthetic City, Nowhere",
+  name: "Avery Quillfeather",
+  workHistory: [
+    {
+      company: { id: "synthetic-company-1", name: "Northwind Synthetic" },
+      dates: { from: "2025-03-01", to: "2026-01-01" },
+      location: "Synthetic City, Nowhere",
+      title: "SDR",
+    },
+    {
+      company: { id: "synthetic-company-1", name: "Northwind Synthetic" },
+      dates: { from: "2026-01-01", to: null },
+      location: "Synthetic City, Nowhere",
+      title: "Senior SDR",
+    },
+  ],
+  ...overrides,
+});
+
+const row = (
+  overrides: Partial<ExaSourcingRunSearchRow> = {},
+): ExaSourcingRunSearchRow => ({
+  entity: entity(),
+  publishedDate: "2026-03-14T00:00:00.000Z",
+  title: "Avery Quillfeather",
+  url: "https://www.linkedin.com/in/synthetic-avery-quillfeather",
+  ...overrides,
+});
+
+async function accepted(raw: ExaSourcingRunSearchRow, rank = 1) {
+  const result = await normalizeExaSearchRow(raw, rank);
+  if (!result.accepted) throw new Error(`quarantined: ${result.reason}`);
+  return result.row;
+}
+
+describe("normalizeExaSearchRow", () => {
+  it("builds a v5 profile field by field", async () => {
+    const normalized = await accepted(row());
+    expect(normalized.profileJson).toEqual({
+      currentCompanyName: "Northwind Synthetic",
+      currentEmployment: [
+        {
+          employerName: "Northwind Synthetic",
+          endDate: null,
+          location: "Synthetic City, Nowhere",
+          providerCompanyId: "synthetic-company-1",
+          startDate: { precision: "month", value: "2026-01" },
+          title: "Senior SDR",
+        },
+      ],
+      currentTitle: "Senior SDR",
+      exaPersonId: "synthetic-person-1",
+      firstName: "Avery",
+      fullName: "Avery Quillfeather",
+      linkedinUrl: "https://www.linkedin.com/in/synthetic-avery-quillfeather",
+      location: "Synthetic City, Nowhere",
+      observedAt: "2026-03-14T00:00:00.000Z",
+      pastEmployment: [
+        {
+          employerName: "Northwind Synthetic",
+          endDate: { precision: "month", value: "2026-01" },
+          location: "Synthetic City, Nowhere",
+          providerCompanyId: "synthetic-company-1",
+          startDate: { precision: "month", value: "2025-03" },
+          title: "SDR",
+        },
+      ],
+      schemaVersion: 5,
+      schools: [
+        {
+          degree: "BSc Synthetic Studies",
+          endYear: 2016,
+          name: "Synthetic University",
+          startYear: 2012,
+        },
+      ],
+    });
+    expect(
+      sourcingProfileV5Schema.safeParse(normalized.profileJson).success,
+    ).toBe(true);
+    expect(normalized).toMatchObject({
+      currentCompanyName: "Northwind Synthetic",
+      currentTitle: "Senior SDR",
+      firstName: "Avery",
+      headline: null,
+      lastName: "Quillfeather",
+      linkedinUrl: "https://www.linkedin.com/in/synthetic-avery-quillfeather",
+      photoUrl: null,
+      providerPersonId: "synthetic-person-1",
+      providerRank: 1,
+    });
+    expect(normalized.contentChecksum).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  it("produces a row the scored-row schema accepts once it carries evidence", async () => {
+    const normalized = await accepted(row());
+    const scored = {
+      ...normalized,
+      band: "hidden",
+      checklistEvidence: {
+        closeness: 0,
+        evaluatorVersion: 2,
+        judgement: { state: "none" },
+        profileSchemaVersion: 5,
+        provider: "exa",
+        requirements: [],
+        schemaVersion: 7,
+      },
+      matchRank: null,
+      matchScore: null,
+      signalScores: {
+        criteria: [],
+        facts: {
+          tenure: { averageMonths: null, currentMonths: null, employers: 0 },
+          trajectory: { label: "unknown", promotions: 0, spanMonths: null },
+        },
+        judgementPending: 0,
+        schemaVersion: 1,
+      },
+    };
+    expect(sourcingRunScoredRowSchema.safeParse(scored).success).toBe(true);
+  });
+
+  it("canonicalises the LinkedIn URL the way suppression does", async () => {
+    for (const url of [
+      "https://fr.linkedin.com/in/Synthetic-Avery-Quillfeather/",
+      "linkedin.com/in/synthetic-avery-quillfeather?trk=public_profile",
+      "https://www.linkedin.com/in/SYNTHETIC-avery-quillfeather/details/",
+    ]) {
+      expect((await accepted(row({ url }))).linkedinUrl).toBe(
+        "https://www.linkedin.com/in/synthetic-avery-quillfeather",
+      );
+    }
+  });
+
+  it("reads the current role from the latest-starting open stint, the first listed on a tie", async () => {
+    const open = (title: string, from: string | null) => ({
+      company: { id: "c", name: `Employer of ${title}` },
+      dates: { from, to: null },
+      location: null,
+      title,
+    });
+    const normalized = await accepted(
+      row({
+        entity: entity({
+          workHistory: [
+            open("Undated", null),
+            open("Earlier", "2020-01-01"),
+            open("First of the latest", "2024-06-01"),
+            open("Second of the latest", "2024-06-01"),
+          ],
+        }),
+      }),
+    );
+    expect(normalized.currentTitle).toBe("First of the latest");
+    expect(normalized.currentCompanyName).toBe(
+      "Employer of First of the latest",
+    );
+  });
+
+  it("reads a history with no dates as past, and leaves the current role empty", async () => {
+    const normalized = await accepted(
+      row({
+        entity: entity({
+          workHistory: [
+            {
+              company: { id: "c", name: "Undated Co" },
+              dates: null,
+              location: null,
+              title: "Analyst",
+            },
+          ],
+        }),
+      }),
+    );
+    expect(normalized.currentTitle).toBeNull();
+    expect(normalized.currentCompanyName).toBeNull();
+    expect(
+      (normalized.profileJson as { pastEmployment: unknown[] }).pastEmployment,
+    ).toHaveLength(1);
+  });
+
+  it("falls back to the full name for the given and family names", async () => {
+    const normalized = await accepted(
+      row({ entity: entity({ firstName: null, lastName: null }) }),
+    );
+    expect(normalized).toMatchObject({
+      firstName: "Avery",
+      lastName: "Quillfeather",
+    });
+  });
+
+  it("carries only a date it can read: a bad publishedDate is null, a year outside the range is absent", async () => {
+    const normalized = await accepted(
+      row({
+        entity: entity({
+          educationHistory: [
+            {
+              dates: { from: "1850", to: "soon" },
+              degree: null,
+              institution: { id: null, name: "Old School" },
+            },
+          ],
+        }),
+        publishedDate: "last Tuesday",
+      }),
+    );
+    const profile = normalized.profileJson as {
+      observedAt: string | null;
+      schools: unknown[];
+    };
+    expect(profile.observedAt).toBeNull();
+    expect(profile.schools).toEqual([
+      { degree: null, endYear: null, name: "Old School", startYear: null },
+    ]);
+  });
+
+  it("never copies a key the entity or row carries beyond the ones it reads", async () => {
+    const normalized = await accepted(
+      row({
+        entity: {
+          ...entity(),
+          email: "avery@example.test",
+          phone: "+1 555 0100",
+        } as ExaPersonEntity,
+      }),
+    );
+    const serialized = JSON.stringify(normalized);
+    expect(serialized).not.toContain("avery@example.test");
+    expect(serialized).not.toContain("555 0100");
+  });
+
+  describe("quarantine reasons", () => {
+    it.each([
+      ["no entity", row({ entity: null }), "invalid_row_shape"],
+      [
+        "no entity id",
+        row({ entity: entity({ id: null }) }),
+        "missing_identity",
+      ],
+      ["no url", row({ url: null }), "missing_identity"],
+      ["no name", row({ entity: entity({ name: null }) }), "invalid_row_shape"],
+      [
+        "a /pub/ path the door could not read",
+        row({ url: "https://www.linkedin.com/pub/avery/1/2/3" }),
+        "invalid_identity",
+      ],
+      [
+        "a foreign host",
+        row({ url: "https://example.com/in/synthetic-avery" }),
+        "invalid_identity",
+      ],
+      [
+        "a company page",
+        row({ url: "https://www.linkedin.com/company/northwind" }),
+        "invalid_identity",
+      ],
+      [
+        "a slug the stored v5 profile cannot hold (an uncased letter)",
+        row({ url: "https://www.linkedin.com/in/\u4e2d\u6587-synthetic" }),
+        "invalid_profile",
+      ],
+    ] as const)("quarantines %s as %s", async (_name, raw, reason) => {
+      const result = await normalizeExaSearchRow(raw, 1);
+      expect(result).toEqual({ accepted: false, reason });
+    });
+
+    it("quarantines a history too long to save whole, rather than saving it as if it were complete", async () => {
+      const stint = (index: number) => ({
+        company: { id: `company-${String(index)}`, name: "Co" },
+        dates: { from: "2020-01-01", to: "2021-01-01" },
+        location: null,
+        title: "Engineer",
+      });
+      const result = await normalizeExaSearchRow(
+        row({
+          entity: entity({
+            workHistory: Array.from({ length: 21 }, (_, index) => stint(index)),
+          }),
+        }),
+        1,
+      );
+      expect(result).toEqual({ accepted: false, reason: "invalid_profile" });
+    });
+  });
+});
+
+describe("normalizeExaSearchRows", () => {
+  it("ranks from the first rank and counts each quarantine reason without values", async () => {
+    const result = await normalizeExaSearchRows(
+      [
+        row(),
+        row({ entity: null }),
+        row({
+          entity: entity({ id: "synthetic-person-3", name: "Casey Mossgrove" }),
+          url: "https://www.linkedin.com/in/synthetic-casey-mossgrove",
+        }),
+        row({ url: "https://example.com/in/x" }),
+      ],
+      { firstProviderRank: 101 },
+    );
+    expect(result.accepted.map((accepted) => accepted.providerRank)).toEqual([
+      101, 103,
+    ]);
+    expect(result.quarantinedCount).toBe(2);
+    expect(result.quarantineCounts).toEqual({
+      duplicate_identity: 0,
+      invalid_identity: 1,
+      invalid_profile: 0,
+      invalid_row_shape: 1,
+      missing_identity: 0,
+    });
+  });
+
+  it("treats a later row with an earlier row's person id, or its URL, as a duplicate", async () => {
+    const result = await normalizeExaSearchRows([
+      row(),
+      row({ url: "https://www.linkedin.com/in/another-slug" }),
+      row({
+        entity: entity({ id: "another-id" }),
+      }),
+    ]);
+    expect(result.accepted).toHaveLength(1);
+    expect(result.quarantineCounts.duplicate_identity).toBe(2);
+  });
+});
