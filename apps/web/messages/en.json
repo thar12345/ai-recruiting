@@ -1257,7 +1257,6 @@
             "nearMissesLabel": "Near misses",
             "nearMisses": "Near misses ({count, number})",
             "shortfall": "Falls short on {items}",
-            "fitLabel": "Fit with your persona",
             "roleAtCompany": "{title} at {company}",
             "details": "Experience and education",
             "showMoreMatches": "Show more matches",

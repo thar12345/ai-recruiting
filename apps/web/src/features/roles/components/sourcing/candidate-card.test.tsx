@@ -192,11 +192,8 @@ describe("CandidateCard", () => {
     );
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noreferrer");
-    const fit = within(
-      card.getByRole("region", { name: "Fit with your persona" }),
-    );
-    expect(fit.getByText("SDR title · Met")).toBeInTheDocument();
-    expect(fit.getByText("New York based · Met")).toBeInTheDocument();
+    expect(card.getByText("SDR title · Met")).toBeInTheDocument();
+    expect(card.getByText("New York based · Met")).toBeInTheDocument();
     expect(card.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(card.getByRole("button", { name: "Reject" })).toBeInTheDocument();
     // A card links nowhere but LinkedIn: there is no Focus view to open.

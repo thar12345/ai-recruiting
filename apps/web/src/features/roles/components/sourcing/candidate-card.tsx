@@ -309,7 +309,7 @@ export function CandidateCard({
           </div>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-3">
-          <section aria-label={tc("fitLabel")} className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2">
             <CardFit
               corrections={criterionCorrections.forRow(row)}
               requirementLabels={requirementLabels}
@@ -317,7 +317,7 @@ export function CandidateCard({
               run={run}
               t={t}
             />
-          </section>
+          </div>
           {shortfall.length === 0 ? null : (
             <p className="type-caption break-words text-muted-foreground">
               {tc("shortfall", { items: format.list(shortfall) })}
