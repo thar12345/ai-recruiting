@@ -1826,7 +1826,9 @@ async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {
     // rows are global, not Role-scoped, so they need their own cleanup by id
     // range rather than the Role cascade below.
     await owner.query(
-      "delete from app.company_facts where provider_company_id between 9500000 and 9500400",
+      `delete from app.company_facts
+       where case when provider_company_id ~ '^[0-9]{1,9}$'
+                  then provider_company_id::integer end between 9500000 and 9500400`,
     );
     await owner.query(
       `delete from app.outbox_events where aggregate_id in (

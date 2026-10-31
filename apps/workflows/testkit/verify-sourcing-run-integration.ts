@@ -3116,7 +3116,7 @@ async function exerciseCompanyFacts(
 
   const cachedSnapshot = await owner.query<{ count: string }>(
     `select count(*)::text as count from app.company_facts
-     where provider_company_id = $1::bigint and snapshot_observed_at is not null`,
+     where provider_company_id = $1::text and snapshot_observed_at is not null`,
     [companyFactsCompanyId],
   );
   if (cachedSnapshot.rows[0]?.count !== "1") fail();
@@ -3136,7 +3136,7 @@ async function exerciseCompanyFacts(
              where r.provider_company_id = f.provider_company_id
                and r.announced_on = '2020-06-15'::date
                and r.round_type = 'series_a') as round_count
-     from app.company_facts f where f.provider_company_id = $1::bigint`,
+     from app.company_facts f where f.provider_company_id = $1::text`,
     [companyFactsCompanyId],
   );
   const stage = storedStage.rows[0];
