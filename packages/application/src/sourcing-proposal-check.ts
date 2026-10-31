@@ -10,6 +10,7 @@
 
 import {
   queryPlanMentionsProtectedAttribute,
+  sourcingChecklistV2ProtectedAttributeFindings,
   sourcingChatProposalPayloadSchemaV6,
   sourcingChecklistSpecV2Schema,
   sourcingQueryPlanProjectedCostMicroUsd,
@@ -21,6 +22,7 @@ import {
 import {
   everySourcingSpecV2CompanyIdKnown,
   knownSourcingSpecV2CompanyIds,
+  knownSourcingSpecV2CompanyNames,
   ungroundedSourcingSpecV2CompanyIds,
   withGroundedSourcingSpecV2Names,
 } from "./sourcing-chat-tools.ts";
@@ -90,6 +92,12 @@ export function checkSourcingProposalForSave(
     );
   }
 
+  // A company the persona already names keeps the name it has there; a lookup
+  // of this turn overrides it with its own canonical name.
+  const names = new Map([
+    ...knownSourcingSpecV2CompanyNames(baseSpec),
+    ...grounded,
+  ]);
   const known = new Set([
     ...knownSourcingSpecV2CompanyIds(baseSpec),
     ...grounded.keys(),
@@ -112,7 +120,7 @@ export function checkSourcingProposalForSave(
   // re-validated rather than trusted to still hold the uniqueness rules the
   // model's own text satisfied.
   const regrounded = sourcingChecklistSpecV2Schema.safeParse(
-    withGroundedSourcingSpecV2Names(parsed.data.spec, grounded),
+    withGroundedSourcingSpecV2Names(parsed.data.spec, names),
   );
   if (!regrounded.success) {
     return refusal(
@@ -133,6 +141,28 @@ export function checkSourcingProposalForSave(
         path: "proposal.spec.queryPlan",
       },
     ]);
+  }
+
+  const protectedFindings = sourcingChecklistV2ProtectedAttributeFindings(
+    regrounded.data,
+  );
+  if (protectedFindings.length > 0) {
+    return refusal(
+      {
+        issues: protectedFindings.map((finding) =>
+          Object.freeze({ code: finding.reason, path: finding.path }),
+        ),
+        reason: "spec_protected_attribute",
+      },
+      protectedFindings.map((finding) => ({
+        code: finding.reason,
+        message:
+          finding.reason === "protected_predicate"
+            ? "An age or a gender condition is written only when the Member asked for it, as a requirement with origin member. Remove it, or set the origin to member if the Member's own message asked for it."
+            : "This text asks for an age or a gender. Remove that wording; this search does not do it unless the Member asked for it as a requirement.",
+        path: `proposal.spec.${finding.path}`,
+      })),
+    );
   }
 
   if (

@@ -257,6 +257,84 @@ describe("normalizeExaSearchRow", () => {
     expect(serialized).not.toContain("555 0100");
   });
 
+  describe("text a stored document cannot carry", () => {
+    const strings = (value: unknown): string[] =>
+      typeof value === "string"
+        ? [value]
+        : Array.isArray(value)
+          ? value.flatMap(strings)
+          : typeof value === "object" && value !== null
+            ? Object.values(value).flatMap(strings)
+            : [];
+
+    it("drops NUL and other control characters from every string it keeps", async () => {
+      const normalized = await accepted(
+        row({
+          entity: entity({
+            educationHistory: [
+              {
+                dates: null,
+                degree: "BSc\u0000 Synthetic",
+                institution: { id: null, name: "Synthetic\u0000 University" },
+              },
+            ],
+            firstName: "Av\u0000ery",
+            id: "synthetic-person\u0000-1",
+            lastName: "Quill\u0007feather",
+            location: "Synthetic\u0000 City",
+            name: "Avery\u0000 Quillfeather",
+            workHistory: [
+              {
+                company: {
+                  id: "synthetic-company\u0000-1",
+                  name: "North\u0000wind",
+                },
+                dates: { from: "2026-01-01", to: null },
+                location: "Synthetic\u0000 City",
+                title: "Senior\u0000 SDR",
+              },
+            ],
+          }),
+        }),
+      );
+      for (const text of strings(normalized)) {
+        expect(text).not.toMatch(/[\u0000-\u0008]/u);
+      }
+      expect(normalized.providerPersonId).toBe("synthetic-person-1");
+      expect(normalized.currentCompanyName).toBe("Northwind");
+      expect(normalized.currentTitle).toBe("Senior SDR");
+    });
+
+    it("never leaves half of a surrogate pair, whether a cut at the limit splits one or the provider sent one", async () => {
+      // 299 letters then an emoji: the cut at 300 would keep only its first
+      // half.
+      const split = `${"a".repeat(299)}\u{1F600}`;
+      const normalized = await accepted(
+        row({
+          entity: entity({
+            location: `Synthetic \uD83D City ${"\uDE00"}`,
+            name: `Avery \uD83D\uDE00 Quillfeather`,
+            workHistory: [
+              {
+                company: { id: "synthetic-company-1", name: "Northwind" },
+                dates: { from: "2026-01-01", to: null },
+                location: null,
+                title: split,
+              },
+            ],
+          }),
+        }),
+      );
+      expect(normalized.currentTitle).toBe("a".repeat(299));
+      expect(normalized.fullName).toBe("Avery \u{1F600} Quillfeather");
+      for (const text of strings(normalized)) {
+        expect(text.isWellFormed()).toBe(true);
+      }
+      expect(() => JSON.stringify(normalized)).not.toThrow();
+      expect(JSON.stringify(normalized)).not.toMatch(/\\ud[89a-f]/iu);
+    });
+  });
+
   describe("quarantine reasons", () => {
     it.each([
       ["no entity", row({ entity: null }), "invalid_row_shape"],

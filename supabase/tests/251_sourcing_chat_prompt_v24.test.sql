@@ -1,10 +1,13 @@
 -- PRO-484: the search-provider sourcing chat. Prompt v24 and the doors it
 -- runs through: the claim and completion record envelope v6, the request door
 -- takes a free-text answer beside an option, the progress door takes the new
--- labels, twelve tool calls and the dollars spent so far.
+-- labels and twelve tool calls, the spend door adds a lookup's dollars to the
+-- turn whatever its state, a turn pinned to the previous prompt is still read
+-- in the previous envelope, and a persona whose text alone changed is a new
+-- version.
 begin;
 
-select plan(42);
+select plan(56);
 
 -- ---------------------------------------------------------------------------
 -- The prompt and the revision
@@ -190,7 +193,7 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- Progress: the search-provider labels, twelve calls, the dollars spent
+-- Progress: the search-provider labels and twelve calls
 -- ---------------------------------------------------------------------------
 
 select is(
@@ -223,64 +226,81 @@ select throws_ok(
   'only looking_up carries a detail'
 );
 
+select ok(
+  not exists (
+    select 1 from pg_catalog.pg_proc as proc_row
+    where proc_row.pronamespace = 'private'::regnamespace
+      and proc_row.proname = 'record_sourcing_chat_turn_progress'
+      and proc_row.pronargs = 7
+  ),
+  'the progress door has no dollar-carrying overload'
+);
+
+-- ---------------------------------------------------------------------------
+-- Spend: a lookup's dollars are added to the turn, whatever its state
+-- ---------------------------------------------------------------------------
+
 select is(
-  (select recorded.outcome from first_claim as claimed
-    cross join lateral private.record_sourcing_chat_turn_progress(
-      claimed.job_id, claimed.claim_token, 'drafting_proposal', null, 12, 0, 30000
-    ) as recorded limit 1),
+  (select spent.outcome from first_claim as claimed
+    cross join lateral private.record_sourcing_chat_turn_spend(claimed.job_id, 30000) as spent
+    limit 1),
   'recorded',
-  'the seven-argument door records the dollars spent with the progress'
+  'the spend door records the dollars one lookup spent'
 );
 
 select is(
-  (select turn_row.cost_micro_usd::text || ':' || turn_row.progress_label
-    from first_request as created
-    join app.sourcing_chat_turns as turn_row on turn_row.id = created.turn_id),
-  '30000:drafting_proposal',
-  'the cost and the label are stored'
-);
-
-select is(
-  (select recorded.outcome from first_claim as claimed
-    cross join lateral private.record_sourcing_chat_turn_progress(
-      claimed.job_id, claimed.claim_token, 'answering', null, 12, 0, 10000
-    ) as recorded limit 1),
+  (select spent.outcome from first_claim as claimed
+    cross join lateral private.record_sourcing_chat_turn_spend(claimed.job_id, 10000) as spent
+    limit 1),
   'recorded',
-  'a later write with a smaller figure is still recorded'
+  'a second lookup''s dollars are recorded too'
 );
 
 select is(
   (select turn_row.cost_micro_usd::text
     from first_request as created
     join app.sourcing_chat_turns as turn_row on turn_row.id = created.turn_id),
-  '30000',
-  'the spend never goes down'
-);
-
-select throws_ok(
-  format($$select private.record_sourcing_chat_turn_progress(%L::uuid, %L::uuid, 'answering', null, 1, 0, -1)$$,
-    (select job_id from first_claim limit 1), (select claim_token from first_claim limit 1)),
-  '22023', 'Sourcing chat turn progress input is invalid.',
-  'a negative amount is refused'
+  '40000',
+  'the spend is added, lookup after lookup'
 );
 
 select is(
-  (select recorded.outcome from first_claim as claimed
-    cross join lateral private.record_sourcing_chat_turn_progress(
-      claimed.job_id, '00000000-0000-4000-8000-0000000248ee', 'answering', null, 1, 0, 1
-    ) as recorded limit 1),
+  (select spent.outcome from first_claim as claimed
+    cross join lateral private.record_sourcing_chat_turn_spend(
+      claimed.job_id, 0) as spent limit 1),
+  'recorded',
+  'a lookup that cost nothing changes nothing'
+);
+
+select throws_ok(
+  format($$select private.record_sourcing_chat_turn_spend(%L::uuid, -1)$$,
+    (select job_id from first_claim limit 1)),
+  '22023', 'Sourcing chat turn spend input is invalid.',
+  'a negative amount is refused'
+);
+
+select throws_ok(
+  format($$select private.record_sourcing_chat_turn_spend(%L::uuid, 10000001)$$,
+    (select job_id from first_claim limit 1)),
+  '22023', 'Sourcing chat turn spend input is invalid.',
+  'an amount past the bound is refused'
+);
+
+select is(
+  (select spent.outcome
+    from private.record_sourcing_chat_turn_spend('00000000-0000-4000-8000-0000000248ee', 1) as spent),
   'not_found',
-  'a write under another claim token is fenced out'
+  'a job with no message turn is not found'
 );
 
 select ok(
   pg_catalog.has_function_privilege('provena_worker',
-    'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer,integer,bigint)', 'EXECUTE')
+    'private.record_sourcing_chat_turn_spend(uuid,bigint)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_web',
-    'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer,integer,bigint)', 'EXECUTE')
+    'private.record_sourcing_chat_turn_spend(uuid,bigint)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_backup',
-    'private.record_sourcing_chat_turn_progress(uuid,uuid,text,text,integer,integer,bigint)', 'EXECUTE'),
-  'only the worker runs the seven-argument progress door'
+    'private.record_sourcing_chat_turn_spend(uuid,bigint)', 'EXECUTE'),
+  'only the worker runs the spend door'
 );
 
 -- ---------------------------------------------------------------------------
@@ -311,6 +331,30 @@ select is(
     join app.ai_runs as run_row on run_row.id = turn_row.ai_run_id),
   '6',
   'the run records the envelope version it was answered in'
+);
+
+select is(
+  (select turn_row.cost_micro_usd::text
+    from first_request as created
+    join app.sourcing_chat_turns as turn_row on turn_row.id = created.turn_id),
+  '40000',
+  'completion with the attempt''s smaller total does not lower what the lookups added'
+);
+
+select is(
+  (select spent.outcome from first_claim as claimed
+    cross join lateral private.record_sourcing_chat_turn_spend(claimed.job_id, 5000) as spent
+    limit 1),
+  'recorded',
+  'a stopped or finished turn can still be charged for a lookup that was already paid'
+);
+
+select is(
+  (select turn_row.cost_micro_usd::text
+    from first_request as created
+    join app.sourcing_chat_turns as turn_row on turn_row.id = created.turn_id),
+  '45000',
+  'the late spend is added to the finished turn'
 );
 
 update app.sourcing_chat_turns as turn_row
@@ -440,6 +484,14 @@ select is(
   'the claim hands the worker the typed words'
 );
 
+select is(
+  (select spent.outcome from second_claim as claimed
+    cross join lateral private.record_sourcing_chat_turn_spend(claimed.job_id, 20000) as spent
+    limit 1),
+  'recorded',
+  'a lookup of the proposal turn is charged as it spends'
+);
+
 create temporary table proposal_done on commit drop as
 select completed.* from second_claim as claimed
 cross join lateral private.complete_sourcing_chat_turn(
@@ -484,8 +536,162 @@ select is(
     from second_request as created
     join app.sourcing_chat_turns as turn_row on turn_row.id = created.turn_id
     join app.ai_runs as run_row on run_row.id = turn_row.ai_run_id),
-  '6:12345',
-  'the run records envelope 6 and the turn the dollars it spent'
+  '6:20000',
+  'the run records envelope 6 and the turn keeps the larger spend its lookups added'
+);
+
+-- ---------------------------------------------------------------------------
+-- A persona whose text alone changed is a new version
+-- ---------------------------------------------------------------------------
+
+create or replace function pg_temp.next_turn(
+  p_key text, p_message text, p_prompt uuid default null
+)
+returns table(
+  job_id uuid, ai_run_id uuid, claim_token uuid, turn_id uuid, schema_version integer
+)
+language plpgsql
+as $function$
+declare
+  requested record;
+begin
+  update app.sourcing_chat_turns as turn_row
+  set created_at = pg_catalog.transaction_timestamp() - interval '40 seconds'
+  where turn_row.strategy_id = '00000000-0000-4000-8000-000000024861';
+
+  select created.* into requested
+  from private.request_sourcing_chat_turn(
+    '00000000-0000-4000-8000-000000024811'::uuid,
+    '00000000-0000-4000-8000-000000024801'::uuid,
+    '00000000-0000-4000-8000-000000024831'::uuid,
+    p_message, p_key, pg_catalog.gen_random_uuid(),
+    null, null, '00000000-0000-4000-8000-000000024861'::uuid, 'message'
+  ) as created;
+
+  if p_prompt is not null then
+    update app.ai_runs as run_row
+    set prompt_version_id = p_prompt
+    where run_row.id = requested.ai_run_id;
+  end if;
+
+  return query
+  select claimed.job_id, claimed.ai_run_id, claimed.claim_token, claimed.turn_id,
+    claimed.schema_version
+  from private.claim_sourcing_chat_turn_v2(requested.job_id) as claimed
+  where claimed.outcome = 'claimed'
+  limit 1;
+end
+$function$;
+
+create temporary table text_turn on commit drop as
+select * from pg_temp.next_turn('sourcing-chat-v24-text', 'tighten the wording');
+
+create temporary table text_done on commit drop as
+select completed.* from text_turn as turn
+cross join lateral private.complete_sourcing_chat_turn(
+  turn.job_id, turn.ai_run_id, turn.claim_token,
+  '{"kind":"checklist","schemaVersion":2,"queryPlan":{"schemaVersion":1,"variants":[{"query":"sales development representatives in Brightmoor","numResults":100}]},"ranking":[],"requirements":[{"id":"based-in-brightmoor","label":"Based in Brightmoor","rule":{"kind":"judgement","text":"Is the person based in Brightmoor?"},"allowance":{"min":null,"max":null},"origin":"chosen"}],"definitions":[],"notes":{"assumptions":[],"answers":[]}}'::jsonb,
+  'Same people, clearer wording.',
+  '1 search variant, up to 100 results each',
+  'Requirements: Based in Brightmoor: AI-judged: Is the person based in Brightmoor?; Preferences: No ranking criteria yet.',
+  '[]'::jsonb, '{"kind":"proposal"}'::jsonb, 10, 5, 0, null::jsonb, '[]'::jsonb,
+  null::jsonb, null::jsonb, null::jsonb,
+  'proposal', 6, '[{"kind":"proposal"}]'::jsonb,
+  'SDRs based in Brightmoor, any company.',
+  '{"schemaVersion":1,"variants":[{"query":"sales development representatives in Brightmoor","numResults":100}]}'::jsonb,
+  0
+) as completed limit 1;
+
+select is(
+  (select completed.outcome || ':' || completed.version_number::text from text_done as completed),
+  'completed:2',
+  'an unchanged spec with new persona text writes a new version'
+);
+
+select is(
+  (select version_row.prompt_text
+    from text_done as completed
+    join app.strategy_versions as version_row on version_row.id = completed.result_version_id),
+  'SDRs based in Brightmoor, any company.',
+  'the new version carries the new text'
+);
+
+create temporary table same_turn on commit drop as
+select * from pg_temp.next_turn('sourcing-chat-v24-same', 'keep it as it is');
+
+create temporary table same_done on commit drop as
+select completed.* from same_turn as turn
+cross join lateral private.complete_sourcing_chat_turn(
+  turn.job_id, turn.ai_run_id, turn.claim_token,
+  '{"kind":"checklist","schemaVersion":2,"queryPlan":{"schemaVersion":1,"variants":[{"query":"sales development representatives in Brightmoor","numResults":100}]},"ranking":[],"requirements":[{"id":"based-in-brightmoor","label":"Based in Brightmoor","rule":{"kind":"judgement","text":"Is the person based in Brightmoor?"},"allowance":{"min":null,"max":null},"origin":"chosen"}],"definitions":[],"notes":{"assumptions":[],"answers":[]}}'::jsonb,
+  'Nothing to change.',
+  '1 search variant, up to 100 results each',
+  'Requirements: Based in Brightmoor: AI-judged: Is the person based in Brightmoor?; Preferences: No ranking criteria yet.',
+  '[]'::jsonb, '{"kind":"proposal"}'::jsonb, 10, 5, 0, null::jsonb, '[]'::jsonb,
+  null::jsonb, null::jsonb, null::jsonb,
+  'proposal', 6, '[{"kind":"proposal"}]'::jsonb,
+  'SDRs based in Brightmoor, any company.',
+  '{"schemaVersion":1,"variants":[{"query":"sales development representatives in Brightmoor","numResults":100}]}'::jsonb,
+  0
+) as completed limit 1;
+
+select is(
+  (select completed.outcome from same_done as completed),
+  'unchanged',
+  'the same spec with the same text appends nothing'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from app.strategy_versions as version_row
+    where version_row.strategy_id = '00000000-0000-4000-8000-000000024861'),
+  2,
+  'the thread holds two versions'
+);
+
+-- ---------------------------------------------------------------------------
+-- A turn pinned to the previous prompt is still read in the previous envelope
+-- ---------------------------------------------------------------------------
+
+create temporary table pinned_turn on commit drop as
+select * from pg_temp.next_turn(
+  'sourcing-chat-v24-pinned', 'one more thing',
+  'c7000000-0000-4000-8000-000000000023'
+);
+
+select is(
+  (select turn.schema_version::text from pinned_turn as turn),
+  '5',
+  'the claim of a turn pinned to v23 reports envelope 5, not 6'
+);
+
+create temporary table pinned_done on commit drop as
+select completed.* from pinned_turn as turn
+cross join lateral private.complete_sourcing_chat_turn(
+  turn.job_id, turn.ai_run_id, turn.claim_token,
+  null::jsonb, 'Which locations count?', null::text, null::text,
+  '[]'::jsonb, '{"reply":"Which locations count?"}'::jsonb, 10, 5, 0, null::jsonb,
+  '[]'::jsonb, null::jsonb, null::jsonb, null::jsonb
+) as completed limit 1;
+
+select is(
+  (select completed.outcome from pinned_done as completed),
+  'unchanged',
+  'a turn pinned to v23 completes through the 17-argument door'
+);
+
+select is(
+  (select run_row.output_schema_version::text
+    from pinned_turn as turn
+    join app.ai_runs as run_row on run_row.id = turn.ai_run_id),
+  '5',
+  'the run of a v23-pinned turn records envelope 5'
+);
+
+select is(
+  (select claimed.outcome from pinned_turn as turn
+    cross join lateral private.claim_sourcing_chat_turn(turn.job_id) as claimed limit 1),
+  'already_completed',
+  'a finished turn is not claimed again'
 );
 
 select * from finish();

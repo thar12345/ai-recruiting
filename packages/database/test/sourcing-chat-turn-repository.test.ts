@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type {
-  RequestSourcingChatTurnCommand,
-  StopSourcingChatTurnCommand,
+import {
+  runSourcingChatTurn,
+  unavailableSourcingCompanyLookup,
+  unavailableSourcingExploreValues,
+  unavailableSourcingFindCompanies,
+  unavailableSourcingPeoplePreview,
+  unavailableSourcingResolve,
+  type RequestSourcingChatTurnCommand,
+  type StopSourcingChatTurnCommand,
 } from "@provena/application";
 import { companyBrainSections } from "@provena/domain";
 
@@ -703,9 +709,11 @@ describe("claiming a sourcing chat turn", () => {
       { turnKind: "analysis" },
     ],
     ["a message claim on the analysis envelope version", { schemaVersion: 1 }],
+    ["a message claim on an envelope version before 5", { schemaVersion: 4 }],
+    ["a message claim on an envelope version past 6", { schemaVersion: 7 }],
     [
-      "a message claim on the previous message envelope version",
-      { schemaVersion: 5 },
+      "an analysis claim on a message envelope version",
+      { schemaVersion: 6, turnKind: "analysis" },
     ],
   ])("fails closed on %s", async (_name, override) => {
     const { port } = repository([
@@ -716,6 +724,48 @@ describe("claiming a sourcing chat turn", () => {
         sourceOrdinal: null,
         sourceSection: null,
         sourceText: null,
+      },
+    ]);
+    await expect(port.claimSourcingChatTurn(ids.job)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it("maps a message pinned to the previous prompt, which the claim reports as envelope 5", async () => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        schemaVersion: 5,
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome !== "claimed") return;
+    expect(result.claim.schemaVersion).toBe(5);
+    expect(result.claim.kind).toBe("message");
+  });
+
+  it("refuses rows of one claim that disagree about the envelope version", async () => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        schemaVersion: 6,
+        sourceKind: "role_brain",
+        sourceOrdinal: 0,
+        sourceSection: "must_have",
+        sourceText: "Outbound.",
+      },
+      {
+        ...claimedRowBase,
+        schemaVersion: 5,
+        sourceKind: "role_brain",
+        sourceOrdinal: 1,
+        sourceSection: "must_have",
+        sourceText: "Cold calls.",
       },
     ]);
     await expect(port.claimSourcingChatTurn(ids.job)).rejects.toThrow(
@@ -1116,7 +1166,6 @@ describe("recording sourcing chat turn progress (F8)", () => {
       });
       expect(result).toEqual({ outcome: "recorded" });
       expect(execute).toHaveBeenCalledOnce();
-      // The six-argument door: no dollar amount was named.
       expect(execute.mock.calls[0]!.slice(1)).toEqual([
         ids.job,
         ids.claim,
@@ -1128,44 +1177,18 @@ describe("recording sourcing chat turn progress (F8)", () => {
     },
   );
 
-  it("sends the dollars spent so far through the seven-argument door", async () => {
-    const { execute, port } = repository([{ outcome: "recorded" }]);
-    await port.recordSourcingChatTurnProgress({
-      claimToken: ids.claim,
-      costMicroUsd: 14_000,
-      creditsUsedMilli: 0,
-      jobId: ids.job,
-      progressDetail: null,
-      progressLabel: "looking_up_companies",
-      toolCallCount: 2,
-    });
-    expect(execute.mock.calls[0]!.slice(1)).toEqual([
-      ids.job,
-      ids.claim,
-      "looking_up_companies",
-      null,
-      2,
-      0,
-      14_000,
-    ]);
-    expect(execute.mock.calls[0]![0].join("?")).toContain("int8");
-  });
-
   it.each([
-    ["queued", { progressLabel: "queued" }],
-    ["an unknown label", { progressLabel: "thinking_hard" }],
-    ["a negative cost", { costMicroUsd: -1 }],
-    ["a fractional cost", { costMicroUsd: 1.5 }],
-  ])("refuses %s without a query", async (_name, override) => {
+    ["queued", "queued"],
+    ["an unknown label", "thinking_hard"],
+  ])("refuses %s without a query", async (_name, progressLabel) => {
     const { execute, port } = repository([]);
     const result = await port.recordSourcingChatTurnProgress({
       claimToken: ids.claim,
       creditsUsedMilli: 0,
       jobId: ids.job,
       progressDetail: null,
-      progressLabel: "drafting_proposal",
+      progressLabel,
       toolCallCount: 0,
-      ...override,
     } as never);
     expect(result).toEqual({ outcome: "not_found" });
     expect(execute).not.toHaveBeenCalled();
@@ -1489,6 +1512,129 @@ describe("the envelope doors (PRO-481)", () => {
       }),
     ).toEqual({ outcome: "stale" });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  describe("a turn pinned to the previous prompt (PRO-484)", () => {
+    const claimRows = (schemaVersion: number) => [
+      {
+        ...claimedRowBase,
+        ...threadColumns,
+        schemaVersion,
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ];
+
+    async function runThrough(schemaVersion: number) {
+      const { store } = envelopeRepository(claimRows(schemaVersion));
+      const respond = vi.fn().mockResolvedValue({
+        errorCode: "provider_unavailable",
+        outcome: "failed",
+        retryable: false,
+      });
+      const database = {
+        admitExaCompanyLookup: vi.fn(),
+        admitSourcingChatLookup: vi.fn(),
+        claimSourcingChatTurn: vi.fn(),
+        claimSourcingChatTurnV2: store.claimSourcingChatTurnV2,
+        completeSourcingChatTurn: vi.fn(),
+        completeSourcingChatTurnEnvelope: vi.fn(),
+        deadLetterSourcingChatTurn: vi.fn(),
+        failSourcingChatTurn: vi.fn().mockResolvedValue({ outcome: "failed" }),
+        recordExaCompanyLookupCooldown: vi.fn(),
+        recordSourcingChatTurnProgress: vi
+          .fn()
+          .mockResolvedValue({ outcome: "recorded" }),
+        recordSourcingChatTurnSpend: vi.fn(),
+        recordSourcingSystemTurn: vi.fn(),
+        requestSourcingChatTurn: vi.fn(),
+        stopSourcingChatTurn: vi.fn(),
+      };
+      const result = await runSourcingChatTurn(
+        database as never,
+        { respond },
+        {
+          companyFacts: null,
+          companyLookup: unavailableSourcingCompanyLookup,
+          explore: unavailableSourcingExploreValues,
+          findCompanies: unavailableSourcingFindCompanies,
+          preview: unavailableSourcingPeoplePreview,
+          resolve: unavailableSourcingResolve,
+        },
+        ids.job,
+        { now: () => new Date("2026-10-31T00:00:00.000Z") },
+      );
+      return { database, respond, result };
+    }
+
+    it("runs the previous envelope branch, as the repository maps it, instead of refusing the claim", async () => {
+      const { database, respond, result } = await runThrough(5);
+      expect(result.outcome).toBe("failed");
+      expect(respond).toHaveBeenCalledOnce();
+      expect(respond.mock.calls[0]![0]).toMatchObject({ schemaVersion: 5 });
+      // The search-provider branch writes reading_context first; this one
+      // does not, and it never completes through the envelope door.
+      expect(database.recordSourcingChatTurnProgress).not.toHaveBeenCalled();
+      expect(database.failSourcingChatTurn).toHaveBeenCalledOnce();
+    });
+
+    it("runs the search-provider branch for a turn pinned to the new prompt", async () => {
+      const { database, respond } = await runThrough(6);
+      expect(respond.mock.calls[0]![0]).toMatchObject({ schemaVersion: 6 });
+      expect(database.recordSourcingChatTurnProgress).toHaveBeenCalledWith(
+        expect.objectContaining({ progressLabel: "reading_context" }),
+      );
+    });
+  });
+
+  it("adds a lookup's spend through the spend door by job id alone", async () => {
+    const { execute, store } = envelopeRepository([{ outcome: "recorded" }]);
+    expect(
+      await store.recordSourcingChatTurnSpend({
+        costMicroUsd: 7_000,
+        jobId: ids.job,
+      }),
+    ).toEqual({ outcome: "recorded" });
+    expect(execute.mock.calls[0]!.slice(1)).toEqual([ids.job, 7_000]);
+    const text = String(execute.mock.calls[0]![0].join("?"));
+    expect(text).toContain("private.record_sourcing_chat_turn_spend(");
+    expect(text).toContain("int8");
+    expect(text).not.toContain("claim");
+  });
+
+  it("maps a spend for a job with no message turn", async () => {
+    const { store } = envelopeRepository([{ outcome: "not_found" }]);
+    expect(
+      await store.recordSourcingChatTurnSpend({
+        costMicroUsd: 1,
+        jobId: ids.job,
+      }),
+    ).toEqual({ outcome: "not_found" });
+  });
+
+  it.each([
+    ["a malformed job id", { costMicroUsd: 1, jobId: "nope" }],
+    ["a negative amount", { costMicroUsd: -1, jobId: ids.job }],
+    ["a fractional amount", { costMicroUsd: 1.5, jobId: ids.job }],
+    [
+      "an amount past the door's bound",
+      { costMicroUsd: 10_000_001, jobId: ids.job },
+    ],
+  ])("refuses %s without a query", async (_name, command) => {
+    const { execute, store } = envelopeRepository([]);
+    expect(await store.recordSourcingChatTurnSpend(command)).toEqual({
+      outcome: "not_found",
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unexpected spend outcome rather than trusting it", async () => {
+    const { store } = envelopeRepository([{ outcome: "stale" }]);
+    await expect(
+      store.recordSourcingChatTurnSpend({ costMicroUsd: 1, jobId: ids.job }),
+    ).rejects.toThrow(safeDatabaseError);
   });
 
   it("records a system turn and returns its id, or null when the fence fails", async () => {

@@ -316,6 +316,8 @@ export function createCanaryChatTurnPort(
     recordExaCompanyLookupCooldown: async () => undefined,
     recordSourcingChatTurnProgress: async () =>
       Object.freeze({ outcome: "recorded" as const }),
+    recordSourcingChatTurnSpend: async () =>
+      Object.freeze({ outcome: "recorded" as const }),
     recordSourcingSystemTurn: unreachable,
     requestSourcingChatTurn: unreachable,
     stopSourcingChatTurn: unreachable,

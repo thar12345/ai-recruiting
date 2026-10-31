@@ -119,6 +119,9 @@ function database(): Database {
     }),
     completeSourcingChatTurnEnvelope: vi.fn(),
     recordExaCompanyLookupCooldown: vi.fn(),
+    recordSourcingChatTurnSpend: vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" }),
     recordSourcingSystemTurn: vi.fn(),
   };
 }

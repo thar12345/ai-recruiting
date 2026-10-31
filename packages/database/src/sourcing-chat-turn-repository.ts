@@ -436,10 +436,15 @@ function readRecentTurns(value: unknown): readonly SourcingChatRecentTurn[] {
   );
 }
 
-/** The envelope version the claim pins: a message answers in the search-provider
- * chat envelope (6), an analysis in its own (1). Any other pairing is refused. */
-function envelopeVersionOf(turnKind: unknown): number {
-  return turnKind === "analysis" ? 1 : 6;
+/** Whether the claim's envelope version is one its turn can have: an analysis
+ * answers in its own envelope (1); a message in the search-provider envelope (6)
+ * or, for a turn requested under the earlier prompt and still pinned to it, the
+ * previous message envelope (5). The claim reports the version of the turn's
+ * pinned prompt, so a turn pinned to v23 stays answerable after v24 activates. */
+function isEnvelopeVersionOf(turnKind: unknown, schemaVersion: unknown) {
+  return turnKind === "analysis"
+    ? schemaVersion === 1
+    : schemaVersion === 5 || schemaVersion === 6;
 }
 
 function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
@@ -500,7 +505,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     typeof first.promptTemplate !== "string" ||
     first.promptTemplate === "" ||
     !isRecord(first.outputSchema) ||
-    first.schemaVersion !== envelopeVersionOf(first.turnKind) ||
+    !isEnvelopeVersionOf(first.turnKind, first.schemaVersion) ||
     typeof first.roleTitle !== "string" ||
     typeof first.companyName !== "string" ||
     typeof first.baseVersionEstimated !== "boolean" ||
@@ -575,7 +580,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     recentTurns,
     roleId,
     roleTitle: first.roleTitle,
-    schemaVersion: envelopeVersionOf(first.turnKind),
+    schemaVersion: first.schemaVersion as number,
     sources: Object.freeze(sources),
     strategyId,
     turnId,
@@ -718,32 +723,17 @@ export function createSourcingChatTurnRepository(
           !Number.isSafeInteger(command.toolCallCount) ||
           command.toolCallCount < 0 ||
           !Number.isSafeInteger(command.creditsUsedMilli) ||
-          command.creditsUsedMilli < 0 ||
-          (command.costMicroUsd !== undefined &&
-            (!Number.isSafeInteger(command.costMicroUsd) ||
-              command.costMicroUsd < 0))
+          command.creditsUsedMilli < 0
         ) {
           return Object.freeze({ outcome: "not_found" as const });
         }
-        const rows =
-          command.costMicroUsd === undefined
-            ? await execute`
+        const rows = await execute`
           select outcome from private.record_sourcing_chat_turn_progress(
             ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${command.progressLabel}::pg_catalog.text,
             ${command.progressDetail}::pg_catalog.text,
             ${command.toolCallCount}::pg_catalog.int4,
             ${command.creditsUsedMilli}::pg_catalog.int4
-          )
-        `
-            : await execute`
-          select outcome from private.record_sourcing_chat_turn_progress(
-            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
-            ${command.progressLabel}::pg_catalog.text,
-            ${command.progressDetail}::pg_catalog.text,
-            ${command.toolCallCount}::pg_catalog.int4,
-            ${command.creditsUsedMilli}::pg_catalog.int4,
-            ${command.costMicroUsd}::pg_catalog.int8
           )
         `;
         return Object.freeze({
@@ -1053,6 +1043,10 @@ function mapThreadContext(
   });
 }
 
+/** The most one company lookup can add to a turn's spend: the spend door's own
+ * bound, ten dollars in micro-USD. */
+const maximumSpendMicroUsd = 10_000_000;
+
 export function createSourcingChatTurnEnvelopeRepository(
   execute: SourcingChatTurnQueryExecutor,
   createError: ErrorFactory = () =>
@@ -1179,6 +1173,35 @@ export function createSourcingChatTurnEnvelopeRepository(
           )
         `;
         return mapComplete(rows);
+      } catch {
+        throw createError();
+      }
+    },
+
+    async recordSourcingChatTurnSpend(
+      command: Parameters<
+        SourcingChatTurnEnvelopeStore["recordSourcingChatTurnSpend"]
+      >[0],
+    ) {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        if (
+          jobId === null ||
+          !Number.isSafeInteger(command.costMicroUsd) ||
+          command.costMicroUsd < 0 ||
+          command.costMicroUsd > maximumSpendMicroUsd
+        ) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome from private.record_sourcing_chat_turn_spend(
+            ${jobId}::pg_catalog.uuid, ${command.costMicroUsd}::pg_catalog.int8
+          )
+        `;
+        return Object.freeze({
+          outcome: mapOutcomeOnly(rows, ["not_found", "recorded"]) as
+            "not_found" | "recorded",
+        });
       } catch {
         throw createError();
       }

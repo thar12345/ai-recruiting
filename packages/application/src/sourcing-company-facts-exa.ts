@@ -38,7 +38,7 @@ export type ExaCompanyFactsContext = Readonly<{
   now: () => Date;
   callTimeoutMilliseconds?: number;
   /** Told when a lookup is refused with a `Retry-After`, so the shared Exa
-   * gate can hold every caller back; the batch stops there. */
+   * gate can hold every caller back; the page's lookups stop there. */
   onRateLimited?: (retryAfterMs: number) => Promise<void>;
 }>;
 
@@ -132,14 +132,20 @@ export function createExaCompanyFactsProvider(
   context: ExaCompanyFactsContext,
 ): CompanyFactsProviderPort {
   const timeout = context.callTimeoutMilliseconds ?? 30_000;
+  // A refused, failed or ambiguous lookup ends the provider's lookups for the
+  // page: the employers left unread stay unverified, and a later page tries
+  // them again. The provider lives for one page.
+  let halted = false;
   return Object.freeze({
     // Exa returns no headcount history or dated rounds to fetch.
     enrich: async () => Object.freeze({ creditsUsedMilli: null, results: [] }),
+    halted: () => halted,
     name: "exa" as const,
     searchByIds: async (companyIds: readonly string[]) => {
       const results: CompanySnapshotWrite[] = [];
       let costMicroUsd: number | null = 0;
       for (const id of companyIds) {
+        if (halted) break;
         const name = cleanName(namesById.get(id));
         if (name === null) continue;
         const outcome = await lookup.lookup(
@@ -168,6 +174,7 @@ export function createExaCompanyFactsProvider(
           );
           continue;
         }
+        halted = true;
         // A refused request is not billed; one that may have been sent is, at
         // a price this caller cannot see.
         if (outcome.outcome === "ambiguous") costMicroUsd = null;

@@ -219,18 +219,39 @@ describe("the Exa gate and the connection door", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("records a cooldown only for a bounded Retry-After", async () => {
+  it("records a cooldown, holding a Retry-After longer than the door allows for the longest it does", async () => {
     const { execute, store } = repository([{}]);
     await store.recordExaRateCooldown({
       admissionId: ids.page,
       retryAfterMs: 1500,
     });
     expect(execute.mock.calls[0]!.slice(1)).toEqual([ids.page, 1500]);
+    // The adapter reads up to a day; the gate holds for an hour at most.
+    await store.recordExaRateCooldown({
+      admissionId: ids.page,
+      retryAfterMs: 86_400_000,
+    });
+    expect(execute.mock.calls[1]!.slice(1)).toEqual([ids.page, 3_600_000]);
     await store.recordExaRateCooldown({
       admissionId: ids.page,
       retryAfterMs: 3_600_001,
     });
-    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[2]!.slice(1)).toEqual([ids.page, 3_600_000]);
+  });
+
+  it("records no cooldown for a negative or fractional Retry-After or a bad id", async () => {
+    const { execute, store } = repository([{}]);
+    for (const retryAfterMs of [-1, 1.5, Number.NaN]) {
+      await store.recordExaRateCooldown({
+        admissionId: ids.page,
+        retryAfterMs,
+      });
+    }
+    await store.recordExaRateCooldown({
+      admissionId: "not-a-uuid",
+      retryAfterMs: 1000,
+    });
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("reads a provider connection id, or null", async () => {
