@@ -487,10 +487,16 @@ describe("schema compatibility", () => {
     // Candidates found-by doors are additive and read only by web: the new web
     // build needs them, so its minimum moves to their revision, while the
     // ledger floor and the worker stay at the Company Brain revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261030202300");
+    // Chat prompt v24 changes the claim's schema_version to 6 and stores
+    // question bundles and answers a deployed build cannot read, so the
+    // worker, which calls the new progress overload, and the ledger floor move
+    // to this revision. The web build calls no new door and reads the new
+    // shapes, so against a database without them it still works: its own
+    // minimum stays at the found-by revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261031040346");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261030202300");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261030202059");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261030202059");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031040346");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261031040346");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);
