@@ -886,48 +886,24 @@ function analyzeForm(
   return form;
 }
 
-describe("analyzeSourcingStrategyAction", () => {
+describe("analyzeSourcingStrategyAction (retired)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setUpDatabase();
   });
 
-  it("requests an analysis turn with no words and schedules the outbox wake", async () => {
-    mocks.requestSourcingChatTurn.mockResolvedValue({
-      aiRunId,
-      companyId: "00000000-0000-4000-8000-000000000705",
-      jobId,
-      outboxEventId,
-      outcome: "created",
-      roleId,
-      strategyId,
-      turnId,
-      wasReplayed: false,
-    });
-
+  it("answers unavailable to a well-formed request, sending nothing to the database", async () => {
     const result = await analyzeSourcingStrategyAction(
       idleSourcingAnalysisActionState,
       analyzeForm(),
     );
 
-    expect(result).toEqual({ status: "sent" });
-    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actorAuthUserId,
-        actorMemberId,
-        idempotencyKey,
-        kind: "analysis",
-        message: "",
-        roleId,
-        strategyId,
-      }),
-    );
-    expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
-      expect.objectContaining({ outboxEventId }),
-    );
-    expect(mocks.revalidatePath).not.toHaveBeenCalled();
-    expect(mocks.refresh).toHaveBeenCalledOnce();
-    expect(mocks.close).toHaveBeenCalledOnce();
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    // The application refuses an analysis before the port, so no door is called
+    // and nothing is queued for the worker.
+    expect(mocks.requestSourcingChatTurn).not.toHaveBeenCalled();
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -957,51 +933,6 @@ describe("analyzeSourcingStrategyAction", () => {
     );
     expect(result).toEqual({ code: "invalid-request", status: "error" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
-  });
-
-  it("reports unavailable when the database throws", async () => {
-    mocks.requestSourcingChatTurn.mockRejectedValue(new Error("boom"));
-    const result = await analyzeSourcingStrategyAction(
-      idleSourcingAnalysisActionState,
-      analyzeForm(),
-    );
-    expect(result).toEqual({ code: "unavailable", status: "error" });
-    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
-    expect(mocks.refresh).not.toHaveBeenCalled();
-  });
-
-  it("redirects a forbidden actor", async () => {
-    mocks.requestSourcingChatTurn.mockResolvedValue({
-      outcome: "actor_forbidden",
-    });
-    await analyzeSourcingStrategyAction(
-      idleSourcingAnalysisActionState,
-      analyzeForm(),
-    );
-    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
-    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["turn_in_flight", "turn-in-flight"],
-    ["idempotency_conflict", "turn-in-flight"],
-    ["role_brain_not_approved", "role-brain-not-approved"],
-    ["role_locked", "role-locked"],
-    ["strategy_empty", "strategy-empty"],
-    ["strategy_not_checklist", "strategy-not-checklist"],
-    ["role_not_found", "not-found"],
-    ["thread_not_found", "not-found"],
-    ["thread_archived", "not-found"],
-    ["prompt_unavailable", "unavailable"],
-  ] as const)("maps the request outcome %s to %s", async (outcome, code) => {
-    mocks.requestSourcingChatTurn.mockResolvedValue({ outcome });
-    const result = await analyzeSourcingStrategyAction(
-      idleSourcingAnalysisActionState,
-      analyzeForm(),
-    );
-    expect(result).toEqual({ code, status: "error" });
-    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
-    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });
 
@@ -1364,7 +1295,7 @@ describe("answerSourcingChatQuestionsAction", () => {
     expect(result).toEqual({ status: "sent" });
     expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({
-        answers: [{ optionId: "5-plus", questionId: "team-size" }],
+        answers: [{ optionId: "5-plus", questionId: "team-size", text: null }],
         idempotencyKey,
         message: "",
         questionTurnId,
@@ -1377,6 +1308,56 @@ describe("answerSourcingChatQuestionsAction", () => {
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("passes an answer the Member typed, beside one they chose, to the next turn", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      aiRunId,
+      companyId: "00000000-0000-4000-8000-000000000705",
+      jobId,
+      outboxEventId,
+      outcome: "created",
+      roleId,
+      strategyId: null,
+      turnId,
+      wasReplayed: false,
+    });
+    const typed = "x".repeat(500);
+
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm({
+        answers: JSON.stringify([
+          { optionId: "5-plus", questionId: "team-size" },
+          { questionId: "notes", text: typed },
+          { questionId: "more-notes", text: typed },
+        ]),
+      }),
+    );
+
+    expect(result).toEqual({ status: "sent" });
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        answers: [
+          { optionId: "5-plus", questionId: "team-size", text: null },
+          { optionId: null, questionId: "notes", text: typed },
+          { optionId: null, questionId: "more-notes", text: typed },
+        ],
+      }),
+    );
+  });
+
+  it("reports answers-invalid on an answer that is both an option and typed words", async () => {
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm({
+        answers: JSON.stringify([
+          { optionId: "5-plus", questionId: "team-size", text: "Five" },
+        ]),
+      }),
+    );
+    expect(result).toEqual({ code: "answers-invalid", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
   it("reports answers-invalid on malformed JSON", async () => {

@@ -133,7 +133,10 @@ export interface SourcingExaRunScanStore {
   readonly recordSourcingSystemTurn: (
     command: Readonly<{
       claimToken: string;
-      components: readonly SourcingChatComponent[];
+      components: readonly Extract<
+        SourcingChatComponent,
+        { kind: "run_status" }
+      >[];
       jobId: string;
       runId: string;
     }>,
@@ -156,11 +159,15 @@ export function runStatusComponent(
   code: SourcingChatRunStatusCode,
   detailCount: number | null,
 ) {
-  return sourcingChatComponentSchema.parse({
+  const component = sourcingChatComponentSchema.parse({
     kind: "run_status",
     runId,
     steps: [{ code, detailCount }],
   });
+  if (component.kind !== "run_status") {
+    throw new Error("A run status entry must be a run_status component.");
+  }
+  return component;
 }
 
 export async function recordExaRunStatus(

@@ -168,9 +168,11 @@ export const sourcingCanaryScanCreditCap = 30;
 const scanLedgerCredits =
   sourcingCanaryScanCreditCap + sourcingCanaryRunSearchWorstCaseCredits;
 
-/** The one production `schema_version` `claim_sourcing_chat_turn` sends
- * (S4 moved it 4 -> 5). Shared with the eval recorder so a canary or a
- * recording sends byte-identical request bodies. */
+/** The `schema_version` `claim_sourcing_chat_turn` sent for the previous
+ * provider's envelope (S4 moved it 4 -> 5). Shared with the eval recorder so a
+ * canary or a recording sends byte-identical request bodies. Production now
+ * claims 6, so a canary or recording of the previous provider needs a prompt
+ * written for envelope 5 until both are retargeted to the search provider. */
 export const sourcingChatTurnSchemaVersion = 5;
 
 const turnToolCallLimit = 8; // sourcingChatToolMaximumCallsPerTurn

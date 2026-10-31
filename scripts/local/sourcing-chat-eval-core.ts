@@ -1,4 +1,7 @@
-import type { CompleteSourcingChatTurnCommand } from "@provena/application";
+import type {
+  CompleteSourcingChatTurnCommand,
+  SourcingChatTurnIntent,
+} from "@provena/application";
 import { isSourcingChecklistSpec } from "@provena/contracts";
 
 import type { SourcingCanaryFailureIssue } from "./sourcing-canary-core.js";
@@ -16,9 +19,24 @@ import {
  * after the fact is decided here, so it can be tested without one.
  */
 
-export type EvalKind = "checklist" | "legacy" | "questions" | "refused";
+/**
+ * `checklist`, `legacy` and `questions` are the Crust-era envelope's outcomes;
+ * `answer`, `clarify`, `proposal` and `acknowledge` are the search-provider
+ * envelope's four kinds (PRO-484), and are met only by a turn that ended as
+ * that kind.
+ */
+export type EvalKind =
+  | "acknowledge"
+  | "answer"
+  | "checklist"
+  | "clarify"
+  | "legacy"
+  | "proposal"
+  | "questions"
+  | "refused";
 
 export type EvalToolName =
+  | "company_lookup"
   | "estimate_checklist"
   | "explore_values"
   | "find_companies"
@@ -66,13 +84,28 @@ export function describeAcceptedKinds(expected: EvalExpect): string {
 
 /** What a turn actually ended as. `failed` is a turn that did not complete
  * through `runSourcingChatTurn`: a provider failure or a refused answer. */
-export type EvalObservedKind = "checklist" | "failed" | "legacy" | "questions";
+export type EvalObservedKind =
+  | "acknowledge"
+  | "answer"
+  | "checklist"
+  | "clarify"
+  | "failed"
+  | "legacy"
+  | "proposal"
+  | "questions";
 
 export function observedKindOf(
-  completion: CompleteSourcingChatTurnCommand | undefined,
+  completion:
+    | (CompleteSourcingChatTurnCommand &
+        Readonly<{ turnIntent?: SourcingChatTurnIntent | null }>)
+    | undefined,
   errorCategory: string | null,
 ): EvalObservedKind {
   if (errorCategory !== null || completion === undefined) return "failed";
+  // A search-provider turn names its own kind; the spec says nothing about it.
+  if (completion.turnIntent !== undefined && completion.turnIntent !== null) {
+    return completion.turnIntent;
+  }
   if (completion.spec === null) return "questions";
   return isSourcingChecklistSpec(completion.spec) ? "checklist" : "legacy";
 }
@@ -100,6 +133,11 @@ export function kindMatches(
       return observed === "questions";
     case "refused":
       return observed === "failed";
+    case "acknowledge":
+    case "answer":
+    case "clarify":
+    case "proposal":
+      return observed === expected;
   }
 }
 

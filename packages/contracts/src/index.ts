@@ -290,6 +290,7 @@ export {
 } from "./sourcing-field-catalog.ts";
 export {
   isCanonicalWireLiteral,
+  maximumSourcingChatAnswerTextLength,
   maximumSourcingSearchCompanyIds,
   sourcingChatAnswerSchema,
   sourcingChatAnswersSchema,
@@ -502,6 +503,7 @@ export {
   sourcingChatFindCompaniesMaximumRows,
   sourcingChatMaximumWebSources,
   sourcingChatToolMaximumCallsPerTurn,
+  sourcingChatToolMaximumCallsPerTurnV6,
   sourcingChatToolMaximumCompanyLookupsPerTurn,
   sourcingChatToolMaximumCompanySearchesPerTurn,
   sourcingChatToolMaximumPreviewsPerTurn,
@@ -543,6 +545,7 @@ export {
   sourcingChatOptionQuestionsJsonSchema,
   sourcingChatOptionQuestionsSchema,
   sourcingChatProposalComponentJsonSchema,
+  sourcingChatProposalPayloadSchemaV6,
   sourcingChatQuestionOptionsComponentJsonSchema,
   sourcingChatRunStatusCodes,
   sourcingChatSuggestedActionsComponentJsonSchema,
@@ -550,12 +553,15 @@ export {
   sourcingChatTurnEnvelopeVersion,
   sourcingChatTurnKinds,
   sourcingChatTurnOutputJsonSchemaV6,
+  sourcingChatTurnOutputLenientSchemaV6,
   sourcingChatTurnOutputSchemaV6,
   type SourcingChatComponent,
   type SourcingChatModelComponent,
   type SourcingChatOptionQuestion,
+  type SourcingChatProposalPayloadV6,
   type SourcingChatRunStatusCode,
   type SourcingChatTurnKind,
+  type SourcingChatTurnOutputLenientV6,
   type SourcingChatTurnOutputV6,
 } from "./sourcing-chat-components.ts";
 export {

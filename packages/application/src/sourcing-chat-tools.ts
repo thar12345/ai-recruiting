@@ -32,6 +32,9 @@
  */
 
 import {
+  companyLookupToolArgumentsSchema,
+  companyLookupToolJsonSchema,
+  companyLookupToolName,
   estimateChecklistToolArgumentsSchema,
   estimateChecklistToolJsonSchema,
   estimateChecklistToolName,
@@ -51,6 +54,8 @@ import {
   sourcingChatEstimatesPerTurn,
   sourcingChatMaximumWebSources,
   sourcingChatToolMaximumCallsPerTurn,
+  sourcingChatToolMaximumCallsPerTurnV6,
+  sourcingChatToolMaximumCompanyLookupsPerTurn,
   sourcingChatToolMaximumCompanySearchesPerTurn,
   sourcingChatToolMaximumPreviewsPerTurn,
   sourcingChatToolMaximumQueriesPerTurn,
@@ -64,8 +69,10 @@ import {
   type SourcingChatTurnPreview,
   type SourcingChatTurnPreviewSample,
   type SourcingChatWebSource,
+  sourcingProviderCompanyIdMaximumLength,
   type SourcingChecklistRule,
   type SourcingChecklistSpec,
+  type SourcingChecklistSpecV2,
   type SourcingResolveKind,
   type SourcingCrustSearchSpec,
   type SourcingSearchSpec,
@@ -73,6 +80,12 @@ import {
 import { normalizePublicSourceUrl } from "@provena/domain";
 
 import { runSourcingChecklistEstimate } from "./sourcing-chat-estimate.ts";
+import type { SourcingRunSearchCallContext } from "./sourcing-run-search-port.ts";
+import {
+  unavailableSourcingCompanyLookup,
+  type SourcingCompanyLookupCompany,
+  type SourcingCompanyLookupPort,
+} from "./sourcing-company-lookup-port.ts";
 import {
   unavailableSourcingExploreValues,
   type SourcingExploreValuesCallContext,
@@ -166,6 +179,10 @@ export type SourcingChatToolSet = Readonly<{
    * can confirm is useless (owner decision), and this keeps "no Crust key
    * -> byte-identical tool-free body" true when neither is configured. */
   hostedWebSearch: SourcingChatHostedWebSearchTool | null;
+  /** The per-turn tool-call cap this set enforces; absent means the
+   * Crust-era eight. The adapter reads it to bound `max_tool_calls` and to know
+   * when to force the final round. */
+  maximumCalls?: number;
   recordHostedRound: (
     input: SourcingChatHostedWebSearchRoundInput,
   ) => Promise<SourcingChatHostedWebSearchRoundResult>;
@@ -175,6 +192,38 @@ export type SourcingChatToolSet = Readonly<{
  * and `private.admit_sourcing_chat_lookup` adapt to. Both take the exact
  * job/claim fence explicitly, since the executor is constructed once per
  * attempt and this keeps it a thin adapter over the real `SourcingChatTurnPort`. */
+/** The labels a tool round writes while it runs; `queued` is the request's own
+ * and `reading_context`/`answering` are written by the turn, not a tool. */
+export type SourcingChatToolProgressLabel =
+  | "drafting_filters"
+  | "drafting_proposal"
+  | "estimating"
+  | "exploring_values"
+  | "finding_companies"
+  | "looking_up"
+  | "looking_up_companies"
+  | "previewing_people"
+  | "searching_web";
+
+/** The shared Exa pacing gate, as the chat's company lookup needs it: the
+ * database adapter over `private.admit_exa_request` and
+ * `private.record_exa_rate_cooldown`, so a chat lookup and a scan page wait on
+ * the one clock. The gate carries no claim fence, so the executor fences each
+ * round by writing progress before it dispatches. */
+export type SourcingChatExaAdmissionResult =
+  | Readonly<{ admissionId: string; outcome: "admitted" }>
+  | Readonly<{ outcome: "waiting"; retryAfterMs: number }>
+  | Readonly<{ outcome: "unavailable" }>;
+
+export interface SourcingChatExaAdmission {
+  /** Admits one company search at the company-search rate. */
+  readonly admitExaCompanyLookup: () => Promise<SourcingChatExaAdmissionResult>;
+  /** Holds every Exa caller back after the provider said when to return. */
+  readonly recordExaCompanyLookupCooldown: (
+    command: Readonly<{ admissionId: string; retryAfterMs: number }>,
+  ) => Promise<void>;
+}
+
 export type SourcingChatToolExecutorPort = Readonly<{
   readonly admitSourcingChatLookup: (
     command: Readonly<{
@@ -188,25 +237,28 @@ export type SourcingChatToolExecutorPort = Readonly<{
   readonly recordSourcingChatTurnProgress: (
     command: Readonly<{
       claimToken: string;
+      /** Dollars spent so far, in micro-USD; written monotonically. Sent only
+       * by a search-provider turn. */
+      costMicroUsd?: number;
       creditsUsedMilli: number;
       jobId: string;
       progressDetail: string | null;
-      progressLabel:
-        | "drafting_filters"
-        | "estimating"
-        | "exploring_values"
-        | "finding_companies"
-        | "looking_up"
-        | "previewing_people";
+      progressLabel: SourcingChatToolProgressLabel;
       toolCallCount: number;
     }>,
   ) => Promise<Readonly<{ outcome: "not_found" | "recorded" | "stale" }>>;
 }>;
 
 export interface SourcingChatToolExecutor {
+  /** Micro-USD the turn's Exa lookups reported, summed; zero on a Crust-era
+   * turn. A call whose cost the provider did not report adds nothing. */
+  readonly costMicroUsd: () => number;
   readonly creditsUsedMilli: () => number;
   /** Snapshot at call time: id -> the tool's own canonical name for it. */
   readonly groundedCompanies: () => ReadonlyMap<number, string>;
+  /** Snapshot at call time: the provider company ids this turn's
+   * `company_lookup` results returned, each with its canonical name. */
+  readonly groundedProviderCompanies: () => ReadonlyMap<string, string>;
   /** True once a progress write or gate admission reported the claim is no
    * longer authoritative -- another attempt has taken over this job. */
   readonly isStale: () => boolean;
@@ -283,6 +335,15 @@ function deepEqualJsonValue(left: unknown, right: unknown): boolean {
 }
 
 const maximumProgressDetailLength = 120;
+/** A gate at most this far from open is waited for, up to this many times. */
+const maximumExaAdmissionWaitMilliseconds = 2_000;
+const maximumExaAdmissionAttempts = 3;
+/** The shared gate holds a cooldown for at most an hour. */
+const maximumExaCooldownMilliseconds = 3_600_000;
+
+function defaultSleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
 const maximumPreviewSamplesKept = 5;
 
 function safeJsonParse(text: string): unknown {
@@ -816,6 +877,124 @@ export function fillGroundedSourcingSpecCompanyNames(
     : { ...record, filters, ranking };
 }
 
+/**
+ * Checklist v2 names a company by the string id the search provider gave it.
+ * These mirror the numeric-id helpers above for a v2 spec: the same grounding
+ * rule (every id the spec carries came from this turn's lookups or the base
+ * spec it was built on) over `employer` rules, including inside groups, and
+ * over ranking criteria.
+ */
+function walkSourcingChecklistV2RuleEmployerPredicates(
+  rule: SourcingChecklistRule<string>,
+  visit: (companyIds: readonly string[], values: readonly string[]) => void,
+): void {
+  if (rule.kind === "group") {
+    for (const child of rule.rules) {
+      walkSourcingChecklistV2RuleEmployerPredicates(child, visit);
+    }
+    return;
+  }
+  if (rule.kind === "employer") visit(rule.companyIds, rule.values);
+}
+
+function sourcingSpecV2CompanyIds(spec: SourcingChecklistSpecV2): string[] {
+  const ids: string[] = [];
+  for (const criterion of spec.ranking) {
+    if (criterion.companyIds !== null) ids.push(...criterion.companyIds);
+  }
+  for (const requirement of spec.requirements) {
+    walkSourcingChecklistV2RuleEmployerPredicates(
+      requirement.rule,
+      (companyIds) => {
+        ids.push(...companyIds);
+      },
+    );
+  }
+  return ids;
+}
+
+/** Every company id a v2 spec carries: what the base spec of a turn already
+ * names, which the model may carry over without looking it up again. */
+export function knownSourcingSpecV2CompanyIds(
+  spec: SourcingChecklistSpecV2 | null,
+): ReadonlySet<string> {
+  return new Set(spec === null ? [] : sourcingSpecV2CompanyIds(spec));
+}
+
+export function everySourcingSpecV2CompanyIdKnown(
+  spec: SourcingChecklistSpecV2,
+  known: ReadonlySet<string>,
+): boolean {
+  return sourcingSpecV2CompanyIds(spec).every((id) => known.has(id));
+}
+
+/** The ids `everySourcingSpecV2CompanyIdKnown` would refuse `spec` for,
+ * deduplicated in first-seen order and bounded to twenty. */
+export function ungroundedSourcingSpecV2CompanyIds(
+  spec: SourcingChecklistSpecV2,
+  known: ReadonlySet<string>,
+): readonly string[] {
+  const maximumReportedIds = 20;
+  const ungrounded: string[] = [];
+  for (const id of sourcingSpecV2CompanyIds(spec)) {
+    if (known.has(id) || ungrounded.includes(id)) continue;
+    ungrounded.push(id);
+  }
+  return Object.freeze(ungrounded.slice(0, maximumReportedIds));
+}
+
+function regroundedChecklistV2Rule(
+  rule: SourcingChecklistRule<string>,
+  grounded: ReadonlyMap<string, string>,
+): SourcingChecklistRule<string> {
+  if (rule.kind === "group") {
+    return {
+      ...rule,
+      rules: rule.rules.map((child) =>
+        regroundedChecklistV2Rule(child, grounded),
+      ),
+    };
+  }
+  if (rule.kind !== "employer") return rule;
+  return {
+    ...rule,
+    values: rule.values.map((value, index) => {
+      const id = rule.companyIds[index];
+      return id !== undefined && grounded.has(id) ? grounded.get(id)! : value;
+    }),
+  };
+}
+
+/** A lookup-grounded id's display value is overwritten with the lookup's own
+ * canonical name; the model's guess at the string is discarded. An id carried
+ * over from the base spec keeps the value it had. */
+export function withGroundedSourcingSpecV2Names(
+  spec: SourcingChecklistSpecV2,
+  grounded: ReadonlyMap<string, string>,
+): SourcingChecklistSpecV2 {
+  if (grounded.size === 0) return spec;
+  return {
+    ...spec,
+    ranking: spec.ranking.map((criterion) => {
+      const { companyIds, values } = criterion;
+      if (companyIds === null || values === null) return criterion;
+      return {
+        ...criterion,
+        values: values.map((value, index) => {
+          const id = companyIds[index];
+          return id !== undefined && grounded.has(id)
+            ? grounded.get(id)!
+            : value;
+        }),
+      };
+    }),
+    requirements: spec.requirements.map((requirement) => ({
+      ...requirement,
+      rule: regroundedChecklistV2Rule(requirement.rule, grounded),
+    })),
+  };
+}
+
 function toStoredPreviewSample(
   row: Readonly<{
     currentCompanyName: string | null;
@@ -862,6 +1041,19 @@ export function createSourcingChatToolExecutor(config: {
   readonly baseVersionEstimated: boolean;
   readonly claim: Readonly<{ claimToken: string; jobId: string }>;
   readonly clock: Readonly<{ now: () => Date }>;
+  /** The Exa company lookup a search-provider turn offers; absent or the
+   * unavailable sentinel means `company_lookup` and `web_search` are not
+   * offered at all. */
+  readonly companyLookup?: SourcingCompanyLookupPort;
+  /** The shared Exa pacing gate. Absent means every lookup answers
+   * `unavailable` without a provider call. */
+  readonly exaAdmission?: SourcingChatExaAdmission;
+  /** Waits out a pacing gate that is a moment from open; tests pass a fake. */
+  readonly sleep?: (milliseconds: number) => Promise<void>;
+  /** True on a search-provider (envelope v6) turn: the executor offers only
+   * `company_lookup` and the hosted `web_search`, and the Crust-era ports
+   * above are never offered whatever they are. */
+  readonly v6?: boolean;
   /** S4 (PRO-304). Null exactly when company-facts ports are unconfigured --
    * `estimate_checklist` is offered only when this and `preview` are both
    * configured, following `hostedWebSearch`'s own `| null` "not offered"
@@ -882,8 +1074,19 @@ export function createSourcingChatToolExecutor(config: {
   let previewsUsedThisTurn = 0;
   let estimatesUsedThisTurn = 0;
   let companySearchesUsedThisTurn = 0;
+  let companyLookupsUsedThisTurn = 0;
   let webSearchesUsedThisTurn = 0;
   let creditsUsedMilli = 0;
+  let costMicroUsd = 0;
+  const v6 = config.v6 === true;
+  const companyLookup =
+    config.companyLookup ?? unavailableSourcingCompanyLookup;
+  const companyLookupOffered =
+    v6 && companyLookup !== unavailableSourcingCompanyLookup;
+  const maximumCalls = v6
+    ? sourcingChatToolMaximumCallsPerTurnV6
+    : sourcingChatToolMaximumCallsPerTurn;
+  const groundedProviderCompanies = new Map<string, string>();
   let lastPreview: SourcingChatTurnPreviewState | null = null;
   let lastEstimate: SourcingChatTurnEstimateState | null = null;
   let stale = false;
@@ -1411,17 +1614,12 @@ export function createSourcingChatToolExecutor(config: {
   async function recordProgress(
     progress: Readonly<{
       progressDetail: string | null;
-      progressLabel:
-        | "drafting_filters"
-        | "estimating"
-        | "exploring_values"
-        | "finding_companies"
-        | "looking_up"
-        | "previewing_people";
+      progressLabel: SourcingChatToolProgressLabel;
     }>,
   ): Promise<boolean> {
     const result = await config.port.recordSourcingChatTurnProgress({
       claimToken: config.claim.claimToken,
+      ...(v6 ? { costMicroUsd } : {}),
       creditsUsedMilli,
       jobId: config.claim.jobId,
       progressDetail: progress.progressDetail,
@@ -1450,7 +1648,7 @@ export function createSourcingChatToolExecutor(config: {
     webSearchesUsedThisTurn += input.webSearchCalls;
     toolCallCount = Math.min(
       toolCallCount + input.webSearchCalls,
-      sourcingChatToolMaximumCallsPerTurn,
+      maximumCalls,
     );
     for (const source of input.sources) {
       if (webSources.size >= sourcingChatMaximumWebSources) break;
@@ -1469,13 +1667,201 @@ export function createSourcingChatToolExecutor(config: {
 
     const recorded = await recordProgress({
       progressDetail: null,
-      progressLabel: "drafting_filters",
+      progressLabel: v6 ? "searching_web" : "drafting_filters",
     });
     if (!recorded) {
       stale = true;
       return Object.freeze({ outcome: "stale" as const, toolCallCount });
     }
     return Object.freeze({ outcome: "ok" as const, toolCallCount });
+  }
+
+  function companyLookupCallContext(): SourcingRunSearchCallContext {
+    // The Exa adapter holds its own request timeout; this is the round's
+    // share of the overall deadline, as every other tool call has.
+    return Object.freeze({
+      correlationId: config.claim.jobId,
+      deadline: new Date(config.clock.now().getTime() + 10_000),
+    });
+  }
+
+  /** Waits for the shared Exa gate for at most a few short intervals; a gate
+   * further away than that answers `unavailable` so the model carries on
+   * without the lookup instead of the round idling. */
+  async function admitCompanyLookup(): Promise<
+    | Readonly<{ admissionId: string; outcome: "admitted" }>
+    | Readonly<{ outcome: "unavailable" }>
+  > {
+    const gate = config.exaAdmission;
+    if (gate === undefined) return Object.freeze({ outcome: "unavailable" });
+    const sleep = config.sleep ?? defaultSleep;
+    for (let attempt = 1; ; attempt += 1) {
+      const admission = await gate.admitExaCompanyLookup();
+      if (admission.outcome === "admitted") return admission;
+      if (
+        admission.outcome !== "waiting" ||
+        attempt >= maximumExaAdmissionAttempts ||
+        admission.retryAfterMs > maximumExaAdmissionWaitMilliseconds
+      ) {
+        return Object.freeze({ outcome: "unavailable" });
+      }
+      await sleep(admission.retryAfterMs);
+    }
+  }
+
+  /** Resolve one `company_lookup` call. A call refused before dispatch (cap,
+   * invalid arguments, the gate) spends no lookup; one that reaches the
+   * provider spends one whatever it returns, and is never retried -- Exa has
+   * no idempotency key, so a call that may have been served is not repeated.
+   * Every refusal is a named status the model reads, never a thrown error. */
+  async function companyLookupOneCall(rawArguments: string): Promise<string> {
+    if (
+      companyLookupsUsedThisTurn >= sourcingChatToolMaximumCompanyLookupsPerTurn
+    ) {
+      return toolResultText({ status: "cap_reached" });
+    }
+    const parsedArguments = companyLookupToolArgumentsSchema.safeParse(
+      safeJsonParse(rawArguments),
+    );
+    if (!parsedArguments.success) {
+      return toolResultText({ status: "invalid_arguments" });
+    }
+
+    const admission = await admitCompanyLookup();
+    if (admission.outcome !== "admitted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    companyLookupsUsedThisTurn += 1;
+    const outcome = await companyLookup.lookup(
+      {
+        numResults: parsedArguments.data.numResults,
+        query: parsedArguments.data.query,
+      },
+      companyLookupCallContext(),
+    );
+
+    if (outcome.metadata.costMicroUsd !== null) {
+      costMicroUsd += outcome.metadata.costMicroUsd;
+    }
+
+    if (outcome.outcome === "failed") {
+      if (outcome.errorCode !== "provider_rate_limited") {
+        return toolResultText({ status: "unavailable" });
+      }
+      if (outcome.metadata.retryAfterMs !== null) {
+        await config.exaAdmission?.recordExaCompanyLookupCooldown({
+          admissionId: admission.admissionId,
+          retryAfterMs: Math.min(
+            Math.max(0, Math.round(outcome.metadata.retryAfterMs)),
+            maximumExaCooldownMilliseconds,
+          ),
+        });
+      }
+      return toolResultText({ status: "provider_rate_limited" });
+    }
+    if (outcome.outcome === "ambiguous") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    const kept: SourcingCompanyLookupCompany[] = [];
+    let droppedCount = 0;
+    for (const company of outcome.value) {
+      if (
+        company.providerCompanyId === null ||
+        company.providerCompanyId.length >
+          sourcingProviderCompanyIdMaximumLength ||
+        company.name === null ||
+        !isCanonicalWireLiteral(company.name)
+      ) {
+        droppedCount += 1;
+        continue;
+      }
+      kept.push(company);
+      groundedProviderCompanies.set(company.providerCompanyId, company.name);
+    }
+
+    return toolResultText({
+      companies: kept.map((company) => ({
+        foundedYear: company.foundedYear,
+        fundingTotalUsd: company.fundingTotalUsd,
+        headcount: company.headcount,
+        headquarters:
+          company.headquarters === null
+            ? null
+            : {
+                city: company.headquarters.city,
+                country: company.headquarters.country,
+              },
+        latestRound: company.latestRound,
+        name: company.name,
+        providerCompanyId: company.providerCompanyId,
+      })),
+      droppedCount,
+    });
+  }
+
+  /** One search-provider round: only `company_lookup` is a function tool, so
+   * any other name burns a call and answers `invalid_arguments`. Progress is
+   * written before the first lookup, which is also the claim fence, and again
+   * after the round. */
+  async function executeRoundV6(
+    calls: readonly SourcingChatToolCall[],
+  ): Promise<SourcingChatToolExecutorResult> {
+    if (stale) return Object.freeze({ outcome: "stale" as const });
+    if (calls.length === 0) {
+      return Object.freeze({
+        outcome: "completed" as const,
+        outputs: Object.freeze([]),
+        toolCallCount,
+      });
+    }
+
+    if (
+      calls.some((call) => call.name === companyLookupToolName) &&
+      !(await recordProgress({
+        progressDetail: null,
+        progressLabel: "looking_up_companies",
+      }))
+    ) {
+      stale = true;
+      return Object.freeze({ outcome: "stale" as const });
+    }
+
+    const outputs: SourcingChatToolOutput[] = [];
+    for (const call of calls) {
+      if (toolCallCount >= maximumCalls) {
+        outputs.push({
+          callId: call.callId,
+          output: toolResultText({ status: "cap_reached" }),
+        });
+        continue;
+      }
+      toolCallCount += 1;
+      outputs.push({
+        callId: call.callId,
+        output:
+          call.name === companyLookupToolName
+            ? await companyLookupOneCall(call.rawArguments)
+            : toolResultText({ status: "invalid_arguments" }),
+      });
+    }
+
+    if (
+      !(await recordProgress({
+        progressDetail: null,
+        progressLabel: "drafting_proposal",
+      }))
+    ) {
+      stale = true;
+      return Object.freeze({ outcome: "stale" as const });
+    }
+
+    return Object.freeze({
+      outcome: "completed" as const,
+      outputs: Object.freeze(outputs),
+      toolCallCount,
+    });
   }
 
   async function executeRound(
@@ -1698,7 +2084,21 @@ export function createSourcingChatToolExecutor(config: {
   }
 
   const definitions: SourcingChatToolDefinition[] = [];
-  if (config.resolve !== unavailableSourcingResolve) {
+  if (companyLookupOffered) {
+    definitions.push(
+      Object.freeze({
+        description:
+          "Look up real companies by a natural-language description or a name and read their public facts: headcount, total funding, latest round, founding year and headquarters. Use it to ground every company you name in an answer or a proposal; a company id may only appear in your answer if a lookup returned it this turn. Ten lookups per turn at most. Never put a person's name in a query.",
+        name: companyLookupToolName,
+        parameters: companyLookupToolJsonSchema as unknown as Record<
+          string,
+          unknown
+        >,
+        strict: true as const,
+      }),
+    );
+  }
+  if (!v6 && config.resolve !== unavailableSourcingResolve) {
     definitions.push(
       Object.freeze({
         description:
@@ -1710,6 +2110,7 @@ export function createSourcingChatToolExecutor(config: {
     );
   }
   if (
+    !v6 &&
     config.analysis !== true &&
     config.preview !== unavailableSourcingPeoplePreview
   ) {
@@ -1726,7 +2127,7 @@ export function createSourcingChatToolExecutor(config: {
       }),
     );
   }
-  if (config.explore !== unavailableSourcingExploreValues) {
+  if (!v6 && config.explore !== unavailableSourcingExploreValues) {
     definitions.push(
       Object.freeze({
         description:
@@ -1741,6 +2142,7 @@ export function createSourcingChatToolExecutor(config: {
     );
   }
   if (
+    !v6 &&
     config.analysis !== true &&
     config.findCompanies !== unavailableSourcingFindCompanies
   ) {
@@ -1761,6 +2163,7 @@ export function createSourcingChatToolExecutor(config: {
   // company-facts ports are configured -- an estimate this dataset cannot
   // actually run is useless.
   if (
+    !v6 &&
     config.preview !== unavailableSourcingPeoplePreview &&
     config.companyFacts !== null
   ) {
@@ -1781,31 +2184,39 @@ export function createSourcingChatToolExecutor(config: {
   // F12 (PRO-262): offered only when `resolve` is configured -- a web-found
   // name nothing can confirm is useless, and this keeps "no Crust key ->
   // byte-identical tool-free body" true when neither is configured.
+  // A search-provider turn offers it with the company lookup instead, for the
+  // same reason: a name nothing can confirm is useless.
+  const hostedWebSearchOffered = v6
+    ? companyLookupOffered
+    : config.analysis !== true && config.resolve !== unavailableSourcingResolve;
   const hostedWebSearch: SourcingChatHostedWebSearchTool | null =
-    config.analysis === true || config.resolve === unavailableSourcingResolve
-      ? null
-      : Object.freeze({
+    hostedWebSearchOffered
+      ? Object.freeze({
           remainingCalls: () =>
             Math.max(
               0,
               Math.min(
                 sourcingChatToolMaximumWebSearchesPerTurn -
                   webSearchesUsedThisTurn,
-                sourcingChatToolMaximumCallsPerTurn - toolCallCount,
+                maximumCalls - toolCallCount,
               ),
             ),
-        });
+        })
+      : null;
 
   const toolSet: SourcingChatToolSet = Object.freeze({
     definitions: Object.freeze(definitions),
-    executeRound,
+    executeRound: v6 ? executeRoundV6 : executeRound,
     hostedWebSearch,
+    ...(v6 ? { maximumCalls } : {}),
     recordHostedRound,
   });
 
   return Object.freeze({
+    costMicroUsd: () => costMicroUsd,
     creditsUsedMilli: () => creditsUsedMilli,
     groundedCompanies: () => new Map(groundedCompanies),
+    groundedProviderCompanies: () => new Map(groundedProviderCompanies),
     isStale: () => stale,
     lastEstimate: () => lastEstimate,
     lastPreview: () => lastPreview,

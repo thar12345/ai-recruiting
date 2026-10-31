@@ -430,6 +430,7 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createRespondSourcingChat(client, database, sourcingChatAgent, {
           companyFacts: sourcingCompanyFacts,
+          companyLookup: exaSourcing.companyLookup,
           explore: sourcingChatExplore,
           findCompanies: sourcingChatFindCompanies,
           preview: sourcingChatPreview,

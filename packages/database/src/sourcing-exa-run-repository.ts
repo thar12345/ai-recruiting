@@ -1,7 +1,7 @@
 /**
  * The worker doors an Exa sourcing run uses beyond the Crust ones: the persist
  * door that binds a provider connection, the settlement that records dollar
- * cost, the run status system turn and the Exa admission gate. The page claim
+ * cost and the Exa admission gate. The page claim
  * and the run request are the shared doors in `sourcing-run-repository.ts`.
  * Every reader checks the exact keys it was written for, so a database
  * revision this adapter was not written for is refused rather than half-read.
@@ -139,17 +139,6 @@ export interface SourcingExaRunStore {
   readonly recordExaRateCooldown: (
     command: Readonly<{ admissionId: string; retryAfterMs: number }>,
   ) => Promise<void>;
-  /** Records one run lifecycle entry in the run's thread, fenced by the
-   * calling scan job's claim. The id of the turn, or null when the fence no
-   * longer holds. */
-  readonly recordSourcingSystemTurn: (
-    command: Readonly<{
-      claimToken: string;
-      components: readonly unknown[];
-      jobId: string;
-      runId: string;
-    }>,
-  ) => Promise<string | null>;
   readonly settleExaSourcingRunPage: (
     command: SettleExaSourcingRunPageCommand,
   ) => Promise<SettleExaSourcingRunPageResult>;
@@ -378,43 +367,6 @@ export function createSourcingExaRunRepository(
             ${command.retryAfterMs}::pg_catalog.int4
           )
         `;
-      } catch {
-        throw createError();
-      }
-    },
-
-    async recordSourcingSystemTurn(command) {
-      try {
-        const jobId = normalizeUuid(command.jobId);
-        const claimToken = normalizeUuid(command.claimToken);
-        const runId = normalizeUuid(command.runId);
-        if (
-          jobId === null ||
-          claimToken === null ||
-          runId === null ||
-          command.components.length !== 1
-        ) {
-          return null;
-        }
-        const rows = await execute`
-          select private.record_sourcing_system_turn(
-            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
-            ${runId}::pg_catalog.uuid,
-            ${JSON.stringify(command.components)}::pg_catalog.jsonb
-          ) as "turnId"
-        `;
-        if (!Array.isArray(rows) || rows.length !== 1) {
-          throw new Error("Invalid sourcing system turn result.");
-        }
-        const row: unknown = rows[0];
-        if (
-          !isRecord(row) ||
-          Object.keys(row).length !== 1 ||
-          !("turnId" in row)
-        ) {
-          throw new Error("Invalid sourcing system turn result.");
-        }
-        return readNullableUuid(row.turnId);
       } catch {
         throw createError();
       }

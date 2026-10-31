@@ -394,7 +394,7 @@ $check$;
 -- worker never reaches them, so the ledger floor stays where it is. The
 -- worker that calls them needs this revision.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261031040848', '20261030202059', null);
+values ('20261031000400', '20261031000300', null);
 
 reset search_path;
 reset role;
