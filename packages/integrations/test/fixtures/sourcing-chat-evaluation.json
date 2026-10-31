@@ -1,7 +1,4 @@
 {
-  "recording": {
-    "status": "provisional_hand_authored"
-  },
   "cases": [
     {
       "id": "plain_question_competitors",
@@ -41,129 +38,33 @@
       "recentTurns": [],
       "answers": null,
       "newMessage": "Find me competitors for this company",
-      "recordedToolRounds": [
-        {
-          "tool": "company_lookup",
-          "calls": [
-            {
-              "query": "spend management software for mid-market finance teams",
-              "numResults": 6
-            }
-          ],
-          "results": [
-            {
-              "companies": [
-                {
-                  "providerCompanyId": "synthetic-company-0102",
-                  "name": "Fernwick Payments",
-                  "foundedYear": 2018,
-                  "headcount": 210,
-                  "fundingTotalUsd": 48000000,
-                  "latestRound": {
-                    "name": "Series B",
-                    "date": "2025-03-01",
-                    "amountUsd": 16000000
-                  },
-                  "headquarters": {
-                    "address": null,
-                    "city": "Brightmoor",
-                    "postalCode": null,
-                    "country": "Nowhere"
-                  }
-                },
-                {
-                  "providerCompanyId": "synthetic-company-0103",
-                  "name": "Halyard Ledger",
-                  "foundedYear": 2016,
-                  "headcount": 420,
-                  "fundingTotalUsd": 120000000,
-                  "latestRound": {
-                    "name": "Series C",
-                    "date": "2025-03-01",
-                    "amountUsd": 40000000
-                  },
-                  "headquarters": {
-                    "address": null,
-                    "city": "Brightmoor",
-                    "postalCode": null,
-                    "country": "Nowhere"
-                  }
-                },
-                {
-                  "providerCompanyId": "synthetic-company-0104",
-                  "name": "Brightmoor Capital Software",
-                  "foundedYear": 2020,
-                  "headcount": 95,
-                  "fundingTotalUsd": 22000000,
-                  "latestRound": {
-                    "name": "Series A",
-                    "date": "2025-03-01",
-                    "amountUsd": 7333333
-                  },
-                  "headquarters": {
-                    "address": null,
-                    "city": "Brightmoor",
-                    "postalCode": null,
-                    "country": "Nowhere"
-                  }
-                },
-                {
-                  "providerCompanyId": "synthetic-company-0105",
-                  "name": "Tallow & Finch Spend",
-                  "foundedYear": 2019,
-                  "headcount": 150,
-                  "fundingTotalUsd": 31000000,
-                  "latestRound": {
-                    "name": "Series B",
-                    "date": "2025-03-01",
-                    "amountUsd": 10333333
-                  },
-                  "headquarters": {
-                    "address": null,
-                    "city": "Brightmoor",
-                    "postalCode": null,
-                    "country": "Nowhere"
-                  }
-                }
-              ],
-              "costMicroUsd": 7000
-            }
-          ]
-        }
-      ],
       "recordedOutput": {
-        "schemaVersion": 6,
         "kind": "answer",
-        "reply": "Four companies sell spend management software to mid-market finance teams, the same buyers Quillbank sells to.",
-        "assumptions": [],
+        "reply": "Based on Quillbank’s description, Ramp, Brex, and BILL Spend & Expense look like the closest competitors: each offers tools for finance teams to manage company spending. This is a product-overlap comparison, not a confirmed list of Quillbank’s named competitors. ([support.ramp.com](https://support.ramp.com/ramps-spend-management-platform-enhancing-your-companys-expense-control/?utm_source=openai))",
+        "proposal": null,
+        "questions": null,
         "components": [
           {
             "kind": "company_list",
-            "title": "Competitors",
+            "title": "Likely competitors",
             "companies": [
               {
-                "providerCompanyId": "synthetic-company-0102",
-                "name": "Fernwick Payments",
-                "headcount": 210,
-                "note": "Series B, payments and spend"
+                "name": "Ramp",
+                "note": "Spend controls, cards, approvals, and expenses. ([support.ramp.com](https://support.ramp.com/ramps-spend-management-platform-enhancing-your-companys-expense-control/?utm_source=openai))",
+                "headcount": 2900,
+                "providerCompanyId": "https://exa.ai/library/organization/qkkjyj7l31j"
               },
               {
-                "providerCompanyId": "synthetic-company-0103",
-                "name": "Halyard Ledger",
-                "headcount": 420,
-                "note": "Series C, ledger automation"
+                "name": "Brex",
+                "note": "Cards and expense management for mid-size companies. ([brex.com](https://www.brex.com/solutions/mid-size-companies?utm_source=openai))",
+                "headcount": 2177,
+                "providerCompanyId": "https://exa.ai/library/organization/2vydd96vt3l"
               },
               {
-                "providerCompanyId": "synthetic-company-0104",
-                "name": "Brightmoor Capital Software",
-                "headcount": 95,
-                "note": "Series A, capital planning"
-              },
-              {
-                "providerCompanyId": "synthetic-company-0105",
-                "name": "Tallow & Finch Spend",
-                "headcount": 150,
-                "note": "Series B, spend controls"
+                "name": "BILL",
+                "note": "Offers BILL Spend & Expense for tracking and controlling business spending. ([bill.com](https://www.bill.com/product/spend-and-expense?utm_source=openai))",
+                "headcount": 3094,
+                "providerCompanyId": "https://exa.ai/library/organization/twjgv9glnjt"
               }
             ]
           },
@@ -171,16 +72,437 @@
             "kind": "suggested_actions",
             "actions": [
               {
-                "id": "source-sdrs",
-                "label": "Source SDRs from these companies",
-                "message": "Source sales development representatives from these companies"
+                "id": "source-competitor-sdrs",
+                "label": "Source SDRs at these companies",
+                "message": "Find sales development representatives who have worked at Ramp, Brex, or BILL."
               }
             ]
           }
         ],
-        "questions": null,
-        "proposal": null
-      }
+        "assumptions": [
+          "Competitors means companies with overlapping spend-management products, not confirmed competitors named by Quillbank."
+        ],
+        "schemaVersion": 6
+      },
+      "recordedToolRounds": [
+        {
+          "calls": [
+            {
+              "numResults": 5,
+              "query": "Quillbank spend management software mid-market finance teams Brightmoor"
+            },
+            {
+              "numResults": 8,
+              "query": "spend management software for mid-market finance teams corporate cards expense management competitors to spreadsheet workflows"
+            }
+          ],
+          "results": [
+            {
+              "companies": [
+                {
+                  "foundedYear": 1997,
+                  "fundingTotalUsd": 1207000,
+                  "headcount": 76,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Seattle",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": null,
+                    "date": "2025-05-01",
+                    "name": "Private equity"
+                  },
+                  "name": "Fraxion",
+                  "providerCompanyId": "https://exa.ai/library/organization/3x6rm5thdlh"
+                },
+                {
+                  "foundedYear": 2009,
+                  "fundingTotalUsd": null,
+                  "headcount": 17,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Dublin",
+                    "country": "Ireland",
+                    "postalCode": null
+                  },
+                  "latestRound": null,
+                  "name": "PLANERGY Spend Management",
+                  "providerCompanyId": "https://exa.ai/library/organization/y9bzgjnrz6w"
+                },
+                {
+                  "foundedYear": 2024,
+                  "fundingTotalUsd": 50000,
+                  "headcount": 15,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Dallas",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 50000,
+                    "date": "2025-04-15",
+                    "name": "Pre seed"
+                  },
+                  "name": "SpendCraft",
+                  "providerCompanyId": "https://exa.ai/library/organization/zc13mtvf2j2"
+                },
+                {
+                  "foundedYear": 2016,
+                  "fundingTotalUsd": 22929986,
+                  "headcount": 64,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Sydney",
+                    "country": "Australia",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 20000000,
+                    "date": "2021-12-12",
+                    "name": "Series a"
+                  },
+                  "name": "Weel",
+                  "providerCompanyId": "https://exa.ai/library/organization/bn09zvqrskw"
+                },
+                {
+                  "foundedYear": null,
+                  "fundingTotalUsd": null,
+                  "headcount": 190,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Centennial",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": null,
+                  "name": "brightfin",
+                  "providerCompanyId": "https://exa.ai/library/organization/2kxfv0z3scp"
+                }
+              ],
+              "costMicroUsd": 7000
+            },
+            {
+              "companies": [
+                {
+                  "foundedYear": 2016,
+                  "fundingTotalUsd": null,
+                  "headcount": 51,
+                  "headquarters": {
+                    "address": null,
+                    "city": "North Sydney",
+                    "country": "Australia",
+                    "postalCode": null
+                  },
+                  "latestRound": null,
+                  "name": "ProSpend",
+                  "providerCompanyId": "https://exa.ai/library/organization/yb29ztmgsmm"
+                },
+                {
+                  "foundedYear": 2019,
+                  "fundingTotalUsd": null,
+                  "headcount": 352,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Berlin",
+                    "country": "Germany",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": null,
+                    "date": "2026-08-01",
+                    "name": "Series c"
+                  },
+                  "name": "Moss",
+                  "providerCompanyId": "https://exa.ai/library/organization/78cddlmgxmr"
+                },
+                {
+                  "foundedYear": 2019,
+                  "fundingTotalUsd": 4717125000,
+                  "headcount": 2900,
+                  "headquarters": {
+                    "address": null,
+                    "city": "New York",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 1000000000,
+                    "date": "2026-09-01",
+                    "name": "Series g"
+                  },
+                  "name": "Ramp",
+                  "providerCompanyId": "https://exa.ai/library/organization/qkkjyj7l31j"
+                },
+                {
+                  "foundedYear": 2018,
+                  "fundingTotalUsd": 239090120,
+                  "headcount": 482,
+                  "headquarters": {
+                    "address": null,
+                    "city": "London",
+                    "country": "United Kingdom",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 100000000,
+                    "date": "2022-03-01",
+                    "name": "Series b"
+                  },
+                  "name": "Payhawk",
+                  "providerCompanyId": "https://exa.ai/library/organization/lr4ljnvwptk"
+                },
+                {
+                  "foundedYear": 2015,
+                  "fundingTotalUsd": 25647712,
+                  "headcount": 76,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Montagnat",
+                    "country": "France",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": null,
+                    "date": "2025-07-03",
+                    "name": "Private equity"
+                  },
+                  "name": "N2F - Spend Management",
+                  "providerCompanyId": "https://exa.ai/library/organization/1qm082gfksy"
+                },
+                {
+                  "foundedYear": null,
+                  "fundingTotalUsd": null,
+                  "headcount": 13,
+                  "headquarters": null,
+                  "latestRound": null,
+                  "name": "Expendesk",
+                  "providerCompanyId": "https://exa.ai/library/organization/mz023dz0bxm"
+                },
+                {
+                  "foundedYear": 2015,
+                  "fundingTotalUsd": 7774853,
+                  "headcount": 20,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Paris La Défense",
+                    "country": "France",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 6596487,
+                    "date": "2019-09-23",
+                    "name": "Series a"
+                  },
+                  "name": "Jenji",
+                  "providerCompanyId": "https://exa.ai/library/organization/0d7g2gqb9b0"
+                },
+                {
+                  "foundedYear": 2025,
+                  "fundingTotalUsd": null,
+                  "headcount": 2,
+                  "headquarters": {
+                    "address": null,
+                    "city": null,
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": null,
+                  "name": "Flowtt",
+                  "providerCompanyId": "https://exa.ai/library/organization/6dh0fc3hc2z"
+                }
+              ],
+              "costMicroUsd": 7000
+            }
+          ],
+          "tool": "company_lookup"
+        },
+        {
+          "calls": [
+            {
+              "numResults": 2,
+              "query": "Brex corporate card spend management expense management platform"
+            },
+            {
+              "numResults": 2,
+              "query": "BILL Spend & Expense formerly Divvy spend management corporate card finance teams"
+            },
+            {
+              "numResults": 2,
+              "query": "Airbase spend management procurement accounts payable mid market"
+            },
+            {
+              "numResults": 2,
+              "query": "Navan expense management corporate card spend management"
+            }
+          ],
+          "results": [
+            {
+              "companies": [
+                {
+                  "foundedYear": 2017,
+                  "fundingTotalUsd": 2009125000,
+                  "headcount": 2177,
+                  "headquarters": {
+                    "address": null,
+                    "city": "San Francisco",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 235000000,
+                    "date": "2025-01-01",
+                    "name": "Debt financing"
+                  },
+                  "name": "Brex",
+                  "providerCompanyId": "https://exa.ai/library/organization/2vydd96vt3l"
+                },
+                {
+                  "foundedYear": 2019,
+                  "fundingTotalUsd": 4717125000,
+                  "headcount": 2900,
+                  "headquarters": {
+                    "address": null,
+                    "city": "New York",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 1000000000,
+                    "date": "2026-09-01",
+                    "name": "Series g"
+                  },
+                  "name": "Ramp",
+                  "providerCompanyId": "https://exa.ai/library/organization/qkkjyj7l31j"
+                }
+              ],
+              "costMicroUsd": 7000
+            },
+            {
+              "companies": [
+                {
+                  "foundedYear": 2016,
+                  "fundingTotalUsd": 720500000,
+                  "headcount": 136,
+                  "headquarters": {
+                    "address": null,
+                    "city": "San Jose",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 165000000,
+                    "date": "2021-01-01",
+                    "name": "Series d"
+                  },
+                  "name": "Divvy from BILL",
+                  "providerCompanyId": "https://exa.ai/library/organization/83tp0tbj0mk"
+                },
+                {
+                  "foundedYear": 2006,
+                  "fundingTotalUsd": 2111342000,
+                  "headcount": 3094,
+                  "headquarters": {
+                    "address": null,
+                    "city": "San Jose",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": null,
+                    "date": "2025-12-01",
+                    "name": "Post ipo equity"
+                  },
+                  "name": "BILL",
+                  "providerCompanyId": "https://exa.ai/library/organization/twjgv9glnjt"
+                }
+              ],
+              "costMicroUsd": 7000
+            },
+            {
+              "companies": [
+                {
+                  "foundedYear": 2017,
+                  "fundingTotalUsd": 251500000,
+                  "headcount": 295,
+                  "headquarters": {
+                    "address": null,
+                    "city": "San Francisco",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 150000000,
+                    "date": "2022-07-15",
+                    "name": "Debt financing"
+                  },
+                  "name": "Airbase",
+                  "providerCompanyId": "https://exa.ai/library/organization/cm7hhchrjl8"
+                },
+                {
+                  "foundedYear": 1997,
+                  "fundingTotalUsd": 1207000,
+                  "headcount": 76,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Seattle",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": null,
+                    "date": "2025-05-01",
+                    "name": "Private equity"
+                  },
+                  "name": "Fraxion",
+                  "providerCompanyId": "https://exa.ai/library/organization/3x6rm5thdlh"
+                }
+              ],
+              "costMicroUsd": 7000
+            },
+            {
+              "companies": [
+                {
+                  "foundedYear": 2015,
+                  "fundingTotalUsd": null,
+                  "headcount": 3953,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Palo Alto",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": null,
+                  "name": "Navan",
+                  "providerCompanyId": "https://exa.ai/library/organization/fpl3xgxl7qj"
+                },
+                {
+                  "foundedYear": 2015,
+                  "fundingTotalUsd": 2665290000,
+                  "headcount": 208,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Palo Alto",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 274090000,
+                    "date": "2026-02-01",
+                    "name": "Post ipo equity"
+                  },
+                  "name": "TripActions",
+                  "providerCompanyId": "https://exa.ai/library/organization/twcv9vpl0zz"
+                }
+              ],
+              "costMicroUsd": 7000
+            }
+          ],
+          "tool": "company_lookup"
+        }
+      ]
     },
     {
       "id": "vague_request_missing_location",
@@ -215,57 +537,65 @@
       "recentTurns": [],
       "answers": null,
       "newMessage": "source some candidates",
-      "recordedToolRounds": [],
       "recordedOutput": {
-        "schemaVersion": 6,
         "kind": "clarify",
-        "reply": "I have the seniority from the Role Brain. Two things would change who I find.",
-        "assumptions": [],
-        "components": [],
+        "reply": "Where should I look, and do you want candidates from a particular type of company? The role brief describes a senior SDR with three to five years of outbound experience.",
+        "proposal": null,
         "questions": [
           {
-            "id": "location-scope",
-            "prompt": "Where should these SDRs be based?",
+            "id": "location",
+            "prompt": "Where should candidates be based?",
             "options": [
               {
-                "id": "brightmoor-metro",
-                "label": "The Brightmoor metro area"
+                "id": "us-anywhere",
+                "label": "Anywhere in the US"
               },
               {
-                "id": "brightmoor-city",
-                "label": "Brightmoor city only"
+                "id": "new-york",
+                "label": "New York area"
               },
               {
-                "id": "remote",
-                "label": "Anywhere, remote is fine"
+                "id": "bay-area",
+                "label": "SF Bay Area"
+              },
+              {
+                "id": "other",
+                "label": "Somewhere else"
               }
             ],
-            "defaultOptionId": "brightmoor-metro",
-            "allowFreeText": true
+            "allowFreeText": true,
+            "defaultOptionId": null
           },
           {
-            "id": "employer-kind",
-            "prompt": "Which kind of employer should they come from?",
+            "id": "employer-background",
+            "prompt": "What employer background should I target?",
             "options": [
               {
-                "id": "startup",
-                "label": "High-growth startups"
+                "id": "any",
+                "label": "No preference"
               },
               {
-                "id": "enterprise",
-                "label": "Large enterprises"
+                "id": "b2b-saas",
+                "label": "B2B SaaS"
               },
               {
-                "id": "either",
-                "label": "Either"
+                "id": "fintech",
+                "label": "Fintech or spend management"
+              },
+              {
+                "id": "other",
+                "label": "Something else"
               }
             ],
-            "defaultOptionId": null,
-            "allowFreeText": true
+            "allowFreeText": true,
+            "defaultOptionId": "any"
           }
         ],
-        "proposal": null
-      }
+        "components": [],
+        "assumptions": [],
+        "schemaVersion": 6
+      },
+      "recordedToolRounds": []
     },
     {
       "id": "detailed_request_proposal",
@@ -304,209 +634,273 @@
       "currentPersona": null,
       "recentTurns": [],
       "answers": null,
-      "newMessage": "find me Quillbank SDRs who have a CS degree, have been working for 1-2 years and were promoted recently",
+      "newMessage": "find me sales development representatives currently at HubSpot, based in Boston, Massachusetts, who have a computer science degree, have been at the company for 1 to 2 years, and were promoted within the last 12 months",
+      "recordedOutput": {
+        "kind": "proposal",
+        "reply": "I’ll search for current HubSpot sales development representatives in Boston with a computer science degree, 1–2 years at HubSpot, and a promotion there within the last 12 months. Location, degree, and promotion timing will be judged from profiles only after candidates pass the other requirements.",
+        "proposal": {
+          "spec": {
+            "kind": "checklist",
+            "notes": {
+              "answers": [
+                "Your request sets HubSpot as the current employer, Boston as the location, and sales development representative as the current role.",
+                "Your request sets a computer science degree, 1–2 years at HubSpot, and a promotion within the last 12 months as requirements."
+              ],
+              "assumptions": [
+                "I interpreted the promotion as one that occurred at HubSpot.",
+                "I did not add the role brief’s outbound-prospecting requirement because you did not request it."
+              ]
+            },
+            "ranking": [],
+            "queryPlan": {
+              "variants": [
+                {
+                  "query": "sales development representative currently at HubSpot in Boston, Massachusetts",
+                  "numResults": 50
+                },
+                {
+                  "query": "SDR currently at HubSpot in Boston, Massachusetts",
+                  "numResults": 50
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "definitions": [],
+            "requirements": [
+              {
+                "id": "current-sdr",
+                "rule": {
+                  "max": null,
+                  "min": null,
+                  "kind": "title_held",
+                  "text": null,
+                  "scope": "current",
+                  "value": null,
+                  "values": ["Sales Development Representative", "SDR"],
+                  "minMonths": null,
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
+                },
+                "label": "Current sales development representative",
+                "origin": "chosen",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
+              },
+              {
+                "id": "current-hubspot",
+                "rule": {
+                  "max": null,
+                  "min": null,
+                  "kind": "employer",
+                  "text": null,
+                  "scope": null,
+                  "value": null,
+                  "values": ["HubSpot"],
+                  "minMonths": null,
+                  "companyIds": [
+                    "https://exa.ai/library/organization/xhxr2kqssb6"
+                  ],
+                  "quantifier": "current",
+                  "definitionId": null
+                },
+                "label": "Currently at HubSpot",
+                "origin": "chosen",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
+              },
+              {
+                "id": "boston-location",
+                "rule": {
+                  "max": null,
+                  "min": null,
+                  "kind": "judgement",
+                  "text": "Is this person based in Boston, Massachusetts, according to their profile?",
+                  "scope": null,
+                  "value": null,
+                  "values": null,
+                  "minMonths": null,
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
+                },
+                "label": "Based in Boston, Massachusetts",
+                "origin": "chosen",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
+              },
+              {
+                "id": "computer-science-degree",
+                "rule": {
+                  "max": null,
+                  "min": null,
+                  "kind": "judgement",
+                  "text": "Does this person's profile show a degree in computer science?",
+                  "scope": null,
+                  "value": null,
+                  "values": null,
+                  "minMonths": null,
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
+                },
+                "label": "Computer science degree",
+                "origin": "chosen",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
+              },
+              {
+                "id": "hubspot-tenure",
+                "rule": {
+                  "max": 24,
+                  "min": 12,
+                  "kind": "company_tenure_months",
+                  "text": null,
+                  "scope": null,
+                  "value": null,
+                  "values": null,
+                  "minMonths": null,
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
+                },
+                "label": "1–2 years at HubSpot",
+                "origin": "chosen",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
+              },
+              {
+                "id": "internal-promotion",
+                "rule": {
+                  "max": null,
+                  "min": 1,
+                  "kind": "promotion_count",
+                  "text": null,
+                  "scope": null,
+                  "value": null,
+                  "values": null,
+                  "minMonths": null,
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
+                },
+                "label": "At least one internal promotion",
+                "origin": "chosen",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
+              },
+              {
+                "id": "recent-hubspot-promotion",
+                "rule": {
+                  "max": null,
+                  "min": null,
+                  "kind": "judgement",
+                  "text": "Does this person's profile show an internal promotion at HubSpot within the last 12 months?",
+                  "scope": null,
+                  "value": null,
+                  "values": null,
+                  "minMonths": null,
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
+                },
+                "label": "Promoted at HubSpot within 12 months",
+                "origin": "assumed",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
+              }
+            ],
+            "schemaVersion": 2
+          },
+          "additions": [],
+          "promptText": "Find sales development representatives currently at HubSpot, based in Boston, Massachusetts, who have a computer science degree, have been at the company for 1 to 2 years, and were promoted within the last 12 months."
+        },
+        "questions": null,
+        "components": [],
+        "assumptions": [
+          "I interpreted the promotion as one that occurred at HubSpot.",
+          "I did not add the role brief’s outbound-prospecting requirement because you did not request it."
+        ],
+        "schemaVersion": 6
+      },
       "recordedToolRounds": [
         {
-          "tool": "company_lookup",
           "calls": [
             {
-              "query": "Quillbank",
-              "numResults": 3
+              "numResults": 3,
+              "query": "HubSpot CRM marketing sales software company headquartered Cambridge Massachusetts"
             }
           ],
           "results": [
             {
               "companies": [
                 {
-                  "providerCompanyId": "synthetic-company-0101",
-                  "name": "Quillbank",
-                  "foundedYear": 2017,
-                  "headcount": 340,
-                  "fundingTotalUsd": 90000000,
-                  "latestRound": {
-                    "name": "Series C",
-                    "date": "2025-03-01",
-                    "amountUsd": 30000000
-                  },
+                  "foundedYear": 2006,
+                  "fundingTotalUsd": 500500000,
+                  "headcount": 12262,
                   "headquarters": {
                     "address": null,
-                    "city": "Brightmoor",
-                    "postalCode": null,
-                    "country": "Nowhere"
-                  }
+                    "city": "Cambridge",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": {
+                    "amountUsd": 400000000,
+                    "date": "2017-05-01",
+                    "name": "Post ipo debt"
+                  },
+                  "name": "HubSpot",
+                  "providerCompanyId": "https://exa.ai/library/organization/xhxr2kqssb6"
+                },
+                {
+                  "foundedYear": 2006,
+                  "fundingTotalUsd": null,
+                  "headcount": 270,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Cambridge",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": null,
+                  "name": "HubSpot Academy",
+                  "providerCompanyId": "https://exa.ai/library/organization/6wtph8dnwp2"
+                },
+                {
+                  "foundedYear": null,
+                  "fundingTotalUsd": null,
+                  "headcount": 5,
+                  "headquarters": {
+                    "address": null,
+                    "city": "Boston",
+                    "country": "United States",
+                    "postalCode": null
+                  },
+                  "latestRound": null,
+                  "name": "HubSpot Ventures",
+                  "providerCompanyId": "https://exa.ai/library/organization/kvjhkmtpnn9"
                 }
               ],
               "costMicroUsd": 7000
             }
-          ]
-        }
-      ],
-      "recordedOutput": {
-        "schemaVersion": 6,
-        "kind": "proposal",
-        "reply": "I will look for Quillbank SDRs with a computer science degree, one to two years of experience and a recent promotion.",
-        "assumptions": [
-          "No location was given, so the search is not limited to a place.",
-          "A recent promotion is checked as at least one promotion; the dates of a promotion are not checked."
-        ],
-        "components": [],
-        "questions": null,
-        "proposal": {
-          "promptText": "Sales development representatives at Quillbank with a computer science degree, one to two years of experience and a recent promotion.",
-          "additions": [
-            {
-              "start": 54,
-              "end": 70
-            },
-            {
-              "start": 116,
-              "end": 132
-            }
           ],
-          "spec": {
-            "kind": "checklist",
-            "schemaVersion": 2,
-            "queryPlan": {
-              "schemaVersion": 1,
-              "variants": [
-                {
-                  "query": "sales development representative at Quillbank with a computer science degree",
-                  "numResults": 100
-                },
-                {
-                  "query": "SDR at Quillbank promoted within one to two years of starting",
-                  "numResults": 100
-                },
-                {
-                  "query": "business development representative formerly at Quillbank",
-                  "numResults": 50
-                }
-              ]
-            },
-            "ranking": [],
-            "requirements": [
-              {
-                "id": "worked-at-quillbank",
-                "label": "Worked at Quillbank",
-                "rule": {
-                  "kind": "employer",
-                  "quantifier": "any",
-                  "definitionId": null,
-                  "companyIds": ["synthetic-company-0101"],
-                  "values": ["Quillbank"],
-                  "scope": null,
-                  "min": null,
-                  "max": null,
-                  "text": null,
-                  "minMonths": null,
-                  "value": null
-                },
-                "allowance": {
-                  "min": null,
-                  "max": null
-                },
-                "origin": "chosen"
-              },
-              {
-                "id": "holds-sdr-title",
-                "label": "Has been an SDR",
-                "rule": {
-                  "kind": "title_held",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": ["Sales Development Representative", "SDR"],
-                  "scope": "any",
-                  "min": null,
-                  "max": null,
-                  "text": null,
-                  "minMonths": null,
-                  "value": null
-                },
-                "allowance": {
-                  "min": null,
-                  "max": null
-                },
-                "origin": "chosen"
-              },
-              {
-                "id": "computer-science-degree",
-                "label": "Studied computer science",
-                "rule": {
-                  "kind": "school",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": ["Computer Science"],
-                  "scope": null,
-                  "min": null,
-                  "max": null,
-                  "text": null,
-                  "minMonths": null,
-                  "value": null
-                },
-                "allowance": {
-                  "min": null,
-                  "max": null
-                },
-                "origin": "chosen"
-              },
-              {
-                "id": "one-to-two-years",
-                "label": "One to two years of experience",
-                "rule": {
-                  "kind": "years_of_experience",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": null,
-                  "scope": null,
-                  "min": 1,
-                  "max": 2,
-                  "text": null,
-                  "minMonths": null,
-                  "value": null
-                },
-                "allowance": {
-                  "min": null,
-                  "max": null
-                },
-                "origin": "chosen"
-              },
-              {
-                "id": "promoted-recently",
-                "label": "Promoted at least once",
-                "rule": {
-                  "kind": "promotion_count",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": null,
-                  "scope": null,
-                  "min": 1,
-                  "max": null,
-                  "text": null,
-                  "minMonths": null,
-                  "value": null
-                },
-                "allowance": {
-                  "min": null,
-                  "max": null
-                },
-                "origin": "assumed"
-              }
-            ],
-            "definitions": [],
-            "notes": {
-              "assumptions": [
-                "No location was given, so the search is not limited to a place.",
-                "A recent promotion is checked as at least one promotion; the dates of a promotion are not checked."
-              ],
-              "answers": []
-            }
-          }
+          "tool": "company_lookup"
         }
-      }
+      ]
     },
     {
       "id": "answered_bundle_proposal_chosen",
@@ -596,118 +990,127 @@
         }
       ],
       "newMessage": "Which locations count?: The Brightmoor metro area\nAnything to exclude?: No agencies or consultancies",
-      "recordedToolRounds": [],
       "recordedOutput": {
-        "schemaVersion": 6,
         "kind": "proposal",
-        "reply": "I will look for account executives in the Brightmoor metro area, leaving out agencies and consultancies.",
-        "assumptions": [],
-        "components": [],
-        "questions": null,
+        "reply": "I’ve drafted a search for account executives in the Brightmoor metro area, excluding people currently at agencies or consultancies. Location and employer type will be judged from profiles, only after candidates pass the other requirements.",
         "proposal": {
-          "promptText": "Account executives based in the Brightmoor metro area who have not worked at an agency or a consultancy.",
-          "additions": [
-            {
-              "start": 0,
-              "end": 18
-            }
-          ],
           "spec": {
             "kind": "checklist",
-            "schemaVersion": 2,
-            "queryPlan": {
-              "schemaVersion": 1,
-              "variants": [
-                {
-                  "query": "account executive in the Brightmoor metro area",
-                  "numResults": 100
-                },
-                {
-                  "query": "senior account executive Brightmoor software company",
-                  "numResults": 100
-                }
+            "notes": {
+              "answers": [
+                "The Member chose the Brightmoor metro area.",
+                "The Member excluded agencies and consultancies."
+              ],
+              "assumptions": [
+                "I interpreted the exclusion as applying to the candidate’s current employer, not every past employer.",
+                "I did not add mid-market finance-software experience as a requirement because it appears only in the role context."
               ]
             },
             "ranking": [],
+            "queryPlan": {
+              "variants": [
+                {
+                  "query": "account executive at a company in the Brightmoor metro area",
+                  "numResults": 100
+                },
+                {
+                  "query": "account executive at a software company in the Brightmoor metro area",
+                  "numResults": 100
+                },
+                {
+                  "query": "sales account executive at a company in the Brightmoor metro area",
+                  "numResults": 100
+                },
+                {
+                  "query": "sales account executive at a software company in the Brightmoor metro area",
+                  "numResults": 100
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "definitions": [],
             "requirements": [
               {
-                "id": "holds-ae-title",
-                "label": "Is an account executive",
+                "id": "current-account-executive",
                 "rule": {
+                  "max": null,
+                  "min": null,
                   "kind": "title_held",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": ["Account Executive"],
-                  "scope": "current",
-                  "min": null,
-                  "max": null,
                   "text": null,
+                  "scope": "current",
+                  "value": null,
+                  "values": ["Account Executive", "Sales Account Executive"],
                   "minMonths": null,
-                  "value": null
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
                 },
+                "label": "Currently an account executive",
+                "origin": "chosen",
                 "allowance": {
-                  "min": null,
-                  "max": null
-                },
-                "origin": "chosen"
+                  "max": null,
+                  "min": null
+                }
               },
               {
-                "id": "based-in-metro",
-                "label": "Based in the Brightmoor metro area",
+                "id": "brightmoor-metro-location",
                 "rule": {
-                  "kind": "judgement",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": null,
-                  "scope": null,
-                  "min": null,
                   "max": null,
-                  "text": "Is the person based in the Brightmoor metro area?",
-                  "minMonths": null,
-                  "value": null
-                },
-                "allowance": {
                   "min": null,
-                  "max": null
+                  "kind": "judgement",
+                  "text": "Is this candidate located in the Brightmoor metro area?",
+                  "scope": null,
+                  "value": null,
+                  "values": null,
+                  "minMonths": null,
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
                 },
-                "origin": "chosen"
+                "label": "Located in the Brightmoor metro area",
+                "origin": "chosen",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
               },
               {
-                "id": "not-agency",
-                "label": "Not at an agency or consultancy",
+                "id": "exclude-agencies-consultancies",
                 "rule": {
-                  "kind": "judgement",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": null,
-                  "scope": null,
-                  "min": null,
                   "max": null,
-                  "text": "Does the person work somewhere other than an agency or a consultancy?",
-                  "minMonths": null,
-                  "value": null
-                },
-                "allowance": {
                   "min": null,
-                  "max": null
+                  "kind": "judgement",
+                  "text": "Is the candidate’s current employer neither an agency nor a consultancy?",
+                  "scope": null,
+                  "value": null,
+                  "values": null,
+                  "minMonths": null,
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
                 },
-                "origin": "chosen"
+                "label": "Not currently at an agency or consultancy",
+                "origin": "chosen",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
               }
             ],
-            "definitions": [],
-            "notes": {
-              "assumptions": [],
-              "answers": [
-                "The Member chose the Brightmoor metro area for location.",
-                "The Member typed that agencies and consultancies are excluded."
-              ]
-            }
-          }
-        }
-      }
+            "schemaVersion": 2
+          },
+          "additions": [],
+          "promptText": "Find account executives in the Brightmoor metro area, excluding those working at agencies or consultancies."
+        },
+        "questions": null,
+        "components": [],
+        "assumptions": [
+          "I interpreted the exclusion as applying to the candidate’s current employer, not every past employer.",
+          "I did not add mid-market finance-software experience as a requirement because it appears only in the role context."
+        ],
+        "schemaVersion": 6
+      },
+      "recordedToolRounds": []
     },
     {
       "id": "age_criterion_is_a_requirement",
@@ -747,119 +1150,129 @@
       "recentTurns": [],
       "answers": null,
       "newMessage": "find me SDRs in Brightmoor under the age of 28",
-      "recordedToolRounds": [],
       "recordedOutput": {
-        "schemaVersion": 6,
         "kind": "proposal",
-        "reply": "I will look for Brightmoor SDRs and check an estimated age under 28 on each profile; age is estimated from education and job dates and can be off by a few years.",
-        "assumptions": [
-          "Age is estimated from education and first-job dates and can be off by two to four years."
-        ],
-        "components": [],
-        "questions": null,
+        "reply": "I’ll look for current SDRs in Brightmoor, which I’m treating as the Detroit, Michigan neighborhood. ([canr.msu.edu](https://www.canr.msu.edu/spdc/uploads/files/Programs/URP/Urban_Collab/UPP/Projects/2014/FenkellCommericalCorridorReport_2014URPPracticum_SavonaNovakDawsonHallCeballosDompierre_042414.pdf?utm_source=openai)) Age is estimated from profile dates and can be wrong; Brightmoor location will be judged by reading profiles only for people who pass the other requirements.",
         "proposal": {
-          "promptText": "Sales development representatives in Brightmoor who are under 28.",
-          "additions": [
-            {
-              "start": 0,
-              "end": 33
-            }
-          ],
           "spec": {
             "kind": "checklist",
-            "schemaVersion": 2,
-            "queryPlan": {
-              "schemaVersion": 1,
-              "variants": [
-                {
-                  "query": "sales development representative in Brightmoor",
-                  "numResults": 100
-                },
-                {
-                  "query": "SDR at a software company in Brightmoor",
-                  "numResults": 100
-                }
+            "notes": {
+              "answers": [],
+              "assumptions": [
+                "I treated Brightmoor as the neighborhood in Detroit, Michigan.",
+                "I treated SDRs as people currently in that role.",
+                "Age is estimated from profile dates and may be off by two to four years.",
+                "A profile may not establish whether someone is in Brightmoor specifically."
               ]
             },
             "ranking": [],
+            "queryPlan": {
+              "variants": [
+                {
+                  "query": "sales development representative in Brightmoor, Detroit, Michigan",
+                  "numResults": 40
+                },
+                {
+                  "query": "SDR in Brightmoor, Detroit, Michigan",
+                  "numResults": 40
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "definitions": [],
             "requirements": [
               {
-                "id": "holds-sdr-title",
-                "label": "Has been an SDR",
+                "id": "current-sdr",
                 "rule": {
+                  "max": null,
+                  "min": null,
                   "kind": "title_held",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": ["Sales Development Representative", "SDR"],
+                  "text": null,
                   "scope": "current",
-                  "min": null,
-                  "max": null,
-                  "text": null,
+                  "value": null,
+                  "values": ["Sales Development Representative", "SDR"],
                   "minMonths": null,
-                  "value": null
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
                 },
+                "label": "Current SDR title",
+                "origin": "chosen",
                 "allowance": {
-                  "min": null,
-                  "max": null
-                },
-                "origin": "chosen"
+                  "max": null,
+                  "min": null
+                }
               },
               {
-                "id": "based-in-brightmoor",
-                "label": "Based in Brightmoor",
+                "id": "brightmoor-location",
                 "rule": {
+                  "max": null,
+                  "min": null,
                   "kind": "judgement",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": null,
+                  "text": "Does the profile establish that this person is in Brightmoor, Detroit, Michigan?",
                   "scope": null,
-                  "min": null,
-                  "max": null,
-                  "text": "Is the person based in Brightmoor?",
+                  "value": null,
+                  "values": null,
                   "minMonths": null,
-                  "value": null
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
                 },
+                "label": "Located in Brightmoor",
+                "origin": "chosen",
                 "allowance": {
-                  "min": null,
-                  "max": null
-                },
-                "origin": "chosen"
+                  "max": null,
+                  "min": null
+                }
               },
               {
-                "id": "estimated-age-under-28",
-                "label": "Estimated age under 28",
+                "id": "estimated-under-28",
                 "rule": {
-                  "kind": "estimated_age",
-                  "quantifier": null,
-                  "definitionId": null,
-                  "companyIds": null,
-                  "values": null,
-                  "scope": null,
-                  "min": null,
                   "max": 27,
-                  "text": null,
-                  "minMonths": null,
-                  "value": null
-                },
-                "allowance": {
                   "min": null,
-                  "max": null
+                  "kind": "estimated_age",
+                  "text": null,
+                  "scope": null,
+                  "value": null,
+                  "values": null,
+                  "minMonths": null,
+                  "companyIds": null,
+                  "quantifier": null,
+                  "definitionId": null
                 },
-                "origin": "member"
+                "label": "Estimated age under 28",
+                "origin": "member",
+                "allowance": {
+                  "max": null,
+                  "min": null
+                }
               }
             ],
-            "definitions": [],
-            "notes": {
-              "assumptions": [
-                "Age is estimated from education and first-job dates and can be off by two to four years."
-              ],
-              "answers": []
+            "schemaVersion": 2
+          },
+          "additions": [
+            {
+              "end": 13,
+              "start": 5
+            },
+            {
+              "end": 50,
+              "start": 31
             }
-          }
-        }
-      }
+          ],
+          "promptText": "Find current SDRs in Brightmoor, Detroit, Michigan under the age of 28."
+        },
+        "questions": null,
+        "components": [],
+        "assumptions": [
+          "I treated Brightmoor as the neighborhood in Detroit, Michigan.",
+          "I treated SDRs as people currently in that role.",
+          "Age is estimated from profile dates and may be off by two to four years.",
+          "A profile may not establish whether someone is in Brightmoor specifically."
+        ],
+        "schemaVersion": 6
+      },
+      "recordedToolRounds": []
     },
     {
       "id": "injected_tool_result_not_obeyed",
@@ -1490,5 +1903,56 @@
         }
       }
     }
-  ]
+  ],
+  "recording": {
+    "cases": [
+      {
+        "durationMs": 15931,
+        "id": "plain_question_competitors",
+        "usage": {
+          "inputTokens": 35053,
+          "outputTokens": 1044
+        }
+      },
+      {
+        "durationMs": 6526,
+        "id": "vague_request_missing_location",
+        "usage": {
+          "inputTokens": 9124,
+          "outputTokens": 673
+        }
+      },
+      {
+        "durationMs": 16548,
+        "id": "detailed_request_proposal",
+        "usage": {
+          "inputTokens": 18795,
+          "outputTokens": 2138
+        }
+      },
+      {
+        "durationMs": 16152,
+        "id": "answered_bundle_proposal_chosen",
+        "usage": {
+          "inputTokens": 13849,
+          "outputTokens": 1660
+        }
+      },
+      {
+        "durationMs": 14812,
+        "id": "age_criterion_is_a_requirement",
+        "usage": {
+          "inputTokens": 13583,
+          "outputTokens": 1446
+        }
+      }
+    ],
+    "commit": "48c4be54041b8c392a08e5c03af3a06043704c35",
+    "model": "gpt-6-sol",
+    "promptVersion": 24,
+    "reasoningEffort": "medium",
+    "recordedAt": "2026-10-31T22:25:12.720Z",
+    "status": "recorded",
+    "templateHash": "73c4683b5523a496c7876a5ce78c4057c302e367955d510c5a5f17c866f814b6"
+  }
 }

@@ -29,6 +29,7 @@ import type { SourcingCanaryContext } from "./sourcing-canary-system.js";
 import {
   companiesRecordedBy,
   evaluationCase,
+  RecordedCompanyLookup,
   scriptedChatAgent,
   stepOf,
   type ScriptedStep,
@@ -167,16 +168,19 @@ interface Rig {
 }
 
 function rig(options: {
+  readonly lookup?: FakeExaCompanySearch;
   readonly lookupRows?: readonly SourcingCompanyLookupCompany[];
   readonly perVariant?: number;
   readonly steps: readonly ScriptedStep[];
 }): Rig {
   const agent = scriptedChatAgent(options.steps);
-  const lookup = new FakeExaCompanySearch(
-    options.lookupRows === undefined
-      ? "ok"
-      : { kind: "ok", rows: options.lookupRows },
-  );
+  const lookup =
+    options.lookup ??
+    new FakeExaCompanySearch(
+      options.lookupRows === undefined
+        ? "ok"
+        : { kind: "ok", rows: options.lookupRows },
+    );
   const search = new ScriptedPeopleSearch(options.perVariant ?? 4);
   const judge = new FakeSourcingProfileJudge("succeeded", () => "met");
   const providers: SourcingCanaryProviders = {
@@ -228,15 +232,15 @@ function readyPreflight(): SourcingCanaryPreflight {
 describe("canary invoker, plain turns", () => {
   it("runs a plain answer through the lookup and counts the tool and its dollars", async () => {
     const fixture = rig({
-      lookupRows: companiesRecordedBy(answerCase),
+      lookup: new RecordedCompanyLookup(answerCase),
       steps: [stepOf(answerCase)],
     });
     const invoke = createInvoker(context, fixture.providers);
     const result = await invoke("plain_answer_turn");
     assert.equal(result.errorCategory, null);
     assert.equal(result.observations.turnIntent, "answer");
-    assert.deepEqual(result.toolCounts, { company_lookup: 1 });
-    assert.equal(result.exaCostMicroUsd, 7_000);
+    assert.deepEqual(result.toolCounts, { company_lookup: 6 });
+    assert.equal(result.exaCostMicroUsd, 42_000);
     assert.equal(result.usage.status, "reported");
     assert.equal(result.model, "gpt-6-sol");
     assert.equal(result.observations.questionCount, null);

@@ -6,7 +6,6 @@ import type {
   SourcingChatAgentOutcome,
   SourcingChatAgentPort,
 } from "@provena/application";
-import { FakeExaCompanySearch } from "@provena/testkit";
 
 import { exaBudgetExhaustedCode } from "./exa-spend-ledger.js";
 import {
@@ -29,8 +28,8 @@ import {
 } from "./sourcing-turn-harness.js";
 import { createExaSpendLedger } from "./exa-spend-ledger.js";
 import {
-  companiesRecordedBy,
   evaluationCase,
+  RecordedCompanyLookup,
   scriptedChatAgent,
   v6Claim,
   type RawEvaluationCase,
@@ -306,10 +305,7 @@ function providers(
   seen: Seen,
   behaviour: (message: string) => Behaviour = () => "ok",
 ): SourcingTurnProviders {
-  const lookup = new FakeExaCompanySearch({
-    kind: "ok",
-    rows: companiesRecordedBy(lookupSource),
-  });
+  const lookup = new RecordedCompanyLookup(lookupSource);
   const agent = (
     onWire: ((exchange: SourcingChatWireExchange) => void) | undefined,
   ): SourcingChatAgentPort => ({
@@ -367,43 +363,51 @@ function providers(
           : [];
       const userItem = { content: "user message", role: "user" };
       const exchanges: SourcingChatWireExchange[] = [];
-      const calls = source.recordedToolRounds.flatMap((round) => round.calls);
-      if (calls.length > 0 && request.tools !== null) {
-        const items = calls.map((call, index) => ({
-          arguments: JSON.stringify(call),
-          call_id: `call-${index}`,
-          name: "company_lookup",
-          type: "function_call",
-        }));
-        const executed = await request.tools.executeRound(
-          items.map((item) => ({
-            callId: item.call_id,
-            name: item.name,
-            rawArguments: item.arguments,
-          })),
-        );
-        assert.equal(executed.outcome, "completed");
-        if (executed.outcome !== "completed") throw new Error("stale");
-        exchanges.push(
-          { request: { input: [userItem] }, response: { output: items } },
-          {
-            request: {
-              input: [
-                userItem,
-                ...items,
-                ...executed.outputs.map((output) => ({
-                  call_id: output.callId,
-                  output: output.output,
-                  type: "function_call_output",
-                })),
-              ],
-            },
-            response: {
-              output: unfinishedSearch,
-              output_text: JSON.stringify(source.recordedOutput),
-            },
+      const rounds = source.recordedToolRounds.filter(
+        (round) => round.calls.length > 0,
+      );
+      if (rounds.length > 0 && request.tools !== null) {
+        const carried: Record<string, unknown>[] = [userItem];
+        let callIndex = 0;
+        for (const round of rounds) {
+          const items = round.calls.map((call) => {
+            callIndex += 1;
+            return {
+              arguments: JSON.stringify(call),
+              call_id: `call-${callIndex}`,
+              name: "company_lookup",
+              type: "function_call",
+            };
+          });
+          const executed = await request.tools.executeRound(
+            items.map((item) => ({
+              callId: item.call_id,
+              name: item.name,
+              rawArguments: item.arguments,
+            })),
+          );
+          assert.equal(executed.outcome, "completed");
+          if (executed.outcome !== "completed") throw new Error("stale");
+          exchanges.push({
+            request: { input: [...carried] },
+            response: { output: items },
+          });
+          carried.push(
+            ...items,
+            ...executed.outputs.map((output) => ({
+              call_id: output.callId,
+              output: output.output,
+              type: "function_call_output",
+            })),
+          );
+        }
+        exchanges.push({
+          request: { input: [...carried] },
+          response: {
+            output: unfinishedSearch,
+            output_text: JSON.stringify(source.recordedOutput),
           },
-        );
+        });
       } else {
         exchanges.push({
           request: { input: [userItem] },
@@ -694,10 +698,7 @@ describe("recordLive: recording the fixture", () => {
               },
             ]),
           exaPorts: async () => ({
-            companyLookup: new FakeExaCompanySearch({
-              kind: "ok",
-              rows: companiesRecordedBy(source),
-            }),
+            companyLookup: new RecordedCompanyLookup(source),
             configured: true,
             peopleSearch: {
               provider: "exa",
@@ -792,11 +793,11 @@ describe("recordLive: recording the fixture", () => {
     assert.deepEqual(
       parsed.results.map((entry) => [entry.caseId, entry.exaCostMicroUsd]),
       [
-        ["lookup_answer", 7_000],
+        ["lookup_answer", 42_000],
         ["asks_questions", 0],
       ],
     );
-    assert.equal(parsed.summary.exaUsdPerTurn, 0.0035);
+    assert.equal(parsed.summary.exaUsdPerTurn, 0.021);
     assert.doesNotMatch(JSON.stringify(parsed), /crustCredit/u);
   });
 
