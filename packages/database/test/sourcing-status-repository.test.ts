@@ -44,6 +44,7 @@ function repository(rows: unknown) {
 
 const emptyRow = {
   activeRunId: null,
+  activeRunSource: null,
   activeRunStatus: null,
   otherThreadTurnActive: null,
   outcome: "actor_forbidden",
@@ -58,6 +59,8 @@ const emptyRow = {
   runPersistedRescoreBatches: null,
   runScoredCount: null,
   runStatus: null,
+  threadRunCostCapMicroUsd: null,
+  threadRunCostMicroUsd: null,
   threadRunId: null,
   threadRunMatchCount: null,
   threadRunNearMissCount: null,
@@ -65,8 +68,11 @@ const emptyRow = {
   threadRunPendingJudgementCount: null,
   threadRunPersistedPages: null,
   threadRunPoolTotalCount: null,
+  threadRunProvider: null,
+  threadRunQueryVariantCap: null,
   threadRunRecheckedCount: null,
   threadRunScannedCount: null,
+  threadRunSource: null,
   threadRunStatus: null,
   viewedThreadCurrentVersionId: null,
   viewedTurnId: null,
@@ -78,6 +84,7 @@ const emptyRow = {
 const loadedRow = {
   ...emptyRow,
   activeRunId: ids.activeRunId,
+  activeRunSource: "exa_search",
   activeRunStatus: "running",
   otherThreadTurnActive: true,
   outcome: "loaded",
@@ -92,6 +99,8 @@ const loadedRow = {
   runPersistedRescoreBatches: 1,
   runScoredCount: 7,
   runStatus: "evaluating",
+  threadRunCostCapMicroUsd: 2_500_000n,
+  threadRunCostMicroUsd: 97_000n,
   threadRunId: ids.activeRunId,
   threadRunMatchCount: 7,
   threadRunNearMissCount: 3,
@@ -99,8 +108,11 @@ const loadedRow = {
   threadRunPendingJudgementCount: 0,
   threadRunPersistedPages: 2,
   threadRunPoolTotalCount: 900,
+  threadRunProvider: "exa_search",
+  threadRunQueryVariantCap: 3,
   threadRunRecheckedCount: null,
   threadRunScannedCount: 40,
+  threadRunSource: "exa_search",
   threadRunStatus: "running",
   viewedThreadCurrentVersionId: ids.versionId,
   viewedTurnId: ids.turnId,
@@ -122,7 +134,11 @@ describe("sourcing status repository", () => {
     await expect(port.loadSourcingStatus(actor, query)).resolves.toEqual({
       outcome: "loaded",
       status: {
-        activeRun: { id: ids.activeRunId, status: "running" },
+        activeRun: {
+          id: ids.activeRunId,
+          source: "exa_search",
+          status: "running",
+        },
         otherThreadTurnActive: true,
         run: {
           completedAt,
@@ -140,6 +156,8 @@ describe("sourcing status repository", () => {
           status: "evaluating",
         },
         threadRun: {
+          costCapMicroUsd: 2_500_000,
+          costMicroUsd: 97_000,
           id: ids.activeRunId,
           matchCount: 7,
           nearMissCount: 3,
@@ -149,6 +167,7 @@ describe("sourcing status repository", () => {
           poolTotalCount: 900,
           recheckedCount: null,
           scannedCount: 40,
+          source: "exa_search",
           status: "running",
         },
         viewedThreadCurrentVersionId: ids.versionId,
@@ -169,6 +188,14 @@ describe("sourcing status repository", () => {
       ids.strategyId,
       ids.runId,
     ]);
+  });
+
+  it("reads the v2 door, not the v1 one", async () => {
+    const { execute, port } = repository([loadedRow]);
+    await port.loadSourcingStatus(actor, query);
+    const sql = execute.mock.calls[0]![0].join("?");
+    expect(sql).toContain("private.load_sourcing_status_v2(");
+    expect(sql).not.toContain("private.load_sourcing_status(");
   });
 
   it("reads a bare row when no thread or run was named", async () => {
@@ -224,6 +251,8 @@ describe("sourcing status repository", () => {
     const { port } = repository([
       {
         ...bareLoadedRow,
+        threadRunCostCapMicroUsd: null,
+        threadRunCostMicroUsd: 0n,
         threadRunId: ids.activeRunId,
         threadRunMatchCount: 1,
         threadRunNearMissCount: 1,
@@ -231,8 +260,11 @@ describe("sourcing status repository", () => {
         threadRunPendingJudgementCount: 0,
         threadRunPersistedPages: 0,
         threadRunPoolTotalCount: null,
+        threadRunProvider: "crust_search",
+        threadRunQueryVariantCap: null,
         threadRunRecheckedCount: 6,
         threadRunScannedCount: null,
+        threadRunSource: "crust_search",
         threadRunStatus: "running",
         viewedThreadCurrentVersionId: ids.versionId,
       },
@@ -250,6 +282,9 @@ describe("sourcing status repository", () => {
           poolTotalCount: null,
           recheckedCount: 6,
           scannedCount: null,
+          costCapMicroUsd: null,
+          costMicroUsd: 0,
+          source: "crust_search",
         },
       },
     });
@@ -318,6 +353,24 @@ describe("sourcing status repository", () => {
     ["a run field without a run", [{ ...loadedRow, runId: null }]],
     ["a search field without a search", [{ ...loadedRow, threadRunId: null }]],
     ["a search without its status", [{ ...loadedRow, threadRunStatus: null }]],
+    ["a search without its source", [{ ...loadedRow, threadRunSource: null }]],
+    [
+      "a search whose provider is not its source",
+      [{ ...loadedRow, threadRunProvider: "crust_search" }],
+    ],
+    ["a cost without a search", [{ ...loadedRow, threadRunId: null }]],
+    [
+      "an active run without its source",
+      [{ ...loadedRow, activeRunSource: null }],
+    ],
+    [
+      "a source for an active run that does not exist",
+      [{ ...loadedRow, activeRunId: null, activeRunStatus: null }],
+    ],
+    [
+      "an active run source outside the search set",
+      [{ ...loadedRow, activeRunSource: "linkedin_url_import" }],
+    ],
     ["a negative search count", [{ ...loadedRow, threadRunScannedCount: -1 }]],
     [
       "scoring figures on a run that is not evaluating",
@@ -361,9 +414,13 @@ describe("sourcing status repository", () => {
     const { port } = repository([
       {
         ...bareLoadedRow,
+        threadRunCostCapMicroUsd: null,
+        threadRunCostMicroUsd: 0n,
         threadRunId: ids.activeRunId,
         threadRunPendingJudgementCount: 0,
         threadRunPersistedPages: 0,
+        threadRunProvider: "exa_search",
+        threadRunSource: "exa_search",
         threadRunStatus: "running",
       },
     ]);

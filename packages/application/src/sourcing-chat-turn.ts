@@ -19,6 +19,7 @@ import {
   sourcingChatTurnEstimateSchema,
   sourcingCrustSearchSpecSchema,
   type SourcingChatAnswer,
+  type SourcingChatComponent,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
   type SourcingChatTurnEstimate,
@@ -553,6 +554,16 @@ export interface SourcingChatTurnPort {
   ) => Promise<StopSourcingChatTurnPortResult>;
 }
 
+/** PRO-481. What a stored turn is: the agent's four kinds, or `system` for a
+ * line the code wrote (a run's lifecycle) rather than the Member or the agent. */
+export type SourcingChatTurnIntent =
+  "acknowledge" | "answer" | "clarify" | "proposal" | "system";
+
+/** PRO-481. One component of a stored turn. `unsupported` stands for one this
+ * build cannot describe, so the transcript can say so. */
+export type SourcingChatTurnComponent =
+  SourcingChatComponent | Readonly<{ kind: "unsupported" }>;
+
 /** One stored turn, as the Sourcing tab's chat transcript needs it. */
 export type SourcingChatTurnSnapshot = Readonly<{
   agentReply: string | null;
@@ -565,14 +576,22 @@ export type SourcingChatTurnSnapshot = Readonly<{
   /** PRO-467. The number of the version this turn stood on. */
   baseVersionNumber: number | null;
   completedAt: Date | null;
+  /** PRO-481. Empty for a turn written before the Exa chat. */
+  components: readonly SourcingChatTurnComponent[];
+  /** PRO-481. What the turn spent, in millionths of a dollar. */
+  costMicroUsd: number;
   createdAt: Date;
+  /** PRO-481. The envelope version that wrote the turn; null before the Exa
+   * chat. A version of five or less is the Crust-era shape. */
+  envelopeVersion: number | null;
   errorCode: string | null;
   id: string;
   /** PRO-467. An `analysis` turn never has a result version or a question
    * bundle and is not part of the conversation; its member message is a fixed
    * sentence the UI never shows. */
   kind: SourcingChatTurnKind;
-  memberMessage: string;
+  /** Null only for a system turn, which no Member wrote. */
+  memberMessage: string | null;
   progressLabel: string;
   /** The looking_up label's bounded, sanitized query-name detail; null except
    * while `progressLabel` is `looking_up`. */
@@ -589,6 +608,8 @@ export type SourcingChatTurnSnapshot = Readonly<{
   questions: readonly SourcingChatQuestion[] | null;
   resultVersionId: string | null;
   status: SourcingChatTurnStatus;
+  /** PRO-481. Null for a turn written before the Exa chat. */
+  turnIntent: SourcingChatTurnIntent | null;
   /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
    * consulted; empty when no search ran. */
   webSources: readonly SourcingChatWebSource[];

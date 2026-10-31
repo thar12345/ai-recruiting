@@ -20,6 +20,7 @@
 import {
   forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
+  sourcingChatComponentSchema,
   sourcingChatQuestionsSchema,
   sourcingChatResolvedAnswersSchema,
   sourcingChatTurnEstimateSchema,
@@ -65,6 +66,8 @@ import {
 } from "./sourcing-search-compiler.ts";
 import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 import type {
+  SourcingChatTurnComponent,
+  SourcingChatTurnIntent,
   SourcingChatTurnSnapshot,
   SourcingChatTurnKind,
   SourcingChatTurnStatus,
@@ -95,6 +98,11 @@ export type SourcingStrategyVersionSnapshot = Readonly<{
   criteriaDisplayText: string;
   filtersDisplayText: string;
   id: string;
+  /** PRO-481. The persona text the Member approves; null for a version made
+   * before the Exa chat. */
+  promptText: string | null;
+  /** PRO-481. The search plan stored beside the spec, still opaque here. */
+  queryPlan: Readonly<Record<string, unknown>> | null;
   source: SourcingStrategyVersionSource;
   spec: SourcingSearchSpec;
   versionNumber: number;
@@ -109,12 +117,19 @@ export type SourcingStrategyApprovalSnapshot = Readonly<{
   versionNumber: number;
 }>;
 
+/** PRO-481. The provider behind a search run. */
+export type SourcingSearchRunSource = "crust_search" | "exa_search";
+
 /** F6. The Role's newest `crust_search` run, of any status -- the tab's Run
  * card reads its own status and counts from this, independently of whether
  * that run ever completed. */
 export type SourcingRunSummarySnapshot = Readonly<{
   batchSize: number;
   completedAt: Date | null;
+  /** PRO-481. Dollar cost so far and its cap, in millionths of a dollar. Both
+   * are zero or null for a Crust search, which spends credits instead. */
+  costCapMicroUsd: number | null;
+  costMicroUsd: number;
   createdAt: Date;
   failureCode: SourcingRunFailureCode | null;
   id: string;
@@ -137,6 +152,10 @@ export type SourcingRunSummarySnapshot = Readonly<{
   creditsKnown: boolean;
   stopReason: SourcingScanStopReason | null;
   pageCount: number;
+  /** PRO-481. How many query variants the run may try; null when uncapped. */
+  queryVariantCap: number | null;
+  /** PRO-481. Which provider ran the search. */
+  source: SourcingSearchRunSource;
   strategyVersionId: string;
   requirementPassCounts: readonly SourcingRunRequirementPassCount[];
   /** S5a (PRO-303). `null` for a run with no parent -- its own lineage root. */
@@ -184,6 +203,9 @@ export type SourcingChatThreadSnapshot = Readonly<{
   lastActivityAt: Date;
   /** The thread's compare-and-swap lock, which rename takes. */
   lockVersion: bigint;
+  /** PRO-481. The source of the thread's newest search run; null before any
+   * search. A `crust_search` run makes the thread read-only. */
+  newestRunSource: SourcingSearchRunSource | null;
   threadNumber: number;
   /** Null until the first message names the thread; read as "New chat". */
   title: string | null;
@@ -237,6 +259,8 @@ export type SourcingWorkspacePortVersion = Readonly<{
   criteriaDisplayText: string;
   filtersDisplayText: string;
   id: string;
+  promptText: string | null;
+  queryPlan: Readonly<Record<string, unknown>> | null;
   source: string;
   spec: unknown;
   versionNumber: number;
@@ -247,6 +271,8 @@ export type SourcingWorkspacePortVersion = Readonly<{
 export type SourcingWorkspacePortLatestRun = Readonly<{
   batchSize: number;
   completedAt: Date | null;
+  costCapMicroUsd: number | null;
+  costMicroUsd: number;
   createdAt: Date;
   failureCode: string | null;
   id: string;
@@ -268,6 +294,8 @@ export type SourcingWorkspacePortLatestRun = Readonly<{
   creditsKnown: boolean;
   stopReason: string | null;
   pageCount: number;
+  queryVariantCap: number | null;
+  source: string;
   strategyVersionId: string;
   requirementPassCounts: readonly Readonly<{
     id: string;
@@ -309,15 +337,23 @@ export type SourcingWorkspacePortTurn = Readonly<{
   baseVersionNumber: number | null;
   completedAt: Date | null;
   createdAt: Date;
+  /** PRO-481. The turn's generative components, each still to be parsed
+   * against `sourcingChatComponentSchema`. Null for a turn that wrote none. */
+  components: readonly Readonly<{ kind: string }>[] | null;
+  /** PRO-481. What the turn spent, in millionths of a dollar. */
+  costMicroUsd: number;
   /** S4 (PRO-304). Opaque jsonb the loader handed back, still to be parsed
    * against `sourcingChatTurnEstimateSchema`. Null for a turn that never
    * estimated, or whose estimate went stale. */
   estimate: unknown;
+  /** PRO-481. Null for a turn written before the Exa chat. */
+  envelopeVersion: number | null;
   errorCode: string | null;
   id: string;
   /** PRO-467. Narrowed to `message` or `analysis` when the snapshot is built. */
   kind: string;
-  memberMessage: string;
+  /** Null only for a system turn, which no Member wrote. */
+  memberMessage: string | null;
   /** F9 (PRO-259). Opaque jsonb the loader handed back, still to be parsed
    * against `sourcingChatTurnPreviewSchema`. Null for a turn nothing kept a
    * matching preview for. */
@@ -330,6 +366,8 @@ export type SourcingWorkspacePortTurn = Readonly<{
   questions: unknown;
   resultVersionId: string | null;
   status: string;
+  /** PRO-481. Null for a turn written before the Exa chat. */
+  turnIntent: string | null;
   /** F12 (PRO-262). Opaque jsonb array the loader handed back, still to be
    * parsed against `sourcingChatWebSourcesSchema`. Empty for a turn whose
    * hosted `web_search` rounds, if any, found nothing to keep. */
@@ -346,6 +384,7 @@ export type SourcingWorkspacePortThread = Readonly<{
   id: string;
   lastActivityAt: Date;
   lockVersion: bigint;
+  newestRunSource: string | null;
   threadNumber: number;
   title: string | null;
 }>;
@@ -789,6 +828,29 @@ function readTurnKind(value: string): SourcingChatTurnKind {
   return value;
 }
 
+function readSearchRunSource(value: string): SourcingSearchRunSource {
+  if (value !== "crust_search" && value !== "exa_search") {
+    throw new Error(`Unknown sourcing search run source: ${value}`);
+  }
+  return value;
+}
+
+const chatTurnIntents = Object.freeze([
+  "acknowledge",
+  "answer",
+  "clarify",
+  "proposal",
+  "system",
+] as const);
+
+function readTurnIntent(value: string | null): SourcingChatTurnIntent | null {
+  if (value === null) return null;
+  if (!(chatTurnIntents as readonly string[]).includes(value)) {
+    throw new Error(`Unknown sourcing chat turn intent: ${value}`);
+  }
+  return value as SourcingChatTurnIntent;
+}
+
 function readRunStatus(value: string): SourcingRunStatus {
   if (!(sourcingRunStatuses as readonly string[]).includes(value)) {
     throw new Error(`Unknown sourcing run status: ${value}`);
@@ -847,6 +909,8 @@ function toLatestRunSnapshot(
     completedAt: latestRun.completedAt,
     createdAt: latestRun.createdAt,
     companyCreditsUsedMilli: latestRun.companyCreditsUsedMilli,
+    costCapMicroUsd: latestRun.costCapMicroUsd,
+    costMicroUsd: latestRun.costMicroUsd,
     creditCapMilli: latestRun.creditCapMilli,
     creditsKnown: latestRun.creditsKnown,
     creditsUsedMilli: latestRun.creditsUsedMilli,
@@ -868,6 +932,7 @@ function toLatestRunSnapshot(
     pageCount: latestRun.pageCount,
     parentRunId: latestRun.parentRunId,
     poolTotalCount: latestRun.poolTotalCount,
+    queryVariantCap: latestRun.queryVariantCap,
     recheckedCount: latestRun.recheckedCount,
     requestedMatchCount: latestRun.requestedMatchCount,
     requirementPassCounts: latestRun.requirementPassCounts,
@@ -876,6 +941,7 @@ function toLatestRunSnapshot(
     returnedCount: latestRun.returnedCount,
     runNumber: latestRun.runNumber,
     scannedCount: latestRun.scannedCount,
+    source: readSearchRunSource(latestRun.source),
     status: readRunStatus(latestRun.status),
     stopReason: readScanStopReason(latestRun.stopReason),
     strategyVersionId: latestRun.strategyVersionId,
@@ -949,6 +1015,26 @@ function toAnalysisSnapshot(
   return sourcingStrategyAnalysisRecordSchema.parse(value);
 }
 
+/**
+ * PRO-481. Each stored component is parsed on its own. One this build cannot
+ * describe -- a kind from a later release, or a known kind whose body no longer
+ * fits its schema -- is kept as `unsupported` so the transcript says so instead
+ * of the whole page failing.
+ */
+function toComponentsSnapshot(
+  value: SourcingWorkspacePortTurn["components"],
+): readonly SourcingChatTurnComponent[] {
+  if (value === null) return Object.freeze([]);
+  return Object.freeze(
+    value.map((component): SourcingChatTurnComponent => {
+      const parsed = sourcingChatComponentSchema.safeParse(component);
+      return parsed.success
+        ? parsed.data
+        : Object.freeze({ kind: "unsupported" as const });
+    }),
+  );
+}
+
 function toTurnSnapshot(
   turn: SourcingWorkspacePortTurn,
 ): SourcingChatTurnSnapshot {
@@ -960,7 +1046,10 @@ function toTurnSnapshot(
     baseVersionId: turn.baseVersionId,
     baseVersionNumber: turn.baseVersionNumber,
     completedAt: turn.completedAt,
+    components: toComponentsSnapshot(turn.components),
+    costMicroUsd: turn.costMicroUsd,
     createdAt: turn.createdAt,
+    envelopeVersion: turn.envelopeVersion,
     estimate: toEstimateSnapshot(turn.estimate),
     errorCode: turn.errorCode,
     id: turn.id,
@@ -972,6 +1061,7 @@ function toTurnSnapshot(
     questions: toQuestionsSnapshot(turn.questions),
     resultVersionId: turn.resultVersionId,
     status: readTurnStatus(turn.status),
+    turnIntent: readTurnIntent(turn.turnIntent),
     webSources: toWebSourcesSnapshot(turn.webSources),
   });
 }
@@ -1007,6 +1097,10 @@ function toThreadSnapshot(
     id: thread.id,
     lastActivityAt: thread.lastActivityAt,
     lockVersion: thread.lockVersion,
+    newestRunSource:
+      thread.newestRunSource === null
+        ? null
+        : readSearchRunSource(thread.newestRunSource),
     threadNumber: thread.threadNumber,
     title: thread.title,
   });
@@ -1042,6 +1136,8 @@ function toSnapshot(
             criteriaDisplayText: result.currentVersion.criteriaDisplayText,
             filtersDisplayText: result.currentVersion.filtersDisplayText,
             id: result.currentVersion.id,
+            promptText: result.currentVersion.promptText,
+            queryPlan: result.currentVersion.queryPlan,
             source: readSource(result.currentVersion.source),
             spec: sourcingSearchSpecSchema.parse(result.currentVersion.spec),
             versionNumber: result.currentVersion.versionNumber,

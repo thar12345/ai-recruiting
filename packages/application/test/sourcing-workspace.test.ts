@@ -153,6 +153,8 @@ function loadedResult(
             criteriaDisplayText: "No ranking criteria yet.",
             filtersDisplayText: "current title includes X",
             id: versionId,
+            promptText: null,
+            queryPlan: null,
             source: "human_edit",
             spec,
             versionNumber: 1,
@@ -266,7 +268,10 @@ describe("loading a succeeded analysis turn (PRO-467)", () => {
       baseVersionId: versionId,
       baseVersionNumber: 1,
       completedAt: new Date("2026-10-20T00:01:00.000Z"),
+      components: null,
+      costMicroUsd: 0,
       createdAt: new Date("2026-10-20T00:00:00.000Z"),
+      envelopeVersion: null,
       errorCode: null,
       estimate: null,
       id: "77777777-7777-4777-8777-777777777777",
@@ -278,6 +283,7 @@ describe("loading a succeeded analysis turn (PRO-467)", () => {
       questions: null,
       resultVersionId: null,
       status: "succeeded",
+      turnIntent: null,
       webSources: [],
     });
   const record = {
@@ -417,6 +423,8 @@ describe("loadSourcingWorkspace", () => {
       batchSize: 100,
       companyCreditsUsedMilli: 0,
       completedAt: new Date("2026-09-23T09:10:00.000Z"),
+      costCapMicroUsd: null,
+      costMicroUsd: 0,
       createdAt: new Date("2026-09-23T09:05:00.000Z"),
       creditCapMilli: null,
       creditsKnown: false,
@@ -434,11 +442,13 @@ describe("loadSourcingWorkspace", () => {
       parentRunId: null,
       poolTotalCount: null,
       recheckedCount: null,
+      queryVariantCap: null,
       requestedMatchCount: null,
       requirementPassCounts: [],
       resultMatchCount: 0,
       resultNearMissCount: 0,
       scannedCount: null,
+      source: "crust_search",
       stopReason: null,
       strategyVersionId: "66666666-6666-4666-8666-666666666666",
       failureCode: "sourcing_scoring_incomplete",
@@ -479,6 +489,8 @@ describe("loadSourcingWorkspace", () => {
                   batchSize: 100,
                   companyCreditsUsedMilli: 0,
                   completedAt: new Date("2026-09-23T09:10:00.000Z"),
+                  costCapMicroUsd: null,
+                  costMicroUsd: 0,
                   createdAt: new Date("2026-09-23T09:05:00.000Z"),
                   creditCapMilli: null,
                   creditsKnown: false,
@@ -499,11 +511,13 @@ describe("loadSourcingWorkspace", () => {
                   parentRunId: null,
                   poolTotalCount: null,
                   recheckedCount: null,
+                  queryVariantCap: null,
                   requestedMatchCount: null,
                   requirementPassCounts: [],
                   resultMatchCount: 0,
                   resultNearMissCount: 0,
                   scannedCount: null,
+                  source: "crust_search",
                   stopReason: null,
                   strategyVersionId: "66666666-6666-4666-8666-666666666666",
                   failureCode: "unknown_code",
@@ -2586,6 +2600,7 @@ describe("sourcing chat threads (PRO-326)", () => {
               id: strategyId,
               lastActivityAt: new Date("2026-10-08T01:00:00.000Z"),
               lockVersion: BigInt(3),
+              newestRunSource: null,
               threadNumber: 1,
               title: "Fintech SDRs",
             }),
@@ -2598,6 +2613,7 @@ describe("sourcing chat threads (PRO-326)", () => {
               id: otherStrategyId,
               lastActivityAt: new Date("2026-10-08T01:30:00.000Z"),
               lockVersion: BigInt(5),
+              newestRunSource: null,
               threadNumber: 2,
               title: null,
             }),
@@ -2954,6 +2970,165 @@ describe("sourcing chat threads (PRO-326)", () => {
     expect(result).toEqual({
       error: { code: "sourcing_workspace_thread_limit", kind: "conflict" },
       ok: false,
+    });
+  });
+});
+
+describe("loading the Exa chat's keys (PRO-486)", () => {
+  const systemTurn = (
+    components:
+      | readonly (Readonly<{ kind: string }> &
+          Readonly<Record<string, unknown>>)[]
+      | null,
+  ) =>
+    Object.freeze({
+      agentReply: null,
+      analysis: null,
+      answers: null,
+      assumptions: Object.freeze([]),
+      baseVersionId: null,
+      baseVersionNumber: null,
+      completedAt: new Date("2026-10-30T00:01:00.000Z"),
+      components,
+      costMicroUsd: 1_250,
+      createdAt: new Date("2026-10-30T00:00:00.000Z"),
+      envelopeVersion: 6,
+      errorCode: null,
+      estimate: null,
+      id: "77777777-7777-4777-8777-777777777777",
+      kind: "message",
+      memberMessage: null,
+      preview: null,
+      progressDetail: null,
+      progressLabel: "queued",
+      questions: null,
+      resultVersionId: null,
+      status: "succeeded",
+      turnIntent: "system",
+      webSources: [],
+    });
+
+  async function load(overrides: Parameters<typeof loadedResult>[1]) {
+    return loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles, overrides)),
+      }),
+      actor,
+      roleId,
+      null,
+    );
+  }
+
+  it("keeps a system turn without a Member message, with its parsed components and cost", async () => {
+    const result = await load({
+      turns: Object.freeze([
+        systemTurn([
+          { kind: "text", paragraphs: ["Searching."] },
+          { kind: "locked_notice", reason: "crust_era" },
+        ]),
+      ]),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    const turn = result.snapshot.turns[0]!;
+    expect(turn.memberMessage).toBeNull();
+    expect(turn.turnIntent).toBe("system");
+    expect(turn.envelopeVersion).toBe(6);
+    expect(turn.costMicroUsd).toBe(1_250);
+    expect(turn.components).toEqual([
+      { kind: "text", paragraphs: ["Searching."] },
+      { kind: "locked_notice", reason: "crust_era" },
+    ]);
+  });
+
+  it("keeps a component this build cannot describe as unsupported", async () => {
+    const result = await load({
+      turns: Object.freeze([
+        systemTurn([
+          { kind: "map_view", zoom: 3 },
+          { kind: "text", paragraphs: [] },
+          { kind: "text", paragraphs: ["Still readable."] },
+        ]),
+      ]),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.turns[0]!.components).toEqual([
+      { kind: "unsupported" },
+      { kind: "unsupported" },
+      { kind: "text", paragraphs: ["Still readable."] },
+    ]);
+  });
+
+  it("reads a turn written before the Exa chat as having no components or intent", async () => {
+    const result = await load({
+      turns: Object.freeze([
+        Object.freeze({
+          ...systemTurn(null),
+          envelopeVersion: null,
+          memberMessage: "Find AEs",
+          turnIntent: null,
+        }),
+      ]),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    const turn = result.snapshot.turns[0]!;
+    expect(turn.components).toEqual([]);
+    expect(turn.turnIntent).toBeNull();
+    expect(turn.envelopeVersion).toBeNull();
+  });
+
+  it("refuses an intent it does not know", async () => {
+    await expect(
+      load({
+        turns: Object.freeze([
+          Object.freeze({ ...systemTurn(null), turnIntent: "gossip" }),
+        ]),
+      }),
+    ).rejects.toThrow("Unknown sourcing chat turn intent");
+  });
+
+  it("carries a thread's newest run source and refuses one it does not know", async () => {
+    const thread = (newestRunSource: string | null) =>
+      Object.freeze({
+        approved: false,
+        archivedAt: null,
+        archivedByName: null,
+        createdAt: new Date("2026-10-30T00:00:00.000Z"),
+        hasActiveTurn: false,
+        id: strategyId,
+        lastActivityAt: new Date("2026-10-30T00:00:00.000Z"),
+        lockVersion: BigInt(1),
+        newestRunSource,
+        threadNumber: 1,
+        title: null,
+      });
+    const result = await load({
+      threads: Object.freeze([thread("crust_search")]),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.threads[0]!.newestRunSource).toBe("crust_search");
+    await expect(
+      load({ threads: Object.freeze([thread("manual_import")]) }),
+    ).rejects.toThrow("Unknown sourcing search run source");
+  });
+
+  it("carries the persona text and query plan of the current version", async () => {
+    const base = loadedResult(specWithTwoTitles);
+    if (base.outcome !== "loaded" || base.currentVersion === null) {
+      throw new Error("unreachable");
+    }
+    const result = await load({
+      currentVersion: Object.freeze({
+        ...base.currentVersion,
+        promptText: "Senior AEs in New York.",
+        queryPlan: Object.freeze({ schemaVersion: 1 }),
+      }),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.currentVersion).toMatchObject({
+      promptText: "Senior AEs in New York.",
+      queryPlan: { schemaVersion: 1 },
     });
   });
 });
