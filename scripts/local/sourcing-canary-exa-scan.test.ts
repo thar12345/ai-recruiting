@@ -133,8 +133,11 @@ function scriptedSearch(
   };
 }
 
+// The page's deadline for company lookups is this clock plus two minutes and
+// is compared with the facts clock, which is the real one: a fixed instant
+// would put every deadline in the past once the day moves on.
 const clock = {
-  now: () => new Date("2026-10-31T12:00:00.000Z"),
+  now: () => new Date(),
   sleepUntil: async () => undefined,
 };
 
