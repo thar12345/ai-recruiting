@@ -12,10 +12,11 @@ import { z } from "zod";
  * Pure wire contract for Exa `POST /search`, shared with the testkit fakes, so
  * it carries no `server-only` import, transport or credential access.
  *
- * Shapes follow three owner-authorised planning probes on 2026-10-30
- * (`category: "people"` and `category: "company"`). The skill text does not
- * say whether `entities` arrive without `contents`, so a result with no
- * entity is a row with `entity: null`, never a failed call.
+ * Shapes follow owner-authorised live calls (`category: "people"` and
+ * `category: "company"`, no `contents` requested): each result carries `id`,
+ * `title`, `url`, `image` and a one-element `entities`, whose entity holds
+ * `id`, `type` and `version` with every attribute under `properties`. A result
+ * with no `entities` is still a row with `entity: null`, never a failed call.
  */
 
 export const exaSearchUrl = "https://api.exa.ai/search" as const;
@@ -64,10 +65,14 @@ const idNameSchema = z
   .nullable()
   .optional();
 
-export const exaPersonEntitySchema = z
+/**
+ * Exa nests every entity attribute under `entities[0].properties`; only `id`,
+ * `type` and `version` sit at the top. There is deliberately no fallback to a
+ * flat entity: a response without `properties` is a shape change and fails the
+ * call rather than yielding empty rows.
+ */
+const personPropertiesSchema = z
   .object({
-    type: z.literal("person"),
-    id: nullableString,
     name: nullableString,
     firstName: nullableString,
     lastName: nullableString,
@@ -100,9 +105,16 @@ export const exaPersonEntitySchema = z
   })
   .passthrough();
 
-export const exaCompanyEntitySchema = z
+export const exaPersonEntitySchema = z
   .object({
+    type: z.literal("person"),
     id: nullableString,
+    properties: personPropertiesSchema,
+  })
+  .passthrough();
+
+const companyPropertiesSchema = z
+  .object({
     name: nullableString,
     foundedYear: nullableNumber,
     workforce: z
@@ -136,6 +148,14 @@ export const exaCompanyEntitySchema = z
       .passthrough()
       .nullable()
       .optional(),
+  })
+  .passthrough();
+
+export const exaCompanyEntitySchema = z
+  .object({
+    type: z.literal("company"),
+    id: nullableString,
+    properties: companyPropertiesSchema,
   })
   .passthrough();
 
@@ -260,18 +280,18 @@ function idNameOf(
     : Object.freeze({ id: value.id ?? null, name: value.name ?? null });
 }
 
-function personEntityOf(candidate: unknown): ExaPersonEntity | null {
-  const parsed = exaPersonEntitySchema.safeParse(candidate);
-  if (!parsed.success) return null;
-  const entity = parsed.data;
+function personEntityOf(
+  entity: z.output<typeof exaPersonEntitySchema>,
+): ExaPersonEntity {
+  const properties = entity.properties;
   return Object.freeze({
     id: entity.id ?? null,
-    name: entity.name ?? null,
-    firstName: entity.firstName ?? null,
-    lastName: entity.lastName ?? null,
-    location: entity.location ?? null,
+    name: properties.name ?? null,
+    firstName: properties.firstName ?? null,
+    lastName: properties.lastName ?? null,
+    location: properties.location ?? null,
     workHistory: Object.freeze(
-      (entity.workHistory ?? []).map((entry) =>
+      (properties.workHistory ?? []).map((entry) =>
         Object.freeze({
           title: entry.title ?? null,
           location: entry.location ?? null,
@@ -281,7 +301,7 @@ function personEntityOf(candidate: unknown): ExaPersonEntity | null {
       ),
     ),
     educationHistory: Object.freeze(
-      (entity.educationHistory ?? []).map((entry) =>
+      (properties.educationHistory ?? []).map((entry) =>
         Object.freeze({
           degree: entry.degree ?? null,
           dates: rangeOf(entry.dates),
@@ -292,18 +312,18 @@ function personEntityOf(candidate: unknown): ExaPersonEntity | null {
   });
 }
 
-function companyOf(candidate: unknown): SourcingCompanyLookupCompany | null {
-  const parsed = exaCompanyEntitySchema.safeParse(candidate);
-  if (!parsed.success) return null;
-  const entity = parsed.data;
-  const round = entity.financials?.fundingLatestRound;
-  const headquarters = entity.headquarters;
+function companyOf(
+  entity: z.output<typeof exaCompanyEntitySchema>,
+): SourcingCompanyLookupCompany {
+  const properties = entity.properties;
+  const round = properties.financials?.fundingLatestRound;
+  const headquarters = properties.headquarters;
   return Object.freeze({
     providerCompanyId: entity.id ?? null,
-    name: entity.name ?? null,
-    foundedYear: entity.foundedYear ?? null,
-    headcount: entity.workforce?.total ?? null,
-    fundingTotalUsd: entity.financials?.fundingTotal ?? null,
+    name: properties.name ?? null,
+    foundedYear: properties.foundedYear ?? null,
+    headcount: properties.workforce?.total ?? null,
+    fundingTotalUsd: properties.financials?.fundingTotal ?? null,
     latestRound:
       round === null || round === undefined
         ? null
@@ -334,10 +354,17 @@ function envelopeFailure(
     : "provider_response_malformed";
 }
 
+const malformed = Object.freeze({
+  ok: false,
+  errorCode: "provider_response_malformed",
+} as const);
+
 /**
- * A result whose first entity is absent or fails the person schema yields
- * `entity: null` and the call still succeeds: the normalizer, not the
- * adapter, decides to quarantine it.
+ * A result with no `entities` yields `entity: null` and the call still
+ * succeeds: the normalizer, not the adapter, decides to quarantine it. A
+ * result whose first entity is present but fails the person schema (a flat
+ * entity, a wrong `type`, a wrongly typed field) fails the whole call as
+ * malformed, so a shape change is never read as empty rows.
  */
 export function interpretExaPeopleSearchResponse(
   body: unknown,
@@ -346,24 +373,36 @@ export function interpretExaPeopleSearchResponse(
   if (!parsed.success)
     return { ok: false, errorCode: envelopeFailure(parsed.error) };
   const envelope = parsed.data;
+  const rows: ExaSourcingRunSearchRow[] = [];
+  for (const result of envelope.results) {
+    const candidate = result.entities?.[0];
+    let entity: ExaPersonEntity | null = null;
+    if (candidate !== undefined && candidate !== null) {
+      const entityParsed = exaPersonEntitySchema.safeParse(candidate);
+      if (!entityParsed.success) return malformed;
+      entity = personEntityOf(entityParsed.data);
+    }
+    rows.push(
+      Object.freeze({
+        url: result.url ?? null,
+        title: result.title ?? null,
+        publishedDate: result.publishedDate ?? null,
+        entity,
+      }),
+    );
+  }
   return {
     ok: true,
-    value: Object.freeze(
-      envelope.results.map((result) =>
-        Object.freeze({
-          url: result.url ?? null,
-          title: result.title ?? null,
-          publishedDate: result.publishedDate ?? null,
-          entity: personEntityOf(result.entities?.[0]),
-        }),
-      ),
-    ),
+    value: Object.freeze(rows),
     costMicroUsd: exaCostMicroUsd(envelope.costDollars?.total),
     requestId: readExaRequestId(envelope.requestId),
   };
 }
 
-/** Results with no usable company entity are dropped: a lookup row is the entity. */
+/**
+ * A result with no `entities` is dropped, since a lookup row is the entity. A
+ * present entity that fails the company schema fails the call as malformed.
+ */
 export function interpretExaCompanySearchResponse(
   body: unknown,
 ): ExaInterpretedResponse<readonly SourcingCompanyLookupCompany[]> {
@@ -371,14 +410,17 @@ export function interpretExaCompanySearchResponse(
   if (!parsed.success)
     return { ok: false, errorCode: envelopeFailure(parsed.error) };
   const envelope = parsed.data;
+  const companies: SourcingCompanyLookupCompany[] = [];
+  for (const result of envelope.results) {
+    const candidate = result.entities?.[0];
+    if (candidate === undefined || candidate === null) continue;
+    const entityParsed = exaCompanyEntitySchema.safeParse(candidate);
+    if (!entityParsed.success) return malformed;
+    companies.push(companyOf(entityParsed.data));
+  }
   return {
     ok: true,
-    value: Object.freeze(
-      envelope.results.flatMap((result) => {
-        const company = companyOf(result.entities?.[0]);
-        return company === null ? [] : [company];
-      }),
-    ),
+    value: Object.freeze(companies),
     costMicroUsd: exaCostMicroUsd(envelope.costDollars?.total),
     requestId: readExaRequestId(envelope.requestId),
   };

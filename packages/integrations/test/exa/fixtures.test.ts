@@ -56,6 +56,51 @@ describe("Exa fixtures", () => {
       expect(companies.has(result.title)).toBe(true);
   });
 
+  it("hold only listed synthetic names and ids at every depth", () => {
+    const allowedNames = new Set<string>([
+      ...syntheticExaPeopleNames,
+      ...syntheticExaCompanyNames,
+      "Avery",
+      "Quillfeather",
+      "Blake",
+      "Ottersby",
+      "Synthetic Institute",
+      "Fabricated College",
+      "Series A",
+      "Seed",
+    ]);
+    const walk = (
+      value: unknown,
+      visit: (key: string, leaf: unknown) => void,
+    ) => {
+      if (Array.isArray(value)) for (const item of value) walk(item, visit);
+      else if (typeof value === "object" && value !== null)
+        for (const [key, leaf] of Object.entries(value)) {
+          visit(key, leaf);
+          walk(leaf, visit);
+        }
+    };
+    for (const fixture of [
+      syntheticExaPeopleSearchResponse,
+      syntheticExaCompanySearchResponse,
+    ])
+      walk(fixture, (key, leaf) => {
+        if (typeof leaf !== "string") return;
+        if (["name", "firstName", "lastName", "title"].includes(key)) {
+          const generic = key === "title" && /Engineer/u.test(leaf);
+          expect(generic || allowedNames.has(leaf)).toBe(true);
+        }
+        if (key === "id" && leaf !== "")
+          expect(leaf).toMatch(
+            /^(?:synthetic-|https:\/\/exa\.ai\/library\/synthetic-)/u,
+          );
+        if (key === "url")
+          expect(leaf).toMatch(
+            /^https:\/\/(?:linkedin\.com\/in\/synthetic-|[a-z-]+-synthetic\.example\.test)/u,
+          );
+      });
+  });
+
   it("carry a clearly synthetic request id", () => {
     expect(syntheticExaPeopleSearchResponse.requestId).toMatch(/^synthetic-/u);
     expect(syntheticExaCompanySearchResponse.requestId).toMatch(/^synthetic-/u);
