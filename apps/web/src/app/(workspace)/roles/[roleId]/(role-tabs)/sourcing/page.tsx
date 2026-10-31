@@ -120,21 +120,13 @@ async function SourcingSection({
       : await Promise.all([
           cardsRun === null
             ? Promise.resolve({})
-            : loadSourcingChatCardsData(
-                roleId,
-                view.threadId,
-                [
-                  {
-                    banded: cardsRun.banded,
-                    runId: cardsRun.runId,
-                    strategyVersionId: cardsRun.strategyVersionId,
-                  },
-                ],
+            : loadSourcingChatCardsData(roleId, view.threadId, [
                 {
-                  currentVersionId: view.currentVersionId,
-                  labels: view.currentRequirementLabels,
+                  banded: cardsRun.banded,
+                  runId: cardsRun.runId,
+                  strategyVersionId: cardsRun.strategyVersionId,
                 },
-              ),
+              ]),
           loadSourcingReviewActor(),
         ]);
 

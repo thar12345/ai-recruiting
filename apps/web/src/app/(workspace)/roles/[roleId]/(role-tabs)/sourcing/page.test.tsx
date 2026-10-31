@@ -249,9 +249,6 @@ describe("Role Sourcing route", () => {
             strategyVersionId: cardsRun.strategyVersionId,
           },
         ],
-        // The labels of the chat's current version, which only a run pinned
-        // to that version may use.
-        { currentVersionId: null, labels: null },
       );
       expect(screen.props.asOfUtc).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
       expect(screen.props.cards).toEqual(cards);

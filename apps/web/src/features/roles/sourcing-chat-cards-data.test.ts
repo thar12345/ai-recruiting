@@ -7,12 +7,15 @@ const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   loadSourcingRunReviewFacets: vi.fn(),
+  loadSourcingVersionRequirementLabels: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
+  loadSourcingVersionRequirementLabels:
+    mocks.loadSourcingVersionRequirementLabels,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("@provena/config/web-server", () => ({
@@ -26,9 +29,9 @@ vi.mock("@/lib/sourcing-read-diagnostics", () => ({
 }));
 
 import {
-  requirementLabelsForRun,
   loadSourcingChatCardsData,
   loadSourcingReviewActor,
+  readRunRequirementLabels,
   readSourcingCardsPage,
 } from "./sourcing-chat-cards-data";
 
@@ -168,19 +171,39 @@ function facets(ids: readonly string[]) {
   };
 }
 
+/** The door's answer for one version: its requirement labels, by id. */
+function versionLabels(
+  versionId: string,
+  labels: Readonly<Record<string, string>>,
+) {
+  return {
+    outcome: "loaded" as const,
+    versions: [
+      {
+        requirements: Object.entries(labels).map(([id, label]) => ({
+          id,
+          label,
+        })),
+        versionId,
+      },
+    ],
+  };
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.loadSourcingVersionRequirementLabels.mockImplementation(
+    async (_database: unknown, command: { versionIds: string[] }) =>
+      versionLabels(command.versionIds[0] ?? "", pinnedLabels),
+  );
   mocks.requireActiveMember.mockResolvedValue(actor);
   mocks.createDatabase.mockReturnValue(database);
   mocks.close.mockResolvedValue(undefined);
 });
 
 const runs = [{ banded: true, runId, strategyVersionId }];
-/** What the chat knows of its current version: the pinned one, here. */
-const current = {
-  currentVersionId: strategyVersionId,
-  labels: { "req-1": "SDR title", "req-2": "New York based" },
-} as const;
+/** The labels of the version the run is pinned to. */
+const pinnedLabels = { "req-1": "SDR title", "req-2": "New York based" };
 
 describe("loadSourcingReviewActor", () => {
   it("names the signed-in Member", async () => {
@@ -297,44 +320,114 @@ describe("readSourcingCardsPage", () => {
   });
 });
 
-describe("requirementLabelsForRun", () => {
-  it("gives a run written before the checklist no labels to show", () => {
-    expect(
-      requirementLabelsForRun({ kind: "legacy" }, "other", current),
-    ).toEqual({});
+describe("readRunRequirementLabels", () => {
+  const rows = [{ review: { strategyVersionId } }] as never;
+
+  it("gives a run written before the checklist no labels to show, and asks nothing", async () => {
+    await expect(
+      readRunRequirementLabels(database as never, actor, {
+        roleId,
+        rows,
+        run: { kind: "legacy" },
+        runVersionId: "other",
+      }),
+    ).resolves.toEqual({});
+    expect(mocks.loadSourcingVersionRequirementLabels).not.toHaveBeenCalled();
   });
 
-  it("labels a checklist run pinned to the chat's current version from it", () => {
+  it("has nothing to label for a run with no rows, and asks nothing", async () => {
+    await expect(
+      readRunRequirementLabels(database as never, actor, {
+        roleId,
+        rows: [],
+        run: { kind: "checklist" },
+        runVersionId: strategyVersionId,
+      }),
+    ).resolves.toEqual({});
+    expect(mocks.loadSourcingVersionRequirementLabels).not.toHaveBeenCalled();
+  });
+
+  it("reads a checklist run's labels from the version it is pinned to, scoped to the Member and Role", async () => {
+    await expect(
+      readRunRequirementLabels(database as never, actor, {
+        roleId,
+        rows,
+        run: { kind: "checklist" },
+        runVersionId: strategyVersionId,
+      }),
+    ).resolves.toEqual(pinnedLabels);
     expect(
-      requirementLabelsForRun(
-        { kind: "checklist" },
-        strategyVersionId,
-        current,
-      ),
-    ).toEqual(current.labels);
+      mocks.loadSourcingVersionRequirementLabels,
+    ).toHaveBeenCalledExactlyOnceWith(database, {
+      actorAuthUserId: "auth-id",
+      actorMemberId: "member-id",
+      roleId,
+      versionIds: [strategyVersionId],
+    });
+  });
+
+  it("takes the version from the rows when the caller names none", async () => {
+    await readRunRequirementLabels(database as never, actor, {
+      roleId,
+      rows,
+      run: { kind: "checklist" },
+      runVersionId: null,
+    });
+    expect(mocks.loadSourcingVersionRequirementLabels).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({ versionIds: [strategyVersionId] }),
+    );
   });
 
   it.each([
-    ["an earlier version", "version-1", current],
-    ["no known version", null, current],
     [
-      "a current version that is not a checklist",
-      strategyVersionId,
-      { ...current, labels: null },
+      "a version the door did not return",
+      () =>
+        mocks.loadSourcingVersionRequirementLabels.mockResolvedValue({
+          outcome: "loaded",
+          versions: [],
+        }),
     ],
     [
-      "a chat with no current version",
-      strategyVersionId,
-      { currentVersionId: null, labels: null },
+      "a refusal",
+      () =>
+        mocks.loadSourcingVersionRequirementLabels.mockResolvedValue({
+          outcome: "role_not_found",
+        }),
+    ],
+    [
+      "a read that throws",
+      () =>
+        mocks.loadSourcingVersionRequirementLabels.mockRejectedValue(
+          new Error("db"),
+        ),
     ],
   ])(
-    "labels a checklist run pinned to %s from nothing",
-    (_name, version, source) => {
-      expect(
-        requirementLabelsForRun({ kind: "checklist" }, version, source),
-      ).toBeNull();
+    "is null, never the current version's words, for %s",
+    async (_n, arrange) => {
+      arrange();
+      await expect(
+        readRunRequirementLabels(database as never, actor, {
+          roleId,
+          rows,
+          run: { kind: "checklist" },
+          runVersionId: strategyVersionId,
+        }),
+      ).resolves.toBeNull();
     },
   );
+
+  it("is null when neither the caller nor the rows name a version", async () => {
+    await expect(
+      readRunRequirementLabels(database as never, actor, {
+        roleId,
+        rows: [{ review: null }] as never,
+        run: { kind: "checklist" },
+        runVersionId: null,
+      }),
+    ).resolves.toBeNull();
+    expect(mocks.loadSourcingVersionRequirementLabels).not.toHaveBeenCalled();
+  });
 });
 
 describe("loadSourcingChatCardsData", () => {
@@ -354,17 +447,17 @@ describe("loadSourcingChatCardsData", () => {
     mocks.requireActiveMember.mockRejectedValue(new Error("auth redirect"));
 
     await expect(
-      loadSourcingChatCardsData(roleId, threadId, runs, current),
+      loadSourcingChatCardsData(roleId, threadId, runs),
     ).rejects.toThrow("auth redirect");
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
   it("reads nothing when there are no runs or no chat", async () => {
     await expect(
-      loadSourcingChatCardsData(roleId, threadId, [], current),
+      loadSourcingChatCardsData(roleId, threadId, []),
     ).resolves.toEqual({});
     await expect(
-      loadSourcingChatCardsData(roleId, null, runs, current),
+      loadSourcingChatCardsData(roleId, null, runs),
     ).resolves.toEqual({});
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
@@ -382,12 +475,12 @@ describe("loadSourcingChatCardsData", () => {
     );
 
     const data = readyFor(
-      (await loadSourcingChatCardsData(roleId, threadId, runs, current))[runId],
+      (await loadSourcingChatCardsData(roleId, threadId, runs))[runId],
     );
 
     expect(data.matches.rows.map((row) => row.resultId)).toEqual(["m1", "m2"]);
     expect(data.nearMisses.rows.map((row) => row.resultId)).toEqual(["n1"]);
-    expect(data.requirementLabels).toEqual(current.labels);
+    expect(data.requirementLabels).toEqual(pinnedLabels);
     expect(data.review).toMatchObject({ runId });
     expect(data.asOfUtc).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
     expect([...bands()].sort()).toEqual(["match", "near_miss"]);
@@ -415,7 +508,7 @@ describe("loadSourcingChatCardsData", () => {
         facets(command.resultIds),
     );
 
-    const loading = loadSourcingChatCardsData(roleId, threadId, runs, current);
+    const loading = loadSourcingChatCardsData(roleId, threadId, runs);
     await vi.waitFor(() => {
       expect(started.sort()).toEqual(["match", "near_miss"]);
     });
@@ -423,7 +516,7 @@ describe("loadSourcingChatCardsData", () => {
     await loading;
   });
 
-  it("never lends the current version's labels to a run pinned to an earlier one", async () => {
+  it("labels a run from its own pinned version, whatever the chat has been refined to since", async () => {
     mocks.loadSourcingRunResultsPage.mockImplementation(
       async (_database: unknown, command: { band: string }) =>
         command.band === "match"
@@ -434,18 +527,46 @@ describe("loadSourcingChatCardsData", () => {
       async (_database: unknown, command: { resultIds: string[] }) =>
         facets(command.resultIds),
     );
+    // The door answers for the version it was asked about, which is the run's.
+    mocks.loadSourcingVersionRequirementLabels.mockImplementation(
+      async (_database: unknown, command: { versionIds: string[] }) =>
+        versionLabels(command.versionIds[0] ?? "", {
+          "req-1": "5+ years of experience",
+        }),
+    );
 
-    // The persona was refined: the same requirement id now reads "10+ years".
-    const loaded = await loadSourcingChatCardsData(roleId, threadId, runs, {
-      currentVersionId: "version-2",
-      labels: { "req-1": "10+ years of experience" },
-    });
+    const data = readyFor(
+      (await loadSourcingChatCardsData(roleId, threadId, runs))[runId],
+    );
 
-    expect(loaded[runId]).toEqual({
-      reason: "requirements",
-      status: "unavailable",
+    expect(data.requirementLabels).toEqual({
+      "req-1": "5+ years of experience",
     });
-    expect(JSON.stringify(loaded)).not.toContain("10+ years");
+    expect(
+      mocks.loadSourcingVersionRequirementLabels.mock.calls.map(
+        ([, command]) => (command as { versionIds: string[] }).versionIds,
+      ),
+    ).toEqual([[strategyVersionId]]);
+  });
+
+  it("draws no cards when the labels cannot be read", async () => {
+    mocks.loadSourcingRunResultsPage.mockImplementation(
+      async (_database: unknown, command: { band: string }) =>
+        command.band === "match"
+          ? page(["m1"], "match")
+          : page([], "near_miss"),
+    );
+    mocks.loadSourcingRunReviewFacets.mockImplementation(
+      async (_database: unknown, command: { resultIds: string[] }) =>
+        facets(command.resultIds),
+    );
+    mocks.loadSourcingVersionRequirementLabels.mockRejectedValue(
+      new Error("db"),
+    );
+
+    await expect(
+      loadSourcingChatCardsData(roleId, threadId, runs),
+    ).resolves.toEqual({ [runId]: { status: "unavailable" } });
   });
 
   it("shows a run with nobody to show whatever version the chat is on", async () => {
@@ -456,12 +577,7 @@ describe("loadSourcingChatCardsData", () => {
     mocks.loadSourcingRunReviewFacets.mockResolvedValue(facets([]));
 
     const data = readyFor(
-      (
-        await loadSourcingChatCardsData(roleId, threadId, runs, {
-          currentVersionId: "version-2",
-          labels: null,
-        })
-      )[runId],
+      (await loadSourcingChatCardsData(roleId, threadId, runs))[runId],
     );
 
     expect(data.requirementLabels).toEqual({});
@@ -477,7 +593,7 @@ describe("loadSourcingChatCardsData", () => {
     mocks.loadSourcingRunReviewFacets.mockResolvedValue(facets(["m1"]));
 
     const data = readyFor(
-      (await loadSourcingChatCardsData(roleId, threadId, runs, current))[runId],
+      (await loadSourcingChatCardsData(roleId, threadId, runs))[runId],
     );
 
     expect(data.matches.pagination).toMatchObject({
@@ -498,12 +614,9 @@ describe("loadSourcingChatCardsData", () => {
 
     const data = readyFor(
       (
-        await loadSourcingChatCardsData(
-          roleId,
-          threadId,
-          [{ banded: false, runId, strategyVersionId }],
-          current,
-        )
+        await loadSourcingChatCardsData(roleId, threadId, [
+          { banded: false, runId, strategyVersionId },
+        ])
       )[runId],
     );
 
@@ -528,7 +641,7 @@ describe("loadSourcingChatCardsData", () => {
     );
 
     const data = readyFor(
-      (await loadSourcingChatCardsData(roleId, threadId, runs, current))[runId],
+      (await loadSourcingChatCardsData(roleId, threadId, runs))[runId],
     );
 
     expect(data.matches.rows.map((row) => row.resultId)).toEqual(["a"]);
@@ -551,12 +664,9 @@ describe("loadSourcingChatCardsData", () => {
 
     const data = readyFor(
       (
-        await loadSourcingChatCardsData(
-          roleId,
-          threadId,
-          [{ banded: false, runId, strategyVersionId }],
-          current,
-        )
+        await loadSourcingChatCardsData(roleId, threadId, [
+          { banded: false, runId, strategyVersionId },
+        ])
       )[runId],
     );
 
@@ -592,9 +702,9 @@ describe("loadSourcingChatCardsData", () => {
     arrange();
 
     await expect(
-      loadSourcingChatCardsData(roleId, threadId, runs, current),
+      loadSourcingChatCardsData(roleId, threadId, runs),
     ).resolves.toEqual({
-      [runId]: { reason: "read", status: "unavailable" },
+      [runId]: { status: "unavailable" },
     });
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -605,9 +715,9 @@ describe("loadSourcingChatCardsData", () => {
     });
 
     await expect(
-      loadSourcingChatCardsData(roleId, threadId, runs, current),
+      loadSourcingChatCardsData(roleId, threadId, runs),
     ).resolves.toEqual({
-      [runId]: { reason: "read", status: "unavailable" },
+      [runId]: { status: "unavailable" },
     });
   });
 });

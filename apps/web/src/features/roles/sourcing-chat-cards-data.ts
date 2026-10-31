@@ -3,6 +3,7 @@ import "server-only";
 import {
   loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets,
+  loadSourcingVersionRequirementLabels,
 } from "@provena/application";
 import type { SourcingReviewFacetsRow } from "@provena/application";
 import type { SourcingResultsBandFilter } from "@provena/contracts";
@@ -34,11 +35,9 @@ export type SourcingChatCardsGroup = Readonly<{
  * One run's candidate cards, as the chat's `candidate_cards` component draws
  * them. A run whose rows carry bands has `matches` and `nearMisses`; a run
  * written before the checklist never banded its rows, so `matches` holds all of
- * them and `nearMisses` is empty. `unavailable` says why nothing is drawn:
- * `read` is a database that could not answer, and `requirements` is a checklist
- * run pinned to an earlier version of the persona than the chat's current one,
- * whose requirement labels no read returns, so a fit list would have to name them
- * from a version that is not the one the person was evaluated against.
+ * them and `nearMisses` is empty. `unavailable` is a database that could not
+ * answer, or a version whose labels it could not read: a fit list is never drawn
+ * with labels from a version the person was not evaluated against.
  */
 export type SourcingChatCardsData =
   | Readonly<{
@@ -53,12 +52,9 @@ export type SourcingChatCardsData =
       review: SourcingResultsReviewRunView;
       run: SourcingResultsRunView;
     }>
-  | Readonly<{ reason: "read" | "requirements"; status: "unavailable" }>;
+  | Readonly<{ status: "unavailable" }>;
 
-const unavailable = Object.freeze({
-  reason: "read" as const,
-  status: "unavailable" as const,
-});
+const unavailable = Object.freeze({ status: "unavailable" as const });
 
 export type SourcingReviewActor = Readonly<{
   displayName: string | null;
@@ -171,40 +167,53 @@ export async function readSourcingCardsPage(
   });
 }
 
-/** What the chat knows of its current version, which is the one version whose
- * requirement labels the web can read. */
-export type CurrentRequirementLabels = Readonly<{
-  currentVersionId: string | null;
-  /** Null when the current version is not a checklist. */
-  labels: Readonly<Record<string, string>> | null;
-}>;
-
 /**
- * The labels a run's fit list names its requirements by: the run's own pinned
- * version's. A run written before the checklist has none to show. A checklist
- * run is labelled only when it is pinned to the chat's current version, whose
- * spec the workspace read returns; a requirement keeps its id across versions
- * but not its meaning (a refined persona can read "10+ years" under the id that
- * read "5+ years"), so the current version's labels are never lent to a run
- * pinned to another. Null says the labels cannot be read, and the cards are not
- * drawn rather than drawn with a sentence the person was not judged against.
- * Reading an earlier version's labels needs a door that returns a version's
- * requirements to the Member of its Role; none exists yet.
+ * The labels a run's fit list names its requirements by, read from the run's own
+ * pinned version through the Member- and Role-scoped door. A requirement keeps
+ * its id across versions but not its meaning (a refined persona can read "10+
+ * years" under the id that read "5+ years"), so the chat's current version is
+ * never lent to a run pinned to another. A run written before the checklist has
+ * no labels, and a run with no rows has nothing to label. Null says the labels
+ * could not be read; the cards are then not drawn.
  */
-export function requirementLabelsForRun(
-  run: Readonly<{ kind: "checklist" | "legacy" }>,
-  runVersionId: string | null,
-  current: CurrentRequirementLabels,
-): Readonly<Record<string, string>> | null {
-  if (run.kind === "legacy") return Object.freeze({});
-  if (
-    runVersionId !== null &&
-    runVersionId === current.currentVersionId &&
-    current.labels !== null
-  ) {
-    return current.labels;
+export async function readRunRequirementLabels(
+  database: Database,
+  actor: Actor,
+  input: Readonly<{
+    rows: readonly SourcingResultsRowView[];
+    roleId: string;
+    run: Readonly<{ kind: "checklist" | "legacy" }>;
+    runVersionId: string | null;
+  }>,
+): Promise<Readonly<Record<string, string>> | null> {
+  if (input.run.kind === "legacy" || input.rows.length === 0) {
+    return Object.freeze({});
   }
-  return null;
+  const versionId = input.runVersionId ?? versionOfRows(input.rows);
+  if (versionId === null) return null;
+  try {
+    const result = await loadSourcingVersionRequirementLabels(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId: input.roleId,
+      versionIds: [versionId],
+    });
+    if (result.outcome !== "loaded") return null;
+    const version = result.versions.find(
+      (candidate) => candidate.versionId === versionId,
+    );
+    if (version === undefined) return null;
+    return Object.freeze(
+      Object.fromEntries(
+        version.requirements.map((requirement) => [
+          requirement.id,
+          requirement.label,
+        ]),
+      ),
+    );
+  } catch {
+    return null;
+  }
 }
 
 type RunPages = Readonly<{
@@ -247,7 +256,6 @@ async function readRunCards(
   input: Readonly<{
     asOfUtc: string;
     banded: boolean;
-    current: CurrentRequirementLabels;
     roleId: string;
     runId: string;
     runVersionId: string | null;
@@ -287,21 +295,13 @@ async function readRunCards(
 
   const { run } = pages.matches;
   const rows = [...pages.matches.rows, ...(pages.nearMisses?.rows ?? [])];
-  // With no one to show there is nothing to label.
-  const labels =
-    rows.length === 0
-      ? Object.freeze({})
-      : requirementLabelsForRun(
-          run,
-          input.runVersionId ?? versionOfRows(rows),
-          input.current,
-        );
-  if (labels === null) {
-    return Object.freeze({
-      reason: "requirements" as const,
-      status: "unavailable" as const,
-    });
-  }
+  const labels = await readRunRequirementLabels(database, actor, {
+    roleId: input.roleId,
+    rows,
+    run,
+    runVersionId: input.runVersionId,
+  });
+  if (labels === null) return unavailable;
   return Object.freeze({
     asOfUtc: input.asOfUtc,
     matches: Object.freeze({
@@ -338,7 +338,6 @@ export async function loadSourcingChatCardsData(
     runId: string;
     strategyVersionId: string;
   }>[],
-  current: CurrentRequirementLabels,
 ): Promise<Readonly<Record<string, SourcingChatCardsData>>> {
   const actor = await requireActiveMember();
   if (runs.length === 0 || threadId === null) return {};
@@ -359,7 +358,6 @@ export async function loadSourcingChatCardsData(
             await readRunCards(handle, actor, {
               asOfUtc,
               banded: run.banded,
-              current,
               roleId,
               runId: run.runId,
               runVersionId: run.strategyVersionId,

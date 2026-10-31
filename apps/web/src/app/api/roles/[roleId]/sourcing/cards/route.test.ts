@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  readRunRequirementLabels: vi.fn(),
   readSourcingCardsPage: vi.fn(),
-  readSourcingWorkspace: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
 
@@ -21,14 +21,11 @@ vi.mock("@/features/roles/sourcing-chat-cards-data", async (original) => ({
   ...(await original<
     typeof import("@/features/roles/sourcing-chat-cards-data")
   >()),
+  readRunRequirementLabels: mocks.readRunRequirementLabels,
   readSourcingCardsPage: mocks.readSourcingCardsPage,
-}));
-vi.mock("@/features/roles/sourcing-data", () => ({
-  readSourcingWorkspace: mocks.readSourcingWorkspace,
 }));
 
 import {
-  idsReviewRow,
   loaded,
   reviewRow,
   row as fixtureRow,
@@ -93,13 +90,8 @@ describe("sourcing cards route", () => {
     mocks.createDatabase.mockReturnValue(database);
     mocks.close.mockResolvedValue(undefined);
     mocks.readSourcingCardsPage.mockResolvedValue(read);
-    mocks.readSourcingWorkspace.mockResolvedValue({
-      result: {
-        ok: true,
-        snapshot: { currentVersion: null, currentVersionId: null },
-      },
-      status: "read",
-      threadNotFound: false,
+    mocks.readRunRequirementLabels.mockResolvedValue({
+      "req-1": "5+ years",
     });
   });
 
@@ -117,7 +109,7 @@ describe("sourcing cards route", () => {
     expect(sourcingCardsPageResponseSchema.parse(body)).toEqual({
       band: "match",
       pagination: read.pagination,
-      requirementLabels: {},
+      requirementLabels: null,
       review: read.review,
       rows: [],
       run: JSON.parse(JSON.stringify(read.run)),
@@ -145,57 +137,53 @@ describe("sourcing cards route", () => {
         },
       ],
     };
-    const checklistVersion = (id: string, label: string) => ({
-      currentVersion: {
-        spec: {
-          kind: "checklist",
-          requirements: [{ id: "req-1", label }],
-          schemaVersion: 2,
-        },
-      },
-      currentVersionId: id,
-    });
+    const labelled = `${query}&labels=1`;
     const answer = async () =>
-      sourcingCardsPageResponseSchema.parse(await (await get()).json());
+      sourcingCardsPageResponseSchema.parse(await (await get(labelled)).json());
 
-    it("labels a run pinned to the chat's current version from it", async () => {
+    it("reads none for a page of Show more, which asks for none", async () => {
       mocks.readSourcingCardsPage.mockResolvedValue(withRows);
-      mocks.readSourcingWorkspace.mockResolvedValue({
-        result: {
-          ok: true,
-          snapshot: checklistVersion(idsReviewRow.strategyVersion, "5+ years"),
-        },
-        status: "read",
-        threadNotFound: false,
-      });
+
+      const body = sourcingCardsPageResponseSchema.parse(
+        await (await get()).json(),
+      );
+
+      expect(body.requirementLabels).toBeNull();
+      expect(mocks.readRunRequirementLabels).not.toHaveBeenCalled();
+    });
+
+    it("reads them from the version of the rows when the first read asks", async () => {
+      mocks.readSourcingCardsPage.mockResolvedValue(withRows);
 
       expect((await answer()).requirementLabels).toEqual({
         "req-1": "5+ years",
       });
-    });
-
-    it("gives a run pinned to an earlier version no labels, never the current version's", async () => {
-      mocks.readSourcingCardsPage.mockResolvedValue(withRows);
-      mocks.readSourcingWorkspace.mockResolvedValue({
-        result: {
-          ok: true,
-          snapshot: checklistVersion(id(99), "10+ years"),
+      expect(mocks.readRunRequirementLabels).toHaveBeenCalledExactlyOnceWith(
+        database,
+        actor,
+        {
+          roleId,
+          rows: withRows.rows,
+          run: withRows.run,
+          runVersionId: null,
         },
-        status: "read",
-        threadNotFound: false,
-      });
-
-      const body = await answer();
-
-      expect(body.requirementLabels).toBeNull();
-      expect(JSON.stringify(body)).not.toContain("10+ years");
+      );
     });
 
-    it("gives no labels when the workspace cannot be read", async () => {
+    it("answers 503 rather than a page whose cards would have no words", async () => {
       mocks.readSourcingCardsPage.mockResolvedValue(withRows);
-      mocks.readSourcingWorkspace.mockResolvedValue({ status: "failed" });
+      mocks.readRunRequirementLabels.mockResolvedValue(null);
 
-      expect((await answer()).requirementLabels).toBeNull();
+      const response = await get(labelled);
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(mocks.close).toHaveBeenCalledOnce();
+    });
+
+    it("refuses a labels flag that is not 1", async () => {
+      expect((await get(`${query}&labels=2`)).status).toBe(400);
+      expect((await get(`${query}&labels=1&labels=1`)).status).toBe(400);
     });
   });
 

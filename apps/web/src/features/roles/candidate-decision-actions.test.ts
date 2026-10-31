@@ -604,7 +604,7 @@ describe("approveCandidateFromResultsAction", () => {
     ["run_not_finished", "unavailable"],
     ["not_found", "unavailable"],
     ["ineligible", "unavailable"],
-    ["suppressed", "unavailable"],
+    ["suppressed", "suppressed"],
   ])("maps %s to %s without refreshing", async (outcome, code) => {
     mocks.approveReviewedCandidate.mockResolvedValueOnce({ outcome });
     await expect(
@@ -1006,7 +1006,7 @@ describe("rejectCandidateFromResultsAction", () => {
     ["reason_too_long", "reason"],
     ["role_inactive", "refused"],
     ["role_brain_not_approved", "refused"],
-    ["suppressed", "refused"],
+    ["suppressed", "suppressed"],
     ["not_found", "refused"],
   ])("maps %s to %s without refreshing", async (outcome, code) => {
     mocks.rejectReviewedCandidate.mockResolvedValueOnce({ outcome });

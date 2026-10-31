@@ -20,6 +20,7 @@ import {
   openSourcingChat,
 } from "./sourcing-cards-locators";
 import {
+  cardsRequirementLabel,
   exaCardRows,
   seedExaCardsChat,
   seedExaContinuation,
@@ -31,9 +32,10 @@ import {
   createSourcingFixture,
   readCandidateApprovalFootprint,
   readCandidateDecisionContexts,
+  failSourcingChatTurn,
   seedExaSourcingRun,
+  seedSourcingChatTurn,
   seedSourcingSystemTurn,
-  settleSourcingRunEvaluation,
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
@@ -41,14 +43,19 @@ const decision = sourcing.results.decision;
 
 const refinedLabel = "Held the current role for three years";
 
-/** The disclosure of an earlier search's undecided candidates. */
-function earlierToggle(page: Page, count: number) {
+const earlierName = /undecided from an earlier search$/u;
+
+/** The disclosure of an earlier search's undecided candidates; with a count,
+ * the one that names it. */
+function earlierToggle(page: Page, count?: number) {
   return page.getByRole("button", {
-    exact: true,
+    exact: count !== undefined,
     name:
-      count === 1
-        ? "1 undecided from an earlier search"
-        : `${String(count)} undecided from an earlier search`,
+      count === undefined
+        ? earlierName
+        : count === 1
+          ? "1 undecided from an earlier search"
+          : `${String(count)} undecided from an earlier search`,
   });
 }
 
@@ -60,16 +67,15 @@ function approveButton(page: Page, name: string) {
 }
 
 test.describe("the Sourcing chat's earlier searches", () => {
-  test("a refined persona keeps the earlier search's people behind their own status entry, without the new words", async ({
+  test("a refined persona keeps the earlier search's people decidable, in the words they were judged against", async ({
     page,
     syntheticSession,
   }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    const first = await seedExaCardsChat(
-      fixture.roleId,
-      fixture.memberId,
-      exaCardRows("Old Person", "match", 3),
-    );
+    const first = await seedExaCardsChat(fixture.roleId, fixture.memberId, [
+      ...exaCardRows("Old Person", "match", 2),
+      ...exaCardRows("Old Near", "near_miss", 2),
+    ]);
     const refined = await seedExaRefinedSearch(
       fixture.roleId,
       fixture.memberId,
@@ -101,12 +107,11 @@ test.describe("the Sourcing chat's earlier searches", () => {
 
     // The earlier search is a collapsed group on its own status entry, above
     // the newer one in the transcript, and loads nothing until it is opened.
-    const toggle = earlierToggle(page, 3);
+    const toggle = earlierToggle(page);
     await expect(
-      page.locator(`[data-turn-id="${first.turnId}"]`).getByRole("button", {
-        exact: true,
-        name: "3 undecided from an earlier search",
-      }),
+      page
+        .locator(`[data-turn-id="${first.turnId}"]`)
+        .getByRole("button", { name: earlierName }),
     ).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(candidateCard(page, "Old Person 1")).toHaveCount(0);
@@ -120,18 +125,33 @@ test.describe("the Sourcing chat's earlier searches", () => {
       order.indexOf(refined.turnId),
     );
 
-    // It was found under the persona's earlier version, whose words the chat
-    // no longer holds: the group says so rather than showing the new ones.
+    // Opened, its people are decidable and name the requirement as the version
+    // they were found under worded it, not as the refined persona does.
     await toggle.click();
+    const group = page.locator('[data-slot="earlier-cards"]');
+    await expect(candidateCard(page, "Old Person 1")).toBeVisible();
+    await group.getByRole("button", { name: /^Near misses/u }).click();
     await expect(
-      page.getByText(cardsCopy.unavailableRequirements),
-    ).toBeVisible();
-    await expect(candidateCard(page, "Old Person 1")).toHaveCount(0);
-    await expect(
-      page
-        .locator('[data-slot="earlier-cards"]')
-        .getByText(refinedLabel, { exact: false }),
-    ).toHaveCount(0);
+      group.getByText(
+        cardsCopy.shortfall.replace(
+          "{items}",
+          `${cardsRequirementLabel} · ${sourcing.results.why.near}`,
+        ),
+      ),
+    ).toHaveCount(2);
+    await expect(group.getByText(refinedLabel)).toHaveCount(0);
+
+    await approveCandidate(page, approveButton(page, "Old Person 1"));
+    expect(await readCandidateDecisionContexts(fixture.roleId)).toEqual([
+      expect.objectContaining({
+        band: "match",
+        promptVersionId: first.versionId,
+        schemaVersion: 3,
+        turnId: first.turnId,
+        view: "chat",
+      }),
+    ]);
+    expect(first.versionId).not.toBe(refined.versionId);
   });
 
   test("a repeat search on the same persona leaves the earlier one decidable and stores where its card sat", async ({
@@ -307,16 +327,23 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     ]);
   });
 
-  test("a decision made while the search is still being judged survives the refresh that brings the verdicts", async ({
+  test("a decision made while the chat is polling survives the refresh the poll brings", async ({
     page,
     syntheticSession,
   }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedExaCardsChat(
+    const chat = await seedExaCardsChat(
       fixture.roleId,
       fixture.memberId,
       exaCardRows("Match Person", "match", 2),
-      { judged: true },
+    );
+    // A message is in flight, so the page polls and refreshes when it settles.
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find me more",
+      chat.strategyId,
     );
     await openSourcingChat(page, fixture.roleId);
     await expect(cardsRegion(page, matchesHeading(2))).toBeVisible();
@@ -330,26 +357,22 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     await expect(dialog).toBeHidden();
     await expect.poll(() => posts.held()).toBe(1);
 
-    // The judge finishes while the save is out. The poller waits for the
-    // queue, so the card keeps the decision and nothing is replaced under it.
-    await settleSourcingRunEvaluation(fixture.roleId, {
-      verdicts: { p1: "met", p2: "met" },
-    });
-    await expect(
-      candidateCard(page, "Match Person 1").getByText(
-        approvedText(approvalTags.strong_trajectory),
-        { exact: true },
-      ),
-    ).toBeVisible();
+    // The message fails while the save is out. The poller waits for the queue,
+    // so the card keeps the decision and nothing is replaced under it.
+    await failSourcingChatTurn(turn.jobId, "provider_timeout");
+    const approved = candidateCard(page, "Match Person 1").getByText(
+      approvedText(approvalTags.strong_trajectory),
+      { exact: true },
+    );
+    await expect(approved).toBeVisible();
 
     await posts.release();
     await posts.stop();
+    // The refresh then arrives, and the decision is still there beside it.
     await expect(
-      candidateCard(page, "Match Person 1").getByText(
-        approvedText(approvalTags.strong_trajectory),
-        { exact: true },
-      ),
+      page.getByText(sourcing.chat.errors.providerTimeout),
     ).toBeVisible({ timeout: 30_000 });
+    await expect(approved).toBeVisible();
     await expect(candidateCard(page, "Match Person 2")).toBeVisible();
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
       approvalFeedback: 1,
@@ -390,18 +413,13 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
       { exact: true },
     );
     await expect(approved).toBeVisible();
-    await expect(
-      page.getByRole("link", {
-        name: cardsCopy.readyForOutreach.replace("{count, number}", "1"),
-      }),
-    ).toBeVisible();
 
     await expect.poll(() => posts.held()).toBe(1);
     await posts.release();
     await posts.stop();
 
     // The server refused the superseded run: the card is undecided again, says
-    // why, and the Outreach count it had shown is gone.
+    // why, and no Outreach link counts it.
     await expect(approved).toHaveCount(0);
     await expect(
       candidateCard(page, "Match Person 2").getByRole("alert"),
@@ -494,7 +512,13 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     await expect(dialog).toBeHidden();
 
     const card = candidateCard(page, "Match Person 2");
-    await expect(card.getByRole("alert")).toBeVisible();
+    await expect(card.getByRole("alert")).toContainText(
+      decision.errors.suppressed,
+    );
+    // Deciding again cannot change it, so no retry is offered.
+    await expect(
+      card.getByRole("button", { name: decision.retry }),
+    ).toHaveCount(0);
     await expect(
       card.getByText(approvedText(approvalTags.strong_trajectory), {
         exact: true,
@@ -542,22 +566,21 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     // Time the page itself, from the click event to the button taking its busy
     // state, so the harness's own latency is not part of the figure.
     await page.evaluate(() => {
-      const marks = { busy: -1, clicked: -1 };
-      Object.assign(window, { showMoreMarks: marks });
+      const root = document.documentElement;
       document.addEventListener(
         "click",
         () => {
-          marks.clicked = performance.now();
+          root.dataset.showMoreClicked = String(performance.now());
         },
         { capture: true, once: true },
       );
       const observer = new MutationObserver(() => {
         if (
-          marks.busy < 0 &&
-          marks.clicked >= 0 &&
+          root.dataset.showMoreBusy === undefined &&
+          root.dataset.showMoreClicked !== undefined &&
           document.querySelector('button[aria-busy="true"]') !== null
         ) {
-          marks.busy = performance.now();
+          root.dataset.showMoreBusy = String(performance.now());
           observer.disconnect();
         }
       });
@@ -572,14 +595,10 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     await expect.poll(() => held.length).toBe(1);
     await expect(more).toHaveAttribute("aria-busy", "true");
     await expect(more).toBeDisabled();
-    const marks = await page.evaluate(
-      () =>
-        (
-          window as unknown as {
-            showMoreMarks: { busy: number; clicked: number };
-          }
-        ).showMoreMarks,
-    );
+    const marks = await page.evaluate(() => ({
+      busy: Number(document.documentElement.dataset.showMoreBusy),
+      clicked: Number(document.documentElement.dataset.showMoreClicked),
+    }));
     expect(marks.clicked).toBeGreaterThanOrEqual(0);
     expect(marks.busy).toBeGreaterThanOrEqual(marks.clicked);
     expect(marks.busy - marks.clicked).toBeLessThan(100);

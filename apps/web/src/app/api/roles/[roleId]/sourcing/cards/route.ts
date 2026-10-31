@@ -10,12 +10,9 @@ import {
   type SourcingCardsPageResponse,
 } from "@/features/roles/sourcing-cards-contract";
 import {
+  readRunRequirementLabels,
   readSourcingCardsPage,
-  requirementLabelsForRun,
-  versionOfRows,
 } from "@/features/roles/sourcing-chat-cards-data";
-import { requirementLabelsOf } from "@/features/roles/sourcing-view-model";
-import { readSourcingWorkspace } from "@/features/roles/sourcing-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 export const runtime = "nodejs";
@@ -23,6 +20,7 @@ export const runtime = "nodejs";
 const paramsSchema = z.strictObject({ roleId: z.uuid() });
 const querySchema = z.strictObject({
   band: z.enum(sourcingCardsBands),
+  labels: z.literal("1").optional(),
   page: z.string().regex(/^[1-9][0-9]{0,5}$/u),
   run: z.uuid(),
   thread: z.uuid(),
@@ -76,24 +74,19 @@ export async function GET(
       if (read.refusal === "forbidden") return refusal(403);
       return refusal(read.refusal === "not_found" ? 404 : 503);
     }
-    const workspace = await readSourcingWorkspace(
-      params.data.roleId,
-      query.thread,
-    );
-    const snapshot =
-      workspace.status === "read" && workspace.result.ok
-        ? workspace.result.snapshot
-        : null;
-    // Only the chat's current version has requirement labels the web can read;
-    // a run pinned to another version gets none, and the browser draws no
-    // cards rather than label them from a version they were not judged against.
-    const requirementLabels =
-      read.rows.length === 0
-        ? {}
-        : requirementLabelsForRun(read.run, versionOfRows(read.rows), {
-            currentVersionId: snapshot?.currentVersionId ?? null,
-            labels: requirementLabelsOf(snapshot?.currentVersion?.spec ?? null),
-          });
+    // The labels are asked for by the first read of a run, by the version the
+    // run's own rows were evaluated against and by no other; a page of Show more
+    // does not read them again.
+    let requirementLabels: Readonly<Record<string, string>> | null = null;
+    if (query.labels === "1") {
+      requirementLabels = await readRunRequirementLabels(database, actor, {
+        roleId: params.data.roleId,
+        rows: read.rows,
+        run: read.run,
+        runVersionId: null,
+      });
+      if (requirementLabels === null) return refusal(503);
+    }
     const body: SourcingCardsPageResponse =
       sourcingCardsPageResponseSchema.parse({
         band: query.band,

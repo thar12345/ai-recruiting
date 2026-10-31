@@ -104,10 +104,12 @@ async function fetchCardsPage(
   band: SourcingCardsBand,
   page: number,
   signal: AbortSignal,
+  withLabels = false,
 ): Promise<SourcingCardsPageResponse> {
   if (env.threadId === null) throw new Error("cards_no_chat");
   const query = new URLSearchParams({
     band,
+    ...(withLabels ? { labels: "1" } : {}),
     page: String(page),
     run: runId,
     thread: env.threadId,
@@ -598,18 +600,12 @@ function CardsReady({
   );
 }
 
-function UnavailableCards({
-  reason,
-}: Readonly<{ reason: "read" | "requirements" }>) {
+function UnavailableCards() {
   const tc = useTranslations("Product.Role.sourcing.components.cards");
   return (
     <Alert role="status">
       <CircleAlertIcon aria-hidden="true" />
-      <AlertDescription>
-        {reason === "requirements"
-          ? tc("unavailableRequirements")
-          : tc("unavailable")}
-      </AlertDescription>
+      <AlertDescription>{tc("unavailable")}</AlertDescription>
     </Alert>
   );
 }
@@ -639,9 +635,9 @@ export function CandidateCardsComponent({
   turnId: string | null;
 }>) {
   if (data === undefined || env === undefined) {
-    return <UnavailableCards reason="read" />;
+    return <UnavailableCards />;
   }
-  if (data.status !== "ready") return <UnavailableCards reason={data.reason} />;
+  if (data.status !== "ready") return <UnavailableCards />;
   return (
     <CardsReady
       data={data}
@@ -663,7 +659,7 @@ async function readEarlierRun(
   runId: string,
   signal: AbortSignal,
 ): Promise<SourcingChatCardsData> {
-  const first = await fetchCardsPage(env, runId, "match", 1, signal);
+  const first = await fetchCardsPage(env, runId, "match", 1, signal, true);
   const legacy = first.run.kind === "legacy";
   const second = legacy
     ? await fetchCardsPage(env, runId, "all", 1, signal)
@@ -673,12 +669,10 @@ async function readEarlierRun(
     pagination: page.pagination,
     rows: page.rows,
   });
-  // The labels come from the first answer, which names the version the rows
-  // were evaluated against; with none readable the cards are not drawn.
+  // The labels come from the first answer, read from the version the rows
+  // were evaluated against; with none the cards are not drawn.
   const labels = first.requirementLabels;
-  if (labels === null) {
-    return { reason: "requirements", status: "unavailable" };
-  }
+  if (labels === null) return { status: "unavailable" };
   return {
     asOfUtc: env.asOfUtc,
     matches: group(matches),
@@ -765,7 +759,7 @@ export function EarlierRunCards({
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-3">
         {env === undefined ? (
-          <UnavailableCards reason="read" />
+          <UnavailableCards />
         ) : load.status === "loaded" ? (
           load.data.status === "ready" ? (
             <CardsReady
@@ -776,7 +770,7 @@ export function EarlierRunCards({
               watchRun={false}
             />
           ) : (
-            <UnavailableCards reason={load.data.reason} />
+            <UnavailableCards />
           )
         ) : load.status === "failed" ? (
           <div className="flex flex-col items-start gap-2">

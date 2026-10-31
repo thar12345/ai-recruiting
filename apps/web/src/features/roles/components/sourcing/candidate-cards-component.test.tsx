@@ -552,16 +552,6 @@ describe("CandidateCardsComponent", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it("names an earlier persona version as the reason its cards are not drawn", () => {
-    renderCards({ reason: "requirements", status: "unavailable" });
-    expect(
-      screen.getByText(
-        "These candidates were found under an earlier version of this persona, so their requirements can't be shown here yet.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
-  });
-
   describe("decisions", () => {
     function posted() {
       return Object.fromEntries(
@@ -1010,6 +1000,28 @@ describe("an earlier search's group", () => {
     ).toEqual(["match", "all"]);
   });
 
+  it("asks the route for the run's labels with its first read, and for none with the second", async () => {
+    fetchMock
+      .mockResolvedValueOnce(answer(page("match", [card(1, "match")])))
+      .mockResolvedValueOnce(answer(page("near_miss", [])));
+    renderEarlier();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "3 undecided from an earlier search",
+        }),
+      );
+    });
+    await screen.findByRole("article", { name: "Person 1" });
+
+    expect(
+      fetchMock.mock.calls.map(([url]) =>
+        new URL(String(url), "http://localhost").searchParams.get("labels"),
+      ),
+    ).toEqual(["1", null]);
+  });
+
   it("draws no cards when the requirements of its version cannot be read", async () => {
     fetchMock
       .mockResolvedValueOnce(
@@ -1027,7 +1039,9 @@ describe("an earlier search's group", () => {
     });
 
     expect(
-      await screen.findByText(/earlier version of this persona/u),
+      await screen.findByText(
+        "The candidates from this search couldn't be loaded. Reload the page to try again.",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("article")).toBeNull();
   });

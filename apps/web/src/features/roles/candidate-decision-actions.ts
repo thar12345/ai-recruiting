@@ -227,6 +227,8 @@ export async function approveCandidateFromResultsAction(
         return { status: "error", code: "forbidden" };
       if (result.outcome === "run_superseded")
         return { status: "error", code: "superseded" };
+      if (result.outcome === "suppressed")
+        return { status: "error", code: "suppressed" };
       if (
         result.outcome === "reason_required" ||
         result.outcome === "reason_invalid" ||
@@ -375,6 +377,8 @@ export async function rejectCandidateFromResultsAction(
         return { status: "error", code: "forbidden" };
       if (result.outcome === "run_superseded")
         return { status: "error", code: "superseded" };
+      if (result.outcome === "suppressed")
+        return { status: "error", code: "suppressed" };
       if (result.outcome === "reason_stale") {
         refreshSourcingPage();
         return { status: "error", code: "stale_reason" };

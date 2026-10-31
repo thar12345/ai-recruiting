@@ -8,9 +8,7 @@ import {
   type SourcingWorkspaceSnapshot,
 } from "@provena/application";
 import {
-  isSourcingChecklistAnySpec,
   isSourcingChecklistV2Spec,
-  type SourcingSearchSpec,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
   type SourcingChatRunStatusCode,
@@ -374,10 +372,6 @@ export type SourcingWorkspaceView = Readonly<{
   /** PRO-489. Earlier searches of the chat with undecided candidates, oldest
    * first; never the newest run, which `cardsRun` names. */
   earlierCards: readonly SourcingEarlierCardsRunView[];
-  /** PRO-489. The requirement id -> label map of the chat's current version,
-   * which labels the cards of a run pinned to exactly that version and no
-   * other; null when the version is not a checklist. */
-  currentRequirementLabels: Readonly<Record<string, string>> | null;
   /** PRO-327. The Role's one active search wherever it lives; null when none. */
   activeRun: SourcingActiveRunView | null;
   brainApproved: boolean;
@@ -513,21 +507,6 @@ function toCardsRun(
     strategyVersionId: run.strategyVersionId,
     turnId: hostTurnId(snapshot, run.id),
   });
-}
-
-/** The requirement labels of a checklist version's spec, keyed by id. */
-export function requirementLabelsOf(
-  spec: SourcingSearchSpec | null,
-): Readonly<Record<string, string>> | null {
-  if (spec === null || !isSourcingChecklistAnySpec(spec)) return null;
-  return Object.freeze(
-    Object.fromEntries(
-      spec.requirements.map((requirement) => [
-        requirement.id,
-        requirement.label,
-      ]),
-    ),
-  );
 }
 
 function toPreviewView(
@@ -1050,7 +1029,6 @@ export function toSourcingWorkspaceView(
     activation: unavailableActivation,
     activeRun,
     cardsRun,
-    currentRequirementLabels: requirementLabelsOf(storedSpec),
     earlierCards: Object.freeze(
       (options.earlierRuns ?? [])
         .filter((run) => run.runId !== snapshot.latestRun?.id)

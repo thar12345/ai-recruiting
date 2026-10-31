@@ -8,7 +8,6 @@ export const soleThreadView = Object.freeze({
   activeRun: null,
   activeTurn: null,
   cardsRun: null,
-  currentRequirementLabels: null,
   earlierCards: Object.freeze([]),
   latestApprovedVersionId: null,
   locked: false,
@@ -42,7 +41,6 @@ export const soleThreadView = Object.freeze({
   | "activeRun"
   | "activeTurn"
   | "cardsRun"
-  | "currentRequirementLabels"
   | "earlierCards"
   | "latestApprovedVersionId"
   | "locked"

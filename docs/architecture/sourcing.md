@@ -347,14 +347,17 @@ failed newest run draws no cards, since the results door shows a failed run only
 when it failed on `sourcing_scoring_incomplete`, so the completed run before it is
 what stays reachable.
 
-A card names a requirement by the label in the spec its run was pinned to. The
-web can read only the chat's current version, so `requirementLabelsForRun`
-(`sourcing-chat-cards-data.ts`) returns labels only for a run pinned to that
-version. A group or a run found under another version draws no cards and says
-"found under an earlier version of this persona"; it never takes the current
-version's words, because a refinement keeps a requirement's id and changes what
-it asks. Showing those candidates needs a door that returns the requirements of
-the versions a Role's runs are pinned to, scoped to the Role and Member.
+A card names a requirement by the label in the spec its run was pinned to, never
+the chat's current version's: a refinement keeps a requirement's id and can change
+what it asks. `readRunRequirementLabels` (`sourcing-chat-cards-data.ts`) reads
+them from the run's own version through `loadSourcingVersionRequirementLabels`
+and `private.load_sourcing_version_requirement_labels`, a web-only, Member- and
+Role-scoped door that returns `{versionId, requirements: [{id, label}]}` for the
+Role's checklist versions and nothing else of the spec (no query plan, ranking or
+notes). A version it does not return, or a failed read, makes the run unavailable
+rather than falling back to another version's words. Because the version is the
+run's own, an earlier search found under a persona since refined shows its people
+decidable in the words they were judged against.
 
 1. The page reads the cards after the workspace, because the run comes from it.
    `loadSourcingChatCardsData`
@@ -368,8 +371,9 @@ the versions a Role's runs are pinned to, scoped to the Role and Member.
 2. Show more reads the next page of one band through
    `apps/web/src/app/api/roles/[roleId]/sourcing/cards/route.ts`. It calls
    `requireActiveMember`, parses the params and the `run`, `thread`, `band` and
-   `page` keys strictly, and reads the same two doors. It also returns the run and
-   its requirement labels, which an earlier group draws from. It answers 403 for a
+   `page` keys strictly (and an optional `labels=1`), and reads the same two doors.
+   It also returns the run, and with `labels=1` its requirement labels, which an
+   earlier group's first read asks for. It answers 403 for a
    Member the door refuses, 404 for a Role, chat or run outside the Member's
    scope, 400 for a malformed request, 503 when the read fails, and never caches.
    `sourcingCardsPageResponseSchema`
