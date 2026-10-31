@@ -115,7 +115,7 @@ test("documents every usage form of the dataset scripts and nothing else", async
   for (const cli of new Set(Object.values(clis))) {
     for (const form of usageForms(await usageOf(cli))) documented.add(form);
   }
-  assert.equal(documented.size, 6);
+  assert.equal(documented.size, 8);
   assert.deepEqual(
     [...new Set(runbookCommands)].sort(),
     [...documented].sort(),

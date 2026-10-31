@@ -24,8 +24,8 @@ import {
   type PartialCalendarDate,
   type TrainingDatasetProfile,
 } from "../src/index.ts";
-import expectedV1 from "./fixtures/training-dataset-redaction/v1.expected.json" with { type: "json" };
-import fixtureInput from "./fixtures/training-dataset-redaction/v1.input.json" with { type: "json" };
+import expectedV2 from "./fixtures/training-dataset-redaction/v2.expected.json" with { type: "json" };
+import fixtureInput from "./fixtures/training-dataset-redaction/v2.input.json" with { type: "json" };
 import {
   runRedactionFixture,
   syntheticHmac,
@@ -73,15 +73,15 @@ function protectedEvidenceCases() {
 // `v<version>.expected.json` beside the old file, and point both tests below at
 // the new version in the same change. Do not edit the expected file alone.
 describe("pinned redaction fixture", () => {
-  it("matches the expected output for redaction version 1", () => {
+  it("matches the expected output for redaction version 2", () => {
     expect(JSON.stringify(runRedactionFixture(fixtureInput))).toBe(
-      JSON.stringify(expectedV1),
+      JSON.stringify(expectedV2),
     );
   });
 
   // Changes together with the expected file above; see the comment there.
   it("names the redaction version the expected output belongs to", () => {
-    expect(trainingDatasetRedactionVersion).toBe(1);
+    expect(trainingDatasetRedactionVersion).toBe(2);
   });
 
   it("is byte-stable across runs", () => {
@@ -143,6 +143,7 @@ describe("output canary", () => {
       fixtureInput.freeText.subject,
       fixtureInput.evidence.subject,
       fixtureInput.strategyFilters.subject,
+      fixtureInput.strategyFiltersV2.subject,
       ...fixtureInput.profiles.map((profile) => profile.scrubSubject),
     ].flatMap((subject) => trainingDatasetScrubTerms(subject));
     const leaves: string[] = [];
@@ -360,7 +361,7 @@ function profile(
         ? []
         : [
             {
-              companyId: null,
+              employerKey: null,
               employerName: employer,
               endDate: null,
               startDate: null,
@@ -520,14 +521,18 @@ describe("free-text scrub", () => {
 });
 
 describe("profile overlay", () => {
-  const projection = fixtureInput.profiles[0]?.projection;
+  const stored = fixtureInput.profiles[0]?.stored;
   const terms = trainingDatasetScrubTerms(
     fixtureInput.profiles[0]?.scrubSubject ?? {},
   );
+  const exaProfile = fixtureInput.profiles.find(
+    (entry) => (entry.stored as { schemaVersion?: number }).schemaVersion === 5,
+  );
+  const exaTerms = trainingDatasetScrubTerms(exaProfile?.scrubSubject ?? {});
 
   it("drops headline and location and adds a valid country code", () => {
     const { profile: overlaid } = overlayTrainingDatasetProfile(
-      projection,
+      stored,
       "GB",
       terms,
     );
@@ -541,19 +546,26 @@ describe("profile overlay", () => {
     ]);
     expect(overlaid.countryCode).toBe("GB");
     expect(
-      overlayTrainingDatasetProfile(projection, "gb", terms).profile
-        .countryCode,
+      overlayTrainingDatasetProfile(stored, "gb", terms).profile.countryCode,
     ).toBeNull();
   });
 
   it("is idempotent", () => {
-    const once = overlayTrainingDatasetProfile(projection, "GB", terms);
+    const once = overlayTrainingDatasetProfile(stored, "GB", terms);
     const twice = overlayTrainingDatasetProfile(once.profile, "GB", terms);
     expect(twice.profile).toEqual(once.profile);
     expect(twice.scrubbedFieldCount).toBe(0);
+    const exaOnce = overlayTrainingDatasetProfile(
+      exaProfile?.stored,
+      "US",
+      exaTerms,
+    );
+    expect(
+      overlayTrainingDatasetProfile(exaOnce.profile, "US", exaTerms).profile,
+    ).toEqual(exaOnce.profile);
   });
 
-  it("reads a non-object projection as empty", () => {
+  it("reads a non-object profile as empty", () => {
     expect(overlayTrainingDatasetProfile(null, null, terms).profile).toEqual({
       countryCode: null,
       currentCompanyName: null,
@@ -562,6 +574,95 @@ describe("profile overlay", () => {
       pastEmployment: [],
       schools: [],
     });
+  });
+
+  it("exports a v4 company id as a string employer key", () => {
+    const { profile } = overlayTrainingDatasetProfile(
+      {
+        schemaVersion: 4,
+        currentCompanyName: "Northwind Analytics",
+        currentEmployment: [
+          {
+            companyId: 42,
+            employerName: "Northwind Analytics",
+            endDate: null,
+            startDate: null,
+            title: "Engineer",
+          },
+        ],
+        schools: [],
+      },
+      null,
+      [],
+    );
+    expect(profile.currentEmployment[0]?.employerKey).toBe("42");
+  });
+
+  it("reads a v5 profile: provider employer key, scrubbed degree, year dates", () => {
+    const { profile, scrubbedFieldCount } = overlayTrainingDatasetProfile(
+      exaProfile?.stored,
+      "US",
+      exaTerms,
+    );
+    expect(profile.currentEmployment).toEqual([
+      {
+        employerKey: "exa-company-5001",
+        employerName: "Northwind Analytics",
+        endDate: null,
+        startDate: { precision: "month", value: "2022-05" },
+        title: "senior software engineer",
+      },
+    ]);
+    expect(profile.pastEmployment[0]?.employerKey).toBeNull();
+    expect(profile.schools).toEqual([
+      {
+        degree: "BSc Computer Science",
+        endDate: { precision: "year", value: "2014" },
+        name: "University of Texas",
+        startDate: { precision: "year", value: "2010" },
+      },
+      {
+        degree: null,
+        endDate: { precision: "year", value: "2016" },
+        name: null,
+        startDate: { precision: "year", value: "2014" },
+      },
+    ]);
+    expect(scrubbedFieldCount).toBeGreaterThanOrEqual(2);
+    const serialized = JSON.stringify(profile);
+    for (const dropped of ["exa-person-0007", "linkedin", "Austin", "Mina"]) {
+      expect(serialized).not.toContain(dropped);
+    }
+  });
+
+  it("bounds entries and text like the judge projection", () => {
+    const entry = {
+      companyId: 1,
+      employerName: "x".repeat(301),
+      endDate: null,
+      startDate: null,
+      title: "Engineer",
+    };
+    const { profile } = overlayTrainingDatasetProfile(
+      { currentEmployment: Array.from({ length: 12 }, () => entry) },
+      null,
+      [],
+    );
+    expect(profile.currentEmployment).toHaveLength(10);
+    expect(profile.currentEmployment[0]?.employerName).toBeNull();
+  });
+
+  it("refuses a profile schema version it does not know", () => {
+    for (const schemaVersion of [0, 6, 2.5, "5", null]) {
+      expect(() =>
+        overlayTrainingDatasetProfile({ schemaVersion }, null, terms),
+      ).toThrow("unrecognized_profile_schema");
+    }
+    for (const schemaVersion of [1, 2, 3, 4, 5]) {
+      expect(() =>
+        overlayTrainingDatasetProfile({ schemaVersion }, null, terms),
+      ).not.toThrow();
+    }
   });
 });
 
@@ -681,7 +782,7 @@ describe("protected-attribute partition", () => {
   it("refuses evidence and filters it does not recognise", () => {
     expect(() =>
       partitionTrainingDatasetEvidence(
-        { schemaVersion: 7, requirements: [] },
+        { schemaVersion: 8, requirements: [] },
         [],
         [],
       ),
@@ -693,34 +794,197 @@ describe("protected-attribute partition", () => {
       "unrecognized_strategy_filters",
     );
   });
+
+  it("exports a v6 and a v7 evidence row side by side", () => {
+    const evidence = fixtureInput.evidence.cases;
+    const v6 = evidence.find((entry) => entry.label === "v6")?.json;
+    const v7 = evidence.find((entry) => entry.label === "v7")?.json;
+    const protectedIds = ["under-40", "recent-graduate"];
+    const crust = partitionTrainingDatasetEvidence(v6, protectedIds, []);
+    const exa = partitionTrainingDatasetEvidence(v7, protectedIds, []);
+    expect(crust.features).toMatchObject({ schemaVersion: 6 });
+    expect(exa.features).toMatchObject({
+      profileSchemaVersion: 5,
+      provider: "exa",
+      schemaVersion: 7,
+    });
+    expect(crust.audit.map((row) => row.provider)).toEqual([null]);
+    expect(exa.audit.map((row) => row.provider)).toEqual(["exa"]);
+    const estimatedAge = (
+      partition: ReturnType<typeof partitionTrainingDatasetEvidence>,
+    ) => partition.audit.map((row) => row.estimatedAge);
+    expect(estimatedAge(exa)).toEqual([33]);
+    expect(JSON.stringify(exa.features)).not.toContain("33");
+  });
+
+  it("checks the provider and profile schema of v7 evidence", () => {
+    const v7 = fixtureInput.evidence.cases.find((entry) => entry.label === "v7")
+      ?.json as Record<string, unknown>;
+    const partition = (overrides: Record<string, unknown>) =>
+      partitionTrainingDatasetEvidence({ ...v7, ...overrides }, [], []);
+    for (const provider of ["crust", "exa", "import"]) {
+      expect(() => partition({ provider })).not.toThrow();
+    }
+    for (const overrides of [
+      { provider: "other" },
+      { provider: null },
+      { provider: undefined },
+      { profileSchemaVersion: 6 },
+      { profileSchemaVersion: 0 },
+      { profileSchemaVersion: "5" },
+      { profileSchemaVersion: undefined },
+    ]) {
+      expect(() => partition(overrides)).toThrow(
+        "unrecognized_checklist_evidence",
+      );
+    }
+    expect(() => partition({ schemaVersion: 8 })).toThrow(
+      "unrecognized_checklist_evidence",
+    );
+  });
+
+  it("accepts the three known strategy filter shapes and no other keys", () => {
+    const v2 = fixtureInput.strategyFiltersV2.filtersJson;
+    expect(() =>
+      partitionTrainingDatasetStrategyFilters(
+        { filters: [], ranking: [], sort: "stable" },
+        [],
+      ),
+    ).not.toThrow();
+    expect(() =>
+      partitionTrainingDatasetStrategyFilters(
+        fixtureInput.strategyFilters.filtersJson,
+        [],
+      ),
+    ).not.toThrow();
+    expect(() => partitionTrainingDatasetStrategyFilters(v2, [])).not.toThrow();
+    for (const filtersJson of [
+      { ...v2, surprise: { text: "kept verbatim" } },
+      { ...(v2 as object), filters: [] },
+      { ...(v2 as object), schemaVersion: 3 },
+      { ...fixtureInput.strategyFilters.filtersJson, queryPlan: null },
+      { filters: [], ranking: [], sort: "stable", requirements: [] },
+      { kind: "checklist", schemaVersion: 9 },
+      { surprise: true },
+    ]) {
+      expect(() =>
+        partitionTrainingDatasetStrategyFilters(filtersJson, []),
+      ).toThrow("unrecognized_strategy_filters");
+    }
+  });
+
+  it("keeps a spec v2 query plan out of features and audits its shape only", () => {
+    const partition = partitionTrainingDatasetStrategyFilters(
+      fixtureInput.strategyFiltersV2.filtersJson,
+      [],
+    );
+    expect(partition.audit.queryPlan).toEqual({
+      numResults: [25, 10],
+      variantCount: 2,
+    });
+    expect(partition.features).toMatchObject({ queryPlan: null });
+    expect(JSON.stringify(partition)).not.toContain("payments engineers");
+    expect(
+      partitionTrainingDatasetStrategyFilters(
+        fixtureInput.strategyFilters.filtersJson,
+        [],
+      ).audit.queryPlan,
+    ).toBeNull();
+    expect(() =>
+      partitionTrainingDatasetStrategyFilters(
+        {
+          kind: "checklist",
+          schemaVersion: 2,
+          queryPlan: { schemaVersion: 1, variants: [{ query: "x" }] },
+        },
+        [],
+      ),
+    ).toThrow("unrecognized_strategy_filters");
+  });
 });
 
 describe("closed-key projections", () => {
   it("keeps decision context keys in their closed order", () => {
-    const [v1, v2] = fixtureInput.decisionContexts;
+    const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+    const [v1, v2, v3] = fixtureInput.decisionContexts;
     expect(
-      Object.keys(filterTrainingDatasetDecisionContext(v1) ?? {}),
+      Object.keys(filterTrainingDatasetDecisionContext(v1, pseudonymize) ?? {}),
     ).toHaveLength(11);
-    expect(Object.keys(filterTrainingDatasetDecisionContext(v2) ?? {})).toEqual(
-      [
-        "schemaVersion",
-        "band",
-        "review",
-        "tier",
-        "score",
-        "company",
-        "view",
-        "page",
-        "pageSize",
-        "ordinalOnPage",
-        "dwellMs",
-        "firstReasonCode",
-        "dialogOpenMs",
-      ],
-    );
     expect(
-      filterTrainingDatasetDecisionContext({ schemaVersion: 1, band: "all" }),
-    ).toBeNull();
+      Object.keys(filterTrainingDatasetDecisionContext(v2, pseudonymize) ?? {}),
+    ).toEqual([
+      "schemaVersion",
+      "band",
+      "review",
+      "tier",
+      "score",
+      "company",
+      "view",
+      "page",
+      "pageSize",
+      "ordinalOnPage",
+      "dwellMs",
+      "firstReasonCode",
+      "dialogOpenMs",
+    ]);
+    expect(
+      Object.keys(filterTrainingDatasetDecisionContext(v3, pseudonymize) ?? {}),
+    ).toEqual([
+      "schemaVersion",
+      "view",
+      "turnId",
+      "cardOrdinal",
+      "cardsShown",
+      "band",
+      "promptVersionId",
+      "dwellMs",
+      "dialogOpenMs",
+      "firstReasonCode",
+    ]);
+  });
+
+  it("pseudonymises the turn and prompt version of a v3 decision context", () => {
+    const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+    const v3 = fixtureInput.decisionContexts[2];
+    const filtered = filterTrainingDatasetDecisionContext(v3, pseudonymize);
+    expect(filtered).toMatchObject({
+      band: "near_miss",
+      cardOrdinal: 2,
+      cardsShown: 5,
+      dialogOpenMs: null,
+      dwellMs: 9100,
+      firstReasonCode: "weak_domain",
+      promptVersionId: pseudonymize(
+        "prompt_version",
+        "00000000-0000-4000-8000-000000000402",
+      ),
+      schemaVersion: 3,
+      turnId: pseudonymize("turn", "00000000-0000-4000-8000-000000000401"),
+      view: "chat",
+    });
+    expect(JSON.stringify(filtered)).not.toContain("00000000-0000");
+    expect(filterTrainingDatasetDecisionContext(null, pseudonymize)).toBeNull();
+  });
+
+  it("refuses a decision context it does not recognise", () => {
+    const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+    const v1 = fixtureInput.decisionContexts[0] as Record<string, unknown>;
+    const v3 = fixtureInput.decisionContexts[2] as Record<string, unknown>;
+    for (const json of [
+      { ...v3, schemaVersion: 9 },
+      { schemaVersion: 3 },
+      { schemaVersion: 1, band: "all" },
+      { ...v1, company: { name: "nested" } },
+      { ...v3, turnId: "not-a-uuid" },
+      { ...v3, promptVersionId: null },
+      {},
+      [],
+      "text",
+    ]) {
+      expect(() =>
+        filterTrainingDatasetDecisionContext(json, pseudonymize),
+      ).toThrow("unrecognized_decision_context");
+    }
   });
 
   it("keeps only codes and pseudonymised ids of structured feedback", () => {

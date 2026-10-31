@@ -18,14 +18,13 @@ export interface TrainingDatasetFileRecord {
   readonly sha256: string;
 }
 
-export interface TrainingDatasetManifest {
+interface TrainingDatasetManifestBase {
   readonly asOf: string;
   readonly codeSha: string;
   readonly consentPolicyRule: typeof trainingDatasetConsentPolicyRule;
   readonly dryRun: boolean;
   readonly evaluatorVersion: number;
   readonly files: readonly TrainingDatasetFileRecord[];
-  readonly formatVersion: 1;
   readonly projectionVersion: number;
   readonly pseudonymKeyId: string;
   readonly redactionVersion: number;
@@ -35,6 +34,19 @@ export interface TrainingDatasetManifest {
   readonly sourceEnvironment: "local" | "production";
   readonly sourceProjectRef: string | null;
 }
+
+/**
+ * Format 2 adds the judge projection versions the release accepted and
+ * whether the operator accepted losing decisions judged under any other.
+ * Format 1 bundles, written before that guard, still parse and verify.
+ */
+export type TrainingDatasetManifest =
+  | (TrainingDatasetManifestBase & { readonly formatVersion: 1 })
+  | (TrainingDatasetManifestBase & {
+      readonly acceptProjectionMismatch: boolean;
+      readonly formatVersion: 2;
+      readonly projectionVersions: readonly number[];
+    });
 
 export interface TrainingDatasetEvidence {
   readonly completedAt: string;
@@ -64,7 +76,7 @@ const uuidPattern =
 const instantPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 const filePathPattern =
   /^(?:audit|calibration|partitions|tables)\/[a-z][a-z0-9_]{0,62}[.]jsonl$/u;
-const manifestKeys = [
+const manifestKeysV1 = [
   "asOf",
   "codeSha",
   "consentPolicyRule",
@@ -80,6 +92,11 @@ const manifestKeys = [
   "selection",
   "sourceEnvironment",
   "sourceProjectRef",
+] as const;
+const manifestKeysV2 = [
+  ...manifestKeysV1,
+  "acceptProjectionMismatch",
+  "projectionVersions",
 ] as const;
 const evidenceKeys = [
   "completedAt",
@@ -154,8 +171,11 @@ export function parseTrainingDatasetManifest(
 ): TrainingDatasetManifest {
   if (
     !object(value) ||
-    !exactKeys(value, manifestKeys) ||
-    value.formatVersion !== 1 ||
+    (value.formatVersion !== 1 && value.formatVersion !== 2) ||
+    !exactKeys(
+      value,
+      value.formatVersion === 1 ? manifestKeysV1 : manifestKeysV2,
+    ) ||
     !validInstant(value.asOf) ||
     typeof value.codeSha !== "string" ||
     !gitShaPattern.test(value.codeSha) ||
@@ -187,14 +207,13 @@ export function parseTrainingDatasetManifest(
   ) {
     throw new Error(invalidManifest);
   }
-  return Object.freeze({
+  const base: TrainingDatasetManifestBase = {
     asOf: value.asOf,
     codeSha: value.codeSha,
     consentPolicyRule: trainingDatasetConsentPolicyRule,
     dryRun: value.dryRun,
     evaluatorVersion: value.evaluatorVersion,
     files: Object.freeze(files),
-    formatVersion: 1,
     projectionVersion: value.projectionVersion,
     pseudonymKeyId: value.pseudonymKeyId,
     redactionVersion: value.redactionVersion,
@@ -203,6 +222,28 @@ export function parseTrainingDatasetManifest(
     selection: value.selection,
     sourceEnvironment: value.dryRun ? "local" : "production",
     sourceProjectRef: value.dryRun ? null : (value.sourceProjectRef as string),
+  };
+  if (value.formatVersion === 1) {
+    return Object.freeze({ ...base, formatVersion: 1 });
+  }
+  const { acceptProjectionMismatch, projectionVersions } = value;
+  if (
+    typeof acceptProjectionMismatch !== "boolean" ||
+    !Array.isArray(projectionVersions) ||
+    projectionVersions.length === 0 ||
+    !projectionVersions.every(positiveInteger) ||
+    new Set(projectionVersions).size !== projectionVersions.length ||
+    !projectionVersions.includes(value.projectionVersion)
+  ) {
+    throw new Error(invalidManifest);
+  }
+  return Object.freeze({
+    ...base,
+    acceptProjectionMismatch,
+    formatVersion: 2,
+    projectionVersions: Object.freeze(
+      [...projectionVersions].sort((left, right) => left - right),
+    ),
   });
 }
 

@@ -74,7 +74,7 @@
         "companyName": "Acme Payments Ltd",
         "companyDomain": "acmepay.io"
       },
-      "projection": {
+      "stored": {
         "currentCompanyName": "Northwind Analytics",
         "currentEmployment": [
           {
@@ -117,7 +117,8 @@
       "subject": "00000000-0000-4000-8000-000000000002",
       "countryCode": "gbr",
       "scrubSubject": { "firstName": "Tomas", "lastName": "Okafor" },
-      "projection": {
+      "stored": {
+        "schemaVersion": 4,
         "currentCompanyName": "Northwind Analytics",
         "currentEmployment": [
           {
@@ -139,7 +140,7 @@
       "subject": "00000000-0000-4000-8000-000000000003",
       "countryCode": "DE",
       "scrubSubject": { "firstName": "Lena", "lastName": "Vogel" },
-      "projection": {
+      "stored": {
         "currentCompanyName": "Northwind Analytics",
         "currentEmployment": [],
         "currentTitle": "senior software engineer",
@@ -153,7 +154,7 @@
       "subject": "00000000-0000-4000-8000-000000000004",
       "countryCode": "US",
       "scrubSubject": { "firstName": "Marcus", "lastName": "Hale" },
-      "projection": {
+      "stored": {
         "currentCompanyName": "northwind  analytics",
         "currentEmployment": [],
         "currentTitle": "Senior Software Engineer | Payments",
@@ -167,7 +168,7 @@
       "subject": "00000000-0000-4000-8000-000000000005",
       "countryCode": "US",
       "scrubSubject": { "firstName": "Ana", "lastName": "Ruiz" },
-      "projection": {
+      "stored": {
         "currentCompanyName": "Northwind Analytics",
         "currentEmployment": [],
         "currentTitle": "Senior Software Engineer",
@@ -193,7 +194,7 @@
         "lastName": "Haddad",
         "fullName": "Noor Haddad"
       },
-      "projection": {
+      "stored": {
         "currentCompanyName": "Fabrikam",
         "currentEmployment": [
           {
@@ -213,6 +214,60 @@
             "endDate": { "precision": "year", "value": "2010" },
             "name": "Noor Haddad Coding Bootcamp",
             "startDate": null
+          }
+        ]
+      }
+    },
+    {
+      "subject": "00000000-0000-4000-8000-000000000007",
+      "countryCode": "US",
+      "scrubSubject": {
+        "firstName": "Mina",
+        "lastName": "Okoro",
+        "fullName": "Mina Okoro"
+      },
+      "stored": {
+        "schemaVersion": 5,
+        "currentCompanyName": "Northwind Analytics",
+        "currentEmployment": [
+          {
+            "employerName": "Northwind Analytics",
+            "endDate": null,
+            "location": "Austin, Texas",
+            "providerCompanyId": "exa-company-5001",
+            "startDate": { "precision": "month", "value": "2022-05" },
+            "title": "Senior Software Engineer"
+          }
+        ],
+        "currentTitle": "Senior Software Engineer",
+        "exaPersonId": "exa-person-0007",
+        "firstName": "Mina",
+        "fullName": "Mina Okoro",
+        "linkedinUrl": "https://www.linkedin.com/in/mina-okoro",
+        "location": "Austin, Texas",
+        "observedAt": "2026-10-01T00:00:00.000Z",
+        "pastEmployment": [
+          {
+            "employerName": "Contoso Labs",
+            "endDate": { "precision": "day", "value": "2022-04-29" },
+            "location": null,
+            "providerCompanyId": null,
+            "startDate": { "precision": "year", "value": "2018" },
+            "title": "Software Engineer"
+          }
+        ],
+        "schools": [
+          {
+            "degree": "BSc Computer Science",
+            "endYear": 2014,
+            "name": "University of Texas",
+            "startYear": 2010
+          },
+          {
+            "degree": "MSc, write to mina.okoro@example.com",
+            "endYear": 2016,
+            "name": "Okoro Institute",
+            "startYear": 2014
           }
         ]
       }
@@ -380,6 +435,61 @@
         ],
         "answers": ["Acme Payments prefers fintech backgrounds"]
       }
+    }
+  },
+  "strategyFiltersV2": {
+    "subject": {
+      "companyName": "Acme Payments Ltd",
+      "companyDomain": "acmepay.io"
+    },
+    "filtersJson": {
+      "kind": "checklist",
+      "schemaVersion": 2,
+      "queryPlan": {
+        "schemaVersion": 1,
+        "variants": [
+          { "query": "senior payments engineers in the UK", "numResults": 25 },
+          {
+            "query": "payments infrastructure leads at fintechs",
+            "numResults": 10
+          }
+        ]
+      },
+      "ranking": [
+        {
+          "companyIds": null,
+          "kind": "judgement",
+          "max": null,
+          "min": null,
+          "signal": null,
+          "text": "Previously worked with the Acme Payments team",
+          "values": null,
+          "weight": "medium"
+        }
+      ],
+      "requirements": [
+        {
+          "id": "under-40",
+          "label": "Under 40",
+          "rule": { "kind": "estimated_age", "min": null, "max": 40 },
+          "allowance": { "min": null, "max": 2 },
+          "origin": "member"
+        },
+        {
+          "id": "stripe-alumni",
+          "label": "Stripe alumni",
+          "rule": {
+            "kind": "employer",
+            "quantifier": "past",
+            "companyIds": ["exa-company-9001"],
+            "values": ["Stripe"]
+          },
+          "allowance": { "min": null, "max": null },
+          "origin": "agent"
+        }
+      ],
+      "definitions": [],
+      "notes": { "assumptions": [], "answers": [] }
     }
   },
   "evidence": {
@@ -638,6 +748,70 @@
             }
           ]
         }
+      },
+      {
+        "label": "v7",
+        "json": {
+          "schemaVersion": 7,
+          "closeness": 0.8,
+          "evaluatorVersion": 2,
+          "provider": "exa",
+          "profileSchemaVersion": 5,
+          "judgement": { "state": "complete" },
+          "requirements": [
+            {
+              "id": "under-40",
+              "status": "pass",
+              "closeness": 1,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": null,
+                "estimatedAge": 33,
+                "graduationYear": null,
+                "companyHeadcount": null,
+                "ageBasis": "graduation",
+                "inferredGender": null,
+                "companyStage": null,
+                "stageMeasured": null,
+                "companyRoundOn": null
+              },
+              "judgement": null
+            },
+            {
+              "id": "payments-depth",
+              "status": "pass",
+              "closeness": 1,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": null,
+                "estimatedAge": null,
+                "graduationYear": null,
+                "companyHeadcount": null,
+                "ageBasis": null,
+                "inferredGender": null,
+                "companyStage": null,
+                "stageMeasured": null,
+                "companyRoundOn": null
+              },
+              "judgement": {
+                "explanation": "Priya led the payments migration at Northwind Analytics.",
+                "verdict": "met"
+              }
+            }
+          ]
+        }
       }
     ]
   },
@@ -672,19 +846,18 @@
       "unexpected": "dropped"
     },
     {
-      "schemaVersion": 1,
-      "band": "match",
-      "review": "undecided",
-      "tier": "1",
-      "score": "80_plus",
-      "company": { "name": "nested" },
-      "view": "table",
-      "page": 1,
-      "pageSize": 25,
-      "ordinalOnPage": 1,
-      "dwellMs": 1
+      "schemaVersion": 3,
+      "view": "chat",
+      "turnId": "00000000-0000-4000-8000-000000000401",
+      "cardOrdinal": 2,
+      "cardsShown": 5,
+      "band": "near_miss",
+      "promptVersionId": "00000000-0000-4000-8000-000000000402",
+      "dwellMs": 9100,
+      "dialogOpenMs": null,
+      "firstReasonCode": "weak_domain",
+      "unexpected": "dropped"
     },
-    { "schemaVersion": 3 },
     null
   ],
   "structuredFeedback": [

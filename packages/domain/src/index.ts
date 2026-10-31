@@ -452,6 +452,7 @@ export {
   type TrainingDatasetProfileOverlay,
   type TrainingDatasetProtectedEvidence,
   type TrainingDatasetProtectedRule,
+  type TrainingDatasetQueryPlanStructure,
   type TrainingDatasetPseudonymizer,
   type TrainingDatasetSchool,
   type TrainingDatasetScrubReason,
