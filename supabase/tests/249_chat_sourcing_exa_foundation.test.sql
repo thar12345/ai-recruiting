@@ -1956,11 +1956,10 @@ select is(
     'private.claim_sourcing_run_page(uuid,integer)',
     'private.is_search_run_source(app.run_source)',
     'private.load_sourcing_workspace(uuid,uuid,uuid,uuid)',
-    'private.load_sourcing_workspace_v2(uuid,uuid,uuid,uuid)',
     'private.request_sourcing_checklist_rescore(uuid,uuid,uuid,uuid,uuid,uuid)',
     'private.save_sourcing_checklist_tuning(uuid,uuid,uuid,bigint,uuid,jsonb,text,text,text,text,uuid,uuid)'
   ],
-  'the only doors outside the request doors that still name crust_search are the helper, the thread lock, the Crust-only guard of the old page claim, the Crust-only Find more in the workspace reads, the rescore fallback and a comment in the tuning door'
+  'the only doors outside the request doors that still name crust_search are the helper, the thread lock, the Crust-only guard of the old page claim, the Crust-only Find more in the deployed workspace read, the rescore fallback and a comment in the tuning door'
 );
 
 select is(
