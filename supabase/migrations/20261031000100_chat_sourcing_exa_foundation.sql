@@ -1015,6 +1015,59 @@ where provider is null;
 alter table app.person_profile_snapshots
   enable trigger person_profile_snapshots_immutable;
 
+-- provider is provenance for the training data, so it is as immutable as the
+-- other columns the guard holds fixed. The function is the definition from
+-- 20260925120000 with provider added to the compared columns, and the backfill
+-- above has already set it. Redaction still moves only profile_json and
+-- profile_redacted_at.
+create or replace function private.protect_person_profile_snapshot()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  if tg_op = 'DELETE' then
+    raise exception using errcode = '55000',
+      message = 'Person profile snapshots are immutable.';
+  end if;
+
+  if old.profile_redacted_at is not null then
+    raise exception using errcode = '55000',
+      message = 'A redacted person profile snapshot cannot be changed again.';
+  end if;
+
+  if (old.id, old.person_id, old.provider_connection_id, old.external_profile_id,
+      old.profile_schema_version, old.first_name, old.last_name, old.full_name,
+      old.current_headline, old.current_company_name, old.current_title,
+      old.country_code, old.content_checksum, old.observed_at, old.created_at,
+      old.source_import_row_id, old.provider)
+     is distinct from
+     (new.id, new.person_id, new.provider_connection_id, new.external_profile_id,
+      new.profile_schema_version, new.first_name, new.last_name, new.full_name,
+      new.current_headline, new.current_company_name, new.current_title,
+      new.country_code, new.content_checksum, new.observed_at, new.created_at,
+      new.source_import_row_id, new.provider) then
+    raise exception using errcode = '55000',
+      message = 'Person profile snapshot content is immutable.';
+  end if;
+
+  if new.profile_redacted_at is null then
+    if new.profile_json is distinct from old.profile_json then
+      raise exception using errcode = '55000',
+        message = 'Person profile snapshot content is immutable.';
+    end if;
+    return new;
+  end if;
+
+  if new.profile_json is distinct from '{"redacted":true}'::jsonb then
+    raise exception using errcode = '55000',
+      message = 'A redacted snapshot''s profile_json must be the content-free marker.';
+  end if;
+
+  return new;
+end
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- 6. Runs and pages: dollar cost and the query-variant budget.
 -- ---------------------------------------------------------------------------
