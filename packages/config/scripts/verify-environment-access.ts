@@ -236,6 +236,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/database/provision-hosted-database.ts",
     new Set(["argv", "execPath", "exitCode"]),
   ],
+  [
+    "scripts/database/rehearse-exa-foundation.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/database/local-prisma-introspection.ts", new Set(["execPath"])],
   ["scripts/database/local-prisma-schema-check.ts", new Set(["execPath"])],
   ["scripts/database/local-supabase-lock.test.ts", new Set(["execPath"])],
