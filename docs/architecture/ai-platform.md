@@ -213,6 +213,10 @@ Live and local, owner-approved only, never in CI. The procedure is the
   The refusal is recorded as `exa_budget_exhausted` and the canary stops. Only an
   explicit `--exa-cap-usd` flag changes the cap. The key is read from the
   process environment through `@provena/config/exa-probe`.
+- A passing sourcing canary does not prove the database doors. Its ports are in
+  memory, so it does not exercise the real Exa rate gate, suppression at the
+  persist door, job leases and claim fences, or the Inngest handoff; the
+  database and integration lanes cover those.
 - The evidence files are `scripts/local/canary-evidence/LOCAL_*_EVIDENCE.json`.
 
 ## Data handling

@@ -51,7 +51,7 @@ Both families share: `authorization` (`operator`, `project`), `blockers`, `cases
 
 AI case: `caseId`, `elapsedMs`, `errorCategory`, `estimatedCostUsd`, `schemaAccepted`, `semanticAccepted`, `usage` (`inputTokens`, `outputTokens`, `status` of `reported` or `unknown`, `toolCalls`).
 
-Sourcing case adds: `exaCostMicroUsd` (the dollars the case spent at Exa, in micro-dollars; the session ledger's spend is the sum), `errorCode` (`exa_budget_exhausted` when the session ledger refused a call), `failureReason`, `failureIssues` (a list of `{ path, code }`), `ungroundedCompanyIdCount`, `matchCount`, `model`, `observations` (counts and closed labels such as `specKind`, `stopReason`, `questionCount`, `providerCalls`), `perRoundModelMs`, `perToolMs`, `tierHistogram`, `toolCounts`, `skipped`, `skipReason`, `toolExpectationMet` and `withinBounds`. The last two are absent from the earliest files.
+Sourcing case adds: `exaCostMicroUsd` (the dollars the case spent at Exa, in micro-dollars; the session ledger's spend is the sum), `errorCode` (`exa_budget_exhausted` when the session ledger refused a call), `failureReason`, `failureIssues` (a list of `{ path, code }`), `ungroundedCompanyIdCount`, `matchCount`, `model`, `observations` (counts and closed labels such as `turnIntent`, `stopReason`, `questionCount`, `providerCalls`), `perRoundModelMs`, `perToolMs`, `tierHistogram`, `toolCounts`, `skipped`, `skipReason`, `toolExpectationMet` and `withinBounds`. The last two are absent from the earliest files.
 
 ## Statuses
 
