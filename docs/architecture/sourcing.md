@@ -30,25 +30,27 @@ describes the removed engine.
 2. **Dispatch.** The outbox publishes `provena/sourcing-chat.turn.requested.v1`,
    an identifiers-only envelope.
 3. **Answer.** `respond-sourcing-chat-v1` runs `runSourcingChatTurn` in one step.
-   The claim reloads the message, both Brains, recent turns, the base spec and
-   the stored prompt, model, schema and reasoning effort.
-4. **Agent.** The adapter runs a bounded tool loop and returns a reply,
-   assumptions and either a spec or questions. See
+   The claim reloads the message, both Brains, the job description, recent turns,
+   the base spec, the thread's persona and the stored prompt, model, schema and
+   reasoning effort.
+4. **Agent.** The adapter runs a bounded tool loop and returns one of four kinds:
+   answer, clarify, proposal or acknowledge. See
    [sourcing-chat.md](sourcing-chat.md).
-5. **Validate in code.** `checkAgentSpec` in
-   `packages/application/src/sourcing-chat-turn.ts` runs a branch-aware schema
-   parse, company id grounding, canonical name regrounding, `deriveSafeNarrowing`
-   and `compileSourcingSearch`. A failing spec gets one repair round. If it still
-   fails the turn ends `sourcing_chat_output_invalid` and writes no version.
-6. **Persist.** `complete_sourcing_chat_turn` appends an immutable
-   `strategy_versions` row with source `prompt_generated` and moves
-   `strategies.current_version_id`. A null spec appends nothing. A turn the
-   Member stops before this step ends `cancelled` and writes nothing. See
-   [sourcing-chat.md](sourcing-chat.md#stopping-a-turn).
-7. **Edit, tune, analyze, approve.** See [Strategy versions](#strategy-versions-and-approval).
-   Analyze is optional and runs before approval as an `analysis` turn that writes
-   no version and shows its suggestions in a dialog. Each applied suggestion
-   saves its own version. See [sourcing-chat.md](sourcing-chat.md#analysis-turns).
+5. **Validate in code.** `checkSourcingChatEnvelopeV6` in
+   `packages/application/src/sourcing-chat-turn-v6.ts` checks the kind, the
+   questions and the company lists. A proposal also passes
+   `checkSourcingProposalForSave` (schema, company id grounding, canonical name
+   regrounding, no age or gender in a query, plan cost). A failing answer gets one
+   repair round. If it still fails the turn ends `sourcing_chat_output_invalid`
+   and writes no version.
+6. **Persist.** `complete_sourcing_chat_turn` stores the intent and components. A
+   proposal appends an immutable `strategy_versions` row with source
+   `prompt_generated` and moves `strategies.current_version_id`. Other kinds
+   append nothing. A turn the Member stops before this step ends `cancelled` and
+   writes nothing. See [sourcing-chat.md](sourcing-chat.md#stopping-a-turn).
+7. **Edit, tune, approve.** See [Strategy versions](#strategy-versions-and-approval).
+   Analysis turns are retired. See
+   [sourcing-chat.md](sourcing-chat.md#analysis-turns-retired).
 8. **Activate the Role** once, from draft to active, with an approved version, an
    approved Role Brain and a reviewed time zone (`activateRoleForSourcingAction`,
    `packages/application/src/role-sourcing-activation.ts`).
