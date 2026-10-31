@@ -159,7 +159,7 @@ Under `apps/web/src/features/roles/`:
 | Kind        | Files                                                                                                                                                             |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                                                                       |
-| Loaders     | `sourcing-data.ts`, `sourcing-results-data.ts`, `sourcing-activation-data.ts`, `sourcing-calibration-data.ts`, `linkedin-import-data.ts`                          |
+| Loaders     | `sourcing-data.ts`, `sourcing-chat-cards-data.ts`, `sourcing-activation-data.ts`, `sourcing-calibration-data.ts`, `linkedin-import-data.ts`                       |
 | Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`, `linkedin-import-actions.ts`                                           |
 | View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`, `sourcing-calibration-view-model.ts`, `linkedin-import-view-model.ts` |
 | Components  | `components/sourcing/`                                                                                                                                            |
@@ -240,7 +240,8 @@ and refreshes the route when something it shows has changed.
    job, pending judgements, rescore batches and, while it is evaluating, its
    scoring coverage and band counts. For the viewed chat's newest search run it
    also holds `viewedThreadRun`: the run's provider and its dollar cost and cap in
-   millionths of a dollar. The active run carries its provider.
+   millionths of a dollar, and `cardCount`, its matches and near misses together
+   (null until the run has banded its rows). The active run carries its provider.
 5. The poller compares the answer with the previous one through
    `sourcingStatusSignature`
    (`apps/web/src/features/roles/sourcing-status-contract.ts`). A different
@@ -268,7 +269,8 @@ in flight to its end.
 A candidate decision renders before the server has recorded it.
 `CandidateDecisionSavesProvider`
 (`apps/web/src/features/roles/components/sourcing/candidate-decision-saves.tsx`)
-holds the queue, and no screen mounts it today. On confirm it shows the decision through
+holds the queue, and each `candidate_cards` component mounts one with its own
+rows. On confirm it shows the decision through
 `useOptimistic`, counts it in the run's decided and undecided figures, and queues
 the request on one client promise chain, so the server receives one decision at a
 time in confirm order. Each confirm carries a new idempotency key, and a retry of
@@ -278,27 +280,48 @@ Outreach is read from that page only. A refusal puts the decision back to the
 stored one, or to none, and the candidate shows the refusal. The poller's hold
 spans the whole queue.
 
-### Candidate profiles
+### Candidate cards and profiles
 
-`loadSourcingResultsData` reads a run's page and its review facets. No page calls
-it today.
+A finished search's candidates are the `candidate_cards` component of the chat.
+Nothing stores that component: `toSourcingWorkspaceView` adds it to the newest
+`run_status` system turn that names the chat's newest search run when the run is
+`completed`, `evaluating` or `failed` on `sourcing_scoring_incomplete`. A run
+with no status turn (searched before the Exa chat, or one whose completion wrote
+none) gets its cards after the last turn of the transcript. Only the newest run
+has cards in release 1: a continuation carries the earlier run's rows forward.
 
-1. `loadSourcingResultsData` reads the page's review facets through
-   `loadSourcingRunReviewFacets`. A selected candidate's saved profile comes
-   back as `selectedProfile`, and a failed profile read never fails the page.
-2. `useCandidateProfile`
-   (`apps/web/src/features/roles/components/sourcing/use-candidate-profile.ts`)
-   reads a candidate from `/api/roles/{roleId}/sourcing/profile` as the Member
-   chooses it, keeps what it read, and reads the next undecided candidate ahead.
-   A failure shows the profile as unavailable and is not repeated.
-3. `apps/web/src/app/api/roles/[roleId]/sourcing/profile/route.ts` calls
-   `requireActiveMember`, parses the params and the `run` and `result` query keys
-   strictly, and reads the same facets door for that one result. It answers 403 for
-   a Member the door refuses, 404 for a Role, run or candidate outside the Member's
+1. The page reads the cards after the workspace, because the run comes from it.
+   `loadSourcingChatCardsData`
+   (`apps/web/src/features/roles/sourcing-chat-cards-data.ts`) reads the first
+   100 rows of the matches band and of the near-miss band through
+   `loadSourcingRunResultsPage`, then each band's review facets through
+   `loadSourcingRunReviewFacets` with profiles (a card shows the saved snapshot's
+   location and, behind a toggle, its experience and education) and, for a
+   checklist run, criteria. A run that never banded its rows is one group of
+   every row. A failed read is `unavailable` and never fails the page.
+2. Show more reads the next page of one band through
+   `apps/web/src/app/api/roles/[roleId]/sourcing/cards/route.ts`. It calls
+   `requireActiveMember`, parses the params and the `run`, `thread`, `band` and
+   `page` keys strictly, and reads the same two doors. It answers 403 for a
+   Member the door refuses, 404 for a Role, chat or run outside the Member's
    scope, 400 for a malformed request, 503 when the read fails, and never caches.
-   `sourcingProfileResponseSchema`
-   (`apps/web/src/features/roles/sourcing-profile-contract.ts`) shapes the body,
-   and the browser parses it again.
+   `sourcingCardsPageResponseSchema`
+   (`apps/web/src/features/roles/sourcing-cards-contract.ts`) shapes the body, and
+   the browser parses it again.
+3. The component registers its run with `useSourcingStatusRun`, so an evaluating
+   run keeps the poller alive and a refresh brings judged rows in, and holds the
+   poller while a page is being read.
+4. A decision goes through the unchanged Server Actions. A card stores decision
+   context version 3 (`view: "chat"`, the turn it hung on, its place among the
+   cards, how many cards were showing, its band and the run's strategy version)
+   when it hangs on a status turn, and version 2 with `view: "cards"` and the
+   page it was read on when it does not. Nothing locks a decision: a chat made
+   with the previous search is read-only for messages, and its cards still accept
+   Approve and Reject, so the people it left undecided are not stranded.
+
+`decodeCandidateReviewProfile` reads profile versions 1 to 5. A v5 snapshot (Exa)
+has no photo or headline, school years as year-precision dates and no
+collection evidence, because the provider returns each entity whole.
 
 ## Invariants
 

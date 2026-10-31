@@ -225,6 +225,12 @@ fenced by the scan job's claim token. `judging` is written in SQL by
 job-level claim token. A turn carries counts and states only, never candidate
 data. A stopped run and a judged `done` write no turn yet.
 
+The turn stores no candidate cards. The web attaches a `candidate_cards`
+component (`runId` and `strategyVersionId`) to the newest status turn that names
+the chat's newest finished run, and draws it from the run's own results (see
+[sourcing.md](sourcing.md)). A decision on a card records that turn's id in its
+decision context.
+
 ## Tables
 
 | Table                                        | Role                                                                                                                                                                        |
