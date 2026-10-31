@@ -85,6 +85,8 @@ export type SourcingStatusRender = Readonly<{
   }> | null;
   /** PRO-481. The viewed chat's newest search run, as the page shows it. */
   viewedThreadRun: Readonly<{
+    /** PRO-489. Matches and near misses together; null until banded. */
+    cardCount: number | null;
     costCapMicroUsd: number | null;
     costMicroUsd: number;
     id: string;
@@ -131,6 +133,7 @@ function differsFromRender(
     (status.viewedThreadRun.id !== viewedRun.id ||
       status.viewedThreadRun.status !== viewedRun.status ||
       status.viewedThreadRun.source !== viewedRun.source ||
+      status.viewedThreadRun.cardCount !== viewedRun.cardCount ||
       status.viewedThreadRun.costMicroUsd !== viewedRun.costMicroUsd ||
       status.viewedThreadRun.costCapMicroUsd !== viewedRun.costCapMicroUsd)
   ) {

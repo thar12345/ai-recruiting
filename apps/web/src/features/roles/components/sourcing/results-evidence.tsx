@@ -517,6 +517,35 @@ function requirementReading(
   return { text, caption: details.length === 0 ? null : details.join(" · ") };
 }
 
+/**
+ * PRO-489. The requirements a near-miss row falls short of, each as the Why
+ * chip reads it (label and status, or the judge's verdict), in the checklist's
+ * own order. Empty for a row with no checklist evidence or one that met every
+ * requirement it was checked against.
+ */
+export function shortfallReadings(
+  t: Translate,
+  format: Format,
+  row: SourcingResultsRowView,
+  requirementLabels: Readonly<Record<string, string>>,
+): string[] {
+  if (row.checklistEvidence === null) return [];
+  const currentYear = new Date().getUTCFullYear();
+  return row.checklistEvidence.requirements
+    .filter((item) => item.status === "near" || item.status === "fail")
+    .map(
+      (item) =>
+        requirementReading(
+          t,
+          format,
+          row,
+          item,
+          requirementLabels[item.id] ?? item.id,
+          currentYear,
+        ).text,
+    );
+}
+
 type RowCriterion = SourcingResultsReviewRowView["criteria"][number];
 
 /** PRO-347. What a judged requirement's verdict carries beyond the judge's own

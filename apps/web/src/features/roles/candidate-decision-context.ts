@@ -19,8 +19,19 @@ import type { SourcingResultsDecisionPresentation } from "@/features/roles/sourc
  * decision dialog opened: untrusted telemetry that only ever becomes a bounded
  * duration, never a stored timestamp. PRO-346: `contextFirstReasonCode` is the
  * reason the Member picked first in the dialog, or empty when none was picked.
+ *
+ * PRO-489: `contextSchemaVersion` says which stored shape the rest builds. A
+ * card in a chat turn is version 3 and carries `contextTurnId`,
+ * `contextCardOrdinal`, `contextCardsShown` and `contextPromptVersionId`; a card
+ * with no turn to name is version 2, which carries the page fields. The fields
+ * the other shape does not use are posted empty.
  */
 export const candidateDecisionContextFieldNames = [
+  "contextSchemaVersion",
+  "contextTurnId",
+  "contextCardOrdinal",
+  "contextCardsShown",
+  "contextPromptVersionId",
   "contextBand",
   "contextReview",
   "contextTier",
@@ -40,6 +51,11 @@ export type CandidateDecisionContextFieldName =
 
 export const candidateDecisionContextFieldsSchema = z
   .object({
+    contextSchemaVersion: z.string(),
+    contextTurnId: z.string(),
+    contextCardOrdinal: z.string(),
+    contextCardsShown: z.string(),
+    contextPromptVersionId: z.string(),
     contextBand: z.string(),
     contextReview: z.string(),
     contextTier: z.string(),
@@ -70,7 +86,30 @@ export type CandidateDecisionPresentationFields = Omit<
 export function toCandidateDecisionPresentationFields(
   presentation: SourcingResultsDecisionPresentation,
 ): CandidateDecisionPresentationFields {
+  if (presentation.kind === "chat") {
+    return {
+      contextSchemaVersion: "3",
+      contextTurnId: presentation.turnId,
+      contextCardOrdinal: String(presentation.cardOrdinal),
+      contextCardsShown: String(presentation.cardsShown),
+      contextPromptVersionId: presentation.promptVersionId,
+      contextBand: presentation.band,
+      contextReview: "",
+      contextTier: "",
+      contextScore: "",
+      contextCompany: "",
+      contextView: "chat",
+      contextPage: "",
+      contextPageSize: "",
+      contextOrdinalOnPage: "",
+    };
+  }
   return {
+    contextSchemaVersion: "2",
+    contextTurnId: "",
+    contextCardOrdinal: "",
+    contextCardsShown: "",
+    contextPromptVersionId: "",
     contextBand: presentation.band,
     contextReview: presentation.review,
     contextTier: presentation.tier,
@@ -127,6 +166,26 @@ export function toCandidateDecisionContext(
 ): CandidateDecisionContext | null {
   const shownAt = clientClock(fields.contextShownAt);
   const dialogOpenedAt = clientClock(fields.contextDialogOpenedAt);
+  const dwellMs = boundCandidateDecisionDwellMs(shownAt, nowMs);
+  const dialogOpenMs = boundCandidateDecisionDwellMs(dialogOpenedAt, nowMs);
+  const firstReasonCode =
+    fields.contextFirstReasonCode === "" ? null : fields.contextFirstReasonCode;
+  if (fields.contextSchemaVersion === "3") {
+    const parsed = candidateDecisionContextSchema.safeParse({
+      schemaVersion: 3,
+      view: fields.contextView,
+      turnId: fields.contextTurnId,
+      cardOrdinal: integer(fields.contextCardOrdinal),
+      cardsShown: integer(fields.contextCardsShown),
+      band: fields.contextBand,
+      promptVersionId: fields.contextPromptVersionId,
+      dwellMs,
+      dialogOpenMs,
+      firstReasonCode,
+    });
+    return parsed.success ? parsed.data : null;
+  }
+  if (fields.contextSchemaVersion !== "2") return null;
   const parsed = candidateDecisionContextSchema.safeParse({
     schemaVersion: 2,
     band: fields.contextBand,
@@ -138,12 +197,9 @@ export function toCandidateDecisionContext(
     page: integer(fields.contextPage),
     pageSize: integer(fields.contextPageSize),
     ordinalOnPage: integer(fields.contextOrdinalOnPage),
-    dwellMs: boundCandidateDecisionDwellMs(shownAt, nowMs),
-    firstReasonCode:
-      fields.contextFirstReasonCode === ""
-        ? null
-        : fields.contextFirstReasonCode,
-    dialogOpenMs: boundCandidateDecisionDwellMs(dialogOpenedAt, nowMs),
+    dwellMs,
+    firstReasonCode,
+    dialogOpenMs,
   });
   return parsed.success ? parsed.data : null;
 }

@@ -3,6 +3,14 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { seedExaCardsChat, type ExaCardRow } from "./sourcing-cards-fixture";
+import {
+  candidateCard,
+  cardsRegion,
+  matchesHeading,
+  matchesList,
+} from "./sourcing-cards-locators";
+import { readCandidateApprovalFootprint } from "./sourcing-fixture";
 import {
   chatLink,
   chatList,
@@ -33,6 +41,7 @@ import {
 const sourcing = englishMessages.Product.Role.sourcing;
 const threads = sourcing.threads;
 const chat = sourcing.chat;
+const decision = sourcing.results.decision;
 
 /** A strategy the previous release saved. It is only here to give a chat a
  * search to own: no web surface starts one any more. */
@@ -597,5 +606,87 @@ test.describe("the chat list in dark mode", () => {
       page,
       testInfo,
     });
+  });
+});
+
+test.describe("a person another chat already found", () => {
+  const shared: ExaCardRow = {
+    band: "match",
+    name: "Shared Person",
+    slug: "shared-person",
+  };
+
+  test("a person another chat already found reads Also in the chat, links there and offers no review action", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const first = await createSourcingChatThread(fixture.roleId, "Fintech ICs");
+    const second = await createSourcingChatThread(
+      fixture.roleId,
+      "NYC sellers",
+    );
+    await seedExaCardsChat(
+      fixture.roleId,
+      fixture.memberId,
+      [
+        shared,
+        { band: "match", name: "First Chat Person", slug: "first-chat" },
+      ],
+      { strategyId: first.id },
+    );
+    await seedExaCardsChat(
+      fixture.roleId,
+      fixture.memberId,
+      [
+        shared,
+        { band: "match", name: "Second Chat Person", slug: "second-chat" },
+      ],
+      { strategyId: second.id },
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${second.id}`);
+    await expectViewedChat(page, "NYC sellers");
+    await expect(cardsRegion(page, matchesHeading(2))).toBeVisible();
+
+    // A run from another chat is not shown here, only what this chat's own
+    // search found.
+    await expect(candidateCard(page, "First Chat Person")).toHaveCount(0);
+    await expect(candidateCard(page, "Second Chat Person")).toBeVisible();
+
+    // The person the first chat found reads where, with a link there, and the
+    // card offers nothing to decide: the decision is the Candidacy's.
+    const card = candidateCard(page, "Shared Person");
+    await expect(card).toContainText(
+      sourcing.results.alsoIn.chat
+        .replace("<link>", "")
+        .replace("</link>", "")
+        .replace("{title}", "Fintech ICs")
+        .replace("{decision}", sourcing.results.alsoIn.decision.pending),
+    );
+    await expect(
+      card.getByRole("button", { name: decision.approve }),
+    ).toHaveCount(0);
+    await expect(
+      card.getByRole("button", {
+        name: englishMessages.Product.rejection.trigger,
+      }),
+    ).toHaveCount(0);
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
+      approvalFeedback: 0,
+      reviewActions: 0,
+    });
+
+    // The link lands on the chat that found them, where they can be decided.
+    await card.getByRole("link", { name: "“Fintech ICs”" }).click();
+    await expect(page).toHaveURL(new RegExp(`thread=${first.id}`, "u"));
+    await expectViewedChat(page, "Fintech ICs");
+    await expect(
+      candidateCard(page, "Shared Person").getByRole("button", {
+        exact: true,
+        name: decision.approve,
+      }),
+    ).toBeEnabled();
+    await expect(matchesList(page).getByRole("article")).toHaveCount(2);
   });
 });

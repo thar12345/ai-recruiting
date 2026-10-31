@@ -1,17 +1,26 @@
 import "server-only";
 
-import { loadSourcingRunReviewFacets } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { z } from "zod";
 
-import { sourcingProfileResponseSchema } from "@/features/roles/sourcing-profile-contract";
+import {
+  sourcingCardsBands,
+  sourcingCardsPageResponseSchema,
+  type SourcingCardsPageResponse,
+} from "@/features/roles/sourcing-cards-contract";
+import { readSourcingCardsPage } from "@/features/roles/sourcing-chat-cards-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 export const runtime = "nodejs";
 
 const paramsSchema = z.strictObject({ roleId: z.uuid() });
-const querySchema = z.strictObject({ result: z.uuid(), run: z.uuid() });
+const querySchema = z.strictObject({
+  band: z.enum(sourcingCardsBands),
+  page: z.string().regex(/^[1-9][0-9]{0,5}$/u),
+  run: z.uuid(),
+  thread: z.uuid(),
+});
 const privateHeaders = { "Cache-Control": "private, no-store" } as const;
 const refusal = (status: number) =>
   new Response(null, { headers: privateHeaders, status });
@@ -30,10 +39,10 @@ function readQuery(url: string) {
 }
 
 /**
- * One candidate's saved profile for the Review step's Focus view, which loads
- * its list without profiles and reads the selected candidate's as it is
- * chosen. It is the same read, through the same Member- and Role-scoped door,
- * the page makes for the candidate it opens on.
+ * One page of one band of a run's candidate cards, for the chat's "Show more".
+ * It is the read the page makes for the first hundred, through the same Member-
+ * and Role-scoped doors, so a Member sees here exactly what the chat shows.
+ * It is read-only and answers with stored state: no provider is called.
  */
 export async function GET(
   request: Request,
@@ -50,27 +59,25 @@ export async function GET(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const outcome = await loadSourcingRunReviewFacets(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      includeCriteria: false,
-      includeProfiles: true,
-      resultIds: [query.result],
+    const read = await readSourcingCardsPage(database, actor, {
+      band: query.band,
+      page: Number(query.page),
       roleId: params.data.roleId,
       runId: query.run,
+      strategyId: query.thread,
     });
-    if (outcome.outcome === "actor_forbidden") return refusal(403);
-    if (outcome.outcome === "invalid_request") return refusal(400);
-    if (outcome.outcome !== "loaded") return refusal(404);
-
-    const profile = outcome.rows.find(
-      (row) => row.resultId === query.result,
-    )?.profile;
-    if (profile === null || profile === undefined) return refusal(404);
-
-    return Response.json(sourcingProfileResponseSchema.parse(profile), {
-      headers: privateHeaders,
-    });
+    if (!read.ok) {
+      if (read.refusal === "forbidden") return refusal(403);
+      return refusal(read.refusal === "not_found" ? 404 : 503);
+    }
+    const body: SourcingCardsPageResponse =
+      sourcingCardsPageResponseSchema.parse({
+        band: query.band,
+        pagination: read.pagination,
+        review: read.review,
+        rows: read.rows,
+      });
+    return Response.json(body, { headers: privateHeaders });
   } catch {
     return refusal(503);
   } finally {

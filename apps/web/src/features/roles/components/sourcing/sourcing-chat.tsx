@@ -54,7 +54,16 @@ import type {
   SourcingChatTurnProgressLabel,
 } from "@provena/application";
 
-import { ChatComponent } from "./chat-component";
+import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
+
+import type { CandidateDecisionActor } from "./candidate-decision-saves";
+import {
+  actionsAttachedTo,
+  ChatComponent,
+  isAttachedActions,
+  type ChatComponentCards,
+} from "./chat-component";
+import { RunStatus } from "./components/run-status";
 import { currentRoleText } from "./sourcing-current-role-text";
 import { composerFocus, composerInputId } from "./sourcing-composer-focus";
 import {
@@ -517,24 +526,40 @@ function showsAgentReply(turn: SourcingChatTurnView): boolean {
  */
 function TurnEntry({
   answeringAnswers,
+  cards,
+  isNewestTurn,
   onResend,
   onSend,
+  readOnly,
   resendDisabled,
   resendPending,
   sendDisabled,
   t,
   turn,
+  turnInFlight,
+  view,
 }: {
   /** Non-null exactly when the next turn already resolved this turn's own
    * bundle -- `answers` never points back at the question turn it answered. */
   answeringAnswers: readonly SourcingChatAnswerView[] | null;
+  /** The candidate cards the page read, for a `candidate_cards` component. */
+  cards: ChatComponentCards | undefined;
+  /** Whether this is the newest turn of the conversation: the only one whose
+   * questions and suggested replies can still be used. */
+  isNewestTurn: boolean;
   onResend: (message: string) => void;
   onSend: (message: string) => void;
+  /** An archived or locked chat accepts no approval or search. */
+  readOnly: boolean;
   resendDisabled: boolean;
   resendPending: boolean;
   sendDisabled: boolean;
   t: Translate;
   turn: SourcingChatTurnView;
+  /** The Member's message is on its way: any proposal shown is about to be
+   * replaced, so it cannot be approved. */
+  turnInFlight: boolean;
+  view: SourcingWorkspaceView;
 }) {
   const legacy = turn.envelopeVersion === null || turn.envelopeVersion <= 5;
   const answered =
@@ -546,7 +571,21 @@ function TurnEntry({
 
   return (
     <li className="flex flex-col gap-3" data-turn-id={turn.id}>
-      {turn.memberMessage === null ? null : (
+      {/* An answering turn stores the Member's words as one composed line
+          ("Prompt: answer"), which is audit text: the Member sees each answer
+          as a bubble of its own. */}
+      {turn.answers === null
+        ? null
+        : turn.answers.map((answer) => (
+            <MemberBubble
+              key={answer.questionId}
+              message={answer.label}
+              t={t}
+            />
+          ))}
+      {turn.answers !== null ||
+      turn.memberMessage === null ||
+      turn.memberMessage.trim() === "" ? null : (
         <MemberBubble message={turn.memberMessage} t={t} />
       )}
       {answered ? (
@@ -557,14 +596,23 @@ function TurnEntry({
           {turn.agentReply === null || !showsAgentReply(turn) ? null : (
             <ReplyText reply={turn.agentReply} />
           )}
-          {turn.components.map((component, index) => (
-            <ChatComponent
-              component={component}
-              key={index}
-              onSend={onSend}
-              sendDisabled={sendDisabled}
-            />
-          ))}
+          {turn.components.map((component, index) =>
+            isAttachedActions(turn.components, index) ? null : (
+              <ChatComponent
+                attachedActions={actionsAttachedTo(turn.components, index)}
+                cards={cards}
+                component={component}
+                isNewestTurn={isNewestTurn}
+                key={index}
+                onSend={onSend}
+                readOnly={readOnly}
+                sendDisabled={sendDisabled}
+                turn={turn}
+                turnInFlight={turnInFlight}
+                view={view}
+              />
+            ),
+          )}
           {legacy ? (
             <>
               <AssumptionsList assumptions={turn.assumptions} t={t} />
@@ -617,10 +665,16 @@ function TurnEntry({
  * prompt, a suggested action and the composer all send through one path.
  */
 export function SourcingChat({
+  actor,
   archived: roleArchived,
+  cards,
   view,
 }: {
+  /** The signed-in Member, whom a decision on a card is shown as made by. */
+  actor?: CandidateDecisionActor | undefined;
   archived: boolean;
+  /** PRO-489. The candidate cards the page read, by run id. */
+  cards?: Readonly<Record<string, SourcingChatCardsData>> | undefined;
   view: SourcingWorkspaceView;
 }) {
   // PRO-327: an archived chat is as read-only as an archived Role, with its
@@ -764,10 +818,35 @@ export function SourcingChat({
   const inFlight = pendingMessage !== null || activeTurn !== null;
   const newestCompletedId =
     turns.findLast((turn) => !turn.isActive)?.id ?? null;
+  const newestConversationTurnId =
+    turns.findLast((turn) => !turn.isSystem)?.id ?? null;
   const endsWithLockedNotice = turns.some((turn) =>
     turn.components.some((component) => component.kind === "locked_notice"),
   );
-  const isEmpty = turns.length === 0 && pendingMessage === null && !view.locked;
+  const isEmpty =
+    turns.length === 0 &&
+    pendingMessage === null &&
+    !view.locked &&
+    view.cardsRun === null;
+  // A run with no status turn has no entry of its own to hang its cards on, so
+  // they follow the last turn: a chat made with the previous search, or one
+  // whose completion stored no status.
+  const trailingCards =
+    view.cardsRun !== null && view.cardsRun.turnId === null
+      ? view.cardsRun
+      : null;
+  const cardsProps: ChatComponentCards | undefined =
+    cards === undefined || actor === undefined
+      ? undefined
+      : {
+          data: cards,
+          env: {
+            actor,
+            locked: view.locked,
+            roleId: view.roleId,
+            threadId: view.threadId,
+          },
+        };
 
   // A turn in flight keeps the end of the transcript in view; a settled
   // transcript opens on its newest completed entry, so a refresh neither
@@ -844,9 +923,12 @@ export function SourcingChat({
             return (
               <TurnEntry
                 answeringAnswers={nextTurn?.answers ?? null}
+                cards={cardsProps}
+                isNewestTurn={turn.id === newestConversationTurnId}
                 key={turn.id}
                 onResend={sendWords}
                 onSend={sendWords}
+                readOnly={archived || view.locked}
                 // One active turn per Role: while one is queued or being
                 // answered, the request door would refuse a resend anyway.
                 resendDisabled={!canSend}
@@ -854,21 +936,55 @@ export function SourcingChat({
                 sendDisabled={!canSend}
                 t={t}
                 turn={turn}
+                turnInFlight={pendingMessage !== null || isPending}
+                view={view}
               />
             );
           })}
+          {view.pendingRunStatus === null || view.threadId === null ? null : (
+            <li>
+              <RunStatus
+                readOnly={archived || view.locked}
+                roleId={view.roleId}
+                status={view.pendingRunStatus}
+                threadId={view.threadId}
+              />
+            </li>
+          )}
           {pendingMessage === null ? null : (
             <li>
               <MemberBubble message={pendingMessage} t={t} />
             </li>
           )}
           {inFlight ? <StatusRow label={thinkingLabel(t, activeTurn)} /> : null}
+          {trailingCards === null ? null : (
+            <li data-turn-id={`cards-${trailingCards.runId}`}>
+              <ChatComponent
+                cards={cardsProps}
+                component={{
+                  kind: "candidate_cards",
+                  runId: trailingCards.runId,
+                  strategyVersionId: trailingCards.strategyVersionId,
+                }}
+                isNewestTurn={false}
+                onSend={sendWords}
+                readOnly={archived || view.locked}
+                sendDisabled={!canSend}
+                turn={null}
+                view={view}
+              />
+            </li>
+          )}
           {view.locked && !endsWithLockedNotice ? (
             <li>
               <ChatComponent
                 component={lockedNotice}
+                isNewestTurn={false}
                 onSend={sendWords}
+                readOnly
                 sendDisabled
+                turn={null}
+                view={view}
               />
             </li>
           ) : null}

@@ -42,5 +42,10 @@ export const formats = {
       style: "percent",
       maximumFractionDigits: 1,
     },
+    /** PRO-488. Dollar amounts of a search's spend and cap: "$0.21". */
+    usd: {
+      style: "currency",
+      currency: "USD",
+    },
   },
 } satisfies Formats;

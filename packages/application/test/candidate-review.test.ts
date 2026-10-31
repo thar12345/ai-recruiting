@@ -72,6 +72,94 @@ describe("decodeCandidateReviewProfile", () => {
     expect(decodeCandidateReviewProfile(2, { fullName: "" })).toBeNull();
   });
 
+  it("decodes a v5 Exa profile with year-precision schools and whole collections", () => {
+    const profile = decodeCandidateReviewProfile(5, {
+      schemaVersion: 5,
+      exaPersonId: "exa-person-1",
+      firstName: "Ada",
+      fullName: "Ada Lovelace",
+      currentCompanyName: "Analytical Engines",
+      currentTitle: "Founding engineer",
+      linkedinUrl: "https://www.linkedin.com/in/ada-lovelace",
+      location: "London, United Kingdom",
+      observedAt: "2026-10-01T00:00:00Z",
+      currentEmployment: [
+        {
+          employerName: "Analytical Engines",
+          endDate: null,
+          location: null,
+          providerCompanyId: "company-1",
+          startDate: { precision: "month", value: "2024-03" },
+          title: "Founding engineer",
+        },
+      ],
+      pastEmployment: [],
+      schools: [
+        {
+          degree: "BSc Mathematics",
+          endYear: 2012,
+          name: "UCL",
+          startYear: 2009,
+        },
+        {
+          degree: null,
+          endYear: null,
+          name: "Open University",
+          startYear: null,
+        },
+      ],
+    });
+    expect(profile).toMatchObject({
+      fullName: "Ada Lovelace",
+      headline: null,
+      photoUrl: null,
+      location: "London, United Kingdom",
+      linkedinUrl: "https://www.linkedin.com/in/ada-lovelace",
+      richerDetailsSaved: true,
+    });
+    expect(profile?.currentEmployment).toEqual([
+      {
+        employerDomain: null,
+        employerName: "Analytical Engines",
+        title: "Founding engineer",
+        startDate: { precision: "month", value: "2024-03" },
+        endDate: null,
+      },
+    ]);
+    expect(profile?.schools).toEqual([
+      expect.objectContaining({
+        name: "UCL",
+        degree: "BSc Mathematics",
+        startDate: { precision: "year", value: "2009" },
+        endDate: { precision: "year", value: "2012" },
+      }),
+      expect.objectContaining({
+        name: "Open University",
+        degree: null,
+        startDate: null,
+        endDate: null,
+      }),
+    ]);
+    expect(profile?.collectionEvidence.schools).toEqual({
+      invalidWithinLimitCount: 0,
+      omittedByLimitCount: 0,
+      receivedCount: 2,
+    });
+  });
+
+  it("requires the embedded v5 tag and refuses a version nobody decodes", () => {
+    expect(decodeCandidateReviewProfile(5, { fullName: "Ada" })).toBeNull();
+    expect(
+      decodeCandidateReviewProfile(4, { fullName: "Ada", schemaVersion: 5 }),
+    ).toBeNull();
+    expect(
+      decodeCandidateReviewProfile(5, { fullName: "", schemaVersion: 5 }),
+    ).toBeNull();
+    expect(
+      decodeCandidateReviewProfile(6, { fullName: "Ada", schemaVersion: 6 }),
+    ).toBeNull();
+  });
+
   it("decodes v3 education details and truthful collection loss", () => {
     const profile = decodeCandidateReviewProfile(3, {
       schemaVersion: 3,

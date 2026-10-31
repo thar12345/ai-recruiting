@@ -119,6 +119,12 @@ export async function GET(
         status.threadRun === null
           ? null
           : {
+              cardCount:
+                status.threadRun.matchCount === null ||
+                status.threadRun.nearMissCount === null
+                  ? null
+                  : status.threadRun.matchCount +
+                    status.threadRun.nearMissCount,
               costCapMicroUsd: status.threadRun.costCapMicroUsd,
               costMicroUsd: status.threadRun.costMicroUsd,
               id: status.threadRun.id,

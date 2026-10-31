@@ -51,6 +51,11 @@ const fields = {
 };
 const now = Date.parse("2026-10-11T12:00:00.000Z");
 const contextFields = {
+  contextSchemaVersion: "2",
+  contextTurnId: "",
+  contextCardOrdinal: "",
+  contextCardsShown: "",
+  contextPromptVersionId: "",
   contextBand: "match",
   contextReview: "all",
   contextTier: "all",
@@ -281,6 +286,61 @@ describe("approveCandidateFromResultsAction", () => {
         },
       }),
     );
+  });
+
+  it("stores a card in a chat turn as a version 3 context", async () => {
+    const turnId = "00000000-0000-4000-8000-000000000401";
+    const promptVersionId = "00000000-0000-4000-8000-000000000402";
+    await approveCandidateFromResultsAction(
+      idle,
+      approvalForm({
+        contextSchemaVersion: "3",
+        contextTurnId: turnId,
+        contextCardOrdinal: "3",
+        contextCardsShown: "6",
+        contextPromptVersionId: promptVersionId,
+        contextBand: "match",
+        contextReview: "",
+        contextTier: "",
+        contextScore: "",
+        contextCompany: "",
+        contextView: "chat",
+        contextPage: "",
+        contextPageSize: "",
+        contextOrdinalOnPage: "",
+      }),
+    );
+    expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        context: {
+          schemaVersion: 3,
+          view: "chat",
+          turnId,
+          cardOrdinal: 3,
+          cardsShown: 6,
+          band: "match",
+          promptVersionId,
+          dwellMs: 5_000,
+          dialogOpenMs: 2_500,
+          firstReasonCode: "strong_trajectory",
+        },
+      }),
+    );
+  });
+
+  it("refuses a chat card whose turn is not named before any database use", async () => {
+    await expect(
+      approveCandidateFromResultsAction(
+        idle,
+        approvalForm({
+          contextSchemaVersion: "3",
+          contextCardOrdinal: "1",
+          contextCardsShown: "1",
+          contextView: "chat",
+        }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
   });
 
   it("returns the stored decision from the receipt and refreshes the page once without redirecting", async () => {

@@ -63,6 +63,7 @@ const busy: SourcingStatusResponse = {
   },
   viewedThreadCurrentVersionId: ids.version,
   viewedThreadRun: {
+    cardCount: 8,
     costCapMicroUsd: 2_500_000,
     costMicroUsd: 97_000,
     id: ids.active,
@@ -128,7 +129,11 @@ describe("sourcing status response schema", () => {
     ],
     [
       "an extra key inside the viewed chat's run",
-      { ...busy, viewedThreadRun: { ...busy.viewedThreadRun, cardCount: 3 } },
+      { ...busy, viewedThreadRun: { ...busy.viewedThreadRun, cardNames: [] } },
+    ],
+    [
+      "a negative card count",
+      { ...busy, viewedThreadRun: { ...busy.viewedThreadRun, cardCount: -1 } },
     ],
     ["a missing viewed chat run", { ...idle, viewedThreadRun: undefined }],
     [
@@ -219,6 +224,14 @@ describe("sourcingStatusSignature", () => {
       {
         ...busy,
         viewedThreadRun: { ...busy.viewedThreadRun!, costCapMicroUsd: null },
+      },
+      {
+        ...busy,
+        viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: 9 },
+      },
+      {
+        ...busy,
+        viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: null },
       },
       { ...busy, viewedThreadRun: { ...busy.viewedThreadRun!, id: ids.run } },
       { ...busy, otherThreadTurnActive: false },

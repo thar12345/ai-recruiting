@@ -67,6 +67,9 @@ export const sourcingStatusResponseSchema = z.strictObject({
    * run status reads these, so a change in them refreshes the page. */
   viewedThreadRun: z
     .strictObject({
+      /** PRO-489. How many candidate cards the run shows: its matches and
+       * near misses together, null until the run has banded its rows. */
+      cardCount: count.nullable(),
       costCapMicroUsd: count.nullable(),
       costMicroUsd: count,
       id: uuid,
@@ -118,6 +121,7 @@ export function sourcingStatusSignature(status: SourcingStatusResponse) {
           status.viewedThreadRun.source,
           status.viewedThreadRun.costMicroUsd,
           status.viewedThreadRun.costCapMicroUsd,
+          status.viewedThreadRun.cardCount,
         ],
     status.viewedTurn === null
       ? null

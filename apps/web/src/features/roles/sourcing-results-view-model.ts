@@ -278,40 +278,36 @@ export type SourcingResultsPaginationView = Readonly<{
   hasNext: boolean;
 }>;
 
-/** PRO-344. Where a row sat when the Member decided it: the filters, page and
- * presentation that rebuild the list it was shown in, and its 1-based place
- * on the page. The Approve and Reject commands store it beside the decision.
- * `page` and `pageSize` are the page the server actually served, not the URL
- * as typed. */
-export type SourcingResultsDecisionPresentation = Readonly<{
-  band: SourcingResultsBandFilter;
-  review: SourcingResultsReviewFilter;
-  tier: SourcingResultsTierFilter;
-  score: SourcingResultsScoreFilter;
-  company: string | null;
-  view: SourcingResultsViewMode;
-  page: number;
-  pageSize: SourcingResultsPageSize;
-  ordinalOnPage: number;
-}>;
-
-export function toSourcingResultsDecisionPresentation(
-  query: SourcingResultsPageQuery,
-  pagination: SourcingResultsPaginationView,
-  ordinalOnPage: number,
-): SourcingResultsDecisionPresentation {
-  return Object.freeze({
-    band: query.band,
-    review: query.review,
-    tier: query.tier,
-    score: query.score,
-    company: query.company,
-    view: query.view,
-    page: pagination.page,
-    pageSize: pagination.pageSize,
-    ordinalOnPage,
-  });
-}
+/** PRO-344. Where a row sat when the Member decided it, stored beside the
+ * decision. A card in a chat turn is `chat` (decision context version 3): the
+ * turn it hung on, its 1-based place among the cards of that component, how
+ * many cards the component showed, its band and the strategy version the run
+ * was pinned to. A card with no turn to name (a run written before the Exa
+ * chat, or one that stored no status turn) is `page` (version 2): the filters,
+ * page and presentation that rebuild the list it was shown in, and its place
+ * on that page. `page` and `pageSize` are the page the server actually served,
+ * not the URL as typed. */
+export type SourcingResultsDecisionPresentation =
+  | Readonly<{
+      kind: "page";
+      band: SourcingResultsBandFilter;
+      review: SourcingResultsReviewFilter;
+      tier: SourcingResultsTierFilter;
+      score: SourcingResultsScoreFilter;
+      company: string | null;
+      view: SourcingResultsViewMode;
+      page: number;
+      pageSize: SourcingResultsPageSize;
+      ordinalOnPage: number;
+    }>
+  | Readonly<{
+      kind: "chat";
+      turnId: string;
+      cardOrdinal: number;
+      cardsShown: number;
+      band: "match" | "near_miss";
+      promptVersionId: string;
+    }>;
 
 export type SourcingResultsView =
   | Readonly<{ outcome: "no_completed_run" }>
@@ -511,21 +507,6 @@ export function sourcingResultsHref(
   return `/roles/${roleId}/sourcing${query.length === 0 ? "" : `?${query}`}`;
 }
 
-/** Whether any filter narrows the run's rows: the "no matching candidates"
- * empty state reads this one answer. The legacy Tier filter is hidden for a
- * checklist run, which has Match/Near-miss bands. */
-export function hasActiveResultsFilters(
-  query: SourcingResultsPageQuery,
-  hideTier: boolean,
-): boolean {
-  return (
-    query.company !== null ||
-    (!hideTier && query.tier !== "all") ||
-    query.score !== "all" ||
-    query.review !== "all"
-  );
-}
-
 /** PRO-357. The one status a candidate shows beside their decision.
  * `eligibility` is run-time eligibility, not review state, so it is only
  * named when no decision, undecided-and-eligible or Also-in reading covers
@@ -605,38 +586,6 @@ export function decisionControlsShown(
     row.review !== null &&
     (row.review.decision !== null || row.review.reviewable)
   );
-}
-
-/** PRO-370. The Focus view's selected candidate. `?candidate=` on this page
- * wins and is explicit; otherwise the first undecided candidate, then the
- * first row, which is only a default: it is never written to the URL and, on
- * a phone, never opens the detail pane. `notOnPage` is a named candidate this
- * page does not hold. */
-export function focusSelection(
-  rows: readonly Pick<SourcingResultsRowView, "resultId" | "review">[],
-  candidateId: string | null,
-): Readonly<{
-  selectedId: string | null;
-  explicit: boolean;
-  notOnPage: boolean;
-}> {
-  if (
-    candidateId !== null &&
-    rows.some((row) => row.resultId === candidateId)
-  ) {
-    return Object.freeze({
-      selectedId: candidateId,
-      explicit: true,
-      notOnPage: false,
-    });
-  }
-  const fallback =
-    rows.find((row) => isUndecidedReviewable(row)) ?? rows[0] ?? null;
-  return Object.freeze({
-    selectedId: fallback?.resultId ?? null,
-    explicit: false,
-    notOnPage: candidateId !== null,
-  });
 }
 
 /** PRO-370. The address of the page with `candidate` set (or cleared). It goes

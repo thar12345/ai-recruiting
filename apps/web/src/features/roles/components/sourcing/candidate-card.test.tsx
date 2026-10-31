@@ -18,6 +18,7 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
 }));
 
 import type {
+  SourcingResultsDecisionPresentation,
   SourcingResultsReviewRunView,
   SourcingResultsRowView,
   SourcingResultsRunView,
@@ -54,13 +55,80 @@ const decision = {
   reasonText: null,
 };
 
-const focusHref = `/roles/${roleId}/sourcing?candidate=${row.resultId}`;
+const pagePresentation: SourcingResultsDecisionPresentation = {
+  kind: "page",
+  band: "near_miss",
+  review: "all",
+  tier: "all",
+  score: "all",
+  company: null,
+  view: "cards",
+  page: 3,
+  pageSize: 100,
+  ordinalOnPage: 7,
+};
+const chatPresentation: SourcingResultsDecisionPresentation = {
+  kind: "chat",
+  turnId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  cardOrdinal: 4,
+  cardsShown: 9,
+  band: "match",
+  promptVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+};
+
+const emptyDetail = {
+  ageBasis: null,
+  companyHeadcount: null,
+  companyRoundOn: null,
+  companyStage: null,
+  definitionId: null,
+  employer: null,
+  estimatedAge: null,
+  graduationYear: null,
+  growthMeasured: null,
+  growthPctPerYear: null,
+  inferredGender: null,
+  months: null,
+  promotions: null,
+  stageMeasured: null,
+  truncated: null,
+  years: null,
+};
+function evidence(
+  requirements: readonly {
+    id: string;
+    status: "pass" | "near" | "fail";
+    judgement?: { explanation: string; verdict: "met" | "partly" | "not" };
+  }[],
+) {
+  return {
+    evaluatorVersion: 1,
+    closeness: 1,
+    judgement: { state: "none" as const },
+    requirements: requirements.map((item) => ({
+      closeness: 1,
+      evidence: emptyDetail,
+      id: item.id,
+      judgement: item.judgement ?? null,
+      status: item.status,
+    })),
+    schemaVersion: 6 as const,
+  };
+}
+const checklistRun = {
+  ...run,
+  judgementCriteriaCount: 0,
+  kind: "checklist" as const,
+};
+const labels = { "req-1": "SDR title", "req-2": "New York based" };
 
 function Harness(
   props: Readonly<{
     row?: SourcingResultsRowView;
     run?: SourcingResultsRunView;
     review?: SourcingResultsReviewRunView | null;
+    presentation?: SourcingResultsDecisionPresentation;
+    nearMiss?: boolean;
     requirementLabels?: Readonly<Record<string, string>>;
   }>,
 ) {
@@ -70,23 +138,13 @@ function Harness(
     <WithDecisionSaves rows={[shown]}>
       <CandidateCard
         asOfUtc="2026-01-15"
-        focusHref={focusHref}
-        presentation={{
-          band: "near_miss",
-          review: "undecided",
-          tier: "all",
-          score: "all",
-          company: "name:Ramp",
-          view: "cards",
-          page: 3,
-          pageSize: 50,
-          ordinalOnPage: 7,
-        }}
-        requirementLabels={props.requirementLabels ?? {}}
+        nearMiss={props.nearMiss ?? false}
+        presentation={props.presentation ?? pagePresentation}
+        requirementLabels={props.requirementLabels ?? labels}
         review={props.review === undefined ? reviewRun : props.review}
         roleId={roleId}
         row={shown}
-        run={props.run ?? run}
+        run={props.run ?? checklistRun}
         t={t}
         threadId={threadId}
       />
@@ -104,13 +162,24 @@ beforeEach(() => {
 });
 
 describe("CandidateCard", () => {
-  it("renders a v4 profile in every section", () => {
-    renderWithIntl(<Harness />);
+  it("reads as a compact card: name, title at company, location, fit, LinkedIn and the decision", () => {
+    renderWithIntl(
+      <Harness
+        row={{
+          ...riverRow,
+          band: "match",
+          checklistEvidence: evidence([
+            { id: "req-1", status: "pass" },
+            { id: "req-2", status: "pass" },
+          ]),
+        }}
+      />,
+    );
     const card = within(article());
     expect(
       card.getByRole("heading", { level: 3, name: "River Bista" }),
     ).toBeInTheDocument();
-    expect(card.getByText("Senior SDR")).toBeInTheDocument();
+    expect(card.getByText("Founding AE at Ramp")).toBeInTheDocument();
     expect(
       card.getByText("New York, New York, United States"),
     ).toBeInTheDocument();
@@ -123,52 +192,136 @@ describe("CandidateCard", () => {
     );
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noreferrer");
-    expect(link).toHaveTextContent("LinkedIn");
+    expect(card.getByText("SDR title · Met")).toBeInTheDocument();
+    expect(card.getByText("New York based · Met")).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+    // A card links nowhere but LinkedIn: there is no Focus view to open.
+    expect(card.getAllByRole("link")).toHaveLength(1);
+  });
 
-    const evidence = card
-      .getByRole("heading", { name: "Match evidence" })
-      .closest("section")!;
-    const terms = within(evidence)
-      .getAllByRole("term")
-      .map((term) => term.textContent);
-    expect(terms).toEqual([
-      "Match",
-      "Tier",
-      "Reason",
-      "Growth trajectory",
-      "Tenure",
-    ]);
-    expect(within(evidence).getByText("79.9999")).toBeInTheDocument();
-    expect(within(evidence).getByText("Tier 2")).toBeInTheDocument();
-    expect(within(evidence).getByText("Strong match")).toBeInTheDocument();
+  it("names only the title or only the company when the other is not recorded", () => {
+    renderWithIntl(
+      <Harness row={{ ...riverRow, currentCompanyName: null }} run={run} />,
+    );
+    expect(within(article()).getByText("Founding AE")).toBeInTheDocument();
+  });
 
+  it("folds the experience and education behind one toggle", async () => {
+    renderWithIntl(<Harness />);
+    const card = within(article());
+    expect(
+      card.queryByRole("heading", { name: "Recent experience" }),
+    ).toBeNull();
+    const toggle = card.getByRole("button", {
+      name: "Experience and education",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(
       card.getByRole("heading", { name: "Recent experience" }),
     ).toBeInTheDocument();
     expect(
       card.getByRole("heading", { name: "Education" }),
     ).toBeInTheDocument();
-    expect(card.getByRole("button", { name: "Approve" })).toBeInTheDocument();
-    expect(card.getByRole("button", { name: "Reject" })).toBeInTheDocument();
   });
 
-  it("shows the saved tenure and trajectory evidence beside the score", () => {
-    renderWithIntl(<Harness />);
-    const evidence = within(article())
-      .getByRole("heading", { name: "Match evidence" })
-      .closest("section")!;
-    expect(within(evidence).getByText(/Steady growth/u)).toBeInTheDocument();
-    expect(within(evidence).getByText(/avg 2\.9 yrs/u)).toBeInTheDocument();
+  it("names what a near miss falls short of in one muted line", () => {
+    renderWithIntl(
+      <Harness
+        nearMiss
+        row={{
+          ...riverRow,
+          band: "near_miss",
+          checklistEvidence: evidence([
+            { id: "req-1", status: "pass" },
+            { id: "req-2", status: "near" },
+          ]),
+        }}
+      />,
+    );
+    const card = within(article());
+    expect(
+      card.getByText("Falls short on New York based · Near"),
+    ).toBeInTheDocument();
+  });
+
+  it("joins several shortfalls into one line and names a judged verdict in the judge's words", () => {
+    renderWithIntl(
+      <Harness
+        nearMiss
+        row={{
+          ...riverRow,
+          band: "near_miss",
+          checklistEvidence: evidence([
+            {
+              id: "req-1",
+              judgement: { explanation: "Adjacent work.", verdict: "partly" },
+              status: "near",
+            },
+            { id: "req-2", status: "fail" },
+          ]),
+        }}
+      />,
+    );
+    expect(
+      within(article()).getByText(
+        "Falls short on SDR title · Partly met and New York based · Not met",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("adds no shortfall line to a match or to a near miss that fell short of nothing", () => {
+    const passing = evidence([{ id: "req-1", status: "pass" }]);
+    const { unmount } = renderWithIntl(
+      <Harness
+        row={{ ...riverRow, band: "match", checklistEvidence: passing }}
+      />,
+    );
+    expect(within(article()).queryByText(/Falls short on/u)).toBeNull();
+    unmount();
+    renderWithIntl(
+      <Harness
+        nearMiss
+        row={{ ...riverRow, band: "near_miss", checklistEvidence: passing }}
+      />,
+    );
+    expect(within(article()).queryByText(/Falls short on/u)).toBeNull();
+  });
+
+  it("shows a run written before the checklist's match, tier and history facts", () => {
+    renderWithIntl(<Harness run={run} />);
+    const card = within(article());
+    expect(card.getAllByRole("term").map((term) => term.textContent)).toEqual([
+      "Match",
+      "Tier",
+      "Reason",
+      "Growth trajectory",
+      "Tenure",
+    ]);
+    expect(card.getByText("79.9999")).toBeInTheDocument();
+    expect(card.getByText("Tier 2")).toBeInTheDocument();
+  });
+
+  it("says a banded row the judge has not resolved is not fully scored", () => {
+    renderWithIntl(
+      <Harness
+        row={{
+          ...riverRow,
+          band: "match",
+          checklistEvidence: evidence([{ id: "req-1", status: "pass" }]),
+          notFullyScored: true,
+        }}
+      />,
+    );
+    expect(within(article()).getByText("Not fully scored")).toBeInTheDocument();
   });
 
   describe("provider photo", () => {
     const photoUrl = "https://images.example.test/river.jpg";
-    // The fixture's Rippling stints carry a domain, so the experience list
-    // preloads that employer's favicon after the photo, also with no referrer.
-    const employerLogo = {
-      referrerPolicy: "no-referrer",
-      src: "https://rippling.example/favicon.ico",
-    };
     const photoSelector = `img[data-slot="avatar-image"][src="${photoUrl}"]`;
     let preloads: { referrerPolicy: string; src: string }[];
 
@@ -203,18 +356,16 @@ describe("CandidateCard", () => {
         expect(container.querySelector(photoSelector)).not.toBeNull();
       });
       const image = container.querySelector(photoSelector);
-      expect(image).toHaveAttribute("src", photoUrl);
       expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
-      expect(image).toHaveAttribute("decoding", "async");
       expect(image).toHaveAttribute("alt", "");
+      // The folded history preloads no employer logo until it is opened.
       expect(preloads).toEqual([
         { referrerPolicy: "no-referrer", src: photoUrl },
-        employerLogo,
       ]);
       expect(screen.queryByText("RB")).not.toBeInTheDocument();
     });
 
-    it("keeps the initials when the provider saved no photo", () => {
+    it("keeps the initials when the provider saved no photo, as an Exa profile does", () => {
       const { container } = renderWithIntl(
         <Harness
           row={{
@@ -227,63 +378,7 @@ describe("CandidateCard", () => {
       );
       expect(screen.getByText("RB")).toBeVisible();
       expect(container.querySelector(photoSelector)).toBeNull();
-      expect(preloads).toEqual([employerLogo]);
     });
-  });
-
-  it("shows a checklist run's score and Why chips", () => {
-    const emptyDetail = {
-      ageBasis: null,
-      companyHeadcount: null,
-      companyRoundOn: null,
-      companyStage: null,
-      definitionId: null,
-      employer: null,
-      estimatedAge: null,
-      graduationYear: null,
-      growthMeasured: null,
-      growthPctPerYear: null,
-      inferredGender: null,
-      months: null,
-      promotions: null,
-      stageMeasured: null,
-      truncated: null,
-      years: null,
-    };
-    renderWithIntl(
-      <Harness
-        requirementLabels={{ "req-1": "SDR title" }}
-        row={{
-          ...riverRow,
-          band: "match",
-          checklistEvidence: {
-            evaluatorVersion: 1,
-            closeness: 1,
-            judgement: { state: "none" },
-            requirements: [
-              {
-                closeness: 1,
-                evidence: emptyDetail,
-                id: "req-1",
-                judgement: null,
-                status: "pass",
-              },
-            ],
-            schemaVersion: 6,
-          },
-          displayedScore: 83.2,
-          evaluationKind: "checklist",
-        }}
-        run={{ ...run, judgementCriteriaCount: 0, kind: "checklist" }}
-      />,
-    );
-    const card = within(article());
-    const terms = card.getAllByRole("term").map((term) => term.textContent);
-    expect(terms).toContain("Score");
-    expect(terms).toContain("Why");
-    expect(terms).not.toContain("Tier");
-    expect(card.getByText("83.2")).toBeInTheDocument();
-    expect(card.getByText("SDR title · Met")).toBeInTheDocument();
   });
 
   it.each([
@@ -302,6 +397,22 @@ describe("CandidateCard", () => {
         review: null,
       },
       ["Also in “Fintech SDRs” · Approved"],
+    ],
+    [
+      "a row another run of this chat found",
+      {
+        alsoIn: {
+          decision: "pending" as const,
+          runId: "44444444-4444-4444-8444-444444444444",
+          runNumber: 3,
+          strategyId: threadId,
+          threadNumber: 1,
+          threadTitle: "Fintech SDRs",
+        },
+        eligibility: "duplicate" as const,
+        review: null,
+      },
+      ["Also in Run 3 · Pending"],
     ],
     [
       "an awaiting row",
@@ -366,31 +477,6 @@ describe("CandidateCard", () => {
     expect(card.queryByRole("button", { name: "Reject" })).toBeNull();
   });
 
-  it("never says Ready to publish beside an undecided or rejected candidate", () => {
-    for (const review of [
-      reviewRow(row.resultId),
-      reviewRow(row.resultId, { reviewable: false }),
-      reviewRow(row.resultId, {
-        decision: { ...decision, action: "reject" as const },
-        reviewable: false,
-        reviewDisposition: "rejected",
-      }),
-    ]) {
-      const { unmount } = renderWithIntl(
-        <Harness row={{ ...riverRow, review }} />,
-      );
-      expect(screen.queryByText(/Ready to publish/u)).toBeNull();
-      unmount();
-    }
-  });
-
-  it("shows an undecided candidate's status beside an icon and offers Approve and Reject", () => {
-    renderWithIntl(<Harness />);
-    const card = within(article());
-    expect(card.getByRole("button", { name: "Approve" })).toBeInTheDocument();
-    expect(card.getByRole("button", { name: "Reject" })).toBeInTheDocument();
-  });
-
   it("draws the status of a card with no controls with a decorative icon", () => {
     renderWithIntl(
       <Harness
@@ -406,22 +492,6 @@ describe("CandidateCard", () => {
     );
     const footer = article().querySelector('[data-slot="card-footer"]');
     expect(footer?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-  });
-
-  it("links the name to the Focus view with that candidate selected", () => {
-    renderWithIntl(<Harness />);
-    const link = within(article()).getByRole("link", { name: "River Bista" });
-    expect(link).toHaveAttribute("href", focusHref);
-    expect(link.closest("h3")).not.toBeNull();
-    const hint = document.getElementById(
-      link.getAttribute("aria-describedby") ?? "",
-    );
-    expect(hint).toHaveTextContent("Opens this candidate in the Focus view");
-    expect(hint).toHaveClass("sr-only");
-    // The card keeps its plain name; the hint is a description, not a label.
-    expect(screen.getByRole("article", { name: "River Bista" })).toBe(
-      article(),
-    );
   });
 
   it("links a duplicate row to the existing candidacy", () => {
@@ -457,7 +527,7 @@ describe("CandidateCard", () => {
     ["no profile", { profile: null }, reviewRun, true],
     ["no review facet", null, null, false],
   ])(
-    "keeps the header, evidence and controls when it has %s",
+    "keeps the header and controls when it has %s",
     (_label, reviewOverrides, runFacet, hasButtons) => {
       renderWithIntl(
         <Harness
@@ -475,17 +545,13 @@ describe("CandidateCard", () => {
       expect(
         card.getByRole("heading", { name: "River Bista" }),
       ).toBeInTheDocument();
-      expect(card.getByText("Senior SDR")).toBeInTheDocument();
-      expect(
-        card.getByRole("heading", { name: "Match evidence" }),
-      ).toBeInTheDocument();
+      expect(card.getByText("Founding AE at Ramp")).toBeInTheDocument();
       expect(
         card.getByText("Profile details aren't available right now"),
       ).toBeInTheDocument();
       expect(
-        card.queryByRole("heading", { name: "Recent experience" }),
+        card.queryByRole("button", { name: "Experience and education" }),
       ).toBeNull();
-      expect(card.queryByRole("heading", { name: "Education" })).toBeNull();
       expect(card.queryByRole("button", { name: "Approve" }) !== null).toBe(
         hasButtons,
       );
@@ -495,10 +561,9 @@ describe("CandidateCard", () => {
   it("offers no control when the run's review read failed, whatever the row says", () => {
     renderWithIntl(<Harness review={null} />);
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
-    expect(screen.getByText("Recent experience")).toBeInTheDocument();
   });
 
-  it("approves from the card", async () => {
+  it("approves from the card and stores where it sat in the page", async () => {
     let settle: (value: unknown) => void = () => undefined;
     mocks.approve.mockReturnValue(new Promise((resolve) => (settle = resolve)));
     renderWithIntl(<Harness />);
@@ -522,16 +587,11 @@ describe("CandidateCard", () => {
       profileSnapshotId: riverRow.review?.profileSnapshotId,
       resultId: row.resultId,
       strategyVersionId: riverRow.review?.strategyVersionId,
-    });
-    expect(posted).toMatchObject({
+      contextSchemaVersion: "2",
       contextBand: "near_miss",
-      contextCompany: "name:Ramp",
       contextOrdinalOnPage: "7",
       contextPage: "3",
-      contextPageSize: "50",
-      contextReview: "undecided",
-      contextScore: "all",
-      contextTier: "all",
+      contextPageSize: "100",
       contextView: "cards",
     });
     // The action is answered after the card already shows the decision.
@@ -540,47 +600,43 @@ describe("CandidateCard", () => {
     });
   });
 
+  it("stores a card in a chat turn as version 3 fields", async () => {
+    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    renderWithIntl(<Harness presentation={chatPresentation} />);
+    await approveThroughDialog(
+      within(article()).getByRole("button", { name: "Approve" }),
+    );
+    const posted = Object.fromEntries(
+      (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+    );
+    expect(posted).toMatchObject({
+      contextSchemaVersion: "3",
+      contextTurnId:
+        chatPresentation.kind === "chat" ? chatPresentation.turnId : "",
+      contextCardOrdinal: "4",
+      contextCardsShown: "9",
+      contextBand: "match",
+      contextView: "chat",
+    });
+  });
+
   it("holds a verdict correction on the card until Approve sends it", async () => {
     mocks.approve.mockResolvedValue({ decision, status: "success" });
     const criterionEvaluationId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
-    const emptyDetail = {
-      ageBasis: null,
-      companyHeadcount: null,
-      companyRoundOn: null,
-      companyStage: null,
-      definitionId: null,
-      employer: null,
-      estimatedAge: null,
-      graduationYear: null,
-      growthMeasured: null,
-      growthPctPerYear: null,
-      inferredGender: null,
-      months: null,
-      promotions: null,
-      stageMeasured: null,
-      truncated: null,
-      years: null,
-    };
     renderWithIntl(
       <Harness
-        requirementLabels={{ "req-1": "SDR title" }}
         row={{
           ...riverRow,
           band: "match",
           checklistEvidence: {
-            evaluatorVersion: 1,
-            closeness: 1,
-            judgement: { state: "complete" },
-            requirements: [
+            ...evidence([
               {
-                closeness: 1,
-                evidence: emptyDetail,
                 id: "req-1",
                 judgement: { explanation: "Held the title.", verdict: "met" },
                 status: "pass",
               },
-            ],
-            schemaVersion: 6,
+            ]),
+            judgement: { state: "complete" as const },
           },
           evaluationKind: "checklist",
           review: reviewRow(row.resultId, {
@@ -596,7 +652,7 @@ describe("CandidateCard", () => {
             profile: loaded(),
           }),
         }}
-        run={{ ...run, judgementCriteriaCount: 1, kind: "checklist" }}
+        run={{ ...checklistRun, judgementCriteriaCount: 1 }}
       />,
     );
     await act(async () => {

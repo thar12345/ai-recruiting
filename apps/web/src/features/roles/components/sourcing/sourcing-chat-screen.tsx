@@ -1,6 +1,10 @@
 import { useTranslations } from "next-intl";
 
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
+import type {
+  SourcingChatCardsData,
+  SourcingReviewActor,
+} from "@/features/roles/sourcing-chat-cards-data";
 
 import { SourcingChat } from "./sourcing-chat";
 import { SourcingChatDrawer } from "./sourcing-chat-drawer";
@@ -21,13 +25,19 @@ import { SourcingUnavailableCard } from "./sourcing-unavailable-card";
  */
 export function SourcingChatScreen({
   activeImport = null,
+  actor,
   archived,
+  cards = {},
   data,
 }: {
+  /** The signed-in Member, whom a decision on a card is shown as made by. */
+  actor?: SourcingReviewActor | undefined;
   /** PRO-462. The Role's LinkedIn import in flight, which keeps the poller
    * running until its URLs have settled. */
   activeImport?: Readonly<{ id: string; status: string }> | null;
   archived: boolean;
+  /** PRO-489. The candidate cards the page read, by run id. */
+  cards?: Readonly<Record<string, SourcingChatCardsData>>;
   data: SourcingWorkspaceData;
 }) {
   const t = useTranslations("Product.Role.sourcing");
@@ -77,6 +87,7 @@ export function SourcingChatScreen({
           view.latestRun === null
             ? null
             : {
+                cardCount: view.latestRun.cardCount,
                 costCapMicroUsd: view.latestRun.costCapMicroUsd,
                 costMicroUsd: view.latestRun.costMicroUsd,
                 id: view.latestRun.id,
@@ -100,7 +111,9 @@ export function SourcingChatScreen({
             {/* Keyed by chat so a draft message, a refusal or a scroll
                   position never carries from one chat to the next. */}
             <SourcingChat
+              actor={actor}
               archived={archived}
+              cards={cards}
               key={view.threadId ?? "no-thread"}
               view={view}
             />

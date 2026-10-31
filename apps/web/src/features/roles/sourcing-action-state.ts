@@ -7,31 +7,6 @@
  */
 
 /**
- * What approving or withdrawing approval tells the Member who acted.
- *
- * `success` carries which direction landed rather than replaying the request:
- * a stale conflict already refreshes the page before this is read.
- */
-export type SourcingApprovalActionErrorCode =
-  | "conflict"
-  | "invalid-request"
-  | "not-found"
-  | "role-brain-not-approved"
-  | "role-locked"
-  | "run-active"
-  | "strategy-empty"
-  | "unavailable";
-
-export type SourcingApprovalActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ code: SourcingApprovalActionErrorCode; status: "error" }>
-  | Readonly<{ approved: boolean; status: "success" }>;
-
-export const idleSourcingApprovalActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingApprovalActionState);
-
-/**
  * What sending a chat message tells the Member who sent it. `sent` carries
  * nothing but a fresh key: the route revalidates and the chat's own poller
  * picks up the persisted turn, so the message text never round-trips through
@@ -107,30 +82,22 @@ export const idleSourcingChatAnswerActionState = Object.freeze({
  * carries nothing but confirmation: the route revalidates and the workspace
  * shell's poller picks up the persisted run, mirroring the chat action's `sent`.
  *
- * S5a (PRO-303): `continuation-unavailable` and `pool-changed` are unreachable
- * through `runSourcingSearchAction` (it never posts a `parentRunId`) but are
- * reachable through `findMoreSourcingMatchesAction`, which shares this same
- * state type and its `run.error.*` copy.
+ * `plan-exhausted` and `continuation-unavailable` are the two ways Find more
+ * is refused: every query variant of the search plan has been issued, or the
+ * parent run can no longer be continued. `plan-missing` is a version that has
+ * no query plan to search with.
  */
 export type SourcingRunActionErrorCode =
   | "conflict"
-  /** S4 (PRO-304). The server's own re-projection of the chosen "Matches to
-   * find" count exceeds the run's credit cap and the request carried no
-   * acknowledgement -- the Run confirmation dialog exists to supply one. */
-  | "credit-cap-acknowledgement-required"
+  | "continuation-unavailable"
   | "invalid-request"
   | "not-found"
+  | "plan-exhausted"
+  | "plan-missing"
   | "role-brain-not-approved"
   | "role-locked"
   | "run-active"
   | "strategy-not-approved"
-  /** S5a (PRO-303). The named parent is no longer the Role's newest
-   * completed run, has no more_available cursor, or its lineage's newest
-   * paged run did not stop target_reached/credit_cap/page_cap. */
-  | "continuation-unavailable"
-  /** S5a (PRO-303). The compiled pool no longer matches the lineage's own
-   * paged query -- a filter or requirement changed since the last scan. */
-  | "pool-changed"
   | "unavailable";
 
 export type SourcingRunActionState =
@@ -190,27 +157,57 @@ export const idleSourcingRescoreActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingRescoreActionState);
 
-export type SourcingActivationActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ status: "success" }>
-  | Readonly<{
-      status: "error";
-      code:
-        | "invalid-request"
-        | "conflict"
-        | "not-found"
-        | "role-inactive"
-        | "company-inactive"
-        | "time-zone-missing"
-        | "role-brain-not-approved"
-        | "strategy-not-approved"
-        | "strategy-empty"
-        | "unavailable";
-    }>;
+/**
+ * What approving a proposal card tells the Member who pressed Approve or Start
+ * search. One action approves the version, activates a draft Role and requests
+ * the search. What can be known beforehand is refused before anything is
+ * written; a refusal after an earlier step landed leaves the version approved,
+ * which the card reads from the refreshed page, and `search-not-started` says
+ * the search is what did not start.
+ *
+ * `activation-failed` names the activation door's refusal in `reason`;
+ * `other-thread-run-active` is the Role's one active search belonging to a
+ * different chat.
+ */
+export type SourcingProposalActivationFailureReason =
+  | "company-inactive"
+  | "conflict"
+  | "role-brain-not-approved"
+  | "role-inactive"
+  | "strategy-not-approved"
+  | "time-zone-missing";
 
-export const idleSourcingActivationActionState = Object.freeze({
+export type SourcingProposalApproveActionErrorCode =
+  | "company-inactive"
+  | "invalid-request"
+  | "not-current-version"
+  | "not-found"
+  | "other-thread-run-active"
+  | "plan-missing"
+  | "role-brain-not-approved"
+  | "role-changed"
+  | "role-locked"
+  | "run-active"
+  | "search-not-started"
+  | "turn-in-flight"
+  | "unavailable";
+
+export type SourcingProposalApproveActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{
+      code: SourcingProposalApproveActionErrorCode;
+      status: "error";
+    }>
+  | Readonly<{
+      code: "activation-failed";
+      reason: SourcingProposalActivationFailureReason;
+      status: "error";
+    }>
+  | Readonly<{ status: "success" }>;
+
+export const idleSourcingProposalApproveActionState = Object.freeze({
   status: "idle",
-} as const satisfies SourcingActivationActionState);
+} as const satisfies SourcingProposalApproveActionState);
 
 /**
  * PRO-327. What opening, renaming, archiving or restoring a chat tells the

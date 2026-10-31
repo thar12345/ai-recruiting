@@ -6,9 +6,15 @@ flow is in [sourcing.md](sourcing.md). Provider adapters are in
 
 ## Run request
 
-`runSourcingSearchAction` in `apps/web/src/features/roles/sourcing-actions.ts`
-calls the door `request_sourcing_run`. A checklist run records the requested
-match count, page size, credit cap in milli-credits and `pool_as_of_date`
+The web requests an Exa run through `requestExaRun` in
+`apps/web/src/features/roles/sourcing-actions.ts`, from three actions:
+`approveSourcingProposalAction` (Approve), `runSourcingSearchAction` (Try again,
+for the approved current version) and `findMoreSourcingMatchesAction`. Each calls
+the door `request_sourcing_run` with `source: 'exa_search'`, the default dollar
+cap, 50 requested matches, no credit cap, no provider query and no variant cap,
+so the door clamps the variants to the plan. The browser posts identifiers only.
+A Crust checklist run records the requested match count, page size, credit cap in
+milli-credits and `pool_as_of_date`
 (`packages/contracts/src/sourcing-run.ts`). The door inserts a `queued` run, a
 job run and an outbox row. A partial unique index,
 `sourcing_runs_one_active_search_idx`, allows one active search run per Role
@@ -279,7 +285,13 @@ head and the two runtime minimums move with this feature.
 ## Continuation and rescore
 
 - "Find more" (`findMoreSourcingMatchesAction`) creates a `continuation` child
-  run from the stored provider cursor.
+  run from the stored provider cursor. The chat's search progress offers it when
+  the workspace's `findMore` hint is true: for an Exa run, a completed run of the
+  approved current version whose
+  cursor is `more_available` and still names a variant of the plan. A dollar cap
+  the run stopped at does not decide it, because a continuation is a new run with
+  a cap of its own. The action names the run it continues and refuses unless that
+  is still the newest run and completed.
 - For `exa_search`, the 17-argument `request_sourcing_run_unchecked` continues
   from the newest non-cancelled Exa run of the Role when it is `completed`, on
   the same version, and stopped as `more_available` or `provider_exhausted`. The
@@ -366,10 +378,14 @@ spends nothing more once the step in flight ends.
 
 ## Candidate review and the Ready pool
 
-- The Sourcing tab has no review surface. The route
-  `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only redirects. Skip and the review queue reads were retired by
+- Candidates are reviewed from the cards of the Sourcing chat (see
+  [sourcing.md](sourcing.md)). The route
+  `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only redirects.
+  Skip and the review queue reads were retired by
   `supabase/migrations/20261010000000_retire_candidate_review_skip.sql`. Stored
-  `skipped` rows can still be decided.
+  `skipped` rows can still be decided. No door refuses a decision because the
+  chat is locked: a Crust-era chat is read-only for messages only, so its cards
+  still accept Approve and Reject.
 - Facets come from `private.load_sourcing_run_review_facets` through
   `packages/application/src/sourcing-review-facets.ts`. Dispositions are
   `pending`, `approved`, `rejected`, `skipped`, `not_reviewable`.
@@ -399,14 +415,19 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   picked, and confirms with Enter. The facets door projects the saved reason for
   either action, so the decision caption reads an approval like a rejection.
 - Each command also carries a decision context. The web action builds it from
-  form fields in `apps/web/src/features/roles/candidate-decision-context.ts`:
-  the filters and view (`focus` or `cards`) of the page, the page and page size
-  the server served,
-  the row's 1-based place on that page, and a dwell time the server computes from
-  the client's clock and bounds to one day. The schema is in
-  `packages/contracts/src/candidate-decision-context.ts`. The doors store it in
-  `review_actions.decision_context_json` and refuse a malformed one with
-  `invalid_request`. Version 2 adds `firstReasonCode`, the reason the Member
+  form fields in `apps/web/src/features/roles/candidate-decision-context.ts`,
+  whose `contextSchemaVersion` field picks the stored shape. A card in a chat
+  turn is version 3: `view: "chat"`, the status turn it hung on, its 1-based
+  place among the cards of its component (matches first, then near misses),
+  how many cards were showing, its band, and `promptVersionId`, which is the
+  strategy version the run was pinned to. A card with no turn to name is version
+  2 with `view: "cards"`: the filters of the page, the page and page size it was
+  read on and the row's 1-based place on that page. Both carry a dwell time the
+  server computes from the client's clock and bounds to one day. The schema is
+  in `packages/contracts/src/candidate-decision-context.ts`. The doors store it
+  in `review_actions.decision_context_json` and refuse a malformed one with
+  `invalid_request`. Version 3 names a turn by shape only: no foreign key checks
+  that it exists. Version 2 adds `firstReasonCode`, the reason the Member
   picked first even if they unpicked it, and `dialogOpenMs`, how long the
   decision dialog was open, so a later reader can tell a considered label from a
   quick one. The idempotency request hash includes the context except `dwellMs`

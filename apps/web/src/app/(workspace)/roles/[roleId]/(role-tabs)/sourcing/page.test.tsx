@@ -9,6 +9,7 @@ import {
 } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { RoleWorkspaceDataState } from "@/features/roles/role-workspace-data";
+import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import type { LinkedInImportStatusData } from "@/features/roles/linkedin-import-data";
 
@@ -55,10 +56,18 @@ const readySourcing = {
 } satisfies SourcingWorkspaceData;
 
 const mocks = vi.hoisted(() => ({
+  loadSourcingActivationData: vi.fn<
+    (roleId: string, threadId: string | null) => Promise<SourcingActivationData>
+  >(async () => ({ status: "unavailable" })),
   loadLinkedInImportStatusData: vi.fn<
     (roleId: string) => Promise<LinkedInImportStatusData>
   >(async () => ({ active: null, status: "ready" })),
   loadRoleWorkspaceData: vi.fn<() => Promise<RoleWorkspaceDataState>>(),
+  loadSourcingChatCardsData: vi.fn(async () => ({})),
+  loadSourcingReviewActor: vi.fn(async () => ({
+    displayName: "Synthetic Operator",
+    memberId: "member-id",
+  })),
   loadSourcingWorkspaceData:
     vi.fn<
       (
@@ -77,6 +86,13 @@ vi.mock("@/features/roles/linkedin-import-data", () => ({
 }));
 vi.mock("@/features/roles/role-workspace-data", () => ({
   loadRoleWorkspaceData: mocks.loadRoleWorkspaceData,
+}));
+vi.mock("@/features/roles/sourcing-chat-cards-data", () => ({
+  loadSourcingChatCardsData: mocks.loadSourcingChatCardsData,
+  loadSourcingReviewActor: mocks.loadSourcingReviewActor,
+}));
+vi.mock("@/features/roles/sourcing-activation-data", () => ({
+  loadSourcingActivationData: mocks.loadSourcingActivationData,
 }));
 vi.mock("@/features/roles/sourcing-data", () => ({
   loadSourcingWorkspaceData: mocks.loadSourcingWorkspaceData,
@@ -152,6 +168,62 @@ describe("Role Sourcing route", () => {
     expect(screen.props.data).toEqual(readySourcing);
   });
 
+  describe("candidate cards", () => {
+    const cardsRun = {
+      runId: "30000000-0000-4000-8000-000000000001",
+      strategyVersionId: "30000000-0000-4000-8000-000000000002",
+      turnId: null,
+    };
+
+    it("reads no cards, and no actor, for a chat with none to show", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadSourcingChatCardsData.mockClear();
+      mocks.loadSourcingReviewActor.mockClear();
+
+      const screen = (await renderSection()) as ReactElement<{
+        actor: unknown;
+        cards: unknown;
+      }>;
+
+      expect(mocks.loadSourcingChatCardsData).not.toHaveBeenCalled();
+      expect(mocks.loadSourcingReviewActor).not.toHaveBeenCalled();
+      expect(screen.props.cards).toEqual({});
+      expect(screen.props.actor).toBeUndefined();
+    });
+
+    it("reads the newest run's cards for the viewed chat and hands them to the screen with the Member", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce({
+        status: "ready",
+        view: { ...readySourcing.view, cardsRun },
+      });
+      const cards = { [cardsRun.runId]: { status: "unavailable" as const } };
+      mocks.loadSourcingChatCardsData.mockResolvedValueOnce(cards);
+
+      const screen = (await renderSection()) as ReactElement<{
+        actor: unknown;
+        cards: unknown;
+      }>;
+
+      expect(mocks.loadSourcingChatCardsData).toHaveBeenLastCalledWith(
+        roleId,
+        soleThreadView.threadId,
+        [
+          {
+            runId: cardsRun.runId,
+            strategyVersionId: cardsRun.strategyVersionId,
+          },
+        ],
+      );
+      expect(screen.props.cards).toEqual(cards);
+      expect(screen.props.actor).toEqual({
+        displayName: "Synthetic Operator",
+        memberId: "member-id",
+      });
+    });
+  });
+
   it("reads active as not archived", async () => {
     mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
     mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
@@ -195,6 +267,66 @@ describe("Role Sourcing route", () => {
     });
     const screen = (await renderSection()) as ReactElement<{ data: unknown }>;
     expect(screen.props.data).toEqual({ status: "unavailable" });
+  });
+
+  describe("the activation facts the proposal card approves with", () => {
+    const readyActivation = {
+      status: "ready",
+      view: {
+        companyBrainVersionId: null,
+        companyId: "20000000-0000-4000-8000-000000000001",
+        readiness: "ready",
+        roleBrainVersionId: "60000000-0000-4000-8000-000000000001",
+        roleId,
+        roleLockVersion: "7",
+        roleStatus: "draft",
+        strategyId: null,
+        strategyLockVersion: null,
+        strategyVersionId: null,
+        timeZone: null,
+      },
+    } as const satisfies SourcingActivationData;
+
+    it("reads them for the same chat as the transcript", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadSourcingActivationData.mockClear();
+      mocks.loadSourcingActivationData.mockResolvedValueOnce(readyActivation);
+      await renderSection({ thread: "30000000-0000-4000-8000-000000000001" });
+      expect(mocks.loadSourcingActivationData).toHaveBeenCalledWith(
+        roleId,
+        "30000000-0000-4000-8000-000000000001",
+      );
+    });
+
+    it("hands the screen the Role's status, lock and stored zone, and nothing it should not", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadSourcingActivationData.mockResolvedValueOnce(readyActivation);
+      const screen = (await renderSection()) as ReactElement<{
+        data: { status: string; view: { activation: unknown } };
+      }>;
+      expect(screen.props.data.view.activation).toEqual({
+        roleLockVersion: "7",
+        roleStatus: "draft",
+        status: "ready",
+        timeZone: null,
+      });
+    });
+
+    it("never reads an unreadable Role as active", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      mocks.loadSourcingActivationData.mockResolvedValueOnce({
+        status: "not_found",
+      });
+      const screen = (await renderSection()) as ReactElement<{
+        data: { view: { activation: unknown } };
+      }>;
+      expect(screen.props.data.view.activation).toEqual({
+        status: "unavailable",
+      });
+    });
   });
 
   describe("an import in flight", () => {

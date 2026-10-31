@@ -7,7 +7,10 @@ import type {
 } from "@provena/application";
 import { sourcingSearchSpecSchema } from "@provena/contracts";
 
-import { toSourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
+import {
+  toSourcingWorkspaceView,
+  withSourcingActivation,
+} from "@/features/roles/sourcing-view-model";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
@@ -523,16 +526,20 @@ describe("toSourcingWorkspaceView runs", () => {
       roleId,
     );
     expect(view.latestRun).toEqual({
+      cardCount: null,
       completedAt: "2026-10-02T00:10:00.000Z",
       costCapMicroUsd: 2_500_000,
       costMicroUsd: 97_000,
       createdAt: "2026-10-02T00:05:00.000Z",
+      evaluationJobId: null,
       failureCode: null,
+      findMoreAvailable: false,
       id: runId,
       queryVariantCap: 3,
       runNumber: 1,
       source: "exa_search",
       status: "completed",
+      stopReason: null,
       strategyVersionId: versionId,
     });
   });
@@ -552,6 +559,596 @@ describe("toSourcingWorkspaceView runs", () => {
     );
     expect(elsewhere.activeRun?.ownedByViewedThread).toBe(false);
     expect(elsewhere.runActive).toBe(true);
+  });
+});
+
+const proposalComponent = Object.freeze({
+  additions: [{ end: 24, start: 10 }],
+  assumptions: [],
+  kind: "proposal" as const,
+  promptText: "Find SDRs in New York or willing to move.",
+});
+
+const secondVersionId = "77777777-7777-4777-8777-777777777777";
+
+function proposalTurn(
+  id: string,
+  resultVersionId: string | null,
+  overrides: Partial<SourcingChatTurnSnapshot> = {},
+) {
+  return turnSnapshot({
+    components: [proposalComponent],
+    id,
+    resultVersionId,
+    turnIntent: "proposal",
+    ...overrides,
+  });
+}
+
+describe("toSourcingWorkspaceView proposals", () => {
+  const firstTurnId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const secondTurnId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+  it("reads the current version, until it is approved, as pending", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ turns: [proposalTurn(firstTurnId, versionId)] }),
+      roleId,
+    );
+    expect(view.turns[0]).toMatchObject({
+      proposalNumber: 1,
+      proposalState: "pending",
+      resultVersionId: versionId,
+    });
+  });
+
+  it("reads the current version the approval pointer names as approved", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestApprovedVersionId: versionId,
+        turns: [proposalTurn(firstTurnId, versionId)],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.proposalState).toBe("approved");
+    expect(view.latestApprovedVersionId).toBe(versionId);
+  });
+
+  it("reads a card whose version is no longer current, with no newer proposal on the page, as stale", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersionId: secondVersionId,
+        turns: [proposalTurn(firstTurnId, versionId)],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.proposalState).toBe("stale");
+  });
+
+  it("does not read an approval of another version as this card's", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersionId: secondVersionId,
+        latestApprovedVersionId: versionId,
+        turns: [proposalTurn(firstTurnId, versionId)],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.proposalState).toBe("stale");
+  });
+
+  it("reads a card a later proposal replaced as superseded and numbers the proposals in order", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersionId: secondVersionId,
+        latestApprovedVersionId: versionId,
+        turns: [
+          proposalTurn(firstTurnId, versionId),
+          turnSnapshot({ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }),
+          proposalTurn(secondTurnId, secondVersionId),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns.map((turn) => turn.proposalState)).toEqual([
+      "superseded",
+      null,
+      "pending",
+    ]);
+    expect(view.turns.map((turn) => turn.proposalNumber)).toEqual([1, null, 2]);
+  });
+
+  it("does not count a proposal turn that failed", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          proposalTurn(firstTurnId, versionId),
+          proposalTurn(secondTurnId, null, {
+            components: [],
+            status: "failed",
+          }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.proposalState).toBe("pending");
+    expect(view.turns[1]?.proposalState).toBeNull();
+  });
+
+  describe("whether an approved proposal can start its search", () => {
+    const approved = (overrides: Partial<SourcingWorkspaceSnapshot>) =>
+      toSourcingWorkspaceView(
+        snapshot({
+          latestApprovedVersionId: versionId,
+          turns: [proposalTurn(firstTurnId, versionId)],
+          ...overrides,
+        }),
+        roleId,
+      ).turns[0]?.searchStartable;
+
+    it("can when its version has no search the snapshot knows of: never started, or stopped", () => {
+      expect(approved({})).toBe(true);
+    });
+
+    it("cannot once a search of that version exists, whatever became of it", () => {
+      expect(
+        approved({
+          latestRun: latestRunSnapshot({
+            status: "failed",
+            failureCode: "provider_timeout",
+          }),
+        }),
+      ).toBe(false);
+      expect(approved({ latestRun: latestRunSnapshot() })).toBe(false);
+    });
+
+    it("cannot while a search is active, and can after an earlier version's search", () => {
+      expect(
+        approved({ activeRun: activeRunIn(strategyId), runActive: true }),
+      ).toBe(false);
+      expect(
+        approved({
+          latestRun: latestRunSnapshot({ strategyVersionId: secondVersionId }),
+        }),
+      ).toBe(true);
+    });
+
+    it("is never true for a pending, stale or replaced card", () => {
+      const view = toSourcingWorkspaceView(
+        snapshot({ turns: [proposalTurn(firstTurnId, versionId)] }),
+        roleId,
+      );
+      expect(view.turns[0]?.searchStartable).toBe(false);
+    });
+  });
+
+  it("reads a proposal that stored no version as stale", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ turns: [proposalTurn(firstTurnId, null)] }),
+      roleId,
+    );
+    expect(view.turns[0]?.proposalState).toBe("stale");
+  });
+});
+
+function systemTurn(
+  id: string,
+  forRun: string,
+  steps: readonly {
+    code:
+      | "done"
+      | "failed"
+      | "judging"
+      | "read_brains"
+      | "reading_profiles"
+      | "searching"
+      | "stopped";
+    detailCount: number | null;
+  }[],
+  createdAt?: Date,
+) {
+  return turnSnapshot({
+    ...(createdAt === undefined ? {} : { createdAt }),
+    agentReply: null,
+    components: [{ kind: "run_status", runId: forRun, steps: [...steps] }],
+    id,
+    memberMessage: null,
+    resultVersionId: null,
+    turnIntent: "system",
+  });
+}
+
+describe("toSourcingWorkspaceView run status", () => {
+  const entryOne = "10000000-0000-4000-8000-000000000001";
+  const entryTwo = "10000000-0000-4000-8000-000000000002";
+  const entryThree = "10000000-0000-4000-8000-000000000003";
+  const laterRunId = "99999999-9999-4999-8999-999999999999";
+
+  it("merges a run's entries onto its last turn and drops the earlier ones", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        activeRun: activeRunIn(strategyId),
+        latestRun: latestRunSnapshot({ status: "running" }),
+        runActive: true,
+        turns: [
+          systemTurn(entryOne, runId, [
+            { code: "searching", detailCount: null },
+          ]),
+          systemTurn(entryTwo, runId, [
+            { code: "reading_profiles", detailCount: 12 },
+          ]),
+          systemTurn(entryThree, runId, [
+            { code: "reading_profiles", detailCount: 40 },
+          ]),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns.map((turn) => turn.id)).toEqual([entryThree]);
+    expect(view.turns[0]?.runStatus).toEqual({
+      outcome: "in_progress",
+      run: expect.objectContaining({ status: "running" }),
+      runId,
+      steps: [
+        { code: "searching", detailCount: null, inFlight: false },
+        { code: "reading_profiles", detailCount: 40, inFlight: true },
+      ],
+      stoppable: true,
+    });
+  });
+
+  it.each([
+    ["queued", true],
+    ["running", true],
+    ["evaluating", true],
+    ["partially_completed", false],
+  ] as const)(
+    "is stoppable only while a %s run is active: %s",
+    (status, stoppable) => {
+      const view = toSourcingWorkspaceView(
+        snapshot({
+          activeRun: Object.freeze({ ...activeRunIn(strategyId), status }),
+          latestRun: latestRunSnapshot({ status }),
+          runActive: true,
+          turns: [
+            systemTurn(entryOne, runId, [
+              { code: "searching", detailCount: null },
+            ]),
+          ],
+        }),
+        roleId,
+      );
+      expect(view.turns[0]?.runStatus?.stoppable).toBe(stoppable);
+    },
+  );
+
+  it("reads the newest run's own record for how it ended", () => {
+    const completed = toSourcingWorkspaceView(
+      snapshot({
+        latestApprovedVersionId: versionId,
+        latestRun: latestRunSnapshot({
+          costMicroUsd: 210_000,
+          findMore: Object.freeze({ available: true, reason: "none" }),
+          status: "completed",
+          stopReason: "target_reached",
+        }),
+        turns: [
+          systemTurn(entryOne, runId, [
+            { code: "reading_profiles", detailCount: 87 },
+          ]),
+        ],
+      }),
+      roleId,
+    );
+    expect(completed.turns[0]?.runStatus).toEqual({
+      outcome: "completed",
+      run: {
+        costCapMicroUsd: 2_500_000,
+        costMicroUsd: 210_000,
+        evaluationJobId: null,
+        failureCode: null,
+        findMoreAvailable: true,
+        status: "completed",
+        stopReason: "target_reached",
+      },
+      runId,
+      steps: [{ code: "reading_profiles", detailCount: 87, inFlight: false }],
+      stoppable: false,
+    });
+
+    const failed = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({
+          failureCode: "provider_rate_limited",
+          status: "failed",
+        }),
+        turns: [
+          systemTurn(entryOne, runId, [
+            { code: "searching", detailCount: null },
+            { code: "failed", detailCount: null },
+          ]),
+        ],
+      }),
+      roleId,
+    );
+    expect(failed.turns[0]?.runStatus).toMatchObject({
+      outcome: "failed",
+      run: { failureCode: "provider_rate_limited" },
+      steps: [{ code: "searching", inFlight: false }],
+    });
+  });
+
+  describe("whether Find more is offered", () => {
+    const offered = (run: Parameters<typeof latestRunSnapshot>[0]) =>
+      toSourcingWorkspaceView(
+        snapshot({ latestRun: latestRunSnapshot(run) }),
+        roleId,
+      ).latestRun?.findMoreAvailable;
+    const hint = (available: boolean) =>
+      Object.freeze({
+        available,
+        reason: available ? ("none" as const) : ("no_cursor" as const),
+      });
+
+    it("follows the workspace's own hint, which holds the cursor and the plan", () => {
+      expect(offered({ findMore: hint(true) })).toBe(true);
+      expect(offered({ findMore: hint(false) })).toBe(false);
+    });
+
+    it("does not second-guess the hint from why the run stopped", () => {
+      // A run that stopped at its dollar cap may still have variants left, and
+      // a continuation is a run with a cap of its own.
+      expect(offered({ findMore: hint(true), stopReason: "credit_cap" })).toBe(
+        true,
+      );
+      // One that stopped at its target may have none.
+      expect(
+        offered({ findMore: hint(false), stopReason: "target_reached" }),
+      ).toBe(false);
+    });
+
+    it("reads a Crust run's hint the same way", () => {
+      expect(offered({ findMore: hint(true), source: "crust_search" })).toBe(
+        true,
+      );
+    });
+  });
+
+  it("reads a cancelled newest run as stopped", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({ status: "cancelled" }),
+        turns: [
+          systemTurn(entryOne, runId, [
+            { code: "searching", detailCount: null },
+          ]),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.runStatus?.outcome).toBe("stopped");
+  });
+
+  it("reads a run requested after the newest run, and no longer active, as stopped", () => {
+    // Only a stopped run leaves the snapshot's newest-run slot, so a run whose
+    // first entry came after the newest run was requested was stopped.
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({ id: laterRunId }),
+        turns: [
+          systemTurn(
+            entryOne,
+            runId,
+            [{ code: "searching", detailCount: null }],
+            new Date("2026-10-02T01:00:00.000Z"),
+          ),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.runStatus).toMatchObject({
+      outcome: "stopped",
+      run: null,
+      stoppable: false,
+    });
+  });
+
+  it("reads a run that is the only one the transcript knows, and not active, as stopped when no other run exists", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          systemTurn(entryOne, runId, [
+            { code: "searching", detailCount: null },
+          ]),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.runStatus?.outcome).toBe("stopped");
+  });
+
+  it("reads an older run, judged and complete, as ended while a newer run waits for its first entry", () => {
+    // The judged completion writes no terminal entry, so the older run has
+    // only its steps. It must not read as stopped because a newer one is
+    // queued, nor stay wrong if the newer one then fails.
+    const olderEntries = [
+      systemTurn(entryOne, runId, [{ code: "judging", detailCount: 3 }]),
+    ];
+    const queued = toSourcingWorkspaceView(
+      snapshot({
+        activeRun: Object.freeze({
+          ...activeRunIn(strategyId),
+          runId: laterRunId,
+          status: "queued" as const,
+        }),
+        latestRun: latestRunSnapshot({
+          createdAt: new Date("2026-10-03T00:00:00.000Z"),
+          id: laterRunId,
+          status: "queued",
+        }),
+        runActive: true,
+        turns: olderEntries,
+      }),
+      roleId,
+    );
+    expect(queued.turns[0]?.runStatus?.outcome).toBe("ended");
+    expect(queued.pendingRunStatus?.runId).toBe(laterRunId);
+
+    const failed = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({
+          createdAt: new Date("2026-10-03T00:00:00.000Z"),
+          failureCode: "workflow_retries_exhausted",
+          id: laterRunId,
+          status: "failed",
+        }),
+        turns: olderEntries,
+      }),
+      roleId,
+    );
+    expect(failed.turns[0]?.runStatus?.outcome).toBe("ended");
+  });
+
+  it("draws a failed newest run that the worker never wrote an entry for, with what Try again needs", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({
+          costMicroUsd: 0,
+          failureCode: "workflow_retries_exhausted",
+          status: "failed",
+        }),
+      }),
+      roleId,
+    );
+    expect(view.pendingRunStatus).toEqual({
+      outcome: "failed",
+      run: expect.objectContaining({
+        failureCode: "workflow_retries_exhausted",
+        status: "failed",
+      }),
+      runId,
+      steps: [],
+      stoppable: false,
+    });
+  });
+
+  it("draws nothing for a newest run with no entry unless it failed, and nothing for a Crust one", () => {
+    const completed = toSourcingWorkspaceView(
+      snapshot({ latestRun: latestRunSnapshot({ status: "completed" }) }),
+      roleId,
+    );
+    expect(completed.pendingRunStatus).toBeNull();
+    const crust = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({
+          failureCode: "provider_timeout",
+          source: "crust_search",
+          status: "failed",
+        }),
+      }),
+      roleId,
+    );
+    expect(crust.pendingRunStatus).toBeNull();
+  });
+
+  it("reads an older run's own terminal entry when the snapshot does not describe it", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({ id: laterRunId }),
+        turns: [
+          systemTurn(entryOne, runId, [
+            { code: "searching", detailCount: null },
+            { code: "failed", detailCount: null },
+          ]),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.runStatus).toMatchObject({
+      outcome: "failed",
+      run: null,
+    });
+  });
+
+  it("carries the evaluation job a repair names", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({
+          failureCode: "sourcing_scoring_incomplete",
+          status: "partially_completed",
+        }),
+        turns: [
+          systemTurn(entryOne, runId, [{ code: "judging", detailCount: 9 }]),
+        ],
+      }),
+      roleId,
+      { evaluationJobId: "88888888-8888-4888-8888-888888888888" },
+    );
+    expect(view.turns[0]?.runStatus?.run?.evaluationJobId).toBe(
+      "88888888-8888-4888-8888-888888888888",
+    );
+  });
+
+  it("offers a placeholder row for the viewed chat's search before the worker has written one", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        activeRun: activeRunIn(strategyId),
+        latestRun: latestRunSnapshot({ costMicroUsd: 0, status: "queued" }),
+        runActive: true,
+      }),
+      roleId,
+    );
+    expect(view.pendingRunStatus).toMatchObject({
+      outcome: "in_progress",
+      runId,
+      steps: [{ code: "searching", inFlight: true }],
+      stoppable: true,
+    });
+  });
+
+  it("offers no placeholder once an entry exists, for another chat's search, or for none", () => {
+    expect(
+      toSourcingWorkspaceView(
+        snapshot({
+          activeRun: activeRunIn(strategyId),
+          runActive: true,
+          turns: [
+            systemTurn(entryOne, runId, [
+              { code: "searching", detailCount: null },
+            ]),
+          ],
+        }),
+        roleId,
+      ).pendingRunStatus,
+    ).toBeNull();
+    expect(
+      toSourcingWorkspaceView(
+        snapshot({ activeRun: activeRunIn(otherStrategyId), runActive: true }),
+        roleId,
+      ).pendingRunStatus,
+    ).toBeNull();
+    expect(
+      toSourcingWorkspaceView(snapshot(), roleId).pendingRunStatus,
+    ).toBeNull();
+  });
+});
+
+describe("toSourcingWorkspaceView activation", () => {
+  it("is unavailable until the page reads it, then carries what it read", () => {
+    const base = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(base.activation).toEqual({ status: "unavailable" });
+    const view = withSourcingActivation(base, {
+      roleLockVersion: "4",
+      roleStatus: "draft",
+      status: "ready",
+      timeZone: null,
+    });
+    expect(view.activation).toEqual({
+      roleLockVersion: "4",
+      roleStatus: "draft",
+      status: "ready",
+      timeZone: null,
+    });
+    expect(view.roleId).toBe(roleId);
   });
 });
 
@@ -698,5 +1295,136 @@ describe("toSourcingWorkspaceView chats", () => {
       source: "prompt_generated",
       versionNumber: 3,
     });
+  });
+});
+
+describe("toSourcingWorkspaceView candidate cards (PRO-489)", () => {
+  const statusTurnId = "77777777-7777-4777-8777-777777777777";
+  const newerStatusTurnId = "88888888-8888-4888-8888-888888888888";
+  const otherRunId = "99999999-9999-4999-8999-999999999999";
+  const statusTurn = (id: string, forRunId: string) =>
+    turnSnapshot({
+      components: [
+        {
+          kind: "run_status",
+          runId: forRunId,
+          steps: [{ code: "searching", detailCount: null }],
+        },
+      ],
+      id,
+      memberMessage: null,
+      turnIntent: "system",
+    });
+  const cardsFor = (
+    components: readonly { kind: string }[],
+  ): readonly { kind: string }[] =>
+    components.filter((component) => component.kind === "candidate_cards");
+
+  it("hangs a finished run's cards on its newest status turn", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot(),
+        turns: [
+          statusTurn(statusTurnId, runId),
+          statusTurn(newerStatusTurnId, runId),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.cardsRun).toEqual({
+      runId,
+      strategyVersionId: versionId,
+      turnId: newerStatusTurnId,
+    });
+    // The run's entries merge onto the last one, which is the turn the cards
+    // hang on and the only entry the transcript keeps.
+    expect(view.turns.map((turn) => turn.id)).toEqual([newerStatusTurnId]);
+    expect(view.turns[0]?.components.at(-1)).toEqual({
+      kind: "candidate_cards",
+      runId,
+      strategyVersionId: versionId,
+    });
+  });
+
+  it("ignores a status turn that names another run", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot(),
+        turns: [statusTurn(statusTurnId, otherRunId)],
+      }),
+      roleId,
+    );
+    expect(view.cardsRun).toEqual({
+      runId,
+      strategyVersionId: versionId,
+      turnId: null,
+    });
+    expect(view.turns.flatMap((turn) => cardsFor(turn.components))).toEqual([]);
+  });
+
+  it("gives a run with no status turn cards that hang on none", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({ source: "crust_search" }),
+        turns: [turnSnapshot()],
+      }),
+      roleId,
+    );
+    expect(view.cardsRun?.turnId).toBeNull();
+    expect(view.turns.flatMap((turn) => cardsFor(turn.components))).toEqual([]);
+  });
+
+  it.each([
+    ["evaluating", { status: "evaluating" as const }],
+    [
+      "failed on unfinished judgement",
+      {
+        failureCode: "sourcing_scoring_incomplete" as const,
+        status: "failed" as const,
+      },
+    ],
+  ])("shows cards for a run that is %s", (_name, overrides) => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ latestRun: latestRunSnapshot(overrides) }),
+      roleId,
+    );
+    expect(view.cardsRun?.runId).toBe(runId);
+  });
+
+  it.each([
+    ["queued", { status: "queued" as const }],
+    ["running", { status: "running" as const }],
+    ["cancelled", { status: "cancelled" as const }],
+    [
+      "failed for another reason",
+      {
+        failureCode: "provider_unavailable" as const,
+        status: "failed" as const,
+      },
+    ],
+  ])("shows no cards for a run that is %s", (_name, overrides) => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot(overrides),
+        turns: [statusTurn(statusTurnId, runId)],
+      }),
+      roleId,
+    );
+    expect(view.cardsRun).toBeNull();
+    expect(view.turns.flatMap((turn) => cardsFor(turn.components))).toEqual([]);
+  });
+
+  it("counts the matches and near misses a run shows", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        latestRun: latestRunSnapshot({ matchCount: 6, nearMissCount: 2 }),
+      }),
+      roleId,
+    );
+    expect(view.latestRun?.cardCount).toBe(8);
+  });
+
+  it("shows no cards before any search", () => {
+    expect(toSourcingWorkspaceView(snapshot(), roleId).cardsRun).toBeNull();
   });
 });

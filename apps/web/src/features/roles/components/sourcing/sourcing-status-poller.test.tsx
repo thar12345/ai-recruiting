@@ -46,6 +46,7 @@ const runningLater: SourcingStatusResponse = {
   activeRun: { id: activeRunId, source: "exa_search", status: "evaluating" },
 };
 const viewedRun = {
+  cardCount: null,
   costCapMicroUsd: 2_500_000,
   costMicroUsd: 97_000,
   id: activeRunId,
@@ -123,6 +124,7 @@ type Props = {
   turnActive?: boolean;
   /** The page shows the viewed chat's newest search run. */
   viewedThreadRun?: {
+    cardCount: number | null;
     costCapMicroUsd: number | null;
     costMicroUsd: number;
     id: string;
@@ -1064,6 +1066,7 @@ describe("SourcingStatusPoller", () => {
   describe("the viewed chat's run", () => {
     const withRun = (
       overrides: Partial<{
+        cardCount: number | null;
         costCapMicroUsd: number | null;
         costMicroUsd: number;
         id: string;
@@ -1113,6 +1116,7 @@ describe("SourcingStatusPoller", () => {
       ["the run's status", { status: "completed" }],
       ["the provider", { source: "crust_search" }],
       ["the cap", { costCapMicroUsd: null }],
+      ["the number of candidate cards", { cardCount: 8 }],
     ] as const)(
       "refreshes on the first answer when %s differs from the page's",
       async (_name, override) => {

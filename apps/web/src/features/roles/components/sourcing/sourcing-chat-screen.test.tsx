@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
+import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { soleThreadView, soleThreadViewId } from "@/test/sourcing-thread-view";
 
@@ -22,6 +23,10 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
     status: "stopped",
   })),
 }));
+vi.mock("@/features/roles/candidate-decision-actions", () => ({
+  approveCandidateFromResultsAction: vi.fn(),
+  rejectCandidateFromResultsAction: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(""),
@@ -38,8 +43,16 @@ vi.mock("./sourcing-status-poller", () => ({
   useSourcingConnectionLost: () => false,
   useSourcingPollHold: () => undefined,
   useSourcingPollingStalled: () => false,
+  useSourcingStatusRun: () => undefined,
 }));
 
+import {
+  loaded,
+  reviewRow,
+  reviewRun,
+  row as cardRow,
+  run as cardsRun,
+} from "./results-test-fixtures";
 import { SourcingChatScreen } from "./sourcing-chat-screen";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
@@ -185,6 +198,84 @@ describe("SourcingChatScreen", () => {
     expect(screen.getByLabelText("Message the sourcing agent")).toBeDisabled();
   });
 
+  describe("candidate cards (PRO-489)", () => {
+    const runId = "33333333-3333-4333-8333-333333333333";
+    const cards: Record<string, SourcingChatCardsData> = {
+      [runId]: {
+        asOfUtc: "2026-01-15",
+        matches: {
+          pagination: {
+            hasNext: false,
+            hasPrevious: false,
+            page: 1,
+            pageSize: 100,
+            rangeEnd: 1,
+            rangeStart: 1,
+            totalCount: 1,
+            totalPages: 1,
+          },
+          rows: [
+            {
+              ...cardRow,
+              band: "match",
+              fullName: "River Bista",
+              review: reviewRow(cardRow.resultId, { profile: loaded() }),
+            },
+          ],
+        },
+        nearMisses: {
+          pagination: {
+            hasNext: false,
+            hasPrevious: false,
+            page: 1,
+            pageSize: 100,
+            rangeEnd: 0,
+            rangeStart: 0,
+            totalCount: 0,
+            totalPages: 0,
+          },
+          rows: [],
+        },
+        requirementLabels: {},
+        review: reviewRun,
+        run: { ...cardsRun, id: runId, kind: "checklist" },
+        status: "ready",
+      },
+    };
+    const cardsRunView = {
+      runId,
+      strategyVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      turnId: null,
+    };
+
+    it("draws the cards the page read inside the chat, decided as the signed-in Member", () => {
+      renderScreen(ready({ cardsRun: cardsRunView }), {
+        actor: { displayName: "Synthetic Operator", memberId: "member-id" },
+        cards,
+      });
+
+      const log = screen.getByRole("log");
+      expect(
+        within(log).getByRole("article", { name: "River Bista" }),
+      ).toBeVisible();
+      expect(
+        within(log).getByRole("button", { name: "Approve" }),
+      ).toBeEnabled();
+    });
+
+    it("keeps the cards of a locked chat decidable while its composer stays closed", () => {
+      renderScreen(ready({ cardsRun: cardsRunView, locked: true }), {
+        actor: { displayName: null, memberId: "member-id" },
+        cards,
+      });
+
+      expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+      expect(
+        screen.getByLabelText("Message the sourcing agent"),
+      ).toBeDisabled();
+    });
+  });
+
   it("disables the composer of an archived Role", () => {
     renderScreen(ready(), { archived: true });
     expect(screen.getByLabelText("Message the sourcing agent")).toBeDisabled();
@@ -214,16 +305,20 @@ describe("SourcingChatScreen", () => {
           },
           currentVersionId: "version-1",
           latestRun: {
+            cardCount: null,
             completedAt: null,
             costCapMicroUsd: 2_500_000,
             costMicroUsd: 97_000,
             createdAt: "2026-10-30T00:00:00.000Z",
+            evaluationJobId: null,
             failureCode: null,
+            findMoreAvailable: false,
             id: "run-1",
             queryVariantCap: 3,
             runNumber: 2,
             source: "exa_search",
             status: "running",
+            stopReason: null,
             strategyVersionId: "version-1",
           },
           runActive: true,
@@ -239,6 +334,7 @@ describe("SourcingChatScreen", () => {
         threadId: soleThreadViewId,
         turn: null,
         viewedThreadRun: {
+          cardCount: null,
           costCapMicroUsd: 2_500_000,
           costMicroUsd: 97_000,
           id: "run-1",
@@ -277,7 +373,12 @@ describe("SourcingChatScreen", () => {
               preview: null,
               progressDetail: "Ramp",
               progressLabel: "looking_up",
+              proposalNumber: null,
+              proposalState: null,
               questions: null,
+              resultVersionId: null,
+              runStatus: null,
+              searchStartable: false,
               status: "processing",
               webSources: [],
             },

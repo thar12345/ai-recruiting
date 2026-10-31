@@ -76,6 +76,7 @@ const rejectedDecision: SourcingResultsDecisionView = Object.freeze({
 });
 
 const presentation: SourcingResultsDecisionPresentation = Object.freeze({
+  kind: "page",
   band: "match",
   review: "all",
   tier: "all",
@@ -86,7 +87,20 @@ const presentation: SourcingResultsDecisionPresentation = Object.freeze({
   pageSize: 25,
   ordinalOnPage: 3,
 });
+const chatPresentation: SourcingResultsDecisionPresentation = Object.freeze({
+  kind: "chat",
+  turnId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  cardOrdinal: 3,
+  cardsShown: 8,
+  band: "near_miss",
+  promptVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+});
 const contextFieldNames = [
+  "contextSchemaVersion",
+  "contextTurnId",
+  "contextCardOrdinal",
+  "contextCardsShown",
+  "contextPromptVersionId",
   "contextBand",
   "contextCompany",
   "contextOrdinalOnPage",
@@ -245,6 +259,8 @@ describe("CandidateDecisionControls", () => {
     });
     expect(posted.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/u);
     expect(posted).toMatchObject({
+      contextSchemaVersion: "2",
+      contextTurnId: "",
       contextBand: "match",
       contextCompany: "",
       contextOrdinalOnPage: "3",
@@ -763,6 +779,38 @@ describe("CandidateDecisionControls", () => {
     expect(screen.getByText("Rejected · Too senior")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  it("posts where a chat card sat as version 3 fields", async () => {
+    mocks.reject.mockResolvedValue({
+      status: "success",
+      decision: { ...rejectedDecision, note: null },
+    });
+    renderControls(reviewable, { presentation: chatPresentation });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      );
+    });
+    const rejection = Object.fromEntries(
+      (mocks.reject.mock.calls[0]?.[1] as FormData).entries(),
+    );
+    expect(rejection).toMatchObject({
+      contextSchemaVersion: "3",
+      contextTurnId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      contextCardOrdinal: "3",
+      contextCardsShown: "8",
+      contextPromptVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      contextBand: "near_miss",
+      contextView: "chat",
+      contextPage: "",
+      contextPageSize: "",
+      contextOrdinalOnPage: "",
+    });
   });
 
   it("fills a Role Brain reason's words from the item the dialog offered", async () => {

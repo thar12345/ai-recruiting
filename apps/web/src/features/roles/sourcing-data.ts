@@ -1,6 +1,9 @@
 import "server-only";
 
-import { loadSourcingWorkspace } from "@provena/application";
+import {
+  loadSourcingRunResultsPage,
+  loadSourcingWorkspace,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { cache } from "react";
@@ -97,6 +100,47 @@ export const readSourcingWorkspace = cache(async function readSourcingWorkspace(
   }
 });
 
+/**
+ * PRO-488. The evaluation job the scoring repair names, read only for a run
+ * that failed scoring: the repair door refuses a request that does not name
+ * the run's latest evaluation job, so the Member's Try again carries the one
+ * the page shows. Any failure to read it is null, and the door then refuses
+ * the repair honestly rather than acting on a guess.
+ */
+async function readEvaluationJobId(
+  roleId: string,
+  strategyId: string,
+  runId: string,
+): Promise<string | null> {
+  const actor = await requireActiveMember();
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
+    });
+    const result = await loadSourcingRunResultsPage(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      band: "all",
+      company: null,
+      page: 1,
+      pageSize: 25,
+      review: "all",
+      roleId,
+      runId,
+      score: "all",
+      strategyId,
+      tier: "all",
+    });
+    await database.close();
+    return result.ok ? result.run.evaluationJobId : null;
+  } catch {
+    await database?.close().catch(() => undefined);
+    return null;
+  }
+}
+
 export type SourcingWorkspaceData =
   | Readonly<{ status: "ready"; view: SourcingWorkspaceView }>
   | Readonly<{ status: "not_found" }>
@@ -120,10 +164,22 @@ export async function loadSourcingWorkspaceData(
   if (read.status === "failed") return Object.freeze({ status: "unavailable" });
   if (!read.result.ok) return Object.freeze({ status: "not_found" });
 
+  const snapshot = read.result.snapshot;
+  const evaluationJobId =
+    snapshot.latestRun?.failureCode === "sourcing_scoring_incomplete" &&
+    snapshot.strategyId !== null
+      ? await readEvaluationJobId(
+          roleId,
+          snapshot.strategyId,
+          snapshot.latestRun.id,
+        )
+      : null;
+
   try {
     return Object.freeze({
       status: "ready",
-      view: toSourcingWorkspaceView(read.result.snapshot, roleId, {
+      view: toSourcingWorkspaceView(snapshot, roleId, {
+        evaluationJobId,
         threadNotFound: read.threadNotFound,
       }),
     });
