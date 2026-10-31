@@ -425,7 +425,7 @@ describe("recordedToolRoundsFromWire", () => {
     const facts = composeLocalCompanyFacts(
       {
         enrich: async () => ({ creditsUsedMilli: 0, results: [] }),
-        searchByIds: async (ids: readonly number[]) => ({
+        searchByIds: async (ids: readonly string[]) => ({
           creditsUsedMilli: ids.length * 30,
           results: ids.map((id) => ({
             acquisitionStatus: null,
@@ -435,6 +435,7 @@ describe("recordedToolRoundsFromWire", () => {
             lastFundraiseOn: null,
             lastRoundType: null,
             name: null,
+            provider: "crust" as const,
             providerCompanyId: id,
             totalInvestmentUsd: 30_000_000,
             yearFounded: 2015,
@@ -864,12 +865,13 @@ type FixtureCase = Readonly<{
   source: "adversarial_hand_authored" | "live";
 }>;
 
+// The Crust-era rounds this machinery captures. The evaluation fixture
+// (`packages/integrations/test/fixtures/sourcing-chat-evaluation.json`) now
+// holds the search-provider cases, so these two recorded cases live beside the
+// recorder until it is retargeted or removed.
 const fixture = JSON.parse(
   readFileSync(
-    new URL(
-      "../../packages/integrations/test/fixtures/sourcing-chat-evaluation.json",
-      import.meta.url,
-    ),
+    new URL("./fixtures/sourcing-chat-capture-rounds.json", import.meta.url),
     "utf8",
   ),
 ) as { cases: readonly FixtureCase[] };

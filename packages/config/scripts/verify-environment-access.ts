@@ -211,6 +211,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/dataset/provision-database-login.ts",
     new Set(["argv", "exitCode"]),
   ],
+  ["scripts/dataset/check-training-export.ts", new Set(["argv", "exitCode"])],
   ["scripts/dataset/export-training-dataset.ts", new Set(["argv", "exitCode"])],
   ["scripts/dataset/verify-training-dataset.ts", new Set(["argv", "exitCode"])],
   ["scripts/backup/create-production-backup.ts", new Set(["argv", "exitCode"])],

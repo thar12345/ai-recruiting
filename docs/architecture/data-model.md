@@ -368,8 +368,17 @@ Protection layers:
    with keyed HMAC pseudonyms, coarsens dates and moves protected-attribute
    evidence to an audit partition. Member notes and other free text are
    dropped when they match personal data or a name token. Candidate names and
-   client Company names and domains are read only to scrub them. Each release
-   is one immutable `app.training_dataset_releases` row written by
+   client Company names and domains are read only to scrub them. Redaction
+   version 2 reads a stored profile of any schema version 1 to 5 through its
+   own provider-neutral reader: an employer is a string `employerKey` (a Crust
+   company id or an Exa company id), a school keeps its scrubbed `degree` and
+   year dates, and a version outside 1 to 5 fails the export. Decision context
+   version 3 (the chat) keeps its ten keys with the turn and prompt version
+   pseudonymised. Checklist evidence version 7 keeps `provider` and
+   `profileSchemaVersion` in features and marks each audit row with its
+   provider. A spec v2 `queryPlan` never becomes a feature: only its variant
+   count and `numResults` reach the audit partition. Each release is one
+   immutable `app.training_dataset_releases` row written by
    `private.record_training_dataset_release`.
 
 ## Known gaps

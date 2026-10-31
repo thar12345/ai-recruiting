@@ -2,9 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import {
   runSourcingChatTurn,
+  unavailableSourcingCompanyLookup,
   type CompleteSourcingChatTurnCommand,
   type SourcingChatAgentPort,
+  type SourcingChatExaAdmission,
   type SourcingChatTurnClaim,
+  type SourcingChatTurnEnvelopeStore,
   type SourcingChatTurnPort,
   type SourcingExploreValuesPort,
   type SourcingFindCompaniesPort,
@@ -246,29 +249,55 @@ export const unreachable = async (): Promise<never> => {
 export function createCanaryChatTurnPort(
   claim: SourcingChatTurnClaim,
   jobId: string,
-): SourcingChatTurnPort & {
-  readonly completion: () => CompleteSourcingChatTurnCommand | undefined;
-  readonly failure: () => SourcingCanaryFailureDetail | undefined;
-} {
+): SourcingChatTurnPort &
+  SourcingChatTurnEnvelopeStore &
+  SourcingChatExaAdmission & {
+    readonly completion: () => CompleteSourcingChatTurnCommand | undefined;
+    readonly failure: () => SourcingCanaryFailureDetail | undefined;
+  } {
   let completion: CompleteSourcingChatTurnCommand | undefined;
   let failure: SourcingCanaryFailureDetail | undefined;
+  const claimOutcome = (requestedJobId: string) =>
+    requestedJobId === jobId
+      ? Object.freeze({ claim, outcome: "claimed" as const })
+      : Object.freeze({ outcome: "not_found" as const });
+  const completed = (command: CompleteSourcingChatTurnCommand) => {
+    completion = command;
+    return Object.freeze({
+      outcome: "completed" as const,
+      resultVersionId: command.spec === null ? null : randomUUID(),
+      strategyId: null,
+      turnId: claim.turnId,
+      versionNumber: command.spec === null ? null : 1,
+    });
+  };
   return {
+    // The Crust-era canaries run the previous envelope, so no lookup is
+    // admitted and the thread carries nothing the previous branch reads.
+    admitExaCompanyLookup: async () =>
+      Object.freeze({ outcome: "unavailable" as const }),
     admitSourcingChatLookup: async () =>
       Object.freeze({ outcome: "admitted" as const }),
     claimSourcingChatTurn: async (requestedJobId: string) =>
-      requestedJobId === jobId
-        ? Object.freeze({ claim, outcome: "claimed" as const })
-        : Object.freeze({ outcome: "not_found" as const }),
-    completeSourcingChatTurn: async (command) => {
-      completion = command;
+      claimOutcome(requestedJobId),
+    claimSourcingChatTurnV2: async (requestedJobId: string) => {
+      const outcome = claimOutcome(requestedJobId);
       return Object.freeze({
-        outcome: "completed" as const,
-        resultVersionId: command.spec === null ? null : randomUUID(),
-        strategyId: null,
-        turnId: claim.turnId,
-        versionNumber: command.spec === null ? null : 1,
+        claim: outcome,
+        thread:
+          outcome.outcome === "claimed"
+            ? Object.freeze({
+                jobDescriptionText: null,
+                locked: false,
+                newestRunSource: null,
+                promptText: null,
+                queryPlan: null,
+              })
+            : null,
       });
     },
+    completeSourcingChatTurn: async (command) => completed(command),
+    completeSourcingChatTurnEnvelope: async (command) => completed(command),
     completion: () => completion,
     deadLetterSourcingChatTurn: unreachable,
     failSourcingChatTurn: async (command) => {
@@ -284,8 +313,10 @@ export function createCanaryChatTurnPort(
       return Object.freeze({ outcome: "failed" as const });
     },
     failure: () => failure,
+    recordExaCompanyLookupCooldown: async () => undefined,
     recordSourcingChatTurnProgress: async () =>
       Object.freeze({ outcome: "recorded" as const }),
+    recordSourcingSystemTurn: unreachable,
     requestSourcingChatTurn: unreachable,
     stopSourcingChatTurn: unreachable,
   };
@@ -399,6 +430,7 @@ export async function runInstrumentedTurn(options: {
     // S4 (PRO-304): `estimate_checklist` is offered only with a company-facts
     // bundle, exactly as an unconfigured deployable leaves it off.
     companyFacts: companyFacts === null ? null : companyFacts.ports,
+    companyLookup: unavailableSourcingCompanyLookup,
     explore: instrumentedExplore(rawTools.explore, instrumentation),
     findCompanies: creditGatedFindCompanies(
       rawTools.findCompanies,

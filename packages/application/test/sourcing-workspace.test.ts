@@ -10,6 +10,7 @@ import {
   removeSourcingSearchChip,
   removeSourcingStrategyFilter,
   renameSourcingChatThread,
+  renderSourcingChecklistV2Text,
   renderSourcingStrategyText,
   replaceSourcingChecklistDefinition,
   restoreSourcingChatThread,
@@ -25,6 +26,7 @@ import {
   type SourcingWorkspacePort,
 } from "../src/index.ts";
 import {
+  sourcingChecklistSpecV2Schema,
   isSourcingChecklistSpec,
   sourcingCrustSearchSpecSchema,
   sourcingSearchSpecSchema,
@@ -793,6 +795,261 @@ describe("renderSourcingStrategyText", () => {
       "years of experience between 3 and 10",
     );
     expect(text.criteriaDisplayText).toBe("tenure stability (high)");
+  });
+});
+
+describe("renderSourcingChecklistV2Text", () => {
+  const specV2 = (overrides: Record<string, unknown> = {}) =>
+    sourcingChecklistSpecV2Schema.parse({
+      definitions: [],
+      kind: "checklist",
+      notes: { answers: [], assumptions: [] },
+      queryPlan: {
+        schemaVersion: 1,
+        variants: [
+          {
+            numResults: 100,
+            query: "sales development reps in Synthetic City",
+          },
+          { numResults: 40, query: "SDRs at a Series B startup" },
+        ],
+      },
+      ranking: [],
+      requirements: [],
+      schemaVersion: 2,
+      ...overrides,
+    });
+
+  it("describes the search plan and an empty checklist", () => {
+    const text = renderSourcingChecklistV2Text(specV2());
+    expect(text.filtersDisplayText).toBe(
+      "2 search variants, up to 100 results each",
+    );
+    expect(text.criteriaDisplayText).toBe(
+      "Requirements: No requirements yet.; Preferences: No ranking criteria yet.",
+    );
+  });
+
+  it("writes the one variant singular", () => {
+    expect(
+      renderSourcingChecklistV2Text(
+        specV2({
+          queryPlan: {
+            schemaVersion: 1,
+            variants: [{ numResults: 10, query: "SDRs" }],
+          },
+        }),
+      ).filtersDisplayText,
+    ).toBe("1 search variant, up to 10 results each");
+  });
+
+  it("names requirements, a definition and a preference, and stays inside the stored bound", () => {
+    const text = renderSourcingChecklistV2Text(
+      specV2({
+        definitions: [
+          {
+            id: "growth",
+            kind: "company_class",
+            name: "Funded startup",
+            predicate: {
+              foundedAfter: 2015,
+              fundingStages: ["series_b"],
+              maxHeadcount: 500,
+              minHeadcount: 50,
+              minTotalRaisedUsd: 20_000_000,
+              raisedWithinMonths: 24,
+            },
+          },
+        ],
+        ranking: [
+          {
+            companyIds: ["synthetic-company-1"],
+            kind: "signal",
+            max: null,
+            min: null,
+            signal: "company_set",
+            text: null,
+            values: ["Northwind Synthetic"],
+            weight: "high",
+          },
+        ],
+        requirements: [
+          {
+            allowance: { max: null, min: null },
+            id: "worked-at",
+            label: "Worked at Northwind",
+            origin: "agent",
+            rule: {
+              companyIds: ["synthetic-company-1"],
+              kind: "employer",
+              quantifier: "past",
+              values: ["Northwind Synthetic"],
+            },
+          },
+          {
+            allowance: { max: null, min: null },
+            id: "estimated-age",
+            label: "Estimated age under 28",
+            origin: "member",
+            rule: { kind: "estimated_age", max: 27, min: null },
+          },
+        ],
+      }),
+    );
+    expect(text.criteriaDisplayText).toContain(
+      "Worked at Northwind: worked previously at Northwind Synthetic",
+    );
+    expect(text.criteriaDisplayText).toContain(
+      "at most 27 years of estimated age",
+    );
+    expect(text.criteriaDisplayText).toContain(
+      "company set: Northwind Synthetic (high)",
+    );
+    expect(text.criteriaDisplayText).toContain(
+      "Funded startup: founded after 2015, raised >= $20M, raised a round at (series_b) in the last 24 months, headcount >= 50, headcount <= 500",
+    );
+    expect(text.criteriaDisplayText.length).toBeGreaterThan(0);
+    expect(text.criteriaDisplayText.length).toBeLessThanOrEqual(20_000);
+  });
+});
+
+describe("loading a search-provider question bundle", () => {
+  const turnWith = (questions: unknown, answers: unknown = null) =>
+    Object.freeze({
+      agentReply: "Which locations count?",
+      analysis: null,
+      answers,
+      assumptions: Object.freeze([]),
+      baseVersionId: null,
+      baseVersionNumber: null,
+      completedAt: new Date("2026-10-31T00:01:00.000Z"),
+      components: Object.freeze([]),
+      costMicroUsd: 0,
+      createdAt: new Date("2026-10-31T00:00:00.000Z"),
+      envelopeVersion: null,
+      errorCode: null,
+      estimate: null,
+      id: "77777777-7777-4777-8777-777777777777",
+      kind: "message",
+      memberMessage: "Find SDRs",
+      preview: null,
+      progressDetail: null,
+      progressLabel: "drafting_proposal",
+      questions,
+      resultVersionId: null,
+      status: "succeeded",
+      turnIntent: null,
+      webSources: [],
+    });
+
+  async function load(turn: ReturnType<typeof turnWith>) {
+    const result = await loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(
+            loadedResult(specWithTwoTitles, { turns: Object.freeze([turn]) }),
+          ),
+      }),
+      actor,
+      roleId,
+      null,
+    );
+    if (!result.ok) throw new Error("expected the workspace to load");
+    return result.snapshot.turns[0]!;
+  }
+
+  const options = [
+    { id: "metro", label: "The metro area" },
+    { id: "city", label: "The city only" },
+  ];
+
+  it("reads a bundle with no default and free text, defaulting to the first option", async () => {
+    const turn = await load(
+      turnWith([
+        {
+          allowFreeText: true,
+          defaultOptionId: null,
+          id: "location-scope",
+          options,
+          prompt: "Which locations count?",
+        },
+      ]),
+    );
+    expect(turn.questions).toEqual([
+      {
+        defaultOptionId: "metro",
+        id: "location-scope",
+        options,
+        prompt: "Which locations count?",
+      },
+    ]);
+  });
+
+  it("keeps the default a search-provider question names", async () => {
+    const turn = await load(
+      turnWith([
+        {
+          allowFreeText: false,
+          defaultOptionId: "city",
+          id: "location-scope",
+          options,
+          prompt: "Which locations count?",
+        },
+      ]),
+    );
+    expect(turn.questions?.[0]?.defaultOptionId).toBe("city");
+  });
+
+  it("still reads a bundle written before free text existed", async () => {
+    const turn = await load(
+      turnWith([
+        {
+          defaultOptionId: "metro",
+          id: "location-scope",
+          options,
+          prompt: "Which locations count?",
+        },
+      ]),
+    );
+    expect(turn.questions?.[0]?.defaultOptionId).toBe("metro");
+  });
+
+  it("reads a free-text answer beside an option answer", async () => {
+    const turn = await load(
+      turnWith(null, [
+        {
+          label: "The metro area",
+          optionId: "metro",
+          prompt: "Which locations count?",
+          questionId: "location-scope",
+          text: null,
+        },
+        {
+          label: null,
+          optionId: null,
+          prompt: "Anything else?",
+          questionId: "anything-else",
+          text: "No finance companies",
+        },
+      ]),
+    );
+    expect(turn.answers).toEqual([
+      {
+        label: "The metro area",
+        optionId: "metro",
+        prompt: "Which locations count?",
+        questionId: "location-scope",
+        text: null,
+      },
+      {
+        label: null,
+        optionId: null,
+        prompt: "Anything else?",
+        questionId: "anything-else",
+        text: "No finance companies",
+      },
+    ]);
   });
 });
 

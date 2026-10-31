@@ -35,6 +35,22 @@ describe("observedKindOf", () => {
     assert.equal(observedKindOf(command(null), null), "questions");
   });
 
+  it("reads a search-provider turn from its own kind, whatever its spec holds", () => {
+    const envelope = (turnIntent: string | null, spec: unknown) =>
+      ({ spec, turnIntent }) as unknown as CompleteSourcingChatTurnCommand;
+    for (const kind of ["answer", "clarify", "proposal", "acknowledge"]) {
+      assert.equal(
+        observedKindOf(
+          envelope(kind, kind === "proposal" ? { schemaVersion: 2 } : null),
+          null,
+        ),
+        kind,
+      );
+    }
+    // A completion with no intent is still a Crust-era one.
+    assert.equal(observedKindOf(envelope(null, null), null), "questions");
+  });
+
   it("reads a turn that did not complete as failed, whatever its command", () => {
     assert.equal(observedKindOf(undefined, null), "failed");
     assert.equal(
@@ -62,6 +78,44 @@ describe("kindMatches", () => {
     assert.equal(kindMatches("questions", "legacy"), false);
     assert.equal(kindMatches("refused", "failed"), true);
     assert.equal(kindMatches("refused", "legacy"), false);
+  });
+});
+
+describe("the search-provider kinds", () => {
+  it("is met only by a turn that ended as that kind", () => {
+    for (const kind of [
+      "answer",
+      "clarify",
+      "proposal",
+      "acknowledge",
+    ] as const) {
+      assert.equal(kindMatches(kind, kind), true);
+      for (const other of [
+        "answer",
+        "clarify",
+        "proposal",
+        "acknowledge",
+        "checklist",
+        "legacy",
+        "questions",
+        "failed",
+      ] as const) {
+        if (other !== kind) assert.equal(kindMatches(kind, other), false);
+      }
+    }
+    assert.equal(kindMatches(["clarify", "proposal"], "proposal"), true);
+    assert.equal(kindMatches("refused", "proposal"), false);
+  });
+
+  it("scores a case that expects the company lookup, and fails one that never used it", () => {
+    const turn = {
+      errorCategory: null,
+      expect: { kind: "answer" as const, tools: ["company_lookup" as const] },
+      observedKind: "answer" as const,
+      toolsUsed: ["company_lookup"],
+    };
+    assert.equal(scoreEvalCase(turn).passed, true);
+    assert.equal(scoreEvalCase({ ...turn, toolsUsed: [] }).passed, false);
   });
 });
 

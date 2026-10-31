@@ -8,11 +8,23 @@ import {
 
 import { evaluateSourcingChecklist } from "../src/sourcing-checklist-evaluator.ts";
 import {
+  collectEmployerCompanyIds,
+  type CompanyFactsView,
+} from "../src/sourcing-company-facts.ts";
+import {
   collectSnapshotCompanyIds,
   selectRowsNeedingCompanyFacts,
 } from "../src/sourcing-company-facts-selection.ts";
 
 const asOfDateUtc = "2026-01-01";
+
+/** The fixtures name Crust companies by the integers their profiles carry;
+ * the cache is keyed by the same id as text. */
+function factsByCompany(
+  entries: readonly (readonly [number, CompanyFactsView])[],
+): ReadonlyMap<string, CompanyFactsView> {
+  return new Map(entries.map(([id, view]) => [String(id), view] as const));
+}
 
 function requirement(
   overrides: Partial<SourcingChecklistRequirement>,
@@ -135,7 +147,7 @@ describe("evaluateSourcingChecklist -- bands", () => {
     expect(result!.band).toBe("match");
     expect(result!.matchRank).toBe(1);
     expect(result!.checklistEvidence.closeness).toBe(1);
-    expect(result!.checklistEvidence.schemaVersion).toBe(6);
+    expect(result!.checklistEvidence.schemaVersion).toBe(7);
     expect(result!.checklistEvidence.evaluatorVersion).toBe(
       sourcingChecklistEvaluatorVersion,
     );
@@ -763,11 +775,6 @@ describe("evaluateSourcingChecklist -- rank order", () => {
 // "~69%/yr" also clears -- and Daloopa +28%/yr over 52 months).
 // ---------------------------------------------------------------------------
 
-import {
-  collectEmployerCompanyIds,
-  type CompanyFactsView,
-} from "../src/sourcing-company-facts.ts";
-
 describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
   const ROBINHOOD = 631432;
   const PALANTIR = 900001;
@@ -795,9 +802,12 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
     },
   };
 
-  function companyFacts(
-    overrides: Partial<CompanyFactsView> = {},
-  ): CompanyFactsView {
+  function companyFacts({
+    providerCompanyId,
+    ...overrides
+  }: Omit<Partial<CompanyFactsView>, "providerCompanyId"> & {
+    providerCompanyId?: number;
+  } = {}): CompanyFactsView {
     return {
       acquisitionStatus: null,
       fundingRounds: [],
@@ -808,7 +818,8 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       ipoOn: null,
       lastFundraiseOn: null,
       lastRoundType: null,
-      providerCompanyId: 0,
+      provider: "crust",
+      providerCompanyId: String(providerCompanyId ?? 0),
       snapshotObservedAt: "2025-12-01T00:00:00.000Z",
       totalInvestmentUsd: null,
       yearFounded: 2015,
@@ -928,7 +939,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       }),
       providerRank: 1,
     };
-    const facts = new Map([
+    const facts = factsByCompany([
       [
         RAMP,
         companyFacts({
@@ -975,7 +986,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       }),
       providerRank: 2,
     };
-    const facts = new Map([
+    const facts = factsByCompany([
       [
         RIPPLING,
         companyFacts({
@@ -1009,7 +1020,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       }),
       providerRank: 3,
     };
-    const facts = new Map([
+    const facts = factsByCompany([
       [
         ANROK,
         companyFacts({
@@ -1049,7 +1060,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       }),
       providerRank: 4,
     };
-    const facts = new Map([
+    const facts = factsByCompany([
       [
         DALOOPA,
         companyFacts({
@@ -1092,7 +1103,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       }),
       providerRank: 5,
     };
-    const facts = new Map([
+    const facts = factsByCompany([
       [
         OTHER_CO,
         companyFacts({
@@ -1147,7 +1158,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
     // The company's history simply does not reach back to 2019 -- exactly
     // the S3-3 cap/time-budget fallback shape, indistinguishable at this
     // pure layer from "history was never fetched for this stint's window".
-    const facts = new Map([
+    const facts = factsByCompany([
       [
         PALANTIR,
         companyFacts({
@@ -1199,7 +1210,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       }),
       providerRank: 1,
     };
-    const facts = new Map([
+    const facts = factsByCompany([
       [
         RAMP,
         companyFacts({
@@ -1257,7 +1268,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       }),
       providerRank: 1,
     };
-    const facts = new Map([
+    const facts = factsByCompany([
       [
         RAMP,
         companyFacts({
@@ -1354,7 +1365,8 @@ describe("evaluateSourcingChecklist -- narrowed company facts (PRO-324)", () => 
       ipoOn: null,
       lastFundraiseOn: null,
       lastRoundType: "series_b",
-      providerCompanyId,
+      provider: "crust",
+      providerCompanyId: String(providerCompanyId),
       snapshotObservedAt: "2025-12-01T00:00:00.000Z",
       totalInvestmentUsd: 50_000_000,
       yearFounded: 2015,
@@ -1362,7 +1374,7 @@ describe("evaluateSourcingChecklist -- narrowed company facts (PRO-324)", () => 
     };
   }
 
-  const everyCompanyFacts: ReadonlyMap<number, CompanyFactsView> = new Map(
+  const everyCompanyFacts: ReadonlyMap<string, CompanyFactsView> = new Map(
     [
       view(CURRENT_FAST, { growthPctTwelveMonthToday: 35 }),
       view(PAST_SLOW, { growthPctTwelveMonthToday: 5 }),
@@ -1444,7 +1456,7 @@ describe("evaluateSourcingChecklist -- narrowed company facts (PRO-324)", () => 
 
   /** The map a scan page loaded before PRO-324 (every employer of every
    * snapshot row) and the one it loads now, each a subset of one fixture. */
-  function factsFor(ids: readonly number[]) {
+  function factsFor(ids: readonly string[]) {
     const wanted = new Set(ids);
     return new Map(
       [...everyCompanyFacts].filter(([companyId]) => wanted.has(companyId)),
@@ -1467,7 +1479,10 @@ describe("evaluateSourcingChecklist -- narrowed company facts (PRO-324)", () => 
 
   it("reads the same facts whether or not unread employers are in the map", () => {
     const { narrowed, previous } = maps(definitionSpec);
-    expect([...narrowed.keys()]).toEqual([CURRENT_FAST, CURRENT_SLOW]);
+    expect([...narrowed.keys()].map(Number)).toEqual([
+      CURRENT_FAST,
+      CURRENT_SLOW,
+    ]);
     expect(previous.size).toBeGreaterThan(narrowed.size);
 
     const before = evaluateSourcingChecklist(definitionSpec, rows, {
@@ -1511,8 +1526,8 @@ describe("evaluateSourcingChecklist -- narrowed company facts (PRO-324)", () => 
     const previous = factsFor(
       collectEmployerCompanyIds(selection.snapshotRows),
     );
-    expect(previous.has(PAST_FAST)).toBe(true);
-    expect(narrowed.has(PAST_FAST)).toBe(false);
+    expect(previous.has(String(PAST_FAST))).toBe(true);
+    expect(narrowed.has(String(PAST_FAST))).toBe(false);
 
     const before = evaluateSourcingChecklist(definitionSpec, sharing, {
       asOfDateUtc,

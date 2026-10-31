@@ -858,7 +858,7 @@ export async function runLinkedInImportRow(
     Object.freeze({ profileJson: row.profileJson, providerRank: rowOrdinal }),
   ];
 
-  let companyFactsView: ReadonlyMap<number, CompanyFactsView> | undefined;
+  let companyFactsView: ReadonlyMap<string, CompanyFactsView> | undefined;
   let companyCreditsUsedMilli = 0;
   if (
     companyFacts !== undefined &&
@@ -909,6 +909,7 @@ export async function runLinkedInImportRow(
 
   const [evaluated] = evaluateSourcingChecklist(spec, inputRows, {
     asOfDateUtc,
+    provider: "import",
     ...(companyFactsView === undefined
       ? {}
       : { companyFacts: companyFactsView }),

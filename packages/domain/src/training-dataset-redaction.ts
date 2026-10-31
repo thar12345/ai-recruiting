@@ -18,7 +18,7 @@ import type { PersonalDataKind } from "./personal-data.ts";
  * `trainingDatasetRedactionVersion`, which each release records; the pinned
  * fixture in `test/fixtures/training-dataset-redaction/` fails otherwise.
  */
-export const trainingDatasetRedactionVersion = 1 as const;
+export const trainingDatasetRedactionVersion = 2 as const;
 
 /**
  * The entity an identifier refers to. A foreign key is pseudonymised under
@@ -36,6 +36,7 @@ export const trainingDatasetEntityScopes = Object.freeze([
   "run",
   "strategy",
   "strategy_version",
+  "turn",
   "criterion",
   "evaluation",
   "criterion_evaluation",
@@ -459,7 +460,12 @@ export function trainingDatasetSeniorityClass(
 // ---------------------------------------------------------------------------
 
 export type TrainingDatasetEmployment = Readonly<{
-  companyId: number | null;
+  /**
+   * The provider's own id for the employer as text: a Crust company id
+   * (profile v1 to v4) or an Exa company id (v5). The two never meet in one
+   * snapshot, so the key is a feature of whichever provider wrote the profile.
+   */
+  employerKey: string | null;
   employerName: string | null;
   endDate: PartialCalendarDate | null;
   startDate: PartialCalendarDate | null;
@@ -467,6 +473,7 @@ export type TrainingDatasetEmployment = Readonly<{
 }>;
 
 export type TrainingDatasetSchool = Readonly<{
+  degree: string | null;
   endDate: PartialCalendarDate | null;
   name: string | null;
   startDate: PartialCalendarDate | null;
@@ -483,11 +490,16 @@ export type TrainingDatasetProfile = Readonly<{
 
 export type TrainingDatasetProfileOverlay = Readonly<{
   profile: TrainingDatasetProfile;
-  /** Employer, school and title values nulled by the free-text scrub. */
+  /** Employer, school, degree and title values nulled by the free-text scrub. */
   scrubbedFieldCount: number;
 }>;
 
 const countryCodePattern = /^[A-Z]{2}$/u;
+const oldestSupportedProfileSchemaVersion = 1;
+const newestSupportedProfileSchemaVersion = 5;
+const profileEntryLimit = 10;
+const profileTextLimit = 300;
+const employerKeyLimit = 200;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -495,6 +507,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function stringOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+function boundedText(value: unknown): string | null {
+  return typeof value === "string" && value.length <= profileTextLimit
+    ? value
+    : null;
 }
 
 function partialDate(value: unknown): PartialCalendarDate | null {
@@ -512,20 +530,84 @@ function partialDate(value: unknown): PartialCalendarDate | null {
   });
 }
 
+function yearAsPartialDate(value: unknown): PartialCalendarDate | null {
+  return typeof value === "number" && Number.isSafeInteger(value)
+    ? partialDate({ precision: "year", value: String(value) })
+    : null;
+}
+
 /**
- * Applies the export overlay to a `toModelPreviewSample` projection: drops
- * `headline` and `location`, adds the snapshot's `countryCode`, coarsens every
- * employment and education date to month, normalises titles, and keeps
- * employer names, provider company ids and school names (Q3). Each kept string
- * still passes the free-text scrub, so a self-named employer or a title
- * carrying the subject's name becomes null.
+ * The employer's id as text. A Crust id is a positive integer, an Exa id an
+ * opaque non-empty string; `employerKey` is the overlay's own output name and
+ * is read back so the overlay is idempotent.
+ */
+function employerKeyOf(entry: Record<string, unknown>): string | null {
+  const { companyId, employerKey, providerCompanyId } = entry;
+  if (
+    typeof companyId === "number" &&
+    Number.isSafeInteger(companyId) &&
+    companyId > 0
+  ) {
+    return String(companyId);
+  }
+  for (const candidate of [providerCompanyId, employerKey]) {
+    if (
+      typeof candidate === "string" &&
+      candidate !== "" &&
+      candidate.length <= employerKeyLimit
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function profileEntries(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? value.slice(0, profileEntryLimit).filter(isRecord)
+    : [];
+}
+
+function profileSchemaVersionOf(stored: Record<string, unknown>): number {
+  const version =
+    stored.schemaVersion === undefined
+      ? oldestSupportedProfileSchemaVersion
+      : stored.schemaVersion;
+  if (
+    typeof version !== "number" ||
+    !Number.isInteger(version) ||
+    version < oldestSupportedProfileSchemaVersion ||
+    version > newestSupportedProfileSchemaVersion
+  ) {
+    throw new TypeError("unrecognized_profile_schema");
+  }
+  return version;
+}
+
+/**
+ * Applies the export overlay to a stored `person_profile_snapshots.profile_json`
+ * (schema version 1 to 5): reads employers, schools and titles through a local
+ * provider-neutral reader, drops everything else (headline, location, name,
+ * links, photo), adds the snapshot's `countryCode`, coarsens every employment
+ * and education date to month, normalises titles, and keeps employer names,
+ * the employer's provider id as `employerKey`, school names and degrees (Q3).
+ * Each kept string still passes the free-text scrub, so a self-named employer
+ * or a title carrying the subject's name becomes null. A schema version this
+ * reader does not know throws `unrecognized_profile_schema` rather than
+ * exporting nulls, which would train the judge on an empty profile.
+ *
+ * The reader is deliberately separate from the judge's `toModelPreviewSample`
+ * projection (`@provena/application`): that projection is versioned for the
+ * model and carries only an integer company id, so it cannot carry an Exa
+ * employer. Its bounds (ten entries, 300 characters) are repeated here.
  */
 export function overlayTrainingDatasetProfile(
-  projection: unknown,
+  stored: unknown,
   countryCode: string | null,
   terms: readonly string[],
 ): TrainingDatasetProfileOverlay {
-  const source = isRecord(projection) ? projection : {};
+  const source = isRecord(stored) ? stored : {};
+  if (isRecord(stored)) profileSchemaVersionOf(stored);
   let scrubbedFieldCount = 0;
   const scrub = (value: string | null): string | null => {
     const result = scrubTrainingDatasetFreeText(value, terms);
@@ -533,38 +615,40 @@ export function overlayTrainingDatasetProfile(
     return result.value;
   };
   const employment = (value: unknown): TrainingDatasetEmployment[] =>
-    (Array.isArray(value) ? value : []).filter(isRecord).map((entry) =>
+    profileEntries(value).map((entry) =>
       Object.freeze({
-        companyId:
-          typeof entry.companyId === "number" &&
-          Number.isSafeInteger(entry.companyId) &&
-          entry.companyId > 0
-            ? entry.companyId
-            : null,
-        employerName: scrub(stringOrNull(entry.employerName)),
+        employerKey: employerKeyOf(entry),
+        employerName: scrub(boundedText(entry.employerName)),
         endDate: partialDate(entry.endDate),
         startDate: partialDate(entry.startDate),
-        title: scrub(normalizeTrainingDatasetTitle(stringOrNull(entry.title))),
+        title: scrub(normalizeTrainingDatasetTitle(boundedText(entry.title))),
       }),
     );
-  const schools = (Array.isArray(source.schools) ? source.schools : [])
-    .filter(isRecord)
-    .map((entry) =>
+  const schools = profileEntries(source.schools).flatMap((entry) => {
+    // A null name is the overlay's own scrubbed output, kept so a second pass
+    // changes nothing; stored schools always carry a name.
+    const name =
+      entry.name === null ? null : boundedText(entry.name ?? entry.school);
+    if (name === null && entry.name !== null) return [];
+    return [
       Object.freeze({
-        endDate: partialDate(entry.endDate),
-        name: scrub(stringOrNull(entry.name)),
-        startDate: partialDate(entry.startDate),
+        degree: scrub(boundedText(entry.degree)),
+        endDate: partialDate(entry.endDate) ?? yearAsPartialDate(entry.endYear),
+        name: scrub(name),
+        startDate:
+          partialDate(entry.startDate) ?? yearAsPartialDate(entry.startYear),
       }),
-    );
+    ];
+  });
   const profile: TrainingDatasetProfile = Object.freeze({
     countryCode:
       countryCode !== null && countryCodePattern.test(countryCode)
         ? countryCode
         : null,
-    currentCompanyName: scrub(stringOrNull(source.currentCompanyName)),
+    currentCompanyName: scrub(boundedText(source.currentCompanyName)),
     currentEmployment: Object.freeze(employment(source.currentEmployment)),
     currentTitle: scrub(
-      normalizeTrainingDatasetTitle(stringOrNull(source.currentTitle)),
+      normalizeTrainingDatasetTitle(boundedText(source.currentTitle)),
     ),
     pastEmployment: Object.freeze(employment(source.pastEmployment)),
     schools: Object.freeze(schools),
@@ -749,9 +833,21 @@ export type TrainingDatasetProtectedRule = Readonly<{
   ruleKinds: readonly string[];
 }>;
 
+/**
+ * What an Exa strategy version's query plan reveals without its text. The
+ * variant queries are free text a Member wrote or approved and are not
+ * granted to the dataset reader, so only the plan's shape is kept for audit.
+ */
+export type TrainingDatasetQueryPlanStructure = Readonly<{
+  numResults: readonly number[];
+  variantCount: number;
+}>;
+
 export type TrainingDatasetStrategyFiltersPartition = Readonly<{
   audit: Readonly<{
     derivedFilters: readonly unknown[];
+    /** Null for a spec without a query plan (legacy and checklist v1). */
+    queryPlan: TrainingDatasetQueryPlanStructure | null;
     /** Pass to `partitionTrainingDatasetEvidence` for this strategy version. */
     requirementIds: readonly string[];
     rules: readonly TrainingDatasetProtectedRule[];
@@ -761,6 +857,80 @@ export type TrainingDatasetStrategyFiltersPartition = Readonly<{
   freeTextDropped: number;
 }>;
 
+const legacyStrategyFilterKeys: ReadonlySet<string> = new Set([
+  "filters",
+  "ranking",
+  "sort",
+]);
+const checklistV1StrategyFilterKeys: ReadonlySet<string> = new Set([
+  "kind",
+  "schemaVersion",
+  "filters",
+  "ranking",
+  "sort",
+  "requirements",
+  "definitions",
+  "notes",
+]);
+const checklistV2StrategyFilterKeys: ReadonlySet<string> = new Set([
+  "kind",
+  "schemaVersion",
+  "queryPlan",
+  "ranking",
+  "requirements",
+  "definitions",
+  "notes",
+]);
+
+/**
+ * The closed top-level key set of the spec this `filters_json` declares: the
+ * legacy spec (no `kind`), checklist v1 or checklist v2. Any other declared
+ * shape, or a key outside its set, would otherwise be cloned into features
+ * unscrubbed, so it fails the export.
+ */
+function requireKnownStrategyFilterShape(
+  filtersJson: Record<string, unknown>,
+): void {
+  const { kind, schemaVersion } = filtersJson;
+  const keys =
+    kind === undefined && schemaVersion === undefined
+      ? legacyStrategyFilterKeys
+      : kind === "checklist" && schemaVersion === 1
+        ? checklistV1StrategyFilterKeys
+        : kind === "checklist" && schemaVersion === 2
+          ? checklistV2StrategyFilterKeys
+          : null;
+  if (
+    keys === null ||
+    !Object.keys(filtersJson).every((key) => keys.has(key))
+  ) {
+    throw new TypeError("unrecognized_strategy_filters");
+  }
+}
+
+function queryPlanStructure(
+  queryPlan: unknown,
+): TrainingDatasetQueryPlanStructure | null {
+  if (queryPlan === undefined || queryPlan === null) return null;
+  if (!isRecord(queryPlan) || !Array.isArray(queryPlan.variants)) {
+    throw new TypeError("unrecognized_strategy_filters");
+  }
+  const numResults = queryPlan.variants.map((variant): number => {
+    if (
+      !isRecord(variant) ||
+      typeof variant.numResults !== "number" ||
+      !Number.isSafeInteger(variant.numResults)
+    ) {
+      throw new TypeError("unrecognized_strategy_filters");
+    }
+    return variant.numResults;
+  });
+  return Object.freeze({
+    numResults: Object.freeze(numResults),
+    variantCount: numResults.length,
+  });
+}
+
 /**
  * Splits a `strategy_versions.filters_json` into feature and audit parts. A
  * requirement whose rule uses a protected kind anywhere in its tree keeps only
@@ -768,7 +938,9 @@ export type TrainingDatasetStrategyFiltersPartition = Readonly<{
  * audit, as do derived pool filters computed from it. Every remaining free
  * text (requirement labels, judgement texts, ranking texts, notes, definition
  * names) passes the free-text scrub. A legacy spec has no requirements and
- * only its ranking texts are scrubbed.
+ * only its ranking texts are scrubbed. A spec v2 query plan never becomes a
+ * feature: its structure goes to `audit.queryPlan`. Only the three known spec
+ * shapes are accepted, each with its closed top-level keys.
  */
 export function partitionTrainingDatasetStrategyFilters(
   filtersJson: unknown,
@@ -778,6 +950,7 @@ export function partitionTrainingDatasetStrategyFilters(
     return Object.freeze({
       audit: Object.freeze({
         derivedFilters: Object.freeze([]),
+        queryPlan: null,
         requirementIds: Object.freeze([]),
         rules: Object.freeze([]),
       }),
@@ -788,6 +961,8 @@ export function partitionTrainingDatasetStrategyFilters(
   if (!isRecord(filtersJson)) {
     throw new TypeError("unrecognized_strategy_filters");
   }
+  requireKnownStrategyFilterShape(filtersJson);
+  const queryPlan = queryPlanStructure(filtersJson.queryPlan);
   let freeTextDropped = 0;
   const scrubText = (value: string | null): string | null => {
     const result = scrubTrainingDatasetFreeText(value, terms);
@@ -871,6 +1046,7 @@ export function partitionTrainingDatasetStrategyFilters(
     if (key === "filters" && filters !== undefined) {
       return filters.map(cloneJson);
     }
+    if (key === "queryPlan") return null;
     if (key === "ranking" && Array.isArray(value)) {
       return value.map((criterion) => scrubFields(criterion, ["text"]));
     }
@@ -890,6 +1066,7 @@ export function partitionTrainingDatasetStrategyFilters(
   return Object.freeze({
     audit: Object.freeze({
       derivedFilters: Object.freeze(derivedFilters),
+      queryPlan,
       requirementIds: Object.freeze(requirementIds),
       rules: Object.freeze(rules),
     }),
@@ -904,6 +1081,8 @@ export type TrainingDatasetProtectedEvidence = Readonly<{
   estimatedAge: unknown;
   graduationYear: unknown;
   inferredGender: unknown;
+  /** The profile provider (v7 evidence only), so an audit reads per provider. */
+  provider: string | null;
   requirementId: string;
   status: unknown;
 }>;
@@ -915,14 +1094,45 @@ export type TrainingDatasetEvidencePartition = Readonly<{
   freeTextDropped: number;
 }>;
 
+const newestChecklistEvidenceVersion = 7;
+const evidenceProviders: readonly string[] = ["crust", "exa", "import"];
+const newestEvidenceProfileSchemaVersion = 5;
+
 /**
- * Splits checklist evidence (any of envelope versions 1 to 6) into feature
+ * Envelope versions 1 to 6 carry no provider. Version 7 names the provider
+ * that produced the profile and the profile schema it was read from; both are
+ * mirrored from the database check, and a v7 envelope without them is not one
+ * this export can describe.
+ */
+function evidenceProviderOf(evidenceJson: Record<string, unknown>) {
+  if (evidenceJson.schemaVersion !== newestChecklistEvidenceVersion) {
+    return null;
+  }
+  const { profileSchemaVersion, provider } = evidenceJson;
+  if (
+    typeof provider !== "string" ||
+    !evidenceProviders.includes(provider) ||
+    typeof profileSchemaVersion !== "number" ||
+    !Number.isInteger(profileSchemaVersion) ||
+    profileSchemaVersion < 1 ||
+    profileSchemaVersion > newestEvidenceProfileSchemaVersion
+  ) {
+    throw new TypeError("unrecognized_checklist_evidence");
+  }
+  return provider;
+}
+
+/**
+ * Splits checklist evidence (any of envelope versions 1 to 7) into feature
  * and audit parts. The protected detail keys are nulled on every requirement;
  * a protected requirement (from `partitionTrainingDatasetStrategyFilters`'s
  * `audit.requirementIds`, in that order) also loses its status, closeness and
  * whole detail and takes the same alias id. Every requirement that is
  * protected or carries a protected value gets an audit row. Judge
- * explanations pass the free-text scrub.
+ * explanations pass the free-text scrub. In a v7 envelope `provider` and
+ * `profileSchemaVersion` stay in features and `provider` also marks each audit
+ * row; v8 and above, and a v7 with an unknown provider or profile schema,
+ * throw `unrecognized_checklist_evidence`.
  */
 export function partitionTrainingDatasetEvidence(
   evidenceJson: unknown,
@@ -941,11 +1151,12 @@ export function partitionTrainingDatasetEvidence(
     typeof evidenceJson.schemaVersion !== "number" ||
     !Number.isInteger(evidenceJson.schemaVersion) ||
     evidenceJson.schemaVersion < 1 ||
-    evidenceJson.schemaVersion > 6 ||
+    evidenceJson.schemaVersion > newestChecklistEvidenceVersion ||
     !Array.isArray(evidenceJson.requirements)
   ) {
     throw new TypeError("unrecognized_checklist_evidence");
   }
+  const provider = evidenceProviderOf(evidenceJson);
   let freeTextDropped = 0;
   const audit: TrainingDatasetProtectedEvidence[] = [];
   const requirements = evidenceJson.requirements.map((entry): unknown => {
@@ -972,6 +1183,7 @@ export function partitionTrainingDatasetEvidence(
           estimatedAge: protectedValues.estimatedAge,
           graduationYear: protectedValues.graduationYear,
           inferredGender: protectedValues.inferredGender,
+          provider,
           requirementId: entry.id,
           status: entry.status ?? null,
         }),
@@ -1038,6 +1250,24 @@ const decisionContextKeysV2 = Object.freeze([
   "dialogOpenMs",
 ] as const);
 
+const decisionContextKeysV3 = Object.freeze([
+  "schemaVersion",
+  "view",
+  "turnId",
+  "cardOrdinal",
+  "cardsShown",
+  "band",
+  "promptVersionId",
+  "dwellMs",
+  "dialogOpenMs",
+  "firstReasonCode",
+] as const);
+
+/** Version 3 ids that are pseudonymised, and the scope each belongs to. */
+const decisionContextPseudonymScopesV3: Readonly<
+  Record<string, TrainingDatasetEntityScope>
+> = Object.freeze({ promptVersionId: "prompt_version", turnId: "turn" });
+
 function isScalar(value: unknown): value is string | number | null {
   return (
     value === null ||
@@ -1047,28 +1277,48 @@ function isScalar(value: unknown): value is string | number | null {
 }
 
 /**
- * `review_actions.decision_context_json` reduced to its closed v1 (11 keys) or
- * v2 (13 keys) shape. Anything else, including a known key holding a
- * non-scalar, is null: the database check makes that unreachable, so it fails
- * closed rather than guessing. `company` is a candidate-employer filter token
- * and is kept with employer names (Q3).
+ * `review_actions.decision_context_json` reduced to its closed v1 (11 keys),
+ * v2 (13 keys) or v3 (10 keys, the chat) shape. A v3 `turnId` and
+ * `promptVersionId` are pseudonymised under the `turn` and `prompt_version`
+ * scopes. A missing context stays null. Anything else, an unknown
+ * `schemaVersion`, a missing key or a known key holding a non-scalar, throws
+ * `unrecognized_decision_context`: the database check makes that unreachable,
+ * so a hit means a new shape this export has not learned, and exporting it as
+ * null would silently drop the context. `company` is a candidate-employer
+ * filter token and is kept with employer names (Q3).
  */
 export function filterTrainingDatasetDecisionContext(
   json: unknown,
+  pseudonymize: TrainingDatasetPseudonymizer,
 ): Readonly<Record<string, string | number | null>> | null {
-  if (!isRecord(json)) return null;
+  if (json === null || json === undefined) return null;
+  if (!isRecord(json)) throw new TypeError("unrecognized_decision_context");
   const keys =
     json.schemaVersion === 1
       ? decisionContextKeysV1
       : json.schemaVersion === 2
         ? decisionContextKeysV2
-        : null;
-  if (keys === null) return null;
+        : json.schemaVersion === 3
+          ? decisionContextKeysV3
+          : null;
+  if (keys === null) throw new TypeError("unrecognized_decision_context");
   const context: Record<string, string | number | null> = {};
   for (const key of keys) {
     const value = json[key];
-    if (!(key in json) || !isScalar(value)) return null;
-    context[key] = value;
+    if (!(key in json) || !isScalar(value)) {
+      throw new TypeError("unrecognized_decision_context");
+    }
+    const scope =
+      json.schemaVersion === 3
+        ? decisionContextPseudonymScopesV3[key]
+        : undefined;
+    if (scope === undefined) {
+      context[key] = value;
+    } else if (typeof value === "string" && uuidPattern.test(value)) {
+      context[key] = pseudonymize(scope, value);
+    } else {
+      throw new TypeError("unrecognized_decision_context");
+    }
   }
   return Object.freeze(context);
 }

@@ -1,5 +1,3 @@
-import { toModelPreviewSample } from "@provena/application";
-import { sourcingJudgeProfileProjectionVersion } from "@provena/contracts";
 import {
   coarsenInstantToDay,
   coarsenInstantToMonth,
@@ -58,6 +56,13 @@ export const trainingDatasetTitleK = 5;
 export const trainingDatasetSplitsPath = "partitions/splits.jsonl";
 export const trainingDatasetAuditPath = "audit/protected_attributes.jsonl";
 export const judgeSourceType = "person_profile_snapshot";
+/**
+ * The judge projection versions a release may contain. A decision judged under
+ * any other version is not exported; the build fails naming how many, unless
+ * the operator accepts the loss.
+ */
+export const trainingDatasetAcceptedProjectionVersions: readonly number[] =
+  Object.freeze([1]);
 
 export type TrainingDatasetRowSplit = TrainingDatasetSplit | "calibration";
 type Row = TrainingDatasetSourceRow;
@@ -75,6 +80,8 @@ export interface TrainingDatasetReleaseContent {
 }
 
 export interface TrainingDatasetBuildOptions {
+  /** Export without the decisions judged under an unaccepted projection. */
+  readonly acceptProjectionMismatch: boolean;
   readonly asOf: Date;
   readonly classification: TrainingDatasetColumnClassification;
   readonly hmac: HmacSha256Hex;
@@ -83,6 +90,15 @@ export interface TrainingDatasetBuildOptions {
 
 function fail(): never {
   throw new Error("The training dataset release could not be built.");
+}
+
+/** Decisions judged under a projection version outside the allowlist. */
+export class TrainingDatasetProjectionMismatch extends Error {
+  readonly decisions: number;
+  constructor(decisions: number) {
+    super("The release holds decisions judged under an unaccepted projection.");
+    this.decisions = decisions;
+  }
 }
 
 function text(row: Row, column: string): string {
@@ -459,12 +475,17 @@ export function buildTrainingDatasetRelease(
   const projected = decisions.filter((decision) => {
     const mismatch = judgeRunsOf(resultOf(decision)).some(
       (run) =>
-        projectTrainingDatasetJudgeOutput(run.output_json).projectionVersion !==
-        sourcingJudgeProfileProjectionVersion,
+        !trainingDatasetAcceptedProjectionVersions.includes(
+          projectTrainingDatasetJudgeOutput(run.output_json)
+            .projectionVersion ?? Number.NaN,
+        ),
     );
     if (mismatch) projectionVersionMismatch += 1;
     return !mismatch;
   });
+  if (projectionVersionMismatch > 0 && !options.acceptProjectionMismatch) {
+    throw new TrainingDatasetProjectionMismatch(projectionVersionMismatch);
+  }
 
   // Calibration hold-out (§11): sampled (Role, person) pairs leave every split.
   const allSamples = tableRows(source, "app.sourcing_label_samples");
@@ -794,6 +815,14 @@ export function buildTrainingDatasetRelease(
         strategy_version_id: pseudonymize("strategy_version", versionId),
       });
     }
+    if (partition.audit.queryPlan !== null) {
+      audit.push({
+        kind: "query_plan",
+        query_plan: partition.audit.queryPlan,
+        split,
+        strategy_version_id: pseudonymize("strategy_version", versionId),
+      });
+    }
     for (const filter of partition.audit.derivedFilters) {
       audit.push({
         filter,
@@ -862,6 +891,7 @@ export function buildTrainingDatasetRelease(
     (row) => ({
       decision_context_json: filterTrainingDatasetDecisionContext(
         row.decision_context_json,
+        pseudonymize,
       ),
     }),
   );
@@ -1094,7 +1124,7 @@ export function buildTrainingDatasetRelease(
       continue;
     }
     const overlay = overlayTrainingDatasetProfile(
-      toModelPreviewSample(stored),
+      stored,
       optionalText(row, "country_code"),
       personTerms.get(text(row, "person_id")) ?? [],
     );
@@ -1184,6 +1214,7 @@ export function buildTrainingDatasetRelease(
     ["personCrossSplitOverlap", personCrossSplitOverlap],
     ["profilesRedacted", profilesRedacted],
     ["projectionVersionMismatch", projectionVersionMismatch],
+    ["rootIncompleteDecisions", source.rootIncompleteDecisions],
     ["samplesExcludedByConsent", allSamples.length - samples.length],
     ["titlesGeneralized", generalized.titlesGeneralized],
     ["tuplesSuppressed", generalized.pastTitlesSuppressed],
@@ -1203,6 +1234,8 @@ export function buildTrainingDatasetRelease(
     ["includedCompanyPseudonyms", includedCompanyPseudonyms],
     ["kAnonymity", { k: trainingDatasetTitleK, tuple: ["employer", "title"] }],
     ["personDisjointEval", true],
+    ["acceptProjectionMismatch", options.acceptProjectionMismatch],
+    ["projectionVersions", [...trainingDatasetAcceptedProjectionVersions]],
     [
       "splitRule",
       {

@@ -752,7 +752,7 @@ describe("answerSourcingChatQuestionsAction", () => {
     expect(result).toEqual({ status: "sent" });
     expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({
-        answers: [{ optionId: "5-plus", questionId: "team-size" }],
+        answers: [{ optionId: "5-plus", questionId: "team-size", text: null }],
         idempotencyKey,
         message: "",
         questionTurnId,
@@ -765,6 +765,56 @@ describe("answerSourcingChatQuestionsAction", () => {
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledOnce();
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("passes an answer the Member typed, beside one they chose, to the next turn", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      aiRunId,
+      companyId: "00000000-0000-4000-8000-000000000705",
+      jobId,
+      outboxEventId,
+      outcome: "created",
+      roleId,
+      strategyId: null,
+      turnId,
+      wasReplayed: false,
+    });
+    const typed = "x".repeat(500);
+
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm({
+        answers: JSON.stringify([
+          { optionId: "5-plus", questionId: "team-size" },
+          { questionId: "notes", text: typed },
+          { questionId: "more-notes", text: typed },
+        ]),
+      }),
+    );
+
+    expect(result).toEqual({ status: "sent" });
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        answers: [
+          { optionId: "5-plus", questionId: "team-size", text: null },
+          { optionId: null, questionId: "notes", text: typed },
+          { optionId: null, questionId: "more-notes", text: typed },
+        ],
+      }),
+    );
+  });
+
+  it("reports answers-invalid on an answer that is both an option and typed words", async () => {
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm({
+        answers: JSON.stringify([
+          { optionId: "5-plus", questionId: "team-size", text: "Five" },
+        ]),
+      }),
+    );
+    expect(result).toEqual({ code: "answers-invalid", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
   it("reports answers-invalid on malformed JSON", async () => {

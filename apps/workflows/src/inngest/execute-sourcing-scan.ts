@@ -3,6 +3,7 @@ import { eventType, type Inngest } from "inngest";
 import {
   runSourcingScanPage,
   sourcingChecklistScanPageCap,
+  type SourcingRunExaScanPorts,
   type SourcingRunScanCompanyFactsPorts,
   type SourcingRunScanPort,
 } from "@provena/application";
@@ -19,9 +20,10 @@ export const sourcingScanRequestedEvent = eventType(
 const maximumWaitHorizonMs = 10 * 60 * 1000;
 /** At most this many waits per page before giving up. */
 const maximumWaitsPerPage = 5;
-/** `claim_sourcing_run_page` stops by the ordinal after the page cap (41).
- * This is only a defensive ceiling on the worker's own loop, a few pages
- * above that stop, and should never be reached. */
+/** `claim_sourcing_run_page` stops by the ordinal after the page cap (41), and
+ * an Exa run stops by its variant cap (at most 25) well inside it. This is
+ * only a defensive ceiling on the worker's own loop, a few pages above those
+ * stops, and should never be reached. */
 const maximumPageOrdinal = sourcingChecklistScanPageCap + 5;
 
 export async function deadLetterSourcingScan(
@@ -68,6 +70,12 @@ export async function settleSourcingScanFailure(
  * `already_persisted` and is skipped without a provider call, and the first
  * fresh claim continues from the run's stored cursor.
  *
+ * An Exa run takes the same loop: a page is one query variant, claimed and
+ * paid for once, and the Exa gate's `waiting` answer sleeps and retries the
+ * same ordinal exactly like the Crust one. The run's own claim decides which
+ * provider a page is for, so a worker without Exa ports fails an Exa page
+ * rather than calling anything.
+ *
  * A `waiting` outcome (the shared account-wide token-rate gate is momentarily
  * held) sleeps until the gate's own reported `nextEligibleAt` and retries the
  * same page, up to five times and never past a ten-minute horizon; beyond
@@ -83,6 +91,7 @@ export function createExecuteSourcingScan(
   database: SourcingRunScanPort,
   search: SourcingRunSearchPort,
   companyFacts?: SourcingRunScanCompanyFactsPorts,
+  exa?: SourcingRunExaScanPorts,
 ) {
   return inngest.createFunction(
     {
@@ -122,6 +131,7 @@ export function createExecuteSourcingScan(
             { now: () => new Date() },
             undefined,
             companyFacts,
+            exa,
           ),
         );
 
@@ -147,6 +157,7 @@ export function createExecuteSourcingScan(
               { now: () => new Date() },
               undefined,
               companyFacts,
+              exa,
             ),
           );
         }

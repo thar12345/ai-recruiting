@@ -6,6 +6,7 @@ import {
   runSourcingChatTurn,
   sourcingChatTurnErrorCodes,
   stopSourcingChatTurn,
+  unavailableSourcingCompanyLookup,
   unavailableSourcingExploreValues,
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
@@ -15,8 +16,11 @@ import {
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAnalysisValidator,
+  type SourcingChatExaAdmission,
   type SourcingChatTurnClaim,
+  type SourcingChatTurnEnvelopeStore,
   type SourcingChatTurnPort,
+  type SourcingChatTurnThreadContext,
   type SourcingExploreValuesPort,
   type SourcingFindCompaniesPort,
   type SourcingPeoplePreviewPort,
@@ -138,8 +142,30 @@ function drafted(
   });
 }
 
-function port(overrides: Partial<SourcingChatTurnPort> = {}) {
+function threadContext(
+  overrides: Partial<SourcingChatTurnThreadContext> = {},
+): SourcingChatTurnThreadContext {
   return {
+    jobDescriptionText: null,
+    locked: false,
+    newestRunSource: null,
+    promptText: null,
+    queryPlan: null,
+    ...overrides,
+  };
+}
+
+/** The legacy port plus the doors a turn now claims and completes through.
+ * `claimSourcingChatTurnV2` answers whatever `claimSourcingChatTurn` does, so
+ * a test sets one claim whichever door the turn reads it from. */
+function port(
+  overrides: Partial<SourcingChatTurnPort> = {},
+  extras: Partial<SourcingChatTurnEnvelopeStore & SourcingChatExaAdmission> & {
+    thread?: SourcingChatTurnThreadContext;
+  } = {},
+) {
+  const { thread, ...doorOverrides } = extras;
+  const base = {
     admitSourcingChatLookup: vi.fn().mockResolvedValue({ outcome: "admitted" }),
     recordSourcingChatTurnProgress: vi
       .fn()
@@ -176,6 +202,30 @@ function port(overrides: Partial<SourcingChatTurnPort> = {}) {
     }),
     ...overrides,
   } satisfies SourcingChatTurnPort;
+  return {
+    ...base,
+    admitExaCompanyLookup: vi
+      .fn()
+      .mockResolvedValue({ admissionId: ids.job, outcome: "admitted" }),
+    claimSourcingChatTurnV2: vi.fn(async (jobId: string) => {
+      const claimed = await base.claimSourcingChatTurn(jobId);
+      return {
+        claim: claimed,
+        thread:
+          claimed.outcome === "claimed" ? (thread ?? threadContext()) : null,
+      };
+    }),
+    completeSourcingChatTurnEnvelope: vi.fn().mockResolvedValue({
+      outcome: "completed",
+      resultVersionId: ids.version,
+      strategyId: ids.strategy,
+      turnId: ids.turn,
+      versionNumber: 1,
+    }),
+    recordExaCompanyLookupCooldown: vi.fn().mockResolvedValue(undefined),
+    recordSourcingSystemTurn: vi.fn().mockResolvedValue(null),
+    ...doorOverrides,
+  };
 }
 
 function stopCommand(
@@ -330,40 +380,42 @@ describe("stopping a sourcing chat turn (PRO-454)", () => {
   });
 });
 
-describe("requesting an analysis (PRO-467)", () => {
-  it("passes the analysis kind to the door with a blank message", async () => {
-    const database = port();
-    const result = await requestSourcingChatTurn(
-      database,
-      command({ kind: "analysis", message: "" }),
-    );
-    expect(result.ok).toBe(true);
-    expect(database.requestSourcingChatTurn).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "analysis", message: "" }),
-    );
-  });
-
+describe("requesting an analysis (retired)", () => {
   it.each([
+    [{}],
     [{ message: "Please be thorough" }],
     [
       {
         questionTurnId: ids.turn,
-        answers: [{ optionId: "a", questionId: "q" }],
+        answers: [{ optionId: "a", questionId: "q", text: null }],
       },
     ],
     [{ strategyId: "not-a-uuid" }],
   ])(
-    "refuses an analysis the door could not describe: %j",
+    "refuses an analysis before the door, whatever it carries: %j",
     async (overrides) => {
       const database = port();
       const result = await requestSourcingChatTurn(
         database,
         command({ kind: "analysis", message: "", ...overrides }),
       );
-      expect(result.ok).toBe(false);
+      expect(result).toEqual({
+        error: {
+          code: "sourcing_chat_turn_analysis_retired",
+          kind: "conflict",
+        },
+        ok: false,
+      });
       expect(database.requestSourcingChatTurn).not.toHaveBeenCalled();
     },
   );
+
+  it("still sends an ordinary message to the door", async () => {
+    const database = port();
+    const result = await requestSourcingChatTurn(database, command());
+    expect(result.ok).toBe(true);
+    expect(database.requestSourcingChatTurn).toHaveBeenCalledOnce();
+  });
 });
 
 describe("running a sourcing chat turn", () => {
@@ -374,6 +426,7 @@ describe("running a sourcing chat turn", () => {
       agent(drafted(validSpec, ["Assumed Ramp means the company Ramp."])),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -436,6 +489,7 @@ describe("running a sourcing chat turn", () => {
       ),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -478,6 +532,7 @@ describe("running a sourcing chat turn", () => {
       agent(drafted(specWithUnknownCompanyId)),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -533,6 +588,7 @@ describe("running a sourcing chat turn", () => {
       agent(drafted(specWithKnownCompanyId)),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -561,6 +617,7 @@ describe("running a sourcing chat turn", () => {
       agent(drafted(emptySpec)),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -604,6 +661,7 @@ describe("running a sourcing chat turn", () => {
       agent(drafted()),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -623,6 +681,7 @@ describe("running a sourcing chat turn", () => {
       agent(drafted({ not: "a valid spec" })),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -670,6 +729,7 @@ describe("running a sourcing chat turn", () => {
       }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -699,6 +759,7 @@ describe("running a sourcing chat turn", () => {
       }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -723,6 +784,7 @@ describe("running a sourcing chat turn", () => {
       }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -747,6 +809,7 @@ describe("running a sourcing chat turn", () => {
       Object.freeze({ respond }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -772,6 +835,7 @@ describe("running a sourcing chat turn", () => {
       throwing,
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -799,6 +863,7 @@ describe("running a sourcing chat turn", () => {
       Object.freeze({ respond }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -836,6 +901,7 @@ describe("running a sourcing chat turn", () => {
       agent(drafted()),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -855,6 +921,7 @@ describe("running a sourcing chat turn", () => {
       agent(drafted()),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -934,6 +1001,7 @@ describe("checklist envelopes (S1, PRO-300)", () => {
       agent(drafted(validChecklistSpec, ["Reused the known Ramp id."])),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -982,6 +1050,7 @@ describe("checklist envelopes (S1, PRO-300)", () => {
       agent(drafted(ageChecklist, ["Read under 26 as an age ceiling."])),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1018,6 +1087,7 @@ describe("checklist envelopes (S1, PRO-300)", () => {
       agent(drafted(validChecklistSpec)),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1064,6 +1134,7 @@ describe("checklist envelopes (S1, PRO-300)", () => {
       agent(drafted(specWithJudgementPreference)),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1179,6 +1250,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       toolUsingAgent(specWithToolGroundedId),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1200,6 +1272,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       toolUsingAgent(specWithToolGroundedId),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1237,6 +1310,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       toolUsingAgent(twoRamps),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1311,6 +1385,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       agent(drafted(specWithUngroundedId)),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1352,6 +1427,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       toolUsingAgent(specWithNullValues),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1398,6 +1474,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       agent(drafted(specWithUngroundedNullValues)),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1425,6 +1502,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       Object.freeze({ respond }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1447,6 +1525,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       Object.freeze({ respond }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1475,6 +1554,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       Object.freeze({ respond }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: explorePort(),
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1524,6 +1604,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       staleAgent,
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1579,6 +1660,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
         toolUsingAgent(specWithToolGroundedId),
         {
           companyFacts: null,
+          companyLookup: unavailableSourcingCompanyLookup,
           explore: unavailableSourcingExploreValues,
           findCompanies: unavailableSourcingFindCompanies,
           preview: unavailableSourcingPeoplePreview,
@@ -1618,6 +1700,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
         toolUsingAgent(specWithDroppedId),
         {
           companyFacts: null,
+          companyLookup: unavailableSourcingCompanyLookup,
           explore: unavailableSourcingExploreValues,
           findCompanies: unavailableSourcingFindCompanies,
           preview: unavailableSourcingPeoplePreview,
@@ -1674,6 +1757,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
         toolUsingAgent(specWithDroppedIdNullValues),
         {
           companyFacts: null,
+          companyLookup: unavailableSourcingCompanyLookup,
           explore: unavailableSourcingExploreValues,
           findCompanies: unavailableSourcingFindCompanies,
           preview: unavailableSourcingPeoplePreview,
@@ -1781,6 +1865,7 @@ describe("the find_companies tool's grounding check (F11, PRO-261)", () => {
       findCompaniesUsingAgent(specWithFoundCompanyId),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: findCompaniesPort(),
         preview: unavailableSourcingPeoplePreview,
@@ -1821,6 +1906,7 @@ describe("the find_companies tool's grounding check (F11, PRO-261)", () => {
       findCompaniesUsingAgent(specWithUngroundedId),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: findCompaniesPort(),
         preview: unavailableSourcingPeoplePreview,
@@ -1904,6 +1990,7 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
       previewingAgent(validSpec),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: previewPort(),
@@ -1947,6 +2034,7 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
       previewingAgent(validSpec, differentSpec),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: previewPort(),
@@ -1989,6 +2077,7 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
       Object.freeze({ respond }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: previewPort(),
@@ -2011,6 +2100,7 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
       Object.freeze({ respond }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: previewPort(),
@@ -2072,6 +2162,7 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
       webSearchUsingAgent(validSpec),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -2097,6 +2188,7 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
       agent(drafted(validSpec)),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -2118,6 +2210,7 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
       webSearchUsingAgent(null),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -2145,6 +2238,7 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
       Object.freeze({ respond }),
       {
         companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -2163,6 +2257,7 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
 describe("precise schema diagnostics and the repair validator (S7, PRO-306)", () => {
   const noTools = {
     companyFacts: null,
+    companyLookup: unavailableSourcingCompanyLookup,
     explore: unavailableSourcingExploreValues,
     findCompanies: unavailableSourcingFindCompanies,
     preview: unavailableSourcingPeoplePreview,
@@ -2491,6 +2586,7 @@ describe("derived company filters (PRO-460)", () => {
 
   const deps = (preview = unavailableSourcingPeoplePreview) => ({
     companyFacts: null,
+    companyLookup: unavailableSourcingCompanyLookup,
     explore: unavailableSourcingExploreValues,
     findCompanies: unavailableSourcingFindCompanies,
     preview,
@@ -2768,6 +2864,7 @@ describe("running an analysis turn (PRO-467)", () => {
 
   const noTools = Object.freeze({
     companyFacts: null,
+    companyLookup: unavailableSourcingCompanyLookup,
     explore: unavailableSourcingExploreValues,
     findCompanies: unavailableSourcingFindCompanies,
     preview: unavailableSourcingPeoplePreview,
@@ -3167,6 +3264,7 @@ describe("running an analysis turn (PRO-467)", () => {
             reserveSnapshots: async () => new Map(),
           },
         } as never,
+        companyLookup: unavailableSourcingCompanyLookup,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: {

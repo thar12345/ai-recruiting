@@ -313,6 +313,48 @@ test.describe("the Sourcing tab's chat", () => {
     ).toEqual(["Find me competitors", "Only New York please"]);
   });
 
+  test("renders a stored v6 clarify turn with its questions, and keeps the composer open", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find SDRs near me",
+    );
+    const questions = [
+      {
+        allowFreeText: true,
+        defaultOptionId: null,
+        id: "location-scope",
+        options: [
+          { id: "metro", label: "The metro area" },
+          { id: "city", label: "The city only" },
+        ],
+        prompt: "Which locations count?",
+      },
+    ];
+    await settleSourcingChatTurnV6(turn.jobId, {
+      agentReply: "Which locations count?",
+      components: [{ kind: "question_options", questions }],
+      questions,
+      turnIntent: "clarify",
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    const log = transcript(page);
+    await expect(
+      log.getByText("Which locations count?", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      log.getByText(components.placeholder.questionOptions, { exact: true }),
+    ).toBeVisible();
+    await expect(composer(page)).toBeEnabled();
+    expect(await hasHorizontalOverflow(page)).toBe(false);
+  });
+
   test("keeps an older turn's assumptions and question read-only", async ({
     page,
     syntheticSession,

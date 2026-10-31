@@ -1,5 +1,5 @@
 {
-  "redactionVersion": 1,
+  "redactionVersion": 2,
   "pseudonyms": [
     "be1ab2c43f217264e854a25801d4ffa0",
     "7f86c62716ea7e47e9fb71fbcfc929f3",
@@ -11,175 +11,80 @@
   "days": ["2026-10-12", "2026-10-13", "2026-02-28", null],
   "months": ["2026-10", "2026-10", "2026-02", null],
   "partialDates": [
-    {
-      "precision": "month",
-      "value": "2023-03"
-    },
-    {
-      "precision": "month",
-      "value": "2021-01"
-    },
-    {
-      "precision": "year",
-      "value": "2019"
-    },
+    { "precision": "month", "value": "2023-03" },
+    { "precision": "month", "value": "2021-01" },
+    { "precision": "year", "value": "2019" },
     null,
     null
   ],
   "titles": [
-    {
-      "normalized": "senior software engineer",
-      "seniority": "senior"
-    },
-    {
-      "normalized": "head of payments infrastructure",
-      "seniority": "head"
-    },
-    {
-      "normalized": "staff engineer",
-      "seniority": "lead"
-    },
-    {
-      "normalized": "associate director",
-      "seniority": "director"
-    },
-    {
-      "normalized": "co-founder & cto",
-      "seniority": "executive"
-    },
-    {
-      "normalized": "software engineer ii",
-      "seniority": "mid"
-    },
-    {
-      "normalized": "data scientist",
-      "seniority": "other"
-    },
-    {
-      "normalized": "product design intern",
-      "seniority": "intern"
-    },
-    {
-      "normalized": null,
-      "seniority": null
-    },
-    {
-      "normalized": null,
-      "seniority": null
-    }
+    { "normalized": "senior software engineer", "seniority": "senior" },
+    { "normalized": "head of payments infrastructure", "seniority": "head" },
+    { "normalized": "staff engineer", "seniority": "lead" },
+    { "normalized": "associate director", "seniority": "director" },
+    { "normalized": "co-founder & cto", "seniority": "executive" },
+    { "normalized": "software engineer ii", "seniority": "mid" },
+    { "normalized": "data scientist", "seniority": "other" },
+    { "normalized": "product design intern", "seniority": "intern" },
+    { "normalized": null, "seniority": null },
+    { "normalized": null, "seniority": null }
   ],
   "freeText": [
-    {
-      "reason": null,
-      "value": "Strong systems background, would interview"
-    },
-    {
-      "reason": "name_token",
-      "value": null
-    },
-    {
-      "reason": "name_token",
-      "value": null
-    },
-    {
-      "reason": "name_token",
-      "value": null
-    },
-    {
-      "reason": "personal_data",
-      "value": null
-    },
-    {
-      "reason": "personal_data",
-      "value": null
-    },
-    {
-      "reason": "personal_data",
-      "value": null
-    },
-    {
-      "reason": "personal_data",
-      "value": null
-    },
-    {
-      "reason": "name_token",
-      "value": null
-    },
-    {
-      "reason": "name_token",
-      "value": null
-    },
+    { "reason": null, "value": "Strong systems background, would interview" },
+    { "reason": "name_token", "value": null },
+    { "reason": "name_token", "value": null },
+    { "reason": "name_token", "value": null },
+    { "reason": "personal_data", "value": null },
+    { "reason": "personal_data", "value": null },
+    { "reason": "personal_data", "value": null },
+    { "reason": "personal_data", "value": null },
+    { "reason": "name_token", "value": null },
+    { "reason": "name_token", "value": null },
     {
       "reason": null,
       "value": "Great fit for the Senior Payments Engineer role"
     },
-    {
-      "reason": "personal_data",
-      "value": null
-    },
-    {
-      "reason": null,
-      "value": null
-    }
+    { "reason": "personal_data", "value": null },
+    { "reason": null, "value": null }
   ],
   "profiles": {
-    "pastTitlesSuppressed": 3,
+    "pastTitlesSuppressed": 4,
     "profiles": [
       {
         "countryCode": "GB",
         "currentCompanyName": "Northwind Analytics",
         "currentEmployment": [
           {
-            "companyId": 5001,
+            "employerKey": "5001",
             "employerName": "Northwind Analytics",
             "endDate": null,
-            "startDate": {
-              "precision": "month",
-              "value": "2023-03"
-            },
+            "startDate": { "precision": "month", "value": "2023-03" },
             "title": "senior software engineer"
           }
         ],
         "currentTitle": "senior software engineer",
         "pastEmployment": [
           {
-            "companyId": 5002,
+            "employerKey": "5002",
             "employerName": "Contoso Labs",
-            "endDate": {
-              "precision": "month",
-              "value": "2023-02"
-            },
-            "startDate": {
-              "precision": "month",
-              "value": "2019-07"
-            },
+            "endDate": { "precision": "month", "value": "2023-02" },
+            "startDate": { "precision": "month", "value": "2019-07" },
             "title": null
           },
           {
-            "companyId": null,
+            "employerKey": null,
             "employerName": null,
-            "endDate": {
-              "precision": "year",
-              "value": "2019"
-            },
-            "startDate": {
-              "precision": "year",
-              "value": "2017"
-            },
+            "endDate": { "precision": "year", "value": "2019" },
+            "startDate": { "precision": "year", "value": "2017" },
             "title": null
           }
         ],
         "schools": [
           {
-            "endDate": {
-              "precision": "month",
-              "value": "2016-06"
-            },
+            "degree": null,
+            "endDate": { "precision": "month", "value": "2016-06" },
             "name": "University of Leeds",
-            "startDate": {
-              "precision": "month",
-              "value": "2013-09"
-            }
+            "startDate": { "precision": "month", "value": "2013-09" }
           }
         ]
       },
@@ -188,13 +93,10 @@
         "currentCompanyName": "Northwind Analytics",
         "currentEmployment": [
           {
-            "companyId": 5001,
+            "employerKey": "5001",
             "employerName": "Northwind Analytics",
             "endDate": null,
-            "startDate": {
-              "precision": "month",
-              "value": "2022-05"
-            },
+            "startDate": { "precision": "month", "value": "2022-05" },
             "title": "senior software engineer"
           }
         ],
@@ -225,7 +127,7 @@
         "currentTitle": "senior software engineer",
         "pastEmployment": [
           {
-            "companyId": 5002,
+            "employerKey": "5002",
             "employerName": "Contoso Labs",
             "endDate": null,
             "startDate": null,
@@ -239,13 +141,10 @@
         "currentCompanyName": "Fabrikam",
         "currentEmployment": [
           {
-            "companyId": 5003,
+            "employerKey": "5003",
             "employerName": "Fabrikam",
             "endDate": null,
-            "startDate": {
-              "precision": "month",
-              "value": "2024-01"
-            },
+            "startDate": { "precision": "month", "value": "2024-01" },
             "title": "seniority:executive"
           }
         ],
@@ -253,17 +152,52 @@
         "pastEmployment": [],
         "schools": [
           {
-            "endDate": {
-              "precision": "year",
-              "value": "2010"
-            },
+            "degree": null,
+            "endDate": { "precision": "year", "value": "2010" },
             "name": null,
             "startDate": null
           }
         ]
+      },
+      {
+        "countryCode": "US",
+        "currentCompanyName": "Northwind Analytics",
+        "currentEmployment": [
+          {
+            "employerKey": "exa-company-5001",
+            "employerName": "Northwind Analytics",
+            "endDate": null,
+            "startDate": { "precision": "month", "value": "2022-05" },
+            "title": "senior software engineer"
+          }
+        ],
+        "currentTitle": "senior software engineer",
+        "pastEmployment": [
+          {
+            "employerKey": null,
+            "employerName": "Contoso Labs",
+            "endDate": { "precision": "month", "value": "2022-04" },
+            "startDate": { "precision": "year", "value": "2018" },
+            "title": null
+          }
+        ],
+        "schools": [
+          {
+            "degree": "BSc Computer Science",
+            "endDate": { "precision": "year", "value": "2014" },
+            "name": "University of Texas",
+            "startDate": { "precision": "year", "value": "2010" }
+          },
+          {
+            "degree": null,
+            "endDate": { "precision": "year", "value": "2016" },
+            "name": null,
+            "startDate": { "precision": "year", "value": "2014" }
+          }
+        ]
       }
     ],
-    "scrubbedFieldCounts": [1, 0, 0, 0, 0, 1],
+    "scrubbedFieldCounts": [1, 0, 0, 0, 0, 1, 2],
     "titlesGeneralized": 2
   },
   "strategyFilters": {
@@ -271,9 +205,7 @@
       "derivedFilters": [
         {
           "companyIds": null,
-          "derived": {
-            "fromRequirementIds": ["under-40"]
-          },
+          "derived": { "fromRequirementIds": ["under-40"] },
           "field": "years_of_experience",
           "max": 22,
           "min": null,
@@ -282,39 +214,27 @@
           "values": null
         }
       ],
+      "queryPlan": null,
       "requirementIds": ["under-40", "women-in-eng", "recent-graduate"],
       "rules": [
         {
           "alias": "protected-1",
-          "allowance": {
-            "min": null,
-            "max": 2
-          },
+          "allowance": { "min": null, "max": 2 },
           "label": "Under 40",
           "requirementId": "under-40",
-          "rule": {
-            "kind": "estimated_age",
-            "min": null,
-            "max": 40
-          },
+          "rule": { "kind": "estimated_age", "min": null, "max": 40 },
           "ruleKinds": ["estimated_age"]
         },
         {
           "alias": "protected-2",
-          "allowance": {
-            "min": null,
-            "max": null
-          },
+          "allowance": { "min": null, "max": null },
           "label": "Female engineers",
           "requirementId": "women-in-eng",
           "rule": {
             "kind": "group",
             "op": "and",
             "rules": [
-              {
-                "kind": "inferred_gender",
-                "value": "female"
-              },
+              { "kind": "inferred_gender", "value": "female" },
               {
                 "kind": "title_held",
                 "values": ["engineer"],
@@ -326,17 +246,10 @@
         },
         {
           "alias": "protected-3",
-          "allowance": {
-            "min": null,
-            "max": null
-          },
+          "allowance": { "min": null, "max": null },
           "label": "Graduated within five years",
           "requirementId": "recent-graduate",
-          "rule": {
-            "kind": "years_since_graduation",
-            "min": null,
-            "max": 5
-          },
+          "rule": { "kind": "years_since_graduation", "min": null, "max": 5 },
           "ruleKinds": ["years_since_graduation"]
         }
       ]
@@ -357,9 +270,7 @@
         },
         {
           "companyIds": null,
-          "derived": {
-            "fromRequirementIds": ["tenure-two-years"]
-          },
+          "derived": { "fromRequirementIds": ["tenure-two-years"] },
           "field": "current_role_tenure_months",
           "max": null,
           "min": 12,
@@ -395,15 +306,8 @@
         {
           "id": "tenure-two-years",
           "label": "Two years in role",
-          "rule": {
-            "kind": "role_tenure_months",
-            "min": 24,
-            "max": null
-          },
-          "allowance": {
-            "min": null,
-            "max": null
-          },
+          "rule": { "kind": "role_tenure_months", "min": 24, "max": null },
+          "allowance": { "min": null, "max": null },
           "origin": "agent"
         },
         {
@@ -434,23 +338,14 @@
             "kind": "judgement",
             "text": "Has led a payments migration for the Senior Payments Engineer role"
           },
-          "allowance": {
-            "min": null,
-            "max": null
-          },
+          "allowance": { "min": null, "max": null },
           "origin": "agent"
         },
         {
           "id": "merchant-onboarding",
           "label": "Merchant onboarding",
-          "rule": {
-            "kind": "judgement",
-            "text": null
-          },
-          "allowance": {
-            "min": null,
-            "max": null
-          },
+          "rule": { "kind": "judgement", "text": null },
+          "allowance": { "min": null, "max": null },
           "origin": "agent"
         },
         {
@@ -462,10 +357,7 @@
             "companyIds": [2135371],
             "values": ["Stripe"]
           },
-          "allowance": {
-            "min": null,
-            "max": null
-          },
+          "allowance": { "min": null, "max": null },
           "origin": "agent"
         }
       ],
@@ -495,14 +387,68 @@
     },
     "freeTextDropped": 4
   },
+  "strategyFiltersV2": {
+    "audit": {
+      "derivedFilters": [],
+      "queryPlan": { "numResults": [25, 10], "variantCount": 2 },
+      "requirementIds": ["under-40"],
+      "rules": [
+        {
+          "alias": "protected-1",
+          "allowance": { "min": null, "max": 2 },
+          "label": "Under 40",
+          "requirementId": "under-40",
+          "rule": { "kind": "estimated_age", "min": null, "max": 40 },
+          "ruleKinds": ["estimated_age"]
+        }
+      ]
+    },
+    "features": {
+      "kind": "checklist",
+      "schemaVersion": 2,
+      "queryPlan": null,
+      "ranking": [
+        {
+          "companyIds": null,
+          "kind": "judgement",
+          "max": null,
+          "min": null,
+          "signal": null,
+          "text": null,
+          "values": null,
+          "weight": "medium"
+        }
+      ],
+      "requirements": [
+        {
+          "id": "protected-1",
+          "label": null,
+          "rule": null,
+          "allowance": null,
+          "origin": "member"
+        },
+        {
+          "id": "stripe-alumni",
+          "label": "Stripe alumni",
+          "rule": {
+            "kind": "employer",
+            "quantifier": "past",
+            "companyIds": ["exa-company-9001"],
+            "values": ["Stripe"]
+          },
+          "allowance": { "min": null, "max": null },
+          "origin": "agent"
+        }
+      ],
+      "definitions": [],
+      "notes": { "assumptions": [], "answers": [] }
+    },
+    "freeTextDropped": 1
+  },
   "evidence": [
     {
       "label": "legacy result without checklist evidence",
-      "partition": {
-        "audit": [],
-        "features": null,
-        "freeTextDropped": 0
-      }
+      "partition": { "audit": [], "features": null, "freeTextDropped": 0 }
     },
     {
       "label": "v1",
@@ -562,9 +508,7 @@
         "features": {
           "schemaVersion": 3,
           "closeness": 1,
-          "judgement": {
-            "state": "complete"
-          },
+          "judgement": { "state": "complete" },
           "requirements": [
             {
               "id": "payments-depth",
@@ -599,6 +543,7 @@
             "estimatedAge": 34,
             "graduationYear": null,
             "inferredGender": null,
+            "provider": null,
             "requirementId": "under-40",
             "status": "pass"
           }
@@ -606,9 +551,7 @@
         "features": {
           "schemaVersion": 4,
           "closeness": 0.7,
-          "judgement": {
-            "state": "none"
-          },
+          "judgement": { "state": "none" },
           "requirements": [
             {
               "id": "protected-1",
@@ -671,6 +614,7 @@
             "estimatedAge": null,
             "graduationYear": null,
             "inferredGender": "female",
+            "provider": null,
             "requirementId": "women-in-eng",
             "status": "pass"
           },
@@ -680,6 +624,7 @@
             "estimatedAge": 41,
             "graduationYear": null,
             "inferredGender": null,
+            "provider": null,
             "requirementId": "legacy-age-check",
             "status": "near"
           }
@@ -687,9 +632,7 @@
         "features": {
           "schemaVersion": 5,
           "closeness": 0.6,
-          "judgement": {
-            "state": "none"
-          },
+          "judgement": { "state": "none" },
           "requirements": [
             {
               "id": "protected-2",
@@ -754,6 +697,7 @@
             "estimatedAge": null,
             "graduationYear": 2016,
             "inferredGender": null,
+            "provider": null,
             "requirementId": "recent-graduate",
             "status": "fail"
           }
@@ -762,9 +706,7 @@
           "schemaVersion": 6,
           "closeness": 0.75,
           "evaluatorVersion": 1,
-          "judgement": {
-            "state": "complete"
-          },
+          "judgement": { "state": "complete" },
           "requirements": [
             {
               "id": "protected-3",
@@ -812,10 +754,83 @@
                 "stageMeasured": null,
                 "companyRoundOn": null
               },
-              "judgement": {
-                "explanation": null,
-                "verdict": "met"
-              }
+              "judgement": { "explanation": null, "verdict": "met" }
+            }
+          ]
+        },
+        "freeTextDropped": 1
+      }
+    },
+    {
+      "label": "v7",
+      "partition": {
+        "audit": [
+          {
+            "ageBasis": "graduation",
+            "closeness": 1,
+            "estimatedAge": 33,
+            "graduationYear": null,
+            "inferredGender": null,
+            "provider": "exa",
+            "requirementId": "under-40",
+            "status": "pass"
+          }
+        ],
+        "features": {
+          "schemaVersion": 7,
+          "closeness": 0.8,
+          "evaluatorVersion": 2,
+          "provider": "exa",
+          "profileSchemaVersion": 5,
+          "judgement": { "state": "complete" },
+          "requirements": [
+            {
+              "id": "protected-1",
+              "status": null,
+              "closeness": null,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": null,
+                "estimatedAge": null,
+                "graduationYear": null,
+                "companyHeadcount": null,
+                "ageBasis": null,
+                "inferredGender": null,
+                "companyStage": null,
+                "stageMeasured": null,
+                "companyRoundOn": null
+              },
+              "judgement": null
+            },
+            {
+              "id": "payments-depth",
+              "status": "pass",
+              "closeness": 1,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": null,
+                "estimatedAge": null,
+                "graduationYear": null,
+                "companyHeadcount": null,
+                "ageBasis": null,
+                "inferredGender": null,
+                "companyStage": null,
+                "stageMeasured": null,
+                "companyRoundOn": null
+              },
+              "judgement": { "explanation": null, "verdict": "met" }
             }
           ]
         },
@@ -852,8 +867,18 @@
       "firstReasonCode": "strong_domain",
       "dialogOpenMs": 4200
     },
-    null,
-    null,
+    {
+      "schemaVersion": 3,
+      "view": "chat",
+      "turnId": "d6805742ee3c9be2f7ff480e27a25926",
+      "cardOrdinal": 2,
+      "cardsShown": 5,
+      "band": "near_miss",
+      "promptVersionId": "0d0c3a71de0fa151490f491506fb341d",
+      "dwellMs": 9100,
+      "dialogOpenMs": null,
+      "firstReasonCode": "weak_domain"
+    },
     null
   ],
   "structuredFeedback": [
@@ -871,10 +896,7 @@
       "sourceCatalogVersion": 2,
       "tags": ["strong_domain", "growth_trajectory"]
     },
-    {
-      "schemaVersion": 1,
-      "reasonCodes": ["not_senior_enough"]
-    },
+    { "schemaVersion": 1, "reasonCodes": ["not_senior_enough"] },
     {
       "schemaVersion": 1,
       "sourceKind": "custom",
@@ -892,13 +914,7 @@
       "projectionVersion": null,
       "settlementHash": "9f2c4e6a8b0d1f3e5a7c9b1d3f5e7a9c0b2d4f6e8a0c2e4b6d8f0a2c4e6b8d0f"
     },
-    {
-      "projectionVersion": null,
-      "settlementHash": null
-    },
-    {
-      "projectionVersion": null,
-      "settlementHash": null
-    }
+    { "projectionVersion": null, "settlementHash": null },
+    { "projectionVersion": null, "settlementHash": null }
   ]
 }

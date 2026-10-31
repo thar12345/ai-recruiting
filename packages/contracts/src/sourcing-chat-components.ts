@@ -406,6 +406,20 @@ export const sourcingChatTurnKinds = Object.freeze([
 ] as const);
 export type SourcingChatTurnKind = (typeof sourcingChatTurnKinds)[number];
 
+/** What a `proposal` turn carries: the persona text, the ranges of it this
+ * turn wrote, and the checklist spec v2 behind it. */
+export const sourcingChatProposalPayloadSchemaV6 = z
+  .object({
+    promptText: promptTextSchema,
+    additions: proposalAdditionsSchema,
+    spec: sourcingChecklistSpecV2Schema,
+  })
+  .strict()
+  .superRefine(validateProposalAdditions);
+export type SourcingChatProposalPayloadV6 = z.infer<
+  typeof sourcingChatProposalPayloadSchemaV6
+>;
+
 /**
  * The agent's whole answer for one turn. `kind` says what the turn is:
  * `answer` and `acknowledge` carry neither questions nor a proposal, `clarify`
@@ -423,15 +437,7 @@ export const sourcingChatTurnOutputSchemaV6 = z
     assumptions: assumptionsSchema,
     components: sourcingChatModelComponentsSchema,
     questions: sourcingChatOptionQuestionsSchema.nullable(),
-    proposal: z
-      .object({
-        promptText: promptTextSchema,
-        additions: proposalAdditionsSchema,
-        spec: sourcingChecklistSpecV2Schema,
-      })
-      .strict()
-      .superRefine(validateProposalAdditions)
-      .nullable(),
+    proposal: sourcingChatProposalPayloadSchemaV6.nullable(),
   })
   .strict()
   .superRefine((turn, context) => {
@@ -474,6 +480,30 @@ export const sourcingChatTurnOutputSchemaV6 = z
   });
 export type SourcingChatTurnOutputV6 = z.infer<
   typeof sourcingChatTurnOutputSchemaV6
+>;
+
+/**
+ * The envelope as far as the adapter can check it without knowing the turn:
+ * the fixed keys, the model's components, and the kind, with `questions` and
+ * `proposal` left for the application to judge. The application knows what the
+ * turn grounded and what the thread already holds, so it alone decides whether
+ * a question bundle or a proposal is acceptable, and why not, in terms the one
+ * repair round can name. Nothing here is a looser shape than the model is asked
+ * for; it is the same envelope with two values not yet read.
+ */
+export const sourcingChatTurnOutputLenientSchemaV6 = z
+  .object({
+    schemaVersion: z.literal(sourcingChatTurnEnvelopeVersion),
+    kind: z.enum(sourcingChatTurnKinds),
+    reply: displayTextSchema(maximumReplyLength),
+    assumptions: assumptionsSchema,
+    components: sourcingChatModelComponentsSchema,
+    questions: z.unknown(),
+    proposal: z.unknown(),
+  })
+  .strict();
+export type SourcingChatTurnOutputLenientV6 = z.infer<
+  typeof sourcingChatTurnOutputLenientSchemaV6
 >;
 
 // ---------------------------------------------------------------------------

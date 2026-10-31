@@ -21,6 +21,7 @@ import {
   forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
   sourcingChatComponentSchema,
+  sourcingChatOptionQuestionsSchema,
   sourcingChatQuestionsSchema,
   sourcingChatResolvedAnswersSchema,
   sourcingChatTurnEstimateSchema,
@@ -44,10 +45,13 @@ import {
   type SourcingChatTurnEstimate,
   type SourcingChatTurnPreview,
   type SourcingChatWebSource,
+  type SourcingChecklistCompanyId,
   type SourcingChecklistDefinition,
+  type SourcingChecklistDefinitionV2,
   type SourcingChecklistRequirement,
   type SourcingChecklistRule,
   type SourcingChecklistSpec,
+  type SourcingChecklistSpecV2,
   type SourcingCrustSearchSpec,
   type SourcingRunFailureCode,
   type SourcingRunFindMoreUnavailableReason,
@@ -67,7 +71,7 @@ import {
 import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 import type {
   SourcingChatTurnComponent,
-  SourcingChatTurnIntent,
+  SourcingChatStoredTurnIntent,
   SourcingChatTurnSnapshot,
   SourcingChatTurnKind,
   SourcingChatTurnStatus,
@@ -843,12 +847,14 @@ const chatTurnIntents = Object.freeze([
   "system",
 ] as const);
 
-function readTurnIntent(value: string | null): SourcingChatTurnIntent | null {
+function readTurnIntent(
+  value: string | null,
+): SourcingChatStoredTurnIntent | null {
   if (value === null) return null;
   if (!(chatTurnIntents as readonly string[]).includes(value)) {
     throw new Error(`Unknown sourcing chat turn intent: ${value}`);
   }
-  return value as SourcingChatTurnIntent;
+  return value as SourcingChatStoredTurnIntent;
 }
 
 function readRunStatus(value: string): SourcingRunStatus {
@@ -999,13 +1005,23 @@ function toEstimateSnapshot(value: unknown): SourcingChatTurnEstimate | null {
  * S4 (PRO-304). The stored question bundle is opaque jsonb, parsed against
  * the same closed schema the agent's own envelope is validated against. A
  * document this schema refuses is a read failure, following
- * `toPreviewSnapshot`'s own precedent.
+ * `toPreviewSnapshot`'s own precedent. A search-provider bundle (PRO-484) may
+ * name no default and allow free text; this snapshot's reader has a default
+ * for every question and no free-text field, so such a question reads with its
+ * first option as the default until the chat renders the turn's components.
  */
 function toQuestionsSnapshot(
   value: unknown,
 ): readonly SourcingChatQuestion[] | null {
   if (value === null) return null;
-  return sourcingChatQuestionsSchema.parse(value);
+  const stored = sourcingChatQuestionsSchema.safeParse(value);
+  if (stored.success) return stored.data;
+  return sourcingChatOptionQuestionsSchema.parse(value).map((question) => ({
+    defaultOptionId: question.defaultOptionId ?? question.options[0]!.id,
+    id: question.id,
+    options: question.options,
+    prompt: question.prompt,
+  }));
 }
 
 function toAnalysisSnapshot(
@@ -1438,8 +1454,8 @@ function renderRankingText(ranking: SourcingSearchSpec["ranking"]): string {
  * PRO-302); a definition no longer present renders its raw id, since the
  * schema's own validation is what guarantees it exists on a persisted spec. */
 function describeChecklistRule(
-  rule: SourcingChecklistRule,
-  definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>,
+  rule: SourcingChecklistRule<SourcingChecklistCompanyId>,
+  definitionsById: ReadonlyMap<string, Readonly<{ name: string }>>,
 ): string {
   if (rule.kind === "group") {
     const parts = rule.rules.map((child) =>
@@ -1509,7 +1525,10 @@ function describeBound(
 }
 
 function describeRequirementAllowance(
-  requirement: SourcingChecklistRequirement,
+  requirement: Readonly<{
+    allowance: SourcingChecklistRequirement["allowance"];
+    rule: SourcingChecklistRule<SourcingChecklistCompanyId>;
+  }>,
 ): string {
   const defaults = sourcingChecklistDefaultAllowance(requirement.rule);
   const min = requirement.allowance.min ?? defaults.min;
@@ -1524,8 +1543,12 @@ function describeRequirementAllowance(
 }
 
 function renderRequirementsText(
-  requirements: readonly SourcingChecklistRequirement[],
-  definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>,
+  requirements: readonly Readonly<{
+    allowance: SourcingChecklistRequirement["allowance"];
+    label: string;
+    rule: SourcingChecklistRule<SourcingChecklistCompanyId>;
+  }>[],
+  definitionsById: ReadonlyMap<string, Readonly<{ name: string }>>,
 ): string {
   if (requirements.length === 0) return "No requirements yet.";
   return requirements
@@ -1630,6 +1653,72 @@ export function renderSourcingStrategyText(
         ),
       )}; Preferences: ${renderRankingText(spec.ranking)}${renderDefinitionsText(spec.definitions)}`
     : renderRankingText(spec.ranking);
+
+  return Object.freeze({ criteriaDisplayText, filtersDisplayText });
+}
+
+/** The company-class definition of a checklist v2 spec, for the same stored
+ * audit text: the v1 conditions a search-provider company record can answer. */
+function describeChecklistDefinitionV2(
+  definition: SourcingChecklistDefinitionV2,
+): string {
+  const predicate = definition.predicate;
+  const parts: string[] = [];
+  if (predicate.foundedAfter !== null) {
+    parts.push(`founded after ${String(predicate.foundedAfter)}`);
+  }
+  if (predicate.minTotalRaisedUsd > 0) {
+    parts.push(
+      `raised >= $${String(Math.round(predicate.minTotalRaisedUsd / 1_000_000))}M`,
+    );
+  }
+  if (predicate.raisedWithinMonths !== null) {
+    parts.push(
+      predicate.fundingStages === null
+        ? `raised an equity round in the last ${String(predicate.raisedWithinMonths)} months`
+        : `raised a round at (${predicate.fundingStages.join(", ")}) in the last ${String(predicate.raisedWithinMonths)} months`,
+    );
+  } else if (predicate.fundingStages !== null) {
+    parts.push(`funding stage in (${predicate.fundingStages.join(", ")})`);
+  }
+  if (predicate.minHeadcount !== null) {
+    parts.push(`headcount >= ${String(predicate.minHeadcount)}`);
+  }
+  if (predicate.maxHeadcount !== null) {
+    parts.push(`headcount <= ${String(predicate.maxHeadcount)}`);
+  }
+  return `${definition.name}: ${parts.length === 0 ? "any company" : parts.join(", ")}`;
+}
+
+/**
+ * The stored audit text of a checklist v2 spec, the two columns a saved
+ * version needs: `filtersDisplayText` describes the search plan (a v2 spec has
+ * no pool filters, only variants of a query) and `criteriaDisplayText` the
+ * requirements, preferences and definitions, as the v1 text does. Not UI copy.
+ */
+export function renderSourcingChecklistV2Text(
+  spec: SourcingChecklistSpecV2,
+): Readonly<{ criteriaDisplayText: string; filtersDisplayText: string }> {
+  const variants = spec.queryPlan.variants;
+  const mostResults = Math.max(
+    ...variants.map((variant) => variant.numResults),
+  );
+  const filtersDisplayText = `${String(variants.length)} search ${
+    variants.length === 1 ? "variant" : "variants"
+  }, up to ${String(mostResults)} results each`;
+
+  const definitionsText =
+    spec.definitions.length === 0
+      ? ""
+      : `; Definitions: ${spec.definitions.map(describeChecklistDefinitionV2).join("; ")}`;
+  const criteriaDisplayText = `Requirements: ${renderRequirementsText(
+    spec.requirements,
+    new Map(
+      spec.definitions.map(
+        (definition) => [definition.id, definition] as const,
+      ),
+    ),
+  )}; Preferences: ${renderRankingText(spec.ranking)}${definitionsText}`;
 
   return Object.freeze({ criteriaDisplayText, filtersDisplayText });
 }

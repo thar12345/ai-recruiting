@@ -495,6 +495,82 @@ describe("SourcingChat transcript", () => {
     });
   });
 
+  it("shows a v6 clarify turn's reply and a neutral line for its questions, and keeps the composer", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            turn({
+              agentReply: "Which locations count?",
+              components: [
+                {
+                  kind: "question_options",
+                  questions: [
+                    {
+                      allowFreeText: true,
+                      defaultOptionId: null,
+                      id: "location-scope",
+                      options: [
+                        { id: "metro", label: "The metro area" },
+                        { id: "city", label: "The city only" },
+                      ],
+                      prompt: "Which locations count?",
+                    },
+                  ],
+                },
+              ],
+              intent: "clarify",
+              questions: [
+                {
+                  defaultOptionId: "metro",
+                  id: "location-scope",
+                  options: [
+                    { id: "metro", label: "The metro area" },
+                    { id: "city", label: "The city only" },
+                  ],
+                  prompt: "Which locations count?",
+                },
+              ],
+            }),
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("Which locations count?")).toBeInTheDocument();
+    expect(
+      screen.getByText("Questions from the agent aren't shown here yet."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(composerLabel)).toBeEnabled();
+  });
+
+  it("shows a typed answer as the Member's own message", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            turn({
+              answers: [
+                {
+                  label: "No finance companies",
+                  optionId: null,
+                  prompt: "Anything else?",
+                  questionId: "anything-else",
+                },
+              ],
+              envelopeVersion: null,
+              intent: null,
+              memberMessage: "No finance companies",
+            }),
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("No finance companies")).toBeInTheDocument();
+  });
+
   it("shows nothing of a v6 turn's extras outside its components", () => {
     renderWithIntl(
       <SourcingChat

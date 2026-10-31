@@ -1415,7 +1415,7 @@ function fixtureNormalizedRow(
 export function scoreSourcingFixtureRows(
   specInput: unknown,
   rows: readonly SourcingRunResultFixtureRow[],
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ) {
   const spec = sourcingCrustSearchSpecSchema.parse(specInput);
   const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
@@ -1511,7 +1511,7 @@ async function claimSourcingFixturePage(
 export async function settleQueuedSourcingRun(
   roleId: string,
   rows: readonly SourcingRunResultFixtureRow[],
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ): Promise<Readonly<{ netNewCount: number; runId: string }>> {
   return withWorkerClient("provena_e2e_sourcing_run_settle", async (worker) => {
     await worker.query("begin");
@@ -1949,7 +1949,7 @@ export async function finishSourcingScanRun(
  */
 export async function settleSourcingRescore(
   roleId: string,
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ): Promise<
   Readonly<{
     hiddenCount: number;
@@ -3502,6 +3502,8 @@ export type SourcingChatTurnV6Settlement = Readonly<{
   components: readonly unknown[];
   /** Millionths of a dollar the turn spent. */
   costMicroUsd?: number;
+  /** A clarify turn's bundle, which stores no spec. */
+  questions?: unknown;
   turnIntent?: "acknowledge" | "answer" | "clarify" | "proposal";
 }>;
 
@@ -3538,7 +3540,7 @@ export async function settleSourcingChatTurnV6(
           `select outcome from private.complete_sourcing_chat_turn(
            $1::uuid, $2::uuid, $3::uuid, null::jsonb, $4::text, null::text,
            null::text, '[]'::jsonb, '{}'::jsonb, 0, 0, 0, null::jsonb,
-           '[]'::jsonb, null::jsonb, null::jsonb, null::jsonb, $5::text, 6,
+           '[]'::jsonb, $8::jsonb, null::jsonb, null::jsonb, $5::text, 6,
            $6::jsonb, null::text, null::jsonb, $7::bigint
          )`,
           [
@@ -3549,6 +3551,9 @@ export async function settleSourcingChatTurnV6(
             settlement.turnIntent ?? "answer",
             JSON.stringify(settlement.components),
             settlement.costMicroUsd ?? 0,
+            settlement.questions === undefined
+              ? null
+              : JSON.stringify(settlement.questions),
           ],
         );
         if (

@@ -40,9 +40,10 @@ select is(
   -- M7 (PRO-322) retires v18 and activates v19; v20 corrects the judgement
   -- signal schema; v21 routes a named place to a pool filter; v22 adds a
   -- job-fit judgement requirement for a type-of-job search; v23 lets code
-  -- narrow the pool by a named employer.
-  '23',
-  'prompt v23 is the sole active sourcing chat turn prompt'
+  -- narrow the pool by a named employer; v24 answers in the search-provider
+  -- envelope.
+  '24',
+  'prompt v24 is the sole active sourcing chat turn prompt'
 );
 
 -- ---------------------------------------------------------------------------
@@ -239,7 +240,7 @@ select is(
     from second_turn_request as created
     join app.sourcing_chat_turns as turn_row on turn_row.id = created.turn_id
   ),
-  '[{"questionId":"employer-type","prompt":"Startup or enterprise?","optionId":"startup","label":"Startup"}]'::jsonb,
+  '[{"questionId":"employer-type","prompt":"Startup or enterprise?","optionId":"startup","label":"Startup","text":null}]'::jsonb,
   'the resolved answer stores prompt and label text alongside the identifiers'
 );
 
@@ -250,7 +251,7 @@ cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
 
 select is(
   (select claimed.answers_json from second_turn_claim as claimed limit 1),
-  '[{"questionId":"employer-type","prompt":"Startup or enterprise?","optionId":"startup","label":"Startup"}]'::jsonb,
+  '[{"questionId":"employer-type","prompt":"Startup or enterprise?","optionId":"startup","label":"Startup","text":null}]'::jsonb,
   'the claim carries this turn''s own resolved answers back to the worker'
 );
 

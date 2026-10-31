@@ -221,6 +221,42 @@ describe("sourcing status repository", () => {
     ]);
   });
 
+  it("reads the v2 door and reports a Crust search's cost as zero with no cap", async () => {
+    const { execute, port } = repository([
+      {
+        ...bareLoadedRow,
+        threadRunCostCapMicroUsd: null,
+        threadRunCostMicroUsd: 0,
+        threadRunId: ids.activeRunId,
+        threadRunMatchCount: 1,
+        threadRunNearMissCount: 1,
+        threadRunPendingJudgementCount: 0,
+        threadRunPersistedPages: 1,
+        threadRunProvider: "crust_search",
+        threadRunScannedCount: 100,
+        threadRunSource: "crust_search",
+        threadRunStatus: "running",
+        viewedThreadCurrentVersionId: ids.versionId,
+      },
+    ]);
+    const result = await port.loadSourcingStatus(actor, {
+      ...bareQuery,
+      strategyId: ids.strategyId,
+    });
+    expect(result).toMatchObject({
+      status: {
+        threadRun: {
+          costCapMicroUsd: null,
+          costMicroUsd: 0,
+          source: "crust_search",
+        },
+      },
+    });
+    expect(
+      String((execute.mock.calls[0]![0] as readonly string[]).join("?")),
+    ).toContain("private.load_sourcing_status_v2(");
+  });
+
   it("keeps a run without a completion time or job", async () => {
     const { port } = repository([
       {
@@ -352,6 +388,18 @@ describe("sourcing status repository", () => {
     ["a fractional count", [{ ...loadedRow, runPersistedRescoreBatches: 1.5 }]],
     ["a run field without a run", [{ ...loadedRow, runId: null }]],
     ["a search field without a search", [{ ...loadedRow, threadRunId: null }]],
+    [
+      "a cost without a search",
+      [{ ...bareLoadedRow, threadRunCostMicroUsd: 5 }],
+    ],
+    [
+      "a search with an unknown source",
+      [{ ...loadedRow, threadRunSource: "x" }],
+    ],
+    [
+      "a search with a negative cost",
+      [{ ...loadedRow, threadRunCostMicroUsd: -1 }],
+    ],
     ["a search without its status", [{ ...loadedRow, threadRunStatus: null }]],
     ["a search without its source", [{ ...loadedRow, threadRunSource: null }]],
     [

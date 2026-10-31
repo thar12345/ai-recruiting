@@ -75,7 +75,7 @@ const claimedRowBase = {
   recentTurnsJson: [],
   roleId: ids.role,
   roleTitle: "Founding Account Executive",
-  schemaVersion: 5,
+  schemaVersion: 6,
   strategyId: null,
   turnId: ids.turn,
   turnKind: "message",
@@ -214,7 +214,7 @@ describe("requesting a sourcing chat turn", () => {
     const result = await port.requestSourcingChatTurn(
       Object.freeze({
         ...command,
-        answers: [{ optionId: "a", questionId: "q" }],
+        answers: [{ optionId: "a", questionId: "q", text: null }],
         kind: "analysis" as const,
         message: "",
         questionTurnId: ids.turn,
@@ -479,6 +479,182 @@ describe("claiming a sourcing chat turn", () => {
     ]);
   });
 
+  describe("question bundles and answers written with free text (PRO-484)", () => {
+    const options = [
+      { id: "metro", label: "The metro area" },
+      { id: "city", label: "The city only" },
+    ];
+    const row = (overrides: Record<string, unknown>) => ({
+      ...claimedRowBase,
+      sourceKind: null,
+      sourceOrdinal: null,
+      sourceSection: null,
+      sourceText: null,
+      ...overrides,
+    });
+
+    it("reads an answer the Member typed beside one they chose", async () => {
+      const { port } = repository([
+        row({
+          answersJson: [
+            {
+              label: "The metro area",
+              optionId: "metro",
+              prompt: "Which locations count?",
+              questionId: "location-scope",
+              text: null,
+            },
+            {
+              label: null,
+              optionId: null,
+              prompt: "Anything else?",
+              questionId: "anything-else",
+              text: "No finance companies",
+            },
+          ],
+        }),
+      ]);
+      const result = await port.claimSourcingChatTurn(ids.job);
+      expect(result.outcome).toBe("claimed");
+      if (result.outcome !== "claimed") return;
+      expect(result.claim.answers).toEqual([
+        {
+          label: "The metro area",
+          optionId: "metro",
+          prompt: "Which locations count?",
+          questionId: "location-scope",
+          text: null,
+        },
+        {
+          label: null,
+          optionId: null,
+          prompt: "Anything else?",
+          questionId: "anything-else",
+          text: "No finance companies",
+        },
+      ]);
+    });
+
+    it("reads an answer stored before free text existed", async () => {
+      const { port } = repository([
+        row({
+          answersJson: [
+            {
+              label: "Startup",
+              optionId: "startup",
+              prompt: "Startup or enterprise?",
+              questionId: "employer-type",
+            },
+          ],
+        }),
+      ]);
+      const result = await port.claimSourcingChatTurn(ids.job);
+      expect(result.outcome === "claimed" && result.claim.answers).toEqual([
+        {
+          label: "Startup",
+          optionId: "startup",
+          prompt: "Startup or enterprise?",
+          questionId: "employer-type",
+          text: null,
+        },
+      ]);
+    });
+
+    it.each([
+      ["both an option and text", { label: "A", optionId: "a", text: "A" }],
+      [
+        "neither an option nor text",
+        { label: null, optionId: null, text: null },
+      ],
+      ["a label with no option", { label: "A", optionId: null, text: "A" }],
+      ["a non-string text", { label: null, optionId: null, text: 7 }],
+    ])("refuses an answer with %s", async (_name, override) => {
+      const { port } = repository([
+        row({
+          answersJson: [{ prompt: "Which?", questionId: "which", ...override }],
+        }),
+      ]);
+      await expect(port.claimSourcingChatTurn(ids.job)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    });
+
+    it("reads a recent turn's bundle with no default and free text, and one from before", async () => {
+      const { port } = repository([
+        row({
+          recentTurnsJson: [
+            {
+              agentReply: "Which locations count?",
+              memberMessage: "Find SDRs",
+              questions: [
+                {
+                  allowFreeText: true,
+                  defaultOptionId: null,
+                  id: "location-scope",
+                  options,
+                  prompt: "Which locations count?",
+                },
+              ],
+            },
+            {
+              agentReply: "Startup or enterprise?",
+              memberMessage: "Find AEs",
+              questions: [
+                {
+                  defaultOptionId: "metro",
+                  id: "employer-type",
+                  options,
+                  prompt: "Startup or enterprise?",
+                },
+              ],
+            },
+          ],
+        }),
+      ]);
+      const result = await port.claimSourcingChatTurn(ids.job);
+      expect(result.outcome).toBe("claimed");
+      if (result.outcome !== "claimed") return;
+      expect(result.claim.recentTurns.map((turn) => turn.questions)).toEqual([
+        [
+          {
+            allowFreeText: true,
+            defaultOptionId: null,
+            id: "location-scope",
+            options,
+            prompt: "Which locations count?",
+          },
+        ],
+        [
+          {
+            defaultOptionId: "metro",
+            id: "employer-type",
+            options,
+            prompt: "Startup or enterprise?",
+          },
+        ],
+      ]);
+    });
+
+    it("refuses a question with no default that does not say whether free text is allowed", async () => {
+      const { port } = repository([
+        row({
+          recentTurnsJson: [
+            {
+              agentReply: "Which?",
+              memberMessage: "Find SDRs",
+              questions: [
+                { defaultOptionId: null, id: "q", options, prompt: "Which?" },
+              ],
+            },
+          ],
+        }),
+      ]);
+      await expect(port.claimSourcingChatTurn(ids.job)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    });
+  });
+
   it("maps an analysis claim with its stored base estimate", async () => {
     const baseEstimate = { matchCount: 4, sampleSize: 100, totalCount: 18_000 };
     const { port } = repository([
@@ -527,6 +703,10 @@ describe("claiming a sourcing chat turn", () => {
       { turnKind: "analysis" },
     ],
     ["a message claim on the analysis envelope version", { schemaVersion: 1 }],
+    [
+      "a message claim on the previous message envelope version",
+      { schemaVersion: 5 },
+    ],
   ])("fails closed on %s", async (_name, override) => {
     const { port } = repository([
       {
@@ -914,6 +1094,81 @@ describe("recording sourcing chat turn progress (F8)", () => {
     });
     expect(result).toEqual({ outcome: "recorded" });
     expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    "reading_context",
+    "looking_up_companies",
+    "searching_web",
+    "drafting_proposal",
+    "answering",
+  ] as const)(
+    "accepts the search-provider label %s with no detail",
+    async (progressLabel) => {
+      const { execute, port } = repository([{ outcome: "recorded" }]);
+      const result = await port.recordSourcingChatTurnProgress({
+        claimToken: ids.claim,
+        creditsUsedMilli: 0,
+        jobId: ids.job,
+        progressDetail: null,
+        progressLabel,
+        toolCallCount: 12,
+      });
+      expect(result).toEqual({ outcome: "recorded" });
+      expect(execute).toHaveBeenCalledOnce();
+      // The six-argument door: no dollar amount was named.
+      expect(execute.mock.calls[0]!.slice(1)).toEqual([
+        ids.job,
+        ids.claim,
+        progressLabel,
+        null,
+        12,
+        0,
+      ]);
+    },
+  );
+
+  it("sends the dollars spent so far through the seven-argument door", async () => {
+    const { execute, port } = repository([{ outcome: "recorded" }]);
+    await port.recordSourcingChatTurnProgress({
+      claimToken: ids.claim,
+      costMicroUsd: 14_000,
+      creditsUsedMilli: 0,
+      jobId: ids.job,
+      progressDetail: null,
+      progressLabel: "looking_up_companies",
+      toolCallCount: 2,
+    });
+    expect(execute.mock.calls[0]!.slice(1)).toEqual([
+      ids.job,
+      ids.claim,
+      "looking_up_companies",
+      null,
+      2,
+      0,
+      14_000,
+    ]);
+    expect(execute.mock.calls[0]![0].join("?")).toContain("int8");
+  });
+
+  it.each([
+    ["queued", { progressLabel: "queued" }],
+    ["an unknown label", { progressLabel: "thinking_hard" }],
+    ["a negative cost", { costMicroUsd: -1 }],
+    ["a fractional cost", { costMicroUsd: 1.5 }],
+  ])("refuses %s without a query", async (_name, override) => {
+    const { execute, port } = repository([]);
+    const result = await port.recordSourcingChatTurnProgress({
+      claimToken: ids.claim,
+      creditsUsedMilli: 0,
+      jobId: ids.job,
+      progressDetail: null,
+      progressLabel: "drafting_proposal",
+      toolCallCount: 0,
+      ...override,
+    } as never);
+    expect(result).toEqual({ outcome: "not_found" });
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("refuses a malformed job id without a query", async () => {

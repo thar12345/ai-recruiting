@@ -106,12 +106,12 @@ a private port or the CI-owned database inside GitHub Actions. Several lanes run
 
 ## Command contract
 
-| Command                    | Runs                                                                                                                                                     |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check`               | `db:generate:check`, `format:check`, `lint`, `typecheck`, `test` (scripts and every workspace), `build:test`, `build:workflows:test`. No Docker.         |
-| `pnpm check:database:core` | The steps of the Database workflow `foundation` job, in order, with resets after candidate review and drift.                                             |
-| `pnpm check:foundation`    | `pnpm check` plus the Regression foundation sequence, including recovery smoke and workflow integration.                                                 |
-| `pnpm lint`                | `lint:code`, `lint:dependencies`, `lint:architecture` (boundary verifier, migration authority, schema compatibility, catalog names, environment access). |
+| Command                    | Runs                                                                                                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check`               | `db:generate:check`, `format:check`, `lint`, `typecheck`, `test` (scripts and every workspace), `build:test`, `build:workflows:test`. No Docker.                                                                      |
+| `pnpm check:database:core` | The steps of the Database workflow `foundation` job, in order, with resets after candidate review and drift. It includes `check:training-export`, the seeded dry run of the training dataset export, after `db:test`. |
+| `pnpm check:foundation`    | `pnpm check` plus the Regression foundation sequence, including recovery smoke and workflow integration.                                                                                                              |
+| `pnpm lint`                | `lint:code`, `lint:dependencies`, `lint:architecture` (boundary verifier, migration authority, schema compatibility, catalog names, environment access).                                                              |
 
 `scripts/infrastructure/database-workflow.test.ts` parses the `run: pnpm ...` lines
 of `database.yml` and `regression.yml` and asserts they equal the `package.json`

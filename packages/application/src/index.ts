@@ -1645,9 +1645,11 @@ export {
   planCompanyHistoryNeeds,
   stageToday,
   stageWhileThere,
+  toChecklistDefinition,
   type CompanyFactsAdmitEndpoint,
   type CompanyFactsAdmitOutcome,
   type CompanyFactsClockPort,
+  type CompanyFactsProviderName,
   type CompanyFactsProviderPort,
   type CompanyFactsReserveOutcome,
   type CompanyFactsStorePort,
@@ -1662,6 +1664,13 @@ export {
   type SourcingCompanyFactsInputRow,
   type StageReading,
 } from "./sourcing-company-facts.ts";
+// PRO-485.
+export {
+  createExaCompanyFactsProvider,
+  exaCompanyLookupPriceMicroUsd,
+  exaRoundToken,
+  type ExaCompanyFactsContext,
+} from "./sourcing-company-facts-exa.ts";
 export {
   blendSourcingJudgement,
   type SourcingCriterionEvaluationOutcome,
@@ -1718,6 +1727,7 @@ export {
   removeSourcingSearchChip,
   removeSourcingStrategyFilter,
   renameSourcingChatThread,
+  renderSourcingChecklistV2Text,
   renderSourcingStrategyText,
   replaceSourcingChecklistDefinition,
   restoreSourcingChatThread,
@@ -1824,6 +1834,17 @@ export {
 } from "./sourcing-strategy-analysis.ts";
 export { zodIssuesToFailureIssues } from "./sourcing-spec-check.ts";
 export {
+  checkSourcingProposalForSave,
+  type SourcingProposalCheck,
+} from "./sourcing-proposal-check.ts";
+export {
+  checkSourcingChatEnvelopeV6,
+  lockedSourcingChatTurnComponents,
+  lockedSourcingChatTurnReply,
+  type AcceptedSourcingChatEnvelopeV6,
+  type SourcingChatEnvelopeV6Check,
+} from "./sourcing-chat-turn-v6.ts";
+export {
   describeSourcingChatTurnFailure,
   requestSourcingChatTurn,
   runSourcingChatTurn,
@@ -1844,6 +1865,7 @@ export {
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
+  type SourcingChatOptionQuestion,
   type SourcingChatQuestion,
   type SourcingChatRecentTurn,
   type SourcingChatResolvedAnswer,
@@ -1855,6 +1877,7 @@ export {
   type SourcingChatTurnFailureDetail,
   type SourcingChatAnalysisValidator,
   type SourcingChatEnvelopeValidator,
+  type SourcingChatEnvelopeV6Validator,
   type SourcingChatRepairIssue,
   type SourcingChatTurnAnalysisPayload,
   type SourcingChatTurnFailureIssue,
@@ -1862,13 +1885,18 @@ export {
   type SourcingChatTurnKind,
   type SourcingChatTurnPort,
   type SourcingChatTurnProgressLabel,
+  type SourcingChatStoredTurnIntent,
   type SourcingChatTurnComponent,
-  type SourcingChatTurnIntent,
   type SourcingChatTurnSnapshot,
   type SourcingChatTurnSourceLine,
   type SourcingChatTurnStatus,
   type AdmitSourcingChatLookupCommand,
   type AdmitSourcingChatLookupPortResult,
+  type ClaimSourcingChatTurnV2Result,
+  type SourcingChatTurnEnvelopeCompletion,
+  type SourcingChatTurnEnvelopeStore,
+  type SourcingChatTurnIntent,
+  type SourcingChatTurnThreadContext,
   type RecordSourcingChatTurnProgressCommand,
   type RecordSourcingChatTurnProgressPortResult,
   type SourcingChatTurnTools,
@@ -1879,11 +1907,18 @@ export {
 export {
   createSourcingChatToolExecutor,
   everySourcingSpecCompanyIdKnown,
+  everySourcingSpecV2CompanyIdKnown,
   fillGroundedSourcingSpecCompanyNames,
   knownSourcingSpecCompanyIds,
+  knownSourcingSpecV2CompanyIds,
   normalizeSourcingChecklistPredicateShape,
   ungroundedSourcingSpecCompanyIds,
+  ungroundedSourcingSpecV2CompanyIds,
   withGroundedSourcingSpecNames,
+  withGroundedSourcingSpecV2Names,
+  type SourcingChatExaAdmission,
+  type SourcingChatExaAdmissionResult,
+  type SourcingChatToolProgressLabel,
   type SourcingChatHostedWebSearchRoundInput,
   type SourcingChatHostedWebSearchRoundResult,
   type SourcingChatHostedWebSearchTool,
@@ -2075,17 +2110,33 @@ export {
   type StopSourcingRunResult,
 } from "./sourcing-run.ts";
 export {
+  normalizeExaSearchRow,
+  normalizeExaSearchRows,
   normalizeSourcingSearchRow,
   normalizeSourcingSearchRows,
   type NormalizeSourcingSearchRowsOptions,
+  type SourcingRunExaNormalizeBatchResult,
   type SourcingRunNormalizeBatchResult,
   type SourcingRunNormalizeRowResult,
 } from "./sourcing-run-normalizer.ts";
+export {
+  exaRequestsPerSecond,
+  recordExaRunStatus,
+  runStatusComponent,
+  type ExaScanAdmission,
+  type ExaScanPersistChunkResult,
+  type SettleExaScanPageCommand,
+  type SourcingExaRunScanStore,
+  type SourcingRunExaScanPorts,
+} from "./sourcing-run-scan-exa.ts";
 export {
   requirementPassCountsForPage,
   runSourcingScanPage,
   sourcingChecklistSpecNeedsCompanyFacts,
   type ClaimSourcingScanPagePortResult,
+  type CrustScanPageClaim,
+  type ExaScanPageClaim,
+  type ExaScanPageSummary,
   type MarkSourcingScanPageDispatchedPortResult,
   type RunSourcingScanPageOutcome,
   type SettleSourcingScanPageCommand,

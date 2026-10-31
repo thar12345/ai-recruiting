@@ -339,6 +339,95 @@ describe("toSourcingWorkspaceView turns", () => {
     });
   });
 
+  it("carries a stored v6 clarify turn's questions, defaulting a question that names none", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          turnSnapshot({
+            components: [
+              {
+                kind: "question_options",
+                questions: [
+                  {
+                    allowFreeText: true,
+                    defaultOptionId: null,
+                    id: "location-scope",
+                    options: [
+                      { id: "metro", label: "The metro area" },
+                      { id: "city", label: "The city only" },
+                    ],
+                    prompt: "Which locations count?",
+                  },
+                ],
+              },
+            ],
+            questions: [
+              {
+                defaultOptionId: "metro",
+                id: "location-scope",
+                options: [
+                  { id: "metro", label: "The metro area" },
+                  { id: "city", label: "The city only" },
+                ],
+                prompt: "Which locations count?",
+              },
+            ],
+            turnIntent: "clarify",
+          }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]).toMatchObject({
+      components: [{ kind: "question_options" }],
+      intent: "clarify",
+      questions: [{ id: "location-scope", prompt: "Which locations count?" }],
+    });
+  });
+
+  it("reads a free-text answer by the words the Member typed", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        turns: [
+          turnSnapshot({
+            answers: [
+              {
+                label: "The metro area",
+                optionId: "metro",
+                prompt: "Which locations count?",
+                questionId: "location-scope",
+                text: null,
+              },
+              {
+                label: null,
+                optionId: null,
+                prompt: "Anything else?",
+                questionId: "anything-else",
+                text: "No finance companies",
+              },
+            ],
+            turnIntent: null,
+          }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.turns[0]?.answers).toEqual([
+      {
+        label: "The metro area",
+        optionId: "metro",
+        prompt: "Which locations count?",
+        questionId: "location-scope",
+      },
+      {
+        label: "No finance companies",
+        optionId: null,
+        prompt: "Anything else?",
+        questionId: "anything-else",
+      },
+    ]);
+  });
+
   it("reads a system turn as having no Member message", () => {
     const view = toSourcingWorkspaceView(
       snapshot({

@@ -14,7 +14,14 @@ import {
   sourcingRunNormalizedRowSchema,
   type SourcingRunNormalizedRow,
   type SourcingRunRowQuarantineReason,
+  sourcingRunRowQuarantineReasons,
 } from "@provena/contracts";
+
+import type {
+  ExaPersonEducationEntry,
+  ExaPersonWorkHistoryEntry,
+  ExaSourcingRunSearchRow,
+} from "./sourcing-run-search-port.ts";
 
 /**
  * Turns one opaque Crustdata `/person/search` row into either an accepted,
@@ -488,4 +495,246 @@ export async function normalizeSourcingSearchRows(
   }
 
   return Object.freeze({ accepted: Object.freeze(accepted), quarantinedCount });
+}
+
+// -----------------------------------------------------------------------
+// Exa people search rows (profile schema v5)
+// -----------------------------------------------------------------------
+
+type ExaEmploymentEntry = Readonly<{
+  employerName: string | null;
+  endDate: PartialCalendarDate | null;
+  location: string | null;
+  providerCompanyId: string | null;
+  startDate: PartialCalendarDate | null;
+  title: string | null;
+}>;
+
+type ExaSchoolEntry = Readonly<{
+  degree: string | null;
+  endYear: number | null;
+  name: string;
+  startYear: number | null;
+}>;
+
+const maxNameFieldLength = 150;
+const maxEmploymentEntriesPerArray = maxEmploymentEntries;
+
+function readExaEmployment(
+  entry: ExaPersonWorkHistoryEntry,
+): ExaEmploymentEntry {
+  return Object.freeze({
+    employerName: readString(entry.company?.name, maxNameLength),
+    endDate: readMonthDate(entry.dates?.to),
+    location: readString(entry.location, maxLocationLength),
+    providerCompanyId: readString(entry.company?.id, maxProviderIdLength),
+    startDate: readMonthDate(entry.dates?.from),
+    title: readString(entry.title, maxTitleLength),
+  });
+}
+
+/** A year Exa gives as text ("2014"); anything outside the schema's range is
+ * absent rather than clamped. */
+function readExaYear(value: string | null | undefined): number | null {
+  if (typeof value !== "string") return null;
+  const match = /^(\d{4})/u.exec(value.trim());
+  if (match === null) return null;
+  const year = Number(match[1]);
+  return year >= 1900 && year <= 2100 ? year : null;
+}
+
+function readExaSchool(entry: ExaPersonEducationEntry): ExaSchoolEntry | null {
+  const name = readString(entry.institution?.name, maxNameLength);
+  if (name === null) return null;
+  return Object.freeze({
+    degree: readBoundedSourceText(
+      entry.degree,
+      sourcingProfileMaximumDegreeLength,
+    ).value,
+    endYear: readExaYear(entry.dates?.to),
+    name,
+    startYear: readExaYear(entry.dates?.from),
+  });
+}
+
+/** The latest-starting entry that is still ongoing, ties to the first listed;
+ * an entry with no start date only wins when no other has one. */
+function selectCurrentExaEntry(
+  current: readonly ExaEmploymentEntry[],
+): ExaEmploymentEntry | null {
+  let selected: ExaEmploymentEntry | null = null;
+  for (const entry of current) {
+    if (selected === null) {
+      selected = entry;
+      continue;
+    }
+    if (entry.startDate === null) continue;
+    if (
+      selected.startDate === null ||
+      entry.startDate.value > selected.startDate.value
+    ) {
+      selected = entry;
+    }
+  }
+  return selected;
+}
+
+function readExaObservedAt(value: string | null): string | null {
+  if (value === null) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+export async function normalizeExaSearchRow(
+  raw: ExaSourcingRunSearchRow,
+  providerRank: number,
+): Promise<SourcingRunNormalizeRowResult> {
+  const entity = raw.entity;
+  if (entity === null) return { accepted: false, reason: "invalid_row_shape" };
+
+  const exaPersonId = readString(entity.id, maxProviderIdLength);
+  const rawProfileUrl = readString(raw.url, maxUrlLength);
+  if (exaPersonId === null || rawProfileUrl === null) {
+    return { accepted: false, reason: "missing_identity" };
+  }
+
+  // The persist door refuses a whole chunk on an Exa URL the shared
+  // normaliser cannot read, so a row it rejects is quarantined here, with the
+  // same function the suppression check keys on.
+  const normalizedUrl = normalizeSuppressionLinkedInUrl(rawProfileUrl);
+  if (!normalizedUrl.ok) {
+    return { accepted: false, reason: "invalid_identity" };
+  }
+  const linkedinUrl = `https://www.${normalizedUrl.value.normalizedValue}`;
+
+  const fullName = readString(entity.name, maxNameLength);
+  if (fullName === null) {
+    return { accepted: false, reason: "invalid_row_shape" };
+  }
+
+  // A stint whose dates record no end is the one still held; an entry with no
+  // dates at all is a past one, since nothing says it is ongoing.
+  const currentEmployment: ExaEmploymentEntry[] = [];
+  const pastEmployment: ExaEmploymentEntry[] = [];
+  for (const entry of entity.workHistory) {
+    (entry.dates?.to === null ? currentEmployment : pastEmployment).push(
+      readExaEmployment(entry),
+    );
+  }
+  // Exa returns a whole entity and the v5 profile carries no collection
+  // evidence, so a history that does not fit is refused rather than saved as
+  // if it were complete: the evaluator reads v5 employment as complete.
+  if (
+    currentEmployment.length > maxEmploymentEntriesPerArray ||
+    pastEmployment.length > maxEmploymentEntriesPerArray
+  ) {
+    return { accepted: false, reason: "invalid_profile" };
+  }
+  const schools = entity.educationHistory
+    .map(readExaSchool)
+    .filter((school): school is ExaSchoolEntry => school !== null)
+    .slice(0, maxSchoolEntries);
+
+  const selectedCurrent = selectCurrentExaEntry(currentEmployment);
+  const currentTitle = selectedCurrent?.title ?? null;
+  const currentCompanyName = selectedCurrent?.employerName ?? null;
+
+  const names = resolveCandidateNames({
+    firstName: readString(entity.firstName, maxNameFieldLength),
+    fullName,
+    lastName: readString(entity.lastName, maxNameFieldLength),
+  });
+
+  const profileJson = Object.freeze({
+    currentCompanyName,
+    currentEmployment: Object.freeze(currentEmployment),
+    currentTitle,
+    exaPersonId,
+    firstName: names.firstName,
+    fullName,
+    linkedinUrl,
+    location: readString(entity.location, maxLocationLength),
+    observedAt: readExaObservedAt(raw.publishedDate),
+    pastEmployment: Object.freeze(pastEmployment),
+    schemaVersion: 5,
+    schools: Object.freeze(schools),
+  });
+
+  const contentChecksum = await sha256Hex(JSON.stringify(profileJson));
+
+  const candidate = {
+    contentChecksum,
+    currentCompanyName,
+    currentTitle,
+    firstName: names.firstName,
+    fullName,
+    headline: null,
+    lastName: names.lastName,
+    linkedinUrl,
+    photoUrl: null,
+    profileJson,
+    providerPersonId: exaPersonId,
+    providerRank,
+  };
+
+  const parsed = sourcingRunNormalizedRowSchema.safeParse(candidate);
+  if (!parsed.success) return { accepted: false, reason: "invalid_profile" };
+  return { accepted: true, row: parsed.data };
+}
+
+export type SourcingRunExaNormalizeBatchResult =
+  SourcingRunNormalizeBatchResult &
+    Readonly<{
+      /** How many rows each reason quarantined: counts only, never a value
+       * from the row. */
+      quarantineCounts: Readonly<
+        Record<SourcingRunRowQuarantineReason, number>
+      >;
+    }>;
+
+/**
+ * Normalizes one Exa query's rows in provider order, with the same rank,
+ * first-wins dedupe and counting rules as `normalizeSourcingSearchRows`. A
+ * later row sharing an earlier row's Exa person id or LinkedIn URL is a
+ * duplicate; the same person on another query is a cross-page duplicate the
+ * persist door counts.
+ */
+export async function normalizeExaSearchRows(
+  rawRows: readonly ExaSourcingRunSearchRow[],
+  options?: NormalizeSourcingSearchRowsOptions,
+): Promise<SourcingRunExaNormalizeBatchResult> {
+  const firstProviderRank = options?.firstProviderRank ?? 1;
+  const accepted: SourcingRunNormalizedRow[] = [];
+  const seenIdentities = new Set<string>();
+  const counts = Object.fromEntries(
+    sourcingRunRowQuarantineReasons.map((reason) => [reason, 0]),
+  ) as Record<SourcingRunRowQuarantineReason, number>;
+
+  for (const [index, raw] of rawRows.entries()) {
+    const result = await normalizeExaSearchRow(raw, firstProviderRank + index);
+    if (!result.accepted) {
+      counts[result.reason] += 1;
+      continue;
+    }
+    const keys = [
+      `exa:${result.row.providerPersonId}`,
+      `linkedin:${result.row.linkedinUrl}`,
+    ];
+    if (keys.some((key) => seenIdentities.has(key))) {
+      counts.duplicate_identity += 1;
+      continue;
+    }
+    for (const key of keys) seenIdentities.add(key);
+    accepted.push(result.row);
+  }
+
+  const quarantinedCount = Object.values(counts).reduce(
+    (total, count) => total + count,
+    0,
+  );
+  return Object.freeze({
+    accepted: Object.freeze(accepted),
+    quarantineCounts: Object.freeze(counts),
+    quarantinedCount,
+  });
 }

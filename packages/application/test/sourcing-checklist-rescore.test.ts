@@ -335,9 +335,9 @@ describe("runSourcingChecklistRescoreBatch", () => {
   });
 
   it("loads the cache only (never fetches) for a spec with an employer_definition requirement", async () => {
-    const loaded: ReadonlyMap<number, CompanyFactsView> = new Map([
+    const loaded: ReadonlyMap<string, CompanyFactsView> = new Map([
       [
-        1,
+        "1",
         Object.freeze({
           acquisitionStatus: null,
           fundingRounds: [],
@@ -348,7 +348,8 @@ describe("runSourcingChecklistRescoreBatch", () => {
           ipoOn: null,
           lastFundraiseOn: null,
           lastRoundType: null,
-          providerCompanyId: 1,
+          provider: "crust" as const,
+          providerCompanyId: "1",
           snapshotObservedAt: "2026-09-01T00:00:00.000Z",
           totalInvestmentUsd: null,
           yearFounded: 2015,
@@ -375,7 +376,7 @@ describe("runSourcingChecklistRescoreBatch", () => {
     );
 
     expect(loadCompanyFacts).toHaveBeenCalledTimes(1);
-    expect(loadCompanyFacts).toHaveBeenCalledWith([1]);
+    expect(loadCompanyFacts).toHaveBeenCalledWith("crust", ["1"]);
     expect(result.outcome).toBe("persisted");
   });
 
@@ -394,9 +395,9 @@ describe("runSourcingChecklistRescoreBatch", () => {
         }),
       ]),
     });
-    const loaded: ReadonlyMap<number, CompanyFactsView> = new Map([
+    const loaded: ReadonlyMap<string, CompanyFactsView> = new Map([
       [
-        1,
+        "1",
         Object.freeze({
           acquisitionStatus: null,
           fundingRounds: Object.freeze([
@@ -418,7 +419,8 @@ describe("runSourcingChecklistRescoreBatch", () => {
           ipoOn: null,
           lastFundraiseOn: "2026-05-15",
           lastRoundType: "series_d",
-          providerCompanyId: 1,
+          provider: "crust" as const,
+          providerCompanyId: "1",
           snapshotObservedAt: "2026-09-01T00:00:00.000Z",
           totalInvestmentUsd: null,
           yearFounded: 2015,
@@ -510,6 +512,128 @@ describe("runSourcingChecklistRescoreBatch", () => {
       matchScore: null,
       signalScores: null,
       sourcingRunResultId: ids.result3,
+    });
+  });
+});
+
+describe("runSourcingChecklistRescoreBatch for an Exa run", () => {
+  const exaSpec = Object.freeze({
+    definitions: [
+      {
+        id: "recently-funded",
+        kind: "company_class" as const,
+        name: "Raised in the last year",
+        predicate: {
+          foundedAfter: null,
+          fundingStages: null,
+          maxHeadcount: null,
+          minHeadcount: null,
+          minTotalRaisedUsd: 0,
+          raisedWithinMonths: 12,
+        },
+      },
+    ],
+    kind: "checklist" as const,
+    notes: { answers: [], assumptions: [] },
+    queryPlan: {
+      schemaVersion: 1 as const,
+      variants: [{ numResults: 10, query: "sdr at funded startups" }],
+    },
+    ranking: [],
+    requirements: [
+      {
+        allowance: { max: null, min: null },
+        id: "funded",
+        label: "Worked at a recently funded company",
+        origin: "member" as const,
+        rule: {
+          definitionId: "recently-funded",
+          kind: "employer_definition" as const,
+          minMonths: null,
+          quantifier: "current" as const,
+        },
+      },
+    ],
+    schemaVersion: 2 as const,
+  });
+
+  const exaProfile = Object.freeze({
+    currentEmployment: [
+      {
+        employerName: "Northwind Synthetic",
+        endDate: null,
+        location: null,
+        providerCompanyId: "synthetic-company-1",
+        startDate: { precision: "month", value: "2025-01" },
+        title: "SDR",
+      },
+    ],
+    exaPersonId: "synthetic-person-1",
+    fullName: "Avery Quillfeather",
+    linkedinUrl: "https://www.linkedin.com/in/synthetic-avery-quillfeather",
+    pastEmployment: [],
+    schemaVersion: 5,
+    schools: [],
+  });
+
+  it("re-checks the rows of an Exa run against the cached Exa company facts", async () => {
+    const loadCompanyFacts: CompanyFactsStorePort["loadCompanyFacts"] = vi
+      .fn()
+      .mockResolvedValue(
+        new Map([
+          [
+            "synthetic-company-1",
+            Object.freeze({
+              acquisitionStatus: null,
+              fundingRounds: [],
+              growthPctTwelveMonthToday: null,
+              headcountTotal: 120,
+              history: [],
+              historyStatus: "none" as const,
+              ipoOn: null,
+              lastFundraiseOn: "2026-06-01",
+              lastRoundType: "series_b",
+              provider: "exa" as const,
+              providerCompanyId: "synthetic-company-1",
+              snapshotObservedAt: "2026-09-01T00:00:00.000Z",
+              totalInvestmentUsd: 4_717_125_000,
+              yearFounded: 2018,
+            }),
+          ],
+        ]),
+      );
+    const persistSourcingChecklistRescoreChunk = vi.fn().mockResolvedValue({
+      notRecheckedCount: 0,
+      outcome: "persisted",
+      persistedCount: 1,
+    });
+    const port = fakePort({
+      loadSourcingChecklistRescoreBatch: vi
+        .fn()
+        .mockResolvedValue([batchRow({ profileJson: exaProfile })]),
+      persistSourcingChecklistRescoreChunk,
+    });
+
+    const result = await runSourcingChecklistRescoreBatch(
+      port,
+      { loadCompanyFacts },
+      ids.job,
+      ids.claim,
+      exaSpec,
+      0,
+      { asOfDateUtc },
+    );
+
+    expect(result.outcome).toBe("persisted");
+    expect(loadCompanyFacts).toHaveBeenCalledWith("exa", [
+      "synthetic-company-1",
+    ]);
+    const row = persistSourcingChecklistRescoreChunk.mock.calls[0]![0].rows[0];
+    expect(row.band).toBe("match");
+    expect(row.checklistEvidence).toMatchObject({
+      profileSchemaVersion: 5,
+      provider: "exa",
+      schemaVersion: 7,
     });
   });
 });

@@ -54,6 +54,14 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  *    rows by `drawn_at` and by `labelled_at`, and the share of the samples
  *    drawn in the period that have since been labelled.
  *
+ * Per run source (`sourcing_runs.source`, so Crust-era `crust_search` and
+ * Exa-era `exa_search` runs read apart): decisions and approvals, the hidden
+ * samples the completed runs retained with the same rule as criterion 5a, and
+ * the judged decisions with a per-criterion correction as criterion 2b counts
+ * them. A final line counts terminal decisions whose result, run, strategy
+ * version, Candidacy or Role row is missing: the joins above and the lineage
+ * door both drop such a decision silently.
+ *
  * Outcomes are attributed to the period of the decision they follow, so the
  * newest periods read lower on every joinability line until their outcomes
  * happen. A percentage with no rows behind it prints `n/a`.
@@ -79,6 +87,8 @@ export interface DecisionFact {
   readonly hasCorrections: boolean;
   readonly hasStructuredReason: boolean;
   readonly reviewActionId: string;
+  /** `sourcing_runs.source` of the run that surfaced the candidate. */
+  readonly source: string;
 }
 
 export interface LineageFact {
@@ -242,6 +252,7 @@ export async function readDecisionFacts(
     has_corrections: boolean;
     has_structured_reason: boolean;
     review_action_id: string;
+    source: string;
   }>(
     `select review.id::text as review_action_id,
             review.action::text as action,
@@ -257,11 +268,13 @@ export async function readDecisionFacts(
             ) as has_corrections,
             private.company_training_use_allowed_at(
               role_row.company_id, review.occurred_at
-            ) as consent_allowed
+            ) as consent_allowed,
+            run.source::text as source
      from app.review_actions review
      join app.sourcing_run_results result
        on result.id = review.sourcing_run_result_id
      join app.roles role_row on role_row.id = result.role_id
+     join app.sourcing_runs run on run.id = result.sourcing_run_id
      left join app.feedback_events approval
        on approval.id = review.feedback_event_id
       and approval.kind = 'cpl_approval'
@@ -288,6 +301,7 @@ export async function readDecisionFacts(
         hasCorrections: row.has_corrections,
         hasStructuredReason: row.has_structured_reason,
         reviewActionId: row.review_action_id,
+        source: row.source,
       }),
     ),
   );
@@ -857,6 +871,154 @@ export async function readSuccessCounts(
   });
 }
 
+export interface SourceRunCounts {
+  readonly completed: number;
+  /** Hidden-random samples retained past the as-of time by completed runs. */
+  readonly hiddenSamples: number;
+  readonly meeting: number;
+  readonly short: number;
+  readonly source: string;
+  readonly undrawn: number;
+}
+
+/**
+ * Criterion 5a's run counts and the hidden samples behind them, per run
+ * source: the same drawn, retained and threshold rules, grouped by
+ * `sourcing_runs.source`.
+ */
+export async function readSourceRunCounts(
+  client: Pick<Client, "query">,
+  since: Date,
+  asOf: Date,
+): Promise<readonly SourceRunCounts[]> {
+  const result = await client.query<Record<string, unknown>>(
+    `select run.source::text as source,
+            count(*) as completed,
+            count(*) filter (where run.label_samples_drawn_at is null) as undrawn,
+            count(*) filter (
+              where run.label_samples_drawn_at is not null and retained.count >= $3::int
+            ) as meeting,
+            count(*) filter (
+              where run.label_samples_drawn_at is not null and retained.count < $3::int
+            ) as short,
+            coalesce(sum(retained.count), 0) as hidden_samples
+     from app.sourcing_runs run
+     cross join lateral (
+       select count(*) as count
+       from app.sourcing_label_samples sample
+       where sample.sourcing_run_id = run.id
+         and sample.sample_kind = 'hidden_random'
+         and sample.retain_until > $2::timestamptz
+     ) retained
+     where run.status = 'completed' and run.completed_at >= $1::timestamptz
+     group by run.source
+     order by run.source::text`,
+    [since.toISOString(), asOf.toISOString(), minimumHiddenSamples],
+  );
+  return Object.freeze(
+    result.rows.map((row) => {
+      const n = numbersOf(row, [
+        "completed",
+        "hidden_samples",
+        "meeting",
+        "short",
+        "undrawn",
+      ]);
+      return Object.freeze({
+        completed: n.completed ?? 0,
+        hiddenSamples: n.hidden_samples ?? 0,
+        meeting: n.meeting ?? 0,
+        short: n.short ?? 0,
+        source: String(row.source),
+        undrawn: n.undrawn ?? 0,
+      });
+    }),
+  );
+}
+
+/**
+ * Terminal decisions since `since` whose chain to a result, Role, run,
+ * strategy version and Candidacy is not whole. Every other read in this report
+ * joins those tables inner, so such a decision would be missing from all of it.
+ */
+export async function readRootIncompleteCount(
+  client: Pick<Client, "query">,
+  since: Date,
+): Promise<number> {
+  const result = await client.query(
+    `select count(*) as incomplete
+     from app.review_actions review
+     left join app.sourcing_run_results result
+       on result.id = review.sourcing_run_result_id
+      and result.candidacy_id = review.candidacy_id
+     left join app.roles role_row on role_row.id = result.role_id
+     left join app.sourcing_runs run on run.id = result.sourcing_run_id
+     left join app.strategy_versions strategy_version
+       on strategy_version.id = result.strategy_version_id
+     left join app.candidacies candidacy on candidacy.id = review.candidacy_id
+     where review.action in ('approve', 'reject')
+       and review.occurred_at >= $1::timestamptz
+       and (result.id is null or role_row.id is null or run.id is null
+         or strategy_version.id is null or candidacy.id is null)`,
+    [since.toISOString()],
+  );
+  return numbersOf(result.rows[0], ["incomplete"]).incomplete ?? 0;
+}
+
+export interface SourceCoverage {
+  readonly approvals: number;
+  readonly correctedJudgedDecisions: number;
+  readonly decisions: number;
+  readonly hiddenSamples: number;
+  readonly judgedDecisions: number;
+  readonly runs: Omit<SourceRunCounts, "hiddenSamples" | "source">;
+  readonly source: string;
+}
+
+/**
+ * One entry per run source seen in a decision or a completed run, sorted by
+ * name. Judged decisions are those the lineage door returned with a judge run,
+ * as in criterion 2b.
+ */
+export function summarizeSources(
+  decisions: readonly DecisionFact[],
+  joined: readonly JoinedDecision[],
+  runCounts: readonly SourceRunCounts[],
+): readonly SourceCoverage[] {
+  const sources = [
+    ...new Set([
+      ...decisions.map((entry) => entry.source),
+      ...runCounts.map((entry) => entry.source),
+    ]),
+  ].sort();
+  return Object.freeze(
+    sources.map((source) => {
+      const own = decisions.filter((entry) => entry.source === source);
+      const judged = joined.filter(
+        (entry) => entry.source === source && entry.lineage.judged,
+      );
+      const runs = runCounts.find((entry) => entry.source === source);
+      return Object.freeze({
+        approvals: count(own, (entry) => entry.action === "approve"),
+        correctedJudgedDecisions: count(
+          judged,
+          (entry) => entry.hasCorrections,
+        ),
+        decisions: own.length,
+        hiddenSamples: runs?.hiddenSamples ?? 0,
+        judgedDecisions: judged.length,
+        runs: Object.freeze({
+          completed: runs?.completed ?? 0,
+          meeting: runs?.meeting ?? 0,
+          short: runs?.short ?? 0,
+          undrawn: runs?.undrawn ?? 0,
+        }),
+        source,
+      });
+    }),
+  );
+}
+
 /**
  * Met when the measured share reaches the target; not measurable when there is
  * nothing to divide by. Integer arithmetic, so 99% is never rounded up from
@@ -1208,9 +1370,39 @@ export interface ReportMeta {
   readonly asOf: Date;
   readonly criteria: readonly CriterionResult[];
   readonly period: PeriodKind;
+  readonly rootIncomplete: number;
   readonly since: Date;
+  readonly sources: readonly SourceCoverage[];
   readonly totalDecisions: number;
   readonly unlinked: number;
+}
+
+export function renderSources(
+  sources: readonly SourceCoverage[],
+  rootIncomplete: number,
+): string[] {
+  const lines = ["Coverage by run source (sourcing_runs.source)", ""];
+  for (const entry of sources) {
+    const drawn = entry.runs.meeting + entry.runs.short;
+    lines.push(
+      `Source ${entry.source}`,
+      `  decisions: ${entry.decisions} (approvals ${entry.approvals})`,
+      `  completed runs: ${entry.runs.completed}; drawn ${drawn}; with at least ${minimumHiddenSamples} hidden samples ${entry.runs.meeting}; not yet drawn ${entry.runs.undrawn}`,
+      `  hidden samples retained: ${entry.hiddenSamples}`,
+      `  judged decisions: ${entry.judgedDecisions}; with a per-criterion correction: ${ratioCell(entry.correctedJudgedDecisions, entry.judgedDecisions)}`,
+      "",
+    );
+  }
+  if (sources.length === 0) lines.push("No run sources in this window.", "");
+  lines.push(
+    `Root completeness: ${rootIncomplete} terminal decisions without a whole result, run, strategy version, Candidacy and Role chain.${
+      rootIncomplete > 0
+        ? " The export dry run stops on this; the joins above cannot show these decisions."
+        : ""
+    }`,
+    "",
+  );
+  return lines;
 }
 
 export function renderReport(
@@ -1279,6 +1471,7 @@ export function renderReport(
         percentCell(row.drawnLabelledPercent),
       ]),
     ),
+    ...renderSources(meta.sources, meta.rootIncomplete),
     `Total decisions: ${meta.totalDecisions}.`,
     "Approval tags are a share of Approvals; the other capture lines and the data-use line are a share of all Approve and Reject decisions, and the outcome lines a share of those the lineage read returned. Corrections exist only where a Member disagreed with the judge. Outcomes are attributed to the period of their decision, so recent periods read lower until the outcomes happen.",
   ];
@@ -1342,6 +1535,8 @@ export async function runTrainingDataCoverageCli(
     const lineage = await readLineageFacts(client, options.since);
     const samples = await readLabelSamples(client, options.since);
     const counts = await readSuccessCounts(client, options.since, now);
+    const sourceRuns = await readSourceRunCounts(client, options.since, now);
+    const rootIncomplete = await readRootIncompleteCount(client, options.since);
     const { joined, unlinked } = joinDecisions(decisions, lineage);
     const rows = summarizeCoverage(decisions, joined, samples, options, now);
     write(
@@ -1349,7 +1544,9 @@ export async function runTrainingDataCoverageCli(
         asOf: now,
         criteria: evaluateCriteria(decisions, joined, counts),
         period: options.period,
+        rootIncomplete,
         since: options.since,
+        sources: summarizeSources(decisions, joined, sourceRuns),
         totalDecisions: decisions.length,
         unlinked,
       }).join("\n"),
