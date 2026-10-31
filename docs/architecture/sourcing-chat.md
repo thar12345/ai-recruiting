@@ -206,6 +206,20 @@ Cap values live in `packages/contracts/src/sourcing-chat-tools.ts`.
 - `deriveSafeNarrowing` recomputes derived filters in code. See
   [sourcing.md](sourcing.md).
 
+## Run status system turns
+
+An Exa run writes its lifecycle into the thread as system turns: rows of
+`app.sourcing_chat_turns` with `turn_intent = 'system'`, a single `run_status`
+component, `system_run_id` and a digest of the entry. The unique index on
+`(system_run_id, system_entry_digest)` records a repeated transition once. The
+worker writes `searching`, `reading_profiles` (with the scanned count), `done`
+for a run with no judgement and `failed` through `record_sourcing_system_turn`,
+fenced by the scan job's claim token. `judging` is written in SQL by
+`private.begin_sourcing_run_evaluation_unchecked` through
+`private.write_sourcing_system_turn`, because an evaluation job holds no
+job-level claim token. A turn carries counts and states only, never candidate
+data. A stopped run and a judged `done` write no turn yet.
+
 ## Tables
 
 | Table                                        | Role                                                                                                                    |
