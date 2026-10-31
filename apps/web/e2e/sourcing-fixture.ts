@@ -3560,14 +3560,27 @@ export type SourcingChatTurnV6Settlement = Readonly<{
   costMicroUsd?: number;
   /** A clarify turn's bundle, which stores no spec. */
   questions?: unknown;
+  /**
+   * A proposal's saved version: the checklist v2 spec with its query plan, and
+   * the words the version is stored with. The door writes a real
+   * `strategy_versions` row and stamps its id on the turn, so the card has a
+   * version to approve.
+   */
+  proposal?: Readonly<{
+    criteriaDisplayText: string;
+    filtersDisplayText: string;
+    promptText: string;
+    spec: unknown;
+  }>;
   turnIntent?: "acknowledge" | "answer" | "clarify" | "proposal";
 }>;
 
 /**
  * PRO-486. Settles a seeded turn through the real worker-only claim and the
  * 23-argument completion door, as `provena_worker`, storing envelope 6 with its
- * intent, components and cost. It saves no spec, so the chat is not locked and
- * its composer stays open: the turn is an answer, not a proposal.
+ * intent, components and cost. Unless the settlement carries a `proposal` it
+ * saves no spec, so the chat is not locked and its composer stays open: the
+ * turn is an answer, not a proposal.
  */
 export async function settleSourcingChatTurnV6(
   jobId: string,
@@ -3592,12 +3605,18 @@ export async function settleSourcingChatTurnV6(
         if (claim === undefined || claim.outcome !== "claimed") {
           fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
         }
+        const proposal = settlement.proposal;
+        const queryPlan =
+          proposal === undefined
+            ? null
+            : z.object({ queryPlan: z.unknown() }).parse(proposal.spec)
+                .queryPlan;
         const completed = await worker.query<{ outcome: string }>(
           `select outcome from private.complete_sourcing_chat_turn(
-           $1::uuid, $2::uuid, $3::uuid, null::jsonb, $4::text, null::text,
-           null::text, '[]'::jsonb, '{}'::jsonb, 0, 0, 0, null::jsonb,
+           $1::uuid, $2::uuid, $3::uuid, $9::jsonb, $4::text, $10::text,
+           $11::text, '[]'::jsonb, '{}'::jsonb, 0, 0, 0, null::jsonb,
            '[]'::jsonb, $8::jsonb, null::jsonb, null::jsonb, $5::text, 6,
-           $6::jsonb, null::text, null::jsonb, $7::bigint
+           $6::jsonb, $12::text, $13::jsonb, $7::bigint
          )`,
           [
             jobId,
@@ -3610,6 +3629,11 @@ export async function settleSourcingChatTurnV6(
             settlement.questions === undefined
               ? null
               : JSON.stringify(settlement.questions),
+            proposal === undefined ? null : JSON.stringify(proposal.spec),
+            proposal?.filtersDisplayText ?? null,
+            proposal?.criteriaDisplayText ?? null,
+            proposal?.promptText ?? null,
+            queryPlan === null ? null : JSON.stringify(queryPlan),
           ],
         );
         if (
@@ -3676,4 +3700,325 @@ export async function seedSourcingSystemTurn(
       fail(error);
     }
   });
+}
+
+/** PRO-488. A checklist v2 spec with a one-variant query plan, as an agent's
+ * proposal carries it: the only kind the Exa chat searches. */
+export const exaProposalSpec = Object.freeze({
+  definitions: Object.freeze([]),
+  kind: "checklist",
+  notes: Object.freeze({
+    answers: Object.freeze([]),
+    assumptions: Object.freeze([]),
+  }),
+  queryPlan: Object.freeze({
+    schemaVersion: 1,
+    variants: Object.freeze([
+      Object.freeze({ numResults: 10, query: "SDRs in New York" }),
+    ]),
+  }),
+  ranking: Object.freeze([]),
+  requirements: Object.freeze([]),
+  schemaVersion: 2,
+});
+
+export type SourcingProposalTurnSettlement = Readonly<{
+  agentReply?: string;
+  /** Ranges of `promptText`, in UTF-16 code units. */
+  additions: readonly Readonly<{ end: number; start: number }>[];
+  promptText: string;
+  /** Another v2 spec, to give a later proposal a version of its own. */
+  spec?: unknown;
+}>;
+
+/**
+ * PRO-488. Settles a seeded turn as the agent's proposal: a `proposal`
+ * component, a saved checklist v2 version carrying its query plan, and the
+ * version's id stamped on the turn, through the real completion door. A later
+ * call on the same chat appends the next version, so a spec can show an older
+ * card replaced or stale.
+ */
+export async function completeSourcingProposalTurnV6(
+  jobId: string,
+  proposal: SourcingProposalTurnSettlement,
+): Promise<void> {
+  await settleSourcingChatTurnV6(jobId, {
+    agentReply: proposal.agentReply ?? "Here is who I would search for.",
+    components: [
+      {
+        additions: proposal.additions,
+        assumptions: [],
+        kind: "proposal",
+        promptText: proposal.promptText,
+      },
+    ],
+    proposal: {
+      criteriaDisplayText: "No ranking criteria yet.",
+      filtersDisplayText: "Search plan",
+      promptText: proposal.promptText,
+      spec: proposal.spec ?? exaProposalSpec,
+    },
+    turnIntent: "proposal",
+  });
+}
+
+/**
+ * PRO-488. Seeds a pending turn on the Role's chat and settles it as a
+ * proposal, returning the version it saved. The chat's first call opens the
+ * blank thread the turn belongs to.
+ */
+export async function seedSourcingProposal(
+  fixture: Readonly<{ companyId: string; memberId: string; roleId: string }>,
+  proposal: SourcingProposalTurnSettlement,
+  memberMessage = "Find SDRs",
+): Promise<Readonly<{ strategyId: string; versionId: string }>> {
+  const turn = await seedSourcingChatTurn(
+    fixture.roleId,
+    fixture.companyId,
+    fixture.memberId,
+    memberMessage,
+  );
+  await completeSourcingProposalTurnV6(turn.jobId, proposal);
+  const turns = await readSourcingChatTurnKinds(fixture.roleId);
+  const versionId = turns.at(-1)?.resultVersionId;
+  const thread = (await readSourcingThreads(fixture.roleId)).at(0);
+  if (versionId === undefined || versionId === null || thread === undefined) {
+    fail(new Error("The proposal did not save a version"));
+  }
+  return Object.freeze({ strategyId: thread.id, versionId });
+}
+
+/** PRO-488. A search run as the Exa chat stores one, written directly against
+ * the thread's current version: the production lane has no worker to run it. */
+export type ExaSourcingRunSeed = Readonly<{
+  /** Micro-dollars the run has spent, and its cap. */
+  costCapMicroUsd?: number;
+  costMicroUsd?: number;
+  failureCode?: string;
+  /** What the run left for a continuation: `{ cursor, state }`. */
+  providerCursor?: unknown;
+  /** The run searched the chat's current version. */
+  status:
+    "cancelled" | "completed" | "evaluating" | "failed" | "queued" | "running";
+  stopReason?: "credit_cap" | "page_cap" | "pool_exhausted" | "target_reached";
+  strategyId?: string;
+}>;
+
+export async function seedExaSourcingRun(
+  roleId: string,
+  memberId: string,
+  seed: ExaSourcingRunSeed,
+): Promise<string> {
+  return withOwnerClient("provena_e2e_exa_sourcing_run_seed", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const strategy = await firstOpenThread(owner, roleId, seed.strategyId);
+      const currentVersionId = strategy?.currentVersionId;
+      if (
+        strategy === undefined ||
+        currentVersionId === undefined ||
+        currentVersionId === null
+      ) {
+        fail(new Error("A saved proposal is needed before seeding a run"));
+      }
+      const brain = await owner.query<{ versionId: string | null }>(
+        `select current_version_id as "versionId"
+         from app.role_brains where role_id = $1::uuid`,
+        [roleId],
+      );
+      const roleBrainVersionId = brain.rows[0]?.versionId;
+      if (roleBrainVersionId === undefined || roleBrainVersionId === null) {
+        fail(new Error("Role Brain must be approved before seeding a run"));
+      }
+
+      const runId = randomUUID();
+      const jobId = randomUUID();
+      const correlationId = randomUUID();
+      const terminal = ["completed", "failed", "cancelled"].includes(
+        seed.status,
+      );
+      await owner.query(
+        `insert into app.job_runs (
+           id, job_type, workload_lane, subject_type, subject_id, status,
+           attempt_number, idempotency_key, input_json, correlation_id,
+           completed_at
+         ) values (
+           $1::uuid, 'execute-sourcing-scan-v1', 'bulk', 'sourcing_run',
+           $2::uuid, $4::app.work_status, 1, $1::text, '{}'::jsonb, $3::uuid,
+           case when $5::boolean then now() else null end
+         )`,
+        [
+          jobId,
+          runId,
+          correlationId,
+          terminal
+            ? seed.status === "failed"
+              ? "failed"
+              : seed.status === "cancelled"
+                ? "cancelled"
+                : "succeeded"
+            : seed.status === "queued"
+              ? "pending"
+              : "processing",
+          terminal,
+        ],
+      );
+      await owner.query(
+        `insert into app.sourcing_runs (
+           id, role_id, strategy_id, run_number, source, strategy_version_id,
+           role_brain_version_id, requested_batch_size, status,
+           requested_by_member_id, job_run_id, correlation_id,
+           requested_match_count, page_size, cost_micro_usd,
+           cost_cap_micro_usd, query_variant_cap, stop_reason, failure_code,
+           completed_at, provider_cursor_json
+         ) values (
+           $1::uuid, $2::uuid, $8::uuid,
+           coalesce(
+             (select max(run_number) + 1 from app.sourcing_runs
+               where role_id = $2::uuid),
+             1
+           ),
+           'exa_search'::app.run_source, $3::uuid, $4::uuid, 100,
+           $9::app.run_status, $5::uuid, $6::uuid, $7::uuid,
+           50, 100, $10::bigint, $11::bigint, 5, $12::text, $13::text,
+           case when $14::boolean then now() else null end, $15::jsonb
+         )`,
+        [
+          runId,
+          roleId,
+          currentVersionId,
+          roleBrainVersionId,
+          memberId,
+          jobId,
+          correlationId,
+          strategy.id,
+          seed.status,
+          seed.costMicroUsd ?? 0,
+          seed.costCapMicroUsd ?? 2_500_000,
+          seed.stopReason ?? null,
+          seed.failureCode ?? null,
+          terminal,
+          seed.providerCursor === undefined
+            ? null
+            : JSON.stringify(seed.providerCursor),
+        ],
+      );
+      await owner.query("commit");
+      return runId;
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/** PRO-488. The newest search run of the Role: which provider ran it, what it
+ * may spend and how it stands. */
+export async function readNewestSourcingRunFacts(roleId: string): Promise<
+  Readonly<{
+    costCapMicroUsd: string | null;
+    id: string;
+    requestedMatchCount: number | null;
+    source: string;
+    status: string;
+    strategyVersionId: string;
+  }>
+> {
+  return withOwnerClient("provena_e2e_newest_run_facts", async (owner) => {
+    const found = await owner.query<{
+      costCapMicroUsd: string | null;
+      id: string;
+      requestedMatchCount: number | null;
+      source: string;
+      status: string;
+      strategyVersionId: string;
+    }>(
+      `select id, source::text as source, status::text as status,
+         cost_cap_micro_usd::text as "costCapMicroUsd",
+         requested_match_count::integer as "requestedMatchCount",
+         strategy_version_id as "strategyVersionId"
+       from app.sourcing_runs
+       where role_id = $1::uuid
+       order by run_number desc
+       limit 1`,
+      [roleId],
+    );
+    const row = found.rows[0];
+    if (row === undefined) {
+      fail(new Error(`No sourcing run exists yet for Role ${roleId}`));
+    }
+    return Object.freeze(row);
+  });
+}
+
+/** PRO-488. How many search runs the Role has: what a refused Approve must
+ * leave unchanged. */
+export async function countSourcingRuns(roleId: string): Promise<number> {
+  return withOwnerClient("provena_e2e_sourcing_run_count", async (owner) => {
+    const found = await owner.query<{ count: number }>(
+      `select count(*)::integer as count from app.sourcing_runs
+       where role_id = $1::uuid`,
+      [roleId],
+    );
+    return found.rows[0]?.count ?? 0;
+  });
+}
+
+/**
+ * PRO-488. Withdraws the Role Brain's approval after a proposal was made, so
+ * Approve meets the refusal an unapproved Brain gives.
+ */
+export async function withdrawRoleBrainApproval(roleId: string): Promise<void> {
+  return withOwnerClient(
+    "provena_e2e_withdraw_brain_approval",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const updated = await owner.query(
+          `update app.role_brains set latest_approved_version_id = null
+         where role_id = $1::uuid and latest_approved_version_id is not null`,
+          [roleId],
+        );
+        if (updated.rowCount !== 1)
+          fail(new Error("No Brain approval to withdraw"));
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * PRO-488. Approves the chat's current version the way the approval door
+ * leaves the pointer, for a story that needs an approved version without the
+ * search the Approve button would start.
+ */
+export async function approveCurrentSourcingVersion(
+  strategyId: string,
+): Promise<void> {
+  return withOwnerClient(
+    "provena_e2e_approve_current_version",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const updated = await owner.query(
+          `update app.strategies
+         set latest_approved_version_id = current_version_id,
+           lock_version = lock_version + 1
+         where id = $1::uuid and current_version_id is not null`,
+          [strategyId],
+        );
+        if (updated.rowCount !== 1) fail(new Error("No version to approve"));
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
 }

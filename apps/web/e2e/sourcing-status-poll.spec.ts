@@ -9,15 +9,21 @@ import {
   stopButton,
   transcript,
 } from "./sourcing-chat-locators";
+import { runProgress } from "./sourcing-component-locators";
 import {
+  approveCurrentSourcingVersion,
   createSourcingFixture,
   seedActiveSourcingRun,
+  seedExaSourcingRun,
   seedSourcingChatTurn,
+  seedSourcingProposal,
   seedSourcingStrategy,
+  seedSourcingSystemTurn,
   settleSourcingChatTurnV6,
 } from "./sourcing-fixture";
 
 const chat = englishMessages.Product.Role.sourcing.chat;
+const runStatus = englishMessages.Product.Role.sourcing.components.runStatus;
 
 /**
  * PRO-431, PRO-486. The Sourcing tab polls one small status route while work is
@@ -190,6 +196,40 @@ test.describe("the Sourcing tab's status poll", () => {
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(composer(page)).toBeVisible();
+    const refreshes = countRefreshes(page, fixture.roleId);
+    const statusRequests = watchStatusRequests(page, fixture.roleId);
+
+    await expectAtMostOnePollPerInterval(page, statusRequests);
+    await page.clock.runFor(30_000);
+    expect(refreshes()).toBe(0);
+  });
+
+  test("one status request per two seconds and no refresh while an evaluating search is judged", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const saved = await seedSourcingProposal(fixture, {
+      additions: [],
+      promptText: "Find SDRs in New York.",
+    });
+    await approveCurrentSourcingVersion(saved.strategyId);
+    const runId = await seedExaSourcingRun(fixture.roleId, fixture.memberId, {
+      costMicroUsd: 120_000,
+      status: "evaluating",
+    });
+    await seedSourcingSystemTurn(runId, [{ code: "judging", detailCount: 9 }]);
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      runProgress(page).getByText(
+        runStatus.steps.judging.active.replace(
+          "{count, plural, one {# profile} other {# profiles}}",
+          "9 profiles",
+        ),
+        { exact: true },
+      ),
+    ).toBeVisible();
     const refreshes = countRefreshes(page, fixture.roleId);
     const statusRequests = watchStatusRequests(page, fixture.roleId);
 

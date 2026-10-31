@@ -1,0 +1,353 @@
+import { expect } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import {
+  hasHorizontalOverflow,
+  sourcingWorkspace,
+} from "./sourcing-chat-locators";
+import {
+  attachScreenshot,
+  runProgress,
+  submitAction,
+} from "./sourcing-component-locators";
+import {
+  approveCurrentSourcingVersion,
+  countSourcingRuns,
+  createSourcingFixture,
+  exaProposalSpec,
+  readNewestSourcingRunFacts,
+  seedExaSourcingRun,
+  seedSourcingProposal,
+  seedSourcingSystemTurn,
+  type SourcingFixture,
+} from "./sourcing-fixture";
+
+const runStatus = englishMessages.Product.Role.sourcing.components.runStatus;
+
+const promptText = "Find SDRs in New York.";
+
+/** A plan with several variants, so a continuation has one left to issue. */
+const threeVariantSpec = Object.freeze({
+  ...exaProposalSpec,
+  queryPlan: Object.freeze({
+    schemaVersion: 1,
+    variants: Object.freeze(
+      ["SDRs in New York", "sales development reps in NYC", "SDR NYC"].map(
+        (query) => Object.freeze({ numResults: 10, query }),
+      ),
+    ),
+  }),
+});
+
+type Seeded = Readonly<{
+  fixture: SourcingFixture;
+  runId: string;
+  strategyId: string;
+}>;
+
+/** A chat with an approved proposal and one search in the state given. */
+async function seedSearch(
+  memberId: string,
+  run: Parameters<typeof seedExaSourcingRun>[2],
+  steps: readonly Readonly<{ code: string; detailCount: number | null }>[],
+  options: { approved?: boolean } = {},
+): Promise<Seeded> {
+  const fixture = await createSourcingFixture(memberId);
+  const saved = await seedSourcingProposal(fixture, {
+    additions: [],
+    promptText,
+    spec: threeVariantSpec,
+  });
+  if (options.approved ?? true) {
+    await approveCurrentSourcingVersion(saved.strategyId);
+  }
+  const runId = await seedExaSourcingRun(fixture.roleId, fixture.memberId, run);
+  for (const step of steps) await seedSourcingSystemTurn(runId, [step]);
+  return { fixture, runId, strategyId: saved.strategyId };
+}
+
+/**
+ * PRO-488. A search's progress in the transcript: its rows, how it ended in
+ * words, what it spent, and the buttons that ask for the next step. Each state
+ * is seeded as the worker leaves it, because the production lane runs no worker.
+ */
+test.describe("the Sourcing tab's search progress", () => {
+  test("shows each step as it was written, with the profiles read and the cost so far, and Stop search stops it", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const { fixture } = await seedSearch(
+      syntheticSession.ids.memberId,
+      { costMicroUsd: 97_000, status: "running" },
+      [
+        { code: "searching", detailCount: null },
+        { code: "reading_profiles", detailCount: 12 },
+      ],
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+
+    const progress = runProgress(page);
+    // One row says both that the search runs and how far it has read.
+    await expect(progress.getByRole("listitem")).toHaveText([
+      "Searching with Exa, 12 profiles read so far",
+    ]);
+    await expect(
+      progress.getByText("Spent $0.10 of $2.50", { exact: true }),
+    ).toBeVisible();
+    await attachScreenshot(page, testInfo, "sourcing-search-progress-running");
+
+    await submitAction(
+      page,
+      progress.getByRole("button", { name: runStatus.stop }),
+    );
+
+    await expect(
+      runProgress(page).getByText(runStatus.stopped, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      runProgress(page).getByRole("button", { name: runStatus.stop }),
+    ).toHaveCount(0);
+    expect(await readNewestSourcingRunFacts(fixture.roleId)).toMatchObject({
+      status: "cancelled",
+    });
+    await page.reload();
+    await expect(
+      runProgress(page).getByText(runStatus.stopped, { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("says in words that a search stopped at its cost cap, and offers no Find more", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const { fixture } = await seedSearch(
+      syntheticSession.ids.memberId,
+      {
+        costCapMicroUsd: 2_500_000,
+        costMicroUsd: 2_500_000,
+        providerCursor: { cursor: "1", state: "more_available" },
+        status: "completed",
+        stopReason: "credit_cap",
+      },
+      [{ code: "reading_profiles", detailCount: 87 }],
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+
+    const progress = runProgress(page);
+    await expect(
+      progress.getByText("Searched with Exa and read 87 profiles", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      progress.getByText(runStatus.stopReasons.creditCap, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      progress.getByText("Spent $2.50 of $2.50", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      progress.getByRole("button", { name: runStatus.findMore }),
+    ).toHaveCount(0);
+  });
+
+  test("reads cost 210,000 micro-dollars against a 2,500,000 cap as $0.21 of $2.50", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const { fixture } = await seedSearch(
+      syntheticSession.ids.memberId,
+      {
+        costMicroUsd: 210_000,
+        status: "completed",
+        stopReason: "pool_exhausted",
+      },
+      [{ code: "reading_profiles", detailCount: 40 }],
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+
+    await expect(
+      runProgress(page).getByText("Spent $0.21 of $2.50", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      runProgress(page).getByText(runStatus.stopReasons.poolExhausted, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      runProgress(page).getByRole("button", { name: runStatus.findMore }),
+    ).toHaveCount(0);
+  });
+
+  test("continues a search that stopped with variants left through Find more", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const { fixture } = await seedSearch(
+      syntheticSession.ids.memberId,
+      {
+        costMicroUsd: 400_000,
+        providerCursor: { cursor: "1", state: "more_available" },
+        status: "completed",
+        stopReason: "target_reached",
+      },
+      [{ code: "reading_profiles", detailCount: 50 }],
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+    expect(await countSourcingRuns(fixture.roleId)).toBe(1);
+
+    await submitAction(
+      page,
+      runProgress(page).getByRole("button", { name: runStatus.findMore }),
+    );
+
+    expect(await countSourcingRuns(fixture.roleId)).toBe(2);
+    expect(await readNewestSourcingRunFacts(fixture.roleId)).toMatchObject({
+      costCapMicroUsd: "2500000",
+      source: "exa_search",
+      status: "queued",
+    });
+    // The continuation is under way, and the page shows it beside the first.
+    await expect(
+      page.getByText(runStatus.steps.searching.active, { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("names an Exa rate limit in plain words, and Try again requests the search again", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const { fixture } = await seedSearch(
+      syntheticSession.ids.memberId,
+      { failureCode: "provider_rate_limited", status: "failed" },
+      [
+        { code: "searching", detailCount: null },
+        { code: "failed", detailCount: null },
+      ],
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+
+    const progress = runProgress(page);
+    await expect(
+      progress.getByText(runStatus.failed, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      progress.getByText(runStatus.failures.providerRateLimited, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await attachScreenshot(page, testInfo, "sourcing-search-progress-failed");
+    expect(await countSourcingRuns(fixture.roleId)).toBe(1);
+
+    await submitAction(
+      page,
+      progress.getByRole("button", { name: runStatus.tryAgain }),
+    );
+
+    expect(await countSourcingRuns(fixture.roleId)).toBe(2);
+    expect(await readNewestSourcingRunFacts(fixture.roleId)).toMatchObject({
+      source: "exa_search",
+      status: "queued",
+    });
+  });
+
+  test("asks for the rescore repair, not a new search, when only the judging failed", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const { fixture } = await seedSearch(
+      syntheticSession.ids.memberId,
+      { failureCode: "sourcing_scoring_incomplete", status: "failed" },
+      [{ code: "judging", detailCount: 9 }],
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+
+    await expect(
+      runProgress(page).getByText(
+        runStatus.failures.sourcingScoringIncomplete,
+        {
+          exact: true,
+        },
+      ),
+    ).toBeVisible();
+    await submitAction(
+      page,
+      runProgress(page).getByRole("button", { name: runStatus.tryAgain }),
+    );
+
+    // A repair judges the profiles the search already read; it never searches.
+    expect(await countSourcingRuns(fixture.roleId)).toBe(1);
+  });
+});
+
+test.describe("the Sourcing tab's search progress at phone width", () => {
+  test.use({ viewport: { height: 844, width: 390 } });
+
+  test("renders a failed and a completed search without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const { fixture } = await seedSearch(
+      syntheticSession.ids.memberId,
+      { failureCode: "provider_timeout", status: "failed" },
+      [
+        { code: "reading_profiles", detailCount: 31 },
+        { code: "failed", detailCount: null },
+      ],
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+    await expect(
+      runProgress(page).getByRole("button", { name: runStatus.tryAgain }),
+    ).toBeVisible();
+
+    expect(await hasHorizontalOverflow(page)).toBe(false);
+    const tryAgain = await runProgress(page)
+      .getByRole("button", { name: runStatus.tryAgain })
+      .boundingBox();
+    expect(tryAgain!.height).toBeGreaterThanOrEqual(44);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-search-progress-phone-axe",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(page, testInfo, "sourcing-search-progress-phone");
+  });
+});
+
+test.describe("the Sourcing tab's search progress in dark mode", () => {
+  test.use({ colorScheme: "dark" });
+
+  test("renders a running and a failed search without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const { fixture } = await seedSearch(
+      syntheticSession.ids.memberId,
+      { failureCode: "provider_rate_limited", status: "failed" },
+      [
+        { code: "searching", detailCount: null },
+        { code: "failed", detailCount: null },
+      ],
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+    await expect(
+      runProgress(page).getByText(runStatus.failed, { exact: true }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-search-progress-dark-axe",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(page, testInfo, "sourcing-search-progress-dark");
+  });
+});

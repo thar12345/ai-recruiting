@@ -26,6 +26,8 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/company-suppression.spec.ts 'adds a person from the modal and keeps the list searchable' 'Suppression'
     run_selected playwright.config.ts e2e/sourcing-chat.spec.ts 'sends a message, shows the pending turn and settles the reply' 'Sourcing chat'
     run_selected playwright.config.ts e2e/sourcing-threads.spec.ts 'opens a second persona, keeps the two apart, then closes and restores it' 'Sourcing chats'
+    run_selected playwright.config.ts e2e/sourcing-approval.spec.ts 'approves the proposal, survives reload and the run starts' 'Sourcing approval'
+    run_selected playwright.config.ts e2e/sourcing-activation-journey.spec.ts 'a created Draft crosses Brain, proposal approval with time zone, search and saved candidate review' 'Sourcing activation journey'
     run_selected playwright.config.ts e2e/heyreach-export.spec.ts 'recovers a committed export whose response was lost without changing its bytes or history' 'Regenerate candidate CSV'
     run_selected playwright.config.ts e2e/outreach-publish.spec.ts 'publishes the chosen candidate, shows the stored batch and survives a reload' 'Publish eligibility'
     run_selected playwright.config.ts e2e/outreach-sending.spec.ts 'records a domain order without contacting a provider|renders the warmed state and still blocks on the other gates|reports Provena.s cap without offering a control' 'Sending capacity'

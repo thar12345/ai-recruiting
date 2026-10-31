@@ -307,10 +307,10 @@ test.describe("the Sourcing tab's chat", () => {
     await expect(company).toContainText("Acme Payments");
     await expect(company).toContainText("240 people");
     await expect(company).toContainText("Closest on product");
-    // A kind whose own screen has not landed draws a neutral line.
+    // The proposal is a card of its own: a section headed by its question.
     await expect(
-      log.getByText(components.placeholder.proposal, { exact: true }),
-    ).toBeVisible();
+      log.getByRole("region", { name: components.proposal.heading }),
+    ).toContainText("Find SDRs in New York.");
 
     const answered = page.waitForResponse(
       (response) =>
@@ -355,7 +355,7 @@ test.describe("the Sourcing tab's chat", () => {
       },
     ];
     await settleSourcingChatTurnV6(turn.jobId, {
-      agentReply: "Which locations count?",
+      agentReply: "I need one detail before I search.",
       components: [{ kind: "question_options", questions }],
       questions,
       turnIntent: "clarify",
@@ -364,11 +364,11 @@ test.describe("the Sourcing tab's chat", () => {
 
     const log = transcript(page);
     await expect(
-      log.getByText("Which locations count?", { exact: true }),
+      log.getByText("I need one detail before I search.", { exact: true }),
     ).toBeVisible();
-    await expect(
-      log.getByText(components.placeholder.questionOptions, { exact: true }),
-    ).toBeVisible();
+    // The questions are a radio group under their prompt.
+    const group = log.getByRole("group", { name: "Which locations count?" });
+    await expect(group.getByRole("radio")).toHaveCount(2);
     await expect(composer(page)).toBeEnabled();
     expect(await hasHorizontalOverflow(page)).toBe(false);
   });
@@ -678,7 +678,9 @@ test.describe("a chat made with the previous search", () => {
     ).toBeVisible();
     // The run's lifecycle line is a system turn: no Member bubble, one line.
     await expect(
-      log.getByText(components.placeholder.runStatus, { exact: true }),
+      log.getByText(components.runStatus.steps.searching.active, {
+        exact: true,
+      }),
     ).toBeVisible();
     // The locked notice is the transcript's last entry.
     await expect(
@@ -1098,7 +1100,9 @@ test.describe("the Sourcing tab's stored audit text", () => {
 
     const log = transcript(page);
     await expect(
-      log.getByText(components.placeholder.runStatus, { exact: true }),
+      log.getByText(components.runStatus.steps.searching.active, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       log.getByText(components.locked.crustEra, { exact: true }),
