@@ -45,6 +45,20 @@ export interface SeedSummary {
 
 type Row = Record<string, unknown>;
 
+/**
+ * Text and values the seed plants that must reach the audit partition only:
+ * the Exa query plan's query, the wording a Member's prompt and notes use to
+ * ask for an age and a gender, and the protected requirement's own label and
+ * evidence. The seeded check searches every other release file for them.
+ */
+export const seededProtectedStrings = Object.freeze({
+  notes: "Prefer women under 30",
+  promptText:
+    "Senior engineers who worked at Acme on payments, under 28, female.",
+  protectedLabel: "Under 40",
+  queryText: "senior engineers who worked at Acme on payments",
+});
+
 function seedError(step: string, detail?: string): Error {
   return new Error(
     `Training fixture seed failed at ${step}${detail === undefined ? "" : `: ${detail}`}.`,
@@ -125,6 +139,13 @@ function matchRequirements(
   employerKey: string,
 ): readonly Row[] {
   return [
+    {
+      closeness: 1,
+      evidence: evidenceDetail({ ageBasis: "graduation", estimatedAge: 33 }),
+      id: "under-40",
+      judgement: null,
+      status: "pass",
+    },
     {
       closeness: 1,
       evidence: evidenceDetail({ employer: employerKey }),
@@ -346,8 +367,18 @@ function specFor(provider: SeedProvider): Row {
         text: "has worked on payments infrastructure",
       },
     },
+    {
+      allowance: { max: 2, min: null },
+      id: "under-40",
+      label: seededProtectedStrings.protectedLabel,
+      origin: "member",
+      rule: { kind: "estimated_age", max: 40, min: null },
+    },
   ];
-  const notes = { answers: [], assumptions: [] };
+  const notes = {
+    answers: [],
+    assumptions: [seededProtectedStrings.notes],
+  };
   return provider === "exa"
     ? {
         definitions: [],
@@ -376,7 +407,7 @@ function queryPlan(): Row {
     variants: [
       {
         numResults: 25,
-        query: "senior engineers who worked at Acme on payments",
+        query: seededProtectedStrings.queryText,
       },
     ],
   };
@@ -495,9 +526,7 @@ async function insertScaffold(
       brainVersion,
       JSON.stringify(specFor(provider)),
       member,
-      provider === "exa"
-        ? "Senior engineers who worked at Acme on payments."
-        : null,
+      provider === "exa" ? seededProtectedStrings.promptText : null,
       provider === "exa" ? JSON.stringify(queryPlan()) : null,
     ],
   );
@@ -639,6 +668,7 @@ async function runScan(
   const passCounts = JSON.stringify([
     { id: "employer-acme", passedCount: matchCount },
     { id: "payments-infra", passedCount: 0 },
+    { id: "under-40", passedCount: matchCount },
   ]);
   const settled =
     provider === "exa"
@@ -1019,11 +1049,6 @@ export async function seedTrainingFixture(
   }
   const actor = { auth, member };
 
-  await inTransaction(client, "policies", async () => {
-    await recordPolicy(client, actor, allowedCompanyId, "allowed");
-    await recordPolicy(client, actor, deniedCompanyId, "denied");
-  });
-
   // A person is identified by profile URL across runs, so a rerun on a stack
   // that still holds an earlier seed must not reuse one: that would put one
   // person in two Roles and the split rules would drop a decision.
@@ -1050,7 +1075,12 @@ export async function seedTrainingFixture(
   ] as const;
   const scaffolds = new Map<string, Scaffold>();
   const runs: SeededRun[] = [];
+  // Inside the try: from here on, whatever fails must still revoke the Member.
   try {
+    await inTransaction(client, "policies", async () => {
+      await recordPolicy(client, actor, allowedCompanyId, "allowed");
+      await recordPolicy(client, actor, deniedCompanyId, "denied");
+    });
     for (const entry of plan) {
       const scaffold = await inTransaction(
         client,

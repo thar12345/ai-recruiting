@@ -17,17 +17,61 @@ set search_path = '';
 --
 -- The doors the turn runs through follow the envelope: the request door writes
 -- schemaVersion 6 and takes a free-text answer as {questionId, text} beside
--- {questionId, optionId}; the claim reports schema_version 6; completion writes
--- ai_runs.output_schema_version 6; the progress door takes the search-provider
--- labels, twelve tool calls (ten company lookups and two web searches) and,
--- through a new overload, the dollars spent so far. Each patched function keeps
--- its signature and is rewritten from its own current definition, refusing
--- unless every replaced fragment occurs the expected number of times.
+-- {questionId, optionId}; the claim reports the envelope version the turn's
+-- pinned prompt asks for (6 for v24, 5 for a turn requested under an earlier
+-- prompt, which still runs the earlier branch) and completion writes the same
+-- version to ai_runs.output_schema_version; the progress door takes the
+-- search-provider labels and twelve tool calls (ten company lookups and two web
+-- searches); a worker-only spend door adds the dollars one company lookup spent
+-- to the turn whatever state the turn is in, so a stopped, failed or retried
+-- turn keeps what it spent; and a proposal whose spec is unchanged but whose
+-- persona text is new writes a version. Each patched function keeps its
+-- signature and is rewritten from its own current definition, refusing unless
+-- every replaced fragment occurs the expected number of times.
 --
 -- schema_version 6 is a shape the deployed worker's claim mapper refuses, and a
 -- stored v6 question bundle is one the deployed web's workspace reader refuses,
 -- so the floor moves to this revision.
 -- ---------------------------------------------------------------------------
+
+create function private.sourcing_chat_prompt_envelope_version(p_output_schema jsonb)
+returns integer
+language sql
+immutable
+set search_path = ''
+as $function$
+  select case
+    when p_output_schema -> 'properties' -> 'schemaVersion' ->> 'const' = '6' then 6
+    else 5
+  end;
+$function$;
+
+comment on function private.sourcing_chat_prompt_envelope_version(jsonb) is
+  'PRO-484: the envelope version a message prompt asks the model for: 6 when its output schema pins schemaVersion 6, otherwise the earlier message envelope, 5.';
+
+revoke all privileges on function private.sourcing_chat_prompt_envelope_version(jsonb)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+create function private.sourcing_chat_run_envelope_version(p_ai_run_id uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select private.sourcing_chat_prompt_envelope_version(prompt_row.output_schema_json)
+  from app.ai_runs as run_row
+  join app.ai_prompt_versions as prompt_row on prompt_row.id = run_row.prompt_version_id
+  where run_row.id = p_ai_run_id;
+$function$;
+
+comment on function private.sourcing_chat_run_envelope_version(uuid) is
+  'PRO-484: the envelope version the prompt an AI run is pinned to asks for.';
+
+revoke all privileges on function private.sourcing_chat_run_envelope_version(uuid)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
 
 do $chat_turn_doors_v24$
 declare
@@ -150,21 +194,43 @@ begin
         1),
       ('private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text)',
         $m$'schemaVersion', case when p_kind = 'analysis' then 1 else 5 end,$m$,
-        $r$'schemaVersion', case when p_kind = 'analysis' then 1 else 6 end,$r$,
+        $r$'schemaVersion', case when p_kind = 'analysis' then 1 else private.sourcing_chat_prompt_envelope_version(prompt_record.output_schema_json) end,$r$,
         1),
-      -- claim: a message turn is read in envelope v6.
+      -- claim: a message turn is read in the envelope its pinned prompt asks for.
       ('private.claim_sourcing_chat_turn(uuid)',
         $m$    case when turn_record.kind = 'analysis' then 1 else 5 end,$m$,
-        $r$    case when turn_record.kind = 'analysis' then 1 else 6 end,$r$,
+        $r$    case when turn_record.kind = 'analysis' then 1 else private.sourcing_chat_prompt_envelope_version(prompt_row.output_schema_json) end,$r$,
         1),
       -- complete: the run records the envelope version it was answered in.
       ('private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb, text, integer, jsonb, text, jsonb, bigint)',
         $m$output_schema_version = case when turn_kind = 'analysis' then 1 else 5 end,$m$,
-        $r$output_schema_version = case when turn_kind = 'analysis' then 1 else 6 end,$r$,
+        $r$output_schema_version = case when turn_kind = 'analysis' then 1 else private.sourcing_chat_run_envelope_version(p_ai_run_id) end,$r$,
         1),
       ('private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb, text, integer, jsonb, text, jsonb, bigint)',
         $m$    output_schema_version = 5,$m$,
-        $r$    output_schema_version = 6,$r$,
+        $r$    output_schema_version = private.sourcing_chat_run_envelope_version(p_ai_run_id),$r$,
+        1),
+      -- complete: the lookups add their spend as they go, so completion never
+      -- lowers it; new persona text on an unchanged spec is a change.
+      ('private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb, text, integer, jsonb, text, jsonb, bigint)',
+        $m$cost_micro_usd = p_turn_cost_micro_usd,$m$,
+        $r$cost_micro_usd = greatest(turn_row.cost_micro_usd, p_turn_cost_micro_usd),$r$,
+        2),
+      ('private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb, text, integer, jsonb, text, jsonb, bigint)',
+        $m$  base_spec jsonb;$m$,
+        $r$  base_spec jsonb;
+  base_prompt_text text;$r$,
+        1),
+      ('private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb, text, integer, jsonb, text, jsonb, bigint)',
+        $m$  select version_row.filters_json into base_spec$m$,
+        $r$  select version_row.filters_json, version_row.prompt_text
+  into base_spec, base_prompt_text$r$,
+        1),
+      ('private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb, text, integer, jsonb, text, jsonb, bigint)',
+        $m$    or (turn_record.base_version_id is not null and base_spec = p_spec);$m$,
+        $r$    or (turn_record.base_version_id is not null and base_spec = p_spec
+      and (p_prompt_text is null
+        or p_prompt_text is not distinct from base_prompt_text));$r$,
         1),
       -- progress: the search-provider labels and twelve tool calls.
       ('private.record_sourcing_chat_turn_progress(uuid, uuid, text, text, integer, integer)',
@@ -201,13 +267,13 @@ end
 $chat_turn_doors_v24$;
 
 comment on function private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text) is
-  'PRO-484: records the turn with schemaVersion 6. An answer to a question bundle is {questionId, optionId} for an option of that question, or {questionId, text} (1 to 500 characters, no control characters) for a question that allows free text; answers_json stores {questionId, prompt, optionId, label, text} with exactly one of the option and the text set, and member_message is composed from the chosen label or the typed text. Everything else is as the PRO-467 door.';
+  'PRO-484: records the turn with the schemaVersion of the active prompt (6 for v24). An answer to a question bundle is {questionId, optionId} for an option of that question, or {questionId, text} (1 to 500 characters, no control characters) for a question that allows free text; answers_json stores {questionId, prompt, optionId, label, text} with exactly one of the option and the text set, and member_message is composed from the chosen label or the typed text. Everything else is as the PRO-467 door.';
 
 comment on function private.claim_sourcing_chat_turn(uuid) is
-  'Worker-only claim: a 180-second leased, claim-token-fenced attempt to answer one chat turn. Returns one row per Brain source line, plus up to ten prior succeeded turns oldest first, repeated on every row. schema_version is 1 for an analysis and, since PRO-484, 6 for a message (the search-provider envelope).';
+  'Worker-only claim: a 180-second leased, claim-token-fenced attempt to answer one chat turn. Returns one row per Brain source line, plus up to ten prior succeeded turns oldest first, repeated on every row. schema_version is 1 for an analysis and, since PRO-484, the envelope version the turn''s pinned prompt asks for for a message: 6 for the search-provider prompt, 5 for a turn requested under an earlier prompt.';
 
 comment on function private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb, text, integer, jsonb, text, jsonb, bigint) is
-  'PRO-481: completes a chat turn and stores its intent, envelope version, components, dollar cost and, when it saves a spec, the version''s prompt text and a copy of spec.queryPlan (refused unless identical to the spec''s own). PRO-484: ai_runs.output_schema_version is 6 for a message turn.';
+  'PRO-481: completes a chat turn and stores its intent, envelope version, components, dollar cost and, when it saves a spec, the version''s prompt text and a copy of spec.queryPlan (refused unless identical to the spec''s own). PRO-484: ai_runs.output_schema_version is the envelope version the run''s pinned prompt asks for (6 for v24), the turn''s dollar cost is never lowered by completion (the lookups add to it as they spend), and a spec identical to the base version is a change when the persona text it carries differs from the base version''s.';
 
 comment on function private.record_sourcing_chat_turn_progress(uuid, uuid, text, text, integer, integer) is
   'Worker-only. PRO-484 widens the label vocabulary with reading_context, looking_up_companies, searching_web, drafting_proposal and answering (no detail, like previewing_people) and the tool-call bound to twelve.';
@@ -223,13 +289,8 @@ alter table app.sourcing_chat_turns
     ])
   );
 
-create function private.record_sourcing_chat_turn_progress(
+create function private.record_sourcing_chat_turn_spend(
   p_job_id uuid,
-  p_claim_token uuid,
-  p_progress_label text,
-  p_progress_detail text,
-  p_tool_call_count integer,
-  p_credits_used_milli integer,
   p_cost_micro_usd bigint
 )
 returns table(outcome text)
@@ -237,37 +298,35 @@ language plpgsql
 security definer
 set search_path = ''
 as $function$
-declare
-  progress_outcome text;
 begin
-  if p_cost_micro_usd is null or p_cost_micro_usd < 0 then
+  if p_job_id is null or p_cost_micro_usd is null
+    or p_cost_micro_usd < 0 or p_cost_micro_usd > 10000000 then
     raise exception using errcode = '22023',
-      message = 'Sourcing chat turn progress input is invalid.';
+      message = 'Sourcing chat turn spend input is invalid.';
   end if;
 
-  select recorded.outcome into progress_outcome
-  from private.record_sourcing_chat_turn_progress(
-    p_job_id, p_claim_token, p_progress_label, p_progress_detail,
-    p_tool_call_count, p_credits_used_milli
-  ) as recorded;
+  update app.sourcing_chat_turns as turn_row
+  set cost_micro_usd = turn_row.cost_micro_usd + p_cost_micro_usd,
+    updated_at = pg_catalog.transaction_timestamp()
+  where turn_row.job_run_id = p_job_id
+    and turn_row.kind = 'message';
 
-  if progress_outcome = 'recorded' then
-    update app.sourcing_chat_turns as turn_row
-    set cost_micro_usd = greatest(turn_row.cost_micro_usd, p_cost_micro_usd)
-    where turn_row.job_run_id = p_job_id;
+  if not found then
+    return query select 'not_found'::text;
+    return;
   end if;
 
-  return query select progress_outcome;
+  return query select 'recorded'::text;
 end
 $function$;
 
-comment on function private.record_sourcing_chat_turn_progress(uuid, uuid, text, text, integer, integer, bigint) is
-  'Worker-only. PRO-484: the progress write plus the dollars the turn has spent with the search provider so far, in micro-USD, kept monotonically (greatest) so a failed turn keeps what it spent. The claim fence, the label and the call bounds are the six-argument door''s own.';
+comment on function private.record_sourcing_chat_turn_spend(uuid, bigint) is
+  'PRO-484, worker-only. Adds the dollars one company lookup spent with the search provider to the turn''s cost_micro_usd, in micro-USD, whatever state the turn is in: the provider was paid when it answered, so a stopped, taken-over, failed or retried turn keeps the spend, and the completion door never lowers it. Keyed by the job id like record_stopped_scan_page_spend. Not fenced by the claim token, by design.';
 
-revoke all privileges on function private.record_sourcing_chat_turn_progress(uuid, uuid, text, text, integer, integer, bigint)
+revoke all privileges on function private.record_sourcing_chat_turn_spend(uuid, bigint)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_backup;
-grant execute on function private.record_sourcing_chat_turn_progress(uuid, uuid, text, text, integer, integer, bigint)
+grant execute on function private.record_sourcing_chat_turn_spend(uuid, bigint)
 to provena_worker;
 
 do $prompt_v24$
@@ -422,7 +481,10 @@ begin
 
   if pg_catalog.pg_get_functiondef(
        'private.claim_sourcing_chat_turn(uuid)'::pg_catalog.regprocedure
-     ) not like '%then 1 else 6 end%'
+     ) not like '%sourcing_chat_prompt_envelope_version%'
+    or pg_catalog.pg_get_functiondef(
+       'private.complete_sourcing_chat_turn(uuid, uuid, uuid, jsonb, text, text, text, jsonb, jsonb, integer, integer, integer, jsonb, jsonb, jsonb, jsonb, jsonb, text, integer, jsonb, text, jsonb, bigint)'::pg_catalog.regprocedure
+     ) not like '%base_prompt_text%'
     or pg_catalog.pg_get_functiondef(
        'private.request_sourcing_chat_turn(uuid, uuid, uuid, text, text, uuid, uuid, jsonb, uuid, text)'::pg_catalog.regprocedure
      ) not like '%allowFreeText%'
@@ -447,15 +509,19 @@ begin
 
   if pg_catalog.has_function_privilege(
        'provena_web',
-       'private.record_sourcing_chat_turn_progress(uuid, uuid, text, text, integer, integer, bigint)',
+       'private.record_sourcing_chat_turn_spend(uuid, bigint)',
        'EXECUTE')
     or not pg_catalog.has_function_privilege(
        'provena_worker',
-       'private.record_sourcing_chat_turn_progress(uuid, uuid, text, text, integer, integer, bigint)',
+       'private.record_sourcing_chat_turn_spend(uuid, bigint)',
+       'EXECUTE')
+    or pg_catalog.has_function_privilege(
+       'provena_worker',
+       'private.sourcing_chat_prompt_envelope_version(jsonb)',
        'EXECUTE')
   then
     raise exception using errcode = '55000',
-      message = 'PRO-484: the progress cost door is not granted as intended.';
+      message = 'PRO-484: the spend door is not granted as intended.';
   end if;
 end
 $check$;

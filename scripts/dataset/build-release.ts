@@ -1,3 +1,4 @@
+import { queryPlanMentionsProtectedAttribute } from "@provena/contracts";
 import {
   coarsenInstantToDay,
   coarsenInstantToMonth,
@@ -10,6 +11,7 @@ import {
   partitionTrainingDatasetEvidence,
   partitionTrainingDatasetStrategyFilters,
   projectTrainingDatasetJudgeOutput,
+  pseudonymizeTrainingDatasetEmployerKeys,
   scrubTrainingDatasetFreeText,
   trainingDatasetEntityScopes,
   trainingDatasetScrubTerms,
@@ -203,8 +205,24 @@ interface RowContext {
 }
 
 interface Writer {
+  readonly audit: JsonRecord[];
   readonly freeTextDropped: Map<string, number>;
+  readonly protectedWording: { routed: number };
   readonly pseudonymize: TrainingDatasetPseudonymizer;
+}
+
+/** The pseudonym of the row a routed text came from, under its table's id scope. */
+function auditRowId(
+  writer: Writer,
+  table: TrainingDatasetClassifiedTable,
+  row: Row,
+): string {
+  const id = table.columns.find((column) => column.name === "id");
+  if (id?.disposition !== "pseudonymize") fail();
+  return writer.pseudonymize(
+    trainingDatasetEntityScopes.find((scope) => scope === id.scope) ?? fail(),
+    text(row, "id"),
+  );
 }
 
 /**
@@ -239,10 +257,23 @@ function classifiedValue(
         : coarsenInstantToMonth(value);
     case "gate": {
       if (value === null || value === undefined) return null;
-      const scrubbed = scrubTrainingDatasetFreeText(
-        typeof value === "string" ? value : fail(),
-        context.terms,
-      );
+      const raw = typeof value === "string" ? value : fail();
+      // Every free-text column obeys the audit rule for protected wording
+      // (owner decision D4): a Member's reason, a judge's explanation or a
+      // note that asks for an age or a gender is kept out of the features, and
+      // over-flagging costs the model only that one text.
+      if (mentionsProtectedAttribute(raw)) {
+        writer.protectedWording.routed += 1;
+        writer.audit.push({
+          kind: "protected_wording",
+          row_id: auditRowId(writer, table, row),
+          source: `${table.name}.${column.name}`,
+          split: context.split,
+          text: scrubTrainingDatasetFreeText(raw, context.terms).value,
+        });
+        return null;
+      }
+      const scrubbed = scrubTrainingDatasetFreeText(raw, context.terms);
       if (scrubbed.reason !== null) {
         increment(writer.freeTextDropped, `${table.name}.${column.name}`);
       }
@@ -337,6 +368,105 @@ function scrubClientEmployers(
         : requirement,
     ),
   };
+}
+
+/** The same matcher that refuses a query plan asking for an age or a gender. */
+function mentionsProtectedAttribute(value: string): boolean {
+  return queryPlanMentionsProtectedAttribute({ variants: [{ query: value }] });
+}
+
+interface QuarantinedWording {
+  readonly source: string;
+  readonly text: string;
+}
+
+/**
+ * Free text that asks for an age or a gender belongs in the audit partition
+ * only (owner decision D4), wherever the Member or the agent wrote it. The
+ * strategy filters' label, judgement, ranking, definition and note texts are
+ * moved when they hit the matcher, and every note when `routeAllNotes` (the
+ * version holds a protected requirement, and an assumption or an answer is
+ * where its wording would be restated). Returns the features without them.
+ */
+function quarantineProtectedWording(
+  features: unknown,
+  routeAllNotes: boolean,
+): { features: unknown; quarantined: QuarantinedWording[] } {
+  const quarantined: QuarantinedWording[] = [];
+  const route = (value: unknown, source: string, force: boolean): unknown => {
+    if (typeof value !== "string") return value;
+    if (!force && !mentionsProtectedAttribute(value)) return value;
+    quarantined.push({ source, text: value });
+    return null;
+  };
+  const routeRule = (rule: unknown, source: string): unknown => {
+    if (!isRecord(rule)) return rule;
+    if (rule.kind === "group" && Array.isArray(rule.rules)) {
+      return {
+        ...rule,
+        rules: rule.rules.map((child, index) =>
+          routeRule(child, `${source}.rules.${String(index)}`),
+        ),
+      };
+    }
+    return rule.kind === "judgement"
+      ? { ...rule, text: route(rule.text, `${source}.text`, false) }
+      : rule;
+  };
+  const eachRecord = (
+    value: unknown,
+    source: string,
+    transform: (entry: JsonRecord, entrySource: string) => JsonRecord,
+  ): unknown =>
+    Array.isArray(value)
+      ? value.map((entry, index) =>
+          isRecord(entry)
+            ? transform(entry, `${source}.${String(index)}`)
+            : entry,
+        )
+      : value;
+  if (!isRecord(features)) return { features, quarantined };
+  const routed: JsonRecord = { ...features };
+  if ("requirements" in routed) {
+    routed.requirements = eachRecord(
+      routed.requirements,
+      "requirements",
+      (entry, source) => ({
+        ...entry,
+        label: route(entry.label, `${source}.label`, false),
+        rule: routeRule(entry.rule, `${source}.rule`),
+      }),
+    );
+  }
+  if ("ranking" in routed) {
+    routed.ranking = eachRecord(routed.ranking, "ranking", (entry, source) => ({
+      ...entry,
+      text: route(entry.text, `${source}.text`, false),
+    }));
+  }
+  if ("definitions" in routed) {
+    routed.definitions = eachRecord(
+      routed.definitions,
+      "definitions",
+      (entry, source) => ({
+        ...entry,
+        name: route(entry.name, `${source}.name`, false),
+      }),
+    );
+  }
+  if (isRecord(routed.notes)) {
+    routed.notes = Object.fromEntries(
+      Object.entries(routed.notes).map(([key, value]) => [
+        key,
+        Array.isArray(value)
+          ? value.map((note, index) =>
+              route(note, `notes.${key}.${String(index)}`, routeAllNotes),
+            )
+          : route(value, `notes.${key}`, routeAllNotes),
+      ]),
+    );
+  }
+  return { features: routed, quarantined };
 }
 
 function profileTermsByPerson(profiles: readonly Row[]): Map<string, string[]> {
@@ -437,7 +567,9 @@ export function buildTrainingDatasetRelease(
   const table = (name: string) =>
     classification.tables.find((entry) => entry.name === name) ?? fail();
   const writer: Writer = {
+    audit: [],
     freeTextDropped: new Map(),
+    protectedWording: { routed: 0 },
     pseudonymize: createTrainingDatasetPseudonymizer(hmac),
   };
   const pseudonymize = writer.pseudonymize;
@@ -757,7 +889,7 @@ export function buildTrainingDatasetRelease(
   const emit = (path: string, row: JsonRecord) => {
     (files.get(path) ?? fail()).push(row);
   };
-  const audit: JsonRecord[] = [];
+  const audit = writer.audit;
 
   // Strategy versions first: their protected requirement ids drive evidence.
   const protectedRequirements = new Map<string, readonly string[]>();
@@ -778,6 +910,18 @@ export function buildTrainingDatasetRelease(
         dropped += 1;
       },
     );
+    const protectedVersion = partition.audit.rules.length > 0;
+    const wording = quarantineProtectedWording(features, protectedVersion);
+    const promptText = optionalText(version, "prompt_text");
+    const promptRouted =
+      promptText !== null &&
+      (protectedVersion || mentionsProtectedAttribute(promptText));
+    if (promptRouted) {
+      wording.quarantined.push({
+        source: "prompt_text",
+        text: promptText,
+      });
+    }
     increment(
       writer.freeTextDropped,
       "app.strategy_versions.filters_json",
@@ -794,12 +938,26 @@ export function buildTrainingDatasetRelease(
           version,
           { split, terms: clientTerms },
           {
-            filters_json: features,
+            filters_json: wording.features,
+            ...(promptRouted ? { prompt_text: null } : {}),
           },
         ),
         split,
       ),
     );
+    for (const entry of wording.quarantined) {
+      // Scrubbed like the feature text it replaces: the audit partition may
+      // hold a protected value, never a name or a contact.
+      const scrubbed = scrubTrainingDatasetFreeText(entry.text, clientTerms);
+      writer.protectedWording.routed += 1;
+      audit.push({
+        kind: "protected_wording",
+        source: entry.source,
+        split,
+        strategy_version_id: pseudonymize("strategy_version", versionId),
+        text: scrubbed.value,
+      });
+    }
     for (const rule of partition.audit.rules) {
       audit.push({
         kind: "rule",
@@ -1151,7 +1309,10 @@ export function buildTrainingDatasetRelease(
     const profile =
       overlayIndex === null
         ? null
-        : (generalized.profiles[overlayIndex] ?? fail());
+        : pseudonymizeTrainingDatasetEmployerKeys(
+            generalized.profiles[overlayIndex] ?? fail(),
+            hmac,
+          );
     emit(profileTable.output ?? fail(), {
       ...withSplit(
         writeRow(
@@ -1213,6 +1374,7 @@ export function buildTrainingDatasetRelease(
     ["outcomeRowsExcludedByConsent", outcomeRowsExcludedByConsent],
     ["personCrossSplitOverlap", personCrossSplitOverlap],
     ["profilesRedacted", profilesRedacted],
+    ["protectedWordingRouted", writer.protectedWording.routed],
     ["projectionVersionMismatch", projectionVersionMismatch],
     ["rootIncompleteDecisions", source.rootIncompleteDecisions],
     ["samplesExcludedByConsent", allSamples.length - samples.length],

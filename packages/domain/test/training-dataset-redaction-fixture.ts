@@ -11,6 +11,7 @@ import {
   partitionTrainingDatasetEvidence,
   partitionTrainingDatasetStrategyFilters,
   projectTrainingDatasetJudgeOutput,
+  pseudonymizeTrainingDatasetEmployerKeys,
   scrubTrainingDatasetFreeText,
   trainingDatasetEntityScopes,
   trainingDatasetRedactionVersion,
@@ -163,7 +164,9 @@ export function runRedactionFixture(input: RedactionFixtureInput): unknown {
     ),
     profiles: {
       pastTitlesSuppressed: generalized.pastTitlesSuppressed,
-      profiles: generalized.profiles,
+      profiles: generalized.profiles.map((profile) =>
+        pseudonymizeTrainingDatasetEmployerKeys(profile, hmac),
+      ),
       scrubbedFieldCounts: profileOverlays.map(
         ({ overlay }) => overlay.scrubbedFieldCount,
       ),

@@ -11,6 +11,9 @@ export type SourcingExaRunQueryExecutor = (
   ...values: readonly unknown[]
 ) => Promise<unknown>;
 
+/** The longest cooldown `private.record_exa_rate_cooldown` accepts. */
+const maximumCooldownMilliseconds = 3_600_000;
+
 type ErrorFactory = () => Error;
 
 const uuidPattern =
@@ -356,15 +359,21 @@ export function createSourcingExaRunRepository(
         if (
           admissionId === null ||
           !Number.isSafeInteger(command.retryAfterMs) ||
-          command.retryAfterMs < 0 ||
-          command.retryAfterMs > 3_600_000
+          command.retryAfterMs < 0
         ) {
           return;
         }
+        // The adapter reads a Retry-After of up to a day, the door holds the
+        // gate for at most an hour: a longer one is held for that hour, not
+        // dropped, so the gate still fails closed.
+        const retryAfterMs = Math.min(
+          command.retryAfterMs,
+          maximumCooldownMilliseconds,
+        );
         await execute`
           select private.record_exa_rate_cooldown(
             ${admissionId}::pg_catalog.uuid,
-            ${command.retryAfterMs}::pg_catalog.int4
+            ${retryAfterMs}::pg_catalog.int4
           )
         `;
       } catch {

@@ -899,6 +899,31 @@ describe("persistence and suppression before storage", () => {
   });
 });
 
+describe("a lease that runs out after the request was sent", () => {
+  it("reports the cost the worker knows when the persist answers lease_expired, and answers busy", async () => {
+    const database = createDatabase(specFor(threeVariants), {
+      persistChunk: () => ({
+        identityConflictCount: null,
+        outcome: "lease_expired",
+        persistedCount: null,
+        runDuplicateCount: null,
+        suppressedBeforeStorageCount: null,
+      }),
+    });
+    const results = await scan(
+      database,
+      scriptedSearch(accepted(rows(1, 3), 9_000)),
+    );
+    expect(results).toEqual([{ outcome: "busy" }]);
+    expect(database.state.settles).toHaveLength(1);
+    expect(database.state.settles[0]).toMatchObject({
+      costMicroUsd: 9_000,
+      cursorState: "unreported",
+      outcome: "persisted",
+    });
+  });
+});
+
 describe("what a step returns", () => {
   it("carries counts per quarantine reason and nothing from a profile", async () => {
     const database = createDatabase(specFor(threeVariants));
@@ -1146,6 +1171,76 @@ describe("company facts for an Exa page", () => {
     expect(providers.every((provider) => provider === "exa")).toBe(true);
     for (const row of database.state.persisted) {
       expect(row.band).toBe("match");
+    }
+  });
+
+  it("stops the page's lookups at a refused one, settles the page persisted and reads the unlooked employers as unverified", async () => {
+    const database = createDatabase(fundedSpec());
+    const requests: string[] = [];
+    const { ports } = companyFactsPorts();
+    const refused: SourcingCompanyLookupPort = {
+      lookup: async (request) => {
+        requests.push(request.query);
+        return {
+          dispatched: true,
+          errorCode: "provider_rate_limited",
+          metadata: {
+            costMicroUsd: null,
+            requestId: null,
+            retryAfterMs: 4_000,
+          },
+          outcome: "failed",
+          retryable: true,
+        };
+      },
+      provider: "exa",
+    };
+    // Three people, three employers: without a halt the scan, which looks
+    // companies up one at a time, would go on to the second and third.
+    const people = [1, 2, 3].map((number) => {
+      const row = personRow(number);
+      return {
+        ...row,
+        entity: {
+          ...row.entity!,
+          workHistory: [
+            {
+              ...row.entity!.workHistory![0]!,
+              company: {
+                id: `synthetic-company-${String(number)}`,
+                name: `Employer ${String(number)} Synthetic`,
+              },
+            },
+          ],
+        },
+      };
+    });
+
+    const results = await scan(database, scriptedSearch(accepted(people)), {
+      companyFacts: ports,
+      companyLookup: refused,
+      maximumOrdinal: 1,
+    });
+
+    expect(requests).toEqual(["Employer 1 Synthetic"]);
+    expect(
+      database.state.admitCalls.filter(
+        (call) => call.endpoint === "company_search",
+      ),
+    ).toHaveLength(1);
+    expect(database.state.cooldowns).toEqual([
+      { admissionId: database.state.pages[0]!.id, retryAfterMs: 4_000 },
+    ]);
+    // The refusal fails the lookups, not the run: the page settles with the
+    // search's price and its rows are kept, none confirmed on an employer fact
+    // that was never read.
+    expect(results).toEqual([expect.objectContaining({ outcome: "continue" })]);
+    expect(database.state.settles).toEqual([
+      expect.objectContaining({ costMicroUsd: 7_000, outcome: "persisted" }),
+    ]);
+    expect(database.state.persisted).toHaveLength(3);
+    for (const row of database.state.persisted) {
+      expect(row.band).not.toBe("match");
     }
   });
 

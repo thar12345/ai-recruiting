@@ -1911,6 +1911,7 @@ export {
   fillGroundedSourcingSpecCompanyNames,
   knownSourcingSpecCompanyIds,
   knownSourcingSpecV2CompanyIds,
+  knownSourcingSpecV2CompanyNames,
   normalizeSourcingChecklistPredicateShape,
   ungroundedSourcingSpecCompanyIds,
   ungroundedSourcingSpecV2CompanyIds,
@@ -1930,6 +1931,7 @@ export {
   type SourcingChatToolOutput,
   type SourcingChatToolSet,
   type SourcingChatTurnPreviewState,
+  type SourcingChatTurnSpendPort,
 } from "./sourcing-chat-tools.ts";
 export {
   unavailableSourcingResolve,

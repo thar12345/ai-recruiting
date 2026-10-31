@@ -133,6 +133,9 @@ function databaseHandle(
     failSourcingChatTurn: vi.fn(),
     recordExaCompanyLookupCooldown: vi.fn(),
     recordSourcingChatTurnProgress: vi.fn(),
+    recordSourcingChatTurnSpend: vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" }),
     recordSourcingSystemTurn: vi.fn(),
     requestSourcingChatTurn: vi.fn(),
     stopSourcingChatTurn: vi.fn(),

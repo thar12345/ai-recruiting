@@ -223,6 +223,9 @@ function port(
       versionNumber: 1,
     }),
     recordExaCompanyLookupCooldown: vi.fn().mockResolvedValue(undefined),
+    recordSourcingChatTurnSpend: vi
+      .fn()
+      .mockResolvedValue({ outcome: "recorded" }),
     recordSourcingSystemTurn: vi.fn().mockResolvedValue(null),
     ...doorOverrides,
   };

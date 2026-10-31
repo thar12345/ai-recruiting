@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,6 +16,7 @@ import {
   trainingDatasetHmac,
 } from "./pseudonym-key.js";
 import {
+  seededProtectedStrings,
   seedTrainingFixture,
   type SeedSummary,
 } from "./seed-training-fixture.js";
@@ -80,6 +81,78 @@ function readJsonl(root: string, relativePath: string): JsonRow[] {
 
 function isRecord(value: unknown): value is JsonRow {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const auditPath = "audit/protected_attributes.jsonl";
+
+/**
+ * The protected values the seed planted must be in the audit partition, with
+ * the provider on its evidence rows and the query plan's structure, and
+ * nowhere else in the release. Names no value, only the expectation.
+ */
+function assertAuditPartition(root: string): void {
+  const audit = readJsonl(root, auditPath);
+  const ofKind = (kind: string) => audit.filter((row) => row.kind === kind);
+  check(ofKind("rule").length > 0, "the audit has no protected rule");
+  const evidence = ofKind("evidence");
+  const providers = new Set(
+    evidence.map((row) =>
+      isRecord(row.evidence) ? (row.evidence.provider ?? null) : undefined,
+    ),
+  );
+  check(
+    providers.has("exa") && providers.has(null),
+    "the audit evidence rows do not carry a provider for both eras",
+  );
+  check(
+    ofKind("query_plan").some(
+      (row) =>
+        isRecord(row.query_plan) &&
+        typeof row.query_plan.variantCount === "number" &&
+        Array.isArray(row.query_plan.numResults),
+    ),
+    "the audit has no query plan structure",
+  );
+  const wording = ofKind("protected_wording");
+  const sources = wording.map((row) => String(row.source));
+  check(
+    sources.includes("prompt_text") &&
+      sources.some((source) => source.startsWith("notes.")),
+    "the audit lacks the routed prompt text or notes",
+  );
+
+  const sensitive = [
+    seededProtectedStrings.queryText,
+    seededProtectedStrings.promptText,
+    seededProtectedStrings.notes,
+    seededProtectedStrings.protectedLabel,
+    "estimated_age",
+    "under 28",
+    "female",
+    '"estimatedAge":33',
+    '"ageBasis":"graduation"',
+  ];
+  for (const file of listJsonl(root)) {
+    if (file === auditPath) continue;
+    const content = readFileSync(path.join(root, file), "utf8").toLowerCase();
+    check(
+      sensitive.every((value) => !content.includes(value.toLowerCase())),
+      "a protected value or the query text is outside the audit partition",
+    );
+  }
+}
+
+function listJsonl(root: string, directory = ""): string[] {
+  return readdirSync(path.join(root, directory), { withFileTypes: true })
+    .flatMap((entry) => {
+      const relative = path.posix.join(directory, entry.name);
+      return entry.isDirectory()
+        ? listJsonl(root, relative)
+        : entry.name.endsWith(".jsonl")
+          ? [relative]
+          : [];
+    })
+    .sort();
 }
 
 export interface BundleCounts {
@@ -180,7 +253,10 @@ export function assertSeededBundle(
         Array.isArray(employment) &&
         employment.length > 0 &&
         employment.every(
-          (entry) => isRecord(entry) && typeof entry.employerKey === "string",
+          (entry) =>
+            isRecord(entry) &&
+            typeof entry.employerKey === "string" &&
+            /^[0-9a-f]{32}$/u.test(entry.employerKey),
         )
       );
     }),
@@ -219,6 +295,8 @@ export function assertSeededBundle(
     readJsonl(root, "calibration/samples.jsonl").length > 0,
     "no calibration sample was exported",
   );
+
+  assertAuditPartition(root);
 
   const files = rowCounts.files;
   check(isRecord(files), "the manifest has no per-file counts");

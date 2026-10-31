@@ -10,7 +10,7 @@
 -- the only search.
 begin;
 
-select plan(136);
+select plan(149);
 
 -- ---------------------------------------------------------------------------
 -- Structure
@@ -670,6 +670,126 @@ from private.persist_sourcing_run_chunk(
 select is(:'canon_url_suppressed_before_storage_count'::text, '1',
   'a URL-suppressed profile is matched through a differently cased, slash-suffixed spelling');
 
+-- A person stored through one provider and returned by the other, or by the
+-- same provider under a changed vanity URL, gains the new identifier beside
+-- the primary one they already have instead of raising on
+-- person_identifiers_one_primary_idx, which allows one primary per person and
+-- kind whatever the provider.
+create function pg_temp.seed_known_person(
+  p_person uuid, p_name text, p_connection uuid, p_provider_id text, p_url text
+) returns void language sql as $fn$
+  insert into app.people (id, full_name) values (p_person, p_name);
+  insert into app.person_identifiers (
+    person_id, kind, provider_connection_id, raw_value, normalized_value,
+    is_primary, first_seen_at, last_seen_at
+  ) values
+    (p_person, 'provider_person_id', p_connection, p_provider_id, p_provider_id,
+     true, pg_catalog.now(), pg_catalog.now()),
+    (p_person, 'linkedin_url', null, p_url, p_url, true, pg_catalog.now(), pg_catalog.now());
+$fn$;
+
+select pg_temp.seed_known_person('00000000-0000-4000-8000-000000024401', 'Crust First',
+  :'crust_connection_id'::uuid, 'crust-first-1', 'https://www.linkedin.com/in/crust-first');
+
+select persisted_count, identity_conflict_count, run_duplicate_count
+from private.persist_sourcing_run_chunk(
+  :'exa_job_id'::uuid, :'exa_page1_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(40, 'exa-first-1',
+    'https://www.linkedin.com/in/crust-first', 'Crust First')),
+  :'exa_connection_id'::uuid
+) \gset known_crust_
+
+select is(
+  :'known_crust_persisted_count'::text || ':' || :'known_crust_identity_conflict_count'::text
+    || ':' || :'known_crust_run_duplicate_count'::text,
+  '1:0:0',
+  'a person first stored through Crust and returned by Exa with the same URL and a new Exa id persists'
+);
+
+select is(
+  (select pg_catalog.string_agg(
+      (identifier_row.provider_connection_id = :'exa_connection_id'::uuid)::text
+        || ':' || identifier_row.is_primary::text,
+      ',' order by identifier_row.provider_connection_id = :'exa_connection_id'::uuid)
+    from app.person_identifiers as identifier_row
+    where identifier_row.person_id = '00000000-0000-4000-8000-000000024401'
+      and identifier_row.kind = 'provider_person_id'),
+  'false:true,true:false',
+  'the Crust id stays primary and the Exa id is stored beside it as a non-primary identifier'
+);
+
+select pg_temp.seed_known_person('00000000-0000-4000-8000-000000024402', 'Vanity Change',
+  :'exa_connection_id'::uuid, 'exa-vanity-1', 'https://www.linkedin.com/in/vanity-old');
+
+select persisted_count, identity_conflict_count
+from private.persist_sourcing_run_chunk(
+  :'exa_job_id'::uuid, :'exa_page1_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(41, 'exa-vanity-1',
+    'https://www.linkedin.com/in/vanity-new', 'Vanity Change')),
+  :'exa_connection_id'::uuid
+) \gset known_exa_
+
+select is(
+  :'known_exa_persisted_count'::text || ':' || :'known_exa_identity_conflict_count'::text || ':'
+    || (select pg_catalog.string_agg(identifier_row.normalized_value || '=' || identifier_row.is_primary::text,
+          ',' order by identifier_row.normalized_value)
+        from app.person_identifiers as identifier_row
+        where identifier_row.person_id = '00000000-0000-4000-8000-000000024402'
+          and identifier_row.kind = 'linkedin_url'),
+  '1:0:https://www.linkedin.com/in/vanity-new=false,https://www.linkedin.com/in/vanity-old=true',
+  'a known Exa id returned under a changed vanity URL persists and keeps the old URL as the primary'
+);
+
+insert into app.company_suppressions (
+  id, company_id, person_id, reason, source_type, is_active,
+  created_by_actor_kind, created_by_member_id
+) values ('00000000-0000-4000-8000-000000024395', '00000000-0000-4000-8000-000000024321',
+  '00000000-0000-4000-8000-000000024402', 'client_dnc', 'cpl_manual', true, 'member',
+  '00000000-0000-4000-8000-000000024311');
+
+select is(
+  private.find_suppression_by_linkedin_url('00000000-0000-4000-8000-000000024321',
+    'https://www.linkedin.com/in/vanity-new'),
+  '00000000-0000-4000-8000-000000024395'::uuid,
+  'the changed URL is found through its person, so a later suppression of that person covers both spellings'
+);
+
+select pg_temp.seed_known_person('00000000-0000-4000-8000-000000024403', 'Suppressed Vanity',
+  :'exa_connection_id'::uuid, 'exa-vanity-2', 'https://www.linkedin.com/in/suppressed-old');
+
+insert into app.company_suppressions (
+  id, company_id, person_id, reason, source_type, is_active,
+  created_by_actor_kind, created_by_member_id
+) values ('00000000-0000-4000-8000-000000024396', '00000000-0000-4000-8000-000000024321',
+  '00000000-0000-4000-8000-000000024403', 'client_dnc', 'cpl_manual', true, 'member',
+  '00000000-0000-4000-8000-000000024311');
+
+select suppressed_before_storage_count, persisted_count
+from private.persist_sourcing_run_chunk(
+  :'exa_job_id'::uuid, :'exa_page1_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(42, 'exa-vanity-2',
+    'https://www.linkedin.com/in/suppressed-new', 'Suppressed Vanity')),
+  :'exa_connection_id'::uuid
+) \gset known_suppressed_
+
+select is(
+  :'known_suppressed_suppressed_before_storage_count'::text || ':'
+    || :'known_suppressed_persisted_count'::text,
+  '1:0',
+  'a suppressed known person returned under a changed vanity URL is dropped before storage'
+);
+
+select is(
+  (select pg_catalog.count(*)::text from app.person_identifiers as identifier_row
+    where identifier_row.person_id = '00000000-0000-4000-8000-000000024403')
+  || ':' || (select pg_catalog.count(*)::text from app.person_profile_snapshots as snapshot_row
+    where snapshot_row.person_id = '00000000-0000-4000-8000-000000024403')
+  || ':' || (select pg_catalog.count(*)::text from app.sourcing_run_results as result_row
+    where result_row.person_id = '00000000-0000-4000-8000-000000024403'),
+  '2:0:0',
+  'the dropped row writes no identifier, snapshot or result for the suppressed person'
+);
+
 select throws_ok(
   pg_catalog.format($sql$select * from private.persist_sourcing_run_chunk(
     %L::uuid, %L::uuid, %L::jsonb, %L::uuid)$sql$,
@@ -1048,6 +1168,50 @@ select is(:'revoked_wrapper_outcome'::text || ':' || :'revoked_wrapper_persisted
 select is(:'revoked_bound_outcome'::text, 'connection_unavailable',
   'the door that takes a connection refuses a revoked one');
 
+-- The Crust door has the same exposure: a person Exa stored first, and a
+-- person Crust returns under a changed vanity URL.
+select pg_temp.seed_known_person('00000000-0000-4000-8000-000000024404', 'Exa First',
+  :'exa_connection_id'::uuid, 'exa-first-2', 'https://www.linkedin.com/in/exa-first');
+
+select persisted_count, identity_conflict_count
+from private.persist_sourcing_run_chunk(
+  :'crust_job_id'::uuid, :'crust_page_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(20, 'crust-after-exa-1',
+    'https://www.linkedin.com/in/exa-first', 'Exa First')),
+  :'crust_connection_id'::uuid
+) \gset exa_first_
+
+select is(
+  :'exa_first_persisted_count'::text || ':' || :'exa_first_identity_conflict_count'::text || ':'
+    || (select pg_catalog.string_agg(identifier_row.normalized_value || '=' || identifier_row.is_primary::text,
+          ',' order by identifier_row.normalized_value)
+        from app.person_identifiers as identifier_row
+        where identifier_row.person_id = '00000000-0000-4000-8000-000000024404'
+          and identifier_row.kind = 'provider_person_id'),
+  '1:0:crust-after-exa-1=false,exa-first-2=true',
+  'a person Exa stored first and Crust returns persists, and the Exa id stays the primary'
+);
+
+select pg_temp.seed_known_person('00000000-0000-4000-8000-000000024405', 'Crust Vanity',
+  :'crust_connection_id'::uuid, 'crust-vanity-1', 'https://www.linkedin.com/in/crust-vanity-old');
+
+select persisted_count, identity_conflict_count
+from private.persist_sourcing_run_chunk(
+  :'crust_job_id'::uuid, :'crust_page_claim_token'::uuid,
+  pg_catalog.jsonb_build_array(pg_temp.exa_row(21, 'crust-vanity-1',
+    'https://www.linkedin.com/in/crust-vanity-new', 'Crust Vanity')),
+  :'crust_connection_id'::uuid
+) \gset crust_vanity_
+
+select is(
+  :'crust_vanity_persisted_count'::text || ':' || :'crust_vanity_identity_conflict_count'::text || ':'
+    || (select pg_catalog.count(*)::text from app.person_identifiers as identifier_row
+        where identifier_row.person_id = '00000000-0000-4000-8000-000000024405'
+          and identifier_row.kind = 'linkedin_url' and identifier_row.is_primary),
+  '1:0:1',
+  'a known Crust id returned under a changed vanity URL persists and keeps one primary URL'
+);
+
 select outcome
 from private.settle_sourcing_run_page(
   :'crust_job_id'::uuid, :'crust_page_claim_token'::uuid, :'crust_page_page_id'::uuid,
@@ -1382,6 +1546,75 @@ select is(
       'memberMessage', 'Find senior engineers from Acme',
       'agentReply', 'Here is a proposal.', 'questions', null, 'answers', null))),
   'the recent turns the agent sees leave out a system turn that sits between them'
+);
+
+-- The locked rule is a real boolean for every kind of current version: a legacy
+-- spec with no kind or schemaVersion compares to null, and must still lock the
+-- thread rather than answer null; a thread with no version yet is not locked.
+create function pg_temp.locked_for_spec(
+  p_n integer, p_filters jsonb
+) returns text language plpgsql as $fn$
+declare
+  strategy_value uuid := ('00000000-0000-4000-8000-0000000244' || pg_catalog.lpad(p_n::text, 2, '0'))::uuid;
+  version_value uuid := ('00000000-0000-4000-8000-0000000245' || pg_catalog.lpad(p_n::text, 2, '0'))::uuid;
+  job_value uuid;
+  answer text;
+begin
+  insert into app.strategies (id, role_id, current_version_id, latest_approved_version_id)
+  values (strategy_value, '00000000-0000-4000-8000-000000024331',
+    case when p_filters is null then null else version_value end, null);
+  if p_filters is not null then
+    insert into app.strategy_versions (
+      id, strategy_id, version_number, source, role_brain_version_id, filters_json,
+      filters_display_text, criteria_display_text, change_reason,
+      created_by_member_id, prompt_text, query_plan_json
+    ) values (
+      version_value, strategy_value, 1, 'human_edit'::app.strategy_version_source,
+      '00000000-0000-4000-8000-000000024342', p_filters,
+      'Synthetic', 'Synthetic', 'Synthetic locked-rule fixture.',
+      '00000000-0000-4000-8000-000000024311', null, null);
+  end if;
+  select requested.job_id into job_value
+  from private.request_sourcing_chat_turn(
+    '00000000-0000-4000-8000-000000024311', '00000000-0000-4000-8000-000000024301',
+    '00000000-0000-4000-8000-000000024331', 'Find engineers',
+    'exa-locked-rule-' || p_n::text, pg_catalog.gen_random_uuid(), null, null,
+    strategy_value, 'message') as requested;
+  select claimed.outcome || ':' || coalesce(claimed.locked::text, '<null>')
+  into answer
+  from private.claim_sourcing_chat_turn_v2(job_value) as claimed;
+  return answer;
+end
+$fn$;
+
+select is(
+  pg_temp.locked_for_spec(1, '{"filters":{"pool":[]},"requirements":[]}'::jsonb),
+  'claimed:true',
+  'a legacy spec with no kind or schemaVersion locks the thread with a real boolean'
+);
+
+select is(
+  pg_temp.locked_for_spec(2, '{"schemaVersion":2,"filters":{"pool":[]}}'::jsonb),
+  'claimed:true',
+  'a spec with a schemaVersion of 2 but no kind is not a checklist v2 spec and locks the thread'
+);
+
+select is(
+  pg_temp.locked_for_spec(3, '{"kind":"checklist","schemaVersion":1,"filters":{"pool":[]},"requirements":[]}'::jsonb),
+  'claimed:true',
+  'a checklist v1 spec locks the thread'
+);
+
+select is(
+  pg_temp.locked_for_spec(4, '{"kind":"checklist","schemaVersion":2,"filters":{"pool":[]},"requirements":[]}'::jsonb),
+  'claimed:false',
+  'a checklist v2 spec with no search run does not lock the thread'
+);
+
+select is(
+  pg_temp.locked_for_spec(5, null),
+  'claimed:false',
+  'a thread with no version yet is not locked'
 );
 
 -- A system turn is not part of the conversation: it never makes a pending

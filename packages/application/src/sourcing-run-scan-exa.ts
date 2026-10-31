@@ -515,8 +515,13 @@ export async function runExaSourcingScanPage(
       // A stale claim can mean the Member stopped the run while the request
       // was in flight; the provider charged for it all the same, so the
       // settlement is still offered, and the database records the dollars
-      // only for a stopped run.
-      if (chunkResult.outcome === "stale") {
+      // for a stopped run. A lease that ran out is offered it too: the
+      // database records the cost the worker already knows against the page
+      // the next claim will end as ambiguous.
+      if (
+        chunkResult.outcome === "stale" ||
+        chunkResult.outcome === "lease_expired"
+      ) {
         await store.settleExaSourcingRunPage({
           claimToken: claim.claimToken,
           costMicroUsd,

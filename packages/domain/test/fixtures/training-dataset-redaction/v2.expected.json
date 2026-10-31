@@ -55,7 +55,7 @@
         "currentCompanyName": "Northwind Analytics",
         "currentEmployment": [
           {
-            "employerKey": "5001",
+            "employerKey": "31687a4fda77236f64b021f3f479ebab",
             "employerName": "Northwind Analytics",
             "endDate": null,
             "startDate": { "precision": "month", "value": "2023-03" },
@@ -65,7 +65,7 @@
         "currentTitle": "senior software engineer",
         "pastEmployment": [
           {
-            "employerKey": "5002",
+            "employerKey": "32687be2db77250265b02386f579ed3e",
             "employerName": "Contoso Labs",
             "endDate": { "precision": "month", "value": "2023-02" },
             "startDate": { "precision": "month", "value": "2019-07" },
@@ -93,7 +93,7 @@
         "currentCompanyName": "Northwind Analytics",
         "currentEmployment": [
           {
-            "employerKey": "5001",
+            "employerKey": "31687a4fda77236f64b021f3f479ebab",
             "employerName": "Northwind Analytics",
             "endDate": null,
             "startDate": { "precision": "month", "value": "2022-05" },
@@ -127,7 +127,7 @@
         "currentTitle": "senior software engineer",
         "pastEmployment": [
           {
-            "employerKey": "5002",
+            "employerKey": "32687be2db77250265b02386f579ed3e",
             "employerName": "Contoso Labs",
             "endDate": null,
             "startDate": null,
@@ -141,7 +141,7 @@
         "currentCompanyName": "Fabrikam",
         "currentEmployment": [
           {
-            "employerKey": "5003",
+            "employerKey": "33687d75dc77269566b02519f679eed1",
             "employerName": "Fabrikam",
             "endDate": null,
             "startDate": { "precision": "month", "value": "2024-01" },
@@ -164,7 +164,7 @@
         "currentCompanyName": "Northwind Analytics",
         "currentEmployment": [
           {
-            "employerKey": "exa-company-5001",
+            "employerKey": "31fca7477f8576e78d3cea13305af20b",
             "employerName": "Northwind Analytics",
             "endDate": null,
             "startDate": { "precision": "month", "value": "2022-05" },

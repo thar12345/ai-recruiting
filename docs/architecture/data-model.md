@@ -370,14 +370,19 @@ Protection layers:
    dropped when they match personal data or a name token. Candidate names and
    client Company names and domains are read only to scrub them. Redaction
    version 2 reads a stored profile of any schema version 1 to 5 through its
-   own provider-neutral reader: an employer is a string `employerKey` (a Crust
-   company id or an Exa company id), a school keeps its scrubbed `degree` and
-   year dates, and a version outside 1 to 5 fails the export. Decision context
+   own provider-neutral reader: an employer is a `employerKey`, the provider
+   id namespaced by provider and then pseudonymised under the `employer`
+   scope (it is null when the employer's name was scrubbed), a school keeps its
+   scrubbed `degree` and year dates, and a version outside 1 to 5 fails the
+   export. Decision context
    version 3 (the chat) keeps its ten keys with the turn and prompt version
    pseudonymised. Checklist evidence version 7 keeps `provider` and
    `profileSchemaVersion` in features and marks each audit row with its
    provider. A spec v2 `queryPlan` never becomes a feature: only its variant
-   count and `numResults` reach the audit partition. Each release is one
+   count and `numResults` reach the audit partition. Free text that asks for an age or a gender (a
+   strategy version's `prompt_text`, notes, labels, ranking and judgement texts,
+   and every other `gate` column: criteria, judge explanations, reasons, correction and label notes) moves to the audit partition as `protected_wording`,
+   always for `prompt_text` and notes of a version with a protected requirement. Each release is one
    immutable `app.training_dataset_releases` row written by
    `private.record_training_dataset_release`.
 

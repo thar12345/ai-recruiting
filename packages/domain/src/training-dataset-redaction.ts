@@ -37,6 +37,7 @@ export const trainingDatasetEntityScopes = Object.freeze([
   "strategy",
   "strategy_version",
   "turn",
+  "employer",
   "criterion",
   "evaluation",
   "criterion_evaluation",
@@ -461,9 +462,11 @@ export function trainingDatasetSeniorityClass(
 
 export type TrainingDatasetEmployment = Readonly<{
   /**
-   * The provider's own id for the employer as text: a Crust company id
-   * (profile v1 to v4) or an Exa company id (v5). The two never meet in one
-   * snapshot, so the key is a feature of whichever provider wrote the profile.
+   * The provider's own id for the employer, namespaced by provider
+   * (`crust:<id>` for profile v1 to v4, `exa:<id>` for v5). The overlay leaves
+   * it raw so it stays idempotent; a release writes it only through
+   * `pseudonymizeTrainingDatasetEmployerKeys`. It is null whenever the
+   * employer's name was scrubbed, so a key never survives its own name.
    */
   employerKey: string | null;
   employerName: string | null;
@@ -537,9 +540,9 @@ function yearAsPartialDate(value: unknown): PartialCalendarDate | null {
 }
 
 /**
- * The employer's id as text. A Crust id is a positive integer, an Exa id an
- * opaque non-empty string; `employerKey` is the overlay's own output name and
- * is read back so the overlay is idempotent.
+ * The employer's id as namespaced text. A Crust id is a positive integer, an
+ * Exa id an opaque non-empty string; `employerKey` is the overlay's own output
+ * name and is read back as is so the overlay is idempotent.
  */
 function employerKeyOf(entry: Record<string, unknown>): string | null {
   const { companyId, employerKey, providerCompanyId } = entry;
@@ -548,18 +551,18 @@ function employerKeyOf(entry: Record<string, unknown>): string | null {
     Number.isSafeInteger(companyId) &&
     companyId > 0
   ) {
-    return String(companyId);
+    return `crust:${String(companyId)}`;
   }
-  for (const candidate of [providerCompanyId, employerKey]) {
-    if (
-      typeof candidate === "string" &&
-      candidate !== "" &&
-      candidate.length <= employerKeyLimit
-    ) {
-      return candidate;
-    }
-  }
-  return null;
+  if (isBoundedKey(providerCompanyId)) return `exa:${providerCompanyId}`;
+  return isBoundedKey(employerKey) ? employerKey : null;
+}
+
+function isBoundedKey(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value !== "" &&
+    value.length <= employerKeyLimit
+  );
 }
 
 function profileEntries(value: unknown): Record<string, unknown>[] {
@@ -615,15 +618,21 @@ export function overlayTrainingDatasetProfile(
     return result.value;
   };
   const employment = (value: unknown): TrainingDatasetEmployment[] =>
-    profileEntries(value).map((entry) =>
-      Object.freeze({
-        employerKey: employerKeyOf(entry),
-        employerName: scrub(boundedText(entry.employerName)),
+    profileEntries(value).map((entry) => {
+      const employerName = scrub(boundedText(entry.employerName));
+      return Object.freeze({
+        // Dropped with a scrubbed name: the id of a one-person company would
+        // tie the row to the person the scrub protected.
+        employerKey:
+          employerName === null && typeof entry.employerName === "string"
+            ? null
+            : employerKeyOf(entry),
+        employerName,
         endDate: partialDate(entry.endDate),
         startDate: partialDate(entry.startDate),
         title: scrub(normalizeTrainingDatasetTitle(boundedText(entry.title))),
-      }),
-    );
+      });
+    });
   const schools = profileEntries(source.schools).flatMap((entry) => {
     // A null name is the overlay's own scrubbed output, kept so a second pass
     // changes nothing; stored schools always carry a name.
@@ -753,6 +762,43 @@ export function generalizeRareTrainingDatasetTitles(
     pastTitlesSuppressed,
     profiles: Object.freeze(profiles),
     titlesGeneralized,
+  });
+}
+
+/**
+ * Replaces every employer key with `hex(HMAC(key, 'employer:text:' || key))`
+ * cut to 32 characters, under the release's key, so the model still sees one
+ * stable identity per employer within a release while no provider id leaves.
+ * A provider id is opaque text, so it may be shaped like a phone number or a
+ * UUID, and a raw one would also tie a row to a company the scrub protected.
+ * The `text:` infix keeps these messages apart from the uuid pseudonyms.
+ */
+export function pseudonymizeTrainingDatasetEmployerKeys(
+  profile: TrainingDatasetProfile,
+  hmac: HmacSha256Hex,
+): TrainingDatasetProfile {
+  const memo = new Map<string, string>();
+  const pseudonym = (key: string | null): string | null => {
+    if (key === null) return null;
+    const known = memo.get(key);
+    if (known !== undefined) return known;
+    const value = requireDigest(hmac, `employer:text:${key}`).slice(
+      0,
+      pseudonymLength,
+    );
+    memo.set(key, value);
+    return value;
+  };
+  const stints = (list: readonly TrainingDatasetEmployment[]) =>
+    Object.freeze(
+      list.map((stint) =>
+        Object.freeze({ ...stint, employerKey: pseudonym(stint.employerKey) }),
+      ),
+    );
+  return Object.freeze({
+    ...profile,
+    currentEmployment: stints(profile.currentEmployment),
+    pastEmployment: stints(profile.pastEmployment),
   });
 }
 

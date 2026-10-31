@@ -1447,6 +1447,9 @@ export type CompanyFactsProviderPort = Readonly<{
       results: readonly CompanyHistoryWrite[];
     }>
   >;
+  /** True once the provider will answer no further lookup this call (a
+   * refused one); the batches left are then skipped without an admission. */
+  halted?: () => boolean;
   /** Which provider's ids this port resolves; Crust when omitted. */
   name?: CompanyFactsProviderName;
   searchByIds: (companyIds: readonly string[]) => Promise<
@@ -1585,6 +1588,7 @@ async function runAdmittedBatches(
   deadline: Date,
   dispatch: (batch: readonly string[]) => Promise<number | null>,
   budget?: Readonly<{ perCompanyMilli: number; remainingMilli: number }>,
+  halted?: () => boolean,
 ): Promise<
   Readonly<{
     budgetExhausted: boolean;
@@ -1608,6 +1612,7 @@ async function runAdmittedBatches(
     timedOut,
   });
   for (const fullBatch of batches) {
+    if (halted?.() === true) return result(false);
     if (clock.now().getTime() >= deadline.getTime()) {
       return result(true);
     }
@@ -1749,6 +1754,7 @@ export async function ensureCompanyFacts(
               perCompanyMilli: snapshotPricePerCompany,
               remainingMilli: budgetMilli ?? Number.POSITIVE_INFINITY,
             },
+        provider.halted,
       );
       snapshotCalls = phase1.calls;
       if (providerName === "exa") {

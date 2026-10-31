@@ -3276,6 +3276,9 @@ function exaIntegrationRow(
   name: string,
   roleStart: string | null,
   url: string = `https://www.linkedin.com/in/${slug}`,
+  /** Strings Postgres would refuse in a jsonb document if they were stored as
+   * sent: a NUL, and an emoji straddling the 300-character location limit. */
+  unstorableText: boolean = false,
 ): ExaSourcingRunSearchRow {
   return Object.freeze({
     entity: Object.freeze({
@@ -3283,7 +3286,9 @@ function exaIntegrationRow(
       firstName: name.split(" ")[0] ?? null,
       id: `exa-${slug}`,
       lastName: name.split(" ").slice(1).join(" ") || null,
-      location: "Synthetic City, Nowhere",
+      location: unstorableText
+        ? `${"L".repeat(150)}\u0000${"L".repeat(149)}\u{1F600}`
+        : "Synthetic City, Nowhere",
       name,
       workHistory: Object.freeze([
         Object.freeze({
@@ -3293,7 +3298,9 @@ function exaIntegrationRow(
           }),
           dates: Object.freeze({ from: roleStart, to: null }),
           location: null,
-          title: "Account Executive",
+          title: unstorableText
+            ? "Account\u0000 Executive"
+            : "Account Executive",
         }),
       ]),
     }),
@@ -3468,6 +3475,8 @@ async function exerciseExaScan(
               "exa-match-one",
               "Synthetic Matchone",
               "2020-01-01",
+              undefined,
+              true,
             ),
             exaIntegrationRow("exa-near-one", "Synthetic Nearone", null),
             exaIntegrationRow(
@@ -3627,6 +3636,25 @@ async function exerciseExaScan(
       [requested.run.runId],
     );
     if (snapshots.rows[0]?.count !== "4") fail();
+
+    // The row that carried a NUL and an emoji cut at the limit was stored,
+    // cleaned, rather than refusing the chunk's jsonb cast.
+    const cleaned = await owner.query<{ location: string; title: string }>(
+      `select s.profile_json ->> 'location' as location,
+              s.profile_json -> 'currentEmployment' -> 0 ->> 'title' as title
+       from app.sourcing_run_results rr
+       join app.person_profile_snapshots s on s.id = rr.profile_snapshot_id
+       where rr.sourcing_run_id = $1::uuid
+         and s.profile_json ->> 'exaPersonId' = 'exa-exa-match-one'`,
+      [requested.run.runId],
+    );
+    if (
+      cleaned.rows.length !== 1 ||
+      cleaned.rows[0]?.location !== "L".repeat(299) ||
+      cleaned.rows[0].title !== "Account Executive"
+    ) {
+      fail();
+    }
 
     const evidence = await owner.query<{ evidence: Record<string, unknown> }>(
       `select ce.checklist_evidence_json as evidence
