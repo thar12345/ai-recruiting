@@ -19,3 +19,7 @@ b98890a918d10d0fe581b987b3420a24a4e9fc61:docs/plans/contact-enrichment/architect
 84c9cd2d10673a9145cf628a0265905038302eb8:packages/database/src/linkedin-import-repository.ts:linkedin-client-id:74
 # Same reviewed key-list finding, at the squash-merge commit of #881.
 ef28877368d64f5c6d99adf2e1360a32f1877aee:packages/database/src/linkedin-import-repository.ts:linkedin-client-id:74
+402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:58
+402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:96
+402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:144
+402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:167
