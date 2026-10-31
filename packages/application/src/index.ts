@@ -2035,6 +2035,14 @@ export {
   type SourcingReviewUnavailableReason,
 } from "./sourcing-review-facets.ts";
 export {
+  loadSourcingVersionRequirementLabels,
+  sourcingVersionRequirementLabelsMaximumVersionIds,
+  type SourcingVersionRequirementLabels,
+  type SourcingVersionRequirementLabelsCommand,
+  type SourcingVersionRequirementLabelsOutcome,
+  type SourcingVersionRequirementLabelsPort,
+} from "./sourcing-version-requirement-labels.ts";
+export {
   loadSourcingStatus,
   sourcingStatusRefusals,
   sourcingStatusTurnStatuses,

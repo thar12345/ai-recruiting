@@ -44,6 +44,7 @@ import type {
   LinkedInImportRequestPort,
   LinkedInImportRunPort,
   SourcingReviewFacetsPort,
+  SourcingVersionRequirementLabelsPort,
   SourcingStatusPort,
   CandidateStagePort,
   RoleCandidatesPort,
@@ -195,6 +196,7 @@ import {
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createLinkedInImportRepository } from "./linkedin-import-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
+import { createSourcingVersionRequirementLabelsRepository } from "./sourcing-version-requirement-labels-repository.ts";
 import { type SourcingExaRunStore } from "./sourcing-exa-run-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
 import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
@@ -392,6 +394,7 @@ export interface Database
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingReviewFacetsPort,
+    SourcingVersionRequirementLabelsPort,
     SourcingStatusPort,
     CandidateStagePort,
     RoleCandidatesPort,
@@ -853,6 +856,11 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const sourcingVersionRequirementLabels =
+    createSourcingVersionRequirementLabelsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
   const sourcingStatus = createSourcingStatusRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -3694,6 +3702,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
+    },
+    loadSourcingVersionRequirementLabels: async (
+      ...arguments_: Parameters<
+        SourcingVersionRequirementLabelsPort["loadSourcingVersionRequirementLabels"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingVersionRequirementLabels.loadSourcingVersionRequirementLabels(
+        ...arguments_,
+      );
     },
     loadSourcingStatus: async (
       ...arguments_: Parameters<SourcingStatusPort["loadSourcingStatus"]>
