@@ -50,6 +50,7 @@ import {
   growthWhileThere,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
+import { titleCloseness } from "./sourcing-title-match.ts";
 
 export type ScoreSourcingRunRowsOptions = Readonly<{ asOfDateUtc: string }>;
 
@@ -206,10 +207,14 @@ function scoreTitleMatch(
 ): SignalOutcome {
   if (criterion.values === null || criterion.values.length === 0)
     return notScorable;
-  const targets = criterion.values.map(normalizedText);
-  const titleMatches = (entry: ScorerEmploymentEntry): boolean =>
-    entry.title !== null &&
-    targets.some((target) => normalizedText(entry.title!).includes(target));
+  const values = criterion.values;
+  const closenessOf = (entries: readonly ScorerEmploymentEntry[]): number =>
+    Math.max(
+      0,
+      ...entries.map((entry) =>
+        entry.title === null ? 0 : titleCloseness(entry.title, values),
+      ),
+    );
 
   const currentTitles = profile.currentEmployment.filter(
     (entry) => entry.title !== null,
@@ -218,9 +223,9 @@ function scoreTitleMatch(
     (entry) => entry.title !== null,
   );
   if (currentTitles.length === 0 && pastTitles.length === 0) return unknown;
-  if (currentTitles.some(titleMatches)) return scored(1);
-  if (pastTitles.some(titleMatches)) return scored(0.5);
-  return scored(0);
+  const current = closenessOf(currentTitles);
+  if (current > 0) return scored(current);
+  return scored(closenessOf(pastTitles) * 0.5);
 }
 
 function scoreSchoolSet(
