@@ -544,6 +544,100 @@ begin
 end
 $check$;
 
+-- ---------------------------------------------------------------------------
+-- PRO-488. The chat approves, activates and continues an Exa version, and four
+-- doors read a query-plan version as a Crust one:
+--
+--   * set_sourcing_strategy_approval, load_role_sourcing_activation and
+--     activate_role_for_sourcing call a version empty when its `filters` array
+--     is empty or absent. A checklist v2 version has no `filters`: its search
+--     is `queryPlan.variants`. Every v2 version was refused as strategy_empty,
+--     so no Exa proposal could be approved or its Role activated.
+--   * load_sourcing_workspace_v2 reports `findMore.available` for a Crust run
+--     only, so the chat could never tell whether an Exa run has a variant left.
+--     For an Exa run it is true when the run completed on the approved current
+--     version and its cursor still holds a variant of the plan, which is the
+--     rule request_sourcing_run_unchecked applies. A dollar cap the run stopped
+--     at does not decide it: a continuation is a run with a cap of its own.
+-- ---------------------------------------------------------------------------
+
+do $patch_exa_chat_doors$
+declare
+  patch record;
+  definition text;
+  occurrences integer;
+begin
+  for patch in
+    select * from (values
+      ('private.set_sourcing_strategy_approval(uuid, uuid, uuid, bigint, uuid, boolean, uuid, uuid)',
+        $m$    select pg_catalog.jsonb_array_length(version_row.filters_json -> 'filters')$m$,
+        $r$    select case
+      when pg_catalog.jsonb_typeof(version_row.filters_json -> 'queryPlan' -> 'variants') = 'array'
+        then pg_catalog.jsonb_array_length(version_row.filters_json -> 'queryPlan' -> 'variants')
+      else pg_catalog.jsonb_array_length(version_row.filters_json -> 'filters')
+    end$r$,
+        1),
+      ('private.load_role_sourcing_activation(uuid, uuid, uuid, uuid)',
+        $m$    when case when pg_catalog.jsonb_typeof(version_record.filters_json -> 'filters')='array'$m$,
+        $r$    when case when pg_catalog.jsonb_typeof(version_record.filters_json -> 'queryPlan' -> 'variants')='array'
+      then pg_catalog.jsonb_array_length(version_record.filters_json -> 'queryPlan' -> 'variants')
+      when pg_catalog.jsonb_typeof(version_record.filters_json -> 'filters')='array'$r$,
+        1),
+      ('private.activate_role_for_sourcing(uuid, uuid, uuid, bigint, text, uuid, uuid, uuid, uuid, uuid, bigint, uuid, uuid)',
+        $m$    when case when pg_catalog.jsonb_typeof(version_record.filters_json -> 'filters')='array'$m$,
+        $r$    when case when pg_catalog.jsonb_typeof(version_record.filters_json -> 'queryPlan' -> 'variants')='array'
+      then pg_catalog.jsonb_array_length(version_record.filters_json -> 'queryPlan' -> 'variants')
+      when pg_catalog.jsonb_typeof(version_record.filters_json -> 'filters')='array'$r$,
+        1),
+      ('private.load_sourcing_workspace_v2(uuid, uuid, uuid, uuid)',
+        $m$        and run_row.source = 'crust_search'::app.run_source
+        and run_row.provider_cursor_json ->> 'cursor' is not null
+        and run_row.provider_cursor_json ->> 'state' = 'more_available'$m$,
+        $r$        and private.is_search_run_source(run_row.source)
+        and run_row.provider_cursor_json ->> 'cursor' is not null
+        and run_row.provider_cursor_json ->> 'state' = 'more_available'
+        and case
+          when run_row.source::pg_catalog.text <> 'exa_search' then true
+          when run_row.provider_cursor_json ->> 'cursor' !~ '^[0-9]{1,3}$' then false
+          else (run_row.provider_cursor_json ->> 'cursor')::integer < coalesce((
+            select pg_catalog.jsonb_array_length(plan_version.query_plan_json -> 'variants')
+            from app.strategy_versions as plan_version
+            where plan_version.id = run_row.strategy_version_id
+          ), 0)
+        end$r$,
+        1),
+      ('private.load_sourcing_workspace_v2(uuid, uuid, uuid, uuid)',
+        $m$        when run_row.source is distinct from 'crust_search'::app.run_source then 'no_cursor'$m$,
+        $r$        when not private.is_search_run_source(run_row.source) then 'no_cursor'$r$,
+        1)
+    ) as patches(signature, marker, replacement, expected_occurrences)
+  loop
+    select pg_catalog.pg_get_functiondef(patch.signature::pg_catalog.regprocedure)
+    into strict definition;
+    occurrences := (pg_catalog.length(definition)
+      - pg_catalog.length(pg_catalog.replace(definition, patch.marker, '')))
+      / pg_catalog.length(patch.marker);
+    if occurrences <> patch.expected_occurrences then
+      raise exception 'Unexpected definition of %: found % occurrences of the marker %.',
+        patch.signature, occurrences, patch.marker;
+    end if;
+    execute pg_catalog.replace(definition, patch.marker, patch.replacement);
+  end loop;
+
+  if pg_catalog.strpos(
+      pg_catalog.pg_get_functiondef(
+        'private.load_sourcing_workspace_v2(uuid, uuid, uuid, uuid)'::pg_catalog.regprocedure),
+      'plan_version') = 0
+    or pg_catalog.strpos(
+      pg_catalog.pg_get_functiondef(
+        'private.set_sourcing_strategy_approval(uuid, uuid, uuid, bigint, uuid, boolean, uuid, uuid)'::pg_catalog.regprocedure),
+      'queryPlan') = 0
+  then
+    raise exception 'The chat doors do not read a query plan';
+  end if;
+end
+$patch_exa_chat_doors$;
+
 -- Additive: the doors keep their signatures and shapes, and the deployed
 -- worker never reaches them, so the ledger floor stays where it is. The
 -- worker that calls them needs this revision.
