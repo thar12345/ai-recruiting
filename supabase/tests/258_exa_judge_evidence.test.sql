@@ -4,7 +4,7 @@
 -- judge prompt v3 and chat prompt v25.
 begin;
 
-select plan(39);
+select plan(40);
 
 -- ---------------------------------------------------------------------------
 -- Revisions and prompts
@@ -275,6 +275,26 @@ select is(
   :'observed_flags'::jsonb,
   '[true, true, true, true]'::jsonb,
   'every Exa snapshot written records when its description was looked up, a blank or absent description included'
+);
+
+-- A Crust write is not a description lookup, whatever the row says.
+set local role provena_worker;
+select private.record_company_fact_snapshots(
+  '00000000-0000-4000-8000-000000025802'::uuid,
+  '00000000-0000-4000-8000-000000025805'::uuid,
+  '[{"providerCompanyId":"2580001","name":"Crust Co","description":"Sells things."}]'::jsonb
+) as crust_written
+\gset
+select pg_catalog.to_jsonb(loaded) as crust_read
+from private.load_company_facts('crust', array['2580001']) as loaded
+\gset
+reset role;
+
+select ok(
+  :'crust_written'::integer = 1
+  and (:'crust_read'::jsonb ->> 'provider_company_id') = '2580001'
+  and (:'crust_read'::jsonb ->> 'description_observed_at') is null,
+  'a Crust write leaves description_observed_at null, so no description lookup is recorded for it'
 );
 
 -- Reserving: a description is fresh by its own date, a snapshot by its own.
