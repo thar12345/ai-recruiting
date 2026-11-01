@@ -70,7 +70,7 @@ export function SourcingChatScreen({
   return (
     <section
       aria-label={t("chat.title")}
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-4 lg:min-h-112 lg:flex-1"
       data-slot="sourcing-workspace"
     >
       <SourcingStatusPoller
@@ -109,15 +109,16 @@ export function SourcingChatScreen({
         }
       >
         <CalibrationLabelsProvider>
-          <div className="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
-            <div className="hidden min-w-0 flex-col lg:flex lg:border-r lg:pr-4">
+          <div className="grid min-w-0 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[16rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+            {/* The inset keeps a focus ring inside the column's scroll clip. */}
+            <div className="hidden min-w-0 flex-col lg:-my-1 lg:-ml-1 lg:flex lg:min-h-0 lg:overflow-y-auto lg:border-r lg:py-1 lg:pr-4 lg:pl-1">
               <SourcingChatList
                 footer={footer}
                 roleArchived={archived}
                 view={view}
               />
             </div>
-            <div className="flex min-w-0 flex-col gap-3">
+            <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
               <div className="lg:hidden">
                 <SourcingChatDrawer
                   footer={footer}

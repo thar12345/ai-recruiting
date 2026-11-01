@@ -413,8 +413,9 @@ decidable in the words they were judged against.
    Approve and Reject, so the people it left undecided are not stranded.
 
 `decodeCandidateReviewProfile` reads profile versions 1 to 5. A v5 snapshot (Exa)
-has no photo or headline, school years as year-precision dates and no
-collection evidence, because the provider returns each entity whole.
+has no headline, school years as year-precision dates and no collection
+evidence, because the provider returns each entity whole. Its photo is the
+result's image, left out when that is LinkedIn's shared silhouette.
 
 ## Invariants
 

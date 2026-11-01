@@ -48,6 +48,7 @@ const row = (
   overrides: Partial<ExaSourcingRunSearchRow> = {},
 ): ExaSourcingRunSearchRow => ({
   entity: entity(),
+  image: null,
   publishedDate: "2026-03-14T00:00:00.000Z",
   text: null,
   title: "Avery Quillfeather",
@@ -118,6 +119,27 @@ describe("normalizeExaSearchRow", () => {
       providerRank: 1,
     });
     expect(normalized.contentChecksum).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  it("keeps a person's photo on the row and in the saved profile", async () => {
+    const photoUrl = "https://media.licdn.com/dms/image/synthetic/photo.jpg";
+    const normalized = await accepted(row({ image: photoUrl }));
+    expect(normalized.photoUrl).toBe(photoUrl);
+    expect(normalized.profileJson).toMatchObject({ photoUrl });
+    expect(
+      sourcingProfileV5Schema.safeParse(normalized.profileJson).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ["the shared silhouette", "https://static.licdn.com/aero-v1/sc/h/ghost"],
+    ["a plain http picture", "http://media.licdn.com/dms/image/synthetic.jpg"],
+    ["something that is not a URL", "not a url"],
+    ["no picture", null],
+  ])("saves no photo for %s", async (_name, image) => {
+    const normalized = await accepted(row({ image }));
+    expect(normalized.photoUrl).toBeNull();
+    expect(normalized.profileJson).not.toHaveProperty("photoUrl");
   });
 
   it("produces a row the scored-row schema accepts once it carries evidence", async () => {

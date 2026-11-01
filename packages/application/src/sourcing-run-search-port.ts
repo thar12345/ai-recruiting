@@ -145,6 +145,9 @@ export type ExaSourcingRunSearchRow = Readonly<{
   /** Null when the result carried no usable person entity; the normalizer,
    * not the adapter, decides to quarantine it. */
   entity: ExaPersonEntity | null;
+  /** The result's picture as Exa sent it; the normalizer decides whether it
+   * is a photo of this person. */
+  image: string | null;
   /** The result's markdown profile, up to the 12,000 characters the request
    * asks for; null when the result carried none. Only the normalizer reads it,
    * and only to build the bounded, scrubbed `profileText`. */

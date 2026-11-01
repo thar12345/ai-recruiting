@@ -237,7 +237,10 @@ export default async function RoleSourcingPage(
   const calibration = started(loadSourcingCalibrationData(roleId, null));
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div
+      className="flex min-w-0 flex-col gap-4 p-4 md:px-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+      data-slot="role-sourcing-page"
+    >
       <Suspense fallback={<SourcingSkeleton />}>
         <SourcingSection
           activation={activation}

@@ -76,6 +76,7 @@ function personRow(
   url: string | null = `https://www.linkedin.com/in/synthetic-${id}`,
 ): ExaSourcingRunSearchRow {
   return Object.freeze({
+    image: null,
     text: null,
     entity: Object.freeze({
       educationHistory: Object.freeze([]),

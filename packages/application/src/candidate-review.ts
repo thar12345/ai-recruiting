@@ -451,7 +451,7 @@ function decodeCandidateReviewProfileV5(
     currentTitle: text(value.currentTitle, 300),
     currentCompanyName: text(value.currentCompanyName, 300),
     location: text(value.location, 300),
-    photoUrl: null,
+    photoUrl: https(value.photoUrl),
     linkedinUrl: linkedin(value.linkedinUrl),
     currentEmployment,
     pastEmployment,

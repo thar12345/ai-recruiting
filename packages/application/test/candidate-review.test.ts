@@ -147,6 +147,28 @@ describe("decodeCandidateReviewProfile", () => {
     });
   });
 
+  it("shows a v5 profile's photo, and only over https", () => {
+    const stored = {
+      schemaVersion: 5,
+      exaPersonId: "exa-person-1",
+      fullName: "Ada Lovelace",
+      currentEmployment: [],
+      pastEmployment: [],
+      schools: [],
+    };
+    const photoUrl = "https://media.licdn.com/dms/image/synthetic/photo.jpg";
+    expect(
+      decodeCandidateReviewProfile(5, { ...stored, photoUrl })?.photoUrl,
+    ).toBe(photoUrl);
+    expect(
+      decodeCandidateReviewProfile(5, {
+        ...stored,
+        photoUrl: "http://images.example.test/a.jpg",
+      })?.photoUrl,
+    ).toBeNull();
+    expect(decodeCandidateReviewProfile(5, stored)?.photoUrl).toBeNull();
+  });
+
   it("never carries a v5 profile's judge-only text into what a card shows", () => {
     const stored = {
       schemaVersion: 5,

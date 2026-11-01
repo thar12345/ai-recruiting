@@ -220,6 +220,21 @@ describe("toJudgeProfile byte stability", () => {
     expect(profileText).toBe(judgeFixture.profileText);
   });
 
+  it("never shows the judge or the chat a person's photo", () => {
+    const withPhoto = {
+      ...judgeFixture,
+      photoUrl: "https://media.licdn.com/dms/image/synthetic/photo.jpg",
+    };
+    expect(
+      JSON.stringify(
+        toJudgeProfile(withPhoto, { currentEmployerDescription: null }),
+      ),
+    ).not.toContain("photo");
+    expect(JSON.stringify(toModelPreviewSample(withPhoto))).not.toContain(
+      "photo",
+    );
+  });
+
   it("reads both as null when the profile has no text and the employer no description", () => {
     const withoutText: Record<string, unknown> = { ...judgeFixture };
     delete withoutText.profileText;

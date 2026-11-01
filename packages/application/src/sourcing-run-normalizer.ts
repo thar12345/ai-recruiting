@@ -598,6 +598,17 @@ function readExaObservedAt(value: string | null): string | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
+/**
+ * A person with no photo gets LinkedIn's shared silhouette from its static
+ * host, which would stand in for the initials a card otherwise shows. Real
+ * photos are served from another host.
+ */
+function readExaPhotoUrl(value: string | null): string | null {
+  const photoUrl = readUrl(value, maxUrlLength);
+  if (photoUrl === null) return null;
+  return new URL(photoUrl).hostname === "static.licdn.com" ? null : photoUrl;
+}
+
 export async function normalizeExaSearchRow(
   raw: ExaSourcingRunSearchRow,
   providerRank: number,
@@ -667,6 +678,8 @@ export async function normalizeExaSearchRow(
     lastName: names.lastName,
   });
 
+  const photoUrl = readExaPhotoUrl(raw.image);
+
   const profileJson = Object.freeze({
     currentCompanyName,
     currentEmployment: Object.freeze(currentEmployment),
@@ -678,6 +691,7 @@ export async function normalizeExaSearchRow(
     location: readString(entity.location, maxLocationLength),
     observedAt: readExaObservedAt(raw.publishedDate),
     pastEmployment: Object.freeze(pastEmployment),
+    ...(photoUrl === null ? {} : { photoUrl }),
     ...(profileText === null ? {} : { profileText }),
     schemaVersion: 5,
     schools: Object.freeze(schools),
@@ -694,7 +708,7 @@ export async function normalizeExaSearchRow(
     headline: null,
     lastName: names.lastName,
     linkedinUrl,
-    photoUrl: null,
+    photoUrl,
     profileJson,
     providerPersonId: exaPersonId,
     providerRank,

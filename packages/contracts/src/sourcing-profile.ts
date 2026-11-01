@@ -378,6 +378,11 @@ export const sourcingProfileV5Schema = z
     pastEmployment: z
       .array(employmentEntryV5Schema)
       .max(sourcingProfileMaximumEmploymentEntries),
+    photoUrl: z
+      .url()
+      .max(2048)
+      .refine((value) => new URL(value).protocol === "https:")
+      .optional(),
     profileText: z
       .string()
       .min(1)

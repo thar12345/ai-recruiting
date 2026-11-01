@@ -1046,8 +1046,8 @@ export function SourcingChat({
     <div
       className={
         isEmpty
-          ? "mx-auto flex min-h-[28rem] w-full max-w-3xl flex-col justify-center gap-4"
-          : "mx-auto flex w-full max-w-3xl flex-col gap-3"
+          ? "mx-auto flex min-h-112 w-full max-w-5xl flex-col justify-center gap-4 lg:min-h-0 lg:flex-1"
+          : "mx-auto flex w-full max-w-5xl flex-col gap-3 lg:min-h-0 lg:flex-1"
       }
       data-slot="sourcing-chat"
     >
@@ -1061,7 +1061,7 @@ export function SourcingChat({
         className={
           isEmpty
             ? "sr-only"
-            : "relative flex max-h-[65dvh] min-h-64 flex-col overflow-y-auto p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            : "relative flex max-h-[65dvh] min-h-64 flex-col overflow-y-auto p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset lg:max-h-none lg:min-h-0 lg:flex-1"
         }
         ref={logRef}
         role="log"

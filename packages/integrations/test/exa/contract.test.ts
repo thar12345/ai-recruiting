@@ -81,6 +81,10 @@ describe("Exa people search response", () => {
     expect(interpreted.value[0]?.text).toContain("# Avery Quillfeather");
     expect(interpreted.value[1]?.text).toBeNull();
     expect(interpreted.value[2]?.text).toBeNull();
+    expect(interpreted.value[0]?.image).toBe(
+      "https://example.test/synthetic-image-1.png",
+    );
+    expect(interpreted.value[1]?.image).toBeNull();
   });
 
   it("treats text of another type as no text and still succeeds", () => {

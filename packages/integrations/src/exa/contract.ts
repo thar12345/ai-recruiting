@@ -201,8 +201,9 @@ function envelopeSchema(maximum: number) {
               url: nullableString,
               title: nullableString,
               publishedDate: nullableString,
-              // Profile text is read leniently: text of another type is no
-              // text, never a failed search.
+              // Read leniently: an image or text of another type is none,
+              // never a failed search.
+              image: z.unknown().optional(),
               text: z.unknown().optional(),
               entities: z.array(z.unknown()).nullable().optional(),
             })
@@ -422,6 +423,7 @@ export function interpretExaPeopleSearchResponse(
         title: result.title ?? null,
         publishedDate: result.publishedDate ?? null,
         entity,
+        image: typeof result.image === "string" ? result.image : null,
         text: typeof result.text === "string" ? result.text : null,
       }),
     );

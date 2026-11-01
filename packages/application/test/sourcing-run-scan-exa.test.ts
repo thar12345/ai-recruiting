@@ -82,6 +82,7 @@ const threeVariants = [
 
 function personRow(number: number): ExaSourcingRunSearchRow {
   return {
+    image: null,
     entity: {
       educationHistory: [],
       firstName: "Synthetic",

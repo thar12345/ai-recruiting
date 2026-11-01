@@ -15,11 +15,11 @@ export function SourcingSkeleton() {
     <section
       aria-busy="true"
       aria-label={t("chat.title")}
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-4 lg:min-h-112 lg:flex-1"
     >
       <div
         aria-hidden="true"
-        className="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]"
+        className="grid min-w-0 gap-4 lg:flex-1 lg:grid-cols-[16rem_minmax(0,1fr)]"
       >
         <div className="flex min-w-0 flex-col gap-2 lg:border-r lg:pr-4">
           <Skeleton className="h-11 w-full motion-reduce:animate-none lg:h-8" />
@@ -30,7 +30,7 @@ export function SourcingSkeleton() {
             />
           ))}
         </div>
-        <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4">
+        <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4">
           <Skeleton className="ml-auto h-10 w-2/3 rounded-2xl motion-reduce:animate-none" />
           <Skeleton className="h-16 w-full rounded-2xl motion-reduce:animate-none" />
           <Skeleton className="h-24 w-full rounded-xl motion-reduce:animate-none" />
