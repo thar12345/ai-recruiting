@@ -570,19 +570,27 @@ export function shortfallReadings(
 }
 
 /**
- * The requirements a near-miss row could not be checked against, by label, in
- * the checklist's own order: a profile that does not say enough is not a
- * shortfall, but the Member still needs each open requirement named to decide
- * the person.
+ * The requirements a near-miss row could not be decided on, by label, in the
+ * checklist's own order, split by why. A requirement the judge read the profile
+ * for and could not decide is one the profile does not say enough about; a code
+ * rule left unverified lacked the data to be checked (an employer's facts that
+ * were never fetched, an employment history cut short), which says nothing
+ * about the profile. Neither is a shortfall, but the Member needs each open
+ * requirement named, in words that are true of it, to decide the person.
  */
 export function unconfirmedLabels(
   row: SourcingResultsRowView,
   requirementLabels: Readonly<Record<string, string>>,
-): string[] {
-  if (row.checklistEvidence === null) return [];
-  return row.checklistEvidence.requirements
-    .filter((item) => item.status === "unverified")
-    .map((item) => requirementLabels[item.id] ?? item.id);
+): Readonly<{ unchecked: string[]; undecided: string[] }> {
+  const open = (row.checklistEvidence?.requirements ?? []).filter(
+    (item) => item.status === "unverified",
+  );
+  const label = (item: (typeof open)[number]) =>
+    requirementLabels[item.id] ?? item.id;
+  return {
+    unchecked: open.filter((item) => item.judgement === null).map(label),
+    undecided: open.filter((item) => item.judgement !== null).map(label),
+  };
 }
 
 type RowCriterion = SourcingResultsReviewRowView["criteria"][number];

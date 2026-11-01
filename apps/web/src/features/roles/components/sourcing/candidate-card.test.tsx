@@ -311,9 +311,17 @@ describe("CandidateCard", () => {
     ).toBeInTheDocument();
     expect(
       card.getByText(
-        "Profile doesn’t say enough to confirm Comfortable with cold calling and Works in B2B SaaS",
+        "Profile doesn’t say enough to confirm Comfortable with cold calling",
       ),
     ).toBeInTheDocument();
+    // A code rule that lacked the data to be checked says nothing about the
+    // profile, so it is not described as the profile's silence.
+    expect(
+      card.getByText("Not enough data to check Works in B2B SaaS"),
+    ).toBeInTheDocument();
+    expect(
+      card.queryByText(/Profile doesn’t say enough to confirm .*B2B/u),
+    ).toBeNull();
   });
 
   it("names only the unconfirmed requirements when a near miss falls short of none", () => {
@@ -333,8 +341,9 @@ describe("CandidateCard", () => {
     const card = within(article());
     expect(card.queryByText(/Falls short on/u)).toBeNull();
     expect(
-      card.getByText("Profile doesn’t say enough to confirm New York based"),
+      card.getByText("Not enough data to check New York based"),
     ).toBeInTheDocument();
+    expect(card.queryByText(/Profile doesn’t say enough/u)).toBeNull();
   });
 
   it("adds no shortfall line to a match or to a near miss that fell short of nothing", () => {

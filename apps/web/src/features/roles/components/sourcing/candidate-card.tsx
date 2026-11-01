@@ -220,7 +220,9 @@ export function CandidateCard({
   const shortfall = nearMiss
     ? shortfallReadings(t, format, row, requirementLabels)
     : [];
-  const unconfirmed = nearMiss ? unconfirmedLabels(row, requirementLabels) : [];
+  const unconfirmed = nearMiss
+    ? unconfirmedLabels(row, requirementLabels)
+    : { unchecked: [], undecided: [] };
   const role = roleLine(tc, row);
 
   // A row with a stored decision always shows it; otherwise the controls
@@ -324,9 +326,14 @@ export function CandidateCard({
               {tc("shortfall", { items: format.list(shortfall) })}
             </p>
           )}
-          {unconfirmed.length === 0 ? null : (
+          {unconfirmed.undecided.length === 0 ? null : (
             <p className="type-caption break-words text-muted-foreground">
-              {tc("unconfirmed", { items: format.list(unconfirmed) })}
+              {tc("unconfirmed", { items: format.list(unconfirmed.undecided) })}
+            </p>
+          )}
+          {unconfirmed.unchecked.length === 0 ? null : (
+            <p className="type-caption break-words text-muted-foreground">
+              {tc("unchecked", { items: format.list(unconfirmed.unchecked) })}
             </p>
           )}
           {profile === null ? (
