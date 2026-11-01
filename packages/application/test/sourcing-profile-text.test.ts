@@ -301,10 +301,96 @@ describe("age and gender statements are dropped whole", () => {
     ["male", "Male-dominated industry."],
     ["guys", "Managed a team of guys."],
     ["uppercase", "MOTHER OF TWO."],
+    ["a spelled age", "Fifty-two-year-old sales leader."],
+    [
+      "a spelled age in words with a space",
+      "Thirty four years old and selling.",
+    ],
+    ["yrs old", "34 yrs old and quota-carrying."],
+    ["yo", "52yo SDR manager."],
+    ["years of age", "34 years of age, in outbound."],
+    ["a spelled years of age", "Forty years of age."],
+    ["fiancée", "Engaged to my fiancée."],
+    ["fiance", "Meet my fiance Sam."],
+    ["grandson", "Proud of my grandson."],
+    ["granddaughter", "A granddaughter on the way."],
+    ["grandmother", "Learned selling from my grandmother."],
+    ["grandfather", "Learned selling from my grandfather."],
+    ["aunt", "My aunt ran a shop."],
+    ["uncle", "My uncle ran a shop."],
+    ["niece", "Hired my niece."],
+    ["nephew", "Hired my nephew."],
+    ["motherhood", "Balancing motherhood and quota."],
+    ["fatherhood", "Balancing fatherhood and quota."],
+    ["MR with a stop", "MR. Quill runs the team."],
+    ["MRS", "MRS Quill leads outbound."],
+    ["Ma'am with a curly apostrophe", "Yes, Ma\u2019am, closed."],
+    ["Ma'am with a straight apostrophe", "Yes, Ma'am, closed."],
+    ["Mom", "Mom of two."],
+    ["MOM", "MOM OF TWO."],
+    ["mum", "Mum of three."],
+    ["a brother alone", "Brothers in arms."],
+    ["a hyphenated gendered term that is not exempt", "Women-led teams."],
   ];
 
   it.each(removed)("removes %s", (_name, input) => {
     expect(scrubSourcingProfileText(input, unnamed)).not.toMatch(/\S/u);
+  });
+
+  it("ends a sentence at a company suffix when a capital follows, so the clause before it stays", () => {
+    expect(
+      scrubSourcingProfileText(
+        "Led sales at Acme Inc. Mother of two. Built the team.",
+        unnamed,
+      ),
+    ).toBe("Led sales at Acme Inc. Built the team.");
+  });
+
+  it("keeps a company suffix's stop inside the sentence when a lowercase word follows", () => {
+    expect(
+      scrubSourcingProfileText(
+        "Acme Inc. is hiring SDRs. Mother of two.",
+        unnamed,
+      ),
+    ).toBe("Acme Inc. is hiring SDRs.");
+  });
+
+  it("keeps a title's stop inside the sentence even before a capital", () => {
+    expect(scrubSourcingProfileText("Sr. SDR at Northwind.", unnamed)).toBe(
+      "Sr. SDR at Northwind.",
+    );
+    expect(
+      scrubSourcingProfileText("Sr. SDR at Northwind. Mother of two.", unnamed),
+    ).toBe("Sr. SDR at Northwind.");
+  });
+
+  it("replaces the name before judging, so a person named for a listed word keeps their sentences", () => {
+    for (const name of ["Guy", "Gal", "Son", "Man"]) {
+      expect(
+        scrubSourcingProfileText(`${name} led the SDR team. Mother of two.`, {
+          firstName: name,
+          fullName: `${name} Quill`,
+          lastName: "Quill",
+        }),
+      ).toBe("this person led the SDR team.");
+    }
+  });
+
+  it("still catches a title in front of a replaced name", () => {
+    expect(
+      scrubSourcingProfileText("Ms. Rivera praised it. Closed 12 deals.", {
+        firstName: "Jordan",
+        fullName: "Jordan Rivera",
+        lastName: "Rivera",
+      }),
+    ).toBe("Closed 12 deals.");
+    expect(
+      scrubSourcingProfileText("Miss Rivera joined. Closed 12 deals.", {
+        firstName: "Jordan",
+        fullName: "Jordan Rivera",
+        lastName: "Rivera",
+      }),
+    ).toBe("Closed 12 deals.");
   });
 
   it("drops only the sentence that states it, keeping the others", () => {
@@ -351,6 +437,28 @@ describe("age and gender statements are dropped whole", () => {
     ["a work date range", "Senior SDR, 2019-2022."],
     ["a year in an unrelated sentence", "Closed 40 deals in 2019."],
     ["a tenure", "Three years at Northwind."],
+    ["month over month", "Grew pipeline 12% MoM."],
+    ["month over month in a sentence", "Hit 8% MoM growth for a year."],
+    ["a mom-and-pop shop", "Sold to mom-and-pop shops."],
+    ["man-hours", "Saved 400 man-hours a quarter."],
+    ["man-days", "Budgeted 90 man-days."],
+    ["a sister company", "Sold into a sister company."],
+    ["sister companies", "Sold into sister companies."],
+    ["a company name with Brothers", "Led sales at Lehman Brothers."],
+    ["a company name with Sons", "Supplied Smith & Sons."],
+    ["a company age", "Joined a 5-year-old startup and built outbound."],
+    ["a company age spelled", "Joined a five-year-old company."],
+    [
+      "a company age with one word between",
+      "Joined a 5-year-old fast-growing startup.",
+    ],
+    ["an age of invoices", "Collected invoices aged 90 days."],
+    ["an age range of invoices", "Collected invoices aged 30-60 days."],
+    ["a title that is a degree in capitals", "Earned an MS."],
+    ["a degree and a company name", "MS in computer science."],
+    ["MR as an imaging term", "Sold MR imaging systems."],
+    ["a title-like name at a company", "Head of Sales @Stripe"],
+    ["a Dr. and a St. in a name", "Dr. Quill met the St. Louis team."],
   ];
 
   it.each(kept)("keeps %s", (_name, input) => {
@@ -359,8 +467,8 @@ describe("age and gender statements are dropped whole", () => {
 
   /**
    * What a word list and a few patterns cannot see. Each of these still says
-   * something about an age or a gender, and each passes through; the judge may
-   * read them, and the stated residual in the file header is exactly this.
+   * something about an age, a gender or a person, and each passes through; the
+   * judge may read them, and the residual in the file header is exactly this.
    */
   it("known residual: implied age or gender with no listed word passes through", () => {
     const passes = [
@@ -377,6 +485,42 @@ describe("age and gender statements are dropped whole", () => {
     ];
     for (const sentence of passes) {
       expect(scrubSourcingProfileText(sentence, unnamed)).toBe(sentence);
+    }
+  });
+
+  it("known residual: another language, another title and another person pass through", () => {
+    const passes = [
+      "Madre de dos hijos y gerente de ventas.",
+      "Mutter von zwei Kindern, Vertriebsleiterin.",
+      "MS Rivera led the team.",
+      "Mentored Casey Okafor and Sam Lee.",
+    ];
+    for (const sentence of passes) {
+      expect(scrubSourcingProfileText(sentence, unnamed)).toBe(sentence);
+    }
+  });
+
+  it("known residual: contact details written to dodge a pattern pass through", () => {
+    const passes = [
+      "Write to avery at example dot test.",
+      "Call four one five, five five five, zero one zero zero.",
+      "DM @AveryQuill for tips.",
+      "See quill.xyz/portfolio.",
+      "Worked at example.com for years.",
+      "Reach 800 555 000 now.",
+    ];
+    for (const sentence of passes) {
+      expect(scrubSourcingProfileText(sentence, unnamed)).toBe(sentence);
+    }
+  });
+
+  it("accepts dropping what a thing list does not name and uppercase MOM", () => {
+    for (const sentence of [
+      "The company is 5 years old.",
+      "MOM and dad.",
+      "Hit quota MOM.",
+    ]) {
+      expect(scrubSourcingProfileText(sentence, unnamed)).toBe("");
     }
   });
 });
@@ -449,6 +593,25 @@ describe("names are replaced in any Unicode form", () => {
     );
   });
 
+  it.each([
+    ["Søren", "Søren led it.", "Soren led it."],
+    ["Soren", "Søren led it.", "Soren led it."],
+    ["Đức", "Duc led it.", "Đức led it."],
+    ["Duc", "Duc led it.", "Đức led it."],
+    ["Łukasz", "Lukasz led it.", "Łukasz led it."],
+    ["Lukasz", "Lukasz led it.", "Łukasz led it."],
+  ])("folds %s both ways", (name, ...texts) => {
+    for (const text of texts) {
+      expect(
+        scrubSourcingProfileText(text, {
+          firstName: name,
+          fullName: name,
+          lastName: null,
+        }),
+      ).toBe("this person led it.");
+    }
+  });
+
   it("leaves a nickname alone, which is a stated residual", () => {
     expect(scrubSourcingProfileText("Everyone calls him Pepe.", person)).toBe(
       "Everyone calls them Pepe.",
@@ -465,15 +628,43 @@ describe("contact details and links are removed", () => {
     ["a handle with a dot", "DM @avery.quill today.", "DM today."],
     ["about.me", "Profile: about.me/avery-quill.", "Profile:."],
     [
-      "a schemeless link on any TLD",
-      "See quill.xyz/portfolio and linktr.ee/avery.",
+      "a schemeless link on a personal host",
+      "See github.com/avery and linktr.ee/avery.",
       "See and.",
     ],
     [
       "a link with a path and query",
-      "More at example.studio/a/b?c=d here.",
+      "More at www.calendly.com/avery/30min?c=d here.",
       "More at here.",
     ],
+    [
+      "a schemeless link on a subdomain of a personal host",
+      "See uk.linkedin.com/in/avery-quill, twitter.com/avery, x.com/avery, instagram.com/avery, facebook.com/avery.",
+      "See,,,,.",
+    ],
+    [
+      "a phone in brackets, with no bracket left behind",
+      "Phone: (415) 555-0100.",
+      "Phone:.",
+    ],
+    [
+      "a phone in brackets with a country code",
+      "Call +1 415 555 0100 (cell).",
+      "Call (cell).",
+    ],
+    [
+      "a phone wrapped in brackets",
+      "Reach me (415 555 0100) soon.",
+      "Reach me soon.",
+    ],
+    [
+      "a phone in a bracketed aside",
+      "Open to talk (call 415 555 0100).",
+      "Open to talk (call).",
+    ],
+    ["a handle with a digit", "Follow @Quill2 now.", "Follow now."],
+    ["a handle with an underscore", "Follow @Avery_Quill now.", "Follow now."],
+    ["a handle at the end of a sentence", "Follow @averyquill.", "Follow."],
   ])("removes %s", (_name, input, expected) => {
     expect(scrubSourcingProfileText(input, unnamed)).toBe(expected);
   });
@@ -485,6 +676,16 @@ describe("contact details and links are removed", () => {
       "Worked at example.com for years.",
       "Handled B2B/SaaS accounts and and/or channels.",
       "Sold to the U.S. market, 300 accounts.",
+      "Salesforce.com/HubSpot and Outreach.io/Salesloft stacks.",
+      "Built in Node.js/React on quill.xyz/portfolio.",
+      "Head of Sales @Stripe",
+      "Senior SDR 2017 - 2019 (2 years)",
+      "Senior SDR 2019-01 - 2022-03",
+      "SDR, 03.2019 - 11.2022",
+      "Roles 2018-2020 2021-2023",
+      "Q1 2019-2022",
+      "Revenue 100 000 000",
+      "Revenue 5 000 000 and 12.500.000",
     ]) {
       expect(scrubSourcingProfileText(input, unnamed)).toBe(input);
     }

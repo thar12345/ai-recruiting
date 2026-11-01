@@ -105,7 +105,9 @@ ports fails the page `configuration_unavailable`.
 4. `normalizeExaSearchRows` builds a schema 5 profile field by field. Its
    optional `profileText` is the result's About and Experience sections only,
    scrubbed before storage by `packages/application/src/sourcing-profile-text.ts`
-   (links, handles, email addresses and phone numbers dropped; the person's
+   (links with a scheme or `www.`, and schemeless links to a short list of
+   personal hosts, dropped; lowercase or numbered @handles, email addresses and
+   phone numbers dropped, dates and round figures kept; the person's
    names replaced by "this person" in any Unicode form, with diacritics folded
    and hyphenated or apostrophe names split; every sentence or line stating an
    age, saying when someone graduated or using a word from a bounded gendered
