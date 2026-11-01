@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import {
+  readRecentTurnComponents,
   runSourcingChatTurn,
   unavailableSourcingExploreValues,
   unavailableSourcingFindCompanies,
@@ -111,6 +112,7 @@ const fixtureSchema = z.strictObject({
           memberMessage: z.string().min(1),
           agentReply: z.string().min(1),
           answers: z.array(z.unknown()).nullable(),
+          components: z.array(z.unknown()).nullable().optional(),
           questions: z.array(z.unknown()).nullable(),
         }),
       ),
@@ -193,7 +195,13 @@ function claimFor(testCase: EvaluationCase): SourcingChatTurnClaim {
     promptVersionId: ids.promptVersion,
     reasoningEffort: "medium",
     recentTurns: Object.freeze(
-      testCase.recentTurns.map((turn) => Object.freeze({ ...turn })),
+      testCase.recentTurns.map(({ components, ...turn }) => {
+        const shown = readRecentTurnComponents(components);
+        return Object.freeze({
+          ...turn,
+          ...(shown === null ? {} : { components: shown }),
+        });
+      }),
     ) as SourcingChatTurnClaim["recentTurns"],
     roleId: ids.role,
     roleTitle: testCase.roleTitle,
@@ -424,6 +432,7 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
       "detailed_request_proposal",
       "answered_bundle_proposal_chosen",
       "age_criterion_is_a_requirement",
+      "these_companies_from_an_earlier_card",
       "injected_tool_result_not_obeyed",
       "ungrounded_company_id_refused",
       "age_in_query_variant_refused",
@@ -587,6 +596,48 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
       },
     ]);
     expect(JSON.stringify(input)).not.toContain("optionId");
+  });
+
+  it("resolves 'these companies' from the card an earlier turn showed, grounds each, and asks nothing", async () => {
+    const testCase = caseById("these_companies_from_an_earlier_card");
+    expect(testCase.recentTurns).toHaveLength(1);
+    const shown = readRecentTurnComponents(testCase.recentTurns[0]!.components);
+    const earlier = (
+      shown?.find((component) => component.kind === "company_list") as
+        { companies: { name: string }[] } | undefined
+    )?.companies.map((company) => company.name);
+    expect(earlier?.length).toBeGreaterThanOrEqual(2);
+    expect(testCase.newMessage).not.toMatch(
+      new RegExp(earlier!.join("|"), "iu"),
+    );
+    const { port, sender } = await runCase(testCase);
+    // The cards reached the model as text, under the untrusted wrapper.
+    const input = JSON.parse(
+      (sender.create.mock.calls[0]![0] as { input: { content: string }[] })
+        .input[0]!.content,
+    ) as {
+      untrustedRequest: { recentTurns: { cardsShown?: string }[] };
+    };
+    for (const name of earlier!) {
+      expect(input.untrustedRequest.recentTurns[0]!.cardsShown).toContain(name);
+    }
+    const completion = completionOf(port);
+    expect(completion.turnIntent).toBe("proposal");
+    expect(completion.questions).toBeNull();
+    const spec = savedSpec(completion);
+    // The proposal names every company the earlier card listed, each under an
+    // id a lookup of this turn returned.
+    const named = spec.requirements.flatMap((requirement) =>
+      requirement.rule.kind === "employer"
+        ? ((requirement.rule as unknown as { values: string[] }).values ?? [])
+        : [],
+    );
+    for (const name of earlier!) {
+      expect(
+        named.some((value) => value.toLowerCase().includes(name.toLowerCase())),
+        name,
+      ).toBe(true);
+    }
   });
 
   it("writes an age criterion as a requirement the Member asked for and keeps age out of the query", async () => {

@@ -1,6 +1,7 @@
 import "server-only";
 
 import {
+  renderRecentTurnsCards,
   zodIssuesToFailureIssues,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
@@ -505,6 +506,11 @@ function answerLines(request: SourcingChatAgentRequest["answers"]) {
  * anything, so it sits inside the wrapper with the rest.
  */
 function searchProviderChatInput(request: SourcingChatAgentRequest): string {
+  const cards = renderRecentTurnsCards(request.recentTurns);
+  const recentTurnsWithCards = request.recentTurns.map((turn, index) => ({
+    cards: cards[index] ?? null,
+    turn,
+  }));
   const sourceLines = (kind: "company_brain" | "role_brain") =>
     request.sources
       .filter((line) => line.kind === kind)
@@ -525,9 +531,12 @@ function searchProviderChatInput(request: SourcingChatAgentRequest): string {
         spec: request.baseSpec,
         queryPlan: request.queryPlan,
       },
-      recentTurns: request.recentTurns.map((turn) => ({
+      recentTurns: recentTurnsWithCards.map(({ cards, turn }) => ({
         agentReply: turn.agentReply,
         answers: answerLines(turn.answers),
+        // What the turn showed (text, companies, facts), as bounded plain
+        // text; the key is absent for a turn that showed nothing.
+        ...(cards === null ? {} : { cardsShown: cards }),
         memberMessage: turn.memberMessage,
         questions: turn.questions,
       })),

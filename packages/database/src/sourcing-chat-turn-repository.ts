@@ -1,5 +1,6 @@
 import {
   describeSourcingChatTurnFailure,
+  readRecentTurnComponents,
   sourcingChatTurnProgressLabels,
 } from "@provena/application";
 import type {
@@ -426,9 +427,11 @@ function readRecentTurns(value: unknown): readonly SourcingChatRecentTurn[] {
       ) {
         throw new Error("Invalid sourcing chat turn claim result.");
       }
+      const components = readRecentTurnComponents(entry.components);
       return Object.freeze({
         agentReply: entry.agentReply,
         answers: readResolvedAnswers(entry.answers ?? null),
+        ...(components === null ? {} : { components }),
         memberMessage: entry.memberMessage,
         questions: readQuestions(entry.questions),
       });

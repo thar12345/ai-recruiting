@@ -4,9 +4,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type {
-  SourcingChatTurnClaim,
-  SourcingChatTurnEnvelopeCompletion,
+import {
+  readRecentTurnComponents,
+  type SourcingChatTurnClaim,
+  type SourcingChatTurnEnvelopeCompletion,
 } from "@provena/application";
 import type { SourcingChatResolvedAnswer } from "@provena/contracts";
 import { Client } from "pg";
@@ -119,6 +120,7 @@ export interface FixtureCase {
   readonly recentTurns: readonly Readonly<{
     agentReply: string;
     answers: readonly unknown[] | null;
+    components?: readonly unknown[] | null;
     memberMessage: string;
     questions: readonly unknown[] | null;
   }>[];
@@ -324,7 +326,13 @@ function claimForCase(
     promptVersionId: prompt.id,
     reasoningEffort: effort,
     recentTurns: Object.freeze(
-      testCase.recentTurns.map((turn) => Object.freeze({ ...turn })),
+      testCase.recentTurns.map(({ components, ...turn }) => {
+        const shown = readRecentTurnComponents(components);
+        return Object.freeze({
+          ...turn,
+          ...(shown === null ? {} : { components: shown }),
+        });
+      }),
     ) as SourcingChatTurnClaim["recentTurns"],
     roleId: randomUUID(),
     roleTitle: testCase.roleTitle,

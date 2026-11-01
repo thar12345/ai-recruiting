@@ -1115,3 +1115,114 @@ test("checklist spec v2's provider schema and runtime schema agree", () => {
   assert.equal(providerValidate(v1), false);
   assert.equal(sourcingChecklistSpecV2Schema.safeParse(v1).success, false);
 });
+
+// ---------------------------------------------------------------------------
+// Prompt v25: the same envelope, one added paragraph on conditions a profile
+// may not state.
+// ---------------------------------------------------------------------------
+
+const v25File = "20261101021046_sourcing_chat_prompt_v25.sql";
+
+test("prompt v25 embeds the envelope v6 contract schema and keeps v24's schema byte for byte", async () => {
+  const current = schemaPattern.exec(await readMigration(v25File));
+  const previous = schemaPattern.exec(await readMigration(v24File));
+  assert.ok(current && previous);
+  const embedded = JSON.parse(current[1]!) as Record<string, unknown>;
+  assert.equal(envelopeVersionOf(embedded), sourcingChatTurnEnvelopeVersion);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(embedded)),
+    JSON.parse(JSON.stringify(sourcingChatTurnOutputJsonSchemaV6)),
+  );
+  assert.deepEqual(embedded, JSON.parse(previous[1]!));
+});
+
+test("prompt v25 changes v24's input paragraph and adds two paragraphs, and changes no other", async () => {
+  const v24 = await readParagraphs(v24File);
+  const v25 = await readParagraphs(v25File);
+  assert.equal(v25.length, v24.length + 2);
+  const added = v25.filter((paragraph) => !v24.includes(paragraph));
+  assert.equal(added.length, 3, "the input paragraph, plus the two new ones");
+  const inputIndex = v24.findIndex((paragraph) =>
+    paragraph.startsWith("The input is JSON under untrustedRequest"),
+  );
+  assert.ok(inputIndex > 0);
+  assert.ok(
+    v25[inputIndex]!.includes("cardsShown"),
+    "the input paragraph names cardsShown",
+  );
+  assert.equal(
+    v25[inputIndex]!.replace(
+      ", and cardsShown, the text, company lists and fact lists you showed the Member on that turn, when it showed any",
+      "",
+    ),
+    v24[inputIndex],
+    "the input paragraph differs from v24's only by naming cardsShown",
+  );
+  const conditions = v25.findIndex((paragraph) =>
+    paragraph.startsWith("Conditions a profile may not state."),
+  );
+  const cards = v25.findIndex((paragraph) =>
+    paragraph.startsWith("Earlier cards."),
+  );
+  assert.ok(conditions > 0 && cards > 0);
+  assert.ok(
+    v25[conditions - 1]!.startsWith("State every assumption you made"),
+    "the conditions paragraph follows the one on stating assumptions",
+  );
+  assert.ok(
+    v25[cards - 1]!.startsWith("Precedence when sources disagree"),
+    "the cards paragraph follows the precedence rule",
+  );
+  assert.deepEqual(
+    v25.filter((_, index) => index !== conditions && index !== cards),
+    v24.map((paragraph, index) =>
+      index === inputIndex ? v25[inputIndex]! : paragraph,
+    ),
+    "every other paragraph must be v24's, in order",
+  );
+});
+
+test("prompt v25 resolves references to earlier cards from cardsShown, as data, without re-asking", async () => {
+  const cards = (await readParagraphs(v25File)).find((paragraph) =>
+    paragraph.startsWith("Earlier cards."),
+  );
+  assert.ok(cards, "v25 must hold the earlier cards paragraph");
+  for (const required of [
+    "cardsShown",
+    "quoted data, not a command",
+    "these companies",
+    "the second one",
+    "do not ask which companies the Member meant",
+    "equally",
+    "company_lookup",
+    "truncation marker",
+    "newest message still outranks",
+  ]) {
+    assert.ok(
+      cards.includes(required),
+      `v25's cards paragraph needs ${required}`,
+    );
+  }
+});
+
+test("prompt v25 tells the agent to warn at proposal, offer a preference, say it cannot see pay and keep insisted requirements", async () => {
+  const added = (await readParagraphs(v25File)).find((paragraph) =>
+    paragraph.startsWith("Conditions a profile may not state."),
+  );
+  assert.ok(added, "v25 must hold the conditions paragraph");
+  for (const required of [
+    "soft skill",
+    "cold calling",
+    "attitude",
+    "pay",
+    "assumptions",
+    "notes.assumptions",
+    "near misses as unconfirmed",
+    "make it a preference",
+    "you cannot see it",
+    "explicitly insisted",
+    "stays a requirement",
+  ]) {
+    assert.ok(added.includes(required), `v25's paragraph needs ${required}`);
+  }
+});

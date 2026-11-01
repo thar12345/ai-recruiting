@@ -485,6 +485,43 @@ describe("claiming a sourcing chat turn", () => {
     ]);
   });
 
+  it("reads each recent turn's shown components through the component schema, and none from a turn that has none or only unreadable ones", async () => {
+    const { port } = repository([
+      {
+        ...claimedRowBase,
+        recentTurnsJson: [
+          {
+            agentReply: "Here are two.",
+            components: [
+              { kind: "text", paragraphs: ["Two companies sell it."] },
+              { kind: "company_list" },
+              "not a component",
+            ],
+            memberMessage: "Who sells it?",
+          },
+          {
+            agentReply: "Older.",
+            components: [{ kind: "nonsense" }],
+            memberMessage: "Before",
+          },
+          { agentReply: "Oldest.", components: null, memberMessage: "First" },
+        ],
+        sourceKind: null,
+        sourceOrdinal: null,
+        sourceSection: null,
+        sourceText: null,
+      },
+    ]);
+    const result = await port.claimSourcingChatTurn(ids.job);
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome !== "claimed") return;
+    expect(result.claim.recentTurns.map((turn) => turn.components)).toEqual([
+      [{ kind: "text", paragraphs: ["Two companies sell it."] }],
+      undefined,
+      undefined,
+    ]);
+  });
+
   describe("question bundles and answers written with free text (PRO-484)", () => {
     const options = [
       { id: "metro", label: "The metro area" },

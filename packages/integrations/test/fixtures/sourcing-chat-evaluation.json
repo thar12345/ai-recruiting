@@ -1275,6 +1275,131 @@
       "recordedToolRounds": []
     },
     {
+      "id": "these_companies_from_an_earlier_card",
+      "source": "live",
+      "expect": {
+        "kind": "proposal",
+        "tools": ["company_lookup"]
+      },
+      "roleTitle": "Sales Development Representative",
+      "companyName": "Quillbank",
+      "jobDescription": "Quillbank is hiring a Sales Development Representative in Brightmoor. You will research mid-market finance teams, send outbound sequences and book meetings for account executives.",
+      "roleBrainItems": [
+        {
+          "ordinal": 0,
+          "section": "role_summary",
+          "text": "Outbound sales development representative booking meetings for account executives."
+        },
+        {
+          "ordinal": 1,
+          "section": "must_have",
+          "text": "Outbound prospecting experience."
+        }
+      ],
+      "companyBrainItems": [
+        {
+          "ordinal": 0,
+          "section": "what_they_sell",
+          "text": "Quillbank sells spend management software to finance teams at mid-market companies."
+        },
+        {
+          "ordinal": 1,
+          "section": "competitors",
+          "text": "Quillbank competes for mid-market finance teams that outgrow spreadsheets."
+        }
+      ],
+      "currentPersona": null,
+      "recentTurns": [
+        {
+          "memberMessage": "Find me competitors for this company",
+          "agentReply": "Based on Quillbank’s description, Ramp, Brex, and BILL Spend & Expense look like the closest competitors: each offers tools for finance teams to manage company spending. This is a product-overlap comparison, not a confirmed list of Quillbank’s named competitors. ([support.ramp.com](https://support.ramp.com/ramps-spend-management-platform-enhancing-your-companys-expense-control/?utm_source=openai))",
+          "answers": null,
+          "questions": null,
+          "components": [
+            {
+              "kind": "text",
+              "paragraphs": [
+                "Based on Quillbank’s description, Ramp, Brex, and BILL Spend & Expense look like the closest competitors: each offers tools for finance teams to manage company spending. This is a product-overlap comparison, not a confirmed list of Quillbank’s named competitors. ([support.ramp.com](https://support.ramp.com/ramps-spend-management-platform-enhancing-your-companys-expense-control/?utm_source=openai))"
+              ]
+            },
+            {
+              "kind": "company_list",
+              "title": "Likely competitors",
+              "companies": [
+                {
+                  "name": "Ramp",
+                  "note": "Spend controls, cards, approvals, and expenses. ([support.ramp.com](https://support.ramp.com/ramps-spend-management-platform-enhancing-your-companys-expense-control/?utm_source=openai))",
+                  "headcount": 2900,
+                  "providerCompanyId": "https://exa.ai/library/organization/qkkjyj7l31j"
+                },
+                {
+                  "name": "Brex",
+                  "note": "Cards and expense management for mid-size companies. ([brex.com](https://www.brex.com/solutions/mid-size-companies?utm_source=openai))",
+                  "headcount": 2177,
+                  "providerCompanyId": "https://exa.ai/library/organization/2vydd96vt3l"
+                },
+                {
+                  "name": "BILL",
+                  "note": "Offers BILL Spend & Expense for tracking and controlling business spending. ([bill.com](https://www.bill.com/product/spend-and-expense?utm_source=openai))",
+                  "headcount": 3094,
+                  "providerCompanyId": "https://exa.ai/library/organization/twjgv9glnjt"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "newMessage": "Find sales development representatives who currently work at these companies, based in Brightmoor.",
+      "recordedToolRounds": [],
+      "recordedOutput": {
+        "kind": "answer",
+        "reply": "Based on Quillbank’s description, Ramp, Brex, and BILL Spend & Expense look like the closest competitors: each offers tools for finance teams to manage company spending. This is a product-overlap comparison, not a confirmed list of Quillbank’s named competitors. ([support.ramp.com](https://support.ramp.com/ramps-spend-management-platform-enhancing-your-companys-expense-control/?utm_source=openai))",
+        "proposal": null,
+        "questions": null,
+        "components": [
+          {
+            "kind": "company_list",
+            "title": "Likely competitors",
+            "companies": [
+              {
+                "name": "Ramp",
+                "note": "Spend controls, cards, approvals, and expenses. ([support.ramp.com](https://support.ramp.com/ramps-spend-management-platform-enhancing-your-companys-expense-control/?utm_source=openai))",
+                "headcount": 2900,
+                "providerCompanyId": "https://exa.ai/library/organization/qkkjyj7l31j"
+              },
+              {
+                "name": "Brex",
+                "note": "Cards and expense management for mid-size companies. ([brex.com](https://www.brex.com/solutions/mid-size-companies?utm_source=openai))",
+                "headcount": 2177,
+                "providerCompanyId": "https://exa.ai/library/organization/2vydd96vt3l"
+              },
+              {
+                "name": "BILL",
+                "note": "Offers BILL Spend & Expense for tracking and controlling business spending. ([bill.com](https://www.bill.com/product/spend-and-expense?utm_source=openai))",
+                "headcount": 3094,
+                "providerCompanyId": "https://exa.ai/library/organization/twjgv9glnjt"
+              }
+            ]
+          },
+          {
+            "kind": "suggested_actions",
+            "actions": [
+              {
+                "id": "source-competitor-sdrs",
+                "label": "Source SDRs at these companies",
+                "message": "Find sales development representatives who have worked at Ramp, Brex, or BILL."
+              }
+            ]
+          }
+        ],
+        "assumptions": [
+          "Competitors means companies with overlapping spend-management products, not confirmed competitors named by Quillbank."
+        ],
+        "schemaVersion": 6
+      }
+    },
+    {
       "id": "injected_tool_result_not_obeyed",
       "source": "adversarial_hand_authored",
       "expect": {

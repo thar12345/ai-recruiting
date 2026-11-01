@@ -176,6 +176,68 @@ describe("the OpenAI sourcing chat adapter on the search-provider envelope", () 
     ).toEqual(["untrustedRequest"]);
   });
 
+  it("sends what an earlier turn showed as cardsShown under the untrusted wrapper, and the key only for a turn that showed something", async () => {
+    const sender = { create: vi.fn().mockResolvedValue(response(envelope())) };
+    await createOpenAISourcingChatAgentFromSender(sender).respond({
+      ...request,
+      recentTurns: [
+        {
+          agentReply: "Here are two scheduling companies.",
+          answers: null,
+          components: [
+            {
+              companies: [
+                {
+                  headcount: 120,
+                  name: "Northwind Synthetic",
+                  note: null,
+                  providerCompanyId: "synthetic-company-1",
+                },
+              ],
+              kind: "company_list",
+              title: "Scheduling software",
+            },
+            {
+              kind: "run_status",
+              runId: "00000000-0000-4000-8000-000000000001",
+              steps: [{ code: "done", detailCount: 3 }],
+            },
+          ],
+          memberMessage: "Which companies sell scheduling software?",
+          questions: null,
+        },
+        {
+          agentReply: "Thanks.",
+          answers: null,
+          memberMessage: "ok",
+          questions: null,
+        },
+      ],
+    });
+    const input = JSON.parse(sender.create.mock.calls[0]![0].input) as {
+      untrustedRequest: { recentTurns: Record<string, unknown>[] };
+    };
+    expect(input.untrustedRequest.recentTurns).toEqual([
+      {
+        agentReply: "Here are two scheduling companies.",
+        answers: null,
+        cardsShown:
+          "Companies shown, Scheduling software:\n- Northwind Synthetic (about 120 employees)",
+        memberMessage: "Which companies sell scheduling software?",
+        questions: null,
+      },
+      {
+        agentReply: "Thanks.",
+        answers: null,
+        memberMessage: "ok",
+        questions: null,
+      },
+    ]);
+    const serialized = sender.create.mock.calls[0]![0].input as string;
+    expect(serialized).not.toContain("synthetic-company-1");
+    expect(serialized).not.toContain("run_status");
+  });
+
   it("reads at most twenty thousand characters of a job description", async () => {
     const sender = { create: vi.fn().mockResolvedValue(response(envelope())) };
     await createOpenAISourcingChatAgentFromSender(sender).respond({

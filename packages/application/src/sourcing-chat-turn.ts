@@ -396,6 +396,11 @@ export type SourcingChatRecentTurn = Readonly<{
   agentReply: string;
   /** S4 (PRO-304). This turn's own answers to an earlier bundle, or null. */
   answers: readonly SourcingChatResolvedAnswer[] | null;
+  /** The information this turn showed (its text, company lists and fact
+   * lists), read back from its stored components; null or absent when it
+   * showed none or was stored before components existed. Rendered for the
+   * model by `renderRecentTurnsCards`. */
+  components?: readonly SourcingChatComponent[] | null;
   memberMessage: string;
   /** S4 (PRO-304). The bundle this turn itself asked, or null. */
   questions:
