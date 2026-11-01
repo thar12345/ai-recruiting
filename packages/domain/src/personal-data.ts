@@ -57,7 +57,11 @@ const objectKeyPattern = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/u;
 
 const emailPattern = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const urlPattern = /[a-z][a-z0-9+.-]*:\/\/\S+/giu;
-const phonePattern = /(?<!\d)\+?\d(?:[\d ().-]{7,18})\d(?!\d)/gu;
+/** The shape of a phone number, shared with callers that remove one from free
+ * text. Global: use it with `String.prototype.replace`, which resets it. */
+export const personalDataPhonePattern =
+  /(?<!\d)\+?\d(?:[\d ().-]{7,18})\d(?!\d)/gu;
+const phonePattern = personalDataPhonePattern;
 const credentialPattern =
   /\b(?:xox[abposr]-[\w-]{6,}|sk-[\w-]{12,}|eyJ[\w-]{8,}\.[\w-]{8,}|(?:[Bb]earer|[Bb]asic) [\w+/=-]{8,})/gu;
 

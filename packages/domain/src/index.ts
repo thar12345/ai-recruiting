@@ -413,6 +413,7 @@ export {
 export {
   findPersonalDataMatches,
   findUnsafeEventValues,
+  personalDataPhonePattern,
   type PersonalDataKind,
   type PersonalDataMatch,
   type UnsafeValueFinding,

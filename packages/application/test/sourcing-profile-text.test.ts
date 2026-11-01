@@ -258,3 +258,235 @@ describe("sourcingProfileTextFromExaMarkdown", () => {
     );
   });
 });
+
+const unnamed = { firstName: null, fullName: null, lastName: null };
+
+describe("age and gender statements are dropped whole", () => {
+  const removed: readonly (readonly [string, string])[] = [
+    ["a stated age", "52-year-old sales leader."],
+    ["a spaced age", "A 41 year old rep."],
+    ["aged", "Aged 34 and quota-carrying."],
+    ["age of", "At the age of 29 I moved into sales."],
+    ["years young", "Fifty is wrong: 40 years young and selling."],
+    ["decade of life", "In my early forties I started cold calling."],
+    ["decade of life, hyphenated", "I was a rep in my mid-30s."],
+    ["born in a year", "Born in 1979, raised in Ohio."],
+    ["born on", "Born on a farm."],
+    ["born with a year later in the sentence", "Born in Ohio in 1981."],
+    ["a birthday", "Birthday: May 1. Birthdate on file."],
+    ["date of birth", "Date of birth: 1980."],
+    ["a title", "Ms. Quill runs the team."],
+    ["a title without a stop", "Mr Quill runs the team"],
+    ["Mrs", "Mrs Quill leads outbound."],
+    ["Sir", "Thank you, Sir, for the intro."],
+    ["Miss before a name", "Miss Quill joined in 2020."],
+    ["mother", "Mother of two, and a closer."],
+    ["father", "Proud father who sells."],
+    ["wife", "Wife and sales manager."],
+    ["husband", "Married to a husband in tech."],
+    ["son and daughter", "A son and a daughter."],
+    ["woman", "A woman in tech."],
+    ["women as a program", "Women in Sales lead"],
+    ["a possessive", "Led the women's network."],
+    ["men", "Mentored men and others."],
+    ["chairwoman", "Chairwoman of the board."],
+    ["chairman", "Chairman of the club."],
+    ["businesswoman", "A businesswoman at heart."],
+    ["salesman", "Top salesman 2021."],
+    ["saleswoman", "Saleswoman of the year."],
+    ["waitress", "Started as a waitress."],
+    ["lady", "The lady who closes."],
+    ["gentleman", "A gentleman of the old school."],
+    ["female", "Female founder."],
+    ["male", "Male-dominated industry."],
+    ["guys", "Managed a team of guys."],
+    ["uppercase", "MOTHER OF TWO."],
+  ];
+
+  it.each(removed)("removes %s", (_name, input) => {
+    expect(scrubSourcingProfileText(input, unnamed)).not.toMatch(/\S/u);
+  });
+
+  it("drops only the sentence that states it, keeping the others", () => {
+    expect(
+      scrubSourcingProfileText(
+        "Closed 40 deals a quarter. Mother of two. Built the SDR team.",
+        unnamed,
+      ),
+    ).toBe("Closed 40 deals a quarter. Built the SDR team.");
+  });
+
+  it("drops a whole bullet line, and no more", () => {
+    expect(
+      scrubSourcingProfileText(
+        "- Cold calling\n- Women in Sales lead\n- Outbound sequences",
+        unnamed,
+      ),
+    ).toBe("- Cold calling\n\n- Outbound sequences");
+  });
+
+  it("does not split a sentence at a title's stop", () => {
+    expect(
+      scrubSourcingProfileText("Dr. Smith praised the pipeline.", unnamed),
+    ).toBe("Dr. Smith praised the pipeline.");
+    expect(
+      scrubSourcingProfileText(
+        "Ms. Quill praised it. Closed 12 deals.",
+        unnamed,
+      ),
+    ).toBe("Closed 12 deals.");
+  });
+
+  const kept: readonly (readonly [string, string])[] = [
+    ["a length of cold calling", "5 years of cold calling."],
+    ["a length of experience", "Ten years' experience in outbound."],
+    ["a length with a number", "10+ years in B2B sales."],
+    ["a team size", "Managed a team of 12 SDRs."],
+    ["call volume", "Made 200 calls a day."],
+    ["a quota", "Hit 120% of quota."],
+    ["a verb that looks like a title", "Never miss quota. Miss nothing."],
+    ["MS as a degree, not a title", "MS in computer science teaching."],
+    ["Manager and mentor", "Manager and mentor of reps."],
+    ["a manhattan office", "Opened the Manhattan office."],
+    ["a work date range", "Senior SDR, 2019-2022."],
+    ["a year in an unrelated sentence", "Closed 40 deals in 2019."],
+    ["a tenure", "Three years at Northwind."],
+  ];
+
+  it.each(kept)("keeps %s", (_name, input) => {
+    expect(scrubSourcingProfileText(input, unnamed)).toBe(input);
+  });
+
+  /**
+   * What a word list and a few patterns cannot see. Each of these still says
+   * something about an age or a gender, and each passes through; the judge may
+   * read them, and the stated residual in the file header is exactly this.
+   */
+  it("known residual: implied age or gender with no listed word passes through", () => {
+    const passes = [
+      "Raised two kids while building the team.",
+      "Maternity leave in 2018, then back as team lead.",
+      "Proud Latina founder of the SDR program.",
+      "Retired after thirty years in sales and now consulting.",
+      "Just finished college and started as an SDR.",
+      "Nana to six grandchildren.",
+      "Class clown turned closer.",
+      "A seasoned veteran of the pipeline.",
+      "Boomer-era sales methods, modernised.",
+      "Pregnancy did not slow the quota.",
+    ];
+    for (const sentence of passes) {
+      expect(scrubSourcingProfileText(sentence, unnamed)).toBe(sentence);
+    }
+  });
+});
+
+describe("names are replaced in any Unicode form", () => {
+  const person = {
+    firstName: "José",
+    fullName: "José María O'Brien-García",
+    lastName: "O'Brien-García",
+  };
+
+  it.each([
+    ["precomposed", "José met O'Brien-García."],
+    ["decomposed", "José met O'Brien-García."],
+    ["without marks", "Jose met O'Brien-Garcia."],
+    ["curly apostrophe", "Jose met O’Brien-Garcia."],
+    ["a part of the hyphenated name", "Garcia led the team and Brien helped."],
+    ["a soft hyphen inside", "Jo­sé led the team."],
+    ["a zero-width space inside", "Jos​é led the team."],
+    ["upper case", "JOSÉ MARÍA O'BRIEN-GARCÍA led the team."],
+  ])("replaces the name written %s", (_name, text) => {
+    const scrubbed = scrubSourcingProfileText(text, person);
+    expect(scrubbed).not.toMatch(/jos|brien|garc/iu);
+    expect(scrubbed).toContain("this person");
+  });
+
+  it("reads the first and last name from the full name when the provider gave none", () => {
+    const fromFull = scrubSourcingProfileText(
+      "Li Wu closed deals. Wu led. Li won.",
+      {
+        firstName: null,
+        fullName: "Li Wu",
+        lastName: null,
+      },
+    );
+    const fromFields = scrubSourcingProfileText(
+      "Li Wu closed deals. Wu led. Li won.",
+      {
+        firstName: "Li",
+        fullName: "Li Wu",
+        lastName: "Wu",
+      },
+    );
+    expect(fromFull).toBe(fromFields);
+    expect(fromFull).toBe(
+      "this person closed deals. this person led. this person won.",
+    );
+  });
+
+  it("treats a short middle name the same with or without the other fields", () => {
+    const text = "Ana Bo Quill, Bo, and Ana. Do it.";
+    const withFields = scrubSourcingProfileText(text, {
+      firstName: "Ana",
+      fullName: "Ana Bo Quill",
+      lastName: "Quill",
+    });
+    const withoutFields = scrubSourcingProfileText(text, {
+      firstName: null,
+      fullName: "Ana Bo Quill",
+      lastName: null,
+    });
+    expect(withFields).toBe(withoutFields);
+    // A two-letter middle name is not replaced alone, so "Bo" and "Do" stay.
+    expect(withFields).toBe("this person, Bo, and this person. Do it.");
+  });
+
+  it("does not replace a longer word that merely contains the name", () => {
+    expect(scrubSourcingProfileText("Joséphine and Garciaville.", person)).toBe(
+      "Joséphine and Garciaville.",
+    );
+  });
+
+  it("leaves a nickname alone, which is a stated residual", () => {
+    expect(scrubSourcingProfileText("Everyone calls him Pepe.", person)).toBe(
+      "Everyone calls them Pepe.",
+    );
+  });
+});
+
+describe("contact details and links are removed", () => {
+  it.each([
+    ["a US phone", "Call +1 (415) 555-0100 any time.", "Call any time."],
+    ["a plain phone", "Phone: 415-555-0100.", "Phone:."],
+    ["an international phone", "Reach me on +44 20 7946 0958.", "Reach me on."],
+    ["a handle", "Follow @quillsells for tips.", "Follow for tips."],
+    ["a handle with a dot", "DM @avery.quill today.", "DM today."],
+    ["about.me", "Profile: about.me/avery-quill.", "Profile:."],
+    [
+      "a schemeless link on any TLD",
+      "See quill.xyz/portfolio and linktr.ee/avery.",
+      "See and.",
+    ],
+    [
+      "a link with a path and query",
+      "More at example.studio/a/b?c=d here.",
+      "More at here.",
+    ],
+  ])("removes %s", (_name, input, expected) => {
+    expect(scrubSourcingProfileText(input, unnamed)).toBe(expected);
+  });
+
+  it("keeps what only looks like one", () => {
+    for (const input of [
+      "Senior SDR, 2019 - 2022.",
+      "Closed 1,200 deals and 45 renewals.",
+      "Worked at example.com for years.",
+      "Handled B2B/SaaS accounts and and/or channels.",
+      "Sold to the U.S. market, 300 accounts.",
+    ]) {
+      expect(scrubSourcingProfileText(input, unnamed)).toBe(input);
+    }
+  });
+});
