@@ -87,6 +87,7 @@ describe("createExaCompanyFactsProvider", () => {
         lastFundraiseOn: "2026-09-01",
         lastRoundType: "series_b",
         logoUrl: null,
+        matched: true,
         name: "Northwind Synthetic",
         provider: "exa",
         providerCompanyId: "synthetic-company-1",
@@ -152,6 +153,7 @@ describe("createExaCompanyFactsProvider", () => {
     const { results } = await provider.searchByIds(["synthetic-company-1"]);
     expect(results).toEqual([
       expect.objectContaining({
+        matched: false,
         headcountTotal: null,
         lastFundraiseOn: null,
         lastRoundType: null,
@@ -307,6 +309,7 @@ function fakeExaStore(initial: readonly string[] = []) {
     cache.set(id, {
       acquisitionStatus: null,
       description: null,
+      descriptionObservedAt: null,
       fundingRounds: [],
       growthPctTwelveMonthToday: null,
       headcountTotal: null,
@@ -340,6 +343,7 @@ function fakeExaStore(initial: readonly string[] = []) {
         cache.set(snapshot.providerCompanyId, {
           acquisitionStatus: snapshot.acquisitionStatus,
           description: null,
+          descriptionObservedAt: null,
           fundingRounds: [],
           growthPctTwelveMonthToday: snapshot.growthPctTwelveMonthToday,
           headcountTotal: snapshot.headcountTotal,

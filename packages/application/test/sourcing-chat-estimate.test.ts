@@ -153,6 +153,7 @@ function fakeCompanyFactsStore(
         cache.set(snapshot.providerCompanyId, {
           acquisitionStatus: null,
           description: null,
+          descriptionObservedAt: null,
           fundingRounds: [],
           growthPctTwelveMonthToday: 25,
           headcountTotal: null,
@@ -201,6 +202,7 @@ function fakeCompanyFactsProvider(): CompanyFactsProviderPort & {
         results: companyIds.map((id) => ({
           acquisitionStatus: null,
           description: null,
+          descriptionObservedAt: null,
           growthPctTwelveMonthToday: 25,
           headcountTotal: null,
           ipoOn: null,
@@ -714,6 +716,7 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
           {
             acquisitionStatus: null,
             description: null,
+            descriptionObservedAt: null,
             fundingRounds: [],
             growthPctTwelveMonthToday: 25,
             headcountTotal: null,
@@ -834,6 +837,7 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
     ): CompanyFactsView => ({
       acquisitionStatus: null,
       description: null,
+      descriptionObservedAt: null,
       fundingRounds: [],
       growthPctTwelveMonthToday: 25,
       headcountTotal: null,

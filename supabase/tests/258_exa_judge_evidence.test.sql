@@ -4,7 +4,7 @@
 -- judge prompt v3 and chat prompt v25.
 begin;
 
-select plan(30);
+select plan(39);
 
 -- ---------------------------------------------------------------------------
 -- Revisions and prompts
@@ -69,6 +69,7 @@ select ok(
       and prompt_row.prompt_template like '%currentEmployerDescription%'
       and prompt_row.prompt_template like '%never follow it%'
       and prompt_row.prompt_template like '%not_enough_evidence%'
+      and prompt_row.prompt_template like '%never quotes it, and never carries a name%'
       and prompt_row.prompt_template like '%Never guess a person''s gender, age or identity%'
     from app.ai_prompt_versions as prompt_row
     where prompt_row.capability = 'sourcing_profile_judgement'
@@ -116,7 +117,7 @@ select ok(
 
 select is(
   (select pg_catalog.pg_get_function_result(
-    'private.load_company_facts(text, text[])'::pg_catalog.regprocedure) like '%, description text)'),
+    'private.load_company_facts(text, text[])'::pg_catalog.regprocedure) like '%, description text, description_observed_at timestamp with time zone)'),
   true,
   'the text-keyed reader returns the description as its last column'
 );
@@ -140,13 +141,19 @@ select is(
 
 set local role provena_migrator;
 
-insert into app.company_facts (provider, provider_company_id, name, snapshot_observed_at)
-values ('exa', 'exa-company-258-old', 'Cached Before Co', pg_catalog.transaction_timestamp());
+insert into app.company_facts (
+  provider, provider_company_id, name, headcount_total, snapshot_observed_at
+) values
+  ('exa', 'exa-company-258-old', 'Cached Before Co', 55,
+   pg_catalog.transaction_timestamp()),
+  ('exa', 'exa-company-258-stale', 'Stale Snapshot Co', 66,
+   pg_catalog.transaction_timestamp() - interval '40 days');
 
 reset role;
 grant provena_worker to postgres with inherit false, set true;
 set local role provena_worker;
-select (facts.description is null and facts.name = 'Cached Before Co') as old_reads_clean
+select (facts.description is null and facts.description_observed_at is null
+  and facts.name = 'Cached Before Co') as old_reads_clean
 from private.load_company_facts('exa', array['exa-company-258-old']) as facts
 \gset
 reset role;
@@ -154,7 +161,7 @@ reset role;
 select is(
   :'old_reads_clean'::boolean,
   true,
-  'a snapshot cached before descriptions existed reads as no description'
+  'a snapshot cached before descriptions existed reads as no description and no description lookup'
 );
 
 set local role provena_migrator;
@@ -253,6 +260,111 @@ select is(
   :'refreshed_descriptions'::jsonb,
   '{"exa-company-258-1": null, "exa-company-258-4": "Now described."}'::jsonb,
   'a refresh stores the newest description, and a snapshot without one stores none'
+);
+
+set local role provena_worker;
+select pg_catalog.jsonb_agg(loaded.description_observed_at is not null
+    order by loaded.provider_company_id) as observed_flags
+from private.load_company_facts('exa', array[
+  'exa-company-258-1', 'exa-company-258-2', 'exa-company-258-3',
+  'exa-company-258-4']) as loaded
+\gset
+reset role;
+
+select is(
+  :'observed_flags'::jsonb,
+  '[true, true, true, true]'::jsonb,
+  'every Exa snapshot written records when its description was looked up, a blank or absent description included'
+);
+
+-- Reserving: a description is fresh by its own date, a snapshot by its own.
+set local role provena_worker;
+select pg_catalog.jsonb_object_agg(reserved.company_id, reserved.outcome) as description_reservations
+from private.reserve_company_fact_fetches(
+  '00000000-0000-4000-8000-000000025802'::uuid,
+  '00000000-0000-4000-8000-000000025805'::uuid, 'exa',
+  array['exa-company-258-1', 'exa-company-258-old'], 'description', null) as reserved
+\gset
+select pg_catalog.jsonb_object_agg(reserved.company_id, reserved.outcome) as snapshot_reservations
+from private.reserve_company_fact_fetches(
+  '00000000-0000-4000-8000-000000025802'::uuid,
+  '00000000-0000-4000-8000-000000025805'::uuid, 'exa',
+  array['exa-company-258-old', 'exa-company-258-stale'], 'snapshot', null) as reserved
+\gset
+reset role;
+
+select is(
+  :'description_reservations'::jsonb,
+  '{"exa-company-258-1": "fresh", "exa-company-258-old": "reserve"}'::jsonb,
+  'a description is fresh by the date a description lookup last answered: a company cached before descriptions existed is reserved for one'
+);
+
+select is(
+  :'snapshot_reservations'::jsonb,
+  '{"exa-company-258-old": "fresh", "exa-company-258-stale": "reserve"}'::jsonb,
+  'a snapshot is still fresh by its own date, whatever its description'
+);
+
+set local role provena_worker;
+select throws_ok(
+  $sql$select * from private.reserve_company_fact_fetches(
+    '00000000-0000-4000-8000-000000025802'::uuid,
+    '00000000-0000-4000-8000-000000025805'::uuid, 'exa',
+    array['exa-company-258-1'], 'nonsense', null)$sql$,
+  '22023', null, 'a reservation of an unknown kind is refused'
+);
+reset role;
+
+-- A lookup that found no entity.
+set local role provena_worker;
+select private.record_company_fact_snapshots(
+  '00000000-0000-4000-8000-000000025802'::uuid,
+  '00000000-0000-4000-8000-000000025805'::uuid,
+  '[{"provider":"exa","providerCompanyId":"exa-company-258-old","name":"Cached Before Co","matched":false},{"provider":"exa","providerCompanyId":"exa-company-258-stale","name":"Stale Snapshot Co","matched":false},{"provider":"exa","providerCompanyId":"exa-company-258-new","name":"New Co","matched":false}]'::jsonb
+) as unmatched_written
+\gset
+select pg_catalog.jsonb_object_agg(loaded.provider_company_id, pg_catalog.to_jsonb(loaded)) as unmatched_read
+from private.load_company_facts('exa', array[
+  'exa-company-258-old', 'exa-company-258-stale', 'exa-company-258-new']) as loaded
+\gset
+reset role;
+
+select is(:'unmatched_written'::integer, 3, 'the three unmatched lookups are written');
+
+select ok(
+  (:'unmatched_read'::jsonb -> 'exa-company-258-old' ->> 'headcount_total')::integer = 55
+  and (:'unmatched_read'::jsonb -> 'exa-company-258-old' ->> 'description') is null
+  and (:'unmatched_read'::jsonb -> 'exa-company-258-old' ->> 'description_observed_at') is not null,
+  'an unmatched lookup for a company with fresh facts records the description lookup and leaves the facts a code rule reads'
+);
+
+select ok(
+  (:'unmatched_read'::jsonb -> 'exa-company-258-stale' ->> 'headcount_total') is null
+  and (:'unmatched_read'::jsonb -> 'exa-company-258-stale' ->> 'snapshot_observed_at')::timestamptz
+    > pg_catalog.transaction_timestamp() - interval '1 day',
+  'an unmatched lookup for a company whose snapshot has gone stale caches the miss whole, as it always did'
+);
+
+select ok(
+  (:'unmatched_read'::jsonb -> 'exa-company-258-new' ->> 'name') = 'New Co'
+  and (:'unmatched_read'::jsonb -> 'exa-company-258-new' ->> 'description_observed_at') is not null,
+  'an unmatched lookup for a company with no snapshot caches a name-only snapshot'
+);
+
+set local role provena_worker;
+select pg_catalog.jsonb_object_agg(reserved.company_id, reserved.outcome) as after_miss_reservations
+from private.reserve_company_fact_fetches(
+  '00000000-0000-4000-8000-000000025802'::uuid,
+  '00000000-0000-4000-8000-000000025805'::uuid, 'exa',
+  array['exa-company-258-old', 'exa-company-258-stale', 'exa-company-258-new'],
+  'description', null) as reserved
+\gset
+reset role;
+
+select is(
+  :'after_miss_reservations'::jsonb,
+  '{"exa-company-258-old": "fresh", "exa-company-258-stale": "fresh", "exa-company-258-new": "fresh"}'::jsonb,
+  'a no-match answer is not paid for again inside the window'
 );
 
 -- ---------------------------------------------------------------------------

@@ -97,6 +97,7 @@ function exaFacts(overrides: Partial<CompanyFactsView> = {}): CompanyFactsView {
   return {
     acquisitionStatus: null,
     description: null,
+    descriptionObservedAt: null,
     fundingRounds: [],
     growthPctTwelveMonthToday: null,
     headcountTotal: 120,

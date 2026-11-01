@@ -811,6 +811,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
     return {
       acquisitionStatus: null,
       description: null,
+      descriptionObservedAt: null,
       fundingRounds: [],
       growthPctTwelveMonthToday: null,
       headcountTotal: null,
@@ -1217,6 +1218,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
         companyFacts({
           acquisitionStatus: "acquired",
           description: null,
+          descriptionObservedAt: null,
           providerCompanyId: RAMP,
         }),
       ],
@@ -1360,6 +1362,7 @@ describe("evaluateSourcingChecklist -- narrowed company facts (PRO-324)", () => 
     return {
       acquisitionStatus: null,
       description: null,
+      descriptionObservedAt: null,
       fundingRounds: [],
       growthPctTwelveMonthToday: 5,
       headcountTotal: 200,
@@ -1387,6 +1390,7 @@ describe("evaluateSourcingChecklist -- narrowed company facts (PRO-324)", () => 
       view(CURRENT_ACQUIRED, {
         acquisitionStatus: "acquired",
         description: null,
+        descriptionObservedAt: null,
         growthPctTwelveMonthToday: 40,
       }),
       view(PAST_OTHER, { growthPctTwelveMonthToday: 25 }),

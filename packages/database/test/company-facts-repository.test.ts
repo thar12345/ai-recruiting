@@ -65,6 +65,7 @@ describe("recordSnapshots", () => {
         ipoOn: null,
         lastFundraiseOn: "2024-06-01",
         lastRoundType: "series_c",
+        matched: true,
         name: "Synthetic Anrok",
         logoUrl: "https://media.example.invalid/company.jpg",
         provider: "crust",
@@ -383,6 +384,66 @@ describe("the provider-keyed doors (PRO-481, PRO-485)", () => {
     expect(wireRows[0]).toMatchObject({
       description: "Sells scheduling software to businesses.",
     });
+  });
+
+  it("reads when a description lookup last answered, null for a company never looked up", async () => {
+    const { port } = repository([
+      { ...exaRow, descriptionObservedAt: new Date("2026-10-20T10:00:00Z") },
+      {
+        ...exaRow,
+        descriptionObservedAt: "2026-10-21T10:00:00.000Z",
+        providerCompanyId: "synthetic-company-2",
+      },
+      { ...exaRow, descriptionObservedAt: null, providerCompanyId: "c3" },
+      { ...exaRow, descriptionObservedAt: "", providerCompanyId: "c4" },
+    ]);
+    const loaded = await port.loadCompanyFacts("exa", ["a", "b", "c", "d"]);
+    expect(
+      [...loaded.values()].map((view) => view.descriptionObservedAt),
+    ).toEqual([
+      "2026-10-20T10:00:00.000Z",
+      "2026-10-21T10:00:00.000Z",
+      null,
+      null,
+    ]);
+  });
+
+  it("sends a lookup that found no entity as unmatched, and reserves a description under its own kind", async () => {
+    const { execute, port } = repository([]);
+    await port.recordSnapshots({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      snapshots: [
+        {
+          ...snapshot,
+          matched: false,
+          provider: "exa",
+          providerCompanyId: "synthetic-company-1",
+        },
+      ],
+    });
+    const wireRows = JSON.parse(execute.mock.calls[0]![3] as string) as Record<
+      string,
+      unknown
+    >[];
+    expect(wireRows[0]).toMatchObject({ matched: false });
+
+    const reserving = repository([]);
+    await reserving.port.reserveSnapshots({
+      claimToken: ids.claim,
+      companyIds: ["synthetic-company-1"],
+      jobId: ids.job,
+      kind: "description",
+      provider: "exa",
+    });
+    expect(reserving.execute.mock.calls[0]!.slice(1)).toContain("description");
+    await reserving.port.reserveSnapshots({
+      claimToken: ids.claim,
+      companyIds: ["synthetic-company-1"],
+      jobId: ids.job,
+      provider: "exa",
+    });
+    expect(reserving.execute.mock.calls[1]!.slice(1)).toContain("snapshot");
   });
 
   it("records history under the crust provider with the id as text", async () => {

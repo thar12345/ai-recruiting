@@ -32,6 +32,7 @@ function facts(overrides: Partial<CompanyFactsView> = {}): CompanyFactsView {
   return {
     acquisitionStatus: null,
     description: null,
+    descriptionObservedAt: null,
     fundingRounds: [],
     growthPctTwelveMonthToday: null,
     headcountTotal: null,
@@ -1634,6 +1635,7 @@ describe("employerDefinitionCloseness: raised within (PRO-317)", () => {
       facts({
         acquisitionStatus: "acquired",
         description: null,
+        descriptionObservedAt: null,
         lastFundraiseOn: "2025-06-15",
         lastRoundType: "series_c",
       }),
@@ -2024,6 +2026,7 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
     const view = facts({
       acquisitionStatus: "acquired",
       description: null,
+      descriptionObservedAt: null,
       lastFundraiseOn: "2025-02-15",
       lastRoundType: "series_e",
     });
@@ -2281,6 +2284,7 @@ describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
         facts({
           acquisitionStatus: "acquired",
           description: null,
+          descriptionObservedAt: null,
           lastFundraiseOn: "2025-06-15",
           lastRoundType: "series_d",
         }),

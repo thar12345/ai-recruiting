@@ -64,6 +64,11 @@ export type CompanyFactsView = Readonly<{
    * nothing, and any snapshot cached before descriptions were stored: for it a
    * null reads as "no description", never as "none exists". */
   description: string | null;
+  /** When a description lookup last answered for the company (an Exa lookup
+   * that found no entity included), as an ISO instant; null for a company never
+   * looked up for one, which is what a snapshot cached before descriptions
+   * existed reads as. */
+  descriptionObservedAt: string | null;
   /** Dated rounds from the history fetch, ascending by `announcedOn`. Empty
    * until history is cached. */
   fundingRounds: readonly CompanyFundingRound[];
@@ -1370,6 +1375,11 @@ export type CompanySnapshotWrite = Readonly<{
   acquisitionStatus: string | null;
   /** Exa only; a Crust snapshot sends none. */
   description?: string | null;
+  /** False for an Exa lookup that found no entity. For a company whose facts
+   * are still fresh the store then records only that the description was
+   * looked up, and leaves the facts a code rule reads as they were. Absent
+   * means true. */
+  matched?: boolean;
   growthPctTwelveMonthToday: number | null;
   headcountTotal: number | null;
   ipoOn: string | null;
@@ -1439,6 +1449,10 @@ export type CompanyFactsStorePort = Readonly<{
       claimToken: string;
       companyIds: readonly string[];
       jobId: string;
+      /** `description` reserves a company for a description lookup, fresh by
+       * the date one last answered rather than by its snapshot; omitted means
+       * `snapshot`. */
+      kind?: "description" | "snapshot";
       provider: CompanyFactsProviderName;
     }>,
   ) => Promise<ReadonlyMap<string, CompanyFactsReserveOutcome>>;
@@ -1516,6 +1530,9 @@ export type EnsureCompanyFactsOptions = Readonly<{
   /** What one snapshot lookup may cost, in the unit of `budgetMilli`. Crust's
    * 30 milli-credits when omitted; Exa passes its 7,000 micro-dollars. */
   snapshotPricePerCompany?: number;
+  /** `description` reserves each company for a description lookup (fresh by the
+   * date one last answered); omitted means a snapshot. */
+  reserveKind?: "description" | "snapshot";
   store: CompanyFactsStorePort;
 }>;
 
@@ -1724,6 +1741,9 @@ export async function ensureCompanyFacts(
         claimToken,
         companyIds: batch,
         jobId,
+        ...(options.reserveKind === undefined
+          ? {}
+          : { kind: options.reserveKind }),
         provider: providerName,
       });
       for (const [id, outcome] of batchReservations) {

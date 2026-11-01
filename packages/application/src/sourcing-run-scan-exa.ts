@@ -53,6 +53,7 @@ import {
   selectRowsNeedingCompanyFacts,
 } from "./sourcing-company-facts-selection.ts";
 import type { SourcingCompanyLookupPort } from "./sourcing-company-lookup-port.ts";
+import type { SourcingEvidenceWarningSink } from "./sourcing-evidence-warning.ts";
 import { currentEmployerEntry, readProfile } from "./sourcing-profile-facts.ts";
 import { normalizeExaSearchRows } from "./sourcing-run-normalizer.ts";
 import {
@@ -156,6 +157,9 @@ export type SourcingRunExaScanPorts = Readonly<{
   companyLookup: SourcingCompanyLookupPort;
   search: ExaSourcingRunSearchPort;
   store: SourcingExaRunScanStore;
+  /** Told, with a closed code and identifiers only, when the description pass
+   * fails and the page goes on without it. */
+  warn?: SourcingEvidenceWarningSink;
 }>;
 
 /** A lifecycle entry of the run's thread: one `run_status` component, with
@@ -236,9 +240,27 @@ function employerNamesById(
   return names;
 }
 
-function specHasJudgementRequirement(spec: SourcingChecklistSpecV2): boolean {
-  return spec.requirements.some(
-    (requirement) => requirement.rule.kind === "judgement",
+/** Whether the judge will read this spec's people at all: a judgement
+ * requirement or a judgement preference. */
+function specHasJudgement(spec: SourcingChecklistSpecV2): boolean {
+  return sourcingChecklistJudgementCriteria(spec).length > 0;
+}
+
+const descriptionWindowMilliseconds = 30 * 24 * 60 * 60 * 1000;
+
+/** A description needs a lookup when none has been asked for, or the last
+ * answer, a no-match one included, is older than the thirty-day window. */
+function descriptionNeedsLookup(
+  view: CompanyFactsView | undefined,
+  now: Date,
+): boolean {
+  const observed =
+    view?.descriptionObservedAt === null || view === undefined
+      ? Number.NaN
+      : Date.parse(view.descriptionObservedAt);
+  return (
+    Number.isNaN(observed) ||
+    observed <= now.getTime() - descriptionWindowMilliseconds
   );
 }
 
@@ -422,10 +444,45 @@ export async function runExaSourcingScanPage(
   const companyLookupPriceMicroUsd = variantPriceMicroUsd(
     sourcingQueryPlanIncludedResults,
   );
+  // What every lookup of this page actually cost, as the adapter reported it,
+  // so a pass that fails half way still settles what it spent.
+  const lookupLedger = { calls: 0, microUsd: 0 };
+  const countedLookup: SourcingCompanyLookupPort = Object.freeze({
+    provider: "exa" as const,
+    lookup: async (
+      request: Parameters<SourcingCompanyLookupPort["lookup"]>[0],
+      context: Parameters<SourcingCompanyLookupPort["lookup"]>[1],
+    ) => {
+      const outcome = await exa.companyLookup.lookup(request, context);
+      if (outcome.outcome !== "failed" || outcome.dispatched) {
+        lookupLedger.calls += 1;
+        lookupLedger.microUsd +=
+          outcome.metadata.costMicroUsd ??
+          (outcome.outcome === "failed" ? 0 : companyLookupPriceMicroUsd);
+      }
+      return outcome;
+    },
+  });
+  // One provider for the page's two passes, so a refusal, a 429 or an
+  // ambiguous answer in the first ends the second as well.
+  const exaCompanyFacts = createExaCompanyFactsProvider(
+    countedLookup,
+    employerNamesById(inputRows),
+    {
+      correlationId: claim.jobId,
+      now: () => clock.now(),
+      onRateLimited: (retryAfterMs) =>
+        store.recordExaRateCooldown({
+          admissionId: claim.pageId,
+          retryAfterMs,
+        }),
+    },
+  );
   const lookUpCompanies = (
     ports: SourcingRunScanCompanyFactsPorts,
     companyIds: readonly string[],
     budgetMicroUsd: number,
+    reserveKind: "description" | "snapshot" = "snapshot",
   ) =>
     ensureCompanyFacts({
       budgetMilli: budgetMicroUsd,
@@ -436,19 +493,8 @@ export async function runExaSourcingScanPage(
       jobId: claim.jobId,
       // Exa has no history to plan.
       planHistory: () => [],
-      provider: createExaCompanyFactsProvider(
-        exa.companyLookup,
-        employerNamesById(inputRows),
-        {
-          correlationId: claim.jobId,
-          now: () => ports.clock.now(),
-          onRateLimited: (retryAfterMs) =>
-            store.recordExaRateCooldown({
-              admissionId: claim.pageId,
-              retryAfterMs,
-            }),
-        },
-      ),
+      provider: exaCompanyFacts,
+      reserveKind,
       runId: claim.runId,
       // One lookup per admission, so each request passes the shared gate.
       snapshotBatchSize: 1,
@@ -515,38 +561,56 @@ export async function runExaSourcingScanPage(
 
   // The judge reads a description of each surviving person's current employer.
   // Only a person the code stage left standing can reach the judge, so a
-  // hidden row costs no lookup; an employer already cached costs none either.
-  // A budget or deadline that cannot cover them leaves those employers without
-  // a description.
+  // hidden row costs no lookup. An employer is looked up when no description
+  // lookup has answered for it, or the last answer (a no-match one included)
+  // is older than thirty days, so a miss is not paid for again inside the
+  // window. A budget, a deadline, a refused lookup that ended the code stage's
+  // lookups, or any failure of the pass leaves those employers without a
+  // description, and the page still persists and settles what it spent.
   if (
     companyFacts !== undefined &&
-    specHasJudgementRequirement(spec) &&
-    companyBudgetMicroUsd > companyCostMicroUsd
+    specHasJudgement(spec) &&
+    companyBudgetMicroUsd > companyCostMicroUsd &&
+    exaCompanyFacts.halted?.() !== true
   ) {
-    const survivorIds = currentEmployerCompanyIds(
-      inputRows.filter(
-        (row) => scoreByProviderRank.get(row.providerRank)?.band !== "hidden",
-      ),
-    );
-    const cached =
-      survivorIds.length === 0
-        ? new Map<string, CompanyFactsView>()
-        : await companyFacts.store.loadCompanyFacts("exa", survivorIds);
-    const uncached = survivorIds.filter(
-      (id) => cached.get(id)?.snapshotObservedAt == null,
-    );
-    const affordable = Math.floor(
-      (companyBudgetMicroUsd - companyCostMicroUsd) /
-        companyLookupPriceMicroUsd,
-    );
-    const toLookUp = uncached.slice(0, affordable);
-    if (toLookUp.length > 0) {
-      const ensured = await lookUpCompanies(
-        companyFacts,
-        toLookUp,
-        companyBudgetMicroUsd - companyCostMicroUsd,
+    const spentBefore = lookupLedger.microUsd;
+    const callsBefore = lookupLedger.calls;
+    try {
+      const survivorIds = currentEmployerCompanyIds(
+        inputRows.filter(
+          (row) => scoreByProviderRank.get(row.providerRank)?.band !== "hidden",
+        ),
       );
-      companyCostMicroUsd += ensured.companyCostMicroUsd;
+      const known =
+        survivorIds.length === 0
+          ? new Map<string, CompanyFactsView>()
+          : await companyFacts.store.loadCompanyFacts("exa", survivorIds);
+      const stale = survivorIds.filter((id) =>
+        descriptionNeedsLookup(known.get(id), now),
+      );
+      const affordable = Math.floor(
+        (companyBudgetMicroUsd - companyCostMicroUsd) /
+          companyLookupPriceMicroUsd,
+      );
+      const toLookUp = stale.slice(0, affordable);
+      if (toLookUp.length > 0) {
+        const ensured = await lookUpCompanies(
+          companyFacts,
+          toLookUp,
+          companyBudgetMicroUsd - companyCostMicroUsd,
+          "description",
+        );
+        companyCostMicroUsd += ensured.companyCostMicroUsd;
+      }
+    } catch {
+      companyCostMicroUsd += lookupLedger.microUsd - spentBefore;
+      exa.warn?.(
+        Object.freeze({
+          code: "exa_description_pass_failed" as const,
+          jobId: claim.jobId,
+          lookupsMade: lookupLedger.calls - callsBefore,
+        }),
+      );
     }
   }
   const matchRankOffset = (claim.pageOrdinal - 1) * claim.pageSize;

@@ -92,6 +92,7 @@ function emptySnapshot(
     lastFundraiseOn: null,
     lastRoundType: null,
     logoUrl: null,
+    matched: false,
     name,
     provider: "exa" as const,
     providerCompanyId,
@@ -109,6 +110,7 @@ function snapshotFromEntity(
   return Object.freeze({
     ...emptySnapshot(providerCompanyId, cleanName(entity.name) ?? fallbackName),
     description: boundSourcingCompanyDescription(entity.description),
+    matched: true,
     headcountTotal: nonNegativeInteger(entity.headcount),
     lastFundraiseOn: validDay(entity.latestRound?.date),
     lastRoundType: exaRoundToken(entity.latestRound?.name),

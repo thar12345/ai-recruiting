@@ -658,6 +658,7 @@ export function createInMemoryCompanyFactsStore(
     Object.freeze({
       acquisitionStatus: null,
       description: null,
+      descriptionObservedAt: null,
       fundingRounds: Object.freeze([]),
       growthPctTwelveMonthToday: null,
       headcountTotal: null,
@@ -698,12 +699,27 @@ export function createInMemoryCompanyFactsStore(
         const existing =
           facts.get(snapshot.providerCompanyId) ??
           blank(snapshot.providerCompanyId);
+        // The store's rule: a lookup that found nothing, for a company whose
+        // facts are fresh, only records that the description was looked up.
+        if (
+          snapshot.matched === false &&
+          existing.snapshotObservedAt !== null &&
+          Date.parse(existing.snapshotObservedAt) >
+            Date.parse(observedAt) - snapshotFreshMilliseconds
+        ) {
+          facts.set(
+            snapshot.providerCompanyId,
+            Object.freeze({ ...existing, descriptionObservedAt: observedAt }),
+          );
+          continue;
+        }
         facts.set(
           snapshot.providerCompanyId,
           Object.freeze({
             ...existing,
             acquisitionStatus: snapshot.acquisitionStatus,
             description: snapshot.description ?? null,
+            descriptionObservedAt: observedAt,
             growthPctTwelveMonthToday: snapshot.growthPctTwelveMonthToday,
             headcountTotal: snapshot.headcountTotal,
             ipoOn: snapshot.ipoOn,
@@ -720,11 +736,17 @@ export function createInMemoryCompanyFactsStore(
       new Map(
         params.companyIds.map((id) => [id, "fresh" as const]),
       ) as ReadonlyMap<string, CompanyFactsReserveOutcome>,
-    reserveSnapshots: async (params: { companyIds: readonly string[] }) => {
+    reserveSnapshots: async (params: {
+      companyIds: readonly string[];
+      kind?: "description" | "snapshot";
+    }) => {
       const now = clock.now().getTime();
       const outcomes = new Map<string, CompanyFactsReserveOutcome>();
       for (const id of params.companyIds) {
-        const observedAt = facts.get(id)?.snapshotObservedAt ?? null;
+        const observedAt =
+          (params.kind === "description"
+            ? facts.get(id)?.descriptionObservedAt
+            : facts.get(id)?.snapshotObservedAt) ?? null;
         outcomes.set(
           id,
           observedAt !== null &&

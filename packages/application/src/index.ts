@@ -1678,6 +1678,10 @@ export {
   type SourcingJudgementBlendResult,
   type SourcingJudgementCriterionBlend,
 } from "./sourcing-judgement-blend.ts";
+export type {
+  SourcingEvidenceWarning,
+  SourcingEvidenceWarningSink,
+} from "./sourcing-evidence-warning.ts";
 export {
   readRecentTurnComponents,
   recentTurnCardsMaximumLength,
@@ -1710,6 +1714,7 @@ export {
   type SettleSourcingJudgementBatchPortResult,
   type FinalizeSourcingRunEvaluationPortResult,
   type RunSourcingJudgementBatchOutcome,
+  judgePromptReadsEvidence,
   type SourcingJudgementBatchCriterion,
   type SourcingJudgementBatchRow,
   type SourcingJudgementCandidateRowCommand,

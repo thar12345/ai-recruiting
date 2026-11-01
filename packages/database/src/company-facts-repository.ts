@@ -127,6 +127,13 @@ function rowToFactsView(
       typeof row.description === "string" && row.description !== ""
         ? row.description
         : null,
+    descriptionObservedAt:
+      row.descriptionObservedAt instanceof Date
+        ? row.descriptionObservedAt.toISOString()
+        : typeof row.descriptionObservedAt === "string" &&
+            row.descriptionObservedAt !== ""
+          ? row.descriptionObservedAt
+          : null,
     fundingRounds: toFundingRounds(row.fundingRounds),
     growthPctTwelveMonthToday: bpToPercent(row.headcountGrowth12mBp),
     headcountTotal: toNullableNumber(row.headcountTotal),
@@ -184,6 +191,7 @@ function snapshotToWireRow(
     ipoOn: snapshot.ipoOn,
     lastFundraiseOn: snapshot.lastFundraiseOn,
     lastRoundType: snapshot.lastRoundType,
+    matched: snapshot.matched ?? true,
     name: snapshot.name,
     logoUrl: snapshot.logoUrl ?? null,
     provider: snapshot.provider,
@@ -252,7 +260,8 @@ export function createCompanyFactsRepository(
             last_round_type as "lastRoundType",
             last_fundraise_on as "lastFundraiseOn",
             funding_rounds as "fundingRounds",
-            description
+            description,
+            description_observed_at as "descriptionObservedAt"
           from private.load_company_facts(
             ${provider}::pg_catalog.text,
             ${[...companyIds]}::pg_catalog.text[]
@@ -376,7 +385,7 @@ export function createCompanyFactsRepository(
             ${claimToken}::pg_catalog.uuid,
             ${params.provider}::pg_catalog.text,
             ${[...params.companyIds]}::pg_catalog.text[],
-            'snapshot'::text,
+            ${params.kind ?? "snapshot"}::pg_catalog.text,
             null::pg_catalog.uuid
           )
         `,

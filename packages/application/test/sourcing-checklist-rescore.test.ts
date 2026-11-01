@@ -341,6 +341,7 @@ describe("runSourcingChecklistRescoreBatch", () => {
         Object.freeze({
           acquisitionStatus: null,
           description: null,
+          descriptionObservedAt: null,
           fundingRounds: [],
           growthPctTwelveMonthToday: 25,
           headcountTotal: null,
@@ -402,6 +403,7 @@ describe("runSourcingChecklistRescoreBatch", () => {
         Object.freeze({
           acquisitionStatus: null,
           description: null,
+          descriptionObservedAt: null,
           fundingRounds: Object.freeze([
             {
               amountUsd: null,
@@ -588,6 +590,7 @@ describe("runSourcingChecklistRescoreBatch for an Exa run", () => {
             Object.freeze({
               acquisitionStatus: null,
               description: null,
+              descriptionObservedAt: null,
               fundingRounds: [],
               growthPctTwelveMonthToday: null,
               headcountTotal: 120,
