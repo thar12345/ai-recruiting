@@ -1477,7 +1477,8 @@ from private.complete_sourcing_chat_turn(
   '{"kind":"checklist","schemaVersion":2,"queryPlan":{"schemaVersion":1,"variants":[{"query":"a","numResults":5}]}}'::jsonb,
   'Here is a proposal.', 'Filters', 'Criteria', '[]'::jsonb, '{"reply":"ok"}'::jsonb,
   10, 5, 0, null::jsonb, '[]'::jsonb, null::jsonb, null::jsonb, null::jsonb,
-  'proposal', 6, '[{"kind":"proposal","promptText":"The refined prompt."}]'::jsonb,
+  'proposal', 6,
+  '[{"kind":"proposal","promptText":"The refined prompt."},{"kind":"text","paragraphs":["Acme sells synthetic software."]},{"kind":"candidate_cards","cards":[{"fullName":"Private Person"}]},{"kind":"company_list","title":"Acme peers","companies":[{"providerCompanyId":"synthetic-company-1","name":"Northwind Synthetic","headcount":120,"note":null}]},{"kind":"suggested_actions","actions":[{"id":"a","label":"Go","message":"Go"}]}]'::jsonb,
   'The refined prompt.',
   '{"schemaVersion":1,"variants":[{"query":"a","numResults":5}]}'::jsonb, 1500
 ) \gset envelope_done_
@@ -1544,8 +1545,9 @@ select is(
   (select claim.recent_turns_json from envelope_claim_two as claim),
   (select pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
       'memberMessage', 'Find senior engineers from Acme',
-      'agentReply', 'Here is a proposal.', 'questions', null, 'answers', null))),
-  'the recent turns the agent sees leave out a system turn that sits between them'
+      'agentReply', 'Here is a proposal.', 'questions', null, 'answers', null,
+      'components', '[{"kind":"text","paragraphs":["Acme sells synthetic software."]},{"kind":"company_list","title":"Acme peers","companies":[{"providerCompanyId":"synthetic-company-1","name":"Northwind Synthetic","headcount":120,"note":null}]}]'::jsonb))),
+  'the recent turns the agent sees leave out a system turn that sits between them, and carry only the information the agent wrote: no candidate card, proposal or suggested action'
 );
 
 -- The locked rule is a real boolean for every kind of current version: a legacy

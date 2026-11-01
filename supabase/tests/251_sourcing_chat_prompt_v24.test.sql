@@ -23,12 +23,14 @@ select ok(
   'the search-provider chat revision moves the runtime floor to itself'
 );
 
-select is(
-  (select prompt_row.id::text from app.ai_prompt_versions as prompt_row
-    where prompt_row.capability = 'sourcing_chat_turn'
-      and prompt_row.activated_at is not null and prompt_row.retired_at is null),
-  'c7000000-0000-4000-8000-000000000024',
-  'the reviewed v24 prompt is the one active sourcing chat prompt'
+select ok(
+  exists (
+    select 1 from app.ai_prompt_versions as prompt_row
+    where prompt_row.id = 'c7000000-0000-4000-8000-000000000024'
+      and prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.activated_at is not null and prompt_row.retired_at is not null
+  ),
+  'the reviewed v24 prompt is retired, not deleted, by the v25 that follows it'
 );
 
 select ok(

@@ -510,10 +510,21 @@ describe("schema compatibility", () => {
     // The imports-by-chat revision is a web-only read. The chat calls it for
     // every render, so the web minimum moves to it; no worker door changed, so
     // the worker minimum and the ledger floor stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261031090000");
+    // The judge evidence revision adds a nullable company description. The
+    // worker that stores and reads it needs the column, so the worker minimum
+    // moves to it. The read door only gains a trailing column its callers name
+    // around, the snapshot door keeps its signature, and the near-miss re-rank
+    // keeps its own, so no deployed build changes shape and the web minimum
+    // stays. Judge prompt v3 follows in the same release and moves no minimum:
+    // a worker that sends no profile text is read as absent evidence.
+    // Chat prompt v25 is template only, in envelope 6 as v24 is. Like every
+    // sourcing chat prompt it raises the ledger floor to its own revision, so
+    // the head and the floor are this revision and only the web minimum, which
+    // calls nothing new, stays behind.
+    expect(MAX_SCHEMA_REVISION).toBe("20261101021046");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261031000400");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261031000300");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

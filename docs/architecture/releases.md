@@ -84,8 +84,8 @@ do not invoke this executor.
 
 Chat sourcing on Exa uses the retained staging `slack_contract_bridge` and
 production `outreach_contract_bridge` selectors. It raises the database floor
-from `20261030202059` to `20261031000300` and moves the head from
-`20261030235629` to `20261031090000`. Both selectors admit the same finite source
+from `20261030202059` to `20261101021046` and moves the head from
+`20261030235629` to `20261101021046`. Both selectors admit the same finite source
 and intermediate migration boundaries, with separate project pins. They reject
 every older source, including the retired Company Brain transition, and any
 target outside the reviewed head and floor. An ordinary release refuses this

@@ -98,10 +98,21 @@ ports fails the page `configuration_unavailable`.
 2. Admit the call through the global Exa pacing gate (`admitExaRequest`). A `waiting` answer leaves the page claimed and the step
    sleeps; the page is not settled.
 3. Mark the page `dispatched`, then make one Exa people search for the variant.
-   An ambiguous outcome or a throw settles the page `ambiguous`; a 429 records
-   the cooldown and settles it `failed` with `provider_rate_limited`, which
-   fails the run.
-4. `normalizeExaSearchRows` builds a schema 5 profile field by field. A row
+   The request asks for each result's markdown text (`contents.text`, at most
+   12,000 characters), the only content option the port sends. An ambiguous
+   outcome or a throw settles the page `ambiguous`; a 429 records the cooldown
+   and settles it `failed` with `provider_rate_limited`, which fails the run.
+4. `normalizeExaSearchRows` builds a schema 5 profile field by field. Its
+   optional `profileText` is the result's About and Experience sections only,
+   scrubbed before storage by `packages/application/src/sourcing-profile-text.ts`
+   (links reduced to their label, URLs and email addresses dropped, the
+   person's names replaced by "this person", gendered pronouns made neutral,
+   graduation sentences dropped, control characters removed) and capped at 4,000
+   characters at a whitespace boundary. A result with no text, or text with
+   neither section, has no `profileText` and is never quarantined for it. The
+   judge is the only reader: card decoders pick their own fields, the training
+   export overlay is an allow-list, `private.triage_submission_profile_text`
+   drops the key, and redaction replaces the whole document. A row
    whose LinkedIn URL `normalizeSuppressionLinkedInUrl` rejects, a duplicate, a
    row whose employment array is too long to store whole, or an unreadable row
    is quarantined, and only a per-reason count is kept. Every string kept
@@ -110,7 +121,11 @@ ports fails the page `configuration_unavailable`.
    fail the `::jsonb` cast that persists the chunk.
 5. Company facts, one Exa company lookup per employer id, within a dollar
    budget (remaining headroom less this search and a reserve for the variants
-   still to run). A refused, failed or ambiguous lookup, a 429 included, ends
+   still to run). When the spec has a judgement requirement, a second pass after
+   the code stage looks up the current employer of each person the code stage
+   left standing that has no cached snapshot, so the judge can read its
+   description. It spends from the same budget, trims to what the budget covers
+   before reserving anything, and a hidden row triggers no lookup. A refused, failed or ambiguous lookup, a 429 included, ends
    the page's lookups: the employers not yet read stay unverified, a later page
    tries them again, and the page still settles `persisted`. Only the people
    search fails the run on a 429.
@@ -163,7 +178,9 @@ Tables `app.company_facts` (key `provider_company_id`),
 - Snapshots are keyed by `(provider, provider_company_id)` and the id is text, so
   an Exa entity id and a Crust numeric id never collide. An Exa snapshot comes
   from one Exa company lookup per id, is priced per lookup, and has
-  no history phase. A lookup that returns no matching entity stores a name-only
+  no history phase. It also caches the entity's `description` (bounded to 1,000
+  characters, control characters removed). A snapshot cached before the column
+  existed has none and reads as no description; it is not refetched for that. A lookup that returns no matching entity stores a name-only
   snapshot of nulls; it is cached like any snapshot but reads as `unverified`.
   An Exa null acquisition or IPO field is unknown, never a pass, because Exa
   does not report absence.
@@ -192,14 +209,26 @@ Tables `app.company_facts` (key `provider_company_id`),
   are `met`, `partly`, `not` and `not_enough_evidence`
   (`packages/contracts/src/sourcing-profile-judgement.ts`). Profiles are
   referenced by opaque refs and stripped of identity. A requirement verdict needs
-  evidence, otherwise it is `not_enough_evidence`.
+  evidence, otherwise it is `not_enough_evidence`. A judged requirement the
+  profile cannot decide never hides a person: `resolveSourcingChecklistJudgement`
+  bands over the other requirements, and a person who would match is a near miss
+  while any judged requirement is unconfirmed. A judged `not` or a failed code
+  rule still hides. `private.rank_checklist_run_results` orders near misses by
+  how few requirements are unverified, then by score times closeness.
+- The judge's input is `toJudgeProfile` (`sourcing-profile-projection.ts`):
+  `toModelPreviewSample` plus the stored `profileText` and the cached
+  description of the person's current employer, each null when absent. Both are
+  untrusted text under `untrustedRequest`; the prompt reads them as evidence.
+  `runSourcingJudgementBatch` joins the description from `loadCompanyFacts`, and
+  a cache that cannot be read means no description, not a failed batch.
 - Versions pinned in the lineage. `sourcingJudgeProfileProjectionVersion`
   (`packages/contracts/src/sourcing-profile-judgement.ts`) versions the
-  identity-stripped profile the judge sees (`toModelPreviewSample`). The worker
+  identity-stripped profile the judge sees (`toJudgeProfile`). The worker
   passes it to `settle_sourcing_judgement_batch`, which stores it as
   `projectionVersion` in the settled `ai_runs.output_json`; it is not part of
   the settlement hash. The 11-argument settle signature stays as a wrapper that
-  records version 1. `sourcingChecklistEvaluatorVersion`
+  records version 1. The training export accepts only decisions judged under
+  version 1, whose input its profile overlay can reproduce. `sourcingChecklistEvaluatorVersion`
   (`packages/contracts/src/sourcing-checklist.ts`) versions
   `evaluateSourcingChecklist`. Evidence v6 carries it as `evaluatorVersion` in
   `sourcing_run_results.code_checklist_evidence_json` and

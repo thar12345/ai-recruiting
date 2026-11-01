@@ -123,7 +123,12 @@ same reading.
 
 Banding is `computeBand` in `packages/application/src/sourcing-checklist-evaluator.ts`.
 All requirements passing is `match`. Exactly one near or one unverified is
-`near_miss`. Anything else is `hidden`. Unverified never passes alone. A hidden
+`near_miss`. Anything else is `hidden`. Unverified never passes alone. That is
+the code stage. When the judge resolves a judgement requirement,
+`resolveSourcingChecklistJudgement` bands over every requirement except a judged
+one the profile could not decide, so lack of evidence never hides a person; such
+a person is a near miss while any judged requirement is unconfirmed, and the
+card names each one. A hidden
 row is stored with `eligibility = 'filtered'` and no Candidacy. Evidence
 envelopes are versioned and old versions stay readable. They hold data only, and
 the UI renders words from message keys.

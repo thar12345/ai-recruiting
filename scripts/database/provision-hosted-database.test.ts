@@ -2485,6 +2485,24 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 365"]),
     version: "20261031090000",
   }),
+  Object.freeze({
+    filename: "20261101021039_exa_judge_evidence.sql",
+    name: "exa_judge_evidence",
+    statements: Object.freeze(["select 366"]),
+    version: "20261101021039",
+  }),
+  Object.freeze({
+    filename: "20261101021043_sourcing_profile_judgement_prompt_v3.sql",
+    name: "sourcing_profile_judgement_prompt_v3",
+    statements: Object.freeze(["select 367"]),
+    version: "20261101021043",
+  }),
+  Object.freeze({
+    filename: "20261101021046_sourcing_chat_prompt_v25.sql",
+    name: "sourcing_chat_prompt_v25",
+    statements: Object.freeze(["select 368"]),
+    version: "20261101021046",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4189,16 +4207,21 @@ test("retired production submission bridge stays closed once the head moves past
 });
 
 test("chat sourcing on Exa maintenance accepts exact source and resumable boundaries only", () => {
-  const target = "20261031090000";
-  const floor = "20261031000300";
+  const target = "20261101021046";
+  const floor = "20261101021046";
+  // The floor the sources held before the judge evidence release raised it.
+  const sourceFloor = "20261031000300";
   const accepted = [
     ["20261030235629", "20261030202059"],
     ["20261031000100", "20261030202059"],
     ["20261031000200", "20261030202059"],
-    ["20261031000300", floor],
-    ["20261031000400", floor],
-    ["20261031000500", floor],
-    ["20261031085646", floor],
+    ["20261031000300", sourceFloor],
+    ["20261031000400", sourceFloor],
+    ["20261031000500", sourceFloor],
+    ["20261031085646", sourceFloor],
+    ["20261031090000", sourceFloor],
+    ["20261101021039", sourceFloor],
+    ["20261101021043", sourceFloor],
     [target, floor],
   ] as const;
   for (const [head, minimum] of accepted) {
@@ -4207,7 +4230,7 @@ test("chat sourcing on Exa maintenance accepts exact source and resumable bounda
       true,
     );
     assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, "20261031090001", floor),
+      isReviewedOutreachContractBridge(head, minimum, "20261101021047", floor),
       false,
     );
     assert.equal(
@@ -4215,7 +4238,11 @@ test("chat sourcing on Exa maintenance accepts exact source and resumable bounda
       false,
     );
     assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, floor, floor),
+      isReviewedOutreachContractBridge(head, minimum, target, sourceFloor),
+      false,
+    );
+    assert.equal(
+      isReviewedOutreachContractBridge(head, minimum, sourceFloor, floor),
       false,
     );
     assert.equal(
@@ -4236,16 +4263,19 @@ test("chat sourcing on Exa maintenance accepts exact source and resumable bounda
     ["20261030202059", "20261030202059"],
     ["20261030230042", "20261030202059"],
     ["20261030230359", "20261030202059"],
-    ["20261030235629", floor],
-    ["20261031000100", floor],
-    ["20261031000200", floor],
+    ["20261030235629", sourceFloor],
+    ["20261031000100", sourceFloor],
+    ["20261031000200", sourceFloor],
     ["20261031000300", "20261030202059"],
     ["20261031000400", "20261030202059"],
     ["20261031000500", "20261030202059"],
     ["20261031085646", "20261030202059"],
+    ["20261031090000", "20261030202059"],
+    ["20261101021039", "20261030202059"],
+    ["20261101021043", "20261101021046"],
     [target, "20261030202059"],
-    [target, target],
-    ["20261031090001", floor],
+    [target, sourceFloor],
+    ["20261101021047", floor],
   ] as const)
     assert.equal(
       isReviewedOutreachContractBridge(head, minimum, target, floor),
@@ -4318,8 +4348,8 @@ test("chat sourcing on Exa bridge confines source, project and boundaries to the
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261031090000");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261031000300");
+    assert.equal(MAX_SCHEMA_REVISION, "20261101021046");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
@@ -4332,6 +4362,9 @@ test("chat sourcing on Exa bridge confines source, project and boundaries to the
       ["20261031000400", "20261031000300"],
       ["20261031000500", "20261031000300"],
       ["20261031085646", "20261031000300"],
+      ["20261031090000", "20261031000300"],
+      ["20261101021039", "20261031000300"],
+      ["20261101021043", "20261031000300"],
       [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
     ] as const) {
       revision = head;

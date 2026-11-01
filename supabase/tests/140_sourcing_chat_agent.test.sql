@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(40);
+select plan(41);
 
 select ok(
   exists (
@@ -169,9 +169,22 @@ select is(
   -- v18; M7 (PRO-322) retires v18 and activates v19; v20 corrects the
   -- judgement signal schema; v21 routes a named place to a pool filter;
   -- v22 adds a job-fit judgement requirement for a type-of-job search; v23
-  -- lets code narrow the pool by a named employer; v24 answers in the search-provider envelope.
-  '24:openai:gpt-6-sol',
-  'the active prompt is version 24 on the reviewed provider and model'
+  -- lets code narrow the pool by a named employer; v24 answers in the search-provider envelope;
+  -- v25 warns when a requirement may leave people unconfirmed.
+  '25:openai:gpt-6-sol',
+  'the active prompt is version 25 on the reviewed provider and model'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 24
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v24 prompt is retired rather than deleted'
 );
 
 select ok(

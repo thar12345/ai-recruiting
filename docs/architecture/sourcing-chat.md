@@ -14,7 +14,10 @@ flow around it is in [sourcing.md](sourcing.md). The adapter pattern is in
 - Claim: `runSourcingChatTurn` claims through `private.claim_sourcing_chat_turn_v2`
   (`packages/database/src/sourcing-chat-turn-repository.ts`). The claim adds the
   Role's job description text, the thread's current persona text and query plan,
-  and whether the thread is locked.
+  and whether the thread is locked. Each earlier turn it carries (the last ten
+  that succeeded) also carries the turn's `text`, `company_list` and `fact_list`
+  components when it showed any; nothing else of a stored turn's components
+  leaves SQL, so no candidate card or proposal does.
 - Branches: the claim reports the envelope version the turn's pinned prompt asks
   for (`private.sourcing_chat_prompt_envelope_version` reads the prompt's output
   schema). A message turn on version 6 takes the search-provider branch. A
@@ -193,6 +196,13 @@ turn: `resolve`, `explore_values`, `preview_people`, `find_companies` and
 - Tool results reach the model wrapped as `{"untrustedToolResult": ...}`. They
   never enter events, step results or logs. The job description, Brains, earlier
   turns and answers are quoted under `untrustedRequest`.
+- The cards an earlier turn showed reach the model as `cardsShown`, plain text
+  rendered by `packages/application/src/sourcing-chat-recent-cards.ts` from the
+  validated component schema. Each turn is bounded at 1,500 characters and all
+  ten together at 6,000, spent from the newest turn backwards; a cut carries a
+  truncation marker and a turn with no room reads as an omission marker. A
+  company's provider id is left out, so the agent still grounds each company it
+  puts in a spec with a lookup of the turn.
 - The previous provider's calls pass `admit_sourcing_chat_lookup` and the gate
   `app.crust_token_rate_gate`. Credits are recorded as `credits_used_milli`.
 
