@@ -8,6 +8,7 @@ import {
   runSourcingJudgementBatch,
   sourcingJudgementBatchMaxAttempts,
   type CompanyFactsClockPort,
+  type CompanyFactsStorePort,
   type RunSourcingJudgementBatchOutcome,
   type SettleSourcingJudgementBatchCommand,
   type SourcingChatRecentTurn,
@@ -111,6 +112,7 @@ async function runJudgementBatchAttempts(
   judge: SourcingProfileJudgePort,
   jobId: string,
   batchIndex: number,
+  companyFacts?: Pick<CompanyFactsStorePort, "loadCompanyFacts">,
 ): Promise<RunSourcingJudgementBatchOutcome> {
   let last: RunSourcingJudgementBatchOutcome = Object.freeze({
     errorCode: "provider_unavailable" as const,
@@ -122,7 +124,13 @@ async function runJudgementBatchAttempts(
     attempt < sourcingJudgementBatchMaxAttempts;
     attempt += 1
   ) {
-    last = await runSourcingJudgementBatch(port, judge, jobId, batchIndex);
+    last = await runSourcingJudgementBatch(
+      port,
+      judge,
+      jobId,
+      batchIndex,
+      companyFacts,
+    );
     if (last.outcome !== "unscored" || !last.retryable) return last;
   }
   return last;
@@ -1257,7 +1265,11 @@ async function invokeNycJudgementCase(
 
   await Promise.all(
     batches.map((_batch, batchIndex) =>
-      runJudgementBatchAttempts(evaluationPort, judge, jobId, batchIndex),
+      // The judge reads each survivor's employer description from the same
+      // cache the scan filled, as the worker's evaluation job does.
+      runJudgementBatchAttempts(evaluationPort, judge, jobId, batchIndex, {
+        loadCompanyFacts: chain.store.loadCompanyFacts,
+      }),
     ),
   );
 

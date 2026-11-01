@@ -59,12 +59,22 @@ export const trainingDatasetSplitsPath = "partitions/splits.jsonl";
 export const trainingDatasetAuditPath = "audit/protected_attributes.jsonl";
 export const judgeSourceType = "person_profile_snapshot";
 /**
+ * The judge projection version a release records and the only one it may
+ * contain: version 1, the structured profile alone, which the export's profile
+ * overlay reproduces. Version 2 added the person's narrative text and their
+ * employer's description to the judge's input, neither of which a release
+ * carries, so a decision judged under it is not reproducible from the rows and
+ * is not exported.
+ */
+export const trainingDatasetProjectionVersion = 1 as const;
+
+/**
  * The judge projection versions a release may contain. A decision judged under
  * any other version is not exported; the build fails naming how many, unless
  * the operator accepts the loss.
  */
 export const trainingDatasetAcceptedProjectionVersions: readonly number[] =
-  Object.freeze([1]);
+  Object.freeze([trainingDatasetProjectionVersion]);
 
 export type TrainingDatasetRowSplit = TrainingDatasetSplit | "calibration";
 type Row = TrainingDatasetSourceRow;

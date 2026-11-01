@@ -8,10 +8,7 @@ import {
   productionTrainingDatasetProjectRef,
   type ProductionTrainingDatasetConfig,
 } from "../../packages/config/src/dataset.js";
-import {
-  sourcingChecklistEvaluatorVersion,
-  sourcingJudgeProfileProjectionVersion,
-} from "@provena/contracts";
+import { sourcingChecklistEvaluatorVersion } from "@provena/contracts";
 import {
   createTrainingDatasetPseudonymizer,
   trainingDatasetRedactionVersion,
@@ -28,6 +25,7 @@ import {
   TrainingDatasetProjectionMismatch,
   buildTrainingDatasetRelease,
   trainingDatasetAcceptedProjectionVersions,
+  trainingDatasetProjectionVersion,
 } from "./build-release.js";
 import {
   readDatasetColumnInventory,
@@ -416,7 +414,7 @@ export async function exportTrainingDataset(
     evaluatorVersion: sourcingChecklistEvaluatorVersion,
     files,
     formatVersion: 2,
-    projectionVersion: sourcingJudgeProfileProjectionVersion,
+    projectionVersion: trainingDatasetProjectionVersion,
     projectionVersions: [...trainingDatasetAcceptedProjectionVersions],
     pseudonymKeyId: trainingDatasetKeyId(run.keyHex),
     redactionVersion: trainingDatasetRedactionVersion,

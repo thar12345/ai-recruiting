@@ -3,6 +3,7 @@ import { eventType, type Inngest } from "inngest";
 import {
   runSourcingJudgementBatch,
   sourcingJudgementBatchMaxAttempts,
+  type CompanyFactsStorePort,
   type RunSourcingJudgementBatchOutcome,
   type SourcingProfileJudgePort,
   type SourcingRunEvaluationPort,
@@ -73,11 +74,15 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
  * only to recover a genuine crash in `begin-judgement` or `finalize-judgement`
  * -- memoization means a batch that already scored is never re-billed on such
  * a retry.
+ *
+ * `companyFacts`, when given, is read for the description of each judged
+ * person's current employer; without it the judge reads none.
  */
 export function createEvaluateSourcingRun(
   inngest: Inngest,
   database: SourcingRunEvaluationPort,
   judge: SourcingProfileJudgePort,
+  companyFacts?: Pick<CompanyFactsStorePort, "loadCompanyFacts">,
 ) {
   return inngest.createFunction(
     {
@@ -119,7 +124,14 @@ export function createEvaluateSourcingRun(
         ) {
           last = await step.run(
             `score-judgement-batch-${batchIndex}-attempt-${attempt}`,
-            () => runSourcingJudgementBatch(database, judge, jobId, batchIndex),
+            () =>
+              runSourcingJudgementBatch(
+                database,
+                judge,
+                jobId,
+                batchIndex,
+                companyFacts,
+              ),
           );
           if (last.outcome !== "unscored" || !last.retryable) return last;
         }

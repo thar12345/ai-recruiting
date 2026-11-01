@@ -454,7 +454,12 @@ function createHandlers(config: WorkflowsConfig) {
           linkedInProfileEnrich,
           sourcingCompanyFacts,
         ),
-        createEvaluateSourcingRun(client, database, sourcingProfileJudge),
+        createEvaluateSourcingRun(
+          client,
+          database,
+          sourcingProfileJudge,
+          sourcingCompanyFacts.store,
+        ),
         createRescoreSourcingRun(client, database, sourcingCompanyFacts),
         createAcceptReply(
           client,

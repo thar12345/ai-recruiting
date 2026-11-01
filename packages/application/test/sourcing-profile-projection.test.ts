@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { sourcingJudgeProfileProjectionVersion } from "@provena/contracts";
 
-import { toModelPreviewSample } from "../src/sourcing-profile-projection.ts";
+import {
+  toJudgeProfile,
+  toModelPreviewSample,
+} from "../src/sourcing-profile-projection.ts";
 
 const structuralProfile = {
   currentCompanyName: "Example Co",
@@ -90,11 +93,12 @@ describe("toModelPreviewSample", () => {
   });
 });
 
-// Training rows are reproducible only while the judge's input is. This pins
-// the exact bytes `toModelPreviewSample` produces for a fixture exercising
-// every projected key and every dropping rule. If it fails, the projection
-// changed: bump `sourcingJudgeProfileProjectionVersion` and replace the
-// literal below in the same change. Do not edit the literal alone.
+// The chat's `preview_people` shows the model `toModelPreviewSample`, and its
+// bytes have not moved since the judge read them as projection version 1. This
+// pins them for a fixture exercising every projected key and every dropping
+// rule, so the judge's richer input (`toJudgeProfile`, pinned further down)
+// can never leak into what the chat sees. If it fails, `preview_people`'s
+// input changed: that is a change to the chat's behaviour, not a version bump.
 describe("toModelPreviewSample byte stability", () => {
   const stabilityFixture = {
     currentCompanyName: "Example Co",
@@ -137,22 +141,127 @@ describe("toModelPreviewSample byte stability", () => {
     ],
   };
 
-  it("matches the pinned bytes for projection version 1", () => {
+  it("matches the bytes it has had since projection version 1", () => {
     expect(JSON.stringify(toModelPreviewSample(stabilityFixture))).toBe(
       '{"currentCompanyName":"Example Co","currentEmployment":[{"companyId":42,"employerName":"Example Co","endDate":null,"startDate":{"precision":"day","value":"2024-02-29"},"title":"Staff Engineer"},{"companyId":null,"employerName":null,"endDate":null,"startDate":{"precision":"month","value":"2023-07"},"title":null}],"currentTitle":"Staff Engineer","headline":"Distributed systems engineer","location":"Toronto, Canada","pastEmployment":[{"companyId":1,"employerName":"Prior Co 0","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"},{"companyId":2,"employerName":"Prior Co 1","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"},{"companyId":3,"employerName":"Prior Co 2","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"},{"companyId":4,"employerName":"Prior Co 3","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"},{"companyId":5,"employerName":"Prior Co 4","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"},{"companyId":6,"employerName":"Prior Co 5","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"},{"companyId":7,"employerName":"Prior Co 6","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"},{"companyId":8,"employerName":"Prior Co 7","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"},{"companyId":9,"employerName":"Prior Co 8","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"},{"companyId":10,"employerName":"Prior Co 9","endDate":{"precision":"year","value":"2022"},"startDate":{"precision":"year","value":"2020"},"title":"Engineer"}],"schools":[{"endDate":{"precision":"year","value":"2020"},"name":"Example University","startDate":null},{"endDate":null,"name":"Legacy School","startDate":null}]}',
     );
   });
 
+  it("never carries the profile text, whatever the stored profile holds", () => {
+    const projected = JSON.stringify(
+      toModelPreviewSample({
+        ...stabilityFixture,
+        profileText: "## About\nJudge-only narrative.",
+      }),
+    );
+    expect(projected).not.toContain("profileText");
+    expect(projected).not.toContain("Judge-only narrative");
+  });
+});
+
+// Training rows are reproducible only while the judge's input is. This pins
+// the exact bytes `toJudgeProfile` produces for a fixture exercising the
+// profile text and the employer description beside the projection above. If
+// it fails, the judge's input changed: bump
+// `sourcingJudgeProfileProjectionVersion` and replace the literal below in the
+// same change. Do not edit the literal alone.
+describe("toJudgeProfile byte stability", () => {
+  const judgeFixture = {
+    currentCompanyName: "Example Co",
+    currentEmployment: [
+      {
+        employerName: "Example Co",
+        endDate: null,
+        providerCompanyId: "synthetic-company-42",
+        startDate: { precision: "month", value: "2024-02" },
+        title: "Senior SDR",
+      },
+    ],
+    currentTitle: "Senior SDR",
+    exaPersonId: "synthetic-person-1",
+    firstName: "Person",
+    fullName: "Person Name",
+    linkedinUrl: "https://www.linkedin.com/in/person",
+    location: "Toronto, Canada",
+    pastEmployment: [],
+    profileText:
+      "## About\nThis person builds outbound teams.\n\n## Experience\nLed twelve SDRs doing cold calling.",
+    schemaVersion: 5,
+    schools: [],
+  };
+
+  it("matches the pinned bytes for projection version 2", () => {
+    expect(
+      JSON.stringify(
+        toJudgeProfile(judgeFixture, {
+          currentEmployerDescription:
+            "Sells scheduling software to businesses.",
+        }),
+      ),
+    ).toBe(
+      '{"currentCompanyName":"Example Co","currentEmployment":[{"companyId":null,"employerName":"Example Co","endDate":null,"startDate":{"precision":"month","value":"2024-02"},"title":"Senior SDR"}],"currentTitle":"Senior SDR","headline":null,"location":"Toronto, Canada","pastEmployment":[],"schools":[],"currentEmployerDescription":"Sells scheduling software to businesses.","profileText":"## About\\nThis person builds outbound teams.\\n\\n## Experience\\nLed twelve SDRs doing cold calling."}',
+    );
+  });
+
   // Changes together with the pinned literal above; see the comment there.
   it("names the projection version the pinned bytes belong to", () => {
-    expect(sourcingJudgeProfileProjectionVersion).toBe(1);
+    expect(sourcingJudgeProfileProjectionVersion).toBe(2);
+  });
+
+  it("is the chat's projection plus the profile text and the employer description, and nothing else", () => {
+    const judged = toJudgeProfile(judgeFixture, {
+      currentEmployerDescription: "Sells scheduling software to businesses.",
+    }) as Record<string, unknown>;
+    const { currentEmployerDescription, profileText, ...rest } = judged;
+    expect(rest).toEqual(toModelPreviewSample(judgeFixture));
+    expect(currentEmployerDescription).toBe(
+      "Sells scheduling software to businesses.",
+    );
+    expect(profileText).toBe(judgeFixture.profileText);
+  });
+
+  it("reads both as null when the profile has no text and the employer no description", () => {
+    const withoutText: Record<string, unknown> = { ...judgeFixture };
+    delete withoutText.profileText;
+    const judged = toJudgeProfile(withoutText, {
+      currentEmployerDescription: null,
+    }) as Record<string, unknown>;
+    expect(judged.profileText).toBeNull();
+    expect(judged.currentEmployerDescription).toBeNull();
+  });
+
+  it("drops a text or description that is over its bound or not text", () => {
+    const judged = toJudgeProfile(
+      { ...judgeFixture, profileText: "x".repeat(4_001) },
+      { currentEmployerDescription: "y".repeat(1_001) },
+    ) as Record<string, unknown>;
+    expect(judged.profileText).toBeNull();
+    expect(judged.currentEmployerDescription).toBeNull();
+    expect(
+      (
+        toJudgeProfile(
+          { ...judgeFixture, profileText: 42 },
+          { currentEmployerDescription: null },
+        ) as Record<string, unknown>
+      ).profileText,
+    ).toBeNull();
+  });
+
+  it("still sends the model neither the person's identity nor the provider's ids", () => {
+    const serialized = JSON.stringify(
+      toJudgeProfile(judgeFixture, { currentEmployerDescription: null }),
+    );
+    expect(serialized).not.toContain("Person Name");
+    expect(serialized).not.toContain("linkedin");
+    expect(serialized).not.toContain("synthetic-company");
+    expect(serialized).not.toContain("synthetic-person");
   });
 });
 
 // PRO-485: a v5 (Exa) snapshot carries string company ids, school years and
-// no headline. The judge's input must not change with the provider, so a v5
-// snapshot and a v4 one with the same fields project to the same bytes, and
-// the projection version stays 1.
+// no headline. The structural part of the judge's input must not change with
+// the provider, so a v5 snapshot and a v4 one with the same fields project to
+// the same bytes.
 describe("toModelPreviewSample for a v5 snapshot", () => {
   const v4Fixture = {
     collectionEvidence: {
@@ -247,8 +356,12 @@ describe("toModelPreviewSample for a v5 snapshot", () => {
     );
   });
 
-  it("keeps the projection version at 1", () => {
-    expect(sourcingJudgeProfileProjectionVersion).toBe(1);
+  it("projects the same bytes whether or not the snapshot carries profile text", () => {
+    expect(
+      JSON.stringify(
+        toModelPreviewSample({ ...v5Fixture, profileText: "## About\nText." }),
+      ),
+    ).toBe(JSON.stringify(toModelPreviewSample(v5Fixture)));
   });
 
   it("sends the model neither the provider's ids nor the person's own", () => {

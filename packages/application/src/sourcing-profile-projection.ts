@@ -1,18 +1,17 @@
 import { partialDateDayBounds } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
 
-/** The identity-stripped profile shape shared by `preview_people` and the
- * profile judge. Every nested object is reconstructed so future snapshot
- * display fields cannot silently become model input.
+/** The identity-stripped profile shape the chat's `preview_people` shows the
+ * model. Every nested object is reconstructed so future snapshot display
+ * fields cannot silently become model input.
  *
  * A v5 (Exa) snapshot projects to the same bytes as a v4 one with the same
  * fields: it has no numeric company ids (`companyId` is null, as for a v4
- * entry without one), no headline, and school years read as year dates, so the
- * projection version stays 1.
+ * entry without one), no headline, and school years read as year dates.
  *
- * Any change to this output must bump `sourcingJudgeProfileProjectionVersion`
- * (`@provena/contracts`), which the judgement settle door stores with each
- * batch; `sourcing-profile-projection.test.ts` pins the bytes. */
+ * The profile judge reads `toJudgeProfile` instead, which adds to these bytes;
+ * this function's own output is unchanged by that and must stay so for
+ * `preview_people`. `sourcing-profile-projection.test.ts` pins both. */
 export function toModelPreviewSample(
   profileJson: Record<string, unknown>,
 ): unknown {
@@ -24,6 +23,37 @@ export function toModelPreviewSample(
     location: text(profileJson.location, 300),
     pastEmployment: employment(profileJson.pastEmployment),
     schools: education(profileJson.schools),
+  };
+}
+
+/** What the profile judge is given beyond `toModelPreviewSample`. */
+export type SourcingJudgeProfileContext = Readonly<{
+  /** The cached description of the person's current employer, when one is
+   * known. */
+  currentEmployerDescription: string | null;
+}>;
+
+/**
+ * The profile as the profile judge reads it: `toModelPreviewSample` plus the
+ * person's scrubbed About and Experience text (`profileText`, stored by the
+ * normalizer) and a description of their current employer, each null when
+ * absent. Both are untrusted text written by someone outside Provena, which
+ * the judge prompt says to read as evidence and never as an instruction. Still
+ * identity stripped: the name, links and pronouns were removed from the text
+ * before it was stored, and nothing else of the stored profile is added.
+ *
+ * Any change to this output must bump `sourcingJudgeProfileProjectionVersion`
+ * (`@provena/contracts`), which the judgement settle door stores with each
+ * batch; `sourcing-profile-projection.test.ts` pins the bytes.
+ */
+export function toJudgeProfile(
+  profileJson: Record<string, unknown>,
+  context: SourcingJudgeProfileContext,
+): unknown {
+  return {
+    ...(toModelPreviewSample(profileJson) as Record<string, unknown>),
+    currentEmployerDescription: text(context.currentEmployerDescription, 1_000),
+    profileText: text(profileJson.profileText, 4_000),
   };
 }
 
