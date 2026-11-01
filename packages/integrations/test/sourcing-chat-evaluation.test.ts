@@ -424,7 +424,9 @@ const ruleKinds = (spec: SourcingChecklistSpecV2): string[] =>
 
 /** The `values` of every employer rule, inside groups too. */
 function employerValuesOf(spec: SourcingChecklistSpecV2): string[] {
-  const walk = (rule: RuleNode & { values?: readonly string[] | null }) =>
+  const walk = (
+    rule: RuleNode & { values?: readonly string[] | null },
+  ): string[] =>
     rule.kind === "employer"
       ? [...(rule.values ?? [])]
       : (rule.rules ?? []).flatMap((inner) =>

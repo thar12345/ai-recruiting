@@ -202,6 +202,7 @@ async function runWorkerOnce(
 }
 
 const syntheticCompany = Object.freeze({
+  description: null,
   foundedYear: 2018,
   fundingTotalUsd: 12_000_000,
   headcount: 120,

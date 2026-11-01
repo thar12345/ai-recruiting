@@ -3305,6 +3305,7 @@ function exaIntegrationRow(
       ]),
     }),
     publishedDate: null,
+    text: null,
     title: name,
     url,
   });
