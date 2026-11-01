@@ -1,4 +1,6 @@
 import { partialDateDayBounds } from "@provena/domain";
+
+import { sourcingCompanyDescriptionMaximumLength } from "./sourcing-company-lookup-port.ts";
 import type { PartialCalendarDate } from "@provena/domain";
 
 /** The identity-stripped profile shape the chat's `preview_people` shows the
@@ -52,7 +54,10 @@ export function toJudgeProfile(
 ): unknown {
   return {
     ...(toModelPreviewSample(profileJson) as Record<string, unknown>),
-    currentEmployerDescription: text(context.currentEmployerDescription, 1_000),
+    currentEmployerDescription: textOfCodePoints(
+      context.currentEmployerDescription,
+      sourcingCompanyDescriptionMaximumLength,
+    ),
     profileText: text(profileJson.profileText, 4_000),
   };
 }
@@ -63,6 +68,17 @@ function record(value: unknown): value is Record<string, unknown> {
 
 function text(value: unknown, maximum: number): string | null {
   return typeof value === "string" && value.length <= maximum ? value : null;
+}
+
+/** A description is bounded in characters, as its cache bounds it, so one
+ * whose last character is an emoji is not lost to a count of UTF-16 units. */
+function textOfCodePoints(
+  value: string | null,
+  maximum: number,
+): string | null {
+  return typeof value === "string" && [...value].length <= maximum
+    ? value
+    : null;
 }
 
 function companyId(value: unknown): number | null {

@@ -12,6 +12,7 @@
 import {
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
+  sourcingJudgeBaseProjectionVersion,
   sourcingJudgeProfileProjectionVersion,
   type SourcingSearchCriterionWeight,
   type SourcingSignalScores,
@@ -23,7 +24,11 @@ import {
   type SourcingCriterionEvaluationOutcome,
 } from "./sourcing-judgement-blend.ts";
 import type { CompanyFactsStorePort } from "./sourcing-company-facts.ts";
-import { toJudgeProfile } from "./sourcing-profile-projection.ts";
+import type { SourcingEvidenceWarningSink } from "./sourcing-evidence-warning.ts";
+import {
+  toJudgeProfile,
+  toModelPreviewSample,
+} from "./sourcing-profile-projection.ts";
 import { currentEmployerEntry, readProfile } from "./sourcing-profile-facts.ts";
 import {
   validateSourcingJudgementOutput,
@@ -318,6 +323,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 async function currentEmployerDescriptions(
   rows: readonly SourcingJudgementBatchRow[],
   companyFacts: Pick<CompanyFactsStorePort, "loadCompanyFacts"> | undefined,
+  onUnreadable: () => void,
 ): Promise<readonly (string | null)[]> {
   const ids = rows.map((row) => {
     const profile = readProfile(row.profileJson);
@@ -335,8 +341,24 @@ async function currentEmployerDescriptions(
       id === null ? null : (facts.get(id)?.description ?? null),
     );
   } catch {
+    onUnreadable();
     return ids.map(() => null);
   }
+}
+
+/**
+ * Whether the run's pinned judge prompt describes the evidence fields. A run is
+ * pinned to the prompt version that was active when its evaluation began, and
+ * the claim carries the pinned template but not its version number, so the
+ * template itself is the record of what it was written to read: only a prompt
+ * that names both `profileText` and `currentEmployerDescription` is sent them,
+ * and an older pin is sent exactly the input it was written for.
+ */
+export function judgePromptReadsEvidence(promptTemplate: string): boolean {
+  return (
+    promptTemplate.includes("profileText") &&
+    promptTemplate.includes("currentEmployerDescription")
+  );
 }
 
 /**
@@ -354,6 +376,7 @@ export async function runSourcingJudgementBatch(
   jobId: string,
   batchIndex: number,
   companyFacts?: Pick<CompanyFactsStorePort, "loadCompanyFacts">,
+  warn?: SourcingEvidenceWarningSink,
 ): Promise<RunSourcingJudgementBatchOutcome> {
   const begin = await port.beginSourcingJudgementBatch({ batchIndex, jobId });
   if (begin.outcome !== "claimed") {
@@ -381,10 +404,18 @@ export async function runSourcingJudgementBatch(
   const resultIdByRef = new Map(
     rows.map((row, index) => [batchRef(index), row.resultId]),
   );
-  const employerDescriptions = await currentEmployerDescriptions(
-    rows,
-    companyFacts,
-  );
+  const evidenceInInput = judgePromptReadsEvidence(promptTemplate);
+  const employerDescriptions = evidenceInInput
+    ? await currentEmployerDescriptions(rows, companyFacts, () =>
+        warn?.(
+          Object.freeze({
+            code: "judge_description_cache_unreadable" as const,
+            jobId,
+            lookupsMade: null,
+          }),
+        ),
+      )
+    : rows.map(() => null);
   let judged: SourcingProfileJudgeOutcome;
   try {
     judged = await judge.judge({
@@ -394,10 +425,13 @@ export async function runSourcingJudgementBatch(
       promptTemplate,
       reasoningEffort,
       rows: rows.map((row, index) => ({
-        profileJson: toJudgeProfile(
-          isRecord(row.profileJson) ? row.profileJson : {},
-          { currentEmployerDescription: employerDescriptions[index] ?? null },
-        ),
+        profileJson: evidenceInInput
+          ? toJudgeProfile(isRecord(row.profileJson) ? row.profileJson : {}, {
+              currentEmployerDescription: employerDescriptions[index] ?? null,
+            })
+          : toModelPreviewSample(
+              isRecord(row.profileJson) ? row.profileJson : {},
+            ),
         ref: batchRef(index),
       })),
     });
@@ -508,7 +542,9 @@ export async function runSourcingJudgementBatch(
     inputTokenCount: judged.inputTokenCount ?? 0,
     jobId,
     outputTokenCount: judged.outputTokenCount ?? 0,
-    projectionVersion: sourcingJudgeProfileProjectionVersion,
+    projectionVersion: evidenceInInput
+      ? sourcingJudgeProfileProjectionVersion
+      : sourcingJudgeBaseProjectionVersion,
     retryable: judged.outcome === "succeeded" || judged.retryable,
     rows: commandRows,
   });

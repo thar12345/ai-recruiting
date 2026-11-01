@@ -649,6 +649,7 @@ export {
   type SourcingSignalTrajectoryLabel,
 } from "./sourcing-run.ts";
 export {
+  sourcingJudgeBaseProjectionVersion,
   sourcingJudgeProfileProjectionVersion,
   sourcingProfileJudgementJsonSchema,
   sourcingProfileJudgementOutputSchema,

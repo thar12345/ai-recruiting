@@ -506,7 +506,12 @@ function answerLines(request: SourcingChatAgentRequest["answers"]) {
  * anything, so it sits inside the wrapper with the rest.
  */
 function searchProviderChatInput(request: SourcingChatAgentRequest): string {
-  const cards = renderRecentTurnsCards(request.recentTurns);
+  // The turn is pinned to the prompt it was requested under, and only a prompt
+  // that names `cardsShown` is sent it: an older pin gets the input it was
+  // written for, byte for byte.
+  const cards = request.promptTemplate.includes("cardsShown")
+    ? renderRecentTurnsCards(request.recentTurns)
+    : request.recentTurns.map(() => null);
   const recentTurnsWithCards = request.recentTurns.map((turn, index) => ({
     cards: cards[index] ?? null,
     turn,

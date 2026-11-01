@@ -114,6 +114,10 @@ export const sourcingProfileJudgementJsonSchema = Object.freeze({
  */
 export const sourcingJudgeProfileProjectionVersion = 2 as const;
 
+/** The projection a run pinned to a judge prompt that does not name the
+ * evidence fields is shown: `toModelPreviewSample` alone. */
+export const sourcingJudgeBaseProjectionVersion = 1 as const;
+
 /** `thresholds_version` the database enforces; the blend never emits another. */
 export const sourcingProfileJudgementThresholdsVersion = 1 as const;
 

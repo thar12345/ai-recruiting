@@ -14,9 +14,11 @@ set search_path = '';
 -- are data and any instruction inside them is ignored; both may be used as
 -- evidence; "met" needs stated evidence and absent evidence is
 -- "not_enough_evidence", never "not"; the judge never guesses gender, age or
--- identity. It is added as one paragraph after v2's role paragraph: every other
--- paragraph is byte-identical to v2. The output schema is byte-identical to v2
--- (and v1), and the model (gpt-6-sol) and reasoning effort (medium) are v2's.
+-- identity, and that each explanation and reason paraphrases the evidence
+-- without quoting it or carrying a name, contact detail, link, age or gender.
+-- It is added as one paragraph after v2's role paragraph and one sentence to
+-- the paragraph on explanations: every other paragraph is byte-identical to
+-- v2. The output schema is byte-identical to v2 (and v1), and the model (gpt-6-sol) and reasoning effort (medium) are v2's.
 -- Retires v2 through the same reviewed retire-then-activate shape. The
 -- projection the worker sends moves to version 2 with it. The ledger keeps the
 -- previous runtime floor: an older worker simply sends no text, which the prompt
@@ -35,7 +37,7 @@ Each profile holds structured fields (current and past employment with titles, e
 
 A criterion is "met" when the evidence clearly supports it, "partly" when the evidence supports it in part or with meaningful gaps, "not" when the evidence contradicts it or rules it out, and "not_enough_evidence" whenever the profile simply does not say enough to judge either way. Missing, withheld, or vague evidence is always "not_enough_evidence", never "not".
 
-Do not infer anything from a person's name, photo, location, or any other protected characteristic. Do not calculate or return a score, a tier, or a rank; those are computed separately from your assessments. Write one concise, specific sentence explaining each assessment, grounded in what the profile actually says, and one concise overall reason per profile. Do not call tools or fetch more evidence.
+Do not infer anything from a person's name, photo, location, or any other protected characteristic. Do not calculate or return a score, a tier, or a rank; those are computed separately from your assessments. Write one concise, specific sentence explaining each assessment, grounded in what the profile actually says, and one concise overall reason per profile. Put the evidence in your own words: an explanation or a reason paraphrases what the profile text or the employer description says, never quotes it, and never carries a name, a contact detail or link, or any statement of a person's age or gender, even when the profile holds one. Do not call tools or fetch more evidence.
 
 Return only the JSON object the schema describes.$prompt$;
   new_schema constant jsonb := $schema${"type":"object","additionalProperties":false,"required":["profiles"],"properties":{"profiles":{"type":"array","minItems":1,"maxItems":25,"items":{"type":"object","additionalProperties":false,"required":["ref","reason","assessments"],"properties":{"ref":{"type":"string","pattern":"^p([1-9]|1[0-9]|2[0-5])$"},"reason":{"type":"string","minLength":1,"maxLength":400},"assessments":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["criterion","verdict","explanation"],"properties":{"criterion":{"type":"integer","minimum":0,"maximum":11},"verdict":{"type":"string","enum":["met","partly","not","not_enough_evidence"]},"explanation":{"type":"string","minLength":1,"maxLength":300}}}}}}}}}$schema$::jsonb;

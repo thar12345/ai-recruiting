@@ -5,6 +5,7 @@ import {
   sourcingJudgementBatchMaxAttempts,
   type CompanyFactsStorePort,
   type RunSourcingJudgementBatchOutcome,
+  type SourcingEvidenceWarningSink,
   type SourcingProfileJudgePort,
   type SourcingRunEvaluationPort,
 } from "@provena/application";
@@ -83,6 +84,7 @@ export function createEvaluateSourcingRun(
   database: SourcingRunEvaluationPort,
   judge: SourcingProfileJudgePort,
   companyFacts?: Pick<CompanyFactsStorePort, "loadCompanyFacts">,
+  warn?: SourcingEvidenceWarningSink,
 ) {
   return inngest.createFunction(
     {
@@ -131,6 +133,7 @@ export function createEvaluateSourcingRun(
                 jobId,
                 batchIndex,
                 companyFacts,
+                warn,
               ),
           );
           if (last.outcome !== "unscored" || !last.retryable) return last;
