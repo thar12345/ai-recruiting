@@ -315,7 +315,10 @@ describe("canary invoker, NYC chain", () => {
     assert.equal(scan?.observations.pageCount, 2);
     assert.equal(scan?.observations.newPersonCount, 8);
     assert.equal(scan?.matchCount, 8);
-    assert.equal(scan?.exaCostMicroUsd, 14_000);
+    // Two searches at the base price, and one company lookup: the proposal's
+    // location is a judgement requirement, so the survivors' shared employer is
+    // looked up once for the judge's description.
+    assert.equal(scan?.exaCostMicroUsd, 21_000);
     assert.deepEqual(
       fixture.search.requests.slice(0, 2).map((search) => search.numResults),
       [10, 10],

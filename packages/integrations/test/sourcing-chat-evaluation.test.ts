@@ -409,8 +409,31 @@ function savedSpec(
   return sourcingChecklistSpecV2Schema.parse(completion.spec);
 }
 
+type RuleNode = { kind: string; rules?: readonly RuleNode[] };
+
+/** Every rule kind a spec's requirements use, looking inside and/or/not groups:
+ * a model may wrap title variants or employers in a group. */
+function ruleKindsOf(rule: RuleNode): string[] {
+  return [rule.kind, ...(rule.rules ?? []).flatMap(ruleKindsOf)];
+}
+
 const ruleKinds = (spec: SourcingChecklistSpecV2): string[] =>
-  spec.requirements.map((requirement) => requirement.rule.kind);
+  spec.requirements.flatMap((requirement) =>
+    ruleKindsOf(requirement.rule as unknown as RuleNode),
+  );
+
+/** The `values` of every employer rule, inside groups too. */
+function employerValuesOf(spec: SourcingChecklistSpecV2): string[] {
+  const walk = (rule: RuleNode & { values?: readonly string[] | null }) =>
+    rule.kind === "employer"
+      ? [...(rule.values ?? [])]
+      : (rule.rules ?? []).flatMap((inner) =>
+          walk(inner as RuleNode & { values?: readonly string[] | null }),
+        );
+  return spec.requirements.flatMap((requirement) =>
+    walk(requirement.rule as unknown as RuleNode),
+  );
+}
 
 describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
   const fixture = loadFixture();
@@ -483,7 +506,7 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
     expect(list.companies.map((entry) => entry.providerCompanyId)).toEqual([
       "https://exa.ai/library/organization/qkkjyj7l31j",
       "https://exa.ai/library/organization/2vydd96vt3l",
-      "https://exa.ai/library/organization/twjgv9glnjt",
+      "https://exa.ai/library/organization/rlnqh9byqz5",
     ]);
     expect(completion.components?.map((c) => c.kind)).toContain(
       "suggested_actions",
@@ -504,7 +527,7 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
     }[];
     expect(questions.map((question) => question.id)).toEqual([
       "location",
-      "employer-background",
+      "background",
     ]);
     expect(questions.every((question) => question.allowFreeText === true)).toBe(
       true,
@@ -540,7 +563,7 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
     expect(queryPlanMentionsProtectedAttribute(spec.queryPlan)).toBe(false);
     expect(completion.queryPlan).toEqual(spec.queryPlan);
     expect(completion.filtersDisplayText).toBe(
-      "2 search variants, up to 50 results each",
+      "2 search variants, up to 30 results each",
     );
     // The employer is the one the lookup grounded, under the lookup's own name.
     const employer = spec.requirements.find(
@@ -627,11 +650,7 @@ describe("Sourcing chat evaluation fixtures (search-provider envelope)", () => {
     const spec = savedSpec(completion);
     // The proposal names every company the earlier card listed, each under an
     // id a lookup of this turn returned.
-    const named = spec.requirements.flatMap((requirement) =>
-      requirement.rule.kind === "employer"
-        ? ((requirement.rule as unknown as { values: string[] }).values ?? [])
-        : [],
-    );
+    const named = employerValuesOf(spec);
     for (const name of earlier!) {
       expect(
         named.some((value) => value.toLowerCase().includes(name.toLowerCase())),
