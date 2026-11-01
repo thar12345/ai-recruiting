@@ -28,9 +28,9 @@ import { percentile } from "./statistics.js";
  * Run after `pnpm local:setup`, ideally right after driving a few sourcing
  * turns/runs through the app (a "fake-agent" idle lane, per the plan) so
  * there is something recent to measure. An empty result is reported plainly
- * rather than as an error: this script never seeds work of its own. The
- * browser suite's checklist specs (for example `sourcing-lineage.spec.ts`)
- * leave a settled checklist run behind, which is what the reads section finds.
+ * rather than as an error: this script never seeds work of its own. A search
+ * run from the Sourcing tab that has settled is what the reads section finds;
+ * no browser spec leaves one behind.
  */
 
 interface SourcingJob {
@@ -406,9 +406,8 @@ async function reportReads(owner: Client): Promise<void> {
   if (target === null) {
     console.log(
       "No completed checklist run with an active Member found on this stack, so " +
-        "the Sourcing tab's reads were not timed. Run a checklist browser spec " +
-        "(for example e2e/sourcing-lineage.spec.ts after pnpm local:setup), " +
-        "which leaves a settled checklist run behind, then re-run this report.",
+        "the Sourcing tab's reads were not timed. Run a search from the " +
+        "Sourcing tab on this stack until it settles, then re-run this report.",
     );
     return;
   }

@@ -66,6 +66,7 @@ esac
     assert.equal(execute({ SOURCE_PROFILE: "weekly_sending" }).status, 0);
     assert.equal(execute({ SOURCE_PROFILE: "blank_subjects" }).status, 0);
     assert.equal(execute({ SOURCE_PROFILE: "company_brain" }).status, 0);
+    assert.equal(execute({ SOURCE_PROFILE: "chat_sourcing_exa" }).status, 0);
     for (const patch of [
       { GITHUB_REF: "refs/heads/main" },
       { GITHUB_REF: `refs/heads/release-candidate/${"b".repeat(40)}` },
@@ -131,7 +132,7 @@ test("production preparation, snapshot and explicit bridge retain source and rel
   );
   assert.match(
     deploy,
-    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE=company_brain bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
+    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE=chat_sourcing_exa bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
   );
   assert.match(deploy, /\.head_sha == \$sha and \.head_branch == \$branch/u);
   assert.match(deploy, /--arg branch "\$\{GITHUB_REF#refs\/heads\/\}"/u);
@@ -235,6 +236,8 @@ test("weekly sending preparation and snapshot workflows expose the exact new sou
     );
     assert.match(source, /- weekly_sending/u);
     assert.match(source, /- blank_subjects/u);
+    assert.match(source, /- company_brain/u);
+    assert.match(source, /- chat_sourcing_exa/u);
     assert.match(source, /WORKERS_DRAINED/u);
     assert.match(source, /release-batches-cli.ts manual/u);
     assert.doesNotMatch(source, /db:hosted:provision/u);

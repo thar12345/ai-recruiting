@@ -1237,8 +1237,8 @@ select is(
 select is(
   (select claimed.turn_kind || ':' || claimed.schema_version::text || ':' || claimed.base_version_estimated::text
     from later_claim as claimed limit 1),
-  'message:5:true',
-  'a message keeps envelope version 5, and the base counts as estimated after an analysis estimated it'
+  'message:6:true',
+  'a message is read in envelope version 6, and the base counts as estimated after an analysis estimated it'
 );
 
 select is(
@@ -1254,7 +1254,7 @@ select is(
 );
 
 select is(
-  (select claimed.prompt_template like 'Turn a recruiter''s message into a checklist strategy%'
+  (select claimed.prompt_template like 'You are a recruiting sourcer for the Company and Role named in the input.%'
     from later_claim as claimed limit 1),
   true,
   'a message is still pinned to the sourcing chat prompt'

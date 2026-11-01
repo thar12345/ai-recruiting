@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   sourcingProfileMaximumEmploymentEntries,
+  sourcingProfileMaximumTextLength,
   sourcingProfileSnapshotSchema,
   sourcingProfileV3Schema,
   sourcingProfileV4Schema,
+  sourcingProfileV5Schema,
 } from "../src/index.js";
 
 const knownEmptyEvidence = {
@@ -272,5 +274,146 @@ describe("sourcingProfileV4Schema", () => {
     expect(
       sourcingProfileSnapshotSchema.safeParse({ schemaVersion: 1 }).success,
     ).toBe(true);
+  });
+});
+
+function baseV5(overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    currentCompanyName: "Ramp",
+    currentEmployment: [
+      {
+        employerName: "Ramp",
+        endDate: null,
+        location: "New York, NY",
+        providerCompanyId: "exa-company-1",
+        startDate: { precision: "month", value: "2023-04" },
+        title: "Engineer",
+      },
+    ],
+    currentTitle: "Engineer",
+    exaPersonId: "exa-person-1",
+    firstName: "Jamie",
+    fullName: "Jamie Rivera",
+    linkedinUrl: "https://www.linkedin.com/in/jamie-rivera",
+    location: "New York, NY",
+    observedAt: "2026-10-01T00:00:00.000Z",
+    pastEmployment: [],
+    schemaVersion: 5,
+    schools: [
+      {
+        degree: "BS Computer Science",
+        endYear: 2015,
+        name: "Example University",
+        startYear: 2011,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("sourcingProfileV5Schema (Exa people search)", () => {
+  it("parses a v5 snapshot and keeps the provider ids as strings", () => {
+    const parsed = sourcingProfileV5Schema.parse(baseV5());
+    expect(parsed.exaPersonId).toBe("exa-person-1");
+    expect(parsed.currentEmployment[0]?.providerCompanyId).toBe(
+      "exa-company-1",
+    );
+    expect(parsed.schools[0]?.degree).toBe("BS Computer Science");
+  });
+
+  it("carries an optional bounded profile text, and refuses an empty or oversized one", () => {
+    expect(
+      sourcingProfileV5Schema.parse(baseV5({ profileText: "## About\nText." }))
+        .profileText,
+    ).toBe("## About\nText.");
+    expect(sourcingProfileV5Schema.parse(baseV5()).profileText).toBeUndefined();
+    expect(
+      sourcingProfileV5Schema.safeParse(
+        baseV5({ profileText: "x".repeat(sourcingProfileMaximumTextLength) }),
+      ).success,
+    ).toBe(true);
+    for (const profileText of ["", "x".repeat(4_001), null, 7]) {
+      expect(
+        sourcingProfileSnapshotSchema.safeParse(baseV5({ profileText }))
+          .success,
+      ).toBe(false);
+    }
+    // The key belongs to v5 alone: a v4 snapshot stays closed to it.
+    expect(
+      sourcingProfileV4Schema.safeParse(baseV4({ profileText: "Text." }))
+        .success,
+    ).toBe(false);
+  });
+
+  it("parses through the union snapshot schema, and a malformed v5 cannot fall through the legacy branch", () => {
+    expect(sourcingProfileSnapshotSchema.safeParse(baseV5()).success).toBe(
+      true,
+    );
+    expect(
+      sourcingProfileSnapshotSchema.safeParse(baseV5({ exaPersonId: "" }))
+        .success,
+    ).toBe(false);
+  });
+
+  it.each([
+    [
+      "a numeric provider company id",
+      {
+        currentEmployment: [
+          {
+            employerName: "Ramp",
+            endDate: null,
+            location: null,
+            providerCompanyId: 42,
+            startDate: null,
+            title: null,
+          },
+        ],
+      },
+    ],
+    [
+      "a non-canonical LinkedIn URL",
+      { linkedinUrl: "https://linkedin.com/in/Jamie-Rivera/" },
+    ],
+    [
+      "an upper-case LinkedIn slug",
+      { linkedinUrl: "https://www.linkedin.com/in/Jamie" },
+    ],
+    ["a missing LinkedIn URL", { linkedinUrl: null }],
+    ["a missing Exa person id", { exaPersonId: undefined }],
+    ["a photo URL", { photoUrl: null }],
+    ["a headline", { headline: null }],
+    ["an observation that is not a timestamp", { observedAt: "yesterday" }],
+    [
+      "a school year out of range",
+      {
+        schools: [{ degree: null, endYear: 3000, name: "X", startYear: null }],
+      },
+    ],
+    ["a v4 collection evidence block", { collectionEvidence: {} }],
+    [
+      "too many employment entries",
+      {
+        pastEmployment: Array.from(
+          { length: sourcingProfileMaximumEmploymentEntries + 1 },
+          () => ({
+            employerName: null,
+            endDate: null,
+            location: null,
+            providerCompanyId: null,
+            startDate: null,
+            title: null,
+          }),
+        ),
+      },
+    ],
+  ])("refuses %s", (_label, overrides) => {
+    expect(sourcingProfileV5Schema.safeParse(baseV5(overrides)).success).toBe(
+      false,
+    );
+  });
+
+  it("is not satisfied by a v4 snapshot", () => {
+    expect(sourcingProfileV5Schema.safeParse(baseV4()).success).toBe(false);
   });
 });

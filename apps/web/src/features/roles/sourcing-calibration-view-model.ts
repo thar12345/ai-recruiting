@@ -94,3 +94,29 @@ export function sourcingCalibrationEmptyState(
   }
   return "unavailable";
 }
+
+/**
+ * How many of the Member's labels given since the page was read still count
+ * against it. The door's `remainingCount` and `labelledByYouCount` already
+ * include every label stored before the read, so a label given since counts
+ * only while its sample is still in `samples`: a refreshed page no longer lists
+ * it and has already counted it.
+ */
+export function calibrationGivenSinceRead(
+  view: Pick<SourcingCalibrationView, "samples">,
+  labelled: readonly string[],
+): number {
+  const listed = new Set(view.samples.map((sample) => sample.sampleId));
+  return labelled.filter((sampleId) => listed.has(sampleId)).length;
+}
+
+/** How many samples are left to label, never below zero. */
+export function calibrationRemaining(
+  view: Pick<SourcingCalibrationView, "remainingCount" | "samples">,
+  labelled: readonly string[],
+): number {
+  return Math.max(
+    0,
+    view.remainingCount - calibrationGivenSinceRead(view, labelled),
+  );
+}

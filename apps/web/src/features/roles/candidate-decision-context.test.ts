@@ -10,7 +10,8 @@ import {
 } from "@/features/roles/candidate-decision-context";
 import type { SourcingResultsDecisionPresentation } from "@/features/roles/sourcing-results-view-model";
 
-const presentation: SourcingResultsDecisionPresentation = {
+const presentation = {
+  kind: "page",
   band: "near_miss",
   review: "undecided",
   tier: "all",
@@ -20,11 +21,44 @@ const presentation: SourcingResultsDecisionPresentation = {
   page: 3,
   pageSize: 50,
   ordinalOnPage: 12,
-};
+} as const satisfies SourcingResultsDecisionPresentation;
+const chatPresentation = {
+  kind: "chat",
+  turnId: "3f6c8a58-1b6e-4d4e-9b0a-2f6f4f0f9a01",
+  cardOrdinal: 3,
+  cardsShown: 8,
+  band: "match",
+  promptVersionId: "9d0c2f6e-5b1a-4a39-8c58-7a1f3b2d4e10",
+} as const satisfies SourcingResultsDecisionPresentation;
 const now = 1_790_000_000_000;
 
+/** The strategy version the form's own fence names, which a chat card's context
+ * must name too. */
+const formVersion = chatPresentation.promptVersionId;
+const toContext = (
+  fields: Parameters<typeof toCandidateDecisionContext>[0],
+  nowMs: number,
+) => toCandidateDecisionContext(fields, nowMs, formVersion);
+
+function withoutKind(value: typeof presentation) {
+  return Object.fromEntries(
+    Object.entries(value).filter(([key]) => key !== "kind"),
+  );
+}
+
+function chatFields(shownAtMs: number | null = null) {
+  return {
+    ...toCandidateDecisionPresentationFields(chatPresentation),
+    contextShownAt: candidateDecisionShownAtValue(shownAtMs),
+    contextFirstReasonCode: "",
+    contextDialogOpenedAt: "",
+  };
+}
+
 function fields(
-  override: Partial<typeof presentation> = {},
+  override: Partial<
+    Omit<Extract<SourcingResultsDecisionPresentation, { kind: "page" }>, "kind">
+  > = {},
   shownAtMs: number | null = null,
 ) {
   return {
@@ -49,6 +83,11 @@ describe("candidate decision context fields", () => {
         .sort(),
     );
     expect(rendered).toMatchObject({
+      contextSchemaVersion: "2",
+      contextTurnId: "",
+      contextCardOrdinal: "",
+      contextCardsShown: "",
+      contextPromptVersionId: "",
       contextBand: "near_miss",
       contextCompany: "name:Acme Robotics",
       contextPage: "3",
@@ -68,16 +107,16 @@ describe("candidate decision context fields", () => {
   });
 
   it("round-trips a presentation into a context with the bounded dwell", () => {
-    expect(toCandidateDecisionContext(fields({}, now - 4_000), now)).toEqual({
+    expect(toContext(fields({}, now - 4_000), now)).toEqual({
       schemaVersion: 2,
-      ...presentation,
+      ...withoutKind(presentation),
       dwellMs: 4_000,
       firstReasonCode: null,
       dialogOpenMs: null,
     });
-    expect(toCandidateDecisionContext(fields({ company: null }), now)).toEqual({
+    expect(toContext(fields({ company: null }), now)).toEqual({
       schemaVersion: 2,
-      ...presentation,
+      ...withoutKind(presentation),
       company: null,
       dwellMs: null,
       firstReasonCode: null,
@@ -87,7 +126,7 @@ describe("candidate decision context fields", () => {
 
   it("carries the first reason and the bounded dialog time", () => {
     expect(
-      toCandidateDecisionContext(
+      toContext(
         {
           ...fields({}, now - 4_000),
           contextFirstReasonCode: "exact_skill_match",
@@ -105,10 +144,7 @@ describe("candidate decision context fields", () => {
     "reads a dialog clock of %j as an unknown dialog time",
     (opened) => {
       expect(
-        toCandidateDecisionContext(
-          { ...fields(), contextDialogOpenedAt: opened },
-          now,
-        ),
+        toContext({ ...fields(), contextDialogOpenedAt: opened }, now),
       ).toMatchObject({ dialogOpenMs: null });
     },
   );
@@ -117,24 +153,108 @@ describe("candidate decision context fields", () => {
     "refuses the first reason %j",
     (code) => {
       expect(
-        toCandidateDecisionContext(
-          { ...fields(), contextFirstReasonCode: code },
-          now,
-        ),
+        toContext({ ...fields(), contextFirstReasonCode: code }, now),
       ).toBeNull();
     },
   );
 
+  it("renders a chat card as version 3 fields and leaves the page fields empty", () => {
+    expect(toCandidateDecisionPresentationFields(chatPresentation)).toEqual({
+      contextSchemaVersion: "3",
+      contextTurnId: chatPresentation.turnId,
+      contextCardOrdinal: "3",
+      contextCardsShown: "8",
+      contextPromptVersionId: chatPresentation.promptVersionId,
+      contextBand: "match",
+      contextReview: "",
+      contextTier: "",
+      contextScore: "",
+      contextCompany: "",
+      contextView: "chat",
+      contextPage: "",
+      contextPageSize: "",
+      contextOrdinalOnPage: "",
+    });
+  });
+
+  it("stores a chat card as a version 3 context with the bounded dwell and dialog time", () => {
+    expect(
+      toContext(
+        {
+          ...chatFields(now - 6_000),
+          contextFirstReasonCode: "exact_skill_match",
+          contextDialogOpenedAt: String(now - 1_500),
+        },
+        now,
+      ),
+    ).toEqual({
+      schemaVersion: 3,
+      view: "chat",
+      turnId: chatPresentation.turnId,
+      cardOrdinal: 3,
+      cardsShown: 8,
+      band: "match",
+      promptVersionId: chatPresentation.promptVersionId,
+      dwellMs: 6_000,
+      dialogOpenMs: 1_500,
+      firstReasonCode: "exact_skill_match",
+    });
+  });
+
+  it.each([
+    ["an empty turn id", { contextTurnId: "" }],
+    ["a turn id that is not a UUID", { contextTurnId: "turn-1" }],
+    ["an empty prompt version id", { contextPromptVersionId: "" }],
+    ["a card place beyond the cards shown", { contextCardOrdinal: "9" }],
+    ["a card place of zero", { contextCardOrdinal: "0" }],
+    ["a card place that is not a number", { contextCardOrdinal: "two" }],
+    ["no cards shown", { contextCardsShown: "0" }],
+    ["a band this shape does not store", { contextBand: "all" }],
+    ["a page view", { contextView: "cards" }],
+  ])("refuses a chat card with %s", (_name, override) => {
+    expect(toContext({ ...chatFields(), ...override }, now)).toBeNull();
+  });
+
+  it("refuses a chat card whose prompt version is not the version the form fences", () => {
+    expect(
+      toCandidateDecisionContext(
+        chatFields(),
+        now,
+        "00000000-0000-4000-8000-000000000999",
+      ),
+    ).toBeNull();
+    expect(
+      toCandidateDecisionContext(chatFields(), now, formVersion),
+    ).not.toBeNull();
+  });
+
+  it("does not compare a page context with the form's version", () => {
+    expect(
+      toCandidateDecisionContext(
+        fields(),
+        now,
+        "00000000-0000-4000-8000-000000000999",
+      ),
+    ).not.toBeNull();
+  });
+
+  it("refuses a version this build does not store", () => {
+    expect(
+      toContext({ ...fields(), contextSchemaVersion: "1" }, now),
+    ).toBeNull();
+    expect(
+      toContext({ ...fields(), contextSchemaVersion: "" }, now),
+    ).toBeNull();
+  });
+
+  it("refuses a version 3 card that claims a page view and a version 2 page that claims chat", () => {
+    expect(toContext({ ...fields(), contextView: "chat" }, now)).toBeNull();
+  });
+
   it("refuses fields outside the vocabularies", () => {
-    expect(
-      toCandidateDecisionContext({ ...fields(), contextBand: "hidden" }, now),
-    ).toBeNull();
-    expect(
-      toCandidateDecisionContext({ ...fields(), contextPage: "2e1" }, now),
-    ).toBeNull();
-    expect(
-      toCandidateDecisionContext({ ...fields(), contextPageSize: "10" }, now),
-    ).toBeNull();
+    expect(toContext({ ...fields(), contextBand: "hidden" }, now)).toBeNull();
+    expect(toContext({ ...fields(), contextPage: "2e1" }, now)).toBeNull();
+    expect(toContext({ ...fields(), contextPageSize: "10" }, now)).toBeNull();
   });
 });
 

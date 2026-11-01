@@ -69,7 +69,7 @@ describe("web authorization inventory", () => {
       "api/health/route.ts",
       "api/ready/route.ts",
       "api/roles/[roleId]/candidates/detail/route.ts",
-      "api/roles/[roleId]/sourcing/profile/route.ts",
+      "api/roles/[roleId]/sourcing/cards/route.ts",
       "api/roles/[roleId]/sourcing/status/route.ts",
       "api/sending-domain-suggestions/route.ts",
       "api/shell/badges/route.ts",
@@ -174,9 +174,9 @@ describe("web authorization inventory", () => {
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
-  it("guards the sourcing profile read before parsing params, the query or opening the database", () => {
+  it("guards the sourcing cards read before parsing params, the query or opening the database", () => {
     const source = readFileSync(
-      path.join(appDirectory, "api/roles/[roleId]/sourcing/profile/route.ts"),
+      path.join(appDirectory, "api/roles/[roleId]/sourcing/cards/route.ts"),
       "utf8",
     );
     expect(source).toContain(

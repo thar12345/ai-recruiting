@@ -45,11 +45,12 @@ schema at the top of each evaluation test before editing a fixture by hand.
 `scripts/local/canary-evidence/LOCAL_*_EVIDENCE.json` files are written by the live canaries. They are
 the one-shot guard and the audit record of an approved live run.
 
-- `LOCAL_SOURCING_CANARY_EVIDENCE.json`: first run, from `execute`.
-- `LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json`: from `continue`.
-- `scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`: from `attempt`; each
-  one is blocked unless the previous file exists with the exact SHA-256 the
-  operator pinned on the command line.
+- `LOCAL_SOURCING_CANARY_EVIDENCE.json`: attempt 1 of the Exa cohort, from
+  `execute` (`local-sourcing-canary-v2`).
+- `scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`: from `attempt`
+  (N from 2, `local-sourcing-canary-attempt-v2`); each one is blocked unless
+  the previous file (attempt 2 reads the `execute` file) exists with the exact
+  SHA-256 the operator pinned on the command line.
 - `scripts/local/canary-evidence/LOCAL_AI_ACCOUNT_CANARY_*_EVIDENCE.json` and
   `LOCAL_AI_WORKFLOW_ACCEPTANCE_EVIDENCE.json`: the Role Brain and Company
   Brain account canary and workflow acceptance.
@@ -61,28 +62,30 @@ default. Do not create, edit or delete one of these files by hand.
 ## Key set of a sourcing canary file
 
 Taken from an attempt report written by `scripts/local/sourcing-canary.ts`
-(`formatVersion` `local-sourcing-canary-attempt-v1`). Past reports are in git
-history; the working tree keeps none. Top level keys, sorted:
+(`formatVersion` `local-sourcing-canary-attempt-v2`). The Crust-era chain
+(`-v1`) is retired and no pinned file carries over; the working tree keeps none.
+Top level keys, sorted:
 
 `attempt`, `authorization`, `blockers`, `cases`, `cohort`, `commit`,
-`completedAt`, `formatVersion`, `predecessorEvidence`, `promptPins`,
-`reservation`, `startedAt`, `status`.
+`completedAt`, `exaSpend`, `formatVersion`, `predecessorEvidence`,
+`promptPins`, `reservation`, `startedAt`, `status`.
 
-| Key                   | Holds                                                                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `authorization`       | `operator`, `project`: the two names the operator confirmed on the command line.                                                                                                     |
-| `blockers`            | A list. Empty when nothing stopped the run.                                                                                                                                          |
-| `cohort`              | One planned entry per case: `id`, `capability`, `model`, `acceptance`, `expectedTool`, `inputTokenLimit`, `outputTokenLimit`, `toolCallLimit`, `webSearchLimit`, `crustCreditLimit`. |
-| `cases`               | One measured entry per case. Keys are listed below.                                                                                                                                  |
-| `commit`              | The commit the operator confirmed. The run is refused unless the tracked code matches it.                                                                                            |
-| `predecessorEvidence` | `path` and `sha256` of the earlier file. Absent in the first file.                                                                                                                   |
-| `promptPins`          | One entry per capability: `capability`, `id`, `version`, `model`, `reasoningEffort`, `schemaHash`, `templateHash`. Whatever active row was read.                                     |
-| `reservation`         | `crustCreditsCap`, `crustCreditsWorstCase`, `openAiUsdCap`, `openAiUsdWorstCase`: the budget reserved before the first call.                                                         |
-| `status`              | `passed` or `failed` in the files present.                                                                                                                                           |
+| Key                   | Holds                                                                                                                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authorization`       | `operator`, `project`: the two names the operator confirmed on the command line.                                                                                                         |
+| `blockers`            | A list. Empty when nothing stopped the run.                                                                                                                                              |
+| `cohort`              | One planned entry per case: `id`, `capability`, `model`, `acceptance`, `expectedTool`, `inputTokenLimit`, `outputTokenLimit`, `toolCallLimit`, `webSearchLimit`, `exaCostLimitMicroUsd`. |
+| `exaSpend`            | `capMicroUsd` (the Exa session cap) and `spentMicroUsd` (what the cases cost as the session ledger charged it).                                                                          |
+| `cases`               | One measured entry per case. Keys are listed below.                                                                                                                                      |
+| `commit`              | The commit the operator confirmed. The run is refused unless the tracked code matches it.                                                                                                |
+| `predecessorEvidence` | `path` and `sha256` of the earlier file. Absent in the first file.                                                                                                                       |
+| `promptPins`          | One entry per capability: `capability`, `id`, `version`, `model`, `reasoningEffort`, `schemaHash`, `templateHash`. Whatever active row was read.                                         |
+| `reservation`         | `exaUsdCap`, `exaUsdWorstCase`, `openAiUsdCap`, `openAiUsdWorstCase`: the budget reserved before the first call.                                                                         |
+| `status`              | `passed` or `failed` in the files present.                                                                                                                                               |
 
 Each entry in `cases`: `caseId`, `model`, `elapsedMs`, `estimatedCostUsd`,
 `usage` (`inputTokens`, `outputTokens`, `toolCalls`, `status`), `toolCounts`,
-`crustCreditsUsed`, `schemaAccepted`, `semanticAccepted`, `withinBounds`,
+`exaCostMicroUsd`, `schemaAccepted`, `semanticAccepted`, `withinBounds`,
 `toolExpectationMet`, `ungroundedCompanyIdCount`, `matchCount`,
 `tierHistogram`, `observations`, `perRoundModelMs`, `perToolMs`, `errorCategory`,
 `errorCode`, `failureIssues`, `failureReason`, `skipped`, `skipReason`.
@@ -107,8 +110,10 @@ The Role Brain and Company Brain files share `authorization`, `blockers`,
    tool.
 4. `ungroundedCompanyIdCount` is 0 where it is reported. A saved spec must not
    name a company id no tool round returned.
-5. The summed `estimatedCostUsd` and `crustCreditsUsed` stay inside
-   `reservation`.
+5. The summed `estimatedCostUsd` stays inside `reservation.openAiUsdCap` and
+   the summed `exaCostMicroUsd` (`exaSpend.spentMicroUsd`) inside the Exa cap.
+   A case with `errorCode` `exa_budget_exhausted` stopped the run on the Exa
+   session cap: report the spend, do not raise the cap to pass.
 6. `predecessorEvidence.sha256` matches the earlier file.
 7. The file holds no secret, token, profile or personal data. The writers
    project only bounded fields. If one appears, stop and report it.

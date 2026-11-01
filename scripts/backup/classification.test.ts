@@ -63,7 +63,7 @@ test("loads the checked production classification", () => {
       name: "app.slack_client_policy",
     },
   ]);
-  assert.equal(exported.length, 176);
+  assert.equal(exported.length, 177);
   for (const name of [
     "app.company_sending_domains",
     "app.triage_reply_send_history_corrections",
@@ -73,6 +73,7 @@ test("loads the checked production classification", () => {
     "app.enrichment_attempts",
     "app.enrichment_call_gate",
     "app.enrichment_work_items",
+    "app.exa_rate_gate",
     "app.provider_campaign_control_settlement_receipts",
     "app.scoped_sending_adoption_checks",
     "app.scoped_sending_adoption_receipts",

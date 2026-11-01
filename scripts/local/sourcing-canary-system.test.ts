@@ -9,15 +9,14 @@ import {
   failedPredecessorEvidenceVerified,
   firstSourcingCanaryAttemptNumber,
   localSourcingCanaryAttemptEvidenceRepoPath,
-  localSourcingCanaryContinuationEvidencePath,
-  localSourcingCanaryContinuationEvidenceRepoPath,
   localSourcingCanaryEvidencePath,
+  localSourcingCanaryExecuteEvidenceRepoPath,
   parseSourcingCanaryAttemptNumber,
   prepareSourcingCanaryRehearsalOutput,
   resolveSourcingCanaryRehearsalOutput,
   sourcingCanaryAttemptFormat,
   sourcingCanaryAttemptTarget,
-  sourcingCanaryContinuationFormat,
+  sourcingCanaryExecuteFormat,
   sourcingCanaryOwnEvidencePath,
   sourcingCanaryRehearsalFormat,
 } from "./sourcing-canary-system.js";
@@ -28,7 +27,7 @@ function sha256(contents: string | Buffer): string {
   return createHash("sha256").update(contents).digest("hex");
 }
 
-describe("sourcing canary continuation predecessor", () => {
+describe("sourcing canary execute predecessor", () => {
   let directory: string;
   before(async () => {
     directory = await mkdtemp(path.join(tmpdir(), "sourcing-canary-system-"));
@@ -47,20 +46,21 @@ describe("sourcing canary continuation predecessor", () => {
     return { contents, file };
   }
 
-  it("keeps the continuation's own evidence path distinct", () => {
+  it("names the Exa cohort's formats and starts a fresh chain", () => {
+    assert.equal(sourcingCanaryExecuteFormat, "local-sourcing-canary-v2");
     assert.equal(
-      path.basename(localSourcingCanaryContinuationEvidencePath),
-      "LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json",
+      sourcingCanaryAttemptFormat,
+      "local-sourcing-canary-attempt-v2",
     );
-    assert.notEqual(
-      localSourcingCanaryContinuationEvidencePath,
-      localSourcingCanaryEvidencePath,
+    assert.equal(
+      path.basename(localSourcingCanaryEvidencePath),
+      "LOCAL_SOURCING_CANARY_EVIDENCE.json",
     );
   });
 
-  it("accepts a failed local-sourcing-canary-v1 report whose hash matches", async () => {
+  it("accepts a failed local-sourcing-canary-v2 report whose hash matches", async () => {
     const { contents, file } = await evidence("failed.json", {
-      formatVersion: "local-sourcing-canary-v1",
+      formatVersion: "local-sourcing-canary-v2",
       status: "failed",
     });
     assert.equal(
@@ -69,9 +69,20 @@ describe("sourcing canary continuation predecessor", () => {
     );
   });
 
+  it("refuses a Crust-era report, whose format is the previous cohort's", async () => {
+    const { contents, file } = await evidence("crust-era.json", {
+      formatVersion: "local-sourcing-canary-v1",
+      status: "failed",
+    });
+    assert.equal(
+      await failedPredecessorEvidenceVerified(file, sha256(contents)),
+      false,
+    );
+  });
+
   it("refuses a hash mismatch", async () => {
     const { file } = await evidence("altered.json", {
-      formatVersion: "local-sourcing-canary-v1",
+      formatVersion: "local-sourcing-canary-v2",
       status: "failed",
     });
     assert.equal(
@@ -83,7 +94,7 @@ describe("sourcing canary continuation predecessor", () => {
   for (const status of ["passed", "running", "blocked", "preview"]) {
     it(`refuses a ${status} predecessor even when its hash matches`, async () => {
       const { contents, file } = await evidence(`${status}.json`, {
-        formatVersion: "local-sourcing-canary-v1",
+        formatVersion: "local-sourcing-canary-v2",
         status,
       });
       assert.equal(
@@ -119,7 +130,7 @@ describe("sourcing canary continuation predecessor", () => {
       false,
     );
     const { contents, file } = await evidence("target.json", {
-      formatVersion: "local-sourcing-canary-v1",
+      formatVersion: "local-sourcing-canary-v2",
       status: "failed",
     });
     const link = path.join(directory, "link.json");
@@ -134,16 +145,16 @@ describe("sourcing canary continuation predecessor", () => {
 describe("sourcing canary attempt chain", () => {
   const pinned = "a".repeat(64);
 
-  it("serves attempt numbers from three up, as plain integers only", () => {
-    assert.equal(firstSourcingCanaryAttemptNumber, 3);
+  it("serves attempt numbers from two up, as plain integers only", () => {
+    assert.equal(firstSourcingCanaryAttemptNumber, 2);
+    assert.equal(parseSourcingCanaryAttemptNumber("2"), 2);
     assert.equal(parseSourcingCanaryAttemptNumber("3"), 3);
-    assert.equal(parseSourcingCanaryAttemptNumber("4"), 4);
     assert.equal(parseSourcingCanaryAttemptNumber("99"), 99);
     for (const value of [
       "",
       "0",
       "1",
-      "2",
+      "02",
       "03",
       "3.0",
       "-3",
@@ -169,28 +180,25 @@ describe("sourcing canary attempt chain", () => {
     );
   });
 
-  it("makes the continuation file the predecessor of attempt 3", () => {
-    const target = sourcingCanaryAttemptTarget(3, pinned);
-    assert.equal(target.attempt, 3);
+  it("makes the execute file the predecessor of attempt 2", () => {
+    const target = sourcingCanaryAttemptTarget(2, pinned);
+    assert.equal(target.attempt, 2);
     assert.equal(
       target.predecessorRepoPath,
-      localSourcingCanaryContinuationEvidenceRepoPath,
+      localSourcingCanaryExecuteEvidenceRepoPath,
     );
     assert.equal(
       target.predecessorRepoPath,
-      "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json",
+      "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_EVIDENCE.json",
     );
-    assert.equal(
-      target.predecessorPath,
-      localSourcingCanaryContinuationEvidencePath,
-    );
-    assert.equal(target.predecessorFormat, sourcingCanaryContinuationFormat);
+    assert.equal(target.predecessorPath, localSourcingCanaryEvidencePath);
+    assert.equal(target.predecessorFormat, sourcingCanaryExecuteFormat);
     assert.equal(target.predecessorAttempt, null);
     assert.equal(target.predecessorSha256, pinned);
   });
 
-  it("makes attempt N-1's own file the predecessor of attempt N from four up", () => {
-    for (const attempt of [4, 5, 12]) {
+  it("makes attempt N-1's own file the predecessor of attempt N from three up", () => {
+    for (const attempt of [3, 4, 12]) {
       const target = sourcingCanaryAttemptTarget(attempt, pinned);
       assert.equal(
         target.predecessorRepoPath,
@@ -207,10 +215,6 @@ describe("sourcing canary attempt chain", () => {
     assert.equal(
       sourcingCanaryOwnEvidencePath("attempt", target),
       target.evidencePath,
-    );
-    assert.equal(
-      sourcingCanaryOwnEvidencePath("continuation", undefined),
-      localSourcingCanaryContinuationEvidencePath,
     );
     assert.equal(
       sourcingCanaryOwnEvidencePath("initial", undefined),
@@ -238,20 +242,22 @@ describe("sourcing canary attempt chain", () => {
       return { contents, file };
     }
 
-    it("accepts a failed continuation report for attempt 3", async () => {
-      const { contents, file } = await evidence("continuation.json", {
-        formatVersion: sourcingCanaryContinuationFormat,
+    it("accepts a failed execute report for attempt 2 and nothing else's format", async () => {
+      const { contents, file } = await evidence("execute.json", {
+        formatVersion: sourcingCanaryExecuteFormat,
         status: "failed",
       });
       assert.equal(
         await failedPredecessorEvidenceVerified(file, sha256(contents), {
-          formatVersion: sourcingCanaryContinuationFormat,
+          formatVersion: sourcingCanaryExecuteFormat,
         }),
         true,
       );
-      // The first attempt's own format never satisfies it.
       assert.equal(
-        await failedPredecessorEvidenceVerified(file, sha256(contents)),
+        await failedPredecessorEvidenceVerified(file, sha256(contents), {
+          attempt: 2,
+          formatVersion: sourcingCanaryAttemptFormat,
+        }),
         false,
       );
     });
@@ -283,7 +289,7 @@ describe("sourcing canary attempt chain", () => {
       );
       assert.equal(
         await failedPredecessorEvidenceVerified(file, sha256(contents), {
-          formatVersion: sourcingCanaryContinuationFormat,
+          formatVersion: sourcingCanaryExecuteFormat,
         }),
         false,
       );
@@ -356,7 +362,7 @@ describe("sourcing canary rehearsal output", () => {
   it("names its own report format", () => {
     assert.equal(
       sourcingCanaryRehearsalFormat,
-      "local-sourcing-canary-rehearsal-v1",
+      "local-sourcing-canary-rehearsal-v2",
     );
   });
 

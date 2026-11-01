@@ -45,15 +45,21 @@ function text(render: (t: Translate) => string) {
 
 function AlsoIn({
   decision,
-}: Readonly<{ decision: ReturnType<typeof alsoIn>["decision"] }>) {
+  inThreadId = threadId,
+  strategyId = threadId,
+}: Readonly<{
+  decision: ReturnType<typeof alsoIn>["decision"];
+  inThreadId?: string | null;
+  strategyId?: string;
+}>) {
   const t = useTranslations("Product.Role.sourcing");
   return (
     <p data-testid="also-in">
       <AlsoInStatus
-        alsoIn={alsoIn(decision)}
+        alsoIn={{ ...alsoIn(decision), strategyId }}
         roleId={roleId}
         t={t}
-        threadId={threadId}
+        threadId={inThreadId}
       />
     </p>
   );
@@ -72,6 +78,26 @@ describe("AlsoInStatus", () => {
       `Also in Run 3 · ${word}`,
     );
   });
+
+  it.each([
+    ["an earlier run of the same chat", threadId, threadId],
+    ["another chat", "33333333-3333-4333-8333-333333333333", threadId],
+  ])(
+    "links %s to the chat only, with no run or step",
+    (_name, strategyId, inThreadId) => {
+      renderWithIntl(
+        <AlsoIn
+          decision="approved"
+          inThreadId={inThreadId}
+          strategyId={strategyId}
+        />,
+      );
+      expect(screen.getByRole("link")).toHaveAttribute(
+        "href",
+        `/roles/${roleId}/sourcing?thread=${strategyId}`,
+      );
+    },
+  );
 });
 
 function Status({
@@ -132,6 +158,74 @@ describe("CandidateStatus (PRO-357)", () => {
     expect(screen.getByTestId("status")).toHaveTextContent(
       "Scored — run incomplete",
     );
+  });
+});
+
+describe("a candidate still awaiting the judge", () => {
+  const awaiting = {
+    ...row,
+    checklistEvidence: null,
+    eligibility: "awaiting_judgement" as const,
+    scoringState: "pending" as const,
+  };
+
+  it.each(["queued", "running", "evaluating"])(
+    "still reads Scoring… with its loader icon in a run that is %s",
+    (runStatus) => {
+      const { container } = renderWithIntl(
+        <>
+          <Evidence form="list" row={awaiting} runStatus={runStatus} />
+          <Status
+            runStatus={runStatus}
+            status={{ kind: "eligibility", eligibility: "awaiting_judgement" }}
+          />
+        </>,
+      );
+      expect(screen.getByRole("listitem")).toHaveTextContent("Scoring…");
+      expect(screen.getByTestId("status")).toHaveTextContent("Scoring…");
+      expect(
+        container.querySelector("svg.lucide-loader-circle"),
+      ).not.toBeNull();
+    },
+  );
+
+  it.each(["failed", "cancelled", "completed"])(
+    "reads a static Scoring incomplete, with no loader icon and no second line, once the run is %s",
+    (runStatus) => {
+      const { container } = renderWithIntl(
+        <>
+          <Evidence form="list" row={awaiting} runStatus={runStatus} />
+          <Evidence form="chips" row={awaiting} runStatus={runStatus} />
+          <Status
+            runStatus={runStatus}
+            status={{ kind: "eligibility", eligibility: "awaiting_judgement" }}
+          />
+        </>,
+      );
+      expect(screen.queryByRole("listitem")).toBeNull();
+      expect(screen.queryByText("Scoring…")).toBeNull();
+      expect(screen.getByTestId("status")).toHaveTextContent(
+        "Scoring incomplete",
+      );
+      expect(container.querySelector("svg.lucide-loader-circle")).toBeNull();
+    },
+  );
+
+  it("reads a requirement awaiting its verdict as Not judged, with the static icon, once the run ended", () => {
+    const pending = {
+      closeness: null,
+      evidence: emptyDetail,
+      id: "attribute",
+      judgement: null,
+      status: "pending_judgement" as const,
+    };
+    const { container } = renderWithIntl(
+      <Evidence form="list" row={checklistRow([pending])} runStatus="failed" />,
+    );
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Attribute · Not judged",
+    );
+    expect(container.querySelector("svg.lucide-loader-circle")).toBeNull();
   });
 });
 
@@ -208,16 +302,28 @@ function Evidence({
   form,
   labels = { attribute: "Attribute" },
   row: evidenceRow,
+  runStatus,
 }: Readonly<{
   form: "chips" | "list";
   labels?: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
+  runStatus?: string;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   return form === "chips" ? (
-    <WhyChips requirementLabels={labels} row={evidenceRow} t={t} />
+    <WhyChips
+      requirementLabels={labels}
+      row={evidenceRow}
+      {...(runStatus === undefined ? {} : { runStatus })}
+      t={t}
+    />
   ) : (
-    <ChecklistEvidenceList requirementLabels={labels} row={evidenceRow} t={t} />
+    <ChecklistEvidenceList
+      requirementLabels={labels}
+      row={evidenceRow}
+      {...(runStatus === undefined ? {} : { runStatus })}
+      t={t}
+    />
   );
 }
 

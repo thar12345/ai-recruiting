@@ -1,5 +1,6 @@
 import {
   decodeCandidateReviewProfile,
+  roleCandidateFoundBySources,
   roleCandidateHistoryActorKinds,
   roleCandidatesMaximumPageSize,
   type LoadRoleCandidateDetailCommand,
@@ -7,6 +8,8 @@ import {
   type LoadRoleCandidatesCommand,
   type LoadRoleCandidatesOutcome,
   type RoleCandidateDetail,
+  type RoleCandidateFoundBy,
+  type RoleCandidateFoundBySource,
   type RoleCandidateHistoryActorKind,
   type RoleCandidateHistoryEvent,
   type RoleCandidateRow,
@@ -21,8 +24,8 @@ import {
 } from "@provena/domain";
 
 /**
- * Adapts `private.load_role_candidates` and `private.load_role_candidate_detail`
- * to the application port. For the page read, the first row is the summary and
+ * Adapts `private.load_role_candidates_v2` and
+ * `private.load_role_candidate_detail_v2` to the application port. For the page read, the first row is the summary and
  * the rest are one page of candidacies. Every key and value is checked, and
  * the counts must agree with each other and with the page, so a database
  * revision this adapter was not written for is refused rather than half-read.
@@ -51,6 +54,9 @@ const detailRefusals: ReadonlySet<string> = new Set([
   "not_found",
   "role_not_found",
 ]);
+const foundBySources: ReadonlySet<string> = new Set(
+  roleCandidateFoundBySources,
+);
 const historyActorKinds: ReadonlySet<string> = new Set(
   roleCandidateHistoryActorKinds,
 );
@@ -71,6 +77,10 @@ const rowKeys = [
   "currentCompanyName",
   "currentState",
   "currentTitle",
+  "foundByRunSource",
+  "foundByStrategyId",
+  "foundByThreadNumber",
+  "foundByThreadTitle",
   "fullName",
   "linkedinOnly",
   "lockVersion",
@@ -85,6 +95,10 @@ const detailKeys = [
   "currentCompanyName",
   "currentState",
   "currentTitle",
+  "foundByRunSource",
+  "foundByStrategyId",
+  "foundByThreadNumber",
+  "foundByThreadTitle",
   "fullName",
   "headline",
   "history",
@@ -185,6 +199,37 @@ function readLockVersion(value: unknown): string {
   return value;
 }
 
+/** The four found-by keys are all null or all present; a mix is refused. */
+function readFoundBy(
+  value: Record<string, unknown>,
+): RoleCandidateFoundBy | null {
+  const { foundByRunSource, foundByStrategyId, foundByThreadNumber } = value;
+  const foundByThreadTitle = value.foundByThreadTitle;
+  if (
+    foundByRunSource === null &&
+    foundByStrategyId === null &&
+    foundByThreadNumber === null &&
+    foundByThreadTitle === null
+  ) {
+    return null;
+  }
+  if (
+    typeof foundByRunSource !== "string" ||
+    !foundBySources.has(foundByRunSource) ||
+    typeof foundByThreadNumber !== "number" ||
+    !Number.isSafeInteger(foundByThreadNumber) ||
+    foundByThreadNumber < 1
+  ) {
+    throw new Error("Invalid role candidate found-by.");
+  }
+  return Object.freeze({
+    source: foundByRunSource as RoleCandidateFoundBySource,
+    threadId: readUuid(foundByStrategyId),
+    threadNumber: foundByThreadNumber,
+    title: readBlankableText(foundByThreadTitle),
+  });
+}
+
 function readRow(value: unknown): RoleCandidateRow {
   if (!isRecord(value) || !hasExactKeys(value, rowKeys)) {
     throw new Error("Invalid role candidate row.");
@@ -198,6 +243,7 @@ function readRow(value: unknown): RoleCandidateRow {
     currentCompanyName: readOptionalText(value.currentCompanyName),
     currentState,
     currentTitle: readOptionalText(value.currentTitle),
+    foundBy: readFoundBy(value),
     fullName: readText(value.fullName),
     linkedinOnly: value.linkedinOnly,
     lockVersion: readLockVersion(value.lockVersion),
@@ -367,6 +413,7 @@ function readDetail(
     currentCompanyName: readOptionalText(value.currentCompanyName),
     currentState,
     currentTitle: readOptionalText(value.currentTitle),
+    foundBy: readFoundBy(value),
     fullName: readText(value.fullName),
     headline: readBlankableText(value.headline),
     history: readHistory(value.history, currentState, stateSince),
@@ -417,7 +464,7 @@ export function createRoleCandidatesRepository(
         }
         const rows = await execute`
           select outcome, row_json as "rowJson", summary_json as "summaryJson"
-          from private.load_role_candidates(
+          from private.load_role_candidates_v2(
             ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
             ${command.roleId}::uuid, ${command.state}::text,
             ${command.offset}::integer, ${command.limit}::integer)`;
@@ -490,7 +537,7 @@ export function createRoleCandidatesRepository(
         }
         const rows = await execute`
           select outcome, detail_json as "detailJson"
-          from private.load_role_candidate_detail(
+          from private.load_role_candidate_detail_v2(
             ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
             ${command.roleId}::uuid, ${command.candidacyId}::uuid)`;
         const [row, ...rest] = Array.isArray(rows) ? (rows as unknown[]) : [];

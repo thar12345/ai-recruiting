@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   sourcingFieldCatalog,
-  sourcingSearchSpecSchema,
+  sourcingCrustSearchSpecSchema,
 } from "@provena/contracts";
 
 import {
@@ -70,7 +70,7 @@ describe("golden sourcing search vectors", () => {
       assertNoForbiddenSyntax(compiled.value.filters);
 
       const chips = describeSourcingSearchChips(
-        sourcingSearchSpecSchema.parse(spec),
+        sourcingCrustSearchSpecSchema.parse(spec),
       );
       expect(chips).toEqual(expected.chips);
     },
@@ -87,8 +87,8 @@ describe("golden sourcing search vectors", () => {
 
   it.each(vectors.diffs)("diffs: $name", ({ previous, next, expected }) => {
     const diff = diffSourcingSearchSpecs(
-      previous === null ? null : sourcingSearchSpecSchema.parse(previous),
-      sourcingSearchSpecSchema.parse(next),
+      previous === null ? null : sourcingCrustSearchSpecSchema.parse(previous),
+      sourcingCrustSearchSpecSchema.parse(next),
     );
     expect(diff).toEqual(expected);
   });
@@ -419,7 +419,7 @@ describe("derived company filters compile (PRO-460)", () => {
       ],
     };
     const derived = deriveSafeNarrowing(
-      sourcingSearchSpecSchema.parse(spec) as never,
+      sourcingCrustSearchSpecSchema.parse(spec) as never,
     );
     const compiled = compileSourcingSearch(derived, {
       asOfDateUtc: "2026-10-19",
@@ -586,7 +586,7 @@ describe("derived company filters compile (PRO-460)", () => {
 
   it("describes the derived company chip once per name with the derived flag", () => {
     const chips = describeSourcingSearchChips(
-      sourcingSearchSpecSchema.parse(
+      sourcingCrustSearchSpecSchema.parse(
         companySpec([anyTitle, derivedCompany("any_company")]),
       ),
     );
@@ -599,5 +599,26 @@ describe("derived company filters compile (PRO-460)", () => {
       origin: null,
       value: "Ramp",
     });
+  });
+});
+
+describe("a checklist v2 spec", () => {
+  const v2 = {
+    kind: "checklist",
+    schemaVersion: 2,
+    queryPlan: {
+      schemaVersion: 1,
+      variants: [{ query: "SDRs in New York", numResults: 10 }],
+    },
+    ranking: [],
+    requirements: [],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  };
+
+  it("has no pool filters to compile, so compilation refuses it", () => {
+    expect(
+      compileSourcingSearch(v2, { asOfDateUtc: "2026-10-30" }),
+    ).toMatchObject({ error: { code: "invalid_spec" }, ok: false });
   });
 });

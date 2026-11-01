@@ -2,6 +2,8 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { sourcingChecklistSpecV2Schema } from "@provena/contracts";
+
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
@@ -40,11 +42,40 @@ const idempotencyKey = "00000000-0000-4000-8000-000000000601";
 const importId = "00000000-0000-4000-8000-000000000701";
 const outboxEventId = "00000000-0000-4000-8000-000000000801";
 
-const spec = Object.freeze({
+const spec = sourcingChecklistSpecV2Schema.parse({
+  definitions: [],
+  kind: "checklist",
+  notes: { answers: [], assumptions: [] },
+  queryPlan: {
+    schemaVersion: 1,
+    variants: [{ numResults: 10, query: "founding account executives" }],
+  },
+  ranking: [],
+  requirements: [],
+  schemaVersion: 2,
+});
+
+/** What a chat made with the previous search holds: a Crust-era spec with no
+ * checklist schema. */
+const legacySpec = Object.freeze({
   filters: Object.freeze([]),
   ranking: Object.freeze([]),
   sort: "stable",
 });
+
+function thread(newestRunSource: string | null) {
+  return Object.freeze({
+    approved: true,
+    archivedAt: null,
+    hasActiveTurn: false,
+    id: strategyId,
+    lastActivityAt: new Date("2026-09-17T00:00:00.000Z"),
+    lockVersion: BigInt(1),
+    newestRunSource,
+    threadNumber: 1,
+    title: null,
+  });
+}
 
 function loadedWorkspace(overrides: Readonly<Record<string, unknown>> = {}) {
   return Object.freeze({
@@ -290,6 +321,44 @@ describe("importLinkedInProfilesAction", () => {
       importLinkedInProfilesAction(idleLinkedInImportActionState, form()),
     ).resolves.toEqual({ code: "not-approved", status: "error" });
     expect(mocks.requestLinkedInImport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "its current strategy is a Crust-era spec",
+      loadedWorkspace({
+        currentVersion: Object.freeze({
+          ...loadedWorkspace().currentVersion,
+          spec: legacySpec,
+        }),
+      }),
+    ],
+    [
+      "its newest search ran on the previous provider",
+      loadedWorkspace({ threads: Object.freeze([thread("crust_search")]) }),
+    ],
+  ])(
+    "refuses a locked chat before the door when %s",
+    async (_name, workspace) => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(workspace);
+
+      await expect(
+        importLinkedInProfilesAction(idleLinkedInImportActionState, form()),
+      ).resolves.toEqual({ code: "locked", status: "error" });
+      expect(mocks.requestLinkedInImport).not.toHaveBeenCalled();
+      expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+      expect(mocks.close).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("does not lock a chat whose newest search ran on Exa", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      loadedWorkspace({ threads: Object.freeze([thread("exa_search")]) }),
+    );
+
+    await expect(
+      importLinkedInProfilesAction(idleLinkedInImportActionState, form()),
+    ).resolves.toMatchObject({ status: "queued" });
   });
 
   it("answers not-found when the chat or Role is unknown", async () => {

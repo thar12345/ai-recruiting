@@ -12,7 +12,9 @@
 import {
   forEachSourcingChecklistPredicate,
   type SourcingChecklistEmployerQuantifier,
-  type SourcingChecklistSpec,
+  type SourcingChecklistAnySpec,
+  type SourcingChecklistCompanyId,
+  type SourcingChecklistRule,
 } from "@provena/contracts";
 import type { PartialCalendarDate } from "@provena/domain";
 
@@ -41,18 +43,20 @@ export type SourcingCompanyFactsRowSelection<
 }>;
 
 function employerDefinitionRequirementIds(
-  spec: SourcingChecklistSpec,
+  spec: SourcingChecklistAnySpec,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const requirement of spec.requirements) {
-    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+    const rule: SourcingChecklistRule<SourcingChecklistCompanyId> =
+      requirement.rule;
+    forEachSourcingChecklistPredicate(rule, (predicate) => {
       if (predicate.kind === "employer_definition") ids.add(requirement.id);
     });
   }
   return ids;
 }
 
-function ranksByEmployerGrowth(spec: SourcingChecklistSpec): boolean {
+function ranksByEmployerGrowth(spec: SourcingChecklistAnySpec): boolean {
   return spec.ranking.some(
     (criterion) =>
       criterion.kind === "signal" && criterion.signal === "employer_growth",
@@ -81,7 +85,7 @@ function ranksByEmployerGrowth(spec: SourcingChecklistSpec): boolean {
 export function selectRowsNeedingCompanyFacts<
   Row extends SourcingChecklistEvaluatorInputRow,
 >(
-  spec: SourcingChecklistSpec,
+  spec: SourcingChecklistAnySpec,
   rows: readonly Row[],
   asOfDateUtc: string,
 ): SourcingCompanyFactsRowSelection<Row> {
@@ -123,11 +127,13 @@ export function selectRowsNeedingCompanyFacts<
 }
 
 function employerDefinitionQuantifiers(
-  spec: SourcingChecklistSpec,
+  spec: SourcingChecklistAnySpec,
 ): ReadonlySet<SourcingChecklistEmployerQuantifier> {
   const quantifiers = new Set<SourcingChecklistEmployerQuantifier>();
   for (const requirement of spec.requirements) {
-    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+    const rule: SourcingChecklistRule<SourcingChecklistCompanyId> =
+      requirement.rule;
+    forEachSourcingChecklistPredicate(rule, (predicate) => {
       if (predicate.kind === "employer_definition") {
         quantifiers.add(predicate.quantifier);
       }
@@ -144,7 +150,7 @@ function employerDefinitionQuantifiers(
  * when the spec ranks by `employer_growth`, every stint of every snapshot row,
  * because that signal reads every employer. Stint-based, like every reader of
  * `CompanyFactsView`, so an employer with no dated entry (whose stint has no
- * `companyId`) is never bought. Sorted ascending, like
+ * `providerCompanyId`) is never bought. Sorted ascending, like
  * `collectEmployerCompanyIds`.
  *
  * The union is per spec, not per row's unresolved requirements: a group
@@ -156,22 +162,22 @@ function employerDefinitionQuantifiers(
 export function collectSnapshotCompanyIds<
   Row extends SourcingChecklistEvaluatorInputRow,
 >(
-  spec: SourcingChecklistSpec,
+  spec: SourcingChecklistAnySpec,
   selection: SourcingCompanyFactsRowSelection<Row>,
   asOfDateUtc: string,
-): readonly number[] {
+): readonly string[] {
   const asOf: PartialCalendarDate = Object.freeze({
     precision: "day" as const,
     value: asOfDateUtc,
   });
   const quantifiers = employerDefinitionQuantifiers(spec);
-  const ids = new Set<number>();
+  const ids = new Set<string>();
 
   for (const row of selection.decidingRows) {
     const stints = buildEmployerStints(readProfile(row.profileJson), asOf);
     for (const quantifier of quantifiers) {
       for (const stint of employerStintsForQuantifier(stints, quantifier)) {
-        if (stint.companyId !== null) ids.add(stint.companyId);
+        if (stint.providerCompanyId !== null) ids.add(stint.providerCompanyId);
       }
     }
   }
@@ -181,9 +187,9 @@ export function collectSnapshotCompanyIds<
         readProfile(row.profileJson),
         asOf,
       )) {
-        if (stint.companyId !== null) ids.add(stint.companyId);
+        if (stint.providerCompanyId !== null) ids.add(stint.providerCompanyId);
       }
     }
   }
-  return Object.freeze([...ids].sort((a, b) => a - b));
+  return Object.freeze([...ids].sort());
 }

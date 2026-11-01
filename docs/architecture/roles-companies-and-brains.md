@@ -188,18 +188,21 @@ None has a UI. They are migration-recreated in backups.
   records the next stage or the final outcome (hired, offer declined, rejected
   by client) through `recordCandidateStageAction`. A candidate at an outcome
   shows a caption and no action. Below it, the pipeline table lists every
-  candidacy of the Role from `private.load_role_candidates`
+  candidacy of the Role from `private.load_role_candidates_v2`
   (`apps/web/src/features/roles/role-candidates-data.ts`). One read returns the
   count of each of the 16 pipeline states and one page of 50 rows, so the
   filter chips and the rows cannot disagree. The state filter and the page live
-  in the address (`state`, `candidatesPage`). Rows are ordered by when the
+  in the address (`state`, `candidatesPage`). A Found by column names the chat
+  that found each candidate and links to `/roles/{roleId}/sourcing?thread={id}`;
+  an import with no chat title reads "Import" and a candidacy no chat names reads
+  "Not from a search", both without a link. Rows are ordered by when the
   current state began, newest first. A refused read answers not found, and a
   failed read shows an unavailable notice, never an empty table. A candidate's
   name opens a read-only slide-over with the saved profile as the Sourcing card
   draws it and the candidacy's place in the pipeline: the stages in order with
   the current one marked, or the stages up to the ending that replaced the rest,
   and the state history. A stage the history shows the candidacy never entered,
-  because the graph allows a shortcut, reads as skipped. The slide-over reads `private.load_role_candidate_detail`
+  because the graph allows a shortcut, reads as skipped. The slide-over reads `private.load_role_candidate_detail_v2`
   through `GET /api/roles/[roleId]/candidates/detail` when it opens, and the open
   candidate lives in the address (`candidate`), so a link reopens it. A candidate
   of another Role reads as not found.

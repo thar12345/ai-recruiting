@@ -152,7 +152,7 @@ test("loads the checked training dataset column classification", () => {
   assert.equal(classification.tables.length, 28);
   assert.equal(
     classification.tables.reduce((sum, entry) => sum + entry.columns.length, 0),
-    284,
+    288,
   );
   assert.deepEqual(
     Object.fromEntries(
@@ -201,6 +201,7 @@ test("records the legal decisions on names, titles and free text", () => {
     "app.strategy_criteria.criterion_key",
     "app.strategy_criteria.description",
     "app.strategy_criteria.label",
+    "app.strategy_versions.prompt_text",
   ]);
   // Q4: the protected-attribute evidence and rules reach only the audit
   // partition.

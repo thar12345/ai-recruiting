@@ -1,26 +1,18 @@
 import { redirect } from "next/navigation";
 
-import { parseScopedId } from "@/features/roles/scoped-id";
 import { requireMember } from "@/lib/auth/require-member";
 
 /**
- * PRO-332 (D19). Candidate review lives on the Sourcing tab's Review step; this
- * route is kept for one release so a bookmark into the old review screen lands
- * on its run. The old pass, candidate and cursor have no equivalent and are
- * dropped: every decision is visible on the run, and Decision = Undecided is
- * one click.
+ * PRO-332 (D19), PRO-486. The review screen is gone: the Sourcing tab is one
+ * chat and has no candidate review. This route is kept for one release so a
+ * bookmark into the old screen lands on the tab. The old pass, candidate,
+ * cursor and run have no equivalent and are dropped; the Candidates tab lists
+ * the Role's pipeline and names the chat that found each candidate.
  */
 export default async function RoleReviewPage(
   props: PageProps<"/roles/[roleId]/review">,
 ) {
   await requireMember();
   const { roleId } = await props.params;
-  const searchParams = await props.searchParams;
-  const run = parseScopedId(searchParams.run);
-  if (run.kind !== "valid") redirect(`/roles/${roleId}/sourcing`);
-  const thread = parseScopedId(searchParams.thread);
-  const params = new URLSearchParams();
-  if (thread.kind === "valid") params.set("thread", thread.value);
-  params.set("run", run.value);
-  redirect(`/roles/${roleId}/sourcing?${params.toString()}`);
+  redirect(`/roles/${roleId}/sourcing`);
 }

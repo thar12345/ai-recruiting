@@ -10,6 +10,7 @@ import { z } from "zod";
 const uuid = z.uuid();
 const timestamp = z.iso.datetime({ offset: true });
 const count = z.number().int().min(0);
+const runSource = z.enum(["crust_search", "exa_search"]);
 
 export const sourcingStatusResponseSchema = z.strictObject({
   /** PRO-462. The Role's one LinkedIn import in flight, with how many of its
@@ -23,7 +24,9 @@ export const sourcingStatusResponseSchema = z.strictObject({
       status: z.string().min(1),
     })
     .nullable(),
-  activeRun: z.strictObject({ id: uuid, status: z.string().min(1) }).nullable(),
+  activeRun: z
+    .strictObject({ id: uuid, source: runSource, status: z.string().min(1) })
+    .nullable(),
   otherThreadTurnActive: z.boolean(),
   run: z
     .strictObject({
@@ -59,6 +62,21 @@ export const sourcingStatusResponseSchema = z.strictObject({
     })
     .nullable(),
   viewedThreadCurrentVersionId: uuid.nullable(),
+  /** PRO-481. The viewed chat's newest search run: which provider ran it and
+   * what it has spent, in millionths of a dollar, against its cap. The chat's
+   * run status reads these, so a change in them refreshes the page. */
+  viewedThreadRun: z
+    .strictObject({
+      /** PRO-489. How many candidate cards the run shows: its matches and
+       * near misses together, null until the run has banded its rows. */
+      cardCount: count.nullable(),
+      costCapMicroUsd: count.nullable(),
+      costMicroUsd: count,
+      id: uuid,
+      source: runSource,
+      status: z.string().min(1),
+    })
+    .nullable(),
   viewedTurn: z
     .strictObject({
       id: uuid,
@@ -92,9 +110,19 @@ export function sourcingStatusSignature(status: SourcingStatusResponse) {
         ],
     status.activeRun === null
       ? null
-      : [status.activeRun.id, status.activeRun.status],
+      : [status.activeRun.id, status.activeRun.status, status.activeRun.source],
     status.otherThreadTurnActive,
     status.viewedThreadCurrentVersionId,
+    status.viewedThreadRun === null
+      ? null
+      : [
+          status.viewedThreadRun.id,
+          status.viewedThreadRun.status,
+          status.viewedThreadRun.source,
+          status.viewedThreadRun.costMicroUsd,
+          status.viewedThreadRun.costCapMicroUsd,
+          status.viewedThreadRun.cardCount,
+        ],
     status.viewedTurn === null
       ? null
       : [

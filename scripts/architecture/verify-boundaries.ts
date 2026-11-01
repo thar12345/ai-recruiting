@@ -86,6 +86,8 @@ async function main() {
     "integrations must declare reviewed subpath exports",
   );
   assert.equal("./jd-extraction" in integrationsManifest.exports, true);
+  assert.equal("./exa" in integrationsManifest.exports, true);
+  assert.equal("./exa/contract" in integrationsManifest.exports, true);
   assert.equal("." in integrationsManifest.exports, false);
 
   const packageEslint = new ESLint({
@@ -105,6 +107,11 @@ async function main() {
       allowed: true,
       name: "reviewed integration subpath",
       source: 'import "@provena/integrations/slack/ingress";',
+    },
+    {
+      allowed: true,
+      name: "pure Exa contract shared with fakes",
+      source: 'import "@provena/integrations/exa/contract";',
     },
     {
       allowed: false,
@@ -232,6 +239,16 @@ async function main() {
         allowed: false,
         name: "provider execution",
         source: 'import "@provena/integrations/slack/execution";',
+      },
+      {
+        allowed: false,
+        name: "Exa adapters",
+        source: 'import "@provena/integrations/exa";',
+      },
+      {
+        allowed: false,
+        name: "Exa contract",
+        source: 'import "@provena/integrations/exa/contract";',
       },
       {
         allowed: false,

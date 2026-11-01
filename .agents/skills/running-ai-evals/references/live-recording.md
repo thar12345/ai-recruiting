@@ -26,7 +26,7 @@ local:ai:sourcing-chat:compare  tsx scripts/local/sourcing-chat-eval-compare.ts
 local:sourcing:latency          tsx scripts/local/sourcing-latency-report.ts
 ```
 
-The recorder loads provider adapters. Modules such as `@provena/integrations/*` and `@provena/config/crust-probe` start with `import "server-only"`, which throws outside the `react-server` condition. That is why the recorder and both canaries use `node --conditions=react-server --import tsx`. Compare and latency load no provider code, so plain `tsx` is enough. Do not rewrite the recorder script to plain `tsx`.
+The recorder loads provider adapters. Modules such as `@provena/integrations/*` and `@provena/config/exa-probe` start with `import "server-only"`, which throws outside the `react-server` condition. That is why the recorder and both canaries use `node --conditions=react-server --import tsx`. Compare and latency load no provider code, so plain `tsx` is enough. Do not rewrite the recorder script to plain `tsx`.
 
 Pass flags after `--`. The parser strips a leading `--`.
 
@@ -39,7 +39,7 @@ Pass flags after `--`. The parser strips a leading `--`.
 | Comparison        | add `--model <id> --effort <level> --out <path>`                             | Same turns on another model or effort. Writes only the scratch file. Never touches the fixture                                              |
 | Named cases       | add `--cases <id,id,...> --out <path>`                                       | Runs only those live cases, in fixture order. Never touches the fixture                                                                     |
 
-A live case runs the real OpenAI adapter, the real Crust tools including `estimate_checklist`, the active prompt row and `runSourcingChatTurn`. Adversarial cases are never re-recorded.
+A live case runs the real OpenAI adapter, the real Exa company lookup, the active prompt row (v25, envelope `schemaVersion` 6) and `runSourcingChatTurn` with the case's thread (job description, current persona, recent turns and answers). Adversarial cases are never re-recorded.
 
 ## Flags
 
@@ -50,6 +50,7 @@ A live case runs the real OpenAI adapter, the real Crust tools including `estima
 | `--effort <level>`                     | `high`, `low`, `medium` or `minimal`                                                                                                       |
 | `--cases <id,id,...>`                  | Non-empty, no duplicates, every id a `live` case, or nothing is called                                                                     |
 | `--out <path>`                         | Must resolve under `.provena-local-sourcing-eval/` (gitignored). Required with `--model`, `--effort` or `--cases`                          |
+| `--exa-cap-usd <dollars>`              | Optional. Replaces the $5 Exa session cap. The only way to change it                                                                       |
 
 Each flag may appear once. Any other shape prints the usage line and exits 2.
 
@@ -68,15 +69,15 @@ Between checks it reads the active prompt row and the credentials. Check 4 runs 
 
 - The local Supabase stack must be up. The recorder reads the single active `sourcing_chat_turn` row of `app.ai_prompt_versions` (activated, not retired) and refuses unless there is exactly one. Use `pnpm local:setup` for the stack. Prompt migrations and activation belong to `shipping-a-prompt-version`.
 - The OpenAI key comes only from `readLocalAiCanaryCredential` in `scripts/local/ai-account-canary-system.ts`. It reads `OPENAI_API_KEY` from `apps/workflows/.env.local`, which must be a private regular file (mode 0600, one link, owned by the user). An ambient environment variable is never used. The user sets it with `pnpm local:ai:configure`.
-- The Crust key is read from the process environment variable `CRUSTDATA_API_KEY` through `loadCrustProbeConfig` in `packages/config/src/crust-probe.ts`. The user supplies it. Never echo either value.
+- The Exa key is read from the process environment variable `EXA_API_KEY` through `loadExaProbeConfig` in `packages/config/src/exa-probe.ts`. The user exports it for the session from a secret location that is not the worker's env file, for example `read -rs EXA_API_KEY && export EXA_API_KEY` at a hidden prompt. `pnpm local:ai:configure` does not set it. Without it the recorder stops before the first turn. Do not put it in `apps/workflows/.env.local`: `next dev` loads that file and `EXA_API_KEY` alone selects the real Exa adapters, so a local worker would call Exa with no session ledger or $5 cap (see `canaries.md`). Never echo either value.
 
 The model and effort a recording uses come from the prompt row (`model_default`, `reasoning_effort`). A row with no stored effort runs at `low`, and the report records `low`.
 
 ## Caps and how they stop a run
 
-Constants in `scripts/local/sourcing-chat-eval-core.ts`: `evalRunCrustCreditsCap` and `evalRunUsdCaps` (one USD cap per priced model). The preview prints the current values. Quote them in the approval request.
+Constants in `scripts/local/sourcing-chat-eval-core.ts`: `evalRunExaUsdCap` ($5) and `evalRunUsdCaps` (one USD cap per priced model; `gpt-6-sol` is $20). The preview prints the current values. Quote them in the approval request.
 
-- Crust credits are a ledger. A paid tool call the ledger cannot cover is refused and the turn goes on without it. Running out of credits does not stop the run.
+- Exa dollars are a ledger (`scripts/local/exa-spend-ledger.ts`). A lookup the ledger cannot cover is not sent: the port answers `provider_credits_exhausted` with `dispatched: false`, the turn goes on without it, and the run reports `exa_budget_exhausted` on that case's failure line and aborts the recording. The cap changes only with `--exa-cap-usd <dollars>`.
 - USD is a gate. The run stops before any turn whose worst case could pass the cap. Worst case per turn is five requests at 20,000 input and 6,000 output tokens, plus two hosted searches, at the dated price. A turn with unreported usage is charged its worst case, never zero.
 - Prices are dated planning figures, not a billing record.
 - Never raise a cap to finish a run. Report the stop and ask.
@@ -90,11 +91,11 @@ Constants in `scripts/local/sourcing-chat-eval-core.ts`: `evalRunCrustCreditsCap
 
 ## Outputs
 
-Every run writes a scratch JSON. A recording writes `.provena-local-sourcing-eval/record-<timestamp>.json`. A comparison writes the `--out` path. After each case it is rewritten with `status: "aborted"`, then set to `completed` at the end, so a stopped run keeps what it paid for. Keys: `cases`, `commit`, `crustCreditsCap`, `model`, `promptVersion`, `reasoningEffort`, `recordedAt`, `retried`, `results`, `status`, `summary`, `templateHash`, `usdCap`.
+Every run writes a scratch JSON. A recording writes `.provena-local-sourcing-eval/record-<timestamp>.json`. A comparison writes the `--out` path. After each case it is rewritten with `status: "aborted"`, then set to `completed` at the end, so a stopped run keeps what it paid for. Keys: `cases`, `commit`, `exaUsdCap`, `model`, `promptVersion`, `reasoningEffort`, `recordedAt`, `retried`, `results`, `status`, `summary`, `templateHash`, `usdCap`.
 
 `captured` (model output and tool rounds) is added only for a recording or a named-case run on the prompt row's own model and effort. A run on another model or effort is measurement only and never stores content.
 
-A completed recording rewrites `sourcing-chat-evaluation.json` through `recordedFixtureFrom` and formats it with Prettier. Live cases get new `recordedOutput` and `recordedToolRounds`. Adversarial cases are kept. `recording` gets `status: "recorded"`, model, effort, prompt version, template hash, commit and time.
+A completed recording rewrites `sourcing-chat-evaluation.json` through `recordedFixtureFrom` and formats it with Prettier. Live cases get new `recordedOutput` and `recordedToolRounds`, which hold `company_lookup` rounds only: `web_search` rounds stay in the scratch run file and in `toolsUsed`, because the fixture schema cannot replay a hosted search. Adversarial cases are kept. `recording` gets `status: "recorded"`, model, effort, prompt version, template hash, commit and time.
 
 ## Compare
 
@@ -104,17 +105,28 @@ pnpm local:ai:sourcing-chat:compare -- --rescore-from-fixture .provena-local-sou
 ```
 
 - Provider-free and read-only. It recomputes every score from stored per-turn observations, not from a stored summary.
-- Output is a Markdown table: model and effort, turns, pass rate, p50, p95, cost per turn, total, Crust credits per turn, kind misses, tool misses. A run that stopped early is marked. Unpriced turns are counted beside the cost. Each run's prompt version, short commit and template hash follow.
+- Output is a Markdown table: model and effort, turns, pass rate, p50, p95, cost per turn, total, Exa dollars per turn, kind misses, tool misses, question-count misses, proposal-presence misses. A run that stopped early is marked. Unpriced turns are counted beside the cost. Each run's prompt version, short commit and template hash follow.
 - By default a turn is scored against the `expect` stored with it. `--rescore-from-fixture` swaps in the fixture's current `expect` per case. It refuses a run with a case the fixture no longer has.
-- A file that is not a run result stops the command with exit 1.
+- A file that is not a run result stops the command with exit 1. A Crust-era scratch file (one without `exaCostMicroUsd`) is refused the same way: re-run on the current recorder instead.
 
 ## Latency report
 
 `pnpm local:sourcing:latency` is provider-free and read-only, but it reads the local database. Run `pnpm local:setup` first. It reports queue delay for the five sourcing jobs (dispatch, pickup, work, as median and p95) and the timing of the Sourcing tab's two reads. It contains identifiers and timestamps only. It is not model latency: use the compare table for that. An empty result is reported plainly.
 
+## Re-recording the fixture (owner only)
+
+The fixture is still `recording.status = provisional_hand_authored`: its cases were authored by hand against prompt v24, and no live recording has replaced them. Re-recording is the owner's call, after merge:
+
+```bash
+pnpm local:setup
+pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat "$(git rev-parse HEAD)"
+```
+
+It runs the five `live` cases once on `gpt-6-sol`. Exa worst case is 5 cases x 10 lookups x $0.007 = $0.35; the first recording measures the real figure, and the ledger stops Exa at $5. OpenAI is held to the model's $20 cap, with the per-turn worst case the preview prints. Report the spend and the scratch file path. Afterwards update the fixture test's provenance pins (model, effort, prompt version, template hash) and run `pnpm --filter @provena/integrations test`.
+
 ## After a recording
 
-1. Review the fixture diff for personal data. Rows are anonymized by `anonymizeProviderProfile`, but check anyway.
+1. Review the fixture diff for personal data. Company entities keep their names and ids and carry no people (`sanitizeCompanyLookupResult` refuses a person-shaped key), but check anyway.
 2. Run `pnpm --filter @provena/integrations test`.
 3. Update the provenance literals the fixture test pins (model, effort, prompt version) in the same change. A semantic failure is a finding: report it, do not edit the recorded output.
 4. Keep the scratch files out of git. They are ignored.

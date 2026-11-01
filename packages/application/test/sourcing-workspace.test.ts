@@ -10,6 +10,7 @@ import {
   removeSourcingSearchChip,
   removeSourcingStrategyFilter,
   renameSourcingChatThread,
+  renderSourcingChecklistV2Text,
   renderSourcingStrategyText,
   replaceSourcingChecklistDefinition,
   restoreSourcingChatThread,
@@ -25,17 +26,43 @@ import {
   type SourcingWorkspacePort,
 } from "../src/index.ts";
 import {
+  sourcingChecklistSpecV2Schema,
   isSourcingChecklistSpec,
+  sourcingCrustSearchSpecSchema,
   sourcingSearchSpecSchema,
+  type SourcingCrustSearchSpec,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
 function parseChecklistFixture(value: unknown) {
-  const parsed = sourcingSearchSpecSchema.parse(value);
+  const parsed = sourcingCrustSearchSpecSchema.parse(value);
   if (!isSourcingChecklistSpec(parsed)) {
     throw new Error("Test fixture must parse as a checklist spec.");
   }
   return parsed;
+}
+
+function checklistV2Spec(): SourcingSearchSpec {
+  return sourcingSearchSpecSchema.parse({
+    kind: "checklist",
+    schemaVersion: 2,
+    queryPlan: {
+      schemaVersion: 1,
+      variants: [{ query: "SDRs in New York", numResults: 10 }],
+    },
+    ranking: [],
+    requirements: [
+      {
+        id: "role-tenure",
+        label: "12-24 months in current role",
+        rule: { kind: "role_tenure_months", min: 12, max: 24 },
+        allowance: { min: null, max: null },
+        origin: "agent",
+      },
+    ],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  });
 }
 
 const actor = Object.freeze({
@@ -48,63 +75,66 @@ const strategyId = "44444444-4444-4444-8444-444444444444";
 const versionId = "55555555-5555-4555-8555-555555555555";
 const nextVersionId = "66666666-6666-4666-8666-666666666666";
 
-const specWithTwoTitles: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-  filters: Object.freeze([
-    Object.freeze({
-      companyIds: null,
-      field: "current_title",
-      max: null,
-      min: null,
-      mode: "include",
-      radiusKm: null,
-      values: Object.freeze([
-        "Founding Account Executive",
-        "Account Executive",
-      ]),
-    }),
-  ]),
-  ranking: Object.freeze([]),
-  sort: "stable",
-});
+const specWithTwoTitles: SourcingCrustSearchSpec =
+  sourcingCrustSearchSpecSchema.parse({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze([
+          "Founding Account Executive",
+          "Account Executive",
+        ]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
 
-const specWithOneCompany: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-  filters: Object.freeze([
-    Object.freeze({
-      companyIds: Object.freeze([101]),
-      field: "past_company",
-      max: null,
-      min: null,
-      mode: "include",
-      radiusKm: null,
-      values: Object.freeze(["Ramp"]),
-    }),
-  ]),
-  ranking: Object.freeze([]),
-  sort: "stable",
-});
+const specWithOneCompany: SourcingCrustSearchSpec =
+  sourcingCrustSearchSpecSchema.parse({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: Object.freeze([101]),
+        field: "past_company",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["Ramp"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable",
+  });
 
-const specWithRange: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-  filters: Object.freeze([
-    Object.freeze({
-      companyIds: null,
-      field: "years_of_experience",
-      max: 10,
-      min: 3,
-      mode: "include",
-      radiusKm: null,
-      values: null,
-    }),
-  ]),
-  ranking: Object.freeze([
-    Object.freeze({
-      kind: "signal",
-      signal: "tenure_stability",
-      text: null,
-      weight: "high",
-    }),
-  ]),
-  sort: "stable",
-});
+const specWithRange: SourcingCrustSearchSpec =
+  sourcingCrustSearchSpecSchema.parse({
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "years_of_experience",
+        max: 10,
+        min: 3,
+        mode: "include",
+        radiusKm: null,
+        values: null,
+      }),
+    ]),
+    ranking: Object.freeze([
+      Object.freeze({
+        kind: "signal",
+        signal: "tenure_stability",
+        text: null,
+        weight: "high",
+      }),
+    ]),
+    sort: "stable",
+  });
 
 function loadedResult(
   spec: SourcingSearchSpec | null,
@@ -125,6 +155,8 @@ function loadedResult(
             criteriaDisplayText: "No ranking criteria yet.",
             filtersDisplayText: "current title includes X",
             id: versionId,
+            promptText: null,
+            queryPlan: null,
             source: "human_edit",
             spec,
             versionNumber: 1,
@@ -238,7 +270,10 @@ describe("loading a succeeded analysis turn (PRO-467)", () => {
       baseVersionId: versionId,
       baseVersionNumber: 1,
       completedAt: new Date("2026-10-20T00:01:00.000Z"),
+      components: null,
+      costMicroUsd: 0,
       createdAt: new Date("2026-10-20T00:00:00.000Z"),
+      envelopeVersion: null,
       errorCode: null,
       estimate: null,
       id: "77777777-7777-4777-8777-777777777777",
@@ -250,6 +285,7 @@ describe("loading a succeeded analysis turn (PRO-467)", () => {
       questions: null,
       resultVersionId: null,
       status: "succeeded",
+      turnIntent: null,
       webSources: [],
     });
   const record = {
@@ -389,6 +425,8 @@ describe("loadSourcingWorkspace", () => {
       batchSize: 100,
       companyCreditsUsedMilli: 0,
       completedAt: new Date("2026-09-23T09:10:00.000Z"),
+      costCapMicroUsd: null,
+      costMicroUsd: 0,
       createdAt: new Date("2026-09-23T09:05:00.000Z"),
       creditCapMilli: null,
       creditsKnown: false,
@@ -406,11 +444,13 @@ describe("loadSourcingWorkspace", () => {
       parentRunId: null,
       poolTotalCount: null,
       recheckedCount: null,
+      queryVariantCap: null,
       requestedMatchCount: null,
       requirementPassCounts: [],
       resultMatchCount: 0,
       resultNearMissCount: 0,
       scannedCount: null,
+      source: "crust_search",
       stopReason: null,
       strategyVersionId: "66666666-6666-4666-8666-666666666666",
       failureCode: "sourcing_scoring_incomplete",
@@ -451,6 +491,8 @@ describe("loadSourcingWorkspace", () => {
                   batchSize: 100,
                   companyCreditsUsedMilli: 0,
                   completedAt: new Date("2026-09-23T09:10:00.000Z"),
+                  costCapMicroUsd: null,
+                  costMicroUsd: 0,
                   createdAt: new Date("2026-09-23T09:05:00.000Z"),
                   creditCapMilli: null,
                   creditsKnown: false,
@@ -471,11 +513,13 @@ describe("loadSourcingWorkspace", () => {
                   parentRunId: null,
                   poolTotalCount: null,
                   recheckedCount: null,
+                  queryVariantCap: null,
                   requestedMatchCount: null,
                   requirementPassCounts: [],
                   resultMatchCount: 0,
                   resultNearMissCount: 0,
                   scannedCount: null,
+                  source: "crust_search",
                   stopReason: null,
                   strategyVersionId: "66666666-6666-4666-8666-666666666666",
                   failureCode: "unknown_code",
@@ -558,6 +602,24 @@ describe("loadSourcingWorkspace", () => {
 });
 
 describe("removeSourcingSearchChip", () => {
+  it("finds no chip, requirement or preference to remove in a checklist v2 spec", () => {
+    for (const chipKey of [
+      "requirement|role-tenure",
+      "preference|signal|title_match",
+      "current_title|include|SDR",
+    ]) {
+      expect(removeSourcingSearchChip(checklistV2Spec(), chipKey)).toEqual(
+        Object.freeze({
+          error: Object.freeze({
+            code: "filter_not_found",
+            kind: "not_found",
+          }),
+          ok: false,
+        }),
+      );
+    }
+  });
+
   it("drops one value from a multi-value filter, keeping the rest", () => {
     // Chips sort by value, so the first chip is "Account Executive".
     const [chip] = describeSourcingSearchChips(specWithTwoTitles);
@@ -571,15 +633,16 @@ describe("removeSourcingSearchChip", () => {
   });
 
   it("drops the whole filter when its last value is removed", () => {
-    const singleValueSpec: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-      ...specWithTwoTitles,
-      filters: Object.freeze([
-        Object.freeze({
-          ...specWithTwoTitles.filters[0]!,
-          values: Object.freeze(["Founding Account Executive"]),
-        }),
-      ]),
-    });
+    const singleValueSpec: SourcingCrustSearchSpec =
+      sourcingCrustSearchSpecSchema.parse({
+        ...specWithTwoTitles,
+        filters: Object.freeze([
+          Object.freeze({
+            ...specWithTwoTitles.filters[0]!,
+            values: Object.freeze(["Founding Account Executive"]),
+          }),
+        ]),
+      });
     const [chip] = describeSourcingSearchChips(singleValueSpec);
     const result = removeSourcingSearchChip(singleValueSpec, chip!.key);
     expect(result.ok).toBe(true);
@@ -619,29 +682,30 @@ describe("removeSourcingSearchChip", () => {
   });
 
   it("removes a checklist requirement by requirement|<id>, leaving it still valid with none left", () => {
-    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-      kind: "checklist",
-      schemaVersion: 1,
-      filters: specWithTwoTitles.filters,
-      ranking: [],
-      sort: "stable",
-      requirements: [
-        {
-          id: "worked-at-ramp",
-          label: "Worked at Ramp",
-          rule: {
-            kind: "employer",
-            quantifier: "any",
-            companyIds: [4242],
-            values: ["Ramp"],
+    const checklist: SourcingCrustSearchSpec =
+      sourcingCrustSearchSpecSchema.parse({
+        kind: "checklist",
+        schemaVersion: 1,
+        filters: specWithTwoTitles.filters,
+        ranking: [],
+        sort: "stable",
+        requirements: [
+          {
+            id: "worked-at-ramp",
+            label: "Worked at Ramp",
+            rule: {
+              kind: "employer",
+              quantifier: "any",
+              companyIds: [4242],
+              values: ["Ramp"],
+            },
+            allowance: { min: null, max: null },
+            origin: "agent",
           },
-          allowance: { min: null, max: null },
-          origin: "agent",
-        },
-      ],
-      definitions: [],
-      notes: { assumptions: [], answers: [] },
-    });
+        ],
+        definitions: [],
+        notes: { assumptions: [], answers: [] },
+      });
 
     const result = removeSourcingSearchChip(
       checklist,
@@ -656,32 +720,33 @@ describe("removeSourcingSearchChip", () => {
       label: "Worked at Ramp",
     });
     // Still a valid checklist spec with zero requirements left.
-    const reparsed = sourcingSearchSpecSchema.safeParse(result.spec);
+    const reparsed = sourcingCrustSearchSpecSchema.safeParse(result.spec);
     expect(reparsed.success).toBe(true);
   });
 
   it("removes a checklist preference by preference|<criterionKey>", () => {
-    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-      kind: "checklist",
-      schemaVersion: 1,
-      filters: specWithTwoTitles.filters,
-      ranking: [
-        {
-          companyIds: null,
-          kind: "signal",
-          max: null,
-          min: null,
-          signal: "tenure_stability",
-          text: null,
-          values: null,
-          weight: "high",
-        },
-      ],
-      sort: "stable",
-      requirements: [],
-      definitions: [],
-      notes: { assumptions: [], answers: [] },
-    });
+    const checklist: SourcingCrustSearchSpec =
+      sourcingCrustSearchSpecSchema.parse({
+        kind: "checklist",
+        schemaVersion: 1,
+        filters: specWithTwoTitles.filters,
+        ranking: [
+          {
+            companyIds: null,
+            kind: "signal",
+            max: null,
+            min: null,
+            signal: "tenure_stability",
+            text: null,
+            values: null,
+            weight: "high",
+          },
+        ],
+        sort: "stable",
+        requirements: [],
+        definitions: [],
+        notes: { assumptions: [], answers: [] },
+      });
 
     const result = removeSourcingSearchChip(
       checklist,
@@ -710,7 +775,7 @@ describe("removeSourcingSearchChip", () => {
 describe("renderSourcingStrategyText", () => {
   it("names an empty strategy by name", () => {
     const text = renderSourcingStrategyText(
-      sourcingSearchSpecSchema.parse({
+      sourcingCrustSearchSpecSchema.parse({
         filters: Object.freeze([]),
         ranking: Object.freeze([]),
         sort: "stable",
@@ -730,6 +795,261 @@ describe("renderSourcingStrategyText", () => {
       "years of experience between 3 and 10",
     );
     expect(text.criteriaDisplayText).toBe("tenure stability (high)");
+  });
+});
+
+describe("renderSourcingChecklistV2Text", () => {
+  const specV2 = (overrides: Record<string, unknown> = {}) =>
+    sourcingChecklistSpecV2Schema.parse({
+      definitions: [],
+      kind: "checklist",
+      notes: { answers: [], assumptions: [] },
+      queryPlan: {
+        schemaVersion: 1,
+        variants: [
+          {
+            numResults: 100,
+            query: "sales development reps in Synthetic City",
+          },
+          { numResults: 40, query: "SDRs at a Series B startup" },
+        ],
+      },
+      ranking: [],
+      requirements: [],
+      schemaVersion: 2,
+      ...overrides,
+    });
+
+  it("describes the search plan and an empty checklist", () => {
+    const text = renderSourcingChecklistV2Text(specV2());
+    expect(text.filtersDisplayText).toBe(
+      "2 search variants, up to 100 results each",
+    );
+    expect(text.criteriaDisplayText).toBe(
+      "Requirements: No requirements yet.; Preferences: No ranking criteria yet.",
+    );
+  });
+
+  it("writes the one variant singular", () => {
+    expect(
+      renderSourcingChecklistV2Text(
+        specV2({
+          queryPlan: {
+            schemaVersion: 1,
+            variants: [{ numResults: 10, query: "SDRs" }],
+          },
+        }),
+      ).filtersDisplayText,
+    ).toBe("1 search variant, up to 10 results each");
+  });
+
+  it("names requirements, a definition and a preference, and stays inside the stored bound", () => {
+    const text = renderSourcingChecklistV2Text(
+      specV2({
+        definitions: [
+          {
+            id: "growth",
+            kind: "company_class",
+            name: "Funded startup",
+            predicate: {
+              foundedAfter: 2015,
+              fundingStages: ["series_b"],
+              maxHeadcount: 500,
+              minHeadcount: 50,
+              minTotalRaisedUsd: 20_000_000,
+              raisedWithinMonths: 24,
+            },
+          },
+        ],
+        ranking: [
+          {
+            companyIds: ["synthetic-company-1"],
+            kind: "signal",
+            max: null,
+            min: null,
+            signal: "company_set",
+            text: null,
+            values: ["Northwind Synthetic"],
+            weight: "high",
+          },
+        ],
+        requirements: [
+          {
+            allowance: { max: null, min: null },
+            id: "worked-at",
+            label: "Worked at Northwind",
+            origin: "agent",
+            rule: {
+              companyIds: ["synthetic-company-1"],
+              kind: "employer",
+              quantifier: "past",
+              values: ["Northwind Synthetic"],
+            },
+          },
+          {
+            allowance: { max: null, min: null },
+            id: "estimated-age",
+            label: "Estimated age under 28",
+            origin: "member",
+            rule: { kind: "estimated_age", max: 27, min: null },
+          },
+        ],
+      }),
+    );
+    expect(text.criteriaDisplayText).toContain(
+      "Worked at Northwind: worked previously at Northwind Synthetic",
+    );
+    expect(text.criteriaDisplayText).toContain(
+      "at most 27 years of estimated age",
+    );
+    expect(text.criteriaDisplayText).toContain(
+      "company set: Northwind Synthetic (high)",
+    );
+    expect(text.criteriaDisplayText).toContain(
+      "Funded startup: founded after 2015, raised >= $20M, raised a round at (series_b) in the last 24 months, headcount >= 50, headcount <= 500",
+    );
+    expect(text.criteriaDisplayText.length).toBeGreaterThan(0);
+    expect(text.criteriaDisplayText.length).toBeLessThanOrEqual(20_000);
+  });
+});
+
+describe("loading a search-provider question bundle", () => {
+  const turnWith = (questions: unknown, answers: unknown = null) =>
+    Object.freeze({
+      agentReply: "Which locations count?",
+      analysis: null,
+      answers,
+      assumptions: Object.freeze([]),
+      baseVersionId: null,
+      baseVersionNumber: null,
+      completedAt: new Date("2026-10-31T00:01:00.000Z"),
+      components: Object.freeze([]),
+      costMicroUsd: 0,
+      createdAt: new Date("2026-10-31T00:00:00.000Z"),
+      envelopeVersion: null,
+      errorCode: null,
+      estimate: null,
+      id: "77777777-7777-4777-8777-777777777777",
+      kind: "message",
+      memberMessage: "Find SDRs",
+      preview: null,
+      progressDetail: null,
+      progressLabel: "drafting_proposal",
+      questions,
+      resultVersionId: null,
+      status: "succeeded",
+      turnIntent: null,
+      webSources: [],
+    });
+
+  async function load(turn: ReturnType<typeof turnWith>) {
+    const result = await loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(
+            loadedResult(specWithTwoTitles, { turns: Object.freeze([turn]) }),
+          ),
+      }),
+      actor,
+      roleId,
+      null,
+    );
+    if (!result.ok) throw new Error("expected the workspace to load");
+    return result.snapshot.turns[0]!;
+  }
+
+  const options = [
+    { id: "metro", label: "The metro area" },
+    { id: "city", label: "The city only" },
+  ];
+
+  it("reads a bundle with no default and free text, defaulting to the first option", async () => {
+    const turn = await load(
+      turnWith([
+        {
+          allowFreeText: true,
+          defaultOptionId: null,
+          id: "location-scope",
+          options,
+          prompt: "Which locations count?",
+        },
+      ]),
+    );
+    expect(turn.questions).toEqual([
+      {
+        defaultOptionId: "metro",
+        id: "location-scope",
+        options,
+        prompt: "Which locations count?",
+      },
+    ]);
+  });
+
+  it("keeps the default a search-provider question names", async () => {
+    const turn = await load(
+      turnWith([
+        {
+          allowFreeText: false,
+          defaultOptionId: "city",
+          id: "location-scope",
+          options,
+          prompt: "Which locations count?",
+        },
+      ]),
+    );
+    expect(turn.questions?.[0]?.defaultOptionId).toBe("city");
+  });
+
+  it("still reads a bundle written before free text existed", async () => {
+    const turn = await load(
+      turnWith([
+        {
+          defaultOptionId: "metro",
+          id: "location-scope",
+          options,
+          prompt: "Which locations count?",
+        },
+      ]),
+    );
+    expect(turn.questions?.[0]?.defaultOptionId).toBe("metro");
+  });
+
+  it("reads a free-text answer beside an option answer", async () => {
+    const turn = await load(
+      turnWith(null, [
+        {
+          label: "The metro area",
+          optionId: "metro",
+          prompt: "Which locations count?",
+          questionId: "location-scope",
+          text: null,
+        },
+        {
+          label: null,
+          optionId: null,
+          prompt: "Anything else?",
+          questionId: "anything-else",
+          text: "No finance companies",
+        },
+      ]),
+    );
+    expect(turn.answers).toEqual([
+      {
+        label: "The metro area",
+        optionId: "metro",
+        prompt: "Which locations count?",
+        questionId: "location-scope",
+        text: null,
+      },
+      {
+        label: null,
+        optionId: null,
+        prompt: "Anything else?",
+        questionId: "anything-else",
+        text: "No finance companies",
+      },
+    ]);
   });
 });
 
@@ -901,29 +1221,30 @@ describe("removeSourcingStrategyFilter", () => {
   });
 
   it("removes a checklist requirement chip and appends a version with an audited change reason", async () => {
-    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-      kind: "checklist",
-      schemaVersion: 1,
-      filters: specWithTwoTitles.filters,
-      ranking: [],
-      sort: "stable",
-      requirements: [
-        {
-          id: "worked-at-ramp",
-          label: "Worked at Ramp",
-          rule: {
-            kind: "employer",
-            quantifier: "any",
-            companyIds: [4242],
-            values: ["Ramp"],
+    const checklist: SourcingCrustSearchSpec =
+      sourcingCrustSearchSpecSchema.parse({
+        kind: "checklist",
+        schemaVersion: 1,
+        filters: specWithTwoTitles.filters,
+        ranking: [],
+        sort: "stable",
+        requirements: [
+          {
+            id: "worked-at-ramp",
+            label: "Worked at Ramp",
+            rule: {
+              kind: "employer",
+              quantifier: "any",
+              companyIds: [4242],
+              values: ["Ramp"],
+            },
+            allowance: { min: null, max: null },
+            origin: "agent",
           },
-          allowance: { min: null, max: null },
-          origin: "agent",
-        },
-      ],
-      definitions: [],
-      notes: { assumptions: [], answers: [] },
-    });
+        ],
+        definitions: [],
+        notes: { assumptions: [], answers: [] },
+      });
     const save = vi
       .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
       .mockResolvedValue(
@@ -1378,7 +1699,7 @@ describe("setSourcingStrategyApproval", () => {
   });
 
   it("refuses approving an empty spec without calling the door", async () => {
-    const emptySpec = sourcingSearchSpecSchema.parse({
+    const emptySpec = sourcingCrustSearchSpecSchema.parse({
       filters: Object.freeze([]),
       ranking: Object.freeze([]),
       sort: "stable",
@@ -1406,6 +1727,30 @@ describe("setSourcingStrategyApproval", () => {
     expect(setApproval).not.toHaveBeenCalled();
   });
 
+  it("approves a checklist v2 spec, whose query plan always has a variant", async () => {
+    const setApproval = vi
+      .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          latestApprovedVersionId: versionId,
+          lockVersion: BigInt(2),
+          outcome: "approved",
+          strategyId,
+        }),
+      );
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(checklistV2Spec())),
+        setSourcingStrategyApproval: setApproval,
+      }),
+      command(),
+    );
+    expect(result.ok).toBe(true);
+    expect(setApproval).toHaveBeenCalled();
+  });
+
   it("allows withdrawing an empty spec's approval without the empty check", async () => {
     const setApproval = vi
       .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
@@ -1417,7 +1762,7 @@ describe("setSourcingStrategyApproval", () => {
           strategyId,
         }),
       );
-    const emptySpec = sourcingSearchSpecSchema.parse({
+    const emptySpec = sourcingCrustSearchSpecSchema.parse({
       filters: Object.freeze([]),
       ranking: Object.freeze([]),
       sort: "stable",
@@ -1865,8 +2210,8 @@ describe("saveSourcingChecklistTuning", () => {
 });
 
 describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklistTuning)", () => {
-  const checklistWithDefinition: SourcingSearchSpec =
-    sourcingSearchSpecSchema.parse({
+  const checklistWithDefinition: SourcingCrustSearchSpec =
+    sourcingCrustSearchSpecSchema.parse({
       definitions: [
         {
           id: "hg",
@@ -2021,7 +2366,7 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
 });
 
 describe("PRO-308 stored audit text and the definition-edit merge", () => {
-  const spec = sourcingSearchSpecSchema.parse({
+  const spec = sourcingCrustSearchSpecSchema.parse({
     definitions: [
       {
         id: "stage",
@@ -2161,7 +2506,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
   const windowedSpec = (() => {
     if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
     const definition = spec.definitions[0]!;
-    return sourcingSearchSpecSchema.parse({
+    return sourcingCrustSearchSpecSchema.parse({
       ...spec,
       definitions: [
         {
@@ -2300,7 +2645,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
 
     if (!isSourcingChecklistSpec(windowedSpec))
       throw new Error("expected a checklist");
-    const anyEquity = sourcingSearchSpecSchema.parse({
+    const anyEquity = sourcingCrustSearchSpecSchema.parse({
       ...windowedSpec,
       definitions: [
         {
@@ -2512,6 +2857,7 @@ describe("sourcing chat threads (PRO-326)", () => {
               id: strategyId,
               lastActivityAt: new Date("2026-10-08T01:00:00.000Z"),
               lockVersion: BigInt(3),
+              newestRunSource: null,
               threadNumber: 1,
               title: "Fintech SDRs",
             }),
@@ -2524,6 +2870,7 @@ describe("sourcing chat threads (PRO-326)", () => {
               id: otherStrategyId,
               lastActivityAt: new Date("2026-10-08T01:30:00.000Z"),
               lockVersion: BigInt(5),
+              newestRunSource: null,
               threadNumber: 2,
               title: null,
             }),
@@ -2880,6 +3227,165 @@ describe("sourcing chat threads (PRO-326)", () => {
     expect(result).toEqual({
       error: { code: "sourcing_workspace_thread_limit", kind: "conflict" },
       ok: false,
+    });
+  });
+});
+
+describe("loading the Exa chat's keys (PRO-486)", () => {
+  const systemTurn = (
+    components:
+      | readonly (Readonly<{ kind: string }> &
+          Readonly<Record<string, unknown>>)[]
+      | null,
+  ) =>
+    Object.freeze({
+      agentReply: null,
+      analysis: null,
+      answers: null,
+      assumptions: Object.freeze([]),
+      baseVersionId: null,
+      baseVersionNumber: null,
+      completedAt: new Date("2026-10-30T00:01:00.000Z"),
+      components,
+      costMicroUsd: 1_250,
+      createdAt: new Date("2026-10-30T00:00:00.000Z"),
+      envelopeVersion: 6,
+      errorCode: null,
+      estimate: null,
+      id: "77777777-7777-4777-8777-777777777777",
+      kind: "message",
+      memberMessage: null,
+      preview: null,
+      progressDetail: null,
+      progressLabel: "queued",
+      questions: null,
+      resultVersionId: null,
+      status: "succeeded",
+      turnIntent: "system",
+      webSources: [],
+    });
+
+  async function load(overrides: Parameters<typeof loadedResult>[1]) {
+    return loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles, overrides)),
+      }),
+      actor,
+      roleId,
+      null,
+    );
+  }
+
+  it("keeps a system turn without a Member message, with its parsed components and cost", async () => {
+    const result = await load({
+      turns: Object.freeze([
+        systemTurn([
+          { kind: "text", paragraphs: ["Searching."] },
+          { kind: "locked_notice", reason: "crust_era" },
+        ]),
+      ]),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    const turn = result.snapshot.turns[0]!;
+    expect(turn.memberMessage).toBeNull();
+    expect(turn.turnIntent).toBe("system");
+    expect(turn.envelopeVersion).toBe(6);
+    expect(turn.costMicroUsd).toBe(1_250);
+    expect(turn.components).toEqual([
+      { kind: "text", paragraphs: ["Searching."] },
+      { kind: "locked_notice", reason: "crust_era" },
+    ]);
+  });
+
+  it("keeps a component this build cannot describe as unsupported", async () => {
+    const result = await load({
+      turns: Object.freeze([
+        systemTurn([
+          { kind: "map_view", zoom: 3 },
+          { kind: "text", paragraphs: [] },
+          { kind: "text", paragraphs: ["Still readable."] },
+        ]),
+      ]),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.turns[0]!.components).toEqual([
+      { kind: "unsupported" },
+      { kind: "unsupported" },
+      { kind: "text", paragraphs: ["Still readable."] },
+    ]);
+  });
+
+  it("reads a turn written before the Exa chat as having no components or intent", async () => {
+    const result = await load({
+      turns: Object.freeze([
+        Object.freeze({
+          ...systemTurn(null),
+          envelopeVersion: null,
+          memberMessage: "Find AEs",
+          turnIntent: null,
+        }),
+      ]),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    const turn = result.snapshot.turns[0]!;
+    expect(turn.components).toEqual([]);
+    expect(turn.turnIntent).toBeNull();
+    expect(turn.envelopeVersion).toBeNull();
+  });
+
+  it("refuses an intent it does not know", async () => {
+    await expect(
+      load({
+        turns: Object.freeze([
+          Object.freeze({ ...systemTurn(null), turnIntent: "gossip" }),
+        ]),
+      }),
+    ).rejects.toThrow("Unknown sourcing chat turn intent");
+  });
+
+  it("carries a thread's newest run source and refuses one it does not know", async () => {
+    const thread = (newestRunSource: string | null) =>
+      Object.freeze({
+        approved: false,
+        archivedAt: null,
+        archivedByName: null,
+        createdAt: new Date("2026-10-30T00:00:00.000Z"),
+        hasActiveTurn: false,
+        id: strategyId,
+        lastActivityAt: new Date("2026-10-30T00:00:00.000Z"),
+        lockVersion: BigInt(1),
+        newestRunSource,
+        threadNumber: 1,
+        title: null,
+      });
+    const result = await load({
+      threads: Object.freeze([thread("crust_search")]),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.threads[0]!.newestRunSource).toBe("crust_search");
+    await expect(
+      load({ threads: Object.freeze([thread("manual_import")]) }),
+    ).rejects.toThrow("Unknown sourcing search run source");
+  });
+
+  it("carries the persona text and query plan of the current version", async () => {
+    const base = loadedResult(specWithTwoTitles);
+    if (base.outcome !== "loaded" || base.currentVersion === null) {
+      throw new Error("unreachable");
+    }
+    const result = await load({
+      currentVersion: Object.freeze({
+        ...base.currentVersion,
+        promptText: "Senior AEs in New York.",
+        queryPlan: Object.freeze({ schemaVersion: 1 }),
+      }),
+    });
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.currentVersion).toMatchObject({
+      promptText: "Senior AEs in New York.",
+      queryPlan: { schemaVersion: 1 },
     });
   });
 });

@@ -73,11 +73,14 @@ async function safelyLabel(
  */
 export function CalibrationSampleCard({
   asOfUtc,
+  labelled,
   onLabelled,
   roleId,
   sample,
 }: Readonly<{
   asOfUtc: string;
+  /** Already labelled by this Member in this visit, before this card mounted. */
+  labelled: boolean;
   onLabelled: (sampleId: string) => void;
   roleId: string;
   sample: SourcingCalibrationSampleView;
@@ -143,7 +146,7 @@ export function CalibrationSampleCard({
   };
 
   let footer;
-  if (state.status === "success") {
+  if (state.status === "success" || labelled) {
     footer = (
       <p className="flex items-center gap-2 text-sm" role="status">
         <CheckIcon aria-hidden="true" className="size-4" />

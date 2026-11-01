@@ -632,3 +632,144 @@ test.describe("the candidate details slide-over", () => {
     await expect(dialog).toHaveCSS("transition-property", "none");
   });
 });
+
+const foundBySeeds: readonly RoleCandidateSeed[] = [
+  {
+    ageMinutes: 5,
+    company: "Northwind",
+    foundBy: { title: "SDRs from competitors" },
+    name: "Fay Found",
+    state: "surfaced",
+    title: "Account Executive",
+  },
+  {
+    ageMinutes: 10,
+    foundBy: { source: "linkedin_url_import", title: null },
+    name: "Gus Imported",
+    state: "surfaced",
+  },
+  {
+    ageMinutes: 15,
+    foundBy: { title: null },
+    name: "Hal Untitled",
+    state: "surfaced",
+  },
+  {
+    ageMinutes: 20,
+    foundBy: { source: "candidate_csv", title: "Spreadsheet chat" },
+    name: "Ivy Spreadsheet",
+    state: "surfaced",
+  },
+  { ageMinutes: 25, name: "Jon Nowhere", state: "surfaced" },
+];
+
+test.describe("the Found by column", () => {
+  test("names the chat that found each candidate and links to it", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRoleCandidatesFixture(
+      syntheticSession.ids.memberId,
+      foundBySeeds,
+    );
+    const fay = fixture.candidates[0];
+    const hal = fixture.candidates[2];
+    if (fay?.threadId == null || hal?.threadId == null) {
+      throw new Error("The found-by fixture lost a chat.");
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/roles/${fixture.roleId}/candidates`);
+    const region = await pipelineRegion(page);
+    const pipeline = region.getByRole("table", { name: table.caption });
+
+    await expect(
+      pipeline.getByRole("columnheader", { name: candidates.foundBy.column }),
+    ).toBeVisible();
+    const found = pipeline.getByRole("row", { name: /Fay Found/u });
+    await expect(
+      found.getByRole("link", { name: "SDRs from competitors" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${fixture.roleId}/sourcing?thread=${fay.threadId}`,
+    );
+    const untitled = pipeline.getByRole("row", { name: /Hal Untitled/u });
+    await expect(
+      untitled.getByRole("link", {
+        name: englishMessages.Product.Role.sourcing.threads.untitled,
+      }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${fixture.roleId}/sourcing?thread=${hal.threadId}`,
+    );
+    const imported = pipeline.getByRole("row", { name: /Gus Imported/u });
+    await expect(
+      imported.getByText(candidates.foundBy.import, { exact: true }),
+    ).toBeVisible();
+    await expect(imported.getByRole("link")).toHaveCount(0);
+    for (const name of [/Ivy Spreadsheet/u, /Jon Nowhere/u]) {
+      const row = pipeline.getByRole("row", { name });
+      await expect(row.getByText(candidates.foundBy.none)).toBeVisible();
+      await expect(row.getByRole("link")).toHaveCount(0);
+    }
+    await attachScreenshot(page, testInfo, "role-candidates-found-by-desktop");
+
+    // The slide-over repeats the line, from the row and then from the detail.
+    await region.getByRole("button", { name: "Fay Found" }).click();
+    const dialog = page.getByRole("dialog", { name: "Fay Found" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(candidates.foundBy.column)).toBeVisible();
+    await expect(
+      dialog.getByRole("link", { name: "SDRs from competitors" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${fixture.roleId}/sourcing?thread=${fay.threadId}`,
+    );
+    await expect(
+      dialog.getByRole("heading", { name: detail.pipeline.title }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("link", { name: "SDRs from competitors" }),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-candidates-found-by-sheet-light-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("fits a 390px phone without sideways scrolling or accessibility violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRoleCandidatesFixture(
+      syntheticSession.ids.memberId,
+      foundBySeeds,
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/roles/${fixture.roleId}/candidates`);
+    const region = await pipelineRegion(page);
+
+    await expect(
+      region.getByRole("link", { name: "SDRs from competitors" }),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await attachScreenshot(page, testInfo, "role-candidates-found-by-phone");
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-candidates-found-by-phone-light-axe-results",
+      page,
+      testInfo,
+    });
+
+    await region.getByRole("button", { name: "Fay Found" }).click();
+    const dialog = page.getByRole("dialog", { name: "Fay Found" });
+    await expect(
+      dialog.getByRole("link", { name: "SDRs from competitors" }),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-candidates-found-by-phone-sheet-light-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});

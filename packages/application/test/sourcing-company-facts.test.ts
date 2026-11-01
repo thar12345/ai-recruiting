@@ -31,6 +31,8 @@ import type { SourcingEmployerStint } from "../src/sourcing-profile-facts.ts";
 function facts(overrides: Partial<CompanyFactsView> = {}): CompanyFactsView {
   return {
     acquisitionStatus: null,
+    description: null,
+    descriptionObservedAt: null,
     fundingRounds: [],
     growthPctTwelveMonthToday: null,
     headcountTotal: null,
@@ -39,7 +41,8 @@ function facts(overrides: Partial<CompanyFactsView> = {}): CompanyFactsView {
     ipoOn: null,
     lastFundraiseOn: null,
     lastRoundType: null,
-    providerCompanyId: 1,
+    provider: "crust",
+    providerCompanyId: "1",
     snapshotObservedAt: "2025-12-01T00:00:00.000Z",
     totalInvestmentUsd: null,
     yearFounded: null,
@@ -66,7 +69,7 @@ describe("collectEmployerCompanyIds", () => {
       },
       { profileJson: { currentEmployment: [{ employerName: "No id" }] } },
     ]);
-    expect(ids).toEqual([1, 2, 3]);
+    expect(ids).toEqual(["1", "2", "3"]);
   });
 
   it("returns an empty array for rows with no dated companies", () => {
@@ -80,7 +83,7 @@ function stint(
   overrides: Partial<SourcingEmployerStint> = {},
 ): SourcingEmployerStint {
   return {
-    companyId: 1,
+    providerCompanyId: "1",
     earliestStart: { precision: "day", value: "2024-01-01" },
     employerName: "Acme",
     isCurrent: true,
@@ -215,7 +218,7 @@ describe("planCompanyHistoryNeeds", () => {
   };
 
   it("names a company whose categorical snapshot already passes under a while_there definition", () => {
-    const factsMap = new Map([[1, facts({ providerCompanyId: 1 })]]);
+    const factsMap = new Map([["1", facts({ providerCompanyId: "1" })]]);
     expect(
       planCompanyHistoryNeeds(
         checklistSpecWithDefinition(),
@@ -223,7 +226,7 @@ describe("planCompanyHistoryNeeds", () => {
         factsMap,
         asOf,
       ),
-    ).toEqual([1]);
+    ).toEqual(["1"]);
   });
 
   it("skips a company with no snapshot yet", () => {
@@ -239,7 +242,7 @@ describe("planCompanyHistoryNeeds", () => {
 
   it("skips a company that fails the categorical parts (no history could change that)", () => {
     const factsMap = new Map([
-      [1, facts({ acquisitionStatus: "acquired", providerCompanyId: 1 })],
+      ["1", facts({ acquisitionStatus: "acquired", providerCompanyId: "1" })],
     ]);
     expect(
       planCompanyHistoryNeeds(
@@ -265,7 +268,7 @@ describe("planCompanyHistoryNeeds", () => {
         ],
       },
     };
-    const factsMap = new Map([[1, facts({ providerCompanyId: 1 })]]);
+    const factsMap = new Map([["1", facts({ providerCompanyId: "1" })]]);
     expect(
       planCompanyHistoryNeeds(
         checklistSpecWithDefinition(),
@@ -292,8 +295,8 @@ describe("planCompanyHistoryNeeds", () => {
       },
     };
     const factsMap = new Map([
-      [1, facts({ providerCompanyId: 1 })],
-      [2, facts({ providerCompanyId: 2 })],
+      ["1", facts({ providerCompanyId: "1" })],
+      ["2", facts({ providerCompanyId: "2" })],
     ]);
     const withQuantifier = (quantifier: "any" | "current" | "past") =>
       checklistSpecWithDefinition({
@@ -319,7 +322,7 @@ describe("planCompanyHistoryNeeds", () => {
         factsMap,
         asOf,
       ),
-    ).toEqual([1]);
+    ).toEqual(["1"]);
     expect(
       planCompanyHistoryNeeds(
         withQuantifier("past"),
@@ -327,7 +330,7 @@ describe("planCompanyHistoryNeeds", () => {
         factsMap,
         asOf,
       ),
-    ).toEqual([2]);
+    ).toEqual(["2"]);
     expect(
       planCompanyHistoryNeeds(
         withQuantifier("any"),
@@ -335,7 +338,7 @@ describe("planCompanyHistoryNeeds", () => {
         factsMap,
         asOf,
       ),
-    ).toEqual([1, 2]);
+    ).toEqual(["1", "2"]);
   });
 
   it("returns nothing when every definition is measured today", () => {
@@ -360,7 +363,7 @@ describe("planCompanyHistoryNeeds", () => {
         },
       ],
     });
-    const factsMap = new Map([[1, facts({ providerCompanyId: 1 })]]);
+    const factsMap = new Map([["1", facts({ providerCompanyId: "1" })]]);
     expect(planCompanyHistoryNeeds(spec, [row], factsMap, asOf)).toEqual([]);
   });
 });
@@ -1631,6 +1634,8 @@ describe("employerDefinitionCloseness: raised within (PRO-317)", () => {
       { ...milestone, notAcquired: true },
       facts({
         acquisitionStatus: "acquired",
+        description: null,
+        descriptionObservedAt: null,
         lastFundraiseOn: "2025-06-15",
         lastRoundType: "series_c",
       }),
@@ -1931,7 +1936,7 @@ function rowFor(start: string, end: string | null = null, companyId = 1) {
   };
 }
 
-const e = (view: CompanyFactsView) => new Map([[1, view]]);
+const e = (view: CompanyFactsView) => new Map([["1", view]]);
 
 describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
   const stage = { fundingStages: ["series_c" as const] };
@@ -1948,7 +1953,7 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
         e(view),
         asOf,
       ),
-    ).toEqual([1]);
+    ).toEqual(["1"]);
     expect(
       planCompanyHistoryNeeds(
         specFor(stage),
@@ -1956,7 +1961,7 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
         e(view),
         asOf,
       ),
-    ).toEqual([1]);
+    ).toEqual(["1"]);
   });
 
   it("plans nothing when the snapshot already decides", () => {
@@ -2020,6 +2025,8 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
   it("plans nothing when the categorical part fails", () => {
     const view = facts({
       acquisitionStatus: "acquired",
+      description: null,
+      descriptionObservedAt: null,
       lastFundraiseOn: "2025-02-15",
       lastRoundType: "series_e",
     });
@@ -2054,7 +2061,7 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
         e(view),
         asOf,
       ),
-    ).toEqual([1]);
+    ).toEqual(["1"]);
   });
 
   it("plans nothing when a stage already failed while the person was there", () => {
@@ -2079,7 +2086,7 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
         e(view),
         asOf,
       ),
-    ).toEqual([1]);
+    ).toEqual(["1"]);
   });
 
   it("plans a three-month stint for a stage definition but not for a growth-only one", () => {
@@ -2094,7 +2101,7 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
         e(view),
         asOf,
       ),
-    ).toEqual([1]);
+    ).toEqual(["1"]);
     expect(
       planCompanyHistoryNeeds(
         specFor({ minHeadcountGrowthPctPerYear: 20 }),
@@ -2121,12 +2128,12 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
       facts({
         lastFundraiseOn: "2025-02-15",
         lastRoundType: "series_e",
-        providerCompanyId: id,
+        providerCompanyId: String(id),
       });
     const map = new Map([
-      [1, view(1)],
-      [2, view(2)],
-      [3, view(3)],
+      ["1", view(1)],
+      ["2", view(2)],
+      ["3", view(3)],
     ]);
     expect(
       planCompanyHistoryNeeds(
@@ -2139,7 +2146,7 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
         map,
         asOf,
       ),
-    ).toEqual([2, 3, 1]);
+    ).toEqual(["2", "3", "1"]);
   });
 });
 
@@ -2197,7 +2204,7 @@ describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
       lastRound("2025-06-15", "series_b"),
     ],
   ])("plans history for %s", (_name, predicate, view) => {
-    expect(plan(predicate, view)).toEqual([1]);
+    expect(plan(predicate, view)).toEqual(["1"]);
   });
 
   it.each([
@@ -2276,6 +2283,8 @@ describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
         { notAcquired: true },
         facts({
           acquisitionStatus: "acquired",
+          description: null,
+          descriptionObservedAt: null,
           lastFundraiseOn: "2025-06-15",
           lastRoundType: "series_d",
         }),
@@ -2296,7 +2305,7 @@ describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
       lastRoundType: "series_d",
     });
     expect(plan({ maxHeadcount: 200, minHeadcount: 50 }, view)).toEqual([]);
-    expect(plan({ maxHeadcount: 600, minHeadcount: 50 }, view)).toEqual([1]);
+    expect(plan({ maxHeadcount: 600, minHeadcount: 50 }, view)).toEqual(["1"]);
   });
 
   it("plans a while_there definition with a headcount range when the round is pending", () => {
@@ -2309,7 +2318,7 @@ describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
           lastRoundType: "series_d",
         }),
       ),
-    ).toEqual([1]);
+    ).toEqual(["1"]);
   });
 
   it("honours a current quantifier: the current employer, not a past one", () => {
@@ -2331,7 +2340,7 @@ describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
     const view = lastRound("2025-06-15", "series_d");
     expect(
       planCompanyHistoryNeeds(spec, [rowFor("2022-01")], e(view), asOf),
-    ).toEqual([1]);
+    ).toEqual(["1"]);
     expect(
       planCompanyHistoryNeeds(
         spec,
@@ -2345,9 +2354,9 @@ describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
   it("orders companies by most recent stint start first", () => {
     const view = lastRound("2025-06-15", "series_d");
     const map = new Map([
-      [1, facts({ ...view, providerCompanyId: 1 })],
-      [2, facts({ ...view, providerCompanyId: 2 })],
-      [3, facts({ ...view, providerCompanyId: 3 })],
+      ["1", facts({ ...view, providerCompanyId: "1" })],
+      ["2", facts({ ...view, providerCompanyId: "2" })],
+      ["3", facts({ ...view, providerCompanyId: "3" })],
     ]);
     expect(
       planCompanyHistoryNeeds(
@@ -2360,7 +2369,7 @@ describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
         map,
         asOf,
       ),
-    ).toEqual([2, 3, 1]);
+    ).toEqual(["2", "3", "1"]);
   });
 });
 
@@ -2379,12 +2388,12 @@ function fakeClock(startMs: number) {
 }
 
 function fakeStore(
-  initial: ReadonlyMap<number, CompanyFactsView> = new Map(),
+  initial: ReadonlyMap<string, CompanyFactsView> = new Map(),
   admit: CompanyFactsStorePort["admit"] = async () => ({
     outcome: "admitted" as const,
   }),
 ): CompanyFactsStorePort & {
-  cache: Map<number, CompanyFactsView>;
+  cache: Map<string, CompanyFactsView>;
   snapshotCalls: number;
   historyCalls: number;
 } {
@@ -2393,8 +2402,8 @@ function fakeStore(
     admit,
     cache,
     historyCalls: 0,
-    loadCompanyFacts: async (ids) => {
-      const result = new Map<number, CompanyFactsView>();
+    loadCompanyFacts: async (_provider, ids) => {
+      const result = new Map<string, CompanyFactsView>();
       for (const id of ids) {
         const value = cache.get(id);
         if (value !== undefined) result.set(id, value);
@@ -2426,7 +2435,7 @@ function fakeStore(
     },
     async reserveHistory(params) {
       const outcomes = new Map<
-        number,
+        string,
         "fresh" | "pending_elsewhere" | "reserve"
       >();
       for (const id of params.companyIds) {
@@ -2440,7 +2449,7 @@ function fakeStore(
     },
     async reserveSnapshots(params) {
       const outcomes = new Map<
-        number,
+        string,
         "fresh" | "pending_elsewhere" | "reserve"
       >();
       for (const id of params.companyIds) {
@@ -2458,7 +2467,7 @@ function fakeProvider(
 ): CompanyFactsProviderPort & { enrichCalls: number; searchCalls: number } {
   const port = {
     enrichCalls: 0,
-    async enrich(companyIds: readonly number[]) {
+    async enrich(companyIds: readonly string[]) {
       port.enrichCalls += 1;
       return {
         creditsUsedMilli: companyIds.length * 2_000,
@@ -2467,7 +2476,7 @@ function fakeProvider(
         ),
       };
     },
-    async searchByIds(companyIds: readonly number[]) {
+    async searchByIds(companyIds: readonly string[]) {
       port.searchCalls += 1;
       return {
         creditsUsedMilli: companyIds.length * 30,
@@ -2487,25 +2496,29 @@ describe("ensureCompanyFacts", () => {
     const provider = fakeProvider([
       {
         acquisitionStatus: null,
+        description: null,
         growthPctTwelveMonthToday: 10,
         headcountTotal: null,
         ipoOn: null,
         lastFundraiseOn: null,
         lastRoundType: null,
         name: null,
-        providerCompanyId: 1,
+        provider: "crust",
+        providerCompanyId: "1",
         totalInvestmentUsd: null,
         yearFounded: 2018,
       },
       {
         acquisitionStatus: null,
+        description: null,
         growthPctTwelveMonthToday: 15,
         headcountTotal: null,
         ipoOn: null,
         lastFundraiseOn: null,
         lastRoundType: null,
         name: null,
-        providerCompanyId: 2,
+        provider: "crust",
+        providerCompanyId: "2",
         totalInvestmentUsd: null,
         yearFounded: 2019,
       },
@@ -2514,7 +2527,7 @@ describe("ensureCompanyFacts", () => {
     const result = await ensureCompanyFacts({
       claimToken: "token",
       clock: fakeClock(0),
-      companyIds: [1, 2],
+      companyIds: ["1", "2"],
       deadline: new Date(60_000),
       jobId: "job",
       planHistory: () => [],
@@ -2525,7 +2538,7 @@ describe("ensureCompanyFacts", () => {
 
     expect(result.snapshotCalls).toBe(1);
     expect(result.facts.size).toBe(2);
-    expect(result.facts.get(1)?.growthPctTwelveMonthToday).toBe(10);
+    expect(result.facts.get("1")?.growthPctTwelveMonthToday).toBe(10);
     expect(result.companyCreditsUsedMilli).toBe(2 * 30);
     expect(provider.searchCalls).toBe(1);
     expect(result.budgetExhausted).toBe(false);
@@ -2535,9 +2548,9 @@ describe("ensureCompanyFacts", () => {
     const store = fakeStore(
       new Map([
         [
-          1,
+          "1",
           facts({
-            providerCompanyId: 1,
+            providerCompanyId: "1",
             snapshotObservedAt: "2026-01-01T00:00:00.000Z",
           }),
         ],
@@ -2548,7 +2561,7 @@ describe("ensureCompanyFacts", () => {
     const result = await ensureCompanyFacts({
       claimToken: "token",
       clock: fakeClock(0),
-      companyIds: [1],
+      companyIds: ["1"],
       deadline: new Date(60_000),
       jobId: "job",
       planHistory: () => [],
@@ -2559,7 +2572,7 @@ describe("ensureCompanyFacts", () => {
 
     expect(result.snapshotCalls).toBe(0);
     expect(provider.searchCalls).toBe(0);
-    expect(result.facts.get(1)).toBeDefined();
+    expect(result.facts.get("1")).toBeDefined();
   });
 
   it("fetches history only for the ids planHistory names, after snapshots are loaded", async () => {
@@ -2568,13 +2581,15 @@ describe("ensureCompanyFacts", () => {
       [
         {
           acquisitionStatus: null,
+          description: null,
           growthPctTwelveMonthToday: null,
           headcountTotal: null,
           ipoOn: null,
           lastFundraiseOn: null,
           lastRoundType: null,
           name: null,
-          providerCompanyId: 1,
+          provider: "crust",
+          providerCompanyId: "1",
           totalInvestmentUsd: null,
           yearFounded: 2018,
         },
@@ -2585,31 +2600,31 @@ describe("ensureCompanyFacts", () => {
             { headcount: 100, observedOn: "2024-01-01" },
             { headcount: 150, observedOn: "2026-01-01" },
           ],
-          providerCompanyId: 1,
+          providerCompanyId: "1",
           rounds: [],
         },
       ],
     );
 
-    let plannedWith: readonly number[] = [];
+    let plannedWith: readonly string[] = [];
     const result = await ensureCompanyFacts({
       claimToken: "token",
       clock: fakeClock(0),
-      companyIds: [1],
+      companyIds: ["1"],
       deadline: new Date(60_000),
       jobId: "job",
       planHistory: (factsMap) => {
         plannedWith = [...factsMap.keys()];
-        return [1];
+        return ["1"];
       },
       provider,
       runId: "run",
       store,
     });
 
-    expect(plannedWith).toEqual([1]);
+    expect(plannedWith).toEqual(["1"]);
     expect(result.historyCalls).toBe(1);
-    expect(result.facts.get(1)?.history).toHaveLength(2);
+    expect(result.facts.get("1")?.history).toHaveLength(2);
     expect(result.companyCreditsUsedMilli).toBe(30 + 2_000);
   });
 
@@ -2620,7 +2635,7 @@ describe("ensureCompanyFacts", () => {
     const result = await ensureCompanyFacts({
       claimToken: "token",
       clock: fakeClock(120_000),
-      companyIds: [1],
+      companyIds: ["1"],
       deadline: new Date(60_000),
       jobId: "job",
       planHistory: () => [],
@@ -2642,7 +2657,7 @@ describe("ensureCompanyFacts", () => {
     const result = await ensureCompanyFacts({
       claimToken: "token",
       clock: fakeClock(0),
-      companyIds: [1],
+      companyIds: ["1"],
       deadline: new Date(60_000),
       jobId: "job",
       planHistory: () => [],
@@ -2660,13 +2675,15 @@ describe("ensureCompanyFacts", () => {
     function snapshot(providerCompanyId: number): CompanySnapshotWrite {
       return {
         acquisitionStatus: null,
+        description: null,
         growthPctTwelveMonthToday: 10,
         headcountTotal: null,
         ipoOn: null,
         lastFundraiseOn: null,
         lastRoundType: null,
         name: null,
-        providerCompanyId,
+        provider: "crust",
+        providerCompanyId: String(providerCompanyId),
         totalInvestmentUsd: null,
         yearFounded: 2018,
       };
@@ -2681,7 +2698,7 @@ describe("ensureCompanyFacts", () => {
         budgetMilli: 90,
         claimToken: "token",
         clock: fakeClock(0),
-        companyIds: [1, 2, 3, 4],
+        companyIds: ["1", "2", "3", "4"],
         deadline: new Date(60_000),
         jobId: "job",
         planHistory: () => [],
@@ -2692,7 +2709,7 @@ describe("ensureCompanyFacts", () => {
       });
 
       expect(provider.searchCalls).toBe(2);
-      expect([...result.facts.keys()].sort()).toEqual([1, 2, 3]);
+      expect([...result.facts.keys()].sort()).toEqual(["1", "2", "3"]);
       expect(result.companyCreditsUsedMilli).toBe(90);
       expect(result.budgetExhausted).toBe(true);
     });
@@ -2705,10 +2722,10 @@ describe("ensureCompanyFacts", () => {
         budgetMilli: 29,
         claimToken: "token",
         clock: fakeClock(0),
-        companyIds: [1],
+        companyIds: ["1"],
         deadline: new Date(60_000),
         jobId: "job",
-        planHistory: () => [1],
+        planHistory: () => ["1"],
         provider,
         runId: "run",
         store,
@@ -2723,9 +2740,9 @@ describe("ensureCompanyFacts", () => {
 
     it("charges a batch whose spend the provider never reported at its worst case", async () => {
       const store = fakeStore();
-      const searchByIds = vi.fn(async (companyIds: readonly number[]) => ({
+      const searchByIds = vi.fn(async (companyIds: readonly string[]) => ({
         creditsUsedMilli: null,
-        results: companyIds.map(snapshot),
+        results: companyIds.map((id) => snapshot(Number(id))),
       }));
       const provider: CompanyFactsProviderPort = {
         enrich: vi.fn(),
@@ -2736,7 +2753,7 @@ describe("ensureCompanyFacts", () => {
         budgetMilli: 60,
         claimToken: "token",
         clock: fakeClock(0),
-        companyIds: [1, 2, 3],
+        companyIds: ["1", "2", "3"],
         deadline: new Date(60_000),
         jobId: "job",
         planHistory: () => [],
@@ -2749,15 +2766,15 @@ describe("ensureCompanyFacts", () => {
       // The first batch of two is charged 60 milli although the provider
       // reported nothing, so the third company cannot be afforded.
       expect(searchByIds).toHaveBeenCalledTimes(1);
-      expect(result.facts.has(3)).toBe(false);
+      expect(result.facts.has("3")).toBe(false);
       expect(result.budgetExhausted).toBe(true);
     });
 
     it("lets later batches through when reported spend stays under the worst case", async () => {
       const store = fakeStore();
-      const searchByIds = vi.fn(async (companyIds: readonly number[]) => ({
+      const searchByIds = vi.fn(async (companyIds: readonly string[]) => ({
         creditsUsedMilli: 0,
-        results: companyIds.map(snapshot),
+        results: companyIds.map((id) => snapshot(Number(id))),
       }));
       const provider: CompanyFactsProviderPort = {
         enrich: vi.fn(),
@@ -2768,7 +2785,7 @@ describe("ensureCompanyFacts", () => {
         budgetMilli: 60,
         claimToken: "token",
         clock: fakeClock(0),
-        companyIds: [1, 2, 3, 4],
+        companyIds: ["1", "2", "3", "4"],
         deadline: new Date(60_000),
         jobId: "job",
         planHistory: () => [],
@@ -2790,7 +2807,7 @@ describe("ensureCompanyFacts", () => {
         [snapshot(1)],
         [1, 2, 3].map((id) => ({
           history: [{ headcount: 100, observedOn: "2024-01-01" }],
-          providerCompanyId: id,
+          providerCompanyId: String(id),
           rounds: [],
         })),
       );
@@ -2800,17 +2817,17 @@ describe("ensureCompanyFacts", () => {
         budgetMilli: 4_030,
         claimToken: "token",
         clock: fakeClock(0),
-        companyIds: [1],
+        companyIds: ["1"],
         deadline: new Date(60_000),
         jobId: "job",
-        planHistory: () => [1, 2, 3],
+        planHistory: () => ["1", "2", "3"],
         provider,
         runId: "run",
         store,
       });
 
       expect(reserveHistory).toHaveBeenCalledTimes(1);
-      expect(reserveHistory.mock.calls[0]![0].companyIds).toEqual([1, 2]);
+      expect(reserveHistory.mock.calls[0]![0].companyIds).toEqual(["1", "2"]);
       expect(provider.enrichCalls).toBe(1);
       expect(result.companyCreditsUsedMilli).toBe(30 + 4_000);
       expect(result.budgetExhausted).toBe(true);
@@ -2823,7 +2840,7 @@ describe("ensureCompanyFacts", () => {
         [1, 2, 3].map(snapshot),
         [1, 2, 3].map((id) => ({
           history: [{ headcount: 100, observedOn: "2024-01-01" }],
-          providerCompanyId: id,
+          providerCompanyId: String(id),
           rounds: [],
         })),
       );
@@ -2834,20 +2851,20 @@ describe("ensureCompanyFacts", () => {
         budgetMilli: 6_100,
         claimToken: "token",
         clock: fakeClock(0),
-        companyIds: [1, 2, 3],
+        companyIds: ["1", "2", "3"],
         deadline: new Date(60_000),
         historyReserveMilli: 3_000,
         jobId: "job",
-        planHistory: () => [1, 2, 3],
+        planHistory: () => ["1", "2", "3"],
         provider,
         runId: "run",
         store,
       });
 
       expect(provider.searchCalls).toBe(1);
-      expect([...result.facts.keys()].sort()).toEqual([1, 2, 3]);
+      expect([...result.facts.keys()].sort()).toEqual(["1", "2", "3"]);
       expect(reserveHistory).toHaveBeenCalledTimes(1);
-      expect(reserveHistory.mock.calls[0]![0].companyIds).toEqual([1]);
+      expect(reserveHistory.mock.calls[0]![0].companyIds).toEqual(["1"]);
       expect(result.companyCreditsUsedMilli).toBe(90 + 2_000);
       expect(result.budgetExhausted).toBe(true);
     });
@@ -2861,11 +2878,11 @@ describe("ensureCompanyFacts", () => {
         budgetMilli: 27_000,
         claimToken: "token",
         clock: fakeClock(0),
-        companyIds: [1, 2],
+        companyIds: ["1", "2"],
         deadline: new Date(60_000),
         historyReserveMilli: 27_000,
         jobId: "job",
-        planHistory: () => [1, 2],
+        planHistory: () => ["1", "2"],
         provider,
         runId: "run",
         store,
@@ -2881,7 +2898,7 @@ describe("ensureCompanyFacts", () => {
       const provider = fakeProvider([1].map(snapshot), [
         {
           history: [{ headcount: 100, observedOn: "2024-01-01" }],
-          providerCompanyId: 1,
+          providerCompanyId: "1",
           rounds: [],
         },
       ]);
@@ -2889,11 +2906,11 @@ describe("ensureCompanyFacts", () => {
       await ensureCompanyFacts({
         claimToken: "token",
         clock: fakeClock(0),
-        companyIds: [1],
+        companyIds: ["1"],
         deadline: new Date(60_000),
         historyReserveMilli: 1_000_000,
         jobId: "job",
-        planHistory: () => [1],
+        planHistory: () => ["1"],
         provider,
         runId: "run",
         store: fakeStore(),
@@ -2950,7 +2967,7 @@ describe("ensureCompanyFacts", () => {
           ids.map(undatedForStint),
           ids.map((id) => ({
             history: [],
-            providerCompanyId: id,
+            providerCompanyId: String(id),
             rounds: [],
           })),
         );
@@ -2959,7 +2976,7 @@ describe("ensureCompanyFacts", () => {
           budgetMilli,
           claimToken: "token",
           clock: fakeClock(0),
-          companyIds: ids,
+          companyIds: ids.map(String),
           deadline: new Date(60_000),
           historyReserveMilli,
           jobId: "job",
@@ -3044,7 +3061,7 @@ describe("ensureCompanyFacts", () => {
           ids.map(laterStage),
           ids.map((id) => ({
             history: [],
-            providerCompanyId: id,
+            providerCompanyId: String(id),
             rounds: [],
           })),
         );
@@ -3053,7 +3070,7 @@ describe("ensureCompanyFacts", () => {
           budgetMilli,
           claimToken: "token",
           clock: fakeClock(0),
-          companyIds: ids,
+          companyIds: ids.map(String),
           deadline: new Date(60_000),
           historyReserveMilli,
           jobId: "job",
@@ -3089,7 +3106,7 @@ describe("ensureCompanyFacts", () => {
         [1, 2, 3].map(snapshot),
         [1, 2, 3].map((id) => ({
           history: [{ headcount: 100, observedOn: "2024-01-01" }],
-          providerCompanyId: id,
+          providerCompanyId: String(id),
           rounds: [],
         })),
       );
@@ -3099,10 +3116,10 @@ describe("ensureCompanyFacts", () => {
           budgetMilli,
           claimToken: "token",
           clock: fakeClock(0),
-          companyIds: [1, 2, 3],
+          companyIds: ["1", "2", "3"],
           deadline: new Date(60_000),
           jobId: "job",
-          planHistory: () => [1, 2, 3],
+          planHistory: () => ["1", "2", "3"],
           provider,
           runId: "run",
           store: fakeStore(),

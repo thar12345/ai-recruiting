@@ -164,7 +164,7 @@ Door rules:
 | `lock_version` compare-and-swap                                 | The caller passes `p_expected_lock_version`. A mismatch returns `conflict`.                                                                                                                                        |
 | `app.idempotency_records`                                       | Insert with `on conflict (scope, idempotency_key) do nothing`, then reread `for update`. The unique claim is the lock. A different hash is `idempotency_conflict`. A completed record replays its stored response. |
 | Claim token and lease on `app.job_runs`                         | Claim locks the row. A live lease returns `busy`. Heartbeat and complete require the token and an unexpired lease, otherwise `claim_lost`. The same columns fence outbox rows and provider effects.                |
-| Partial unique indexes                                          | "One active" rules such as `ai_prompt_versions_one_active_idx`, `sequence_enrollments_one_active_idx`, `sourcing_runs_one_active_crust_idx`, `review_actions_one_terminal_idx`.                                    |
+| Partial unique indexes                                          | "One active" rules such as `ai_prompt_versions_one_active_idx`, `sequence_enrollments_one_active_idx`, `sourcing_runs_one_active_search_idx`, `review_actions_one_terminal_idx`.                                   |
 
 No migration uses `serializable` or `repeatable read`. Prisma runs at
 `ReadCommitted`. `retryPublicationSerialization` in
@@ -288,6 +288,29 @@ granted but never written to a release. `scripts/dataset/classification.ts`
 requires the live column grants and `<table>_dataset_reader_select` policies to
 equal the file, and refuses any table-level grant to the role. `pnpm local:health`
 runs the check.
+
+The export reads only classified columns, in one repeatable-read snapshot, and
+fails loudly rather than export what it does not recognise:
+
+- A decision judged under a projection version outside
+  `trainingDatasetAcceptedProjectionVersions` (`[1]`) fails the export with a
+  count, unless `--accept-projection-mismatch` is passed. The manifest
+  (`formatVersion 2`) records `projectionVersions` and `acceptProjectionMismatch`,
+  and the ledger's `selection_json` carries both, so no column was added.
+  Manifest format 1 bundles still parse and verify.
+- `rootCompletenessSql` counts terminal decisions by `as_of` whose result, run,
+  strategy version, Candidacy or Role is missing. The root query and
+  `private.load_candidate_decision_lineage` both inner join, so parity cannot
+  show such a decision. A non-zero count fails a production export and a dry
+  run, and is recorded as `rootIncompleteDecisions`.
+- A decision-context version, strategy `filters_json` top-level key, checklist
+  evidence version or profile schema version the redaction rules do not know
+  throws an `unrecognized_*` code, which the failure line names.
+- `pnpm check:training-export` seeds the local stack with Crust-era and Exa-era
+  decisions through the production doors, dry-runs the export as the dataset
+  reader, verifies the bundle and reads the coverage report per run source. It
+  runs in the Database workflow after `pnpm db:test`, takes no connection option
+  and refuses anything but the pinned local database.
 
 ## Known gaps
 

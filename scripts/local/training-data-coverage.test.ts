@@ -13,11 +13,15 @@ import {
   readDecisionFacts,
   readLabelSamples,
   readLineageFacts,
+  readRootIncompleteCount,
+  readSourceRunCounts,
   readSuccessCounts,
   renderCriteria,
   renderReport,
+  renderSources,
   runTrainingDataCoverageCli,
   summarizeCoverage,
+  summarizeSources,
   type CoverageOptions,
   type DecisionFact,
   type JoinedDecision,
@@ -61,6 +65,7 @@ function decision(
     hasCorrections: false,
     hasStructuredReason: false,
     reviewActionId: id,
+    source: "crust_search",
     ...overrides,
   };
 }
@@ -106,7 +111,9 @@ function meta(overrides: Partial<ReportMeta> = {}): ReportMeta {
     asOf: now,
     criteria: evaluateCriteria([], [], zeroCounts()),
     period: "week",
+    rootIncomplete: 0,
     since: new Date("2026-10-05T00:00:00.000Z"),
+    sources: [],
     totalDecisions: 0,
     unlinked: 0,
     ...overrides,
@@ -369,6 +376,7 @@ test("reads decision facts through the consent helper, corrections and approval 
         has_context: true,
         has_corrections: false,
         review_action_id: "d1",
+        source: "crust_search",
       },
       {
         action: "reject",
@@ -378,6 +386,7 @@ test("reads decision facts through the consent helper, corrections and approval 
         has_context: false,
         has_corrections: true,
         review_action_id: "d2",
+        source: "exa_search",
       },
     ],
   }));
@@ -387,7 +396,16 @@ test("reads decision facts through the consent helper, corrections and approval 
   assert.match(sql, /app\.criterion_verdict_corrections/u);
   assert.match(sql, /kind = 'cpl_approval'/u);
   assert.match(sql, /action in \('approve', 'reject'\)/u);
+  assert.match(
+    sql,
+    /join app\.sourcing_runs run on run\.id = result\.sourcing_run_id/u,
+  );
+  assert.match(sql, /run\.source::text as source/u);
   assert.deepEqual(client.calls[0]!.parameters, [since.toISOString()]);
+  assert.deepEqual(
+    facts.map((fact) => fact.source),
+    ["crust_search", "exa_search"],
+  );
   assert.equal(facts[0]!.hasApprovalTags, true);
   assert.equal(
     facts[1]!.hasApprovalTags,
@@ -811,6 +829,7 @@ test("reads the structured reasons and the judge link in the decision and lineag
         has_corrections: false,
         has_structured_reason: true,
         review_action_id: "d1",
+        source: "exa_search",
       },
     ],
   }));
@@ -852,4 +871,196 @@ test("reads the structured reasons and the judge link in the decision and lineag
     doorSql,
     /post_intro_state in \(\s*'scheduled', 'interviewing', 'offer'/u,
   );
+});
+
+// ---------------------------------------------------------------------------
+// Per-source coverage and root completeness
+// ---------------------------------------------------------------------------
+
+test("reads completed runs and their retained hidden samples per source with criterion 5a's rules", async () => {
+  const since = new Date("2026-10-05T00:00:00.000Z");
+  const asOf = new Date("2026-10-14T12:00:00.000Z");
+  const client = fakeClient(() => ({
+    rows: [
+      {
+        completed: "2",
+        hidden_samples: "9",
+        meeting: "1",
+        short: "1",
+        source: "crust_search",
+        undrawn: "0",
+      },
+      {
+        completed: "1",
+        hidden_samples: "3",
+        meeting: "0",
+        short: "1",
+        source: "exa_search",
+        undrawn: "0",
+      },
+    ],
+  }));
+  const counts = await readSourceRunCounts(client, since, asOf);
+  assert.deepEqual(counts, [
+    {
+      completed: 2,
+      hiddenSamples: 9,
+      meeting: 1,
+      short: 1,
+      source: "crust_search",
+      undrawn: 0,
+    },
+    {
+      completed: 1,
+      hiddenSamples: 3,
+      meeting: 0,
+      short: 1,
+      source: "exa_search",
+      undrawn: 0,
+    },
+  ]);
+  const { sql, parameters } = client.calls[0]!;
+  assert.match(sql, /group by run\.source/u);
+  assert.match(sql, /sample_kind = 'hidden_random'/u);
+  assert.match(sql, /retain_until > \$2::timestamptz/u);
+  assert.deepEqual(parameters, [since.toISOString(), asOf.toISOString(), 5]);
+  assert.deepEqual(
+    await readSourceRunCounts(
+      fakeClient(() => ({ rows: [] })),
+      since,
+      asOf,
+    ),
+    [],
+  );
+});
+
+test("counts terminal decisions with a broken chain, reading the left joins", async () => {
+  const since = new Date("2026-10-05T00:00:00.000Z");
+  const client = fakeClient(() => ({ rows: [{ incomplete: "3" }] }));
+  assert.equal(await readRootIncompleteCount(client, since), 3);
+  const { sql, parameters } = client.calls[0]!;
+  for (const needle of [
+    "left join app.sourcing_run_results result",
+    "left join app.roles role_row",
+    "left join app.sourcing_runs run",
+    "left join app.strategy_versions strategy_version",
+    "left join app.candidacies candidacy",
+    "result.id is null",
+  ]) {
+    assert.ok(sql.includes(needle), needle);
+  }
+  assert.deepEqual(parameters, [since.toISOString()]);
+  assert.equal(
+    await readRootIncompleteCount(
+      fakeClient(() => ({ rows: [] })),
+      since,
+    ),
+    0,
+  );
+});
+
+test("summarises decisions, judged corrections and hidden samples by run source", () => {
+  const decisions = [
+    decision("c1", "2026-10-06T10:00:00.000Z", { action: "approve" }),
+    decision("c2", "2026-10-06T11:00:00.000Z", {
+      action: "reject",
+      hasCorrections: true,
+    }),
+    decision("e1", "2026-10-07T10:00:00.000Z", {
+      action: "approve",
+      hasCorrections: true,
+      source: "exa_search",
+    }),
+  ];
+  const joined: JoinedDecision[] = decisions.map((entry) => ({
+    ...entry,
+    lineage: lineage(entry.reviewActionId, {
+      judged: entry.reviewActionId !== "c1",
+    }),
+  }));
+  const sources = summarizeSources(decisions, joined, [
+    {
+      completed: 1,
+      hiddenSamples: 7,
+      meeting: 1,
+      short: 0,
+      source: "exa_search",
+      undrawn: 0,
+    },
+    {
+      completed: 1,
+      hiddenSamples: 0,
+      meeting: 0,
+      short: 0,
+      source: "candidate_csv",
+      undrawn: 1,
+    },
+  ]);
+  assert.deepEqual(
+    sources.map((entry) => [
+      entry.source,
+      entry.decisions,
+      entry.approvals,
+      entry.judgedDecisions,
+      entry.correctedJudgedDecisions,
+      entry.hiddenSamples,
+    ]),
+    [
+      ["candidate_csv", 0, 0, 0, 0, 0],
+      ["crust_search", 2, 1, 1, 1, 0],
+      ["exa_search", 1, 1, 1, 1, 7],
+    ],
+  );
+});
+
+test("prints one block per source and the root completeness line, content free", () => {
+  const sources = summarizeSources(
+    [decision("e1", "2026-10-07T10:00:00.000Z", { source: "exa_search" })],
+    [],
+    [
+      {
+        completed: 1,
+        hiddenSamples: 6,
+        meeting: 1,
+        short: 0,
+        source: "exa_search",
+        undrawn: 0,
+      },
+      {
+        completed: 1,
+        hiddenSamples: 5,
+        meeting: 1,
+        short: 0,
+        source: "crust_search",
+        undrawn: 0,
+      },
+    ],
+  );
+  const lines = renderSources(sources, 0);
+  assert.equal(lines.filter((entry) => entry.startsWith("Source ")).length, 2);
+  assert.ok(lines.includes("Source crust_search"));
+  assert.ok(lines.includes("Source exa_search"));
+  assert.deepEqual(
+    lines.filter((entry) => entry.includes("hidden samples retained")),
+    ["  hidden samples retained: 5", "  hidden samples retained: 6"],
+  );
+  assert.ok(
+    lines.some((entry) => entry.startsWith("Root completeness: 0 terminal")),
+  );
+  assert.doesNotThrow(() => assertContentFree(lines));
+  assert.match(
+    renderSources([], 2).join("\n"),
+    /No run sources in this window[\s\S]*Root completeness: 2 terminal decisions[\s\S]*dry run stops/u,
+  );
+  const report = renderReport(
+    summarizeCoverage(
+      [],
+      [],
+      [],
+      { period: "week", since: new Date("2026-10-05T00:00:00.000Z") },
+      now,
+    ),
+    meta({ rootIncomplete: 0, sources }),
+  );
+  assert.ok(report.includes("Source exa_search"));
 });

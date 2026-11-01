@@ -821,8 +821,8 @@ test("blank-subject staging bridge requires prepared maintenance aliases and clo
     "Select staging serving deployments",
   );
   for (const source of [
-    'test "${TARGET_SCHEMA_HEAD}" = "20261030230042"',
-    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261030202059"',
+    'test "${TARGET_SCHEMA_HEAD}" = "20261101021046"',
+    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261101021046"',
     'test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"',
     "pnpm db:hosted:provision -- staging --verify-slack-contract-bridge",
     'test "${PREVIOUS_WEB_DEPLOYMENT_ID}" = "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"',
@@ -909,6 +909,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "APP_VERSION",
     "CONTACT_ENRICHMENT_ENABLED",
     "CRUSTDATA_API_KEY",
+    "EXA_API_KEY",
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
     "INNGEST_SIGNING_KEY",
@@ -974,6 +975,12 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.match(
     deployment,
     /CRUSTDATA_API_KEY: \$\{\{ secrets[.]CRUSTDATA_API_KEY \}\}/u,
+  );
+  assert.match(deployment, /EXA_API_KEY: \$\{\{ secrets[.]EXA_API_KEY \}\}/u);
+  assert.equal(
+    workflow.match(/EXA_API_KEY/gu)?.length,
+    workflow.match(/CRUSTDATA_API_KEY/gu)?.length,
+    "Exa is passed in exactly the places Crust is",
   );
   assert.match(
     deployment,
@@ -1238,6 +1245,7 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     preflight,
     /CRUSTDATA_API_KEY: \$\{\{ secrets[.]CRUSTDATA_API_KEY \}\}/u,
   );
+  assert.match(preflight, /EXA_API_KEY: \$\{\{ secrets[.]EXA_API_KEY \}\}/u);
   assert.match(
     preflight,
     /SND06_INACTIVE_CAMPAIGN_ENABLED: \$\{\{ vars[.]SND06_INACTIVE_CAMPAIGN_ENABLED \}\}/u,

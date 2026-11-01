@@ -19,6 +19,7 @@ import type {
   LinkedInImportActionErrorCode,
   LinkedInImportActionState,
 } from "@/features/roles/linkedin-import-action-state";
+import { isSourcingThreadLocked } from "@/features/roles/sourcing-view-model";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
@@ -157,6 +158,9 @@ async function requestImport(
       : failed("not-found");
   }
   const snapshot = workspace.snapshot;
+  // A chat made with the previous search cannot pin an import: the database
+  // door knows nothing of the lock, so a Crust-era checklist would pass it.
+  if (isSourcingThreadLocked(snapshot)) return failed("locked");
   if (
     snapshot.strategyId === null ||
     snapshot.currentVersionId === null ||

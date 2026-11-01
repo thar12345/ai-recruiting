@@ -1,74 +1,123 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { waitForLandmark } from "./landmarks";
 
-const threads = englishMessages.Product.Role.sourcing.threads;
+const sourcing = englishMessages.Product.Role.sourcing;
+const threads = sourcing.threads;
 
-/** The trigger's accessible name for a chat (PRO-366). The viewed chat's
- * title, or its title with the work in flight added, fills `chat`. */
-export function chatSelectorLabel(chat: string): string {
-  return threads.selectorLabel.replace("{chat}", chat);
-}
-
-/** The Sourcing tab's chat selector: the chat menu trigger, the options
- * button and New chat. */
-export function chatSelector(page: Page): Locator {
-  return page.locator('[data-slot="sourcing-chat-selector"]');
-}
-
-/** The button that opens the chat menu, whichever chat is viewed. */
-export function chatMenuTrigger(page: Page): Locator {
-  return chatSelector(page).getByRole("button", { name: /^Chat: /u });
-}
-
-/** Waits until `chat` is the chat on the trigger. Chats with the same title
- * are told apart by the URL, so a spec that has two of them checks that too. */
-export async function expectViewedChat(
-  page: Page,
-  chat: string,
-): Promise<void> {
-  await expect(
-    chatSelector(page).getByRole("button", {
-      name: chatSelectorLabel(chat),
+/** The Sourcing tab's own region, once it is in the live document. Scope every
+ * page-wide text assertion that follows a load through it: the streaming
+ * container that can still hold a second copy of the markup is outside this
+ * landmark (see `waitForLandmark`). */
+export function sourcingWorkspace(page: Page): Promise<Locator> {
+  return waitForLandmark(
+    page.getByRole("region", {
       exact: true,
+      name: sourcing.chat.title,
     }),
-  ).toBeVisible();
+  );
 }
 
-/** An item of the open chat menu, by the chat's accessible name. */
-export function chatMenuItem(page: Page, name: string): Locator {
-  return page.getByRole("menuitem", { name, exact: true });
+/** The chat list: the desktop column, or the drawer while it is open. The
+ * column is hidden below the `lg` breakpoint and a role query leaves hidden
+ * elements out, so exactly one list matches at any width. */
+export function chatList(page: Page): Locator {
+  return page.getByRole("navigation", { exact: true, name: threads.navLabel });
 }
 
-export async function openChatMenu(page: Page): Promise<void> {
-  await chatMenuTrigger(page).click();
-  await expect(page.getByRole("menu")).toBeVisible();
+/** A chat's link in the list, by its title as the list shows it. */
+export function chatLink(page: Page, title: string): Locator {
+  return chatList(page).getByRole("link", { exact: true, name: title });
 }
 
-export async function closeChatMenu(page: Page): Promise<void> {
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
+/** A chat's link while it has work in flight, which the list names as such. */
+export function runningChatLink(page: Page, title: string): Locator {
+  return chatList(page).getByRole("link", {
+    exact: true,
+    name: threads.running.replace("{title}", title),
+  });
 }
 
-/** Opens the chat menu and chooses the open chat `title`. */
-export async function openChat(page: Page, title: string): Promise<void> {
-  await openChatMenu(page);
-  await chatMenuItem(page, title).click();
+/** The New persona button of the list. */
+export function newPersonaButton(page: Page): Locator {
+  return chatList(page).getByRole("button", {
+    exact: true,
+    name: threads.new,
+  });
 }
 
-/** Opens the chat menu, asserts that only `title` is marked as the current
- * page, and closes it again. */
-export async function expectMenuMarksViewed(
+/** A chat's options button, which opens its Rename and Close menu. */
+export function chatOptionsButton(page: Page, title: string): Locator {
+  return chatList(page).getByRole("button", {
+    exact: true,
+    name: threads.menuLabel.replace("{title}", title),
+  });
+}
+
+/** Waits until `title` is the chat the list marks as current. Chats with the
+ * same title are told apart by the URL, so a spec that has two of them checks
+ * that too. */
+export async function expectViewedChat(
   page: Page,
   title: string,
 ): Promise<void> {
-  await openChatMenu(page);
-  await expect(
-    page.locator('[role="menuitem"][aria-current="page"]'),
-  ).toHaveCount(1);
-  await expect(chatMenuItem(page, title)).toHaveAttribute(
-    "aria-current",
-    "page",
+  await expect(chatLink(page, title)).toHaveAttribute("aria-current", "page");
+}
+
+/** Opens the open chat `title` from the list and waits until it is current. */
+export async function openChat(page: Page, title: string): Promise<void> {
+  await chatLink(page, title).click();
+  await expectViewedChat(page, title);
+}
+
+/** The strip that opens the chat list as a drawer below the `lg` breakpoint. */
+export function drawerStrip(page: Page): Locator {
+  return page.getByRole("button", { name: /^Open chat list: / });
+}
+
+/** The chat's transcript log. */
+export function transcript(page: Page): Locator {
+  return page.getByRole("log", { name: sourcing.chat.transcriptLabel });
+}
+
+/** The composer's textarea. */
+export function composer(page: Page): Locator {
+  return page.getByLabel(sourcing.chat.inputLabel, { exact: true });
+}
+
+/** The Send button of the composer. */
+export function sendButton(page: Page): Locator {
+  return page.getByRole("button", { exact: true, name: sourcing.chat.send });
+}
+
+/** The Stop button that replaces Send while a turn is in flight. */
+export function stopButton(page: Page): Locator {
+  return page.getByRole("button", { exact: true, name: sourcing.chat.stop });
+}
+
+/** Sends `message` through the composer and waits for the request door's own
+ * answer, so a reload that follows reads a page that includes the turn. */
+export async function sendMessage(
+  page: Page,
+  roleId: string,
+  message: string,
+): Promise<void> {
+  await composer(page).fill(message);
+  const answered = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith(`/roles/${roleId}/sourcing`),
   );
-  await closeChatMenu(page);
+  await sendButton(page).click();
+  expect((await answered).ok()).toBe(true);
+}
+
+/** True when the page scrolls sideways. */
+export function hasHorizontalOverflow(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  );
 }

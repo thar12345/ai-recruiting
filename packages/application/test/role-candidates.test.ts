@@ -134,6 +134,7 @@ describe("loadRoleCandidateDetail", () => {
         currentCompanyName: "Northwind",
         currentState: "surfaced",
         currentTitle: "Staff Engineer",
+        foundBy: null,
         fullName: "Ada Pipeline",
         headline: null,
         history: Object.freeze([

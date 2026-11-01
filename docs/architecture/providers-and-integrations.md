@@ -14,6 +14,7 @@ exceptions in web.
 | Crustdata company search and enrich         | In: company facts, headcount, funding.                                                                                                                  | Find companies, company facts.                                             | `crust/company-cohort-search.ts`, `company-search-by-ids.ts`, `company-enrich.ts`, `./crust`                                                   | same                                                                                                                                          | Key only.                                                                                                             | `FakeSourcingFindCompanies`                                                                                      | Synthetic.                                                                                                                                |
 | Crustdata contact enrich                    | In: personal email and deliverability. Business emails and phones are discarded.                                                                        | Campaign member enrichment.                                                | `outreach/crust/`, `./outreach/crust`                                                                                                          | same                                                                                                                                          | `CONTACT_ENRICHMENT_ENABLED=1` and key, plus database admission.                                                      | `FakeContactEnrichmentProvider` (shares the pure contract parser)                                                | Documented synthetic base plus one sanitized observed projection.                                                                         |
 | Crustdata account                           | In: capability grants, credit balance.                                                                                                                  | Publication enrichment discovery.                                          | `crust/account*.ts`, `outreach/crust/account*.ts`, `./crust/account-contract`                                                                  | same                                                                                                                                          | Key only, behind a shared probe lease.                                                                                | `FakeCrustCapabilityDiscovery`                                                                                   | None.                                                                                                                                     |
+| Exa people and company search               | In: person entities with work and education history, company entities, cost, request id.                                                                | Sourcing runs (scan pages and company facts), chat company lookup.         | `exa/`, `./exa`, `./exa/contract`, composed in `apps/workflows/src/lib/exa-sourcing-search.ts`                                                 | `EXA_API_KEY`                                                                                                                                 | Key only.                                                                                                             | `FakeExaPeopleSearch`, `FakeExaCompanySearch` (share the pure contract parser)                                   | Synthetic rows shaped after planning probes (`test/fixtures/exa/`).                                                                       |
 | Instantly                                   | Out: campaigns, sequences, leads, webhook registration, replies, done-for-you orders, account config. In: accounts, warm-up, plan, jobs, email history. | Sending, Triage reply send.                                                | `outreach/instantly/`, `./outreach/instantly`                                                                                                  | `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET` (set together)                                                                                | `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` plus narrower gates. See [outreach-and-sending.md](outreach-and-sending.md). | `FakeSendingInfrastructureProvider`, `FakeOutreachSendProvider`, `FakeReplySyncProvider`, `FakeSendingReplyPort` | Files in `test/fixtures/instantly/`. Documented ones are marked, the rest are sanitized and checked by `test/instantly-fixtures.test.ts`. |
 | Instantly webhooks                          | In: send, bounce, reply, completion, not-interested events.                                                                                             | Webhook intake.                                                            | Route `apps/workflows/src/app/api/webhooks/instantly/[connectionPublicId]/handler.ts`, contract `packages/contracts/src/instantly-webhooks.ts` | `INSTANTLY_WEBHOOK_SECRET`                                                                                                                    | Secret present, else 503.                                                                                             | `InMemoryWebhookInbox`                                                                                           | `webhook-event-types.json`.                                                                                                               |
 | OpenAI Responses                            | Out: prompts, transcripts, profiles, replies. In: structured JSON, token usage.                                                                         | All AI capabilities. See [ai-platform.md](ai-platform.md).                 | `role-brain/`, `company-brain/`, `campaign-copy/`, `sourcing-chat/`, `sourcing-judgement/`, `triage/`, each with an `openai` subpath           | `OPENAI_API_KEY`                                                                                                                              | Key. Triage also needs `TRIAGE_CLASSIFIER_ENABLED=1`.                                                                 | One fake per port, such as `FakeSourcingChatAgent`, `FakeReplyClassifier`                                        | Synthetic evaluation corpora in `test/fixtures/`.                                                                                         |
@@ -31,6 +32,15 @@ Rate and credit handling in code:
   cooldown (`packages/integrations/src/crust/metadata.ts`). Database gates
   `app.sourcing_endpoint_call_gates`, `app.crust_token_rate_gate` and
   `app.enrichment_call_gate` pace calls. A body size cap applies.
+- Exa: `costDollars.total` becomes `costMicroUsd`, `requestId` is kept when it
+  is a safe token, and a 429 `Retry-After` in whole seconds becomes
+  `retryAfterMs` with no jitter (`packages/integrations/src/exa/contract.ts`).
+  A body size cap applies. Exa documents no idempotency key, so a lost response
+  after dispatch is `ambiguous`. The adapter reports spend and holds no cap; the
+  scan holds the dollar cap and the pacing gate (see
+  [sourcing-runs.md](sourcing-runs.md)). A 429 on a people search settles the
+  page `provider_rate_limited` and records a cooldown, held for at most an hour
+  though the adapter reads up to a day.
 - Instantly: `Retry-After` parsing in `outreach/instantly/retry-after.ts` and a
   status taxonomy in `outreach/execution.ts`. A paid order's 408, 5xx or malformed
   answer becomes `provider_mutation_unconfirmed`.
@@ -45,7 +55,7 @@ Rate and credit handling in code:
   `outreach-ports.ts`, `contact-enrichment-port.ts`, `crust-capabilities.ts`,
   `slack-port.ts`, `sourcing-run-search-port.ts`, `sourcing-resolve-port.ts`,
   `sourcing-explore-values-port.ts`, `sourcing-find-companies-port.ts` and
-  `sourcing-people-preview-port.ts`. Extractor and drafter ports sit in their
+  `sourcing-people-preview-port.ts` and `sourcing-company-lookup-port.ts`. Extractor and drafter ports sit in their
   feature modules. The application layer also owns the `unavailable*` constants for
   several ports.
 - Adapters implement those ports. The package reads no configuration. The key,
@@ -119,7 +129,7 @@ Rate and credit handling in code:
   Slack gate is `1`. Release-only values never enter a runtime.
 - Web holds `SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN`, `INNGEST_EVENT_KEY`,
   `DATABASE_URL`, the service tokens and the Supabase publishable key. OpenAI,
-  Crust, Instantly, the Inngest signing keys and `SLACK_CORE_MEMBER_USER_IDS` are
+  Crust, Exa, Instantly, the Inngest signing keys and `SLACK_CORE_MEMBER_USER_IDS` are
   workflows only. Lists: `WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES` and
   `WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES` in `packages/config/src/internal/runtime-env.ts`.
 - Provider-free policy: `packages/config/src/provider-free-test.ts` classifies
@@ -129,14 +139,20 @@ Rate and credit handling in code:
 - Cloud agent sessions blank provider credentials through
   `scripts/claude-cloud/session-start.sh`.
 - Local `.env.example` leaves every provider key blank. Manual paid probes use
-  `scripts/providers/crustdata-probe.ts` and need separate authorization.
+  `scripts/providers/crustdata-probe.ts` and need separate authorization. That
+  probe reads the Crustdata key through `@provena/config/crust-probe`; the local
+  canary and eval recorder read the Exa key through
+  `@provena/config/exa-probe`. Each reads the process environment and never
+  prints the key.
 
 ## Data residency of provider data
 
 - Sourcing: `app.sourcing_search_receipts` and `sourcing_search_receipt_rows` hold
   restricted normalized receipts. Provider cursors are kept privately and never
   followed automatically. Profiles go to `person_profile_snapshots`,
-  `sourcing_search_profile_references` and `sourcing_search_quarantines`. Company
+  `sourcing_search_profile_references` and `sourcing_search_quarantines`. Exa
+  scan rows are suppression-checked before storage: a suppressed person leaves
+  no row, only a count, and quarantines keep reason counts, not values. Company
   data goes to `company_facts`, `company_headcount_history` and
   `company_funding_rounds`. Snapshots referenced only by hidden results are
   redacted after a retention window.

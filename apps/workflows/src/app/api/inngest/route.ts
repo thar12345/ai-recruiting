@@ -34,10 +34,12 @@ import {
 } from "@provena/integrations/sourcing-chat/openai";
 import {
   unavailableSourcingProfileJudge,
+  type SourcingEvidenceWarningSink,
   type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
 import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
+import { workflowsLogger } from "../../../observability";
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
@@ -51,6 +53,7 @@ import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run"
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
+import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createLinkedInProfileEnrich } from "../../../lib/linkedin-profile-enrich";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
@@ -180,6 +183,20 @@ function createHandlers(config: WorkflowsConfig) {
       : createOpenAISourcingProfileJudge(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
+  // The scan takes the people search and the company lookup; the chat agent
+  // takes the company lookup (PRO-484).
+  const exaSourcing = createExaSourcingPorts(config);
+  // A degraded judge evidence pass leaves a closed code and identifiers only.
+  const warnSourcingEvidence: SourcingEvidenceWarningSink = (warning) => {
+    workflowsLogger.warn(
+      {
+        code: warning.code,
+        job_id: warning.jobId,
+        lookups_made: warning.lookupsMade,
+      },
+      "sourcing_evidence_degraded",
+    );
+  };
   const sourcingCompanyFactsProvider = createSourcingCompanyFacts(config);
   // S3 (PRO-302): `ensureCompanyFacts`'s own in-process admission wait needs
   // a real timer, not an Inngest step -- it runs inside one `step.run` and
@@ -312,6 +329,8 @@ function createHandlers(config: WorkflowsConfig) {
   );
   return {
     database,
+    // Handed back so a test can read which adapters were composed.
+    exaSourcing,
     handlers: serve({
       client,
       functions: [
@@ -424,6 +443,7 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createRespondSourcingChat(client, database, sourcingChatAgent, {
           companyFacts: sourcingCompanyFacts,
+          companyLookup: exaSourcing.companyLookup,
           explore: sourcingChatExplore,
           findCompanies: sourcingChatFindCompanies,
           preview: sourcingChatPreview,
@@ -435,6 +455,12 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           sourcingRunSearch,
           sourcingCompanyFacts,
+          {
+            companyLookup: exaSourcing.companyLookup,
+            search: exaSourcing.peopleSearch,
+            store: database,
+            warn: warnSourcingEvidence,
+          },
         ),
         createImportLinkedInProfiles(
           client,
@@ -442,7 +468,13 @@ function createHandlers(config: WorkflowsConfig) {
           linkedInProfileEnrich,
           sourcingCompanyFacts,
         ),
-        createEvaluateSourcingRun(client, database, sourcingProfileJudge),
+        createEvaluateSourcingRun(
+          client,
+          database,
+          sourcingProfileJudge,
+          sourcingCompanyFacts.store,
+          warnSourcingEvidence,
+        ),
         createRescoreSourcingRun(client, database, sourcingCompanyFacts),
         createAcceptReply(
           client,

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import {
@@ -8,55 +7,96 @@ import {
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
-  type SourcingExploreValuesPort,
-  type SourcingFindCompaniesPort,
-  type SourcingPeoplePreviewPort,
-  type SourcingResolvePort,
+  type SourcingChatToolExecutorPort,
+  type SourcingCompanyLookupCompany,
+  type SourcingCompanyLookupOutcome,
+  type SourcingCompanyLookupPort,
 } from "@provena/application";
-import { sourcingSearchSpecSchema } from "@provena/contracts";
 
-import { createSourcingCanaryCreditLedger } from "./sourcing-canary-core.js";
 import {
-  anonymizeProviderProfile,
+  fixtureRoundsOf,
   recordedToolRoundsFromWire,
+  sanitizeCompanyLookupResult,
   toolsUsedByRounds,
   webSearchCallStatuses,
   type CapturedToolRound,
 } from "./sourcing-chat-eval-capture.js";
-import { composeLocalCompanyFacts } from "./sourcing-local-company-facts.js";
-import { alwaysAdmittingSourcingChatToolExecutorPort } from "./sourcing-local-tools.js";
 import type { SourcingChatWireExchange } from "./sourcing-turn-harness.js";
+import { evaluationFixtureCases } from "./sourcing-turn-test-support.js";
 
 /**
  * The capture is proven against the real executor: every tool answer below is
- * the string `createSourcingChatToolExecutor` actually produces, wrapped in the
- * wire items the OpenAI adapter actually sends and reads, so a change to a
- * tool's answer shape fails here rather than in a paid recording run.
+ * the string `createSourcingChatToolExecutor` actually produces for the
+ * search-provider turn, wrapped in the wire items the OpenAI adapter actually
+ * sends and reads, so a change to the lookup's answer shape fails here rather
+ * than in a paid recording run.
  */
 
-const clock = { now: () => new Date("2026-09-28T00:00:00.000Z") };
+const clock = { now: () => new Date("2026-10-31T00:00:00.000Z") };
 
-interface ExecutorPorts {
-  readonly explore?: SourcingExploreValuesPort;
-  readonly findCompanies?: SourcingFindCompaniesPort;
-  readonly preview?: SourcingPeoplePreviewPort;
-  readonly resolve?: SourcingResolvePort;
-  readonly companyFacts?: ReturnType<typeof composeLocalCompanyFacts>;
-  readonly baseSpec?: ReturnType<typeof sourcingSearchSpecSchema.parse> | null;
+const port: SourcingChatToolExecutorPort = Object.freeze({
+  admitSourcingChatLookup: async () =>
+    Object.freeze({ outcome: "admitted" as const }),
+  recordSourcingChatTurnProgress: async () =>
+    Object.freeze({ outcome: "recorded" as const }),
+});
+
+function company(
+  id: string,
+  name: string,
+  overrides: Partial<SourcingCompanyLookupCompany> = {},
+): SourcingCompanyLookupCompany {
+  return {
+    description: null,
+    foundedYear: 2018,
+    fundingTotalUsd: 12_000_000,
+    headcount: 120,
+    headquarters: {
+      address: "1 Synthetic Street",
+      city: "Synthetic City",
+      country: "Nowhere",
+      postalCode: "00000",
+    },
+    latestRound: { amountUsd: 9_000_000, date: "2024-05-01", name: "Series A" },
+    name,
+    providerCompanyId: id,
+    ...overrides,
+  };
 }
 
-function executor(ports: ExecutorPorts) {
+function accepted(
+  companies: readonly SourcingCompanyLookupCompany[],
+  costMicroUsd: number | null = 7_000,
+): SourcingCompanyLookupOutcome {
+  return {
+    dispatched: true,
+    metadata: { costMicroUsd, requestId: null, retryAfterMs: null },
+    outcome: "accepted",
+    value: companies,
+  };
+}
+
+function executor(lookup: SourcingCompanyLookupPort) {
   return createSourcingChatToolExecutor({
-    baseSpec: ports.baseSpec ?? null,
+    baseSpec: null,
     baseVersionEstimated: false,
     claim: { claimToken: "claim", jobId: "job" },
     clock,
-    companyFacts: ports.companyFacts?.ports ?? null,
-    explore: ports.explore ?? unavailableSourcingExploreValues,
-    findCompanies: ports.findCompanies ?? unavailableSourcingFindCompanies,
-    port: alwaysAdmittingSourcingChatToolExecutorPort,
-    preview: ports.preview ?? unavailableSourcingPeoplePreview,
-    resolve: ports.resolve ?? unavailableSourcingResolve,
+    companyFacts: null,
+    companyLookup: lookup,
+    exaAdmission: {
+      admitExaCompanyLookup: async () => ({
+        admissionId: "admission",
+        outcome: "admitted" as const,
+      }),
+      recordExaCompanyLookupCooldown: async () => undefined,
+    },
+    explore: unavailableSourcingExploreValues,
+    findCompanies: unavailableSourcingFindCompanies,
+    port,
+    preview: unavailableSourcingPeoplePreview,
+    resolve: unavailableSourcingResolve,
+    v6: true,
   });
 }
 
@@ -108,459 +148,153 @@ async function wireFor(
   ];
 }
 
-const rawPerson = {
-  basic_profile: {
-    current_title: "Senior Account Executive",
-    headline: "Real Headline @ Real Employer",
-    location: "Chicago, IL",
-    name: "Real Personname",
-    profile_picture_permalink: "https://real.example/p.jpg",
-  },
-  crustdata_person_id: "real-provider-person-id",
-  education: {
-    schools: [
-      {
-        degree: "BA Economics",
-        end_year: 2014,
-        name: "Real University",
-        start_year: 2010,
-      },
-    ],
-  },
-  experience: {
-    employment_details: {
-      current: [
-        {
-          crustdata_company_id: 123_456,
-          name: "Real Employer",
-          start_date: "2023-05-01T00:00:00Z",
-          title: "Senior Account Executive",
-        },
-      ],
-      past: [
-        {
-          crustdata_company_id: 654_321,
-          end_date: "2023-04-01T00:00:00Z",
-          name: "Real Former Employer",
-          start_date: "2019-01-01T00:00:00Z",
-          title: "Account Executive",
-        },
-      ],
-    },
-  },
-  social_handles: {
-    professional_network_identifier: {
-      profile_url: "https://www.linkedin.com/in/real-personname",
-    },
-  },
-};
-
 describe("recordedToolRoundsFromWire", () => {
-  it("records a company resolve with its grounded matches and drops the fields the fixture has no place for", async () => {
+  it("records a company lookup with the companies the model saw and what the provider charged", async () => {
     const toolExecutor = executor({
-      resolve: {
-        ...unavailableSourcingResolve,
-        resolveCompanies: async (names: readonly string[]) => ({
-          outcome: "answered" as const,
-          results: names.map((query) => ({
-            droppedCount: 0,
-            matches:
-              query === "Nowhere Inc"
-                ? []
-                : [
-                    {
-                      companyId: 700_101,
-                      confidence: 0.95,
-                      domain: "ramp.com",
-                      name: "Ramp",
-                    },
-                  ],
-            query,
-          })),
-        }),
-      },
+      lookup: async () =>
+        accepted([
+          company("synthetic-company-1", "Northwind Synthetic"),
+          company("synthetic-company-2", "Contoso Synthetic", {
+            headquarters: null,
+            latestRound: null,
+          }),
+        ]),
+      provider: "exa",
     });
     const exchanges = await wireFor(toolExecutor, [
       {
-        arguments: { kind: "company", queries: ["Ramp", "Nowhere Inc"] },
-        name: "resolve",
+        arguments: { numResults: 5, query: "spend management software" },
+        name: "company_lookup",
       },
     ]);
     const rounds = recordedToolRoundsFromWire(exchanges, {
-      previewProfiles: [],
+      lookupCosts: [7_000],
     });
     assert.deepEqual(rounds, [
       {
-        calls: [{ kind: "company", queries: ["Ramp", "Nowhere Inc"] }],
+        calls: [{ numResults: 5, query: "spend management software" }],
         exchange: 0,
         results: [
           {
-            matches: [
+            companies: [
               {
-                companyId: 700_101,
-                confidence: 0.95,
-                domain: "ramp.com",
-                name: "Ramp",
+                foundedYear: 2018,
+                fundingTotalUsd: 12_000_000,
+                headcount: 120,
+                // The executor shows the model the city and country only.
+                headquarters: {
+                  address: null,
+                  city: "Synthetic City",
+                  country: "Nowhere",
+                  postalCode: null,
+                },
+                latestRound: {
+                  amountUsd: 9_000_000,
+                  date: "2024-05-01",
+                  name: "Series A",
+                },
+                name: "Northwind Synthetic",
+                providerCompanyId: "synthetic-company-1",
+              },
+              {
+                foundedYear: 2018,
+                fundingTotalUsd: 12_000_000,
+                headcount: 120,
+                headquarters: null,
+                latestRound: null,
+                name: "Contoso Synthetic",
+                providerCompanyId: "synthetic-company-2",
               },
             ],
-            query: "Ramp",
+            costMicroUsd: 7_000,
           },
-          { matches: [], query: "Nowhere Inc" },
         ],
-        tool: "resolve",
+        tool: "company_lookup",
       },
     ]);
   });
 
-  it("records a non-company resolve as its queries with no matches, since a suggestion is not a company", async () => {
+  it("records parallel lookups of one response as one round, each with its own cost", async () => {
+    let call = 0;
     const toolExecutor = executor({
-      resolve: {
-        ...unavailableSourcingResolve,
-        suggestValues: async () => ({
-          outcome: "answered" as const,
-          results: [{ field: "title", suggestions: ["Sales Development Rep"] }],
-        }),
+      lookup: async () => {
+        call += 1;
+        return accepted([company(`synthetic-company-${call}`, `Name ${call}`)]);
       },
+      provider: "exa",
     });
-    const rounds = recordedToolRoundsFromWire(
-      await wireFor(toolExecutor, [
-        { arguments: { kind: "title", queries: ["sdr"] }, name: "resolve" },
-      ]),
-      { previewProfiles: [] },
-    );
-    assert.deepEqual(rounds[0]?.results, [{ matches: [], query: "sdr" }]);
-  });
-
-  it("records a preview with its anonymised sample, and no result for a call the provider never answered", async () => {
-    const toolExecutor = executor({
-      preview: {
-        provider: "crust" as const,
-        previewPeople: async () => ({
-          creditsUsedMilli: 300,
-          dispatched: true as const,
-          outcome: "accepted" as const,
-          profiles: [rawPerson],
-          remarks: [
-            {
-              code: "condition_eliminates_all",
-              hint: "Drop the location filter.",
-              matchesWithout: 842,
-              message: "A condition removes every result.",
-              path: "filters.conditions[1]",
-            },
-          ],
-          totalCount: 0,
-          totalCountRelation: null,
-        }),
-      },
-    });
-    const spec = {
-      filters: [
-        {
-          companyIds: null,
-          field: "current_seniority",
-          max: null,
-          min: null,
-          mode: "include",
-          radiusKm: null,
-          values: ["Senior"],
-        },
-      ],
-      ranking: [],
-      sort: "stable",
-    };
-    const previews: unknown[][] = [];
     const exchanges = await wireFor(toolExecutor, [
-      { arguments: { sample: 3, spec }, name: "preview_people" },
-      // Refused before the provider: an ungrounded company id.
-      {
-        arguments: {
-          sample: 3,
-          spec: {
-            ...spec,
-            filters: [
-              {
-                ...spec.filters[0],
-                companyIds: [999_999],
-                field: "past_company",
-                values: ["X"],
-              },
-            ],
-          },
-        },
-        name: "preview_people",
-      },
+      { arguments: { numResults: 3, query: "first" }, name: "company_lookup" },
+      { arguments: { numResults: 4, query: "second" }, name: "company_lookup" },
     ]);
-    previews.push([anonymizeProviderProfile(rawPerson, "case", 0)]);
     const rounds = recordedToolRoundsFromWire(exchanges, {
-      previewProfiles: previews,
+      lookupCosts: [7_000, null],
     });
     assert.equal(rounds.length, 1);
-    const round = rounds[0]!;
-    assert.equal(round.tool, "preview_people");
-    // Both calls are recorded so the replay refuses the second exactly as the
-    // live run did, but only the answered one has a result.
-    assert.equal(round.calls.length, 2);
-    assert.equal(round.results.length, 1);
-    assert.deepEqual(
-      { ...(round.results[0] as Record<string, unknown>), profiles: "elided" },
-      {
-        matchCount: 0,
-        matchCountRelation: null,
-        profiles: "elided",
-        remarks: [
-          {
-            code: "condition_eliminates_all",
-            hint: "Drop the location filter.",
-            matchesWithout: 842,
-            message: "A condition removes every result.",
-            path: "filters.conditions[1]",
-          },
-        ],
-      },
-    );
-  });
-
-  it("records every explore call positionally, including an unsupported field", async () => {
-    const toolExecutor = executor({
-      explore: {
-        exploreValues: async () => ({
-          outcome: "answered" as const,
-          values: ["Founding Account Executive", "Account Executive"],
-        }),
-      },
-    });
-    const rounds = recordedToolRoundsFromWire(
-      await wireFor(toolExecutor, [
-        {
-          arguments: { field: "current_title", query: "founding" },
-          name: "explore_values",
-        },
-        {
-          arguments: { field: "years_of_experience", query: null },
-          name: "explore_values",
-        },
-      ]),
-      { previewProfiles: [] },
-    );
-    const round = rounds[0]!;
-    assert.deepEqual(round.calls, [
-      { field: "current_title", query: "founding" },
-      { field: "years_of_experience", query: null },
+    assert.deepEqual(rounds[0]?.calls, [
+      { numResults: 3, query: "first" },
+      { numResults: 4, query: "second" },
     ]);
-    assert.equal(round.results.length, 2);
-    assert.deepEqual(round.results[0], {
-      values: ["Founding Account Executive", "Account Executive"],
-    });
-    assert.equal(
-      (round.results[1] as { status: string }).status,
-      "unsupported_field",
-    );
-    assert(
-      Array.isArray(
-        (round.results[1] as { supportedFields: unknown }).supportedFields,
-      ),
-    );
-  });
-
-  it("records find_companies rows as the model saw them, with the pipe-named company already dropped", async () => {
-    const toolExecutor = executor({
-      findCompanies: {
-        provider: "crust" as const,
-        findCompanies: async () => ({
-          companies: [
-            {
-              acquisitionStatus: null,
-              companyId: 900_411,
-              growth12mPercent: 300,
-              growth3mPercent: 60,
-              growth6mPercent: 120,
-              headcount: 45,
-              lastFundingRoundType: "series_a",
-              lastFundraiseOn: "2026-06-01",
-              name: "Synthetic Newly Funded Co",
-            },
-            {
-              acquisitionStatus: null,
-              companyId: 900_412,
-              growth12mPercent: 10,
-              growth3mPercent: 1,
-              growth6mPercent: 2,
-              headcount: 10,
-              lastFundingRoundType: null,
-              lastFundraiseOn: null,
-              name: "Synthetic Pipe | Tagline",
-            },
-          ],
-          creditsUsedMilli: 750,
-          dispatched: true as const,
-          droppedCount: 0,
-          outcome: "accepted" as const,
-          totalCount: 4_753,
-        }),
-      },
-    });
-    const filters = [
-      { field: "last_fundraise", max: null, min: "2026-03-01", values: null },
-    ];
-    const rounds = recordedToolRoundsFromWire(
-      await wireFor(toolExecutor, [
-        { arguments: { filters, limit: 10 }, name: "find_companies" },
-      ]),
-      { previewProfiles: [] },
-    );
-    const result = rounds[0]?.results[0] as {
-      companies: { companyId: number }[];
-      totalCount: number;
-    };
-    assert.deepEqual(rounds[0]?.calls, [{ filters, limit: 10 }]);
     assert.deepEqual(
-      result.companies.map((company) => company.companyId),
-      [900_411],
+      (rounds[0]?.results as { costMicroUsd: number | null }[]).map(
+        (result) => result.costMicroUsd,
+      ),
+      [7_000, null],
     );
-    assert.equal(result.totalCount, 4_753);
   });
 
-  it("records an estimate with the measured spend its answer does not carry", async () => {
-    const facts = composeLocalCompanyFacts(
-      {
-        enrich: async () => ({ creditsUsedMilli: 0, results: [] }),
-        searchByIds: async (ids: readonly number[]) => ({
-          creditsUsedMilli: ids.length * 30,
-          results: ids.map((id) => ({
-            acquisitionStatus: null,
-            growthPctTwelveMonthToday: 25,
-            headcountTotal: null,
-            ipoOn: null,
-            lastFundraiseOn: null,
-            lastRoundType: null,
-            name: null,
-            providerCompanyId: id,
-            totalInvestmentUsd: 30_000_000,
-            yearFounded: 2015,
-          })),
-        }),
-      },
-      createSourcingCanaryCreditLedger(50),
-      { now: clock.now, sleep: async () => undefined },
-    );
+  it("leaves out a lookup nothing answered: a refused provider, an invalid call and the cap", async () => {
     const toolExecutor = executor({
-      companyFacts: facts,
-      preview: {
-        provider: "crust" as const,
-        previewPeople: async () => ({
-          creditsUsedMilli: 3_000,
-          dispatched: true as const,
-          outcome: "accepted" as const,
-          profiles: [rawPerson],
-          remarks: [],
-          totalCount: 1,
-          totalCountRelation: null,
-        }),
-      },
+      lookup: async (request) =>
+        request.query === "refused"
+          ? {
+              dispatched: false,
+              errorCode: "provider_credits_exhausted",
+              metadata: {
+                costMicroUsd: null,
+                requestId: null,
+                retryAfterMs: null,
+              },
+              outcome: "failed",
+              retryable: false,
+            }
+          : accepted([company("synthetic-company-1", "Northwind Synthetic")]),
+      provider: "exa",
     });
-    const spec = {
-      definitions: [
-        {
-          id: "hg",
-          kind: "company_class",
-          name: "High growth",
-          predicate: {
-            foundedAfter: null,
-            measured: "today",
-            minHeadcountGrowthPctPerYear: 10,
-            minTotalRaisedUsd: 0,
-            notAcquired: false,
-            notPublic: false,
-          },
-        },
-      ],
-      filters: [
-        {
-          companyIds: null,
-          field: "current_title",
-          max: null,
-          min: null,
-          mode: "include",
-          radiusKm: null,
-          values: ["Account Executive"],
-        },
-      ],
-      kind: "checklist",
-      notes: { answers: [], assumptions: [] },
-      ranking: [],
-      requirements: [
-        {
-          allowance: { max: null, min: null },
-          id: "r1",
-          label: "High growth",
-          origin: "member",
-          rule: {
-            definitionId: "hg",
-            kind: "employer_definition",
-            quantifier: "any",
-          },
-        },
-      ],
-      schemaVersion: 1,
-      sort: "stable",
-    };
-    const rounds = recordedToolRoundsFromWire(
-      await wireFor(toolExecutor, [
-        { arguments: { spec }, name: "estimate_checklist" },
-      ]),
+    const exchanges = await wireFor(toolExecutor, [
       {
-        estimates: [
-          {
-            companyCreditsMilli: 60,
-            peopleCreditsMilli: 3_000,
-            scannedCount: 1,
-          },
-        ],
-        previewProfiles: [],
+        arguments: { numResults: 3, query: "refused" },
+        name: "company_lookup",
       },
-    );
-    assert.equal(rounds[0]?.tool, "estimate_checklist");
-    assert.deepEqual(rounds[0]?.calls, [{ spec }]);
-    const estimate = rounds[0]?.results[0] as Record<string, unknown>;
-    assert.equal(estimate["sampleSize"], 1);
-    assert.equal(typeof estimate["matchCount"], "number");
-    assert.equal(estimate["peopleCreditsMilli"], 3_000);
-    assert.equal(estimate["companyCreditsMilli"], 60);
-    assert.equal(estimate["scannedCount"], 1);
+      {
+        arguments: { numResults: 99, query: "invalid" },
+        name: "company_lookup",
+      },
+      {
+        arguments: { numResults: 3, query: "answered" },
+        name: "company_lookup",
+      },
+    ]);
+    const rounds = recordedToolRoundsFromWire(exchanges, {
+      lookupCosts: [7_000],
+    });
+    assert.equal(rounds.length, 1);
+    assert.deepEqual(rounds[0]?.calls, [{ numResults: 3, query: "answered" }]);
+    assert.equal(rounds[0]?.results.length, 1);
   });
 
-  it("records hosted web searches first, then each function tool's calls together, in first-use order", async () => {
+  it("records hosted web searches first, for the scratch file only, then the lookups", async () => {
     const toolExecutor = executor({
-      resolve: {
-        ...unavailableSourcingResolve,
-        resolveCompanies: async (names: readonly string[]) => ({
-          outcome: "answered" as const,
-          results: names.map((query) => ({
-            droppedCount: 0,
-            matches: [],
-            query,
-          })),
-        }),
-      },
-      explore: {
-        exploreValues: async () => ({
-          outcome: "answered" as const,
-          values: ["Marketing"],
-        }),
-      },
+      lookup: async () =>
+        accepted([company("synthetic-company-1", "Northwind")]),
+      provider: "exa",
     });
     const exchanges = await wireFor(
       toolExecutor,
       [
         {
-          arguments: { field: "current_function", query: null },
-          name: "explore_values",
-        },
-        { arguments: { kind: "company", queries: ["Acme"] }, name: "resolve" },
-        {
-          arguments: { field: "current_seniority", query: null },
-          name: "explore_values",
+          arguments: { numResults: 3, query: "northwind" },
+          name: "company_lookup",
         },
       ],
       [
@@ -586,11 +320,11 @@ describe("recordedToolRoundsFromWire", () => {
       ],
     );
     const rounds = recordedToolRoundsFromWire(exchanges, {
-      previewProfiles: [],
+      lookupCosts: [7_000],
     });
     assert.deepEqual(
       rounds.map((round) => round.tool),
-      ["web_search", "explore_values", "resolve"],
+      ["web_search", "company_lookup"],
     );
     assert.deepEqual(rounds[0], {
       calls: [{ query: "ones to watch list" }],
@@ -600,21 +334,51 @@ describe("recordedToolRoundsFromWire", () => {
       ],
       tool: "web_search",
     });
-    // Both explore calls of the round travel together.
-    assert.equal(rounds[1]?.calls.length, 2);
     assert.deepEqual(toolsUsedByRounds(rounds), [
       "web_search",
-      "explore_values",
-      "resolve",
+      "company_lookup",
+    ]);
+
+    // The fixture holds the lookups only, without the wire index.
+    const forFixture = fixtureRoundsOf(rounds);
+    assert.deepEqual(
+      forFixture.map((round) => round.tool),
+      ["company_lookup"],
+    );
+    assert.equal("exchange" in (forFixture[0] ?? {}), false);
+    assert.deepEqual(Object.keys(forFixture[0] ?? {}).sort(), [
+      "calls",
+      "results",
+      "tool",
     ]);
   });
 
   it("numbers each round by the exchange that carried it, so one response's rounds can be replayed as one", () => {
-    const call = (name: string, args: unknown, id: string) => ({
+    const call = (args: unknown, id: string) => ({
       arguments: JSON.stringify(args),
       call_id: id,
-      name,
+      name: "company_lookup",
       type: "function_call",
+    });
+    const answer = (id: string) => ({
+      call_id: id,
+      output: JSON.stringify({
+        untrustedToolResult: {
+          companies: [
+            {
+              foundedYear: null,
+              fundingTotalUsd: null,
+              headcount: null,
+              headquarters: null,
+              latestRound: null,
+              name: `Name ${id}`,
+              providerCompanyId: `synthetic-${id}`,
+            },
+          ],
+          droppedCount: 0,
+        },
+      }),
+      type: "function_call_output",
     });
     const rounds = recordedToolRoundsFromWire(
       [
@@ -622,37 +386,29 @@ describe("recordedToolRoundsFromWire", () => {
           request: { input: [] },
           response: {
             output: [
-              call("resolve", { kind: "company", queries: ["Acme"] }, "a"),
-              call(
-                "explore_values",
-                { field: "current_function", query: null },
-                "b",
-              ),
+              call({ numResults: 1, query: "a" }, "a"),
+              call({ numResults: 1, query: "b" }, "b"),
             ],
           },
         },
         {
-          request: { input: [] },
+          request: { input: [answer("a"), answer("b")] },
           response: {
-            output: [
-              call(
-                "explore_values",
-                { field: "current_seniority", query: null },
-                "c",
-              ),
-            ],
+            output: [call({ numResults: 1, query: "c" }, "c")],
           },
         },
-        { request: { input: [] }, response: { output: [] } },
+        {
+          request: { input: [answer("a"), answer("b"), answer("c")] },
+          response: { output: [] },
+        },
       ],
-      { previewProfiles: [] },
+      { lookupCosts: [1, 2, 3] },
     );
     assert.deepEqual(
-      rounds.map((round) => [round.tool, round.exchange]),
+      rounds.map((round) => [round.tool, round.exchange, round.calls.length]),
       [
-        ["resolve", 0],
-        ["explore_values", 0],
-        ["explore_values", 1],
+        ["company_lookup", 0, 2],
+        ["company_lookup", 1, 1],
       ],
     );
   });
@@ -666,7 +422,7 @@ describe("recordedToolRoundsFromWire", () => {
             response: { output: [{ content: [], type: "message" }] },
           },
         ],
-        { previewProfiles: [] },
+        { lookupCosts: [] },
       ),
       [],
     );
@@ -682,16 +438,71 @@ describe("recordedToolRoundsFromWire", () => {
               {
                 arguments: "{not json",
                 call_id: "call-0",
-                name: "resolve",
+                name: "company_lookup",
                 type: "function_call",
               },
             ],
           },
         },
       ],
-      { previewProfiles: [] },
+      { lookupCosts: [] },
     );
     assert.deepEqual(rounds, []);
+  });
+});
+
+describe("sanitizeCompanyLookupResult", () => {
+  const base = {
+    foundedYear: 2018,
+    fundingTotalUsd: 12_000_000,
+    headcount: 120,
+    headquarters: { city: "Synthetic City", country: "Nowhere" },
+    latestRound: { amountUsd: 1, date: "2024-05-01", name: "Series A" },
+    name: "Northwind Synthetic",
+    providerCompanyId: "synthetic-company-1",
+  };
+
+  it("keeps the company id and name as the provider gave them", () => {
+    const sanitized = sanitizeCompanyLookupResult(base);
+    assert.equal(sanitized.providerCompanyId, "synthetic-company-1");
+    assert.equal(sanitized.name, "Northwind Synthetic");
+    assert.equal(sanitized.headquarters?.address, null);
+    assert.equal(sanitized.headquarters?.postalCode, null);
+  });
+
+  it("refuses a field that looks like a person, naming the field and never its value", () => {
+    for (const key of [
+      "founders",
+      "people",
+      "employees",
+      "linkedinUrl",
+      "contactEmail",
+      "personName",
+      "ceo",
+    ]) {
+      assert.throws(
+        () =>
+          sanitizeCompanyLookupResult({ ...base, [key]: "Real Personname" }),
+        (error: unknown) =>
+          error instanceof Error &&
+          error.message.includes(key) &&
+          !error.message.includes("Real Personname"),
+        key,
+      );
+    }
+  });
+
+  it("refuses any other field the fixture does not hold", () => {
+    assert.throws(
+      () => sanitizeCompanyLookupResult({ ...base, websiteTraffic: 12 }),
+      /websiteTraffic/u,
+    );
+  });
+
+  it("refuses a value that is not a company", () => {
+    for (const value of [null, "company", 3, [], { name: "No id" }]) {
+      assert.throws(() => sanitizeCompanyLookupResult(value));
+    }
   });
 });
 
@@ -758,292 +569,44 @@ describe("webSearchCallStatuses", () => {
   });
 });
 
-describe("anonymizeProviderProfile", () => {
-  it("replaces every identifier and keeps the title, the dated career shape and the coarse location", () => {
-    const anonymised = anonymizeProviderProfile(rawPerson, "case", 0);
-    const serialized = JSON.stringify(anonymised);
-    for (const leaked of [
-      "Real Personname",
-      "real-personname",
-      "real-provider-person-id",
-      "Real Headline",
-      "Real Employer",
-      "Real Former Employer",
-      "Real University",
-      "real.example",
-      "123456",
-      "654321",
-    ]) {
-      assert(!serialized.includes(leaked), `leaked ${leaked}`);
-    }
-    const record = anonymised as {
-      basic_profile: { current_title: string; location: string; name: string };
-      crustdata_person_id: string;
-      experience: {
-        employment_details: {
-          current: {
-            crustdata_company_id: number;
-            start_date: string;
-            title: string;
-          }[];
-          past: { end_date: string; title: string }[];
-        };
-      };
-    };
-    assert.equal(
-      record.basic_profile.current_title,
-      "Senior Account Executive",
-    );
-    assert.equal(record.basic_profile.location, "Chicago, IL");
-    assert.match(record.basic_profile.name, /^Synthetic Recorded Sample 1$/u);
-    assert.match(record.crustdata_person_id, /^crust-synthetic-eval-case-1$/u);
-    const current = record.experience.employment_details.current[0]!;
-    assert.equal(current.start_date, "2023-05-01T00:00:00Z");
-    assert.equal(current.title, "Senior Account Executive");
-    assert(current.crustdata_company_id >= 900_000);
-    assert.equal(
-      record.experience.employment_details.past[0]?.end_date,
-      "2023-04-01T00:00:00Z",
-    );
-  });
-
-  it("gives distinct samples distinct identities, and one employer one stand-in within a sample", () => {
-    const first = anonymizeProviderProfile(rawPerson, "case", 0) as {
-      crustdata_person_id: string;
-    };
-    const second = anonymizeProviderProfile(rawPerson, "case", 1) as {
-      crustdata_person_id: string;
-    };
-    assert.notEqual(first.crustdata_person_id, second.crustdata_person_id);
-    const repeated = anonymizeProviderProfile(
-      {
-        ...rawPerson,
-        experience: {
-          employment_details: {
-            current: [{ crustdata_company_id: 5, name: "Same", title: "A" }],
-            past: [{ crustdata_company_id: 5, name: "Same", title: "B" }],
-          },
-        },
-      },
-      "case",
-      0,
-    ) as {
-      experience: {
-        employment_details: {
-          current: { crustdata_company_id: number }[];
-          past: { crustdata_company_id: number }[];
-        };
-      };
-    };
-    assert.equal(
-      repeated.experience.employment_details.current[0]?.crustdata_company_id,
-      repeated.experience.employment_details.past[0]?.crustdata_company_id,
-    );
-  });
-
-  it("returns an empty row for a value that is not an object", () => {
-    assert.deepEqual(anonymizeProviderProfile(null, "case", 0), {});
-    assert.deepEqual(anonymizeProviderProfile("row", "case", 0), {});
-  });
-});
-
-// ---------------------------------------------------------------------------
-// The round trip over the repository's own fixture: what the replay sender
-// sends and what a recording would read back must be the same rounds.
-// ---------------------------------------------------------------------------
-
-type FixtureRound = Readonly<{
-  calls: readonly unknown[];
-  results: readonly unknown[];
-  tool: string;
-}>;
-type FixtureCase = Readonly<{
-  currentSpec: unknown;
-  id: string;
-  recordedToolRounds?: readonly FixtureRound[];
-  source: "adversarial_hand_authored" | "live";
-}>;
-
-const fixture = JSON.parse(
-  readFileSync(
-    new URL(
-      "../../packages/integrations/test/fixtures/sourcing-chat-evaluation.json",
-      import.meta.url,
-    ),
-    "utf8",
-  ),
-) as { cases: readonly FixtureCase[] };
-
-/** The fake ports the evaluation test builds from a case's own rounds. */
-function portsFromRounds(rounds: readonly FixtureRound[]): ExecutorPorts {
-  const resolveRounds = rounds.filter((round) => round.tool === "resolve");
-  const matchesByQuery = new Map<string, readonly unknown[]>();
-  for (const round of resolveRounds) {
-    for (const result of round.results as {
-      matches: readonly unknown[];
-      query: string;
-    }[]) {
-      matchesByQuery.set(result.query, result.matches);
-    }
-  }
-  const previewQueue = rounds
-    .filter((round) => round.tool === "preview_people")
-    .flatMap((round) => round.results as Record<string, unknown>[]);
-  const findQueue = rounds
-    .filter((round) => round.tool === "find_companies")
-    .flatMap((round) => round.results as Record<string, unknown>[]);
-  const exploreByKey = new Map<string, Record<string, unknown>>();
-  for (const round of rounds.filter(
-    (entry) => entry.tool === "explore_values",
-  )) {
-    (round.calls as { field: string; query: string | null }[]).forEach(
-      (call, index) => {
-        const result = round.results[index] as Record<string, unknown>;
-        if ("values" in result) {
-          exploreByKey.set(`${call.field}|${call.query ?? ""}`, result);
-        }
-      },
-    );
-  }
-  let previewIndex = 0;
-  let findIndex = 0;
-  return {
-    ...(resolveRounds.length === 0
-      ? {}
-      : {
-          resolve: {
-            ...unavailableSourcingResolve,
-            resolveCompanies: async (names: readonly string[]) => ({
-              outcome: "answered" as const,
-              results: names.map((query) => ({
-                droppedCount: 0,
-                matches: (matchesByQuery.get(query) ?? []) as never,
-                query,
-              })),
-            }),
-          },
-        }),
-    ...(previewQueue.length === 0
-      ? {}
-      : {
-          preview: {
-            provider: "crust" as const,
-            previewPeople: async () => {
-              const result = previewQueue[previewIndex]!;
-              previewIndex += 1;
-              return {
-                creditsUsedMilli: null,
-                dispatched: true as const,
-                outcome: "accepted" as const,
-                profiles: result["profiles"] as readonly unknown[],
-                remarks: result["remarks"] as never,
-                totalCount: result["matchCount"] as number | null,
-                totalCountRelation: result["matchCountRelation"] as
-                  string | null,
-              };
-            },
-          },
-        }),
-    ...(findQueue.length === 0
-      ? {}
-      : {
-          findCompanies: {
-            provider: "crust" as const,
-            findCompanies: async () => {
-              const result = findQueue[findIndex]!;
-              findIndex += 1;
-              return {
-                companies: result["companies"] as never,
-                creditsUsedMilli: null,
-                dispatched: true as const,
-                droppedCount: 0,
-                outcome: "accepted" as const,
-                totalCount: result["totalCount"] as number | null,
-              };
-            },
-          },
-        }),
-    ...(exploreByKey.size === 0
-      ? {}
-      : {
-          explore: {
-            exploreValues: async (request: {
-              field: string;
-              query: string | null;
-            }) => {
-              const entry = exploreByKey.get(
-                `${request.field}|${request.query ?? ""}`,
-              );
-              return entry === undefined
-                ? { outcome: "unavailable" as const }
-                : {
-                    outcome: "answered" as const,
-                    values: entry["values"] as readonly string[],
-                  };
-            },
-          },
-        }),
-  };
-}
-
-// An adversarial case is never recorded live, so nothing reads it back: its
-// hand-authored input (a pipe-named row the executor drops) has no captured
-// counterpart by design.
-const roundTrippable = fixture.cases.filter(
-  (testCase) =>
-    testCase.source === "live" &&
-    (testCase.recordedToolRounds ?? []).length > 0 &&
-    (testCase.recordedToolRounds ?? []).every((round) =>
-      [
-        "explore_values",
-        "find_companies",
-        "preview_people",
-        "resolve",
-      ].includes(round.tool),
-    ),
+// Every `company_lookup` round the evaluation fixture holds, played through the
+// real executor and read back from the wire, must come out as the same round: the
+// capture and the replay agree on what a round is.
+const roundTrippable = evaluationFixtureCases().filter(
+  (testCase) => testCase.recordedToolRounds.length > 0,
 );
 
 describe("round trip over the fixture's recorded rounds", () => {
-  it("has recorded rounds of the lookup tools to round-trip", () => {
-    const tools = new Set(
-      roundTrippable.flatMap((testCase) =>
-        (testCase.recordedToolRounds ?? []).map((round) => round.tool),
-      ),
-    );
-    // `preview_people` and `find_companies` are unit-tested above. The v19
-    // recording's model chose `estimate_checklist` for every sample and never
-    // called `find_companies`; an estimate is not round-trippable here
-    // because its answer is measured, not canned.
-    assert.deepEqual([...tools].sort(), ["explore_values", "resolve"]);
+  it("has recorded company_lookup rounds to round-trip", () => {
+    assert(roundTrippable.length >= 2);
   });
 
   for (const testCase of roundTrippable) {
     it(`${testCase.id}: the executor's answers read back as the same rounds`, async () => {
-      const rounds = testCase.recordedToolRounds ?? [];
-      const baseParsed =
-        testCase.currentSpec === null
-          ? null
-          : sourcingSearchSpecSchema.parse(testCase.currentSpec);
+      const answers = testCase.recordedToolRounds.flatMap((round) =>
+        round.results.map((result) => result.companies),
+      );
+      let next = 0;
       const toolExecutor = executor({
-        ...portsFromRounds(rounds),
-        baseSpec: baseParsed,
+        lookup: async () => {
+          const companies = answers[next];
+          next += 1;
+          if (companies === undefined) {
+            throw new Error("The case made a lookup it did not record.");
+          }
+          return accepted(companies);
+        },
+        provider: "exa",
       });
-
-      // One wire round per recorded round, exactly as the replay sender
-      // plays them, each answered by the real executor.
       const exchanges: SourcingChatWireExchange[] = [];
-      const answers: Record<string, unknown>[] = [];
-      const previewProfiles: unknown[][] = [];
-      let previewSeen = 0;
-      for (const [roundIndex, round] of rounds.entries()) {
-        const calls = (round.calls as Record<string, unknown>[]).map(
-          (call, index) => ({
-            arguments: JSON.stringify(call),
-            call_id: `round-${roundIndex}-call-${index}`,
-            name: round.tool,
-            type: "function_call",
-          }),
-        );
+      const history: Record<string, unknown>[] = [];
+      for (const [roundIndex, round] of testCase.recordedToolRounds.entries()) {
+        const calls = round.calls.map((call, index) => ({
+          arguments: JSON.stringify(call),
+          call_id: `round-${roundIndex}-call-${index}`,
+          name: round.tool,
+          type: "function_call",
+        }));
         const executed = await toolExecutor.toolSet.executeRound(
           calls.map((item) => ({
             callId: item.call_id,
@@ -1055,11 +618,11 @@ describe("round trip over the fixture's recorded rounds", () => {
         if (executed.outcome !== "completed") return;
         exchanges.push({
           request: {
-            input: [{ content: "message", role: "user" }, ...answers],
+            input: [{ content: "message", role: "user" }, ...history],
           },
           response: { output: calls },
         });
-        answers.push(
+        history.push(
           ...calls,
           ...executed.outputs.map((output) => ({
             call_id: output.callId,
@@ -1067,64 +630,21 @@ describe("round trip over the fixture's recorded rounds", () => {
             type: "function_call_output",
           })),
         );
-        if (round.tool === "preview_people") {
-          for (const result of round.results as { profiles: unknown[] }[]) {
-            previewProfiles.push(
-              result.profiles.map((profile, index) =>
-                anonymizeProviderProfile(
-                  profile,
-                  testCase.id,
-                  previewSeen + index,
-                ),
-              ),
-            );
-            previewSeen += result.profiles.length;
-          }
-        }
       }
       exchanges.push({
-        request: { input: [{ content: "message", role: "user" }, ...answers] },
+        request: { input: [{ content: "message", role: "user" }, ...history] },
         response: { output: [] },
       });
 
       const captured: readonly CapturedToolRound[] = recordedToolRoundsFromWire(
         exchanges,
-        { previewProfiles },
+        {
+          lookupCosts: testCase.recordedToolRounds.flatMap((round) =>
+            round.results.map((result) => result.costMicroUsd),
+          ),
+        },
       );
-      // A preview's rows are anonymised by design; everything else must match.
-      const withoutProfiles = (round: {
-        results: readonly unknown[];
-        tool: string;
-      }) => {
-        if (round.tool === "preview_people") {
-          return round.results.map((result) => ({
-            ...(result as Record<string, unknown>),
-            profiles: (result as { profiles: unknown[] }).profiles.length,
-          }));
-        }
-        // An unsupported field's supported list is the executor's own, which
-        // the hand-authored round only sketches.
-        if (round.tool === "explore_values") {
-          return round.results.map((result) => {
-            const rest = { ...(result as Record<string, unknown>) };
-            delete rest["supportedFields"];
-            return rest;
-          });
-        }
-        return round.results;
-      };
-      assert.deepEqual(
-        captured.map((round) => ({
-          calls: round.calls,
-          results: withoutProfiles(round),
-          tool: round.tool,
-        })),
-        rounds.map((round) => ({
-          calls: round.calls,
-          results: withoutProfiles(round),
-          tool: round.tool,
-        })),
-      );
+      assert.deepEqual(fixtureRoundsOf(captured), testCase.recordedToolRounds);
     });
   }
 });

@@ -14,6 +14,9 @@ export type CandidateDecisionActionErrorCode =
   /** S5a (PRO-303): this run has a completed child in its lineage. */
   | "superseded"
   | "conflict"
+  /** The person is on a Company do-not-contact list: nothing was stored, and
+   * deciding again cannot change that. */
+  | "suppressed"
   | "unavailable"
   | "reason"
   | "stale_reason"

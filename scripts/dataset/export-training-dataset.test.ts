@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { queryPlanMentionsProtectedAttribute } from "@provena/contracts";
 import {
   findTrainingDatasetPersonalData,
   trainingDatasetSplitForRole,
@@ -329,6 +330,7 @@ function fixture(key: string) {
       },
       profile_redacted_at: null,
       profile_schema_version: 3,
+      provider: "crust",
     }),
   );
   const strategyVersion = (role: string): Row => ({
@@ -336,7 +338,9 @@ function fixture(key: string) {
     company_brain_version_id: uuid(0xc01),
     created_at: day("2026-10-11T08:00:00.000Z"),
     filters_json: {
+      definitions: [],
       filters: [],
+      kind: "checklist",
       notes: {
         assumptions: ["Ask recruiting@lumenfreight.io before widening"],
       },
@@ -366,9 +370,15 @@ function fixture(key: string) {
           rule: { kind: "judgement", text: "Built payment systems at scale" },
         },
       ],
+      schemaVersion: 1,
+      sort: "stable",
     },
     id: version(role),
     parent_version_id: null,
+    prompt_text:
+      role === trainRole
+        ? "Find payments leads for Lumen Freight"
+        : "Find payments platform engineers",
     role_brain_version_id: uuid(0xc02),
     source: "generated",
     strategy_id: uuid(0x450),
@@ -635,6 +645,8 @@ function fixture(key: string) {
       carried_result_count: 0,
       company_brain_version_id: uuid(0xc01),
       completed_at: day("2026-10-12T09:05:00.000Z"),
+      cost_cap_micro_usd: null,
+      cost_micro_usd: 0,
       created_at: day("2026-10-12T08:55:00.000Z"),
       hidden_count: 0,
       id: run(role),
@@ -763,6 +775,7 @@ function matchingInventory(): DatasetRelationInventoryRow[] {
 
 interface FakeOptions {
   readonly doorOutcome?: string;
+  readonly rootIncomplete?: number;
   readonly inventory?: DatasetRelationInventoryRow[];
   readonly mutate?: (data: ReturnType<typeof fixture>) => void;
   readonly revision?: string;
@@ -837,6 +850,9 @@ function fakeDatabase(key: string, options: FakeOptions = {}) {
     const name = trainingDatasetQueryName(text);
     if (name === "snapshot") return { rows: [{ snapshot_at: snapshotAt }] };
     if (name === "decisions") return { rows: data.decisions };
+    if (name === "root_completeness") {
+      return { rows: [{ incomplete: options.rootIncomplete ?? 0 }] };
+    }
     if (name === "late_decisions")
       return { rows: data.lateIds.map((id) => ({ id })) };
     if (name === "lineage_companies")
@@ -981,6 +997,9 @@ function bundleFiles(root: string, directory = ""): string[] {
   });
 }
 
+const acceptProjectionMismatch = "--accept-projection-mismatch";
+
+/** The base fixture holds one decision judged under projection 99. */
 function productionArguments(
   output: string,
   overrides: Record<string, string | null> = {},
@@ -997,7 +1016,14 @@ function productionArguments(
       value === null ? [] : [flag, value],
     ),
     ...(overrides["--confirm-export"] === null ? [] : ["--confirm-export"]),
+    ...(overrides[acceptProjectionMismatch] === null
+      ? []
+      : [acceptProjectionMismatch]),
   ];
+}
+
+function dryRunArguments(output: string, ...extra: string[]): string[] {
+  return ["--dry-run", "--as-of", asOf, "--output", output, ...extra];
 }
 
 const uuidShape =
@@ -1017,7 +1043,34 @@ test("accepts only the documented flag shapes", () => {
       "--output",
       "/tmp/out",
     ]),
-    { asOf: new Date(asOf), dryRun: true, output: "/tmp/out" },
+    {
+      acceptProjectionMismatch: false,
+      asOf: new Date(asOf),
+      dryRun: true,
+      output: "/tmp/out",
+    },
+  );
+  assert.deepEqual(
+    parseTrainingDatasetExportArguments(
+      dryRunArguments("/tmp/out", acceptProjectionMismatch),
+    ),
+    {
+      acceptProjectionMismatch: true,
+      asOf: new Date(asOf),
+      dryRun: true,
+      output: "/tmp/out",
+    },
+  );
+  assert.equal(
+    parseTrainingDatasetExportArguments(productionArguments("/tmp"))
+      ?.acceptProjectionMismatch,
+    true,
+  );
+  assert.equal(
+    parseTrainingDatasetExportArguments(
+      productionArguments("/tmp", { [acceptProjectionMismatch]: null }),
+    )?.acceptProjectionMismatch,
+    false,
   );
   for (const arguments_ of [
     [],
@@ -1043,6 +1096,11 @@ test("accepts only the documented flag shapes", () => {
       uuid(1),
     ],
     ["--dry-run", "--dry-run", "--as-of", asOf, "--output", "/tmp/out"],
+    dryRunArguments(
+      "/tmp/out",
+      acceptProjectionMismatch,
+      acceptProjectionMismatch,
+    ),
     ["--dry-run", "--as-of", asOf, "--as-of", asOf, "--output", "/tmp/out"],
     ["--dry-run", "--as-of", asOf, "--output", "/tmp/out", "extra"],
     productionArguments("/tmp", { "--confirm-export": null }),
@@ -1275,7 +1333,7 @@ test("dry-runs as the dataset reader, checks lineage parity, records nothing and
       });
       assert.equal(
         await runTrainingDatasetExportCli(
-          ["--dry-run", "--as-of", asOf, "--output", path.join(output, name)],
+          dryRunArguments(path.join(output, name), acceptProjectionMismatch),
           run.value,
         ),
         0,
@@ -1326,7 +1384,7 @@ test("fails a dry run whose selection disagrees with the lineage door", async ()
     const run = dependencies(database, { signOff: null });
     assert.equal(
       await runTrainingDatasetExportCli(
-        ["--dry-run", "--as-of", asOf, "--output", output],
+        dryRunArguments(output, acceptProjectionMismatch),
         run.value,
       ),
       1,
@@ -1365,6 +1423,8 @@ test("applies consent, the projection guard, the calibration hold-out and person
         personCrossSplitOverlap: 1,
         profilesRedacted: 0,
         projectionVersionMismatch: 1,
+        protectedWordingRouted: 2,
+        rootIncompleteDecisions: 0,
         samplesExcludedByConsent: 1,
         titlesGeneralized: 8,
         tuplesSuppressed: 4,
@@ -1540,4 +1600,569 @@ test("rejects a written row carrying a never-written column", () => {
     ]),
     1,
   );
+});
+
+/** The Exa-era shapes of the decision at `id`: evidence v7, context v3, profile v5. */
+function makeExaShaped(data: ReturnType<typeof fixture>, id: number): void {
+  const evidence = {
+    closeness: 0.9,
+    evaluatorVersion: 2,
+    judgement: { state: "none" },
+    profileSchemaVersion: 5,
+    provider: "exa",
+    requirements: [
+      {
+        closeness: 0.5,
+        evidence: { employer: "Northwind Systems", months: 30 },
+        id: "ex-employer",
+        judgement: null,
+        status: "met",
+      },
+    ],
+    schemaVersion: 7,
+  };
+  const result = data.tables.sourcing_run_results?.find(
+    (row) => row.id === uuid(id + 0x100),
+  );
+  const evaluation = data.tables.candidate_evaluations?.find(
+    (row) => row.id === uuid(id + 0x300),
+  );
+  if (result === undefined || evaluation === undefined) assert.fail("row");
+  result.code_checklist_evidence_json = evidence;
+  evaluation.checklist_evidence_json = evidence;
+  const decision = data.decisions.find((row) => row.id === uuid(id));
+  if (decision === undefined) assert.fail("decision");
+  decision.decision_context_json = {
+    band: "match",
+    cardOrdinal: 2,
+    cardsShown: 4,
+    dialogOpenMs: null,
+    dwellMs: 3100,
+    firstReasonCode: "domain_fit",
+    promptVersionId: uuid(0x802),
+    schemaVersion: 3,
+    turnId: uuid(0x803),
+    view: "chat",
+  };
+  const profile = data.tables.person_profile_snapshots?.find(
+    (row) => row.id === result.profile_snapshot_id,
+  );
+  if (profile === undefined) assert.fail("profile");
+  profile.provider = "exa";
+  profile.profile_schema_version = 5;
+  profile.profile_json = {
+    currentCompanyName: "Northwind Systems",
+    currentEmployment: [
+      {
+        employerName: "Northwind Systems",
+        endDate: null,
+        location: "Lisbon, Portugal",
+        providerCompanyId: "exa-company-42",
+        startDate: { precision: "month", value: "2021-03" },
+        title: "Staff Engineer",
+      },
+    ],
+    currentTitle: "Staff Engineer",
+    exaPersonId: "exa-person-1",
+    firstName: "Tobias",
+    fullName: "Tobias Wainwright",
+    linkedinUrl: "https://www.linkedin.com/in/synthetic-person",
+    location: "Lisbon, Portugal",
+    observedAt: "2026-10-01T08:00:00.000Z",
+    pastEmployment: [],
+    schemaVersion: 5,
+    schools: [
+      {
+        degree: "BSc Computer Science",
+        endYear: 2014,
+        name: "University of Porto",
+        startYear: 2010,
+      },
+    ],
+  };
+  for (const run of data.tables.sourcing_runs ?? []) {
+    if (run.id === result.sourcing_run_id) run.source = "exa_search";
+  }
+  for (const version of data.tables.strategy_versions ?? []) {
+    if (version.id !== result.strategy_version_id) continue;
+    version.filters_json = {
+      definitions: [],
+      kind: "checklist",
+      notes: { answers: [], assumptions: [] },
+      queryPlan: {
+        schemaVersion: 1,
+        variants: [
+          { numResults: 25, query: "staff payments engineers in Lisbon" },
+          { numResults: 10, query: "platform leads at freight software firms" },
+        ],
+      },
+      ranking: [],
+      requirements: [],
+      schemaVersion: 2,
+    };
+  }
+}
+
+test("exports a Crust-era decision and an Exa-era decision side by side", async () => {
+  await withOutput(async (output) => {
+    const database = fakeDatabase(productionKey, {
+      mutate: (data) => makeExaShaped(data, 0x505),
+    });
+    const run = dependencies(database);
+    assert.equal(
+      await runTrainingDatasetExportCli(productionArguments(output), run.value),
+      0,
+    );
+    assert.deepEqual(run.errors, []);
+    const root = path.join(output, "release");
+    const { manifest } = await verifyTrainingDatasetBundle(root);
+    assert.equal(manifest.rowCounts.decisionsSelected, 7);
+
+    const pseudonym = (scope: "review_action", id: string) =>
+      trainingDatasetHmac(productionKey)(`${scope}:${id}`).slice(0, 32);
+    const decisions = readJsonl(root, "tables/decisions.jsonl");
+    const crustDecision = decisions.find(
+      (row) => row.id === pseudonym("review_action", uuid(0x501)),
+    );
+    const exaDecision = decisions.find(
+      (row) => row.id === pseudonym("review_action", uuid(0x505)),
+    );
+    assert.ok(crustDecision);
+    assert.ok(exaDecision);
+    assert.equal(decisions.length, 3);
+    assert.equal((crustDecision.decision_context_json as Row).schemaVersion, 1);
+    const context = exaDecision.decision_context_json as Row;
+    assert.deepEqual(Object.keys(context), [
+      "schemaVersion",
+      "view",
+      "turnId",
+      "cardOrdinal",
+      "cardsShown",
+      "band",
+      "promptVersionId",
+      "dwellMs",
+      "dialogOpenMs",
+      "firstReasonCode",
+    ]);
+    assert.match(String(context.turnId), /^[0-9a-f]{32}$/u);
+    assert.match(String(context.promptVersionId), /^[0-9a-f]{32}$/u);
+
+    const evidenceVersions = (file: string, column: string) =>
+      readJsonl(root, file)
+        .map((row) => (row[column] as Row).schemaVersion)
+        .sort();
+    assert.deepEqual(
+      evidenceVersions("tables/results.jsonl", "code_checklist_evidence_json"),
+      [6, 6, 7],
+    );
+    const evaluationRows = readJsonl(root, "tables/evaluations.jsonl");
+    const exaEvaluation = evaluationRows.find(
+      (row) => (row.checklist_evidence_json as Row).schemaVersion === 7,
+    );
+    assert.deepEqual(
+      {
+        profileSchemaVersion: (exaEvaluation?.checklist_evidence_json as Row)
+          .profileSchemaVersion,
+        provider: (exaEvaluation?.checklist_evidence_json as Row).provider,
+      },
+      { profileSchemaVersion: 5, provider: "exa" },
+    );
+
+    const profiles = readJsonl(root, "tables/profiles.jsonl");
+    assert.deepEqual(profiles.map((row) => row.provider).sort(), [
+      "crust",
+      "crust",
+      "crust",
+      "exa",
+    ]);
+    const exaProfile = profiles.find((row) => row.provider === "exa");
+    const employment = (exaProfile?.profile_json as Row)
+      .currentEmployment as Row[];
+    const employerPseudonym = (key: string) =>
+      trainingDatasetHmac(productionKey)(`employer:text:${key}`).slice(0, 32);
+    assert.equal(
+      employment[0]?.employerKey,
+      employerPseudonym("exa:exa-company-42"),
+    );
+    assert.equal(
+      ((exaProfile?.profile_json as Row).schools as Row[])[0]?.degree,
+      "BSc Computer Science",
+    );
+    const crustProfile = profiles.find((row) => row.provider === "crust");
+    assert.equal(
+      ((crustProfile?.profile_json as Row).currentEmployment as Row[])[0]
+        ?.employerKey,
+      employerPseudonym("crust:42"),
+    );
+
+    const runs = readJsonl(root, "tables/runs.jsonl");
+    assert.ok(runs.some((row) => row.source === "exa_search"));
+    assert.ok(runs.every((row) => row.cost_micro_usd === 0));
+    assert.ok(runs.every((row) => "cost_cap_micro_usd" in row));
+    const audit = readJsonl(root, trainingDatasetAuditPath);
+    const queryPlans = audit.filter((row) => row.kind === "query_plan");
+    assert.deepEqual(
+      queryPlans.map((row) => row.query_plan),
+      [{ numResults: [25, 10], variantCount: 2 }],
+    );
+    assert.doesNotMatch(
+      readFileSync(path.join(root, "tables/strategy_versions.jsonl"), "utf8"),
+      /payments engineers in Lisbon/u,
+    );
+  });
+});
+
+/** Drops the protected requirement, so a version is protected only by its wording. */
+function withoutProtectedRequirement(data: ReturnType<typeof fixture>): void {
+  for (const version of data.tables.strategy_versions ?? []) {
+    const spec = version.filters_json as Row;
+    spec.requirements = (spec.requirements as Row[]).filter(
+      (requirement) => requirement.id !== "female-only",
+    );
+  }
+  for (const result of data.tables.sourcing_run_results ?? []) {
+    result.code_checklist_evidence_json = null;
+  }
+  for (const evaluation of data.tables.candidate_evaluations ?? []) {
+    evaluation.checklist_evidence_json = null;
+  }
+  for (const version of data.tables.strategy_versions ?? []) {
+    (version.filters_json as Row).notes = { assumptions: [] };
+  }
+}
+
+test("exports harmless prompt text through the free-text gate", async () => {
+  await withOutput(async (output) => {
+    const run = dependencies(
+      fakeDatabase(productionKey, { mutate: withoutProtectedRequirement }),
+    );
+    assert.equal(
+      await runTrainingDatasetExportCli(productionArguments(output), run.value),
+      0,
+    );
+    const root = path.join(output, "release");
+    const versions = readJsonl(root, "tables/strategy_versions.jsonl");
+    assert.deepEqual(versions.map((row) => row.prompt_text).sort(), [
+      "Find payments platform engineers",
+      null,
+    ]);
+    assert.equal(
+      readJsonl(root, trainingDatasetAuditPath).filter(
+        (row) => row.kind === "protected_wording",
+      ).length,
+      0,
+    );
+  });
+});
+
+const protectedWording = /female|woman|women|under 2\d|under 3\d|young/iu;
+
+function auditOnlyWording(root: string): Row[] {
+  const files = bundleFiles(root).filter((file) => file.endsWith(".jsonl"));
+  for (const file of files.filter(
+    (name) => name !== trainingDatasetAuditPath,
+  )) {
+    assert.doesNotMatch(
+      readFileSync(path.join(root, file), "utf8"),
+      protectedWording,
+      file,
+    );
+  }
+  return readJsonl(root, trainingDatasetAuditPath).filter(
+    (row) => row.kind === "protected_wording",
+  );
+}
+
+test("keeps age and gender wording of a protected persona in the audit partition only", async () => {
+  await withOutput(async (output) => {
+    const run = dependencies(
+      fakeDatabase(productionKey, {
+        mutate: (data) => {
+          for (const version of data.tables.strategy_versions ?? []) {
+            version.prompt_text =
+              "Senior engineers under 28, female, from Acme";
+            const spec = version.filters_json as Row;
+            spec.notes = {
+              answers: ["Women preferred"],
+              assumptions: ["Candidates under 30 fit the team"],
+            };
+          }
+        },
+      }),
+    );
+    assert.equal(
+      await runTrainingDatasetExportCli(productionArguments(output), run.value),
+      0,
+    );
+    const root = path.join(output, "release");
+    const routed = auditOnlyWording(root);
+    assert.deepEqual([...new Set(routed.map((row) => row.source))].sort(), [
+      "notes.answers.0",
+      "notes.assumptions.0",
+      "prompt_text",
+    ]);
+    assert.ok(
+      routed.some((row) =>
+        String(row.text).includes("Senior engineers under 28"),
+      ),
+    );
+    for (const version of readJsonl(root, "tables/strategy_versions.jsonl")) {
+      assert.equal(version.prompt_text, null);
+    }
+    const { manifest } = await verifyTrainingDatasetBundle(root);
+    assert.equal(manifest.rowCounts.protectedWordingRouted, routed.length);
+  });
+});
+
+test("routes protected wording from every other free-text column to audit and counts it", async () => {
+  // Whatever the matcher's list is today, at least one of these must hit.
+  const wording = [
+    "Candidate is too old for the team",
+    "Only candidates under 28",
+    "Female candidates preferred",
+    "Young energetic women",
+  ].find((candidate) =>
+    queryPlanMentionsProtectedAttribute({ variants: [{ query: candidate }] }),
+  );
+  assert.ok(
+    wording !== undefined,
+    "the matcher recognises none of the samples",
+  );
+  await withOutput(async (output) => {
+    const run = dependencies(
+      fakeDatabase(productionKey, {
+        mutate: (data) => {
+          for (const [table, column] of [
+            ["criterion_evaluations", "explanation"],
+            ["feedback_events", "reason_text"],
+            ["sourcing_sample_labels", "note"],
+            ["criterion_verdict_corrections", "note"],
+            ["candidate_evaluations", "ranking_reason"],
+          ] as const) {
+            for (const row of data.tables[table] ?? []) row[column] = wording;
+          }
+        },
+      }),
+    );
+    assert.equal(
+      await runTrainingDatasetExportCli(productionArguments(output), run.value),
+      0,
+    );
+    const root = path.join(output, "release");
+    for (const file of bundleFiles(root).filter(
+      (name) => name.endsWith(".jsonl") && name !== trainingDatasetAuditPath,
+    )) {
+      assert.equal(
+        readFileSync(path.join(root, file), "utf8").includes(wording),
+        false,
+        file,
+      );
+    }
+    const routed = readJsonl(root, trainingDatasetAuditPath).filter(
+      (row) => row.kind === "protected_wording",
+    );
+    const sources = new Set(routed.map((row) => String(row.source)));
+    for (const source of [
+      "app.criterion_evaluations.explanation",
+      "app.feedback_events.reason_text",
+      "app.sourcing_sample_labels.note",
+      "app.criterion_verdict_corrections.note",
+      "app.candidate_evaluations.ranking_reason",
+    ]) {
+      assert.ok(sources.has(source), source);
+    }
+    assert.ok(
+      routed
+        .filter((row) => String(row.source).startsWith("app."))
+        .every((row) => /^[0-9a-f]{32}$/u.test(String(row.row_id))),
+    );
+    assert.ok(routed.some((row) => row.text === wording));
+    const { manifest } = await verifyTrainingDatasetBundle(root);
+    assert.ok(
+      Number(manifest.rowCounts.protectedWordingRouted) >= routed.length,
+    );
+    assert.equal(
+      Number(manifest.rowCounts.protectedWordingRouted),
+      routed.length,
+    );
+  });
+});
+
+test("routes wording the matcher hits even when no requirement is protected", async () => {
+  await withOutput(async (output) => {
+    const run = dependencies(
+      fakeDatabase(productionKey, {
+        mutate: (data) => {
+          withoutProtectedRequirement(data);
+          for (const version of data.tables.strategy_versions ?? []) {
+            version.prompt_text = "Looking for women engineers";
+            const spec = version.filters_json as Row;
+            spec.ranking = [{ text: "Young and hungry" }];
+            spec.notes = { assumptions: ["Under 30 is fine"] };
+            const requirements = spec.requirements as Row[];
+            const judgement = requirements.find(
+              (requirement) => requirement.id === "judgement-1",
+            );
+            if (judgement !== undefined) {
+              judgement.label = "Female leadership";
+            }
+          }
+          for (const criterion of data.tables.strategy_criteria ?? []) {
+            criterion.label = "Female role models";
+          }
+        },
+      }),
+    );
+    assert.equal(
+      await runTrainingDatasetExportCli(productionArguments(output), run.value),
+      0,
+    );
+    const root = path.join(output, "release");
+    const sources = new Set(auditOnlyWording(root).map((row) => row.source));
+    for (const source of [
+      "prompt_text",
+      "ranking.0.text",
+      "notes.assumptions.0",
+      "app.strategy_criteria.label",
+    ]) {
+      assert.ok(sources.has(source), source);
+    }
+    assert.ok([...sources].some((source) => String(source).endsWith(".label")));
+  });
+});
+
+test("fails naming the count when a judge run uses an unaccepted projection, and records the flag when it is passed", async () => {
+  await withOutput(async (output) => {
+    const run = dependencies(fakeDatabase(productionKey));
+    assert.equal(
+      await runTrainingDatasetExportCli(
+        productionArguments(output, { [acceptProjectionMismatch]: null }),
+        run.value,
+      ),
+      1,
+    );
+    assert.deepEqual(run.errors, [
+      `${failureLine} 1 decisions were judged under a projection version outside [1]; pass --accept-projection-mismatch to export without them.`,
+    ]);
+    assert.equal(existsSync(path.join(output, "release")), false);
+  });
+  await withOutput(async (output) => {
+    const database = fakeDatabase(productionKey);
+    const run = dependencies(database);
+    assert.equal(
+      await runTrainingDatasetExportCli(productionArguments(output), run.value),
+      0,
+    );
+    const { manifest, evidence } = await verifyTrainingDatasetBundle(
+      path.join(output, "release"),
+    );
+    assert.equal(manifest.formatVersion, 2);
+    if (manifest.formatVersion === 2) {
+      assert.equal(manifest.acceptProjectionMismatch, true);
+      assert.deepEqual(manifest.projectionVersions, [1]);
+    }
+    assert.equal(manifest.selection.acceptProjectionMismatch, true);
+    assert.deepEqual(manifest.selection.projectionVersions, [1]);
+    assert.equal(manifest.rowCounts.projectionVersionMismatch, 1);
+    assert.equal(evidence?.rowCounts.projectionVersionMismatch, 1);
+    const recorded = JSON.parse(String(database.doorCalls[0]?.[10])) as Row;
+    assert.equal(recorded.acceptProjectionMismatch, true);
+    assert.ok(
+      run.output.includes("projection versions=1 accept_mismatch=true"),
+    );
+  });
+});
+
+test("fails a production export and a dry run when a terminal decision has no root", async () => {
+  for (const dryRun of [false, true]) {
+    await withOutput(async (output) => {
+      const database = fakeDatabase(
+        dryRun ? trainingDatasetDryRunPseudonymKey : productionKey,
+        { rootIncomplete: 2 },
+      );
+      const run = dependencies(database, { signOff: dryRun ? null : signOff });
+      assert.equal(
+        await runTrainingDatasetExportCli(
+          dryRun
+            ? dryRunArguments(output, acceptProjectionMismatch)
+            : productionArguments(output),
+          run.value,
+        ),
+        1,
+      );
+      assert.deepEqual(run.errors, [
+        `${failureLine} 2 terminal decisions are missing a result, run, strategy version, Candidacy or Role row.`,
+      ]);
+      assert.equal(database.doorCalls.length, 0);
+      assert.equal(existsSync(path.join(output, "release")), false);
+      assert.equal(existsSync(path.join(output, "dry-run")), false);
+    });
+  }
+});
+
+test("names the code of a stored shape the export does not recognise and nothing else", async () => {
+  const cases: {
+    code: string;
+    mutate: (data: ReturnType<typeof fixture>) => void;
+  }[] = [
+    {
+      code: "unrecognized_decision_context",
+      mutate: (data) => {
+        const decision = data.decisions[0];
+        if (decision !== undefined) {
+          decision.decision_context_json = { schemaVersion: 9 };
+        }
+      },
+    },
+    {
+      code: "unrecognized_checklist_evidence",
+      mutate: (data) => {
+        const result = data.tables.sourcing_run_results?.[0];
+        if (result !== undefined) {
+          result.code_checklist_evidence_json = {
+            requirements: [],
+            schemaVersion: 8,
+          };
+        }
+      },
+    },
+    {
+      code: "unrecognized_strategy_filters",
+      mutate: (data) => {
+        const version = data.tables.strategy_versions?.[0];
+        if (version !== undefined) {
+          version.filters_json = {
+            ...(version.filters_json as Row),
+            surprise: "Lumen Freight",
+          };
+        }
+      },
+    },
+    {
+      code: "unrecognized_profile_schema",
+      mutate: (data) => {
+        const profile = data.tables.person_profile_snapshots?.[0];
+        if (profile !== undefined) {
+          profile.profile_json = { schemaVersion: 6 };
+        }
+      },
+    },
+  ];
+  for (const { code, mutate } of cases) {
+    await withOutput(async (output) => {
+      const run = dependencies(fakeDatabase(productionKey, { mutate }));
+      assert.equal(
+        await runTrainingDatasetExportCli(
+          productionArguments(output),
+          run.value,
+        ),
+        1,
+        code,
+      );
+      assert.deepEqual(run.errors, [
+        `${failureLine} A stored row has a shape the export does not recognise (${code}).`,
+      ]);
+      assert.equal(existsSync(path.join(output, "release")), false, code);
+    });
+  }
 });

@@ -23,31 +23,28 @@ function observationsFor(caseId: SourcingCanaryCaseId): {
   let observations: SourcingCanaryObservations =
     emptySourcingCanaryObservations();
   let matchCount: number | null = null;
-  if (acceptance?.questionCount !== undefined) {
-    observations = {
-      ...observations,
-      questionCount: acceptance.questionCount.min,
-      specKind: "none",
-    };
-  }
-  if (acceptance?.savedSpec !== undefined) {
-    observations = { ...observations, specKind: acceptance.savedSpec };
-  }
   if (acceptance?.turnCompleted === true) {
     observations = {
       ...observations,
       repairRoundUsed: false,
-      specKind: observations.specKind ?? "checklist",
+      turnIntent: acceptance.turnIntent?.[0] ?? "answer",
+    };
+  }
+  if (acceptance?.questionCount !== undefined) {
+    observations = {
+      ...observations,
+      questionCount: acceptance.questionCount.min,
+    };
+  }
+  if (acceptance?.queryPlanVariants !== undefined) {
+    observations = {
+      ...observations,
+      proposalPresent: true,
+      queryPlanVariantCount: acceptance.queryPlanVariants.min,
     };
   }
   if (acceptance?.everySurvivorJudged === true) {
     observations = { ...observations, judgedCount: 1, survivorCount: 1 };
-  }
-  if (acceptance?.definitionRequirement === true) {
-    observations = { ...observations, definitionRequirement: true };
-  }
-  if (acceptance?.poolLocationFilter === true) {
-    observations = { ...observations, poolLocationFilter: true };
   }
   if (acceptance?.scanStopped === true) {
     observations = { ...observations, stopReason: "target_reached" };
@@ -68,15 +65,13 @@ export function passingInvocationFor(
 ): SourcingCanaryInvocation {
   const plan = sourcingCanaryCases.find((item) => item.id === caseId);
   if (plan === undefined) throw new Error(`unknown case id ${caseId}`);
-  // `null` and `free_lookup_only` are both satisfied by a turn that used no
-  // tool at all.
-  const expectedTool =
-    plan.expectedTool === "free_lookup_only" ? null : plan.expectedTool;
+  // `null` and `any` are both satisfied by a turn that used no tool at all.
+  const expectedTool = plan.expectedTool === "any" ? null : plan.expectedTool;
   const { matchCount, observations } = observationsFor(caseId);
   return Object.freeze({
     ...noSourcingCanaryFailureDetail,
-    crustCreditsUsed: 0,
     errorCategory: null,
+    exaCostMicroUsd: 0,
     matchCount,
     model: plan.model,
     observations,
@@ -110,9 +105,9 @@ export function invalidOutputInvocationFor(
     errorCategory: "invalid_output",
     errorCode: "sourcing_chat_output_invalid",
     failureIssues: Object.freeze([
-      Object.freeze({ code: "invalid_type", path: "filters.0.values" }),
+      Object.freeze({ code: "invalid_type", path: "proposal.spec.queryPlan" }),
     ]),
-    failureReason: "spec_schema_invalid",
+    failureReason: "envelope_schema_invalid",
     schemaAccepted: false,
     semanticAccepted: false,
     ungroundedCompanyIdCount: null,

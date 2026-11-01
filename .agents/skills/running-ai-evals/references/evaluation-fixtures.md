@@ -39,7 +39,7 @@ pnpm test:scripts
 
 ## Sourcing chat fixture
 
-`sourcing-chat-evaluation.json` has two top-level keys. The test parses it with a strict Zod schema (`fixtureSchema` in the test file). Read that schema for the exact shape.
+`sourcing-chat-evaluation.json` has two top-level keys. The test parses it with a strict Zod schema (`fixtureSchema` in the test file). Read that schema for the exact shape. It replays the search-provider chat agent (prompt v24, envelope `schemaVersion` 6): five `live` and four `adversarial_hand_authored` cases, all hand-authored and synthetic until the owner re-records (`recording.status` is `provisional_hand_authored`; see `live-recording.md`).
 
 `recording` is provenance:
 
@@ -58,16 +58,18 @@ pnpm test:scripts
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                                  | Stable case id                                                                                                                                           |
 | `source`                              | `live` (a recording replaces its output and rounds) or `adversarial_hand_authored` (kept verbatim: a refusal path, a hostile page, a pipe-named company) |
-| `expect`                              | `{ kind, tools }`, data only, used by the model comparison                                                                                               |
+| `expect`                              | `{ kind, tools }`, data only, used by the model comparison. `tools` admits `company_lookup` only                                                         |
 | `roleTitle`, `companyName`            | Synthetic context                                                                                                                                        |
 | `roleBrainItems`, `companyBrainItems` | Lines of `{ ordinal, section, text }`                                                                                                                    |
-| `currentSpec`                         | The saved spec before the turn, or `null`                                                                                                                |
-| `recentTurns`                         | `{ memberMessage, agentReply }` pairs                                                                                                                    |
+| `jobDescription`                      | The Role's job description text, or `null`                                                                                                               |
+| `currentPersona`                      | `{ promptText, spec }` the thread stands on, or `null`                                                                                                   |
+| `recentTurns`                         | `{ memberMessage, agentReply, answers, questions }` for earlier turns                                                                                    |
+| `answers`                             | This turn's answers to an earlier question bundle (an option, or free text), or `null`                                                                   |
 | `newMessage`                          | The turn's request                                                                                                                                       |
-| `recordedOutput`                      | `{ reply, assumptions, spec, questions? }`. `spec` is nullable. `questions` has at most three entries                                                    |
-| `recordedToolRounds?`                 | Tool rounds replayed before the final answer                                                                                                             |
+| `recordedOutput`                      | The v6 envelope: `{ schemaVersion, kind, reply, assumptions, components, questions, proposal }`                                                          |
+| `recordedToolRounds`                  | `company_lookup` rounds replayed before the final answer                                                                                                 |
 
-A tool round has `tool`, optional `exchange`, `calls` and `results`. The tools are `resolve`, `preview_people`, `explore_values`, `find_companies`, `web_search` and `estimate_checklist`. `exchange` groups rounds that were one model response. Provider profile rows in a round are anonymized by `anonymizeProviderProfile` in `scripts/local/sourcing-chat-eval-capture.ts`.
+A tool round has `tool` (only `company_lookup`), `calls` (`{ query, numResults }`) and `results` (`{ companies, costMicroUsd }`, one per call). `web_search` rounds are not in the fixture: its strict schema cannot replay a hosted search, so the recorder keeps them in the scratch run file and in `toolsUsed` only. Company entities keep their names and ids; `sanitizeCompanyLookupResult` in `scripts/local/sourcing-chat-eval-capture.ts` refuses any person-shaped key.
 
 ## How a sourcing chat case is scored
 
@@ -77,14 +79,15 @@ Two things score a case, and they are separate.
 
 **The `expect` rubric** (`scripts/local/sourcing-chat-eval-core.ts`, scored by the recorder and `compare`):
 
-- `kind` is one accepted outcome or a set. Values: `checklist`, `legacy`, `questions`, `refused`.
-- A turn's observed kind is `checklist`, `legacy` (a saved spec that is not a checklist), `questions` (no spec saved), or `failed`.
-- `checklist` needs a checklist. `legacy` is met by any saved spec. `questions` needs no saved spec. `refused` is met only by a turn that failed its own validation, and stands alone.
-- `tools` lists only tools the request cannot be answered without. Using extra tools never fails a case. A tool the model may or may not use, such as `find_companies`, is never required.
+- `kind` is one accepted outcome or a set. Values: `answer`, `clarify`, `proposal`, `acknowledge`, `refused`.
+- A turn's observed kind is read only from the completed turn's `turnIntent` (`answer`, `clarify`, `proposal` or `acknowledge`), or `failed` for a turn that did not complete. The spec says nothing about it.
+- A kind is met by the same observed kind. `refused` is met only by a turn that failed its own validation, and stands alone.
+- Question count and proposal presence are derived from the kind, not stored: a `clarify` turn must carry one to three questions and a `proposal` turn a proposal with a query plan. The comparison reports the observed counts and counts a miss when they disagree with the kind.
+- `tools` lists only tools the request cannot be answered without (`company_lookup`). Using extra tools, `web_search` included, never fails a case.
 - `passed` is: kind met, every expected tool used, and no error unless the case expects a refusal.
 - Write `expect` from what the request states or implies. Never write it from what a recording did.
 
-The summary (`summarizeEvalRun`) gives pass rate over every scored turn, kind misses, tool misses, p50 and p95 latency, cost per turn over priced turns, Crust credits per turn, and failures by category.
+The summary (`summarizeEvalRun`) gives pass rate over every scored turn, kind misses, tool misses, p50 and p95 latency, cost per turn over priced turns, Exa dollars per turn (`exaUsdPerTurn`), and failures by category.
 
 ## Local AI corpus and rubric
 

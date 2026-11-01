@@ -48,6 +48,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { candidateAddress } from "@/features/roles/candidate-detail-view-model";
 import { CandidateDetailSheet } from "@/features/roles/components/candidate-detail-sheet";
+import { CandidateFoundBy } from "@/features/roles/components/candidate-found-by";
 import { CandidateTierBadge } from "@/features/roles/components/candidate-tier-badge";
 import type { RoleCandidatesData } from "@/features/roles/role-candidates-data";
 import {
@@ -283,6 +284,7 @@ export function CandidatesTable({
               <TableRow>
                 <TableHead>{t("table.columns.candidate")}</TableHead>
                 <TableHead>{t("table.columns.companyRole")}</TableHead>
+                <TableHead>{t("foundBy.column")}</TableHead>
                 <TableHead>{t("table.columns.tier")}</TableHead>
                 <TableHead>{t("table.columns.state")}</TableHead>
               </TableRow>
@@ -319,6 +321,9 @@ export function CandidatesTable({
                     <TableCell className="whitespace-normal text-muted-foreground">
                       <CompanyRole row={row} />
                     </TableCell>
+                    <TableCell className="whitespace-normal text-muted-foreground">
+                      <CandidateFoundBy foundBy={row.foundBy} roleId={roleId} />
+                    </TableCell>
                     <TableCell>
                       <CandidateTierBadge score={row.score} tier={row.tier} />
                     </TableCell>
@@ -342,7 +347,7 @@ export function CandidatesTable({
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={4}>
+                  <TableCell colSpan={5}>
                     <Empty className="border">
                       <EmptyHeader>
                         <EmptyMedia variant="icon">

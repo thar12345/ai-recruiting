@@ -9,6 +9,7 @@ import {
   sourcingRunMaximumCreditCapMilli,
   sourcingRunMinimumCreditCapMilli,
   sourcingRunNormalizedRowSchema,
+  sourcingRunRequestRefusalCodes,
   sourcingRunScoredRowSchema,
   sourcingProfileV3Schema,
 } from "../src/index.js";
@@ -275,12 +276,14 @@ describe("scored checklist row evidence (PRO-316, PRO-343)", () => {
     schemaVersion: number,
     evidence: object,
     evaluatorVersion?: number,
+    envelope: object = {},
   ) => ({
     ...baseRow(),
     band: "match",
     checklistEvidence: {
       closeness: 1,
       ...(evaluatorVersion === undefined ? {} : { evaluatorVersion }),
+      ...envelope,
       judgement: { state: "none" },
       requirements: [
         {
@@ -306,15 +309,39 @@ describe("scored checklist row evidence (PRO-316, PRO-343)", () => {
     },
   });
 
-  it("accepts v6 evidence carrying the evaluator version", () => {
+  const v7Envelope = { profileSchemaVersion: 5, provider: "exa" };
+
+  it("accepts v7 evidence naming its provider and profile schema version", () => {
     expect(
-      sourcingRunScoredRowSchema.safeParse(scoredRow(6, detail, 1)).success,
+      sourcingRunScoredRowSchema.safeParse(scoredRow(7, detail, 2, v7Envelope))
+        .success,
+    ).toBe(true);
+    expect(
+      sourcingRunScoredRowSchema.safeParse(
+        scoredRow(7, detail, 2, { profileSchemaVersion: 4, provider: "crust" }),
+      ).success,
     ).toBe(true);
   });
 
-  it("refuses v6 evidence without an evaluator version", () => {
+  it("refuses v7 evidence without a provider or a profile schema version", () => {
     expect(
-      sourcingRunScoredRowSchema.safeParse(scoredRow(6, detail)).success,
+      sourcingRunScoredRowSchema.safeParse(scoredRow(7, detail, 2)).success,
+    ).toBe(false);
+    expect(
+      sourcingRunScoredRowSchema.safeParse(
+        scoredRow(7, detail, 2, { provider: "exa" }),
+      ).success,
+    ).toBe(false);
+    expect(
+      sourcingRunScoredRowSchema.safeParse(
+        scoredRow(7, detail, 2, { profileSchemaVersion: 6, provider: "exa" }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("refuses v6 evidence: only the current envelope is written", () => {
+    expect(
+      sourcingRunScoredRowSchema.safeParse(scoredRow(6, detail, 1)).success,
     ).toBe(false);
   });
 
@@ -326,7 +353,8 @@ describe("scored checklist row evidence (PRO-316, PRO-343)", () => {
 
   it("refuses an unknown newer envelope", () => {
     expect(
-      sourcingRunScoredRowSchema.safeParse(scoredRow(7, detail, 1)).success,
+      sourcingRunScoredRowSchema.safeParse(scoredRow(8, detail, 2, v7Envelope))
+        .success,
     ).toBe(false);
   });
 
@@ -334,5 +362,14 @@ describe("scored checklist row evidence (PRO-316, PRO-343)", () => {
     expect(
       sourcingRunScoredRowSchema.safeParse(scoredRow(4, v4Detail)).success,
     ).toBe(false);
+  });
+});
+
+describe("Exa run request refusals", () => {
+  it("names the two refusals only an Exa request can get", () => {
+    expect([...sourcingRunRequestRefusalCodes]).toEqual([
+      "plan_missing",
+      "plan_exhausted",
+    ]);
   });
 });

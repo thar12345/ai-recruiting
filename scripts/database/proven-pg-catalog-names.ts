@@ -92,6 +92,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "min",
   "normalize",
   "num_nonnulls",
+  "numeric",
   "octet_length",
   "oid",
   "oidvectortypes",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sourcingSearchSpecSchema } from "@provena/contracts";
+import { sourcingCrustSearchSpecSchema } from "@provena/contracts";
 import type { PartialCalendarDate } from "@provena/domain";
 
 import {
@@ -195,7 +195,7 @@ describe("employerStintsForQuantifier", () => {
         entry(4, day("2021-01-01"), null),
         // A rehire: company 1 again, folded into its one current stint.
         entry(1, day("2016-01-01"), day("2017-01-01")),
-        // No start date: the stint has no dated entry, so no companyId.
+        // No start date: the stint has no dated entry, so no providerCompanyId.
         entry(5, null, day("2015-01-01")),
       ],
     }),
@@ -203,41 +203,43 @@ describe("employerStintsForQuantifier", () => {
   );
 
   const idsOf = (scope: ReturnType<typeof employerStintsForQuantifier>) =>
-    scope.map((stint) => stint.companyId);
+    scope.map((stint) => stint.providerCompanyId);
 
   it("folds the fixture into one stint per employer", () => {
-    expect(idsOf(stints)).toEqual([1, 2, 3, 4, null]);
+    expect(idsOf(stints)).toEqual(["1", "2", "3", "4", null]);
   });
 
   it("reads current as every stint marked current, concurrent and rehired ones included", () => {
     expect(idsOf(employerStintsForQuantifier(stints, "current"))).toEqual([
-      1, 2, 4,
+      "1",
+      "2",
+      "4",
     ]);
   });
 
   it("reads past as every other stint, and never a rehired employer", () => {
-    // The fifth stint is returned too: it is past, with companyId null.
+    // The fifth stint is returned too: it is past, with providerCompanyId null.
     expect(idsOf(employerStintsForQuantifier(stints, "past"))).toEqual([
-      3,
+      "3",
       null,
     ]);
     expect(
       idsOf(employerStintsForQuantifier(stints, "past")).filter(
         (id) => id !== null,
       ),
-    ).toEqual([3]);
+    ).toEqual(["3"]);
   });
 
   it("reads any as every stint, in buildEmployerStints order", () => {
     const scope = employerStintsForQuantifier(stints, "any");
     expect(scope).toBe(stints);
-    expect(idsOf(scope)).toEqual([1, 2, 3, 4, null]);
+    expect(idsOf(scope)).toEqual(["1", "2", "3", "4", null]);
   });
 });
 
 describe("signal scorer is blind to the widened school entry", () => {
   it("returns deep-equal output with and without degree and dates", () => {
-    const spec = sourcingSearchSpecSchema.parse({
+    const spec = sourcingCrustSearchSpecSchema.parse({
       filters: [],
       ranking: [
         {
@@ -306,5 +308,93 @@ describe("signal scorer is blind to the widened school entry", () => {
       { asOfDateUtc: "2026-01-01" },
     );
     expect(rich).toEqual(bare);
+  });
+});
+
+describe("reading a v5 (Exa) profile", () => {
+  const v5 = {
+    currentCompanyName: "Northwind Synthetic",
+    currentEmployment: [
+      {
+        employerName: "Northwind Synthetic",
+        endDate: null,
+        location: null,
+        providerCompanyId: "synthetic-company-1",
+        startDate: { precision: "month", value: "2025-01" },
+        title: "Staff Synthetic Engineer",
+      },
+    ],
+    currentTitle: "Staff Synthetic Engineer",
+    exaPersonId: "synthetic-person-1",
+    firstName: "Avery",
+    fullName: "Avery Quillfeather",
+    linkedinUrl: "https://www.linkedin.com/in/synthetic-avery-quillfeather",
+    location: "Synthetic City, Nowhere",
+    observedAt: null,
+    pastEmployment: [],
+    schemaVersion: 5,
+    schools: [
+      {
+        degree: "BSc Synthetic Studies",
+        endYear: 2014,
+        name: "Synthetic University",
+        startYear: 2010,
+      },
+    ],
+  };
+
+  it("keys employers by the provider's text company id", () => {
+    const profile = readProfile(v5);
+    expect(profile.currentEmployment.map((e) => e.providerCompanyId)).toEqual([
+      "synthetic-company-1",
+    ]);
+    expect(
+      buildEmployerStints(profile, {
+        precision: "day",
+        value: "2026-10-01",
+      }).map((stint) => stint.providerCompanyId),
+    ).toEqual(["synthetic-company-1"]);
+  });
+
+  it("reads a v4 integer company id as the same text a v5 entry would carry", () => {
+    const profile = readProfile({
+      currentEmployment: [
+        { companyId: 42, employerName: "Ramp", endDate: null, startDate: null },
+      ],
+      schemaVersion: 4,
+    });
+    expect(profile.currentEmployment[0]?.providerCompanyId).toBe("42");
+    expect(profile.provider).toBe("crust");
+  });
+
+  it("reads school years as year-precision dates", () => {
+    expect(readProfile(v5).schools).toEqual([
+      {
+        degree: "BSc Synthetic Studies",
+        endDate: { precision: "year", value: "2014" },
+        name: "Synthetic University",
+        startDate: { precision: "year", value: "2010" },
+      },
+    ]);
+  });
+
+  it("names the given name, location, provider and schema version", () => {
+    const profile = readProfile(v5);
+    expect(profile.firstName).toBe("Avery");
+    expect(profile.location).toBe("Synthetic City, Nowhere");
+    expect(profile.provider).toBe("exa");
+    expect(profile.schemaVersion).toBe(5);
+  });
+
+  it("reads a v5 employment as complete, since Exa returns a whole entity", () => {
+    expect(readProfile(v5).employmentTruncated).toBe(false);
+    expect(readProfile({ ...v5, schemaVersion: 4 }).employmentTruncated).toBe(
+      null,
+    );
+  });
+
+  it("reads nothing about a snapshot that is not a record", () => {
+    expect(readProfile(null).provider).toBeNull();
+    expect(readProfile(null).schemaVersion).toBeNull();
   });
 });

@@ -82,12 +82,17 @@ limit and every other statement budget. The complete migration and its original
 ledger statements commit atomically. Hosted provisioning and read-only preflight
 do not invoke this executor.
 
-Company Brain research uses the retained staging `slack_contract_bridge` and
-production `outreach_contract_bridge` selectors. Both admit the same finite source
+Chat sourcing on Exa uses the retained staging `slack_contract_bridge` and
+production `outreach_contract_bridge` selectors. It raises the database floor
+from `20261030202059` to `20261101021046` and moves the head from
+`20261030235629` to `20261101021046`. Both selectors admit the same finite source
 and intermediate migration boundaries, with separate project pins. They reject
-older source transitions and any target outside the reviewed head and floor.
+every older source, including the retired Company Brain transition, and any
+target outside the reviewed head and floor. An ordinary release refuses this
+transition, because the target floor passes the serving runtimes' maximum, so
+the batch ledger blocks it as `maintenance_required`.
 Staging requires both canonical domains to already use the recorded maintenance
-deployments before the bridge proceeds. The `company_brain` source profile pins
+deployments before the bridge proceeds. The `chat_sourcing_exa` source profile pins
 the source ledger and both serving runtime windows in
 `scripts/backup/staging-maintenance-source-profile.ts`.
 Historical source profiles remain available for snapshot validation.

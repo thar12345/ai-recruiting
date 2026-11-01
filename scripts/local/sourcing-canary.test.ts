@@ -7,6 +7,7 @@ import type { SourcingSignalScores } from "@provena/contracts";
 import {
   sourcingCanaryCases,
   sourcingCanaryReservation,
+  sourcingCanaryReservationFor,
   type SourcingCanaryCaseId,
   type SourcingCanaryDependencies,
   type SourcingCanaryPreflight,
@@ -16,8 +17,7 @@ import {
   passingInvocationFor,
 } from "./sourcing-canary-test-support.js";
 import {
-  localSourcingCanaryContinuationEvidenceRepoPath,
-  localSourcingCanaryPredecessorEvidenceSha256,
+  localSourcingCanaryExecuteEvidenceRepoPath,
   sourcingCanaryAttemptTarget,
 } from "./sourcing-canary-system.js";
 import {
@@ -313,7 +313,7 @@ it("a legacy judgement claim keeps a null staged evidence and the prompt row's e
   assert.equal(claim.rows[0]?.provisionalBand, null);
 });
 
-it("the synthetic inputs include both reference requests and the judgement condition verbatim", () => {
+it("the synthetic inputs include both reference requests, the free-text answers and the judgement condition verbatim", () => {
   const inputs = sourcingCanarySyntheticInputs();
   assert(
     inputs.some((input) =>
@@ -324,12 +324,13 @@ it("the synthetic inputs include both reference requests and the judgement condi
     inputs.some((input) => input.startsWith("SDRs who have worked at Ramp")),
   );
   assert(inputs.some((input) => /carried a quota/iu.test(input)));
+  assert(inputs.some((input) => /staffing agencies/iu.test(input)));
 });
 
 const commit = "c".repeat(40);
 const authorizedArguments = [
   "execute",
-  "--confirm-reviewed-f14",
+  "--confirm-reviewed-pro-490",
   commit,
   "workspace-owner",
   "workflows-openai-project",
@@ -343,7 +344,7 @@ function readyPreflight(
     commit,
     commitMatches: true,
     context: Object.freeze({}),
-    crustCredentialVerified: true,
+    exaCredentialVerified: true,
     openAiCredentialVerified: true,
     pinnedModels: ["gpt-6-sol"],
     priorExecution: false,
@@ -357,49 +358,82 @@ function readyPreflight(
  * expected tool, its acceptance criteria and its pinned bounds. */
 const passingInvocation = passingInvocationFor;
 
+const refusingDependencies: SourcingCanaryDependencies = {
+  createInvoker: async () => {
+    throw new Error("unreachable");
+  },
+  now: () => new Date(0),
+  preflight: async () => {
+    throw new Error("unreachable");
+  },
+  record: async () => undefined,
+};
+
+const baseReport = {
+  authorization: {
+    operator: "workspace-owner",
+    project: "workflows-openai-project",
+  },
+  blockers: [],
+  cases: [],
+  commit,
+  completedAt: null,
+  reservation: sourcingCanaryReservation,
+  startedAt: null,
+  status: "running" as const,
+};
+
 it("rejects an unrecognized mode without touching preflight", async (context) => {
   context.mock.method(console, "error", () => undefined);
   let preflightCalls = 0;
   const exitCode = await runSourcingCanaryCli(["bogus"], {
-    createInvoker: async () => {
-      throw new Error("unreachable");
-    },
-    now: () => new Date(0),
+    ...refusingDependencies,
     preflight: async () => {
       preflightCalls += 1;
       throw new Error("unreachable");
     },
-    record: async () => undefined,
   });
   assert.equal(exitCode, 2);
   assert.equal(preflightCalls, 0);
 });
 
-it("rejects execute without its exact confirmation label", async (context) => {
+it("rejects execute without its exact confirmation label, and the retired labels and continue mode", async (context) => {
   context.mock.method(console, "error", () => undefined);
-  let preflightCalls = 0;
-  const exitCode = await runSourcingCanaryCli(
-    [
-      "execute",
-      "--confirm-reviewed-a14",
-      commit,
-      "workspace-owner",
-      "workflows-openai-project",
-    ],
-    {
-      createInvoker: async () => {
-        throw new Error("unreachable");
-      },
-      now: () => new Date(0),
-      preflight: async () => {
-        preflightCalls += 1;
-        throw new Error("unreachable");
-      },
-      record: async () => undefined,
-    },
+  for (const label of [
+    "--confirm-reviewed-a14",
+    "--confirm-reviewed-f14",
+    "--confirm-reviewed-s7-attempt",
+    "--confirm-reviewed-pro-490-attempt",
+  ]) {
+    assert.equal(
+      await runSourcingCanaryCli(
+        [
+          "execute",
+          label,
+          commit,
+          "workspace-owner",
+          "workflows-openai-project",
+        ],
+        refusingDependencies,
+      ),
+      2,
+      label,
+    );
+  }
+  // The continuation phase and its hard-coded predecessor are gone.
+  assert.equal(
+    await runSourcingCanaryCli(
+      [
+        "continue",
+        "--confirm-reviewed-s7-continuation",
+        commit,
+        "workspace-owner",
+        "workflows-openai-project",
+      ],
+      refusingDependencies,
+    ),
+    2,
   );
-  assert.equal(exitCode, 2);
-  assert.equal(preflightCalls, 0);
 });
 
 it("preview never calls preflight or the invoker, even with dependencies wired for execution", async (context) => {
@@ -426,7 +460,68 @@ it("preview never calls preflight or the invoker, even with dependencies wired f
   assert.equal(invokerCalls, 0);
 });
 
-it("drives every case in the fixed sixteen-case order and passes when each one does", async (context) => {
+it("preview prints the five-dollar Exa cap in the reservation, and an explicit cap when one is given", async (context) => {
+  const printed: string[] = [];
+  context.mock.method(console, "log", (line: string) => {
+    printed.push(line);
+  });
+  assert.equal(
+    await runSourcingCanaryCli(["preview"], refusingDependencies),
+    0,
+  );
+  assert.equal(JSON.parse(printed[0]!).reservation.exaUsdCap, 5);
+  assert.equal(
+    await runSourcingCanaryCli(
+      ["preview", "--exa-cap-usd", "7.5"],
+      refusingDependencies,
+    ),
+    0,
+  );
+  assert.equal(JSON.parse(printed[1]!).reservation.exaUsdCap, 7.5);
+  assert.equal(
+    JSON.parse(printed[1]!).reservation.exaUsdWorstCase,
+    sourcingCanaryReservation.exaUsdWorstCase,
+  );
+});
+
+it("refuses a malformed, repeated or zero Exa cap before anything runs", async (context) => {
+  context.mock.method(console, "error", () => undefined);
+  for (const flags of [
+    ["--exa-cap-usd"],
+    ["--exa-cap-usd", "0"],
+    ["--exa-cap-usd", "-1"],
+    ["--exa-cap-usd", "five"],
+    ["--exa-cap-usd", "1", "--exa-cap-usd", "2"],
+  ]) {
+    assert.equal(
+      await runSourcingCanaryCli(
+        [...authorizedArguments, ...flags],
+        refusingDependencies,
+      ),
+      2,
+      flags.join(" "),
+    );
+  }
+});
+
+it("execute takes the Exa cap flag wherever it sits and reports it in the reservation", async (context) => {
+  const printed: string[] = [];
+  context.mock.method(console, "log", (line: string) => {
+    printed.push(line);
+  });
+  const exitCode = await runSourcingCanaryCli(
+    ["execute", "--exa-cap-usd", "2", ...authorizedArguments.slice(1)],
+    {
+      ...refusingDependencies,
+      createInvoker: async () => async (caseId) => passingInvocation(caseId),
+      preflight: async () => readyPreflight(),
+    },
+  );
+  assert.equal(exitCode, 0);
+  assert.equal(JSON.parse(printed[0]!).reservation.exaUsdCap, 2);
+});
+
+it("drives every case in the fixed ten-case order and passes when each one does", async (context) => {
   context.mock.method(console, "log", () => undefined);
   const caseIds: SourcingCanaryCaseId[] = [];
   const dependencies: SourcingCanaryDependencies = {
@@ -449,6 +544,7 @@ it("drives every case in the fixed sixteen-case order and passes when each one d
     caseIds,
     sourcingCanaryCases.map(({ id }) => id),
   );
+  assert.equal(caseIds.length, 10);
 });
 
 it("stops dispatching once one case reports a blocker before execution", async (context) => {
@@ -466,13 +562,28 @@ it("stops dispatching once one case reports a blocker before execution", async (
   assert.deepEqual(caseIds, []);
 });
 
+it("reports a missing Exa key as a blocker, naming the variable and no value", async (context) => {
+  const printed: string[] = [];
+  context.mock.method(console, "log", (line: string) => {
+    printed.push(line);
+  });
+  const exitCode = await runSourcingCanaryCli(authorizedArguments, {
+    ...refusingDependencies,
+    preflight: async () => readyPreflight({ exaCredentialVerified: false }),
+  });
+  assert.equal(exitCode, 1);
+  assert.deepEqual(JSON.parse(printed[0]!).blockers, [
+    "exa_credential_unavailable",
+  ]);
+});
+
 it("stops the cohort at the first case that fails, never dispatching the rest", async (context) => {
   context.mock.method(console, "log", () => undefined);
   const caseIds: SourcingCanaryCaseId[] = [];
   const exitCode = await runSourcingCanaryCli(authorizedArguments, {
     createInvoker: async () => async (caseId) => {
       caseIds.push(caseId);
-      if (caseId === "vague_resolve") {
+      if (caseId === "vague_web_search_turn") {
         return Object.freeze({
           ...passingInvocation(caseId),
           errorCategory: "rate_limit",
@@ -485,7 +596,7 @@ it("stops the cohort at the first case that fails, never dispatching the rest", 
     record: async () => undefined,
   });
   assert.equal(exitCode, 1);
-  assert.deepEqual(caseIds, ["simple_turn", "vague_resolve"]);
+  assert.deepEqual(caseIds, ["plain_answer_turn", "vague_web_search_turn"]);
 });
 
 it("writes metadata-only evidence carrying none of the synthetic inputs", async (context) => {
@@ -516,100 +627,80 @@ it("writes metadata-only evidence carrying none of the synthetic inputs", async 
   }
 });
 
-const continuationArguments = [
-  "continue",
-  "--confirm-reviewed-s7-continuation",
-  commit,
-  "workspace-owner",
-  "workflows-openai-project",
-];
-
-it("rejects continue without its exact confirmation label", async (context) => {
-  context.mock.method(console, "error", () => undefined);
-  let preflightCalls = 0;
-  for (const label of ["--confirm-reviewed-f14", "--confirm-reviewed-a14"]) {
-    const exitCode = await runSourcingCanaryCli(
-      [
-        "continue",
-        label,
-        commit,
-        "workspace-owner",
-        "workflows-openai-project",
-      ],
-      {
-        createInvoker: async () => {
-          throw new Error("unreachable");
-        },
-        now: () => new Date(0),
-        preflight: async () => {
-          preflightCalls += 1;
-          throw new Error("unreachable");
-        },
-        record: async () => undefined,
-      },
-    );
-    assert.equal(exitCode, 2);
-  }
-  assert.equal(preflightCalls, 0);
-});
-
-it("rejects execute under the continuation's confirmation label", async (context) => {
-  context.mock.method(console, "error", () => undefined);
-  const exitCode = await runSourcingCanaryCli(
-    ["execute", ...continuationArguments.slice(1)],
-    {
-      createInvoker: async () => {
-        throw new Error("unreachable");
-      },
-      now: () => new Date(0),
-      preflight: async () => {
-        throw new Error("unreachable");
-      },
-      record: async () => undefined,
-    },
-  );
-  assert.equal(exitCode, 2);
-});
-
-it("continue drives the full sixteen-case cohort once its failed predecessor is verified", async (context) => {
+it("evidence records the Exa spend, the cap and the Exa format, with no predecessor", async (context) => {
   context.mock.method(console, "log", () => undefined);
-  const caseIds: SourcingCanaryCaseId[] = [];
-  const exitCode = await runSourcingCanaryCli(continuationArguments, {
-    createInvoker: async () => async (caseId) => {
-      caseIds.push(caseId);
-      return passingInvocation(caseId);
-    },
+  const recorded: string[] = [];
+  const exitCode = await runSourcingCanaryCli(authorizedArguments, {
+    createInvoker: async () => async (caseId) =>
+      Object.freeze({
+        ...passingInvocation(caseId),
+        exaCostMicroUsd: caseId === "plain_answer_turn" ? 14_000 : 0,
+      }),
     now: () => new Date(0),
-    preflight: async () => readyPreflight({ predecessorVerified: true }),
-    record: async () => undefined,
+    preflight: async () => readyPreflight(),
+    record: async (report) => {
+      recorded.push(evidenceContents(report, undefined));
+    },
   });
   assert.equal(exitCode, 0);
-  assert.deepEqual(
-    caseIds,
-    sourcingCanaryCases.map(({ id }) => id),
+  const evidence = JSON.parse(recorded.at(-1)!) as Record<string, unknown>;
+  assert.equal(evidence["formatVersion"], "local-sourcing-canary-v2");
+  assert.deepEqual(evidence["exaSpend"], {
+    capMicroUsd: 5_000_000,
+    spentMicroUsd: 14_000,
+  });
+  assert.equal("predecessorEvidence" in evidence, false);
+  assert.equal(
+    (evidence["cases"] as { exaCostMicroUsd: number }[])[0]?.exaCostMicroUsd,
+    14_000,
   );
+  assert.equal((evidence["reservation"] as { exaUsdCap: number }).exaUsdCap, 5);
+  // The Crust-era keys are gone.
+  assert.doesNotMatch(recorded.at(-1)!, /crustCredit/u);
 });
 
-it("continue blocks without a verified failed predecessor, dispatching nothing", async (context) => {
+it("a refused Exa call is recorded as exa_budget_exhausted with the spend so far, and nothing further is dispatched", async (context) => {
   context.mock.method(console, "log", () => undefined);
-  let invokerCalls = 0;
-  for (const overrides of [{ predecessorVerified: false }, {}]) {
-    const exitCode = await runSourcingCanaryCli(continuationArguments, {
-      createInvoker: async () => {
-        invokerCalls += 1;
-        return async () => {
-          throw new Error("unreachable");
-        };
+  const caseIds: SourcingCanaryCaseId[] = [];
+  const recorded: string[] = [];
+  const exitCode = await runSourcingCanaryCli(
+    [...authorizedArguments, "--exa-cap-usd", "0.02"],
+    {
+      createInvoker: async () => async (caseId) => {
+        caseIds.push(caseId);
+        if (caseId === "nyc_sdr_clarify_turn") {
+          return Object.freeze({
+            ...passingInvocation(caseId),
+            errorCategory: "credits",
+            errorCode: "exa_budget_exhausted",
+            exaCostMicroUsd: 14_000,
+            schemaAccepted: false,
+            semanticAccepted: false,
+          });
+        }
+        return passingInvocation(caseId);
       },
       now: () => new Date(0),
-      preflight: async () => readyPreflight(overrides),
-      record: async () => {
-        throw new Error("a blocked continuation must record nothing");
+      preflight: async () => readyPreflight(),
+      record: async (report) => {
+        recorded.push(evidenceContents(report, undefined));
       },
-    });
-    assert.equal(exitCode, 1);
-  }
-  assert.equal(invokerCalls, 0);
+    },
+  );
+  assert.equal(exitCode, 1);
+  assert.deepEqual(caseIds, [
+    "plain_answer_turn",
+    "vague_web_search_turn",
+    "nyc_sdr_clarify_turn",
+  ]);
+  const evidence = JSON.parse(recorded.at(-1)!) as {
+    cases: { caseId: string; errorCode: string | null }[];
+    exaSpend: { spentMicroUsd: number };
+    status: string;
+  };
+  assert.equal(evidence.status, "failed");
+  assert.equal(evidence.cases.at(-1)?.errorCode, "exa_budget_exhausted");
+  assert.equal(evidence.exaSpend.spentMicroUsd, 14_000);
 });
 
 it("execute keeps its own guard: a prior attempt still blocks it and a predecessor never matters", async (context) => {
@@ -630,75 +721,10 @@ it("execute keeps its own guard: a prior attempt still blocks it and a predecess
   assert.match(printed.join("\n"), /cohort_already_attempted/u);
 });
 
-it("continuation evidence carries the hash-pinned predecessor and its own format version", () => {
-  const report = {
-    authorization: {
-      operator: "workspace-owner",
-      project: "workflows-openai-project",
-    },
-    blockers: [],
-    cases: [],
-    commit,
-    completedAt: null,
-    reservation: sourcingCanaryReservation,
-    startedAt: null,
-    status: "running" as const,
-  };
-  const continuation = JSON.parse(
-    evidenceContents(report, undefined, "continuation"),
-  ) as Record<string, unknown>;
-  assert.equal(
-    continuation["formatVersion"],
-    "local-sourcing-canary-continuation-v1",
-  );
-  assert.deepEqual(continuation["predecessorEvidence"], {
-    path: "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_EVIDENCE.json",
-    sha256: localSourcingCanaryPredecessorEvidenceSha256,
-  });
-  assert.equal(
-    (continuation["cohort"] as readonly unknown[]).length,
-    sourcingCanaryCases.length,
-  );
-
-  const initial = JSON.parse(evidenceContents(report, undefined)) as Record<
-    string,
-    unknown
-  >;
-  assert.equal(initial["formatVersion"], "local-sourcing-canary-v1");
-  assert.equal("predecessorEvidence" in initial, false);
-});
-
-it("continuation evidence and output carry none of the synthetic inputs", async (context) => {
-  const printed: string[] = [];
-  context.mock.method(console, "log", (line: string) => {
-    printed.push(line);
-  });
-  const recorded: string[] = [];
-  const exitCode = await runSourcingCanaryCli(continuationArguments, {
-    createInvoker: async () => async (caseId) => passingInvocation(caseId),
-    now: () => new Date(0),
-    preflight: async () => readyPreflight({ predecessorVerified: true }),
-    record: async (report) => {
-      recorded.push(evidenceContents(report, undefined, "continuation"));
-    },
-  });
-  assert.equal(exitCode, 0);
-  assert(recorded.length > 0);
-  const inputs = sourcingCanarySyntheticInputs();
-  for (const serialized of [...recorded, ...printed]) {
-    for (const input of inputs) {
-      assert(
-        !serialized.includes(input),
-        "continuation evidence must never carry a synthetic input string",
-      );
-    }
-  }
-});
-
 const predecessorSha256 = "d".repeat(64);
-const attemptArguments = (attempt = "3", sha256 = predecessorSha256) => [
+const attemptArguments = (attempt = "2", sha256 = predecessorSha256) => [
   "attempt",
-  "--confirm-reviewed-s7-attempt",
+  "--confirm-reviewed-pro-490-attempt",
   attempt,
   sha256,
   commit,
@@ -706,48 +732,33 @@ const attemptArguments = (attempt = "3", sha256 = predecessorSha256) => [
   "workflows-openai-project",
 ];
 
-const refusingDependencies: SourcingCanaryDependencies = {
-  createInvoker: async () => {
-    throw new Error("unreachable");
-  },
-  now: () => new Date(0),
-  preflight: async () => {
-    throw new Error("unreachable");
-  },
-  record: async () => undefined,
-};
-
 it("rejects attempt without its exact confirmation label, number or hash", async (context) => {
   context.mock.method(console, "error", () => undefined);
   const bad: readonly (readonly string[])[] = [
     // The other phases' labels.
+    ["attempt", "--confirm-reviewed-pro-490", ...attemptArguments().slice(2)],
     [
       "attempt",
-      "--confirm-reviewed-s7-continuation",
-      "3",
-      predecessorSha256,
-      commit,
-      "workspace-owner",
-      "workflows-openai-project",
+      "--confirm-reviewed-s7-attempt",
+      ...attemptArguments().slice(2),
     ],
     ["attempt", "--confirm-reviewed-f14", ...attemptArguments().slice(2)],
     // The confirmed phases' arity.
     attemptArguments().slice(0, 6),
     [...attemptArguments(), "extra"],
     // The number: below the chain, not an integer, or unreasonable.
-    attemptArguments("2"),
     attemptArguments("1"),
     attemptArguments("0"),
-    attemptArguments("03"),
-    attemptArguments("3.5"),
-    attemptArguments("-3"),
+    attemptArguments("02"),
+    attemptArguments("2.5"),
+    attemptArguments("-2"),
     attemptArguments("100"),
     attemptArguments("abc"),
     // The hash: not 64 lowercase hex characters.
-    attemptArguments("3", "d".repeat(63)),
-    attemptArguments("3", "D".repeat(64)),
-    attemptArguments("3", `${"d".repeat(63)}g`),
-    attemptArguments("3", ""),
+    attemptArguments("2", "d".repeat(63)),
+    attemptArguments("2", "D".repeat(64)),
+    attemptArguments("2", `${"d".repeat(63)}g`),
+    attemptArguments("2", ""),
   ];
   for (const arguments_ of bad) {
     assert.equal(
@@ -758,29 +769,27 @@ it("rejects attempt without its exact confirmation label, number or hash", async
   }
 });
 
-it("rejects execute and continue under the attempt confirmation label", async (context) => {
+it("rejects execute under the attempt confirmation label", async (context) => {
   context.mock.method(console, "error", () => undefined);
-  for (const mode of ["execute", "continue"]) {
-    assert.equal(
-      await runSourcingCanaryCli(
-        [
-          mode,
-          "--confirm-reviewed-s7-attempt",
-          commit,
-          "workspace-owner",
-          "workflows-openai-project",
-        ],
-        refusingDependencies,
-      ),
-      2,
-    );
-  }
+  assert.equal(
+    await runSourcingCanaryCli(
+      [
+        "execute",
+        "--confirm-reviewed-pro-490-attempt",
+        commit,
+        "workspace-owner",
+        "workflows-openai-project",
+      ],
+      refusingDependencies,
+    ),
+    2,
+  );
 });
 
 it("attempt drives the full cohort once its failed predecessor is verified", async (context) => {
   context.mock.method(console, "log", () => undefined);
   const caseIds: SourcingCanaryCaseId[] = [];
-  const exitCode = await runSourcingCanaryCli(attemptArguments("4"), {
+  const exitCode = await runSourcingCanaryCli(attemptArguments("3"), {
     createInvoker: async () => async (caseId) => {
       caseIds.push(caseId);
       return passingInvocation(caseId);
@@ -804,8 +813,8 @@ it("attempt takes the commit and authorization after its number and hash", async
   const exitCode = await runSourcingCanaryCli(
     [
       "attempt",
-      "--confirm-reviewed-s7-attempt",
-      "3",
+      "--confirm-reviewed-pro-490-attempt",
+      "2",
       predecessorSha256,
       commit,
       "someone-else",
@@ -849,41 +858,28 @@ it("attempt blocks without a verified failed predecessor or over its own evidenc
 });
 
 it("attempt evidence carries its number, format and the operator-pinned predecessor", () => {
-  const report = {
-    authorization: {
-      operator: "workspace-owner",
-      project: "workflows-openai-project",
-    },
-    blockers: [],
-    cases: [],
-    commit,
-    completedAt: null,
-    reservation: sourcingCanaryReservation,
-    startedAt: null,
-    status: "running" as const,
-  };
-  const third = JSON.parse(
+  const second = JSON.parse(
     evidenceContents(
-      report,
+      baseReport,
       undefined,
       "attempt",
-      sourcingCanaryAttemptTarget(3, predecessorSha256),
+      sourcingCanaryAttemptTarget(2, predecessorSha256),
     ),
   ) as Record<string, unknown>;
-  assert.equal(third["formatVersion"], "local-sourcing-canary-attempt-v1");
-  assert.equal(third["attempt"], 3);
-  assert.deepEqual(third["predecessorEvidence"], {
-    path: localSourcingCanaryContinuationEvidenceRepoPath,
+  assert.equal(second["formatVersion"], "local-sourcing-canary-attempt-v2");
+  assert.equal(second["attempt"], 2);
+  assert.deepEqual(second["predecessorEvidence"], {
+    path: localSourcingCanaryExecuteEvidenceRepoPath,
     sha256: predecessorSha256,
   });
   assert.equal(
-    (third["cohort"] as readonly unknown[]).length,
+    (second["cohort"] as readonly unknown[]).length,
     sourcingCanaryCases.length,
   );
 
   const fifth = JSON.parse(
     evidenceContents(
-      report,
+      baseReport,
       undefined,
       "attempt",
       sourcingCanaryAttemptTarget(5, "e".repeat(64)),
@@ -895,14 +891,12 @@ it("attempt evidence carries its number, format and the operator-pinned predeces
     sha256: "e".repeat(64),
   });
 
-  // The other formats carry no attempt number.
-  for (const phase of ["initial", "continuation"] as const) {
-    const other = JSON.parse(
-      evidenceContents(report, undefined, phase),
-    ) as Record<string, unknown>;
-    assert.equal("attempt" in other, false, phase);
-  }
-  assert.throws(() => evidenceContents(report, undefined, "attempt"));
+  // The execute format carries no attempt number.
+  const initial = JSON.parse(
+    evidenceContents(baseReport, undefined, "initial"),
+  ) as Record<string, unknown>;
+  assert.equal("attempt" in initial, false);
+  assert.throws(() => evidenceContents(baseReport, undefined, "attempt"));
 });
 
 it("attempt evidence and output carry none of the synthetic inputs, even for a failing turn", async (context) => {
@@ -913,7 +907,7 @@ it("attempt evidence and output carry none of the synthetic inputs, even for a f
   const recorded: string[] = [];
   const exitCode = await runSourcingCanaryCli(attemptArguments(), {
     createInvoker: async () => async (caseId) =>
-      caseId === "vague_resolve"
+      caseId === "vague_web_search_turn"
         ? invalidOutputInvocationFor(caseId)
         : passingInvocation(caseId),
     now: () => new Date(0),
@@ -924,7 +918,7 @@ it("attempt evidence and output carry none of the synthetic inputs, even for a f
           report,
           undefined,
           "attempt",
-          sourcingCanaryAttemptTarget(3, predecessorSha256),
+          sourcingCanaryAttemptTarget(2, predecessorSha256),
         ),
       );
     },
@@ -932,7 +926,7 @@ it("attempt evidence and output carry none of the synthetic inputs, even for a f
   // A finding is not a pass, but the cohort ran to the end.
   assert.equal(exitCode, 1);
   assert(recorded.length > 0);
-  assert(recorded.at(-1)!.includes("spec_schema_invalid"));
+  assert(recorded.at(-1)!.includes("envelope_schema_invalid"));
   const inputs = sourcingCanarySyntheticInputs();
   for (const serialized of [...recorded, ...printed]) {
     for (const input of inputs) {
@@ -957,11 +951,11 @@ const rehearsalArguments = (
   "workflows-openai-project",
 ];
 
-it("rejects a rehearsal with the wrong shape, unknown cases or an out path inside docs", async (context) => {
+it("rejects a rehearsal with the wrong shape, unknown cases or an out path inside the evidence directory", async (context) => {
   context.mock.method(console, "error", () => undefined);
   const bad: readonly (readonly string[])[] = [
     ["rehearse"],
-    ["rehearse", "--cases", "simple_turn"],
+    ["rehearse", "--cases", "plain_answer_turn"],
     rehearsalArguments().slice(0, 6),
     [...rehearsalArguments(), "extra"],
     // The flags in the wrong order or the wrong names.
@@ -970,41 +964,42 @@ it("rejects a rehearsal with the wrong shape, unknown cases or an out path insid
       "--out",
       ".canary-rehearsal/x.json",
       "--cases",
-      "simple_turn",
+      "plain_answer_turn",
       "workspace-owner",
       "workflows-openai-project",
     ],
     [
       "rehearse",
       "--cases",
-      "simple_turn",
+      "plain_answer_turn",
       "--to",
       ".canary-rehearsal/x.json",
       "workspace-owner",
       "workflows-openai-project",
     ],
-    // The case list: unknown, empty items, repeats.
+    // The case list: unknown (the Crust-era ids too), empty items, repeats.
     rehearsalArguments("nope"),
-    rehearsalArguments("simple_turn,nope"),
+    rehearsalArguments("simple_turn"),
+    rehearsalArguments("plain_answer_turn,nope"),
     rehearsalArguments(""),
-    rehearsalArguments("simple_turn,,vague_resolve"),
-    rehearsalArguments("simple_turn,simple_turn"),
+    rehearsalArguments("plain_answer_turn,,vague_web_search_turn"),
+    rehearsalArguments("plain_answer_turn,plain_answer_turn"),
     // The report path: inside scripts/local/canary-evidence/, not a .json file, empty.
     rehearsalArguments(
-      "simple_turn",
+      "plain_answer_turn",
       "scripts/local/canary-evidence/rehearsal.json",
     ),
     rehearsalArguments(
-      "simple_turn",
+      "plain_answer_turn",
       "scripts/local/canary-evidence/nested/rehearsal.json",
     ),
     rehearsalArguments(
-      "simple_turn",
+      "plain_answer_turn",
       "./scripts/local/canary-evidence/../canary-evidence/rehearsal.json",
     ),
-    rehearsalArguments("simple_turn", "docs"),
-    rehearsalArguments("simple_turn", ".canary-rehearsal/x.txt"),
-    rehearsalArguments("simple_turn", ""),
+    rehearsalArguments("plain_answer_turn", "docs"),
+    rehearsalArguments("plain_answer_turn", ".canary-rehearsal/x.txt"),
+    rehearsalArguments("plain_answer_turn", ""),
   ];
   for (const arguments_ of bad) {
     assert.equal(
@@ -1020,7 +1015,7 @@ it("rejects the other modes' labels and arity under rehearse", async (context) =
   for (const arguments_ of [
     [
       "rehearse",
-      "--confirm-reviewed-f14",
+      "--confirm-reviewed-pro-490",
       commit,
       "workspace-owner",
       "workflows-openai-project",
@@ -1028,7 +1023,7 @@ it("rejects the other modes' labels and arity under rehearse", async (context) =
     [
       "execute",
       "--cases",
-      "simple_turn",
+      "plain_answer_turn",
       "--out",
       ".canary-rehearsal/x.json",
       "workspace-owner",
@@ -1064,10 +1059,14 @@ it("rehearse runs only the named cases and their dependencies, with no commit or
     },
   );
   assert.equal(exitCode, 0);
-  assert.deepEqual(caseIds, ["nyc_sdr_turn", "nyc_sdr_scan"]);
+  assert.deepEqual(caseIds, [
+    "nyc_sdr_clarify_turn",
+    "nyc_sdr_proposal_turn",
+    "nyc_sdr_scan",
+  ]);
 });
 
-it("rehearse takes its authorization words after its flags", async (context) => {
+it("rehearse takes its authorization words after its flags and the Exa cap flag", async (context) => {
   const printed: string[] = [];
   context.mock.method(console, "log", (line: string) => {
     printed.push(line);
@@ -1076,25 +1075,19 @@ it("rehearse takes its authorization words after its flags", async (context) => 
     [
       "rehearse",
       "--cases",
-      "simple_turn",
+      "plain_answer_turn",
       "--out",
       ".canary-rehearsal/x.json",
       "someone-else",
       "workflows-openai-project",
+      "--exa-cap-usd",
+      "1",
     ],
-    {
-      createInvoker: async () => {
-        throw new Error("unreachable");
-      },
-      now: () => new Date(0),
-      preflight: async () => {
-        throw new Error("unreachable");
-      },
-      record: async () => undefined,
-    },
+    refusingDependencies,
   );
   assert.equal(exitCode, 1);
   assert.deepEqual(JSON.parse(printed[0]!).blockers, ["authorization_missing"]);
+  assert.equal(JSON.parse(printed[0]!).reservation.exaUsdCap, 1);
 });
 
 it("rehearse still blocks on every non-commit preflight check", async (context) => {
@@ -1104,15 +1097,15 @@ it("rehearse still blocks on every non-commit preflight check", async (context) 
     readyPreflight({ backlogCount: 2 }),
     readyPreflight({ promptsVerified: false }),
     readyPreflight({ openAiCredentialVerified: false }),
-    readyPreflight({ crustCredentialVerified: false }),
+    readyPreflight({ exaCredentialVerified: false }),
   ]) {
     let invoked = 0;
     const exitCode = await runSourcingCanaryCli(
-      rehearsalArguments("simple_turn"),
+      rehearsalArguments("plain_answer_turn"),
       {
         createInvoker: async () => {
           invoked += 1;
-          return async () => passingInvocation("simple_turn");
+          return async () => passingInvocation("plain_answer_turn");
         },
         now: () => new Date(0),
         preflight: async () => preflight,
@@ -1127,18 +1120,20 @@ it("rehearse still blocks on every non-commit preflight check", async (context) 
 it("a rehearsal report names its own format and scope and is never the reviewed evidence format", async (context) => {
   context.mock.method(console, "log", () => undefined);
   const recorded: string[] = [];
+  const ran = [
+    "nyc_sdr_clarify_turn",
+    "nyc_sdr_proposal_turn",
+    "nyc_sdr_scan",
+    "nyc_sdr_find_more",
+    "nyc_sdr_judgement",
+  ];
   await runSourcingCanaryCli(rehearsalArguments("nyc_sdr_judgement"), {
     createInvoker: async () => async (caseId) => passingInvocation(caseId),
     now: () => new Date(0),
     preflight: async () => readyPreflight(),
     record: async (report) => {
       const resolved = sourcingCanaryCases.filter((item) =>
-        [
-          "nyc_sdr_turn",
-          "nyc_sdr_scan",
-          "nyc_sdr_find_more",
-          "nyc_sdr_judgement",
-        ].includes(item.id),
+        ran.includes(item.id),
       );
       recorded.push(
         evidenceContents(report, undefined, "rehearsal", undefined, {
@@ -1149,26 +1144,27 @@ it("a rehearsal report names its own format and scope and is never the reviewed 
     },
   });
   const last = JSON.parse(recorded.at(-1)!);
-  assert.equal(last.formatVersion, "local-sourcing-canary-rehearsal-v1");
+  assert.equal(last.formatVersion, "local-sourcing-canary-rehearsal-v2");
   assert.deepEqual(last.rehearsal, {
-    ran: [
-      "nyc_sdr_turn",
-      "nyc_sdr_scan",
-      "nyc_sdr_find_more",
-      "nyc_sdr_judgement",
-    ],
+    ran,
     requested: ["nyc_sdr_judgement"],
   });
   assert.deepEqual(
     last.cohort.map((item: { id: string }) => item.id),
-    ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_find_more", "nyc_sdr_judgement"],
+    ran,
   );
   assert.equal(last.predecessorEvidence, undefined);
-  assert.equal(last.cases.length, 4);
-  assert.equal(last.reservation.crustCreditsCap, 185);
+  assert.equal(last.cases.length, ran.length);
+  assert.equal(last.reservation.exaUsdCap, 5);
   assert(
-    last.reservation.crustCreditsWorstCase <
-      sourcingCanaryReservation.crustCreditsWorstCase,
+    last.reservation.exaUsdWorstCase <
+      sourcingCanaryReservation.exaUsdWorstCase,
+  );
+  assert.deepEqual(
+    last.reservation,
+    sourcingCanaryReservationFor(
+      sourcingCanaryCases.filter((item) => ran.includes(item.id)),
+    ),
   );
   assert.throws(() =>
     evidenceContents(JSON.parse("{}"), undefined, "rehearsal"),

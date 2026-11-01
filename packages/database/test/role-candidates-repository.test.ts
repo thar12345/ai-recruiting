@@ -19,6 +19,7 @@ const ids = {
   roleId: "66666666-6666-4666-8666-666666666666",
   secondCandidacyId: "55555555-5555-4555-8555-555555555555",
   secondPersonId: "77777777-7777-4777-8777-777777777777",
+  threadId: "88888888-8888-4888-8888-888888888888",
 };
 const safeError = "The role candidates are unavailable.";
 
@@ -59,11 +60,25 @@ function summaryJson(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const foundByJson = {
+  foundByRunSource: "crust_search",
+  foundByStrategyId: ids.threadId,
+  foundByThreadNumber: 2,
+  foundByThreadTitle: "SDRs from competitors",
+};
+const noFoundByJson = {
+  foundByRunSource: null,
+  foundByStrategyId: null,
+  foundByThreadNumber: null,
+  foundByThreadTitle: null,
+};
+
 const firstRow = {
   candidacyId: ids.firstCandidacyId,
   currentCompanyName: "Northwind",
   currentState: "cpl_approved",
   currentTitle: "Staff Engineer",
+  ...foundByJson,
   fullName: "Ada Pipeline",
   linkedinOnly: true,
   lockVersion: "3",
@@ -78,6 +93,7 @@ const secondRow = {
   currentCompanyName: null,
   currentState: "surfaced",
   currentTitle: null,
+  ...noFoundByJson,
   fullName: "Bea Pipeline",
   linkedinOnly: false,
   lockVersion: "0",
@@ -112,6 +128,12 @@ describe("loadRoleCandidates", () => {
           currentCompanyName: "Northwind",
           currentState: "cpl_approved",
           currentTitle: "Staff Engineer",
+          foundBy: {
+            source: "crust_search",
+            threadId: ids.threadId,
+            threadNumber: 2,
+            title: "SDRs from competitors",
+          },
           fullName: "Ada Pipeline",
           linkedinOnly: true,
           lockVersion: "3",
@@ -125,6 +147,7 @@ describe("loadRoleCandidates", () => {
           currentCompanyName: null,
           currentState: "surfaced",
           currentTitle: null,
+          foundBy: null,
           fullName: "Bea Pipeline",
           linkedinOnly: false,
           lockVersion: "0",
@@ -145,6 +168,9 @@ describe("loadRoleCandidates", () => {
       },
     });
     expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.load_role_candidates_v2(",
+    );
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       ids.actorMemberId,
       ids.actorAuthUserId,
@@ -325,6 +351,82 @@ describe("loadRoleCandidates", () => {
     await expect(port.loadRoleCandidates(command)).rejects.toThrow(safeError);
   });
 
+  it.each(["crust_search", "linkedin_url_import", "exa_search"] as const)(
+    "accepts a candidacy found by a %s run",
+    async (source) => {
+      const { port } = repository(
+        loadedResult(
+          summaryJson({
+            filteredTotal: 1,
+            pageCount: 1,
+            stateCounts: counts({ cpl_approved: 1 }),
+            total: 1,
+          }),
+          [{ ...firstRow, foundByRunSource: source }],
+        ),
+      );
+
+      await expect(port.loadRoleCandidates(command)).resolves.toMatchObject({
+        rows: [{ foundBy: { source } }],
+      });
+    },
+  );
+
+  it.each([
+    ["a null", { foundByThreadTitle: null }, null],
+    ["a blank", { foundByThreadTitle: "   " }, null],
+  ])(
+    "reads %s chat title as an untitled chat",
+    async (_name, overrides, title) => {
+      const { port } = repository(
+        loadedResult(
+          summaryJson({
+            filteredTotal: 1,
+            pageCount: 1,
+            stateCounts: counts({ cpl_approved: 1 }),
+            total: 1,
+          }),
+          [{ ...firstRow, ...overrides }],
+        ),
+      );
+
+      await expect(port.loadRoleCandidates(command)).resolves.toMatchObject({
+        rows: [{ foundBy: { threadNumber: 2, title } }],
+      });
+    },
+  );
+
+  it.each([
+    ["an unknown source", { foundByRunSource: "candidate_csv" }],
+    ["a null source beside a chat", { foundByRunSource: null }],
+    ["a null chat beside a source", { foundByStrategyId: null }],
+    ["a null number beside a chat", { foundByThreadNumber: null }],
+    ["a bad chat id", { foundByStrategyId: "not-a-uuid" }],
+    ["a zero chat number", { foundByThreadNumber: 0 }],
+    ["a fractional chat number", { foundByThreadNumber: 1.5 }],
+    ["a text chat number", { foundByThreadNumber: "2" }],
+    ["a non-string title", { foundByThreadTitle: 7 }],
+    [
+      "a title with no chat",
+      { ...noFoundByJson, foundByThreadTitle: "Orphan title" },
+    ],
+    ["a missing key", { foundByRunSource: undefined }],
+  ])("refuses a row with %s", async (_name, overrides) => {
+    const { port } = repository(
+      loadedResult(
+        summaryJson({
+          filteredTotal: 1,
+          pageCount: 1,
+          stateCounts: counts({ cpl_approved: 1 }),
+          total: 1,
+        }),
+        [{ ...firstRow, ...overrides }],
+      ),
+    );
+
+    await expect(port.loadRoleCandidates(command)).rejects.toThrow(safeError);
+  });
+
   it.each([
     ["an unknown state", { currentState: "paused" }],
     ["a bad candidacy id", { candidacyId: "not-a-uuid" }],
@@ -448,6 +550,7 @@ function detailJson(overrides: Record<string, unknown> = {}) {
     currentCompanyName: "Northwind",
     currentState: "cpl_approved",
     currentTitle: "Staff Engineer",
+    ...foundByJson,
     fullName: "Ada Pipeline",
     headline: "Builds distributed systems",
     history: [openingEvent, approvalEvent],
@@ -476,6 +579,12 @@ describe("loadRoleCandidateDetail", () => {
         currentCompanyName: "Northwind",
         currentState: "cpl_approved",
         currentTitle: "Staff Engineer",
+        foundBy: {
+          source: "crust_search",
+          threadId: ids.threadId,
+          threadNumber: 2,
+          title: "SDRs from competitors",
+        },
         fullName: "Ada Pipeline",
         headline: "Builds distributed systems",
         history: [
@@ -509,12 +618,40 @@ describe("loadRoleCandidateDetail", () => {
       outcome: "loaded",
     });
     expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.load_role_candidate_detail_v2(",
+    );
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       ids.actorMemberId,
       ids.actorAuthUserId,
       ids.roleId,
       ids.firstCandidacyId,
     ]);
+  });
+
+  it("reads a candidacy no chat found as having no found-by", async () => {
+    const { port } = repository(detailResult(detailJson(noFoundByJson)));
+
+    await expect(
+      port.loadRoleCandidateDetail(detailCommand),
+    ).resolves.toMatchObject({
+      detail: { foundBy: null },
+      outcome: "loaded",
+    });
+  });
+
+  it.each([
+    ["an unknown source", { foundByRunSource: "candidate_csv" }],
+    ["a null chat beside a source", { foundByStrategyId: null }],
+    ["a bad chat id", { foundByStrategyId: "not-a-uuid" }],
+    ["a zero chat number", { foundByThreadNumber: 0 }],
+    ["a missing key", { foundByThreadTitle: undefined }],
+  ])("refuses a detail with %s", async (_name, overrides) => {
+    const { port } = repository(detailResult(detailJson(overrides)));
+
+    await expect(port.loadRoleCandidateDetail(detailCommand)).rejects.toThrow(
+      safeError,
+    );
   });
 
   it("reads a candidacy with no saved profile", async () => {

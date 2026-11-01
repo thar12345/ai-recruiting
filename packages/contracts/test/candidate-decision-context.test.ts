@@ -147,3 +147,46 @@ describe("candidate decision context version 2", () => {
     ).toBe(false);
   });
 });
+
+describe("candidate decision context version 3 (chat)", () => {
+  const chat = {
+    schemaVersion: 3,
+    view: "chat",
+    turnId: "00000000-0000-4000-8000-000000000481",
+    cardOrdinal: 2,
+    cardsShown: 5,
+    band: "near_miss",
+    promptVersionId: "00000000-0000-4000-8000-000000000482",
+    dwellMs: 1200,
+    dialogOpenMs: null,
+    firstReasonCode: null,
+  } as const;
+
+  it("accepts a decision made from a chat card", () => {
+    expect(candidateDecisionContextSchema.parse(chat)).toEqual(chat);
+  });
+
+  it.each([
+    ["the table view", { view: "table" }],
+    ["the cards view", { view: "cards" }],
+    ["the focus view", { view: "focus" }],
+    ["a card past the cards shown", { cardOrdinal: 6 }],
+    ["a card ordinal of zero", { cardOrdinal: 0 }],
+    ["the all band", { band: "all" }],
+    ["the hidden band", { band: "hidden" }],
+    ["a turn id that is not a uuid", { turnId: "turn" }],
+    ["a prompt version id that is not a uuid", { promptVersionId: "p" }],
+    ["a dwell beyond a day", { dwellMs: candidateDecisionDwellMaximumMs + 1 }],
+    [
+      "a dialog beyond a day",
+      { dialogOpenMs: candidateDecisionDialogOpenMaximumMs + 1 },
+    ],
+    ["a reason code outside the shape", { firstReasonCode: "Not Valid" }],
+    ["a version 1 key", { page: 1 }],
+  ])("refuses %s", (_label, overrides) => {
+    expect(
+      candidateDecisionContextSchema.safeParse({ ...chat, ...overrides })
+        .success,
+    ).toBe(false);
+  });
+});

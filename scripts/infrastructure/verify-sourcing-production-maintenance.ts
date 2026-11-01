@@ -68,7 +68,7 @@ export async function verifyCandidateReviewProductionMaintenance(
   await verifyPlatform(environment);
 }
 
-/** Admit the reviewed Company Brain transition through the retained Outreach selector. */
+/** Admit the reviewed chat sourcing on Exa transition through the retained Outreach selector. */
 export async function verifyOutreachProductionMaintenance(
   environment: Environment,
   verifyPlatform = verifyStagingMaintenance,
@@ -80,13 +80,13 @@ export async function verifyOutreachProductionMaintenance(
     !maintenanceEnvironmentMatches(
       environment.APP_ENV,
       environment.GITHUB_REF,
-      "company_brain",
+      "chat_sourcing_exa",
       environment.SUPABASE_PROJECT_REF,
       environment.APP_VERSION,
     ) ||
     environment.INNGEST_ENVIRONMENT !== "production" ||
-    target !== "20261030230042" ||
-    floor !== "20261030202059" ||
+    target !== "20261101021046" ||
+    floor !== "20261101021046" ||
     [
       environment.SENDING_RELEASE_ENABLED,
       environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,

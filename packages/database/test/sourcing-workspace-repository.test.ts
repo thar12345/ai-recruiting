@@ -47,6 +47,8 @@ const storedVersion = Object.freeze({
   criteriaDisplayText: "No ranking criteria yet.",
   filtersDisplayText: "No filters selected.",
   id: versionId,
+  promptText: "Founding AEs at fintech startups.",
+  queryPlan: Object.freeze({ schemaVersion: 1 }),
   source: "human_edit",
   spec,
   versionNumber: 2,
@@ -60,7 +62,12 @@ const storedTurn = Object.freeze({
   baseVersionId: null,
   baseVersionNumber: null,
   completedAt: "2026-09-18T00:05:00.000Z",
+  components: Object.freeze([
+    Object.freeze({ kind: "text", paragraphs: ["Hi"] }),
+  ]),
+  costMicroUsd: 1_250,
   createdAt: "2026-09-18T00:00:00.000Z",
+  envelopeVersion: 6,
   estimate: null,
   errorCode: null,
   id: "33333333-3333-4333-8333-333333333333",
@@ -72,6 +79,7 @@ const storedTurn = Object.freeze({
   questions: null,
   resultVersionId: versionId,
   status: "succeeded",
+  turnIntent: "answer",
   webSources: Object.freeze([]),
 });
 
@@ -84,6 +92,7 @@ const storedThread = Object.freeze({
   id: strategyId,
   lastActivityAt: "2026-09-18T00:12:00.000Z",
   lockVersion: 1,
+  newestRunSource: "exa_search",
   threadNumber: 1,
   title: "Fintech SDRs",
 });
@@ -98,6 +107,8 @@ const storedApproval = Object.freeze({
 const storedLatestRun = Object.freeze({
   batchSize: 300,
   completedAt: "2026-09-18T00:12:00.000Z",
+  costCapMicroUsd: 2_500_000,
+  costMicroUsd: 97_000,
   createdAt: "2026-09-18T00:11:00.000Z",
   companyCreditsUsedMilli: 0,
   creditCapMilli: null,
@@ -118,6 +129,8 @@ const storedLatestRun = Object.freeze({
   pageCount: 0,
   parentRunId: null,
   poolTotalCount: null,
+  provider: "exa_search",
+  queryVariantCap: 3,
   recheckedCount: null,
   requestedMatchCount: null,
   requirementPassCounts: Object.freeze([]),
@@ -126,6 +139,7 @@ const storedLatestRun = Object.freeze({
   returnedCount: 300,
   runNumber: 1,
   scannedCount: null,
+  source: "exa_search",
   status: "completed",
   stopReason: null,
   strategyVersionId: versionId,
@@ -201,6 +215,8 @@ describe("reading a stored strategy", () => {
         criteriaDisplayText: "No ranking criteria yet.",
         filtersDisplayText: "No filters selected.",
         id: versionId,
+        promptText: "Founding AEs at fintech startups.",
+        queryPlan: { schemaVersion: 1 },
         source: "human_edit",
         spec,
         versionNumber: 2,
@@ -211,6 +227,8 @@ describe("reading a stored strategy", () => {
       latestRun: {
         batchSize: 300,
         completedAt: new Date("2026-09-18T00:12:00.000Z"),
+        costCapMicroUsd: 2_500_000,
+        costMicroUsd: 97_000,
         createdAt: new Date("2026-09-18T00:11:00.000Z"),
         companyCreditsUsedMilli: 0,
         creditCapMilli: null,
@@ -231,6 +249,7 @@ describe("reading a stored strategy", () => {
         pageCount: 0,
         parentRunId: null,
         poolTotalCount: null,
+        queryVariantCap: 3,
         recheckedCount: null,
         requestedMatchCount: null,
         requirementPassCounts: [],
@@ -239,6 +258,7 @@ describe("reading a stored strategy", () => {
         returnedCount: 300,
         runNumber: 1,
         scannedCount: null,
+        source: "exa_search",
         status: "completed",
         stopReason: null,
         strategyVersionId: versionId,
@@ -258,6 +278,7 @@ describe("reading a stored strategy", () => {
           id: strategyId,
           lastActivityAt: new Date("2026-09-18T00:12:00.000Z"),
           lockVersion: 1n,
+          newestRunSource: "exa_search",
           threadNumber: 1,
           title: "Fintech SDRs",
         },
@@ -271,7 +292,10 @@ describe("reading a stored strategy", () => {
           baseVersionId: null,
           baseVersionNumber: null,
           completedAt: new Date("2026-09-18T00:05:00.000Z"),
+          components: [{ kind: "text", paragraphs: ["Hi"] }],
+          costMicroUsd: 1_250,
           createdAt: new Date("2026-09-18T00:00:00.000Z"),
+          envelopeVersion: 6,
           analysis: null,
           estimate: null,
           errorCode: null,
@@ -284,10 +308,91 @@ describe("reading a stored strategy", () => {
           questions: null,
           resultVersionId: versionId,
           status: "succeeded",
+          turnIntent: "answer",
           webSources: [],
         },
       ],
     });
+  });
+
+  it("reads the v2 door, not the v1 one", async () => {
+    const { execute, port } = repository([loadedRow]);
+    await port.loadSourcingWorkspace(actor, roleId, null);
+    const sql = execute.mock.calls[0]![0].join("?");
+    expect(sql).toContain("private.load_sourcing_workspace_v2(");
+    expect(sql).not.toContain("private.load_sourcing_workspace(");
+  });
+
+  it("keeps a system turn that no Member wrote", async () => {
+    const { port } = repository([
+      {
+        ...loadedRow,
+        turns: [
+          {
+            ...storedTurn,
+            agentReply: null,
+            memberMessage: null,
+            turnIntent: "system",
+          },
+        ],
+      },
+    ]);
+    const result = await port.loadSourcingWorkspace(actor, roleId, null);
+    if (result.outcome !== "loaded") throw new Error("unreachable");
+    expect(result.turns[0]).toMatchObject({
+      memberMessage: null,
+      turnIntent: "system",
+    });
+  });
+
+  it.each([
+    [
+      "a turn with no Member message that is not a system turn",
+      { ...storedTurn, memberMessage: null },
+    ],
+    [
+      "a turn missing its components key",
+      { ...storedTurn, components: undefined },
+    ],
+    ["a turn intent outside the set", { ...storedTurn, turnIntent: "shout" }],
+  ])("refuses %s", async (_label, turn) => {
+    const stored: Record<string, unknown> = { ...turn };
+    for (const key of Object.keys(stored)) {
+      if (stored[key] === undefined) delete stored[key];
+    }
+    const { port } = repository([{ ...loadedRow, turns: [stored] }]);
+    await expect(
+      port.loadSourcingWorkspace(actor, roleId, null),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses a v1-shaped row that lacks the added keys", async () => {
+    const rest = Object.fromEntries(
+      Object.entries(loadedRow).filter(([key]) => key !== "turns"),
+    );
+    const v1Version = Object.fromEntries(
+      Object.entries(storedVersion).filter(
+        ([key]) => key !== "promptText" && key !== "queryPlan",
+      ),
+    );
+    const { port } = repository([
+      { ...rest, currentVersion: v1Version, turns: [] },
+    ]);
+    await expect(
+      port.loadSourcingWorkspace(actor, roleId, null),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses a latest run whose provider differs from its source", async () => {
+    const { port } = repository([
+      {
+        ...loadedRow,
+        latestRun: { ...storedLatestRun, provider: "crust_search" },
+      },
+    ]);
+    await expect(
+      port.loadSourcingWorkspace(actor, roleId, null),
+    ).rejects.toThrow(safeDatabaseError);
   });
 
   it("maps a Role with no strategy root", async () => {

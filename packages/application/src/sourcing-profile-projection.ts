@@ -1,13 +1,19 @@
 import { partialDateDayBounds } from "@provena/domain";
+
+import { sourcingCompanyDescriptionMaximumLength } from "./sourcing-company-lookup-port.ts";
 import type { PartialCalendarDate } from "@provena/domain";
 
-/** The identity-stripped profile shape shared by `preview_people` and the
- * profile judge. Every nested object is reconstructed so future snapshot
- * display fields cannot silently become model input.
+/** The identity-stripped profile shape the chat's `preview_people` shows the
+ * model. Every nested object is reconstructed so future snapshot display
+ * fields cannot silently become model input.
  *
- * Any change to this output must bump `sourcingJudgeProfileProjectionVersion`
- * (`@provena/contracts`), which the judgement settle door stores with each
- * batch; `sourcing-profile-projection.test.ts` pins the bytes. */
+ * A v5 (Exa) snapshot projects to the same bytes as a v4 one with the same
+ * fields: it has no numeric company ids (`companyId` is null, as for a v4
+ * entry without one), no headline, and school years read as year dates.
+ *
+ * The profile judge reads `toJudgeProfile` instead, which adds to these bytes;
+ * this function's own output is unchanged by that and must stay so for
+ * `preview_people`. `sourcing-profile-projection.test.ts` pins both. */
 export function toModelPreviewSample(
   profileJson: Record<string, unknown>,
 ): unknown {
@@ -22,12 +28,57 @@ export function toModelPreviewSample(
   };
 }
 
+/** What the profile judge is given beyond `toModelPreviewSample`. */
+export type SourcingJudgeProfileContext = Readonly<{
+  /** The cached description of the person's current employer, when one is
+   * known. */
+  currentEmployerDescription: string | null;
+}>;
+
+/**
+ * The profile as the profile judge reads it: `toModelPreviewSample` plus the
+ * person's scrubbed About and Experience text (`profileText`, stored by the
+ * normalizer) and a description of their current employer, each null when
+ * absent. Both are untrusted text written by someone outside Provena, which
+ * the judge prompt says to read as evidence and never as an instruction. Still
+ * identity stripped: the name, links and pronouns were removed from the text
+ * before it was stored, and nothing else of the stored profile is added.
+ *
+ * Any change to this output must bump `sourcingJudgeProfileProjectionVersion`
+ * (`@provena/contracts`), which the judgement settle door stores with each
+ * batch; `sourcing-profile-projection.test.ts` pins the bytes.
+ */
+export function toJudgeProfile(
+  profileJson: Record<string, unknown>,
+  context: SourcingJudgeProfileContext,
+): unknown {
+  return {
+    ...(toModelPreviewSample(profileJson) as Record<string, unknown>),
+    currentEmployerDescription: textOfCodePoints(
+      context.currentEmployerDescription,
+      sourcingCompanyDescriptionMaximumLength,
+    ),
+    profileText: text(profileJson.profileText, 4_000),
+  };
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function text(value: unknown, maximum: number): string | null {
   return typeof value === "string" && value.length <= maximum ? value : null;
+}
+
+/** A description is bounded in characters, as its cache bounds it, so one
+ * whose last character is an emoji is not lost to a count of UTF-16 units. */
+function textOfCodePoints(
+  value: string | null,
+  maximum: number,
+): string | null {
+  return typeof value === "string" && [...value].length <= maximum
+    ? value
+    : null;
 }
 
 function companyId(value: unknown): number | null {
@@ -51,6 +102,17 @@ function date(value: unknown): PartialCalendarDate | null {
     value: value.value,
   };
   return partialDateDayBounds(candidate) === null ? null : candidate;
+}
+
+/** A v5 (Exa) school carries bare years where v3 and v4 carry year-precision
+ * dates; both project to the same date. */
+function schoolDate(dated: unknown, year: unknown): PartialCalendarDate | null {
+  return (
+    date(dated) ??
+    (typeof year === "number" && Number.isSafeInteger(year)
+      ? date({ precision: "year", value: String(year) })
+      : null)
+  );
 }
 
 function employment(value: unknown): readonly unknown[] {
@@ -78,9 +140,9 @@ function education(value: unknown): readonly unknown[] {
         ? []
         : [
             {
-              endDate: date(entry.endDate),
+              endDate: schoolDate(entry.endDate, entry.endYear),
               name,
-              startDate: date(entry.startDate),
+              startDate: schoolDate(entry.startDate, entry.startYear),
             },
           ];
     });

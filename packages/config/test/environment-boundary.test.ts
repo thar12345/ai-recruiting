@@ -76,6 +76,7 @@ describe("deployment environment boundaries", () => {
     "INSTANTLY_API_KEY",
     "INSTANTLY_WEBHOOK_SECRET",
     "CRUSTDATA_API_KEY",
+    "EXA_API_KEY",
     "CONTACT_ENRICHMENT_ENABLED",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {

@@ -413,6 +413,7 @@ export {
 export {
   findPersonalDataMatches,
   findUnsafeEventValues,
+  personalDataPhonePattern,
   type PersonalDataKind,
   type PersonalDataMatch,
   type UnsafeValueFinding,
@@ -431,6 +432,7 @@ export {
   overlayTrainingDatasetProfile,
   partitionTrainingDatasetEvidence,
   partitionTrainingDatasetStrategyFilters,
+  pseudonymizeTrainingDatasetEmployerKeys,
   projectTrainingDatasetJudgeOutput,
   scrubTrainingDatasetFreeText,
   trainingDatasetEntityScopes,
@@ -452,6 +454,7 @@ export {
   type TrainingDatasetProfileOverlay,
   type TrainingDatasetProtectedEvidence,
   type TrainingDatasetProtectedRule,
+  type TrainingDatasetQueryPlanStructure,
   type TrainingDatasetPseudonymizer,
   type TrainingDatasetSchool,
   type TrainingDatasetScrubReason,

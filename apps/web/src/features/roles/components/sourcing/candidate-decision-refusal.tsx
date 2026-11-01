@@ -43,6 +43,8 @@ export function useCandidateDecisionRefusalCopy(
             return tDecision("errors.conflict");
           case "superseded":
             return tDecision("errors.superseded");
+          case "suppressed":
+            return tDecision("errors.suppressed");
           case "unavailable":
             return tDecision("errors.unavailable");
           default:

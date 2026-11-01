@@ -6,25 +6,32 @@ flow is in [sourcing.md](sourcing.md). Provider adapters are in
 
 ## Run request
 
-`runSourcingSearchAction` in `apps/web/src/features/roles/sourcing-actions.ts`
-calls the door `request_sourcing_run`. A checklist run records the requested
-match count, page size, credit cap in milli-credits and `pool_as_of_date`
+The web requests an Exa run through `requestExaRun` in
+`apps/web/src/features/roles/sourcing-actions.ts`, from three actions:
+`approveSourcingProposalAction` (Approve), `runSourcingSearchAction` (Try again,
+for the approved current version) and `findMoreSourcingMatchesAction`. Each calls
+the door `request_sourcing_run` with `source: 'exa_search'`, the default dollar
+cap, 50 requested matches, no credit cap, no provider query and no variant cap,
+so the door clamps the variants to the plan. The browser posts identifiers only.
+A Crust checklist run records the requested match count, page size, credit cap in
+milli-credits and `pool_as_of_date`
 (`packages/contracts/src/sourcing-run.ts`). The door inserts a `queued` run, a
 job run and an outbox row. A partial unique index,
-`sourcing_runs_one_active_crust_idx`, allows one active run per Role, enforced
-under a Role row lock across threads.
+`sourcing_runs_one_active_search_idx`, allows one active search run per Role
+across providers (`crust_search` and `exa_search`), enforced under a Role row
+lock across threads.
 
 ## Execution
 
-| Function                                | File                                                              | Retries and concurrency              | Notes                                                                                                                                        |
-| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                     |
-| `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
-| `import-linkedin-profiles-v1`           | `apps/workflows/src/inngest/import-linkedin-profiles.ts`          | Crash retries only. One per Role.    | One step per URL. A `waiting` pacing gate sleeps, within a bounded horizon, then the import dead-letters with `provider_rate_limited`.       |
-| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. One per Role.       | Judgement batches, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.       |
-| `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                    |
-| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.  |
-| `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                             |
+| Function                                | File                                                              | Retries and concurrency              | Notes                                                                                                                                                                   |
+| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                                                |
+| `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page, Crust or Exa by the claim. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
+| `import-linkedin-profiles-v1`           | `apps/workflows/src/inngest/import-linkedin-profiles.ts`          | Crash retries only. One per Role.    | One step per URL. A `waiting` pacing gate sleeps, within a bounded horizon, then the import dead-letters with `provider_rate_limited`.                                  |
+| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. One per Role.       | Judgement batches, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.                                  |
+| `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                                               |
+| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.                             |
+| `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                                                        |
 
 ### Scan page mechanics
 
@@ -72,6 +79,96 @@ cursors, credits, counts and per-requirement pass counts.
   as null and never quarantines the row. The model projection in
   `packages/application/src/sourcing-profile-projection.ts` does not read it.
 
+### Exa scan pages
+
+A run whose `source` is `exa_search` pins a version-2 spec with a
+`query_plan_json`: an ordered list of query variants, each a query string and a
+result count (1 to 100). `claim_sourcing_run_page_v2` returns the page's
+variant, its index and the run's remaining dollar headroom
+(`remainingCostMicroUsd`); a Crust claim carries `variant: null`.
+`runSourcingScanPage` routes a claim with a variant to `runExaSourcingScanPage`
+in `packages/application/src/sourcing-run-scan-exa.ts`. A worker without Exa
+ports fails the page `configuration_unavailable`.
+
+1. Record the `searching` system turn (ordinal 1 only). Parse the version-2
+   spec. A spec that does not parse, or a query variant whose text mentions
+   age or gender, fails the page `sourcing_run_spec_invalid` before any call.
+   Age and gender requirements stay in the spec and are checked in code against
+   the stored profile, never sent to the provider.
+2. Admit the call through the global Exa pacing gate (`admitExaRequest`). A `waiting` answer leaves the page claimed and the step
+   sleeps; the page is not settled.
+3. Mark the page `dispatched`, then make one Exa people search for the variant.
+   The request asks for each result's markdown text (`contents.text`, at most
+   12,000 characters), the only content option the port sends. An ambiguous
+   outcome or a throw settles the page `ambiguous`; a 429 records the cooldown
+   and settles it `failed` with `provider_rate_limited`, which fails the run.
+4. `normalizeExaSearchRows` builds a schema 5 profile field by field. Its
+   optional `profileText` is the result's About and Experience sections only,
+   scrubbed before storage by `packages/application/src/sourcing-profile-text.ts`
+   (links with a scheme or `www.`, and schemeless links to a short list of
+   personal hosts, dropped; lowercase or numbered @handles, email addresses and
+   phone numbers dropped, dates and round figures kept; the person's
+   names replaced by "this person" in any Unicode form, with diacritics folded
+   and hyphenated or apostrophe names split; every sentence or line stating an
+   age, saying when someone graduated or using a word from a bounded gendered
+   list dropped whole; remaining pronouns made neutral; control and invisible
+   characters removed) and capped at 4,000 characters at a whitespace boundary.
+   What a word list cannot see still passes; the file header and the test named
+   for the known residual say what. A result with no text, or text with
+   neither section, has no `profileText` and is never quarantined for it. The
+   judge is the only reader: card decoders pick their own fields, the training
+   export overlay is an allow-list, `private.triage_submission_profile_text`
+   drops the key, and redaction replaces the whole document. A row
+   whose LinkedIn URL `normalizeSuppressionLinkedInUrl` rejects, a duplicate, a
+   row whose employment array is too long to store whole, or an unreadable row
+   is quarantined, and only a per-reason count is kept. Every string kept
+   loses control characters (NUL included) and any half of a surrogate pair,
+   and a cut at a length limit never splits a pair, so no stored string can
+   fail the `::jsonb` cast that persists the chunk.
+5. Company facts, one Exa company lookup per employer id, within a dollar
+   budget (remaining headroom less this search and a reserve for the variants
+   still to run). When the spec has a judgement requirement or a judgement
+   preference, a second pass after the code stage looks up the current employer
+   of each person the code stage left standing whose description has not been
+   looked up in the last thirty days (`description_observed_at` null or older, a
+   no-match answer counting as looked up), so the judge can read its
+   description. It reserves under the `description` kind, spends from the same
+   budget, trims to what the budget covers before reserving anything, and a
+   hidden row triggers no lookup. The pass shares one provider with the code
+   stage, so a refusal there ends it. Any failure of the pass (cache read,
+   reservation, write or lookup) leaves those employers without a description:
+   the page still persists, the lookups actually made are still settled in its
+   cost, and one content-free warning (a closed code, the job id and a count) is
+   logged. A refused, failed or ambiguous lookup, a 429 included, ends
+   the page's lookups: the employers not yet read stay unverified, a later page
+   tries them again, and the page still settles `persisted`. Only the people
+   search fails the run on a 429.
+6. Evaluate with `provider: "exa"` and persist in chunks with
+   `persist_sourcing_run_chunk`, which drops a suppressed person before anything
+   is stored and returns only the count: a suppressed row leaves no row,
+   snapshot or quarantine.
+7. Settle `persisted` with the dollar cost. The page is `exhausted` when the plan
+   is spent or the page added no person and suppressed none (`cursor_out` null);
+   otherwise `cursor_out` is the next variant index.
+
+For Exa, `cursor_in` and `cursor_out` hold variant indexes, not provider
+cursors. The scan stops with `pool_exhausted` when the previous page was
+`provider_exhausted`, `credit_cap` when spend so far plus the variant's projected
+price (a base price plus a per-result price past the first page) would pass the
+dollar cap, or `page_cap` past the run's variant cap. The `reading_profiles` system turn follows each page with the scanned
+count, `failed` precedes a failing settle, and a stop on a run with no
+judgement records `done`.
+
+Exa pages carry `costMicroUsd` in `app.sourcing_run_pages`
+(search plus company lookups) and are never reissued after `ambiguous`, as for
+Crust. A dispatched page that ends without a settlement is charged once through
+`private.charge_lost_exa_scan_page`: the re-claim in `claim_sourcing_run_page_v2`,
+a settlement whose lease ran out (the cost the worker reports, else the
+variant's projected price) and `private.dead_letter_sourcing_scan` all call it,
+and a page that already carries a cost is left alone. A stopped run's page is
+recorded by the late report instead. The price of an ambiguous page is read from
+the page's own variant index, so a continuation prices the variant it issued.
+
 ## Company facts
 
 Tables `app.company_facts` (key `provider_company_id`),
@@ -92,6 +189,24 @@ Tables `app.company_facts` (key `provider_company_id`),
   do not trigger a fetch. Slack cards reuse this cache; it is separate from the
   hiring Company's Brain.
 - A rescore reads the cache and never fetches.
+- Snapshots are keyed by `(provider, provider_company_id)` and the id is text, so
+  an Exa entity id and a Crust numeric id never collide. An Exa snapshot comes
+  from one Exa company lookup per id, is priced per lookup, and has
+  no history phase. It also caches the entity's `description` (bounded to 1,000
+  characters, control characters removed) and `description_observed_at`, when a
+  description lookup last answered. A snapshot cached before the columns existed
+  has neither and is looked up once for its description, inside the page budget.
+  A lookup that finds no entity for a company whose facts are fresh records only
+  `description_observed_at` and leaves the facts a code rule reads; for any other
+  company it caches the miss whole. A lookup that returns no matching entity stores a name-only
+  snapshot of nulls; it is cached like any snapshot but reads as `unverified`.
+  An Exa null acquisition or IPO field is unknown, never a pass, because Exa
+  does not report absence.
+- `CompanyFactsView.provider` lets the evaluator read a snapshot under the rules
+  of the provider that wrote it. Evidence schema 7 records `provider` and
+  `profileSchemaVersion`; evaluator version 2 reads both Crust profiles (schemas
+  3 and 4) and Exa profiles (schema 5). A version 1 spec still evaluates over
+  either.
 
 ## Scoring and judgement
 
@@ -112,14 +227,35 @@ Tables `app.company_facts` (key `provider_company_id`),
   are `met`, `partly`, `not` and `not_enough_evidence`
   (`packages/contracts/src/sourcing-profile-judgement.ts`). Profiles are
   referenced by opaque refs and stripped of identity. A requirement verdict needs
-  evidence, otherwise it is `not_enough_evidence`.
+  evidence, otherwise it is `not_enough_evidence`. A judged requirement the
+  profile cannot decide never hides a person: `resolveSourcingChecklistJudgement`
+  bands over the other requirements, and a person who would match is a near miss
+  while any judged requirement is unconfirmed. A judged `not` or a failed code
+  rule still hides. `private.rank_checklist_run_results` orders near misses by
+  how few requirements are unverified, then by score times closeness.
+- The judge's input is `toJudgeProfile` (`sourcing-profile-projection.ts`):
+  `toModelPreviewSample` plus the stored `profileText` and the cached
+  description of the person's current employer, each null when absent. Both are
+  untrusted text under `untrustedRequest`; the prompt reads them as evidence.
+  `runSourcingJudgementBatch` joins the description from `loadCompanyFacts`, and
+  a cache that cannot be read means no description, not a failed batch, and logs
+  one content-free warning. A run is pinned to the judge prompt active when its
+  evaluation began; the claim carries that pin's template and not its version, so
+  the fields are sent, and the batch settles under projection version 2, only
+  when the pinned template names both `profileText` and
+  `currentEmployerDescription`. An older pin gets the version 1 input it was
+  written for. The prompt tells the judge to paraphrase evidence in its
+  explanations and reasons, never quoting it or carrying a name, contact detail,
+  or age or gender statement; the output schema's length limits are the only
+  bound on the output.
 - Versions pinned in the lineage. `sourcingJudgeProfileProjectionVersion`
   (`packages/contracts/src/sourcing-profile-judgement.ts`) versions the
-  identity-stripped profile the judge sees (`toModelPreviewSample`). The worker
+  identity-stripped profile the judge sees (`toJudgeProfile`). The worker
   passes it to `settle_sourcing_judgement_batch`, which stores it as
   `projectionVersion` in the settled `ai_runs.output_json`; it is not part of
   the settlement hash. The 11-argument settle signature stays as a wrapper that
-  records version 1. `sourcingChecklistEvaluatorVersion`
+  records version 1. The training export accepts only decisions judged under
+  version 1, whose input its profile overlay can reproduce. `sourcingChecklistEvaluatorVersion`
   (`packages/contracts/src/sourcing-checklist.ts`) versions
   `evaluateSourcingChecklist`. Evidence v6 carries it as `evaluatorVersion` in
   `sourcing_run_results.code_checklist_evidence_json` and
@@ -166,6 +302,17 @@ row per URL, a job run, a `linkedin_url_import` sourcing run with
 `source_import_id` and an outbox row. The run is pinned to the chat's approved
 checklist version. It needs no active search and does not block one.
 
+The Member starts an import from the chat composer. When the draft is only
+LinkedIn profile URLs (`composerImportIntent` in
+`apps/web/src/features/roles/composer-import-intent.ts`, which uses
+`parseLinkedInImportUrls`) and the chat's approved version is its current one,
+Import is the composer's primary action and Send becomes secondary. A URL beside
+any other word is a message to the agent. `importLinkedInProfilesAction` re-reads
+the chat's workspace and refuses a locked chat before the database door
+(`isSourcingThreadLocked` in `sourcing-view-model.ts`, the rule the view uses),
+because the door only checks that the version is a checklist and a Crust-era one
+passes. It posts no actor, version or lock.
+
 `runLinkedInImportRow` handles one URL per Inngest step:
 
 - `claim_linkedin_import_row` leases the row and decides before any paid call. A
@@ -176,10 +323,13 @@ checklist version. It needs no active search and does not block one.
   shared Crust pacing gate, so a retried step never bills a URL twice. The
   profile passes the same normalizer as a search row. A profile that reports a
   different address than the one requested fails `profile_mismatch`.
-- The row is evaluated with the pinned checklist and persisted through
+- The row is evaluated with the pinned checklist, a v1 or v2 spec, and persisted through
   `private.persist_sourcing_run_chunk`, which owns identity, duplicate and
   suppression admission. A Hidden band is floored to Near miss, because the
-  Member asked for this person. The evidence is stored as evaluated.
+  Member asked for this person. The evidence is stored as evaluated. A v1 spec
+  looks up company facts on Crust as a search does. A v2 spec skips them: its
+  company ids are Exa's, and the import run carries no Exa budget, so a
+  definition requirement reads `unverified` on an imported profile.
 - `settle_linkedin_import_row` records `imported`, `failed` with a closed error
   code, or `ambiguous` when a paid call's outcome is unknown. An ambiguous row is
   never retried automatically.
@@ -191,9 +341,28 @@ checklist version. It needs no active search and does not block one.
 A row's result is not stored on the row. `load_linkedin_imports` joins
 `app.sourcing_run_results.provider_rank` to `app.import_rows.row_number`. Retry
 failed in the web app submits only the failed URLs as a new import with a new
-idempotency key. Persisted people enter the Review step like a searched run and
+idempotency key. Persisted people enter the run's results like a searched run and
 are labelled by source. An import never approves, publishes or sends. Approval is
 the Member's separate decision.
+
+An import writes no status system turn: `record_sourcing_system_turn` accepts
+only scan and evaluation jobs of a search source. The page reads the viewed
+chat's ten newest imports through `private.load_linkedin_imports_v2`, which
+scopes to the chat before it applies the limit, so another chat's imports never
+displace them, and returns each run's `failureCode`. The Role-wide
+`load_linkedin_imports` is kept for older builds. The transcript places each
+import by its request time (`interleaveSourcingImports`) as an `ImportEntry`
+with a progress or summary line, the imported people as `candidate_cards` headed
+"imported profiles", and a list of every URL that was not imported with its
+reason in words. The newest import's cards are read with the page. An older
+import's cards are read when the Member opens its group, through the cards
+route, as an earlier search's are. The cards hang on no turn, so a decision
+stores decision context version 2, the page the card sat on. The run is also
+removed from the chat's earlier searches so its people are drawn once. An import
+whose judging ran out fails the run with `sourcing_scoring_incomplete`. Its
+people are still readable as cards, and the entry offers the same scoring repair
+a search does. The status poller follows the import itself, so the cards do not
+register their run with it.
 
 A run's `source` and requester name are not keys of the existing results, review
 and unfinished-run reads, whose key sets an older web build checks exactly. The
@@ -205,7 +374,21 @@ head and the two runtime minimums move with this feature.
 ## Continuation and rescore
 
 - "Find more" (`findMoreSourcingMatchesAction`) creates a `continuation` child
-  run from the stored provider cursor.
+  run from the stored provider cursor. The chat's search progress offers it when
+  the workspace's `findMore` hint is true: for an Exa run, a completed run of the
+  approved current version whose
+  cursor is `more_available` and still names a variant of the plan. A dollar cap
+  the run stopped at does not decide it, because a continuation is a new run with
+  a cap of its own. The action names the run it continues and refuses unless that
+  is still the newest run and completed.
+- For `exa_search`, the 17-argument `request_sourcing_run_unchecked` continues
+  from the newest non-cancelled Exa run of the Role when it is `completed`, on
+  the same version, and stopped as `more_available` or `provider_exhausted`. The
+  child's first variant is the parent's `cursor_out`, and its variant cap is the
+  least of the requested cap and the variants left in the plan.
+  `plan_exhausted` means the plan has no variant left; `plan_missing` means the
+  version has no plan; `continuation_unavailable` is the generic refusal. Lineage
+  columns carry over as for Crust.
 - A tuning save creates a `rescore` child run through
   `request_sourcing_checklist_rescore`. `rescore-sourcing-run-v1` re-evaluates
   from stored snapshots and cached facts at zero provider cost.
@@ -235,7 +418,7 @@ spends nothing more once the step in flight ends.
   `stopSourcingRun` in `packages/application/src/sourcing-run.ts` calls
   `private.stop_sourcing_run`, a web-only door that checks the active Member
   pair, an active Company, a Role that is not archived (`role_locked`) and a
-  `crust_search` run of that Role.
+  search run (`crust_search` or `exa_search`) of that Role.
 - Effect: the door locks the Role row `for share`, then the run's job, the
   evaluation jobs and the run, the order the scan and judgement doors take. It sets the run and
   its live jobs to `cancelled`, clears the job's claim token and lease, fails a
@@ -277,19 +460,21 @@ spends nothing more once the step in flight ends.
 - Candidacies: a stopped run keeps the Candidacies it opened. The Candidates tab and
   its slide-over leave them out, and [Continuation and rescore](#continuation-and-rescore)
   covers how the next search takes them over.
-- The control is Stop search in
-  `apps/web/src/features/roles/components/sourcing/sourcing-action-footer.tsx`.
-  It shows only in the thread that owns the run and not for a rescore or a
-  running single-shot search. There is no confirmation step.
+- The action is `stopSourcingRunAction` in
+  `apps/web/src/features/roles/sourcing-actions.ts`. It applies only to the run
+  its thread owns, not to a rescore or a running single-shot search, and takes no
+  confirmation. No screen calls it.
 
 ## Candidate review and the Ready pool
 
-- Review happens in the Review step of the Sourcing tab, as a Focus view (a
-  candidate list beside one candidate) or a Cards view of the same page. The
-  route `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only
-  redirects. Skip and the review queue reads were retired by
+- Candidates are reviewed from the cards of the Sourcing chat (see
+  [sourcing.md](sourcing.md)). The route
+  `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only redirects.
+  Skip and the review queue reads were retired by
   `supabase/migrations/20261010000000_retire_candidate_review_skip.sql`. Stored
-  `skipped` rows can still be decided.
+  `skipped` rows can still be decided. No door refuses a decision because the
+  chat is locked: a Crust-era chat is read-only for messages only, so its cards
+  still accept Approve and Reject.
 - Facets come from `private.load_sourcing_run_review_facets` through
   `packages/application/src/sourcing-review-facets.ts`. Dispositions are
   `pending`, `approved`, `rejected`, `skipped`, `not_reviewable`.
@@ -313,20 +498,28 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   unknown, repeated or more than three tags with `reason_invalid` and a note over
   2,000 characters with `reason_too_long`. The rejection standards keep catalogue
   version 1 on the reject door and the facets door.
-- The Focus view and the Cards view open one decision dialog for each of approve
-  and reject (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
+- The decision components open one decision dialog for each of approve and reject
+  (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
   The approve dialog preselects nothing, keeps Approve disabled until a tag is
   picked, and confirms with Enter. The facets door projects the saved reason for
   either action, so the decision caption reads an approval like a rejection.
 - Each command also carries a decision context. The web action builds it from
-  form fields in `apps/web/src/features/roles/candidate-decision-context.ts`:
-  the filters and view (`focus` or `cards`) of the page, the page and page size
-  the server served,
-  the row's 1-based place on that page, and a dwell time the server computes from
-  the client's clock and bounds to one day. The schema is in
-  `packages/contracts/src/candidate-decision-context.ts`. The doors store it in
-  `review_actions.decision_context_json` and refuse a malformed one with
-  `invalid_request`. Version 2 adds `firstReasonCode`, the reason the Member
+  form fields in `apps/web/src/features/roles/candidate-decision-context.ts`,
+  whose `contextSchemaVersion` field picks the stored shape. A card in a chat
+  turn is version 3: `view: "chat"`, the status turn it hung on, its 1-based
+  place among the cards of its component (matches first, then near misses),
+  how many cards were showing, its band, and `promptVersionId`, which is the
+  strategy version the run was pinned to. A card with no turn to name is version
+  2 with `view: "cards"`: the filters of the page, the page and page size it was
+  read on and the row's 1-based place on that page. Both carry a dwell time the
+  server computes from the client's clock and bounds to one day. The schema is
+  in `packages/contracts/src/candidate-decision-context.ts`. The doors store it
+  in `review_actions.decision_context_json` and refuse a malformed one with
+  `invalid_request`. Version 3 names a turn by shape only: no foreign key checks
+  that it exists, and the web action checks only that `promptVersionId` equals
+  the form's strategy version. A run's status turn leaves the transcript window
+  the chat loads (about 20 messages) after enough later messages, and a decision
+  on its cards then stores version 2; both shapes are valid and export. Version 2 adds `firstReasonCode`, the reason the Member
   picked first even if they unpicked it, and `dialogOpenMs`, how long the
   decision dialog was open, so a later reader can tell a considered label from a
   quick one. The idempotency request hash includes the context except `dwellMs`
@@ -402,8 +595,16 @@ random sample from every completed run, and redaction honours it.
 
 ### Labelling a sample
 
-The Calibration card on the Sourcing tab lists up to five samples of a Role and
-stores a Member's labels. Labels teach the judge and never reach the pipeline:
+The Calibration card lists up to five samples of a Role and stores a Member's
+labels. It closes the chat list column in every chat of the Role: a collapsed
+"Calibration (n to label)" row that opens in place from the `lg` breakpoint and
+as a sheet below it (`calibration-disclosure.tsx`). The page reads it once for
+the Role (`loadSourcingCalibrationData`) inside a Suspense boundary of its own, so
+the queue read never holds up the transcript. The labels the Member gives are
+held above the list and the drawer (`calibration-labels.tsx`), and count against
+the door's own figures only while their sample is still listed. Samples are drawn from every completed
+run, so an Exa run's version 5 profiles are listed, decoded by
+`decodeCandidateReviewProfile`, and an import run is sampled like a search. Labels teach the judge and never reach the pipeline:
 a label creates no Candidacy and no state event, writes no review action and
 changes no result's eligibility or disposition.
 
@@ -435,6 +636,11 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
 
 ## Cost and caps
 
+- Exa spend is tracked in micro-dollars (`cost_micro_usd`) on `sourcing_runs`
+  and `sourcing_run_pages`. The run's dollar cap (`costCapMicroUsd`) is checked
+  in `claim_sourcing_run_page_v2`; the claim returns the remaining headroom the
+  worker uses as the company lookup budget. The thread's total run cost reaches
+  the status read as the viewed run's `costMicroUsd` and `costCapMicroUsd`.
 - Crust spend is tracked in milli-credits on `sourcing_chat_turns`,
   `sourcing_runs` (`credits_used_milli`, `company_credits_used_milli`) and
   `sourcing_run_pages`.
@@ -446,10 +652,17 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
 
 ## Known gaps
 
+- The status machine has no `location` rule for Exa profiles; location is
+  carried on the profile and not judged by code.
+- The `stopped` and judged `done` system turns, and a turn for a claim-level
+  `ambiguous` outcome, are not recorded. The `done` turn of a run with no
+  judgement has no detail count. The `judging` turn is written in SQL by
+  `private.begin_sourcing_run_evaluation_unchecked`, not by the worker, because
+  an evaluation job holds no job-level claim token.
 - A failed run's Candidacies are never taken over by the next search, and the
   Candidates tab keeps listing them. Only the Candidacies a stopped run opened
-  are taken over and hidden from `private.load_role_candidates` and
-  `private.load_role_candidate_detail` until then.
+  are taken over and hidden from `private.load_role_candidates_v2` and
+  `private.load_role_candidate_detail_v2` until then.
 - `company-facts.ts` in `packages/integrations/src/crust/` is exported and
   composed nowhere in `apps/`.
 - Crust sourcing has no execution flag beyond `CRUSTDATA_API_KEY`. Spend control
