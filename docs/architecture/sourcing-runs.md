@@ -105,10 +105,14 @@ ports fails the page `configuration_unavailable`.
 4. `normalizeExaSearchRows` builds a schema 5 profile field by field. Its
    optional `profileText` is the result's About and Experience sections only,
    scrubbed before storage by `packages/application/src/sourcing-profile-text.ts`
-   (links reduced to their label, URLs and email addresses dropped, the
-   person's names replaced by "this person", gendered pronouns made neutral,
-   graduation sentences dropped, control characters removed) and capped at 4,000
-   characters at a whitespace boundary. A result with no text, or text with
+   (links, handles, email addresses and phone numbers dropped; the person's
+   names replaced by "this person" in any Unicode form, with diacritics folded
+   and hyphenated or apostrophe names split; every sentence or line stating an
+   age, saying when someone graduated or using a word from a bounded gendered
+   list dropped whole; remaining pronouns made neutral; control and invisible
+   characters removed) and capped at 4,000 characters at a whitespace boundary.
+   What a word list cannot see still passes; the file header and the test named
+   for the known residual say what. A result with no text, or text with
    neither section, has no `profileText` and is never quarantined for it. The
    judge is the only reader: card decoders pick their own fields, the training
    export overlay is an allow-list, `private.triage_submission_profile_text`
@@ -121,11 +125,19 @@ ports fails the page `configuration_unavailable`.
    fail the `::jsonb` cast that persists the chunk.
 5. Company facts, one Exa company lookup per employer id, within a dollar
    budget (remaining headroom less this search and a reserve for the variants
-   still to run). When the spec has a judgement requirement, a second pass after
-   the code stage looks up the current employer of each person the code stage
-   left standing that has no cached snapshot, so the judge can read its
-   description. It spends from the same budget, trims to what the budget covers
-   before reserving anything, and a hidden row triggers no lookup. A refused, failed or ambiguous lookup, a 429 included, ends
+   still to run). When the spec has a judgement requirement or a judgement
+   preference, a second pass after the code stage looks up the current employer
+   of each person the code stage left standing whose description has not been
+   looked up in the last thirty days (`description_observed_at` null or older, a
+   no-match answer counting as looked up), so the judge can read its
+   description. It reserves under the `description` kind, spends from the same
+   budget, trims to what the budget covers before reserving anything, and a
+   hidden row triggers no lookup. The pass shares one provider with the code
+   stage, so a refusal there ends it. Any failure of the pass (cache read,
+   reservation, write or lookup) leaves those employers without a description:
+   the page still persists, the lookups actually made are still settled in its
+   cost, and one content-free warning (a closed code, the job id and a count) is
+   logged. A refused, failed or ambiguous lookup, a 429 included, ends
    the page's lookups: the employers not yet read stay unverified, a later page
    tries them again, and the page still settles `persisted`. Only the people
    search fails the run on a 429.
@@ -179,8 +191,12 @@ Tables `app.company_facts` (key `provider_company_id`),
   an Exa entity id and a Crust numeric id never collide. An Exa snapshot comes
   from one Exa company lookup per id, is priced per lookup, and has
   no history phase. It also caches the entity's `description` (bounded to 1,000
-  characters, control characters removed). A snapshot cached before the column
-  existed has none and reads as no description; it is not refetched for that. A lookup that returns no matching entity stores a name-only
+  characters, control characters removed) and `description_observed_at`, when a
+  description lookup last answered. A snapshot cached before the columns existed
+  has neither and is looked up once for its description, inside the page budget.
+  A lookup that finds no entity for a company whose facts are fresh records only
+  `description_observed_at` and leaves the facts a code rule reads; for any other
+  company it caches the miss whole. A lookup that returns no matching entity stores a name-only
   snapshot of nulls; it is cached like any snapshot but reads as `unverified`.
   An Exa null acquisition or IPO field is unknown, never a pass, because Exa
   does not report absence.
@@ -220,7 +236,16 @@ Tables `app.company_facts` (key `provider_company_id`),
   description of the person's current employer, each null when absent. Both are
   untrusted text under `untrustedRequest`; the prompt reads them as evidence.
   `runSourcingJudgementBatch` joins the description from `loadCompanyFacts`, and
-  a cache that cannot be read means no description, not a failed batch.
+  a cache that cannot be read means no description, not a failed batch, and logs
+  one content-free warning. A run is pinned to the judge prompt active when its
+  evaluation began; the claim carries that pin's template and not its version, so
+  the fields are sent, and the batch settles under projection version 2, only
+  when the pinned template names both `profileText` and
+  `currentEmployerDescription`. An older pin gets the version 1 input it was
+  written for. The prompt tells the judge to paraphrase evidence in its
+  explanations and reasons, never quoting it or carrying a name, contact detail,
+  or age or gender statement; the output schema's length limits are the only
+  bound on the output.
 - Versions pinned in the lineage. `sourcingJudgeProfileProjectionVersion`
   (`packages/contracts/src/sourcing-profile-judgement.ts`) versions the
   identity-stripped profile the judge sees (`toJudgeProfile`). The worker

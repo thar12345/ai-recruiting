@@ -202,7 +202,8 @@ turn: `resolve`, `explore_values`, `preview_people`, `find_companies` and
   ten together at 6,000, spent from the newest turn backwards; a cut carries a
   truncation marker and a turn with no room reads as an omission marker. A
   company's provider id is left out, so the agent still grounds each company it
-  puts in a spec with a lookup of the turn.
+  puts in a spec with a lookup of the turn. Only a turn pinned to a prompt whose template names `cardsShown` is sent
+  it; an older pin gets the input it was written for.
 - The previous provider's calls pass `admit_sourcing_chat_lookup` and the gate
   `app.crust_token_rate_gate`. Credits are recorded as `credits_used_milli`.
 
