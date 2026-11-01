@@ -19,6 +19,9 @@ export type SourcingCompanyLookupRequest = Readonly<{
 export type SourcingCompanyLookupCompany = Readonly<{
   providerCompanyId: string | null;
   name: string | null;
+  /** What the company says it does, bounded by
+   * `boundSourcingCompanyDescription`; null when Exa gave none. */
+  description: string | null;
   foundedYear: number | null;
   headcount: number | null;
   fundingTotalUsd: number | null;
@@ -60,3 +63,27 @@ export const unavailableSourcingCompanyLookup: SourcingCompanyLookupPort =
       metadata: unknownExaCallMetadata,
     }),
   });
+
+export const sourcingCompanyDescriptionMaximumLength = 1_000;
+
+/** A provider's company description as the cache and the judge may hold it:
+ * control characters become spaces, whitespace collapses, and the text is cut
+ * at 1,000 characters. Anything absent, not text, or empty is null. */
+export function boundSourcingCompanyDescription(
+  value: string | null | undefined,
+): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value
+    .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/gu, " ")
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (cleaned === "") return null;
+  const characters = [...cleaned];
+  return characters.length <= sourcingCompanyDescriptionMaximumLength
+    ? cleaned
+    : characters
+        .slice(0, sourcingCompanyDescriptionMaximumLength)
+        .join("")
+        .trimEnd();
+}

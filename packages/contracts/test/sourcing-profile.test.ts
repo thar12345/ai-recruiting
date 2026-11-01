@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   sourcingProfileMaximumEmploymentEntries,
+  sourcingProfileMaximumTextLength,
   sourcingProfileSnapshotSchema,
   sourcingProfileV3Schema,
   sourcingProfileV4Schema,
@@ -318,6 +319,30 @@ describe("sourcingProfileV5Schema (Exa people search)", () => {
       "exa-company-1",
     );
     expect(parsed.schools[0]?.degree).toBe("BS Computer Science");
+  });
+
+  it("carries an optional bounded profile text, and refuses an empty or oversized one", () => {
+    expect(
+      sourcingProfileV5Schema.parse(baseV5({ profileText: "## About\nText." }))
+        .profileText,
+    ).toBe("## About\nText.");
+    expect(sourcingProfileV5Schema.parse(baseV5()).profileText).toBeUndefined();
+    expect(
+      sourcingProfileV5Schema.safeParse(
+        baseV5({ profileText: "x".repeat(sourcingProfileMaximumTextLength) }),
+      ).success,
+    ).toBe(true);
+    for (const profileText of ["", "x".repeat(4_001), null, 7]) {
+      expect(
+        sourcingProfileSnapshotSchema.safeParse(baseV5({ profileText }))
+          .success,
+      ).toBe(false);
+    }
+    // The key belongs to v5 alone: a v4 snapshot stays closed to it.
+    expect(
+      sourcingProfileV4Schema.safeParse(baseV4({ profileText: "Text." }))
+        .success,
+    ).toBe(false);
   });
 
   it("parses through the union snapshot schema, and a malformed v5 cannot fall through the legacy branch", () => {

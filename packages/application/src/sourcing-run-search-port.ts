@@ -145,6 +145,10 @@ export type ExaSourcingRunSearchRow = Readonly<{
   /** Null when the result carried no usable person entity; the normalizer,
    * not the adapter, decides to quarantine it. */
   entity: ExaPersonEntity | null;
+  /** The result's markdown profile, up to the 12,000 characters the request
+   * asks for; null when the result carried none. Only the normalizer reads it,
+   * and only to build the bounded, scrubbed `profileText`. */
+  text: string | null;
 }>;
 
 /** Exa is a one-shot paid read with no idempotency key, so a transport

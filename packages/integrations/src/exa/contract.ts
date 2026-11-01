@@ -5,7 +5,10 @@ import type {
   SourcingCompanyLookupCompany,
   SourcingRunSearchErrorCode,
 } from "@provena/application";
-import { unknownExaCallMetadata } from "@provena/application";
+import {
+  boundSourcingCompanyDescription,
+  unknownExaCallMetadata,
+} from "@provena/application";
 import { z } from "zod";
 
 /**
@@ -13,10 +16,14 @@ import { z } from "zod";
  * it carries no `server-only` import, transport or credential access.
  *
  * Shapes follow owner-authorised live calls (`category: "people"` and
- * `category: "company"`, no `contents` requested): each result carries `id`,
- * `title`, `url`, `image` and a one-element `entities`, whose entity holds
- * `id`, `type` and `version` with every attribute under `properties`. A result
- * with no `entities` is still a row with `entity: null`, never a failed call.
+ * `category: "company"`): each result carries `id`, `title`, `url`, `image` and
+ * a one-element `entities`, whose entity holds `id`, `type` and `version` with
+ * every attribute under `properties`. A result with no `entities` is still a
+ * row with `entity: null`, never a failed call. A people request also asks for
+ * `contents.text`, which adds a markdown `text` to each result (a heading with
+ * the person's name, then sections such as About, Experience and Education) at
+ * no reported extra charge and leaves `entities` as it was; a company request
+ * asks for no contents, since the entity already carries `description`.
  */
 
 export const exaSearchUrl = "https://api.exa.ai/search" as const;
@@ -27,12 +34,28 @@ export const exaSearchResponseByteLimit = 8 * 1024 * 1024;
 export const exaPeopleSearchResultsMaximum = 100;
 export const exaCompanySearchResultsMaximum = 10;
 
-/** Only these three keys are ever sent: no `type`, `contents` or filters. */
+/** The most profile text one people result may carry, in characters. */
+export const exaPeopleSearchTextMaximumCharacters = 12_000;
+
+/**
+ * Only these four keys are ever sent: no `type` or filters, and `contents`
+ * holds exactly the text bound below and nothing else (no highlights, summary,
+ * crawl or subpage option).
+ */
 export const exaPeopleSearchRequestSchema = z
   .object({
     query: z.string().min(1).max(500),
     category: z.literal("people"),
     numResults: z.number().int().min(1).max(exaPeopleSearchResultsMaximum),
+    contents: z
+      .object({
+        text: z
+          .object({
+            maxCharacters: z.literal(exaPeopleSearchTextMaximumCharacters),
+          })
+          .strict(),
+      })
+      .strict(),
   })
   .strict();
 export type ExaPeopleSearchRequest = z.output<
@@ -116,6 +139,9 @@ export const exaPersonEntitySchema = z
 const companyPropertiesSchema = z
   .object({
     name: nullableString,
+    // Read leniently: a description of another type is absent, never a failed
+    // lookup.
+    description: z.unknown().optional(),
     foundedYear: nullableNumber,
     workforce: z
       .object({ total: nullableNumber })
@@ -175,6 +201,9 @@ function envelopeSchema(maximum: number) {
               url: nullableString,
               title: nullableString,
               publishedDate: nullableString,
+              // Profile text is read leniently: text of another type is no
+              // text, never a failed search.
+              text: z.unknown().optional(),
               entities: z.array(z.unknown()).nullable().optional(),
             })
             .passthrough(),
@@ -321,6 +350,11 @@ function companyOf(
   return Object.freeze({
     providerCompanyId: entity.id ?? null,
     name: properties.name ?? null,
+    description: boundSourcingCompanyDescription(
+      typeof properties.description === "string"
+        ? properties.description
+        : null,
+    ),
     foundedYear: properties.foundedYear ?? null,
     headcount: properties.workforce?.total ?? null,
     fundingTotalUsd: properties.financials?.fundingTotal ?? null,
@@ -388,6 +422,7 @@ export function interpretExaPeopleSearchResponse(
         title: result.title ?? null,
         publishedDate: result.publishedDate ?? null,
         entity,
+        text: typeof result.text === "string" ? result.text : null,
       }),
     );
   }

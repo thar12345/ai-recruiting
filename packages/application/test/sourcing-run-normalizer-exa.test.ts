@@ -49,6 +49,7 @@ const row = (
 ): ExaSourcingRunSearchRow => ({
   entity: entity(),
   publishedDate: "2026-03-14T00:00:00.000Z",
+  text: null,
   title: "Avery Quillfeather",
   url: "https://www.linkedin.com/in/synthetic-avery-quillfeather",
   ...overrides,
@@ -255,6 +256,84 @@ describe("normalizeExaSearchRow", () => {
     const serialized = JSON.stringify(normalized);
     expect(serialized).not.toContain("avery@example.test");
     expect(serialized).not.toContain("555 0100");
+  });
+
+  describe("profile text for the judge", () => {
+    const markdown = `# Avery Quillfeather
+
+## About
+Avery runs synthetic outbound teams. She loves cold calling. See [the page](https://example.test/avery).
+
+## Experience
+### Senior SDR at Northwind Synthetic
+Made outbound calls to prospects every day.
+
+## Education
+Graduated from Synthetic University in 2016.
+
+## Social
+https://linkedin.com/in/synthetic-avery-quillfeather
+`;
+
+    it("stores only the scrubbed About and Experience on the v5 profile", async () => {
+      const normalized = await accepted(row({ text: markdown }));
+      const profile = normalized.profileJson as { profileText?: string };
+      expect(profile.profileText).toBe(
+        "## About\nthis person runs synthetic outbound teams. They loves cold calling. See the page.\n\n## Experience\n### Senior SDR at Northwind Synthetic\nMade outbound calls to prospects every day.",
+      );
+      expect(
+        sourcingProfileV5Schema.safeParse(normalized.profileJson).success,
+      ).toBe(true);
+      expect(profile.profileText).not.toMatch(
+        /Avery|Quillfeather|example\.test|Graduated|linkedin/iu,
+      );
+    });
+
+    it("omits the key, and keeps the profile otherwise identical, when there is no text", async () => {
+      const without = await accepted(row());
+      const empty = await accepted(row({ text: "   " }));
+      const unrecognised = await accepted(
+        row({ text: "Just a paragraph, no headings." }),
+      );
+      for (const normalized of [without, empty, unrecognised]) {
+        expect("profileText" in (normalized.profileJson as object)).toBe(false);
+        expect(normalized.contentChecksum).toBe(without.contentChecksum);
+      }
+    });
+
+    it("never quarantines a row for its text, however odd", async () => {
+      for (const text of [
+        "\u0000\u0007",
+        "## About\n",
+        "## About\n\u0000",
+        `## About\n${"x".repeat(50_000)}`,
+        "## Experience\n[](x) ![](y) <> ()",
+        "# Only a name\n",
+      ]) {
+        const result = await normalizeExaSearchRow(row({ text }), 1);
+        expect(result.accepted).toBe(true);
+      }
+    });
+
+    it("bounds the stored text at 4,000 characters", async () => {
+      const normalized = await accepted(
+        row({
+          text: `## About\n${"word ".repeat(5_000)}\n## Experience\n${"job ".repeat(5_000)}`,
+        }),
+      );
+      const text = (normalized.profileJson as { profileText: string })
+        .profileText;
+      expect(text.length).toBeLessThanOrEqual(4_000);
+      expect(text).toContain("## Experience");
+    });
+
+    it("changes the content checksum with the text, so a changed profile is a new snapshot", async () => {
+      const first = await accepted(row({ text: markdown }));
+      const second = await accepted(
+        row({ text: markdown.replace("cold calling", "warm intros") }),
+      );
+      expect(first.contentChecksum).not.toBe(second.contentChecksum);
+    });
   });
 
   describe("text a stored document cannot carry", () => {

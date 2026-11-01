@@ -84,12 +84,14 @@ const fakePeopleRows: readonly ExaSourcingRunSearchRow[] = Object.freeze([
     title: "Avery Quillfeather",
     publishedDate: "2026-03-14T00:00:00.000Z",
     entity: exaFakePersonEntity,
+    text: "# Avery Quillfeather\n\n## About\nBuilds synthetic outbound teams.\n\n## Experience\nLed synthetic outreach.\n",
   }),
   Object.freeze({
     url: "https://linkedin.com/in/synthetic-casey-mossgrove",
     title: "Casey Mossgrove",
     publishedDate: null,
     entity: null,
+    text: null,
   }),
 ]);
 
@@ -97,6 +99,7 @@ const fakeCompanies: readonly SourcingCompanyLookupCompany[] = Object.freeze([
   Object.freeze({
     providerCompanyId: "synthetic-company-1",
     name: "Northwind Synthetic",
+    description: "A synthetic company used only in tests.",
     foundedYear: 2018,
     headcount: 120,
     fundingTotalUsd: 12_000_000,

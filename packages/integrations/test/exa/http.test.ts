@@ -27,7 +27,7 @@ function port(fetchApi: typeof fetch, now?: () => number) {
 }
 
 describe("Exa transport", () => {
-  it("sends exactly {query, category, numResults} with x-api-key and no redirects", async () => {
+  it("sends exactly {query, category, numResults, contents.text} with x-api-key and no redirects", async () => {
     const fetchApi = scriptedFetch(() =>
       jsonResponse(syntheticExaPeopleSearchResponse),
     );
@@ -43,6 +43,7 @@ describe("Exa transport", () => {
       query: "synthetic staff engineer",
       category: "people",
       numResults: 3,
+      contents: { text: { maxCharacters: 12_000 } },
     });
     const headers = init?.headers as Record<string, string>;
     expect(headers["x-api-key"]).toBe(syntheticApiKey);

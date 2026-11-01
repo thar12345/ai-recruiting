@@ -1678,7 +1678,27 @@ export {
   type SourcingJudgementBlendResult,
   type SourcingJudgementCriterionBlend,
 } from "./sourcing-judgement-blend.ts";
-export { toModelPreviewSample } from "./sourcing-profile-projection.ts";
+export {
+  readRecentTurnComponents,
+  recentTurnCardsMaximumLength,
+  recentTurnCardsOmittedMarker,
+  recentTurnCardsTruncationMarker,
+  recentTurnsCardsMaximumLength,
+  renderRecentTurnCards,
+  renderRecentTurnsCards,
+  type RecentTurnCardsSource,
+} from "./sourcing-chat-recent-cards.ts";
+export {
+  toJudgeProfile,
+  toModelPreviewSample,
+  type SourcingJudgeProfileContext,
+} from "./sourcing-profile-projection.ts";
+export {
+  extractSourcingProfileTextSections,
+  scrubSourcingProfileText,
+  sourcingProfileTextFromExaMarkdown,
+  sourcingProfileTextMaximumLength,
+} from "./sourcing-profile-text.ts";
 export {
   runSourcingJudgementBatch,
   sourcingJudgementBatchMaxAttempts,
@@ -2188,6 +2208,8 @@ export {
   type SourcingRunSearchRequest,
 } from "./sourcing-run-search-port.ts";
 export {
+  boundSourcingCompanyDescription,
+  sourcingCompanyDescriptionMaximumLength,
   unavailableSourcingCompanyLookup,
   type SourcingCompanyLookupCompany,
   type SourcingCompanyLookupOutcome,

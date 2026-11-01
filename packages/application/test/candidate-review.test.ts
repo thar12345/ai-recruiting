@@ -147,6 +147,30 @@ describe("decodeCandidateReviewProfile", () => {
     });
   });
 
+  it("never carries a v5 profile's judge-only text into what a card shows", () => {
+    const stored = {
+      schemaVersion: 5,
+      exaPersonId: "exa-person-1",
+      firstName: "Ada",
+      fullName: "Ada Lovelace",
+      currentCompanyName: "Analytical Engines",
+      currentTitle: "Founding engineer",
+      linkedinUrl: "https://www.linkedin.com/in/ada-lovelace",
+      location: "London, United Kingdom",
+      observedAt: null,
+      currentEmployment: [],
+      pastEmployment: [],
+      schools: [],
+    };
+    const withText = decodeCandidateReviewProfile(5, {
+      ...stored,
+      profileText: "## About\nSynthetic narrative for the judge only.",
+    });
+    expect(withText).toEqual(decodeCandidateReviewProfile(5, stored));
+    expect(JSON.stringify(withText)).not.toContain("profileText");
+    expect(JSON.stringify(withText)).not.toContain("narrative");
+  });
+
   it("requires the embedded v5 tag and refuses a version nobody decodes", () => {
     expect(decodeCandidateReviewProfile(5, { fullName: "Ada" })).toBeNull();
     expect(

@@ -4,8 +4,9 @@
  * 2026-10-31. Every name and id is invented; this is not a captured response.
  * It proves only the shape: attributes nested under `entities[0].properties`,
  * URL-form entity ids, `financials` that can be null, a null funding total, a
- * null latest round or round amount, an always-null postal code, and extra
- * keys the adapter must ignore (`description`, `revenueAnnual`, `webTraffic`).
+ * null latest round or round amount, an always-null postal code, a
+ * `description` that can be absent, and extra keys the adapter must ignore
+ * (`revenueAnnual`, `webTraffic`).
  */
 export const syntheticExaCompanySearchResponse = {
   requestId: "synthetic-exa-request-0002",

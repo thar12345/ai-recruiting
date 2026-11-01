@@ -11,6 +11,8 @@ import {
 export const sourcingProfileMaximumEmploymentEntries = 20;
 export const sourcingProfileMaximumSchoolEntries = 10;
 export const sourcingProfileMaximumDegreeLength = 300;
+/** The longest `profileText` a v5 profile stores. */
+export const sourcingProfileMaximumTextLength = 4_000;
 export const sourcingProfileMaximumEducationLocationLength = 300;
 export const sourcingProfileMaximumDescriptionLength = 4_000;
 
@@ -327,6 +329,12 @@ export type SourcingProfileV4 = z.infer<typeof sourcingProfileV4Schema>;
  * `linkedinUrl` the canonical lowercase `https://www.linkedin.com/in/<slug>`
  * form that suppression also uses, and `observedAt` the provider's last-crawl
  * date. Nothing reachable by contact enrichment has a place here.
+ *
+ * `profileText` is the scrubbed About and Experience text of the provider's
+ * markdown profile (`sourcing-profile-text.ts` in `@provena/application`): no
+ * name, link, email, gendered pronoun or graduation statement. It is read only
+ * by the profile judge; every other reader of a snapshot picks the fields it
+ * needs and ignores it, and redaction replaces the whole snapshot.
  */
 const employmentEntryV5Schema = z
   .object({
@@ -370,6 +378,11 @@ export const sourcingProfileV5Schema = z
     pastEmployment: z
       .array(employmentEntryV5Schema)
       .max(sourcingProfileMaximumEmploymentEntries),
+    profileText: z
+      .string()
+      .min(1)
+      .max(sourcingProfileMaximumTextLength)
+      .optional(),
     schemaVersion: z.literal(5),
     schools: z
       .array(schoolEntryV5Schema)

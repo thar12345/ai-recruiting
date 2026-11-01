@@ -1,15 +1,33 @@
 /**
  * Synthetic values in the live response shape observed from owner-authorised
- * `POST /search` calls (`category: "people"`, no `contents`) reported on
- * 2026-10-31. Every name, slug, id and company is invented; this is not a
+ * `POST /search` calls (`category: "people"`; `contents.text` added later and
+ * reported with no extra charge) reported on 2026-10-31. Every name, slug, id and company is invented; this is not a
  * captured response, and no real person's data belongs here. It proves only
  * the shape: attributes nested under `entities[0].properties`, raw LinkedIn
  * URLs without `www`, full `YYYY-MM-DD` work dates with `to: null` for a
  * current job, year-only education dates, and null employer or institution
  * ids. People results carry a `publishedDate` field in live responses; its
  * string form here, and the values of `resolvedSearchType` and `searchTime`,
- * are placeholders.
+ * are placeholders. A result that asked for `contents.text` carries a markdown
+ * `text` that starts with a heading holding the person's name; its sections
+ * here are invented prose.
  */
+
+export const syntheticExaProfileMarkdown = `# Avery Quillfeather
+
+## About
+Avery builds synthetic outbound teams. She enjoys cold calling and her team beat quota. See [the profile](https://example.test/synthetic-avery) for more.
+
+## Experience
+### Staff Synthetic Engineer at Northwind Synthetic
+Led synthetic outreach and outbound calls.
+
+## Education
+Graduated from Synthetic Institute in 2019.
+
+## Social
+https://linkedin.com/in/synthetic-avery-quillfeather
+`;
 export const syntheticExaRequestId = "synthetic-exa-request-0001";
 
 export const syntheticExaPeopleSearchResponse = {
@@ -24,6 +42,7 @@ export const syntheticExaPeopleSearchResponse = {
       publishedDate: "2026-03-14T00:00:00.000Z",
       url: "https://linkedin.com/in/synthetic-avery-quillfeather",
       image: "https://example.test/synthetic-image-1.png",
+      text: syntheticExaProfileMarkdown,
       entities: [
         {
           id: "synthetic-person-1",

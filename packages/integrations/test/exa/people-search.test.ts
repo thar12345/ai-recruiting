@@ -7,7 +7,13 @@ import {
   unavailableExaPeopleSearch,
 } from "@provena/integrations/exa";
 
-import { context, scriptedFetch, syntheticApiKey } from "./support.ts";
+import { syntheticExaPeopleSearchResponse } from "../fixtures/exa/people-search-response.ts";
+import {
+  context,
+  jsonResponse,
+  scriptedFetch,
+  syntheticApiKey,
+} from "./support.ts";
 
 vi.mock("server-only", () => ({}));
 
@@ -76,5 +82,30 @@ describe("Exa people search port", () => {
     const port = createExaPeopleSearch(syntheticApiKey);
     expect(port.provider).toBe("exa");
     expect(port).not.toBe(unavailableExaPeopleSearch);
+  });
+
+  it("sends only the fixed text bound beside the caller's query and count, whatever else a caller passes", async () => {
+    const fetchApi = scriptedFetch(() =>
+      jsonResponse(syntheticExaPeopleSearchResponse),
+    );
+    await createExaPeopleSearchFromFetch({
+      apiKey: syntheticApiKey,
+      fetchApi,
+    }).search(
+      {
+        query: "q",
+        numResults: 3,
+        contents: { summary: true },
+        type: "neural",
+        category: "company",
+      } as never,
+      context(),
+    );
+    expect(JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body))).toEqual({
+      query: "q",
+      category: "people",
+      numResults: 3,
+      contents: { text: { maxCharacters: 12_000 } },
+    });
   });
 });

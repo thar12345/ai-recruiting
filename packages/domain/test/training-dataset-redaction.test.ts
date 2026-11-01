@@ -551,6 +551,22 @@ describe("profile overlay", () => {
     ).toBeNull();
   });
 
+  it("never carries a v5 profile's judge-only text, whatever it holds", () => {
+    const withText = {
+      ...(exaProfile?.stored as Record<string, unknown>),
+      profileText: "## About\nSynthetic narrative that must not be exported.",
+    };
+    const plain = overlayTrainingDatasetProfile(
+      exaProfile?.stored,
+      "GB",
+      exaTerms,
+    );
+    const overlaid = overlayTrainingDatasetProfile(withText, "GB", exaTerms);
+    expect(overlaid).toEqual(plain);
+    expect(JSON.stringify(overlaid)).not.toContain("profileText");
+    expect(JSON.stringify(overlaid)).not.toContain("narrative");
+  });
+
   it("is idempotent", () => {
     const once = overlayTrainingDatasetProfile(stored, "GB", terms);
     const twice = overlayTrainingDatasetProfile(once.profile, "GB", terms);

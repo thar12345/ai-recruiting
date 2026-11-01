@@ -17,6 +17,7 @@ import {
   sourcingRunRowQuarantineReasons,
 } from "@provena/contracts";
 
+import { sourcingProfileTextFromExaMarkdown } from "./sourcing-profile-text.ts";
 import type {
   ExaPersonEducationEntry,
   ExaPersonWorkHistoryEntry,
@@ -657,6 +658,15 @@ export async function normalizeExaSearchRow(
     lastName: readString(entity.lastName, maxNameFieldLength),
   });
 
+  // The scrubbed About and Experience of the result's markdown, for the judge.
+  // A result with no text, or in a form this does not recognise, has none: the
+  // profile is complete without it and the row is never refused for it.
+  const profileText = sourcingProfileTextFromExaMarkdown(raw.text, {
+    firstName: names.firstName,
+    fullName,
+    lastName: names.lastName,
+  });
+
   const profileJson = Object.freeze({
     currentCompanyName,
     currentEmployment: Object.freeze(currentEmployment),
@@ -668,6 +678,7 @@ export async function normalizeExaSearchRow(
     location: readString(entity.location, maxLocationLength),
     observedAt: readExaObservedAt(raw.publishedDate),
     pastEmployment: Object.freeze(pastEmployment),
+    ...(profileText === null ? {} : { profileText }),
     schemaVersion: 5,
     schools: Object.freeze(schools),
   });

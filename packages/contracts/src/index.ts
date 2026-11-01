@@ -569,6 +569,7 @@ export {
 } from "./sourcing-chat-components.ts";
 export {
   sourcingProfileMaximumDegreeLength,
+  sourcingProfileMaximumTextLength,
   sourcingProfileMaximumDescriptionLength,
   sourcingProfileMaximumEducationLocationLength,
   sourcingProfileMaximumEmploymentEntries,

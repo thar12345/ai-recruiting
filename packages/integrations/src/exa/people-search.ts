@@ -12,6 +12,7 @@ import {
 
 import {
   exaPeopleSearchRequestSchema,
+  exaPeopleSearchTextMaximumCharacters,
   interpretExaPeopleSearchResponse,
 } from "./contract.ts";
 import { runExaSearch } from "./http.ts";
@@ -28,8 +29,9 @@ export const unavailableExaPeopleSearch: ExaSourcingRunSearchPort =
 
 /**
  * Fixed-origin Exa people search. The port exposes no URL, header, filter,
- * `contents`, `type` or retry control: only `{query, category, numResults}`
- * is ever sent.
+ * `contents`, `type` or retry control: the caller supplies `{query,
+ * numResults}`, and the request always adds `category: "people"` and the one
+ * fixed `contents.text` bound, so each result carries its markdown profile.
  */
 export function createExaPeopleSearchFromFetch(
   options: ExaPeopleSearchOptions,
@@ -51,6 +53,9 @@ export function createExaPeopleSearchFromFetch(
         query: request.query,
         category: "people",
         numResults: request.numResults,
+        contents: {
+          text: { maxCharacters: exaPeopleSearchTextMaximumCharacters },
+        },
       });
       if (!parsed.success)
         return {

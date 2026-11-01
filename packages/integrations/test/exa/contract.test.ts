@@ -75,6 +75,25 @@ describe("Exa people search response", () => {
     expect(entity?.educationHistory).toHaveLength(2);
   });
 
+  it("returns each result's markdown text as received, and null when it has none", () => {
+    if (!interpreted.ok) throw new Error("fixture must parse");
+    expect(interpreted.value[0]?.text).toContain("## About");
+    expect(interpreted.value[0]?.text).toContain("# Avery Quillfeather");
+    expect(interpreted.value[1]?.text).toBeNull();
+    expect(interpreted.value[2]?.text).toBeNull();
+  });
+
+  it("treats text of another type as no text and still succeeds", () => {
+    for (const text of [42, { a: 1 }, ["x"], false]) {
+      const result = interpretExaPeopleSearchResponse({
+        results: [{ ...personResult({ name: "Synthetic Person" }), text }],
+      });
+      if (!result.ok) throw new Error("must parse");
+      expect(result.value[0]?.text).toBeNull();
+      expect(result.value[0]?.entity?.name).toBe("Synthetic Person");
+    }
+  });
+
   it("preserves full work dates, a null end for a current job and null employer ids", () => {
     if (!interpreted.ok) throw new Error("fixture must parse");
     const [current, previous] = interpreted.value[0]?.entity?.workHistory ?? [];
@@ -254,6 +273,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-aaaa/synthetic-bbbb",
         name: "Northwind Synthetic",
+        description: "A synthetic company used only in tests.",
         foundedYear: 2018,
         headcount: 120,
         fundingTotalUsd: 12_000_000,
@@ -273,6 +293,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-cccc/synthetic-dddd",
         name: "Contoso Synthetic",
+        description: null,
         foundedYear: null,
         headcount: null,
         fundingTotalUsd: null,
@@ -283,6 +304,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-eeee/synthetic-ffff",
         name: "Fabrikam Synthetic",
+        description: null,
         foundedYear: 2020,
         headcount: 8,
         fundingTotalUsd: null,
@@ -298,6 +320,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-gggg/synthetic-hhhh",
         name: "Litware Synthetic",
+        description: null,
         foundedYear: 2016,
         headcount: 40,
         fundingTotalUsd: 3_000_000,
@@ -307,14 +330,41 @@ describe("Exa company search response", () => {
     ]);
   });
 
-  it("ignores extra keys such as description, revenueAnnual and webTraffic", () => {
+  it("ignores extra keys such as revenueAnnual and webTraffic", () => {
     const result = interpretExaCompanySearchResponse(
       syntheticExaCompanySearchResponse,
     );
     if (!result.ok) throw new Error("fixture must parse");
     expect(JSON.stringify(result.value)).not.toMatch(
-      /description|revenueAnnual|webTraffic/u,
+      /revenueAnnual|webTraffic/u,
     );
+  });
+
+  it("bounds the description to 1,000 characters with control characters removed", () => {
+    const result = interpretExaCompanySearchResponse({
+      results: [
+        companyResult({
+          name: "Synthetic Co",
+          description: `Sells\u0000 synthetic\u0007 things.\n\n${"x".repeat(1_500)}`,
+        }),
+      ],
+    });
+    if (!result.ok) throw new Error("must parse");
+    const description = result.value[0]?.description ?? "";
+    expect(description.startsWith("Sells synthetic things. xxx")).toBe(true);
+    expect(description).toHaveLength(1_000);
+    // oxlint-disable-next-line no-control-regex
+    expect(description).not.toMatch(/[\u0000-\u001F]/u);
+  });
+
+  it("reads an absent, empty, blank or non-text description as null and never fails the lookup", () => {
+    for (const description of [undefined, null, "", "  \n ", 42, { a: 1 }]) {
+      const result = interpretExaCompanySearchResponse({
+        results: [companyResult({ name: "Synthetic Co", description })],
+      });
+      if (!result.ok) throw new Error("must parse");
+      expect(result.value[0]?.description).toBeNull();
+    }
   });
 
   it("refuses a flat entity instead of returning companies with null names", () => {
@@ -430,15 +480,37 @@ describe("Exa status, retry-after, request id and cost", () => {
 });
 
 describe("Exa request schema", () => {
-  it("is closed to extra keys such as contents or filters", () => {
-    const base = { query: "q", category: "people", numResults: 3 };
+  const base = {
+    query: "q",
+    category: "people",
+    numResults: 3,
+    contents: { text: { maxCharacters: 12_000 } },
+  };
+
+  it("holds exactly the query, category, result count and the one text bound", () => {
     expect(exaPeopleSearchRequestSchema.safeParse(base).success).toBe(true);
-    expect(
-      exaPeopleSearchRequestSchema.safeParse({ ...base, contents: {} }).success,
-    ).toBe(false);
-    expect(
-      exaPeopleSearchRequestSchema.safeParse({ ...base, excludeDomains: [] })
-        .success,
-    ).toBe(false);
+  });
+
+  it("is closed to filters, other contents and any other text bound", () => {
+    const withoutContents: Record<string, unknown> = { ...base };
+    delete withoutContents.contents;
+    for (const candidate of [
+      withoutContents,
+      { ...base, contents: {} },
+      { ...base, contents: { text: true } },
+      { ...base, contents: { text: { maxCharacters: 12_001 } } },
+      {
+        ...base,
+        contents: { text: { maxCharacters: 12_000, verbosity: "full" } },
+      },
+      { ...base, contents: { ...base.contents, summary: true } },
+      { ...base, contents: { ...base.contents, highlights: {} } },
+      { ...base, excludeDomains: [] },
+      { ...base, type: "neural" },
+    ]) {
+      expect(exaPeopleSearchRequestSchema.safeParse(candidate).success).toBe(
+        false,
+      );
+    }
   });
 });
