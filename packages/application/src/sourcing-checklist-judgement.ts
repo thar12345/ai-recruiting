@@ -23,6 +23,7 @@ import {
 
 import {
   computeBand,
+  nearMissDisplayCloseness,
   type RequirementResult,
 } from "./sourcing-checklist-evaluator.ts";
 import {
@@ -64,9 +65,10 @@ export type SourcingChecklistJudgementResolution = Readonly<{
 }>;
 
 /** met -> pass, partly -> near, not -> fail, not_enough_evidence ->
- * unverified -- the same fulfilment ladder a code-scored requirement uses,
- * so a judged requirement bands exactly the way a code one would at the
- * same closeness. */
+ * unverified -- the same fulfilment ladder a code-scored requirement uses.
+ * Banding differs in one way: an unverified judged requirement is left out of
+ * the band (see `resolveSourcingChecklistJudgement`), where an unverified
+ * code rule still counts. */
 function verdictRequirementStatus(
   verdict: SourcingProfileJudgementVerdict,
 ): Readonly<{ closeness: number | null; status: RequirementResult["status"] }> {
@@ -142,7 +144,26 @@ export function resolveSourcingChecklistJudgement(
     },
   );
 
-  const computed = computeBand(results);
+  // A judged requirement the profile could not decide says nothing against
+  // the person, so it never counts toward hiding them: the band is taken over
+  // every other requirement. It also never counts toward a Match, so a person
+  // who would otherwise match is a near miss while any of them is open.
+  const unconfirmedJudgedIds = new Set(
+    results
+      .filter(
+        (result) =>
+          requirementAssessments.has(result.id) &&
+          result.status === "unverified",
+      )
+      .map((result) => result.id),
+  );
+  const decided = computeBand(
+    results.filter((result) => !unconfirmedJudgedIds.has(result.id)),
+  );
+  const computed =
+    decided.band === "match" && unconfirmedJudgedIds.size > 0
+      ? { band: "near_miss" as const, closeness: nearMissDisplayCloseness }
+      : decided;
   const closeness = computed.closeness;
   const band: SourcingChecklistBand =
     input.hiddenFloor === true && computed.band === "hidden"

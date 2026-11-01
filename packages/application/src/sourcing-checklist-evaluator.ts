@@ -655,7 +655,9 @@ function evaluateRequirement(
 // Band: derived from the requirement results, never from a raw score
 // ---------------------------------------------------------------------------
 
-const nearMissDisplayCloseness = 0.5;
+/** The closeness a near miss reads at when what holds it back is a requirement
+ * nobody could decide, not one it fell short of. */
+export const nearMissDisplayCloseness = 0.5;
 
 /**
  * S6 (PRO-305): a "pending_judgement" requirement counts as a provisional

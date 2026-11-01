@@ -97,8 +97,11 @@ const emptyDetail = {
 function evidence(
   requirements: readonly {
     id: string;
-    status: "pass" | "near" | "fail";
-    judgement?: { explanation: string; verdict: "met" | "partly" | "not" };
+    status: "pass" | "near" | "fail" | "unverified";
+    judgement?: {
+      explanation: string;
+      verdict: "met" | "partly" | "not" | "not_enough_evidence";
+    };
   }[],
 ) {
   return {
@@ -271,6 +274,66 @@ describe("CandidateCard", () => {
       within(article()).getByText(
         "Falls short on SDR title · Partly met and New York based · Not met",
       ),
+    ).toBeInTheDocument();
+  });
+
+  it("names every requirement a near miss could not be confirmed on, apart from what it falls short of", () => {
+    renderWithIntl(
+      <Harness
+        nearMiss
+        requirementLabels={{
+          ...labels,
+          "req-3": "Comfortable with cold calling",
+          "req-4": "Works in B2B SaaS",
+        }}
+        row={{
+          ...riverRow,
+          band: "near_miss",
+          checklistEvidence: evidence([
+            { id: "req-1", status: "pass" },
+            { id: "req-2", status: "near" },
+            {
+              id: "req-3",
+              judgement: {
+                explanation: "The profile is silent.",
+                verdict: "not_enough_evidence",
+              },
+              status: "unverified",
+            },
+            { id: "req-4", status: "unverified" },
+          ]),
+        }}
+      />,
+    );
+    const card = within(article());
+    expect(
+      card.getByText("Falls short on New York based · Near"),
+    ).toBeInTheDocument();
+    expect(
+      card.getByText(
+        "Profile doesn’t say enough to confirm Comfortable with cold calling and Works in B2B SaaS",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names only the unconfirmed requirements when a near miss falls short of none", () => {
+    renderWithIntl(
+      <Harness
+        nearMiss
+        row={{
+          ...riverRow,
+          band: "near_miss",
+          checklistEvidence: evidence([
+            { id: "req-1", status: "pass" },
+            { id: "req-2", status: "unverified" },
+          ]),
+        }}
+      />,
+    );
+    const card = within(article());
+    expect(card.queryByText(/Falls short on/u)).toBeNull();
+    expect(
+      card.getByText("Profile doesn’t say enough to confirm New York based"),
     ).toBeInTheDocument();
   });
 

@@ -52,6 +52,7 @@ import {
   tierText,
   trajectoryText,
   type Translate,
+  unconfirmedLabels,
 } from "./results-evidence";
 
 export type CandidateCardProps = Readonly<{
@@ -219,6 +220,7 @@ export function CandidateCard({
   const shortfall = nearMiss
     ? shortfallReadings(t, format, row, requirementLabels)
     : [];
+  const unconfirmed = nearMiss ? unconfirmedLabels(row, requirementLabels) : [];
   const role = roleLine(tc, row);
 
   // A row with a stored decision always shows it; otherwise the controls
@@ -320,6 +322,11 @@ export function CandidateCard({
           {shortfall.length === 0 ? null : (
             <p className="type-caption break-words text-muted-foreground">
               {tc("shortfall", { items: format.list(shortfall) })}
+            </p>
+          )}
+          {unconfirmed.length === 0 ? null : (
+            <p className="type-caption break-words text-muted-foreground">
+              {tc("unconfirmed", { items: format.list(unconfirmed) })}
             </p>
           )}
           {profile === null ? (

@@ -569,6 +569,22 @@ export function shortfallReadings(
     );
 }
 
+/**
+ * The requirements a near-miss row could not be checked against, by label, in
+ * the checklist's own order: a profile that does not say enough is not a
+ * shortfall, but the Member still needs each open requirement named to decide
+ * the person.
+ */
+export function unconfirmedLabels(
+  row: SourcingResultsRowView,
+  requirementLabels: Readonly<Record<string, string>>,
+): string[] {
+  if (row.checklistEvidence === null) return [];
+  return row.checklistEvidence.requirements
+    .filter((item) => item.status === "unverified")
+    .map((item) => requirementLabels[item.id] ?? item.id);
+}
+
 type RowCriterion = SourcingResultsReviewRowView["criteria"][number];
 
 /** PRO-347. What a judged requirement's verdict carries beyond the judge's own
