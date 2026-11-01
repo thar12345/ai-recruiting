@@ -657,6 +657,7 @@ export function createInMemoryCompanyFactsStore(
   const blank = (providerCompanyId: string): CompanyFactsView =>
     Object.freeze({
       acquisitionStatus: null,
+      description: null,
       fundingRounds: Object.freeze([]),
       growthPctTwelveMonthToday: null,
       headcountTotal: null,
@@ -702,6 +703,7 @@ export function createInMemoryCompanyFactsStore(
           Object.freeze({
             ...existing,
             acquisitionStatus: snapshot.acquisitionStatus,
+            description: snapshot.description ?? null,
             growthPctTwelveMonthToday: snapshot.growthPctTwelveMonthToday,
             headcountTotal: snapshot.headcountTotal,
             ipoOn: snapshot.ipoOn,

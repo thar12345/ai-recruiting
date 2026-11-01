@@ -509,6 +509,7 @@ describe("runSourcingScanPage", () => {
         overrides.loaded ??
         Object.freeze({
           acquisitionStatus: null,
+          description: null,
           fundingRounds: [],
           growthPctTwelveMonthToday: 25,
           headcountTotal: null,
@@ -563,6 +564,7 @@ describe("runSourcingScanPage", () => {
                 : overrides.searchCreditsUsedMilli,
             results: companyIds.map((id) => ({
               acquisitionStatus: loaded.acquisitionStatus,
+              description: null,
               growthPctTwelveMonthToday: loaded.growthPctTwelveMonthToday,
               headcountTotal: loaded.headcountTotal,
               ipoOn: loaded.ipoOn,
@@ -1211,6 +1213,7 @@ describe("runSourcingScanPage", () => {
       // without the round history.
       const laterRound: CompanyFactsView = Object.freeze({
         acquisitionStatus: null,
+        description: null,
         fundingRounds: [],
         growthPctTwelveMonthToday: 25,
         headcountTotal: null,
@@ -1393,6 +1396,7 @@ describe("runSourcingScanPage", () => {
 
       const baseView: CompanyFactsView = Object.freeze({
         acquisitionStatus: null,
+        description: null,
         fundingRounds: [],
         growthPctTwelveMonthToday: 25,
         headcountTotal: null,

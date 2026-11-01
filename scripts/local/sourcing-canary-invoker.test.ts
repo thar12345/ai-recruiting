@@ -92,6 +92,7 @@ function personRow(
 ): ExaSourcingRunSearchRow {
   const id = `synthetic-person-${index}`;
   return Object.freeze({
+    text: null,
     entity: Object.freeze({
       educationHistory: Object.freeze([]),
       firstName: "Synthetic",

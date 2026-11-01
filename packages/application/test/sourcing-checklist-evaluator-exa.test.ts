@@ -96,6 +96,7 @@ function exaProfile(overrides: Record<string, unknown> = {}) {
 function exaFacts(overrides: Partial<CompanyFactsView> = {}): CompanyFactsView {
   return {
     acquisitionStatus: null,
+    description: null,
     fundingRounds: [],
     growthPctTwelveMonthToday: null,
     headcountTotal: 120,

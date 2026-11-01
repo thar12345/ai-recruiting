@@ -133,6 +133,7 @@ const passingEmployer = {
 function facts(): CompanyFactsView {
   return {
     acquisitionStatus: null,
+    description: null,
     fundingRounds: [],
     growthPctTwelveMonthToday: 80,
     headcountTotal: null,

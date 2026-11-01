@@ -507,6 +507,17 @@ export function selectCurrentRoleEntry(
   return selected;
 }
 
+/** The employment entry the person holds now, as the judge and the company
+ * lookups read it: the latest-started ongoing role, or the first ongoing entry
+ * when none of them carries a start date. Null when there is none. */
+export function currentEmployerEntry(
+  profile: SourcingReadProfile,
+): SourcingProfileEmploymentEntry | null {
+  return (
+    selectCurrentRoleEntry(profile) ?? profile.currentEmployment[0] ?? null
+  );
+}
+
 /**
  * S1 (PRO-300 preference signal `promoted_into_current_role`): true when the
  * selected current-role entry (`selectCurrentRoleEntry`) was reached by a

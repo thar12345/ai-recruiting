@@ -123,6 +123,10 @@ function rowToFactsView(
   return Object.freeze({
     acquisitionStatus:
       typeof row.acquisitionStatus === "string" ? row.acquisitionStatus : null,
+    description:
+      typeof row.description === "string" && row.description !== ""
+        ? row.description
+        : null,
     fundingRounds: toFundingRounds(row.fundingRounds),
     growthPctTwelveMonthToday: bpToPercent(row.headcountGrowth12mBp),
     headcountTotal: toNullableNumber(row.headcountTotal),
@@ -174,6 +178,7 @@ function snapshotToWireRow(
     percent === null ? null : Math.round(percent * 100);
   return Object.freeze({
     acquisitionStatus: snapshot.acquisitionStatus,
+    description: snapshot.description ?? null,
     headcountGrowth12mBp: toBp(snapshot.growthPctTwelveMonthToday),
     headcountTotal: snapshot.headcountTotal,
     ipoOn: snapshot.ipoOn,
@@ -246,7 +251,8 @@ export function createCompanyFactsRepository(
             headcount_total as "headcountTotal",
             last_round_type as "lastRoundType",
             last_fundraise_on as "lastFundraiseOn",
-            funding_rounds as "fundingRounds"
+            funding_rounds as "fundingRounds",
+            description
           from private.load_company_facts(
             ${provider}::pg_catalog.text,
             ${[...companyIds]}::pg_catalog.text[]

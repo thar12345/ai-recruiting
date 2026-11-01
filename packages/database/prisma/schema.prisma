@@ -3140,6 +3140,7 @@ model company_facts {
   updated_at                                                   DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   logo_url                                                     String?
   provider                                                     String                      @default("crust")
+  description                                                  String?
   sourcing_runs                                                sourcing_runs?              @relation(fields: [history_requested_by_run_id], references: [id], onUpdate: NoAction)
   job_runs_company_facts_history_reserved_by_job_idTojob_runs  job_runs?                   @relation("company_facts_history_reserved_by_job_idTojob_runs", fields: [history_reserved_by_job_id], references: [id], onUpdate: NoAction)
   job_runs_company_facts_snapshot_reserved_by_job_idTojob_runs job_runs?                   @relation("company_facts_snapshot_reserved_by_job_idTojob_runs", fields: [snapshot_reserved_by_job_id], references: [id], onUpdate: NoAction)

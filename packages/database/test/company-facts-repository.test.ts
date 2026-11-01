@@ -59,6 +59,7 @@ describe("recordSnapshots", () => {
     expect(wireRows).toEqual([
       {
         acquisitionStatus: null,
+        description: null,
         headcountGrowth12mBp: 1250,
         headcountTotal: 180,
         ipoOn: null,
@@ -335,6 +336,52 @@ describe("the provider-keyed doors (PRO-481, PRO-485)", () => {
     expect(wireRows[0]).toMatchObject({
       provider: "exa",
       providerCompanyId: "synthetic-company-1",
+    });
+  });
+
+  it("sends an Exa snapshot's description and reads it back, null when the column holds none", async () => {
+    const { execute, port } = repository([
+      { ...exaRow, description: "Sells scheduling software to businesses." },
+      {
+        ...exaRow,
+        description: null,
+        providerCompanyId: "synthetic-company-2",
+      },
+      { ...exaRow, description: "", providerCompanyId: "synthetic-company-3" },
+      { ...exaRow, providerCompanyId: "synthetic-company-4" },
+    ]);
+    const loaded = await port.loadCompanyFacts("exa", [
+      "synthetic-company-1",
+      "synthetic-company-2",
+      "synthetic-company-3",
+      "synthetic-company-4",
+    ]);
+    expect(sqlText(execute.mock.calls[0]!)).toContain("description");
+    expect([...loaded.values()].map((view) => view.description)).toEqual([
+      "Sells scheduling software to businesses.",
+      null,
+      null,
+      null,
+    ]);
+
+    await port.recordSnapshots({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      snapshots: [
+        {
+          ...snapshot,
+          description: "Sells scheduling software to businesses.",
+          provider: "exa",
+          providerCompanyId: "synthetic-company-1",
+        },
+      ],
+    });
+    const wireRows = JSON.parse(execute.mock.calls[1]![3] as string) as Record<
+      string,
+      unknown
+    >[];
+    expect(wireRows[0]).toMatchObject({
+      description: "Sells scheduling software to businesses.",
     });
   });
 

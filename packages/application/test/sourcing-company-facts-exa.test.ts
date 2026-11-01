@@ -19,6 +19,7 @@ import type {
 const company = (
   overrides: Partial<SourcingCompanyLookupCompany> = {},
 ): SourcingCompanyLookupCompany => ({
+  description: null,
   fundingTotalUsd: 4_717_125_000,
   foundedYear: 2018,
   headcount: 120,
@@ -79,6 +80,7 @@ describe("createExaCompanyFactsProvider", () => {
     expect(result.results).toEqual([
       {
         acquisitionStatus: null,
+        description: null,
         growthPctTwelveMonthToday: null,
         headcountTotal: 120,
         ipoOn: null,
@@ -94,6 +96,48 @@ describe("createExaCompanyFactsProvider", () => {
     ]);
     expect(result.costMicroUsd).toBe(7_000);
     expect(result.creditsUsedMilli).toBeNull();
+  });
+
+  it("writes the company's description with its facts, bounded again at the write", async () => {
+    const lookup = lookupReturning(
+      accepted([
+        company({
+          description: `Sells\u0007 scheduling software.\n${"x".repeat(1_500)}`,
+        }),
+      ]),
+    );
+    const provider = createExaCompanyFactsProvider(
+      lookup,
+      new Map([["synthetic-company-1", "Northwind Synthetic"]]),
+      context,
+    );
+    const { results } = await provider.searchByIds(["synthetic-company-1"]);
+    const description = results[0]?.description ?? "";
+    expect(description.startsWith("Sells scheduling software. xxx")).toBe(true);
+    expect(description).toHaveLength(1_000);
+  });
+
+  it("writes no description for a miss or a lookup that reported none", async () => {
+    const miss = createExaCompanyFactsProvider(
+      lookupReturning(
+        accepted([
+          company({ description: "Someone else.", providerCompanyId: "x" }),
+        ]),
+      ),
+      new Map([["synthetic-company-1", "Northwind Synthetic"]]),
+      context,
+    );
+    expect(
+      (await miss.searchByIds(["synthetic-company-1"])).results[0]?.description,
+    ).toBeNull();
+    const none = createExaCompanyFactsProvider(
+      lookupReturning(accepted([company({ description: "  " })])),
+      new Map([["synthetic-company-1", "Northwind Synthetic"]]),
+      context,
+    );
+    expect(
+      (await none.searchByIds(["synthetic-company-1"])).results[0]?.description,
+    ).toBeNull();
   });
 
   it("writes a name-only snapshot of nulls when no entity matches, so the miss is cached", async () => {
@@ -262,6 +306,7 @@ function fakeExaStore(initial: readonly string[] = []) {
   for (const id of initial) {
     cache.set(id, {
       acquisitionStatus: null,
+      description: null,
       fundingRounds: [],
       growthPctTwelveMonthToday: null,
       headcountTotal: null,
@@ -294,6 +339,7 @@ function fakeExaStore(initial: readonly string[] = []) {
       for (const snapshot of snapshots) {
         cache.set(snapshot.providerCompanyId, {
           acquisitionStatus: snapshot.acquisitionStatus,
+          description: null,
           fundingRounds: [],
           growthPctTwelveMonthToday: snapshot.growthPctTwelveMonthToday,
           headcountTotal: snapshot.headcountTotal,

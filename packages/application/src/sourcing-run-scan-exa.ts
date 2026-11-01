@@ -13,6 +13,12 @@
  * issued again. A 429 is treated the same way a Crust one is: the Retry-After
  * is recorded on the shared gate and the page, and with it the run, fails
  * `provider_rate_limited` instead of reissuing a request.
+ *
+ * When the spec has a judgement requirement, the page also looks up the current
+ * employer of every person the code stage left standing, so the judge can read
+ * a description of that employer. That spend comes out of the same per-page
+ * dollar budget as the lookups the code rules need, and what the budget or the
+ * deadline cannot cover is left without a description, never a failed page.
  */
 
 import {
@@ -47,7 +53,7 @@ import {
   selectRowsNeedingCompanyFacts,
 } from "./sourcing-company-facts-selection.ts";
 import type { SourcingCompanyLookupPort } from "./sourcing-company-lookup-port.ts";
-import { readProfile } from "./sourcing-profile-facts.ts";
+import { currentEmployerEntry, readProfile } from "./sourcing-profile-facts.ts";
 import { normalizeExaSearchRows } from "./sourcing-run-normalizer.ts";
 import {
   companyFactsDeadlineMilliseconds,
@@ -230,6 +236,27 @@ function employerNamesById(
   return names;
 }
 
+function specHasJudgementRequirement(spec: SourcingChecklistSpecV2): boolean {
+  return spec.requirements.some(
+    (requirement) => requirement.rule.kind === "judgement",
+  );
+}
+
+/** The distinct provider company ids of these rows' current employers, in
+ * first-seen order. */
+function currentEmployerCompanyIds(
+  rows: readonly Readonly<{ profileJson: unknown }>[],
+): readonly string[] {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const id =
+      currentEmployerEntry(readProfile(row.profileJson))?.providerCompanyId ??
+      null;
+    if (id !== null) ids.add(id);
+  }
+  return Object.freeze([...ids]);
+}
+
 export async function runExaSourcingScanPage(
   port: Pick<SourcingRunScanPort, "markSourcingScanPageDispatched">,
   exa: SourcingRunExaScanPorts,
@@ -383,32 +410,27 @@ export async function runExaSourcingScanPage(
     providerRank: row.providerRank,
   }));
 
-  let companyFactsView: ReadonlyMap<string, CompanyFactsView> | undefined;
-  let companyCostMicroUsd = 0;
-  if (
-    companyFacts !== undefined &&
-    inputRows.length > 0 &&
-    sourcingChecklistSpecNeedsCompanyFacts(spec)
-  ) {
-    // Company lookups spend what this page's search and every further
-    // variant the plan could still issue leave under the run's dollar cap.
-    const furtherVariantsReserve = sourcingQueryPlanProjectedCostMicroUsd({
-      variants: spec.queryPlan.variants.slice(claim.variant.index + 1),
-    });
-    const budget = Math.max(
-      0,
-      claim.remainingCostMicroUsd - searchCostMicroUsd - furtherVariantsReserve,
-    );
-    const selection = selectRowsNeedingCompanyFacts(
-      spec,
-      inputRows,
-      asOfDateUtc,
-    );
-    const companyIds = collectSnapshotCompanyIds(spec, selection, asOfDateUtc);
-    const ensured = await ensureCompanyFacts({
-      budgetMilli: budget,
+  // Company lookups spend what this page's search and every further variant
+  // the plan could still issue leave under the run's dollar cap.
+  const furtherVariantsReserve = sourcingQueryPlanProjectedCostMicroUsd({
+    variants: spec.queryPlan.variants.slice(claim.variant.index + 1),
+  });
+  const companyBudgetMicroUsd = Math.max(
+    0,
+    claim.remainingCostMicroUsd - searchCostMicroUsd - furtherVariantsReserve,
+  );
+  const companyLookupPriceMicroUsd = variantPriceMicroUsd(
+    sourcingQueryPlanIncludedResults,
+  );
+  const lookUpCompanies = (
+    ports: SourcingRunScanCompanyFactsPorts,
+    companyIds: readonly string[],
+    budgetMicroUsd: number,
+  ) =>
+    ensureCompanyFacts({
+      budgetMilli: budgetMicroUsd,
       claimToken: claim.claimToken,
-      clock: companyFacts.clock,
+      clock: ports.clock,
       companyIds,
       deadline: new Date(now.getTime() + companyFactsDeadlineMilliseconds),
       jobId: claim.jobId,
@@ -419,7 +441,7 @@ export async function runExaSourcingScanPage(
         employerNamesById(inputRows),
         {
           correlationId: claim.jobId,
-          now: () => companyFacts.clock.now(),
+          now: () => ports.clock.now(),
           onRateLimited: (retryAfterMs) =>
             store.recordExaRateCooldown({
               admissionId: claim.pageId,
@@ -430,9 +452,7 @@ export async function runExaSourcingScanPage(
       runId: claim.runId,
       // One lookup per admission, so each request passes the shared gate.
       snapshotBatchSize: 1,
-      snapshotPricePerCompany: variantPriceMicroUsd(
-        sourcingQueryPlanIncludedResults,
-      ),
+      snapshotPricePerCompany: companyLookupPriceMicroUsd,
       store: {
         admit: async (): Promise<CompanyFactsAdmitOutcome> => {
           const lookupAdmission = await store.admitExaRequest({
@@ -452,13 +472,32 @@ export async function runExaSourcingScanPage(
           }
           return Object.freeze({ outcome: "not_entitled" as const });
         },
-        loadCompanyFacts: companyFacts.store.loadCompanyFacts,
-        recordHistory: companyFacts.store.recordHistory,
-        recordSnapshots: companyFacts.store.recordSnapshots,
-        reserveHistory: companyFacts.store.reserveHistory,
-        reserveSnapshots: companyFacts.store.reserveSnapshots,
+        loadCompanyFacts: ports.store.loadCompanyFacts,
+        recordHistory: ports.store.recordHistory,
+        recordSnapshots: ports.store.recordSnapshots,
+        reserveHistory: ports.store.reserveHistory,
+        reserveSnapshots: ports.store.reserveSnapshots,
       },
     });
+
+  let companyFactsView: ReadonlyMap<string, CompanyFactsView> | undefined;
+  let companyCostMicroUsd = 0;
+  if (
+    companyFacts !== undefined &&
+    inputRows.length > 0 &&
+    sourcingChecklistSpecNeedsCompanyFacts(spec)
+  ) {
+    const selection = selectRowsNeedingCompanyFacts(
+      spec,
+      inputRows,
+      asOfDateUtc,
+    );
+    const companyIds = collectSnapshotCompanyIds(spec, selection, asOfDateUtc);
+    const ensured = await lookUpCompanies(
+      companyFacts,
+      companyIds,
+      companyBudgetMicroUsd,
+    );
     companyFactsView = ensured.facts;
     companyCostMicroUsd = ensured.companyCostMicroUsd;
   }
@@ -473,6 +512,43 @@ export async function runExaSourcingScanPage(
   const scoreByProviderRank = new Map(
     evaluated.map((row) => [row.providerRank, row]),
   );
+
+  // The judge reads a description of each surviving person's current employer.
+  // Only a person the code stage left standing can reach the judge, so a
+  // hidden row costs no lookup; an employer already cached costs none either.
+  // A budget or deadline that cannot cover them leaves those employers without
+  // a description.
+  if (
+    companyFacts !== undefined &&
+    specHasJudgementRequirement(spec) &&
+    companyBudgetMicroUsd > companyCostMicroUsd
+  ) {
+    const survivorIds = currentEmployerCompanyIds(
+      inputRows.filter(
+        (row) => scoreByProviderRank.get(row.providerRank)?.band !== "hidden",
+      ),
+    );
+    const cached =
+      survivorIds.length === 0
+        ? new Map<string, CompanyFactsView>()
+        : await companyFacts.store.loadCompanyFacts("exa", survivorIds);
+    const uncached = survivorIds.filter(
+      (id) => cached.get(id)?.snapshotObservedAt == null,
+    );
+    const affordable = Math.floor(
+      (companyBudgetMicroUsd - companyCostMicroUsd) /
+        companyLookupPriceMicroUsd,
+    );
+    const toLookUp = uncached.slice(0, affordable);
+    if (toLookUp.length > 0) {
+      const ensured = await lookUpCompanies(
+        companyFacts,
+        toLookUp,
+        companyBudgetMicroUsd - companyCostMicroUsd,
+      );
+      companyCostMicroUsd += ensured.companyCostMicroUsd;
+    }
+  }
   const matchRankOffset = (claim.pageOrdinal - 1) * claim.pageSize;
   const scoredRows: readonly SourcingRunScoredRow[] = normalized.accepted.map(
     (row) => {

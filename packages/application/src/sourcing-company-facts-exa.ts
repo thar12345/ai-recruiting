@@ -17,9 +17,10 @@ import type {
   CompanyFactsProviderPort,
   CompanySnapshotWrite,
 } from "./sourcing-company-facts.ts";
-import type {
-  SourcingCompanyLookupCompany,
-  SourcingCompanyLookupPort,
+import {
+  boundSourcingCompanyDescription,
+  type SourcingCompanyLookupCompany,
+  type SourcingCompanyLookupPort,
 } from "./sourcing-company-lookup-port.ts";
 
 /** What one Exa company lookup is assumed to cost when the provider reported
@@ -84,6 +85,7 @@ function emptySnapshot(
 ): CompanySnapshotWrite {
   return Object.freeze({
     acquisitionStatus: null,
+    description: null,
     growthPctTwelveMonthToday: null,
     headcountTotal: null,
     ipoOn: null,
@@ -106,6 +108,7 @@ function snapshotFromEntity(
   const foundedYear = entity.foundedYear;
   return Object.freeze({
     ...emptySnapshot(providerCompanyId, cleanName(entity.name) ?? fallbackName),
+    description: boundSourcingCompanyDescription(entity.description),
     headcountTotal: nonNegativeInteger(entity.headcount),
     lastFundraiseOn: validDay(entity.latestRound?.date),
     lastRoundType: exaRoundToken(entity.latestRound?.name),

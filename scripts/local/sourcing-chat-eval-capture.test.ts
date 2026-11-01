@@ -47,6 +47,7 @@ function company(
   overrides: Partial<SourcingCompanyLookupCompany> = {},
 ): SourcingCompanyLookupCompany {
   return {
+    description: null,
     foundedYear: 2018,
     fundingTotalUsd: 12_000_000,
     headcount: 120,

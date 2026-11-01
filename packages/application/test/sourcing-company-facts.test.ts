@@ -31,6 +31,7 @@ import type { SourcingEmployerStint } from "../src/sourcing-profile-facts.ts";
 function facts(overrides: Partial<CompanyFactsView> = {}): CompanyFactsView {
   return {
     acquisitionStatus: null,
+    description: null,
     fundingRounds: [],
     growthPctTwelveMonthToday: null,
     headcountTotal: null,
@@ -1632,6 +1633,7 @@ describe("employerDefinitionCloseness: raised within (PRO-317)", () => {
       { ...milestone, notAcquired: true },
       facts({
         acquisitionStatus: "acquired",
+        description: null,
         lastFundraiseOn: "2025-06-15",
         lastRoundType: "series_c",
       }),
@@ -2021,6 +2023,7 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
   it("plans nothing when the categorical part fails", () => {
     const view = facts({
       acquisitionStatus: "acquired",
+      description: null,
       lastFundraiseOn: "2025-02-15",
       lastRoundType: "series_e",
     });
@@ -2277,6 +2280,7 @@ describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
         { notAcquired: true },
         facts({
           acquisitionStatus: "acquired",
+          description: null,
           lastFundraiseOn: "2025-06-15",
           lastRoundType: "series_d",
         }),
@@ -2488,6 +2492,7 @@ describe("ensureCompanyFacts", () => {
     const provider = fakeProvider([
       {
         acquisitionStatus: null,
+        description: null,
         growthPctTwelveMonthToday: 10,
         headcountTotal: null,
         ipoOn: null,
@@ -2501,6 +2506,7 @@ describe("ensureCompanyFacts", () => {
       },
       {
         acquisitionStatus: null,
+        description: null,
         growthPctTwelveMonthToday: 15,
         headcountTotal: null,
         ipoOn: null,
@@ -2571,6 +2577,7 @@ describe("ensureCompanyFacts", () => {
       [
         {
           acquisitionStatus: null,
+          description: null,
           growthPctTwelveMonthToday: null,
           headcountTotal: null,
           ipoOn: null,
@@ -2664,6 +2671,7 @@ describe("ensureCompanyFacts", () => {
     function snapshot(providerCompanyId: number): CompanySnapshotWrite {
       return {
         acquisitionStatus: null,
+        description: null,
         growthPctTwelveMonthToday: 10,
         headcountTotal: null,
         ipoOn: null,

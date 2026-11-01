@@ -98,6 +98,7 @@ function personRow(number: number): ExaSourcingRunSearchRow {
       ],
     },
     publishedDate: null,
+    text: null,
     title: `Synthetic Person${String(number)}`,
     url: `https://www.linkedin.com/in/synthetic-person-${String(number)}`,
   };
@@ -1091,6 +1092,7 @@ describe("company facts for an Exa page", () => {
           for (const snapshot of snapshots) {
             cache.set(snapshot.providerCompanyId, {
               acquisitionStatus: snapshot.acquisitionStatus,
+              description: snapshot.description ?? null,
               fundingRounds: [],
               growthPctTwelveMonthToday: null,
               headcountTotal: snapshot.headcountTotal,
@@ -1116,7 +1118,7 @@ describe("company facts for an Exa page", () => {
           ),
       },
     };
-    return { ports, providers };
+    return { cache, ports, providers };
   }
 
   const lookupFunded = (requests: string[]): SourcingCompanyLookupPort => ({
@@ -1128,6 +1130,7 @@ describe("company facts for an Exa page", () => {
         outcome: "accepted",
         value: [
           {
+            description: null,
             fundingTotalUsd: 4_717_125_000,
             foundedYear: 2018,
             headcount: 120,
@@ -1282,5 +1285,250 @@ describe("company facts for an Exa page", () => {
       maximumOrdinal: 1,
     });
     expect(requests).toEqual([]);
+  });
+
+  describe("the current employer's description, for the judge", () => {
+    const judgedSpec = () =>
+      specFor(threeVariants, {
+        requirements: [
+          requirement("account-executive", {
+            kind: "title_held",
+            scope: "current",
+            values: ["Account Executive"],
+          }),
+          requirement("cold-calling", {
+            kind: "judgement",
+            text: "Is comfortable with cold calling",
+          }),
+        ],
+      });
+
+    /** A person at a named employer with a given current title. */
+    function person(number: number, employer: number, title: string) {
+      const row = personRow(number);
+      return {
+        ...row,
+        entity: {
+          ...row.entity!,
+          workHistory: [
+            {
+              ...row.entity!.workHistory![0]!,
+              company: {
+                id: `synthetic-company-${String(employer)}`,
+                name: `Employer ${String(employer)} Synthetic`,
+              },
+              title,
+            },
+          ],
+        },
+      };
+    }
+
+    /** One accepted lookup per employer, each with its own description. */
+    const lookupDescribed = (
+      requests: string[],
+    ): SourcingCompanyLookupPort => ({
+      lookup: async (request) => {
+        requests.push(request.query);
+        const employer = /Employer (\d+) Synthetic/u.exec(request.query)![1]!;
+        return {
+          dispatched: true,
+          metadata: {
+            costMicroUsd: 7_000,
+            requestId: null,
+            retryAfterMs: null,
+          },
+          outcome: "accepted",
+          value: [
+            {
+              description: `Employer ${employer} sells synthetic software.`,
+              foundedYear: 2018,
+              fundingTotalUsd: null,
+              headcount: 120,
+              headquarters: null,
+              latestRound: null,
+              name: `Employer ${employer} Synthetic`,
+              providerCompanyId: `synthetic-company-${employer}`,
+            },
+          ],
+        };
+      },
+      provider: "exa",
+    });
+
+    const people = [
+      person(1, 1, "Account Executive"),
+      person(2, 1, "Account Executive"),
+      person(3, 2, "Account Executive"),
+      // The code stage hides this one: its title is not Account Executive.
+      person(4, 3, "Engineer"),
+    ];
+
+    it("looks up each distinct employer of the people the code stage left standing, caches its description and never an employer of a hidden row", async () => {
+      const database = createDatabase(judgedSpec());
+      const requests: string[] = [];
+      const { cache, ports, providers } = companyFactsPorts();
+
+      const results = await scan(database, scriptedSearch(accepted(people)), {
+        companyFacts: ports,
+        companyLookup: lookupDescribed(requests),
+        maximumOrdinal: 1,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({ outcome: "continue" }),
+      ]);
+      expect(requests).toEqual([
+        "Employer 1 Synthetic",
+        "Employer 2 Synthetic",
+      ]);
+      expect(cache.get("synthetic-company-1")?.description).toBe(
+        "Employer 1 sells synthetic software.",
+      );
+      expect(cache.get("synthetic-company-2")?.description).toBe(
+        "Employer 2 sells synthetic software.",
+      );
+      expect(cache.has("synthetic-company-3")).toBe(false);
+      expect(providers.every((provider) => provider === "exa")).toBe(true);
+      // The search, plus the two lookups at the price each reported.
+      expect(
+        database.state.settles.map((settle) => settle.costMicroUsd),
+      ).toEqual([21_000]);
+      expect(
+        Object.fromEntries(
+          database.state.persisted.map((row) => [row.providerRank, row.band]),
+        ),
+      ).toEqual({ 1: "match", 2: "match", 3: "match", 4: "hidden" });
+    });
+
+    it("looks nothing up for an employer already cached, and nothing for a spec with no judgement requirement", async () => {
+      const database = createDatabase(judgedSpec());
+      const requests: string[] = [];
+      const { cache, ports } = companyFactsPorts();
+      cache.set("synthetic-company-1", {
+        acquisitionStatus: null,
+        description: null,
+        fundingRounds: [],
+        growthPctTwelveMonthToday: null,
+        headcountTotal: null,
+        history: [],
+        historyStatus: "none",
+        ipoOn: null,
+        lastFundraiseOn: null,
+        lastRoundType: null,
+        provider: "exa",
+        providerCompanyId: "synthetic-company-1",
+        snapshotObservedAt: "2026-10-01T00:00:00.000Z",
+        totalInvestmentUsd: null,
+        yearFounded: null,
+      });
+      await scan(database, scriptedSearch(accepted(people)), {
+        companyFacts: ports,
+        companyLookup: lookupDescribed(requests),
+        maximumOrdinal: 1,
+      });
+      // A snapshot cached before descriptions existed stays without one.
+      expect(requests).toEqual(["Employer 2 Synthetic"]);
+      expect(cache.get("synthetic-company-1")?.description).toBeNull();
+
+      const plain = createDatabase(
+        specFor(threeVariants, {
+          requirements: [
+            requirement("account-executive", {
+              kind: "title_held",
+              scope: "current",
+              values: ["Account Executive"],
+            }),
+          ],
+        }),
+      );
+      const plainRequests: string[] = [];
+      await scan(plain, scriptedSearch(accepted(people)), {
+        companyFacts: companyFactsPorts().ports,
+        companyLookup: lookupDescribed(plainRequests),
+        maximumOrdinal: 1,
+      });
+      expect(plainRequests).toEqual([]);
+    });
+
+    it("looks up only as many employers as the page's dollar budget covers and still persists the page", async () => {
+      // 30,000 less this search (7,000) and the two variants still to come
+      // (14,000) leaves 9,000: one lookup at 7,000.
+      const database = createDatabase(judgedSpec(), {
+        costCapMicroUsd: 30_000,
+      });
+      const requests: string[] = [];
+      const { cache, ports } = companyFactsPorts();
+
+      const results = await scan(database, scriptedSearch(accepted(people)), {
+        companyFacts: ports,
+        companyLookup: lookupDescribed(requests),
+        maximumOrdinal: 1,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({ outcome: "continue" }),
+      ]);
+      expect(requests).toEqual(["Employer 1 Synthetic"]);
+      expect(cache.has("synthetic-company-2")).toBe(false);
+      expect(database.state.settles).toEqual([
+        expect.objectContaining({ costMicroUsd: 14_000, outcome: "persisted" }),
+      ]);
+      expect(database.state.persisted).toHaveLength(4);
+    });
+
+    it("looks nothing up when the budget is already spent, and the page persists", async () => {
+      const database = createDatabase(judgedSpec(), {
+        costCapMicroUsd: 21_000,
+      });
+      const requests: string[] = [];
+      const results = await scan(database, scriptedSearch(accepted(people)), {
+        companyFacts: companyFactsPorts().ports,
+        companyLookup: lookupDescribed(requests),
+        maximumOrdinal: 1,
+      });
+      expect(requests).toEqual([]);
+      expect(results).toEqual([
+        expect.objectContaining({ outcome: "continue" }),
+      ]);
+      expect(database.state.persisted).toHaveLength(4);
+    });
+
+    it("persists the page with no description when the provider refuses a lookup", async () => {
+      const database = createDatabase(judgedSpec());
+      const requests: string[] = [];
+      const { cache, ports } = companyFactsPorts();
+      const refused: SourcingCompanyLookupPort = {
+        lookup: async (request) => {
+          requests.push(request.query);
+          return {
+            dispatched: true,
+            errorCode: "provider_rate_limited",
+            metadata: {
+              costMicroUsd: null,
+              requestId: null,
+              retryAfterMs: 4_000,
+            },
+            outcome: "failed",
+            retryable: true,
+          };
+        },
+        provider: "exa",
+      };
+      const results = await scan(database, scriptedSearch(accepted(people)), {
+        companyFacts: ports,
+        companyLookup: refused,
+        maximumOrdinal: 1,
+      });
+      expect(requests).toEqual(["Employer 1 Synthetic"]);
+      expect(cache.size).toBe(0);
+      expect(results).toEqual([
+        expect.objectContaining({ outcome: "continue" }),
+      ]);
+      expect(database.state.settles).toEqual([
+        expect.objectContaining({ costMicroUsd: 7_000, outcome: "persisted" }),
+      ]);
+      expect(database.state.persisted).toHaveLength(4);
+    });
   });
 });

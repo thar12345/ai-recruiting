@@ -340,6 +340,7 @@ describe("runSourcingChecklistRescoreBatch", () => {
         "1",
         Object.freeze({
           acquisitionStatus: null,
+          description: null,
           fundingRounds: [],
           growthPctTwelveMonthToday: 25,
           headcountTotal: null,
@@ -400,6 +401,7 @@ describe("runSourcingChecklistRescoreBatch", () => {
         "1",
         Object.freeze({
           acquisitionStatus: null,
+          description: null,
           fundingRounds: Object.freeze([
             {
               amountUsd: null,
@@ -585,6 +587,7 @@ describe("runSourcingChecklistRescoreBatch for an Exa run", () => {
             "synthetic-company-1",
             Object.freeze({
               acquisitionStatus: null,
+              description: null,
               fundingRounds: [],
               growthPctTwelveMonthToday: null,
               headcountTotal: 120,

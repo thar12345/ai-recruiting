@@ -59,6 +59,11 @@ export type CompanyFactsProviderName = "crust" | "exa";
  * other field is only meaningful once it is set. */
 export type CompanyFactsView = Readonly<{
   acquisitionStatus: string | null;
+  /** What the company says it does, bounded (1,000 characters, no control
+   * characters). Exa only, and null for a Crust company, a lookup that found
+   * nothing, and any snapshot cached before descriptions were stored: for it a
+   * null reads as "no description", never as "none exists". */
+  description: string | null;
   /** Dated rounds from the history fetch, ascending by `announcedOn`. Empty
    * until history is cached. */
   fundingRounds: readonly CompanyFundingRound[];
@@ -1363,6 +1368,8 @@ export function planCompanyHistoryNeeds(
 export type CompanySnapshotWrite = Readonly<{
   logoUrl?: string | null;
   acquisitionStatus: string | null;
+  /** Exa only; a Crust snapshot sends none. */
+  description?: string | null;
   growthPctTwelveMonthToday: number | null;
   headcountTotal: number | null;
   ipoOn: string | null;
