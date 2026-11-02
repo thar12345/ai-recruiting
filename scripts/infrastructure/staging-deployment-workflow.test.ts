@@ -821,7 +821,7 @@ test("blank-subject staging bridge requires prepared maintenance aliases and clo
     "Select staging serving deployments",
   );
   for (const source of [
-    'test "${TARGET_SCHEMA_HEAD}" = "20261101021046"',
+    'test "${TARGET_SCHEMA_HEAD}" = "20261102070056"',
     'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261101021046"',
     'test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"',
     "pnpm db:hosted:provision -- staging --verify-slack-contract-bridge",

@@ -206,7 +206,7 @@ test("verification reports a changed count, an unbackfilled row and a stale ledg
     if (sql.includes("schema_revisions"))
       return [
         {
-          revision: "20261101021046",
+          revision: "20261102070056",
           minimum_runtime_revision: "20261101021046",
         },
       ];
