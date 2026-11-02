@@ -2503,6 +2503,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 368"]),
     version: "20261101021046",
   }),
+  Object.freeze({
+    filename: "20261102070056_slack_card_logo_favicon_service.sql",
+    name: "slack_card_logo_favicon_service",
+    statements: Object.freeze(["select 369"]),
+    version: "20261102070056",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4207,7 +4213,7 @@ test("retired production submission bridge stays closed once the head moves past
 });
 
 test("chat sourcing on Exa maintenance accepts exact source and resumable boundaries only", () => {
-  const target = "20261101021046";
+  const target = "20261102070056";
   const floor = "20261101021046";
   // The floor the sources held before the judge evidence release raised it.
   const sourceFloor = "20261031000300";
@@ -4222,6 +4228,7 @@ test("chat sourcing on Exa maintenance accepts exact source and resumable bounda
     ["20261031090000", sourceFloor],
     ["20261101021039", sourceFloor],
     ["20261101021043", sourceFloor],
+    ["20261101021046", floor],
     [target, floor],
   ] as const;
   for (const [head, minimum] of accepted) {
@@ -4348,7 +4355,7 @@ test("chat sourcing on Exa bridge confines source, project and boundaries to the
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261101021046");
+    assert.equal(MAX_SCHEMA_REVISION, "20261102070056");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
