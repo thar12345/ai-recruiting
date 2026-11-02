@@ -9,6 +9,7 @@ import {
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
   candidateCard,
@@ -436,10 +437,12 @@ test.describe("the chat's candidate cards", () => {
     await openSourcingChat(page, fixture.roleId);
     await expect(cardsRegion(page, matchesHeading(3))).toBeVisible();
 
+    const toggle = nearMissToggle(page, 2);
+    await expectHydrated(toggle);
     await armFeedbackProbe(page, {
       selector: `ul[aria-label="${cardsCopy.nearMissesLabel}"]`,
     });
-    await nearMissToggle(page, 2).click();
+    await toggle.click();
     const elapsed = await readFeedbackMs(page);
     await testInfo.attach("near-miss toggle click to first paint", {
       body: `${elapsed.toFixed(1)} ms`,
