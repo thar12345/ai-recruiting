@@ -130,17 +130,19 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("chat sourcing on Exa maintenance admits its exact project and closed gates before platform access", async () => {
+test("historical Exa maintenance refuses the later additive schema head before platform access", async () => {
   let calls = 0;
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  await verifyOutreachProductionMaintenance(candidate, async () => {
-    calls++;
-  });
-  assert.equal(calls, 1);
+  await assert.rejects(
+    verifyOutreachProductionMaintenance(candidate, async () => {
+      calls++;
+    }),
+  );
+  assert.equal(calls, 0);
   assert.equal(
     stagingMaintenanceSourceFromLedger("20261030235629", "20261030202059"),
     "chat_sourcing_exa",

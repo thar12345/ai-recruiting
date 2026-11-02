@@ -326,6 +326,26 @@ an unrelated edit preserves its saved contents.
   month after the last machine research
   (`packages/domain/src/company-brain-refresh.ts`), with a monthly bucket dedupe.
   A refresh keeps human-edited sections.
+- Full regeneration: `scripts/operators/company-brain-regeneration.ts` calls
+  `private.prepare_company_brain_regeneration` as `provena_release_operator`.
+  Production invocation is manual through
+  `.github/workflows/company-brain-regeneration.yml`. It requires an immutable
+  merged candidate with successful CI and Database runs, verifies the production
+  target, and shares the release lane.
+  Inspection returns identifiers, outcomes and the lock version. A confirmed request
+  checks the active Member pair, Company, expected version and lock, and refuses
+  another active research job. It records an idempotent request and audit event,
+  then queues the existing worker through the same outbox event. The job keeps
+  `trigger_kind = manual_refresh` and `input_json.researchMode = full_regeneration`;
+  a terminal refresh retry carries that mode forward.
+- Regeneration researches every active section from the Company name and domain,
+  without passing the old Brain content to the provider. A nonempty, grounded
+  native result creates a new version containing only the fresh research;
+  unsupported sections become unknown rather than retaining prior human edits.
+  Publication requires the original current-version pointer and lock version,
+  as well as the worker claim and live lease. The previous versions and their
+  references remain intact. An empty result records `no_change` and leaves the
+  current version in place.
 - Dispatch: the A3 partition in
   `apps/workflows/src/inngest/company-brain-outbox-dispatcher.ts` is filtered to
   the generate event. `enforce_company_brain_outbox_causation` requires retry and

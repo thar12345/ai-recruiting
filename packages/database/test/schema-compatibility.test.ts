@@ -524,7 +524,9 @@ describe("schema compatibility", () => {
     // The Slack card logo revision replaces a function with the same
     // signature and the same version-2 result, and adds a helper nothing
     // outside the database calls, so only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261102070056");
+    // Full regeneration adds an operator door and preserves worker result shapes;
+    // existing runtimes understand its manual-refresh job, so no floor moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261102190552");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

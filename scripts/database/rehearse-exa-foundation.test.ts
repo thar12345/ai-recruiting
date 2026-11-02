@@ -414,22 +414,22 @@ test("a reset to base happens only after verification and is verified again befo
   assert.deepEqual(plain.events.slice(-2), ["end", "dispose"]);
 });
 
-test("a refused session makes the whole run refuse with exit 2 and never connect", async () => {
+test("the historical rehearsal refuses a later schema head before acquiring the local stack", async () => {
   const busy = guarded({ prepared: { failure: "busy" } });
   const errors: string[] = [];
   const original = console.error;
   console.error = (message: unknown) => errors.push(String(message));
   try {
-    assert.equal(
-      await runRehearsal(
+    await assert.rejects(
+      runRehearsal(
         ["--confirm-disposable-local", "--reset-to-base"],
         busy.dependencies,
       ),
-      2,
+      { code: "ERR_ASSERTION", expected: "20261102070056" },
     );
   } finally {
     console.error = original;
   }
   assert.deepEqual(busy.events, []);
-  assert.match(errors.join("\n"), /lifecycle lock is busy/u);
+  assert.deepEqual(errors, []);
 });

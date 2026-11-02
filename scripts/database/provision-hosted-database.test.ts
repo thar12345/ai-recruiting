@@ -2509,6 +2509,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 369"]),
     version: "20261102070056",
   }),
+  Object.freeze({
+    filename: "20261102190552_add_company_brain_full_regeneration.sql",
+    name: "add_company_brain_full_regeneration",
+    statements: Object.freeze(["select 370"]),
+    version: "20261102190552",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4290,7 +4296,7 @@ test("chat sourcing on Exa maintenance accepts exact source and resumable bounda
     );
 });
 
-test("chat sourcing on Exa bridge confines source, project and boundaries to the checked head", async () => {
+test("historical Exa bridge refuses the later additive Company Brain regeneration head", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261030235629";
   let floor = "20261030202059";
@@ -4355,7 +4361,7 @@ test("chat sourcing on Exa bridge confines source, project and boundaries to the
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261102070056");
+    assert.equal(MAX_SCHEMA_REVISION, "20261102190552");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
@@ -4376,9 +4382,12 @@ test("chat sourcing on Exa bridge confines source, project and boundaries to the
     ] as const) {
       revision = head;
       floor = minimum;
-      await verifyProduction();
-      await verifyStaging();
+      await assert.rejects(verifyProduction());
+      await assert.rejects(verifyStaging());
     }
+    revision = "20261102070056";
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+    await verifyHostedReleaseCompatibility(production, inventory);
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),
     );
