@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 
 import Link from "next/link";
 import type { Route } from "next";
@@ -47,6 +47,46 @@ import {
   useSourcingPollHold,
   useSourcingStatusRun,
 } from "./sourcing-status-poller";
+
+/**
+ * Show more asks for the next page inside a transition, so the button answers
+ * the click in the render it triggers: its busy state must not wait for the
+ * list of cards behind it to render again.
+ */
+function ShowMoreButton({
+  busy,
+  disabled,
+  label,
+  onShowMore,
+}: Readonly<{
+  busy: boolean;
+  disabled: boolean;
+  label: string;
+  onShowMore: () => void;
+}>) {
+  const [pending, startTransition] = useTransition();
+  // The transition window is not covered by the cards' own hold, which is taken
+  // once the read starts.
+  useSourcingPollHold(pending);
+  return (
+    <Button
+      aria-busy={pending || busy}
+      className="min-h-11 w-full lg:min-h-0"
+      disabled={pending || disabled}
+      onClick={() => startTransition(onShowMore)}
+      type="button"
+      variant="outline"
+    >
+      {pending || busy ? (
+        <LoaderCircleIcon
+          aria-hidden="true"
+          className="animate-spin motion-reduce:animate-none"
+        />
+      ) : null}
+      {label}
+    </Button>
+  );
+}
 
 /** What the cards need from the chat around them. */
 export type CandidateCardsEnv = Readonly<{
@@ -490,24 +530,16 @@ function CardsReady({
               <AlertDescription>{tc("loadMoreFailed")}</AlertDescription>
             </Alert>
           ) : null}
-          <Button
-            aria-busy={load.loading === group}
-            className="min-h-11 w-full lg:min-h-0"
+          <ShowMoreButton
+            busy={load.loading === group}
             disabled={load.loading !== null}
-            onClick={() => showMore(group)}
-            type="button"
-            variant="outline"
-          >
-            {load.loading === group ? (
-              <LoaderCircleIcon
-                aria-hidden="true"
-                className="animate-spin motion-reduce:animate-none"
-              />
-            ) : null}
-            {group === "match"
-              ? tc("showMoreMatches")
-              : tc("showMoreNearMisses")}
-          </Button>
+            label={
+              group === "match"
+                ? tc("showMoreMatches")
+                : tc("showMoreNearMisses")
+            }
+            onShowMore={() => showMore(group)}
+          />
         </div>
       ) : null}
     </>

@@ -436,6 +436,42 @@ describe("CandidateCardsComponent", () => {
       );
     });
 
+    it("marks the button busy and closes the other group's button as soon as it is clicked", async () => {
+      fetchMock.mockReturnValue(new Promise<Response>(() => undefined));
+      const firstMatches = Array.from({ length: 100 }, (_, index) =>
+        card(index + 1, "match"),
+      );
+      const firstNear = Array.from({ length: 100 }, (_, index) =>
+        card(index + 201, "near_miss"),
+      );
+      renderCards(
+        ready(firstMatches, firstNear, {}, { matches: 102, nearMisses: 102 }),
+      );
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Near misses (102)" }),
+        );
+      });
+      const matchButton = screen.getByRole("button", {
+        name: "Show more matches",
+      });
+      const nearButton = screen.getByRole("button", {
+        name: "Show more near misses",
+      });
+      expect(matchButton).toHaveAttribute("aria-busy", "false");
+      expect(nearButton).toBeEnabled();
+
+      await act(async () => {
+        fireEvent.click(matchButton);
+      });
+
+      expect(matchButton).toHaveAttribute("aria-busy", "true");
+      expect(matchButton).toBeDisabled();
+      expect(nearButton).toHaveAttribute("aria-busy", "false");
+      expect(nearButton).toBeDisabled();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it("says so and keeps the button when the read is refused", async () => {
       fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
       renderCards(manyMatches());
