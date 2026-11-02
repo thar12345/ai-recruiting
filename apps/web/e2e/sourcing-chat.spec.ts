@@ -988,6 +988,7 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
       name: "1 assumption",
       exact: true,
     });
+    await expectHydrated(toggle);
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
