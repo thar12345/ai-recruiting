@@ -175,6 +175,46 @@ describe("decided Slack card", () => {
       (await updateSubmissionDecisionCard(p, submissionFixtureId)).outcome,
     ).toBe("updated");
   });
+  it("re-sends a decided card refused with invalid_blocks once without images", async () => {
+    const r = slackThreadRig();
+    r.store.state = {
+      ...r.store.state,
+      presentation: {
+        version: 3,
+        photoUrl: "https://media.example.invalid/person.jpg",
+        employerName: "Example Labs",
+        employerLogoUrl:
+          "https://www.google.com/s2/favicons?domain=example.invalid&sz=64",
+      },
+    };
+    const update = vi.fn(
+      async (input: Parameters<typeof r.slack.updateMessage>[0]) =>
+        JSON.stringify(input).includes('"type":"image"')
+          ? { ok: false as const, error: "invalid_blocks" }
+          : r.slack.updateMessage(input),
+    );
+    const ports = { ...r.ports, slack: { ...r.slack, updateMessage: update } };
+    expect(
+      (await updateSubmissionDecisionCard(ports, submissionFixtureId)).outcome,
+    ).toBe("updated");
+    expect(update).toHaveBeenCalledTimes(2);
+    const sent = calls(r, "updateMessage");
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0]?.input)).toContain("Example Labs");
+    expect(JSON.stringify(sent[0]?.input)).toContain("<@U0CLIENT>");
+  });
+  it("keeps retrying a decided card refused with invalid_blocks when it has no image", async () => {
+    const r = slackThreadRig();
+    const update = vi.fn(async () => ({
+      ok: false as const,
+      error: "invalid_blocks",
+    }));
+    const ports = { ...r.ports, slack: { ...r.slack, updateMessage: update } };
+    expect(
+      await updateSubmissionDecisionCard(ports, submissionFixtureId),
+    ).toMatchObject({ outcome: "retry", reasonCode: "invalid_blocks" });
+    expect(update).toHaveBeenCalledTimes(1);
+  });
   it("makes no read or provider call with the gate off", async () => {
     const r = slackThreadRig();
     const load = vi.spyOn(r.store, "loadSubmissionDelivery");
