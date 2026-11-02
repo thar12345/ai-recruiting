@@ -48,7 +48,7 @@ describe("CandidateExperience", () => {
     }
   });
 
-  it("draws an employer's favicon from its domain and keeps the initials beneath it", () => {
+  it("draws an employer's favicon service icon from its domain and keeps the initials beneath it", () => {
     sections();
     const experience = screen
       .getByRole("heading", { level: 4, name: "Recent experience" })
@@ -57,7 +57,7 @@ describe("CandidateExperience", () => {
     expect(logos).toHaveLength(1);
     expect(logos[0]).toHaveAttribute(
       "src",
-      "https://rippling.example/favicon.ico",
+      "https://www.google.com/s2/favicons?domain=rippling.example&sz=64",
     );
     expect(logos[0]).toHaveAttribute("alt", "");
     expect(logos[0]).toHaveAttribute("referrerpolicy", "no-referrer");

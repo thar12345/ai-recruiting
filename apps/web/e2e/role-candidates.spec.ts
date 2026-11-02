@@ -1,4 +1,9 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -662,6 +667,119 @@ const foundBySeeds: readonly RoleCandidateSeed[] = [
   },
   { ageMinutes: 25, name: "Jon Nowhere", state: "surfaced" },
 ];
+
+const faviconServiceUrl = "https://www.google.com/s2/favicons**";
+const faviconPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+const logoSeeds: readonly RoleCandidateSeed[] = [
+  {
+    ageMinutes: 5,
+    company: "Zenith Works",
+    name: "Gia Logo",
+    profile: {
+      employment: {
+        current: [
+          {
+            employerDomain: "zenith.example",
+            employerName: "Zenith Works",
+            startDate: { precision: "month", value: "2024-03" },
+            title: "Staff Engineer",
+          },
+        ],
+        past: [
+          {
+            employerName: "Contoso",
+            endDate: { precision: "month", value: "2024-03" },
+            startDate: { precision: "month", value: "2018-06" },
+            title: "Engineer",
+          },
+        ],
+      },
+    },
+    state: "surfaced",
+    title: "Staff Engineer",
+  },
+];
+
+test.describe("the employer logos in a candidate's experience", () => {
+  async function openLogoCandidate(
+    page: Page,
+    memberId: string,
+  ): Promise<Locator> {
+    const fixture = await createRoleCandidatesFixture(memberId, logoSeeds);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/roles/${fixture.roleId}/candidates`);
+    const region = await pipelineRegion(page);
+    await region.getByRole("button", { name: "Gia Logo" }).click();
+    const dialog = page.getByRole("dialog", { name: "Gia Logo" });
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByRole("heading", { name: candidateCard.experience }),
+    ).toBeVisible();
+    return dialog;
+  }
+
+  test("draws an employer's icon from the favicon service by its domain", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const requested: string[] = [];
+    await page.route(faviconServiceUrl, async (route) => {
+      requested.push(route.request().url());
+      await route.fulfill({
+        body: faviconPng,
+        contentType: "image/png",
+        status: 200,
+      });
+    });
+
+    const dialog = await openLogoCandidate(page, syntheticSession.ids.memberId);
+
+    const logo = dialog.locator(
+      "img[src*='s2/favicons?domain=zenith.example']",
+    );
+    await expect(logo).toHaveCount(1);
+    await expect(logo).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(logo).toHaveAttribute("alt", "");
+    // The employer with no stored domain asks the service for nothing.
+    expect(requested.length).toBeGreaterThan(0);
+    for (const url of requested) {
+      expect(new URL(url).searchParams.get("domain")).toBe("zenith.example");
+    }
+    await attachScreenshot(page, testInfo, "role-candidate-employer-logo");
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-candidate-employer-logo-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("keeps the initials when the favicon service has no icon", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const requested: string[] = [];
+    await page.route(faviconServiceUrl, async (route) => {
+      requested.push(route.request().url());
+      await route.fulfill({ status: 404 });
+    });
+
+    const dialog = await openLogoCandidate(page, syntheticSession.ids.memberId);
+
+    await expect.poll(() => requested.length).toBeGreaterThan(0);
+    for (const url of requested) {
+      expect(new URL(url).searchParams.get("domain")).toBe("zenith.example");
+    }
+    await expect(dialog.getByText("ZW", { exact: true })).toBeVisible();
+    await expect(
+      dialog.getByText("Zenith Works", { exact: true }),
+    ).toBeVisible();
+    await expect(dialog.locator("img[src*='s2/favicons']")).toHaveCount(0);
+  });
+});
 
 test.describe("the Found by column", () => {
   test("names the chat that found each candidate and links to it", async ({

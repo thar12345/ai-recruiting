@@ -208,7 +208,7 @@ describe("groupEmployerStints", () => {
       asOfUtc,
     );
     expect(groups.map((group) => group.logoUrl)).toEqual([
-      "https://rippling.example/favicon.ico",
+      "https://www.google.com/s2/favicons?domain=rippling.example&sz=64",
       null,
     ]);
     expect(groups.map((group) => group.initials)).toEqual(["R", "PI"]);
@@ -225,9 +225,9 @@ describe("groupEmployerStints", () => {
       asOfUtc,
     );
     expect(groups.map((group) => group.logoUrl)).toEqual([
-      "https://ping.example/favicon.ico",
+      "https://www.google.com/s2/favicons?domain=ping.example&sz=64",
       null,
-      "https://unnamed.example/favicon.ico",
+      "https://www.google.com/s2/favicons?domain=unnamed.example&sz=64",
     ]);
   });
 

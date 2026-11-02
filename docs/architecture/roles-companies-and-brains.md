@@ -97,8 +97,10 @@
   `load_company_overview`, `load_company_sending_infrastructure`,
   `load_company_roles`, `load_company_brain_state`. The first two return
   `logo_version`, null when the Company has no uploaded logo.
-- The Company avatar draws the uploaded logo, else the domain's `favicon.ico`,
-  else initials. The source order is in
+- The Company avatar draws the uploaded logo, else the icon the browser loads
+  from Google's favicon service by the Company's domain with no referrer, else
+  initials. Nothing stores the icon. The URL is built in
+  `apps/web/src/lib/company-logo-url.ts` and the source order is in
   `apps/web/src/features/companies/components/company-avatar.tsx`. The logo URL
   carries `logo_version`, so a replacement is fetched at once. On the Company
   page the avatar is the upload control, in

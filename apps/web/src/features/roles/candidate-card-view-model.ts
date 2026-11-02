@@ -4,7 +4,7 @@ import {
   type PartialCalendarDate,
 } from "@provena/domain";
 
-import { companyLogoUrl } from "@/features/companies/components/company-avatar";
+import { companyLogoUrl } from "@/lib/company-logo-url";
 
 import { orderCandidateReviewHistory } from "./candidate-profile-view-model";
 
@@ -29,8 +29,8 @@ export type CandidateCardEmployerGroup = Readonly<{
   /** Initials for the neutral square that stands in for a logo; null when the
    * employer is not recorded. */
   initials: string | null;
-  /** The employer's favicon, drawn by the browser from its domain and never
-   * stored; null when no stint in the group carries a domain. */
+  /** The employer's icon, drawn by the browser from a favicon service by
+   * domain and never stored; null when no stint in the group carries a domain. */
   logoUrl: string | null;
   roles: readonly CandidateCardRole[];
 }>;
