@@ -433,6 +433,35 @@ describe("scannable Slack submissions", () => {
     }
   });
 
+  it("draws no image on any card state once the photo and logo are dropped, and keeps the employer name", () => {
+    const input = {
+      ...card,
+      presentation: {
+        version: 3 as const,
+        photoUrl: null,
+        employerName: "Example Labs",
+        employerLogoUrl: null,
+      },
+    };
+    const messages = [
+      composeSubmissionCard(input, reference),
+      composeDecidedCard(input, {
+        kind: "approve",
+        byUserId: "UCLIENT",
+        decidedOn: "14 Oct",
+        reasonLabels: [],
+      }),
+      composeWithdrawnCard(input, "14 Oct"),
+    ];
+    for (const message of messages) {
+      expect(JSON.stringify(message.blocks)).not.toContain('"type":"image"');
+      expect(message.blocks).toContainEqual({
+        type: "context",
+        elements: [{ type: "mrkdwn", text: "Example Labs" }],
+      });
+    }
+  });
+
   it("separates email exchanges and never lets their contents write Slack markup", () => {
     const messages = composeFormattedTranscriptMessages({
       candidate: "Synthetic Candidate",

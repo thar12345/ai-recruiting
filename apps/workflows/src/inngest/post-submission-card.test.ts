@@ -67,6 +67,9 @@ const callsOf = (
   method: string,
 ) => slack.calls.filter((call) => call.method === method);
 
+const hasImage = (input: unknown) =>
+  JSON.stringify(input).includes('"type":"image"');
+
 describe("submission card delivery", () => {
   it("posts the manual note with profile images and readable version 3 emails", async () => {
     const r = rig();
@@ -307,6 +310,116 @@ describe("submission card delivery", () => {
     r.advance();
     r.store.state = { ...r.store.state, status: "awaiting_delivery" };
     expect(await r.run()).toMatchObject({ outcome: "posted" });
+  });
+  it("re-sends a card Slack refuses with invalid_blocks once without images", async () => {
+    const r = rig();
+    r.store.state = {
+      ...r.store.state,
+      presentation: {
+        version: 3,
+        photoUrl: "https://media.example.invalid/person.jpg",
+        employerName: "Example Labs",
+        employerLogoUrl:
+          "https://www.google.com/s2/favicons?domain=example.invalid&sz=64",
+      },
+    };
+    const attempts: unknown[] = [];
+    const slack: SlackPort = {
+      ...r.slack,
+      postMessage: async (input) => {
+        attempts.push(input);
+        return hasImage(input)
+          ? { ok: false, error: "invalid_blocks" }
+          : r.slack.postMessage(input);
+      },
+    };
+    expect(
+      await postSubmissionCard(
+        { ...r.ports, slack },
+        submissionFixtureId,
+        submissionCorrelationId,
+      ),
+    ).toMatchObject({ outcome: "posted" });
+    // The refused card, the card without images, then the transcript.
+    expect(attempts).toHaveLength(3);
+    expect(hasImage(attempts[0])).toBe(true);
+    const resent = JSON.stringify(attempts[1]);
+    expect(hasImage(attempts[1])).toBe(false);
+    expect(resent).toContain("Example Labs");
+    expect(resent).toContain("Approve intro");
+    expect(resent).toContain("Synthetic submission note");
+    expect(r.store.state.cardMessageTs).not.toBeNull();
+    expect(r.store.failure).toBeNull();
+  });
+  it("sends no second card when invalid_blocks has no image to remove", async () => {
+    const r = rig();
+    const postMessage = vi.fn(async () => ({
+      ok: false as const,
+      error: "invalid_blocks",
+    }));
+    const result = await postSubmissionCard(
+      { ...r.ports, slack: { ...r.slack, postMessage } },
+      submissionFixtureId,
+      submissionCorrelationId,
+    );
+    expect(result).toMatchObject({
+      outcome: "failed",
+      reasonCode: "invalid_blocks",
+    });
+    expect(postMessage).toHaveBeenCalledTimes(1);
+  });
+  it("does not strip images for any other refusal or an ambiguous outcome", async () => {
+    for (const refusal of [
+      { ok: false as const, error: "not_in_channel" },
+      { ok: false as const, error: "request_timeout" },
+    ]) {
+      const r = rig();
+      r.store.state = {
+        ...r.store.state,
+        presentation: {
+          version: 3,
+          photoUrl: "https://media.example.invalid/person.jpg",
+          employerName: "Example Labs",
+          employerLogoUrl: null,
+        },
+      };
+      const postMessage = vi.fn(async () => refusal);
+      await postSubmissionCard(
+        { ...r.ports, slack: { ...r.slack, postMessage } },
+        submissionFixtureId,
+        submissionCorrelationId,
+      );
+      expect(postMessage).toHaveBeenCalledTimes(1);
+    }
+  });
+  it("re-sends a withdrawn card rewrite once without images", async () => {
+    const r = rig();
+    r.store.state = {
+      ...r.store.state,
+      presentation: {
+        version: 3,
+        photoUrl: null,
+        employerName: "Example Labs",
+        employerLogoUrl:
+          "https://www.google.com/s2/favicons?domain=example.invalid&sz=64",
+      },
+    };
+    await r.run();
+    r.store.withdraw();
+    const slack: SlackPort = {
+      ...r.slack,
+      updateMessage: async (input) =>
+        hasImage(input)
+          ? { ok: false, error: "invalid_blocks" }
+          : r.slack.updateMessage(input),
+    };
+    expect(
+      await updateSubmissionCard({ ...r.ports, slack }, submissionFixtureId),
+    ).toMatchObject({ outcome: "updated" });
+    const updates = callsOf(r.slack, "updateMessage");
+    expect(updates).toHaveLength(1);
+    expect(JSON.stringify(updates[0]?.input)).toContain("Example Labs");
+    expect(JSON.stringify(updates[0]?.input)).toContain("Withdrawn");
   });
   it("recovers the actual permalink without repeating the card or transcript", async () => {
     const r = rig();

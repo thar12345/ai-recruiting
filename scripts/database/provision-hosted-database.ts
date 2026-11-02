@@ -406,7 +406,7 @@ export function isReviewedOutreachContractBridge(
   targetMinimumRuntimeRevision: string,
 ): boolean {
   if (
-    targetRevision !== "20261101021046" ||
+    targetRevision !== "20261102070056" ||
     targetMinimumRuntimeRevision !== "20261101021046"
   )
     return false;
@@ -422,6 +422,7 @@ export function isReviewedOutreachContractBridge(
     ["20261101021039", "20261031000300"],
     ["20261101021043", "20261031000300"],
     ["20261101021046", "20261101021046"],
+    ["20261102070056", "20261101021046"],
   ].some(
     ([revision, floor]) =>
       currentRevision === revision && minimumRuntimeRevision === floor,
@@ -473,7 +474,7 @@ export async function verifyHostedReleaseCompatibility(
   if (
     slackContractBridge &&
     (config.projectRef !== "awlmdhtbmdygijyshhyp" ||
-      checkedHead !== "20261101021046" ||
+      checkedHead !== "20261102070056" ||
       checkedFloor !== "20261101021046")
   )
     fail();
@@ -497,7 +498,7 @@ export async function verifyHostedReleaseCompatibility(
     outreachContractBridge &&
     (config.environment !== "production" ||
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261101021046" ||
+      checkedHead !== "20261102070056" ||
       checkedFloor !== "20261101021046")
   )
     fail();
