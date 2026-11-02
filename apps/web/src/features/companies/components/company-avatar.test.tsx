@@ -12,17 +12,18 @@ vi.mock("@/components/ui/avatar", () => ({
   AvatarImage: (props: ComponentProps<"img">) => createElement("img", props),
 }));
 
+import { companyLogoUrl } from "@/lib/company-logo-url";
+
 import {
   CompanyAvatar,
   companyAvatarSrc,
   companyInitials,
-  companyLogoUrl,
 } from "./company-avatar";
 
 const companyId = "00000000-0000-4000-8000-000000000301";
 
 describe("CompanyAvatar", () => {
-  it("renders the Company's own favicon when its primary domain is present", () => {
+  it("renders the favicon service icon for the Company's primary domain", () => {
     const { container } = render(
       <CompanyAvatar
         companyId={companyId}
@@ -32,13 +33,11 @@ describe("CompanyAvatar", () => {
       />,
     );
 
-    expect(companyLogoUrl("Acme.Example")).toBe(
-      "https://acme.example/favicon.ico",
-    );
-    expect(container.querySelector("img")).toHaveAttribute(
-      "src",
-      "https://acme.example/favicon.ico",
-    );
+    const src = "https://www.google.com/s2/favicons?domain=acme.example&sz=64";
+    expect(companyLogoUrl("Acme.Example")).toBe(src);
+    const image = container.querySelector("img");
+    expect(image).toHaveAttribute("src", src);
+    expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
     expect(screen.getByText("AC")).toBeInTheDocument();
   });
 

@@ -243,6 +243,7 @@ describe("sourcingProfileV4Schema", () => {
     ["absent", {}],
     ["null", { employerDomain: null }],
     ["a canonical domain", { employerDomain: "ramp.com" }],
+    ["a stored link shortener", { employerDomain: "bit.ly" }],
   ])("accepts an employment entry whose employerDomain is %s", (_, entry) => {
     expect(
       sourcingProfileV4Schema.safeParse(v4WithOneEntry(entry)).success,

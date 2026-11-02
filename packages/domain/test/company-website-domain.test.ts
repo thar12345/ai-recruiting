@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { normalizeCompanyWebsiteDomain } from "../src/index.js";
+import {
+  isEmployerIdentityDomain,
+  normalizeCompanyWebsiteDomain,
+} from "../src/index.js";
 
 describe("Company website domain normalization", () => {
   it.each([
@@ -56,5 +59,47 @@ describe("Company website domain normalization", () => {
       expect(domain).not.toBeNull();
       expect(normalizeCompanyWebsiteDomain(domain)).toBe(domain);
     }
+  });
+});
+
+describe("Employer identity domains", () => {
+  it.each([
+    "goo.gle",
+    "bit.ly",
+    "linktr.ee",
+    "gtnr.it",
+    "r-7.co",
+    "careers.linkedin.com",
+    "t.co",
+    "tinyurl.com",
+    "lnkd.in",
+    "ow.ly",
+    "buff.ly",
+    "rebrand.ly",
+    "go.bit.ly",
+    "app.goo.gle",
+    "CAREERS.LINKEDIN.COM",
+  ])("refuses %j, a shortener or job board", (domain) => {
+    expect(isEmployerIdentityDomain(domain)).toBe(false);
+  });
+
+  it.each([
+    "ramp.com",
+    "linkedin.com",
+    "google.com",
+    "jobs.linkedin.com",
+    "bit.ly.example",
+    "orbit.ly",
+    "not-t.co",
+    "initech.example",
+  ])("keeps %j", (domain) => {
+    expect(isEmployerIdentityDomain(domain)).toBe(true);
+  });
+
+  it("leaves the website normalizer unchanged for the same hosts", () => {
+    expect(normalizeCompanyWebsiteDomain("https://bit.ly/abc")).toBe("bit.ly");
+    expect(normalizeCompanyWebsiteDomain("careers.linkedin.com")).toBe(
+      "careers.linkedin.com",
+    );
   });
 });

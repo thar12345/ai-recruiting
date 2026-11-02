@@ -387,6 +387,9 @@ describe("decodeCandidateReviewProfile", () => {
         { employerDomain: "http://ramp.com", employerName: "Scheme" },
         { employerDomain: "localhost", employerName: "Local" },
         { employerDomain: 42, employerName: "Number" },
+        { employerDomain: "bit.ly", employerName: "Shortener" },
+        { employerDomain: "careers.linkedin.com", employerName: "Job Board" },
+        { employerDomain: "linkedin.com", employerName: "LinkedIn" },
       ],
       schools: [],
     });
@@ -395,6 +398,6 @@ describe("decodeCandidateReviewProfile", () => {
     ).toEqual(["ramp.com", null, null]);
     expect(
       profile?.pastEmployment.map((position) => position.employerDomain),
-    ).toEqual([null, null, null, null, null]);
+    ).toEqual([null, null, null, null, null, null, null, "linkedin.com"]);
   });
 });
