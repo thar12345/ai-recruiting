@@ -2503,6 +2503,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 368"]),
     version: "20261101021046",
   }),
+  Object.freeze({
+    filename: "20261102070056_slack_card_logo_favicon_service.sql",
+    name: "slack_card_logo_favicon_service",
+    statements: Object.freeze(["select 369"]),
+    version: "20261102070056",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.

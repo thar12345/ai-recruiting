@@ -521,7 +521,10 @@ describe("schema compatibility", () => {
     // sourcing chat prompt it raises the ledger floor to its own revision, so
     // the head and the floor are this revision and only the web minimum, which
     // calls nothing new, stays behind.
-    expect(MAX_SCHEMA_REVISION).toBe("20261101021046");
+    // The Slack card logo revision replaces a function with the same
+    // signature and the same version-2 result, and adds a helper nothing
+    // outside the database calls, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261102070056");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

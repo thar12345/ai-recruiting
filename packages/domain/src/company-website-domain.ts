@@ -52,8 +52,10 @@ export function normalizeCompanyWebsiteDomain(value: unknown): string | null {
  * Hosts that a provider reports as a company website but that name a link
  * shortener or a job board rather than the employer. Any subdomain of these
  * is a shortener too, because shorteners hand out branded subdomains.
+ * `private.is_employer_identity_domain` mirrors this list in SQL, and
+ * `scripts/database/employer-identity-domain-drift.test.ts` fails when they differ.
  */
-const linkShortenerDomains: readonly string[] = [
+export const linkShortenerDomains: readonly string[] = [
   "bit.ly",
   "buff.ly",
   "goo.gle",
@@ -71,7 +73,9 @@ const linkShortenerDomains: readonly string[] = [
  * Employer-neutral subdomains of an otherwise real employer host. Only the
  * exact host is refused: `linkedin.com` is a fair icon for LinkedIn itself.
  */
-const nonEmployerHosts: ReadonlySet<string> = new Set(["careers.linkedin.com"]);
+export const nonEmployerHosts: ReadonlySet<string> = new Set([
+  "careers.linkedin.com",
+]);
 
 /**
  * Whether a canonical bare domain can stand for an employer's identity, for

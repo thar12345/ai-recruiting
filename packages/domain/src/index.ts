@@ -56,6 +56,8 @@ export {
 export { normalizePublicSourceUrl } from "./public-source-url.ts";
 export {
   isEmployerIdentityDomain,
+  linkShortenerDomains,
+  nonEmployerHosts,
   normalizeCompanyWebsiteDomain,
 } from "./company-website-domain.ts";
 export {
