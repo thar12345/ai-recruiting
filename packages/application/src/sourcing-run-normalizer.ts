@@ -1,4 +1,5 @@
 import {
+  isEmployerIdentityDomain,
   normalizeCompanyWebsiteDomain,
   normalizeSuppressionLinkedInUrl,
   partialDateDayBounds,
@@ -59,9 +60,10 @@ import type {
  *
  * Each v4 employment entry also carries `employerDomain`: the entry's
  * `company_website` reduced to a bare hostname by
- * `normalizeCompanyWebsiteDomain`, or null when absent or unusable. A junk
- * website never quarantines the row. Only the browser uses it, to draw the
- * employer's favicon; the model projection never reads it.
+ * `normalizeCompanyWebsiteDomain`, or null when absent, unusable, or a link
+ * shortener or job board (`isEmployerIdentityDomain`). A junk website never
+ * quarantines the row. Only the browser uses it, to draw the employer's
+ * favicon; the model projection never reads it.
  */
 
 const maxNameLength = 300;
@@ -245,7 +247,7 @@ function readEmploymentEntries(
     entries.push(
       Object.freeze({
         companyId: readCompanyId(raw.crustdata_company_id),
-        employerDomain: normalizeCompanyWebsiteDomain(raw.company_website),
+        employerDomain: readEmployerDomain(raw.company_website),
         employerName: readString(raw.name, maxNameLength),
         endDate: readMonthDate(raw.end_date),
         startDate: readMonthDate(raw.start_date),
@@ -261,6 +263,11 @@ function readEmploymentEntries(
       maxEmploymentEntries,
     ),
   });
+}
+
+function readEmployerDomain(value: unknown): string | null {
+  const domain = normalizeCompanyWebsiteDomain(value);
+  return domain !== null && isEmployerIdentityDomain(domain) ? domain : null;
 }
 
 function readSchools(value: unknown): ParsedCollection<SchoolEntry> {

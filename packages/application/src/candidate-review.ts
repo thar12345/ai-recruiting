@@ -1,4 +1,5 @@
 import {
+  isEmployerIdentityDomain,
   normalizeCompanyWebsiteDomain,
   normalizeSuppressionLinkedInUrl,
   partialDateDayBounds,
@@ -255,10 +256,13 @@ function linkedin(value: unknown): string | null {
     : null;
 }
 /** Only a domain already in canonical form is shown; anything else reads as
- * unknown, so the browser never requests an image from an unchecked host. */
+ * unknown, so the browser never requests an image from an unchecked host. A
+ * link shortener or job board stored before it was refused at intake reads as
+ * unknown too. */
 function employerDomain(value: unknown): string | null {
   return typeof value === "string" &&
-    normalizeCompanyWebsiteDomain(value) === value
+    normalizeCompanyWebsiteDomain(value) === value &&
+    isEmployerIdentityDomain(value)
     ? value
     : null;
 }
