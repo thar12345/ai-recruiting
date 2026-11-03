@@ -883,8 +883,11 @@ export function SourcingChat({
     });
   };
 
-  // Import is offered only for the proposal the Role has approved: the
-  // database door pins the import to that version and refuses any other.
+  // Import runs only against the proposal the Role has approved: the database
+  // door pins the import to that version and refuses any other. A draft of
+  // profile URLs is still offered as an import before then, disabled with the
+  // reason, so the Member sees the action instead of Enter handing the URLs to
+  // the agent.
   const importIntent = composerImportIntent(message);
   const approvedIsCurrent =
     view.latestApprovedVersionId !== null &&
@@ -895,10 +898,7 @@ export function SourcingChat({
     importIntent.kind === "import" &&
     view.threadId !== null;
   const importOffered =
-    approvedIsCurrent &&
-    !archived &&
-    !view.locked &&
-    importIntent.kind !== "none";
+    !archived && !view.locked && importIntent.kind !== "none";
 
   // Send steps back to a secondary action while Import is the offer.
   const sendVariant: "default" | "outline" = importOffered
@@ -922,7 +922,8 @@ export function SourcingChat({
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       // The primary action is the one Enter takes. Words beside no URL go to
-      // the agent; URLs alone import, and too many import nothing.
+      // the agent; URLs alone import, and too many, or URLs before the
+      // proposal is approved, import nothing.
       if (importOffered) importProfiles();
       else sendComposerMessage();
     }

@@ -1298,7 +1298,7 @@
             "importing": "Importing",
             "sendInstead": "Send to the agent instead",
             "hint": "Enter fetches and imports {count, plural, one {# profile} other {# profiles}} from LinkedIn · Shift+Enter for a new line",
-            "approveFirst": "Approve the proposal to import these profiles. You can still send them to the agent.",
+            "approveFirst": "Approve the proposal to import these profiles, so Enter does nothing yet. You can still send them to the agent.",
             "validation": {
               "empty": "Paste at least one LinkedIn profile URL.",
               "invalidLine": "Line {line, number} is not a LinkedIn profile URL.",

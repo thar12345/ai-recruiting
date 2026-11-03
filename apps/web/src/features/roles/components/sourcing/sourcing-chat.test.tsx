@@ -2350,20 +2350,34 @@ describe("SourcingChat LinkedIn import (PRO-491)", () => {
       "the approved proposal is not the current one",
       { latestApprovedVersionId: "33333333-3333-4333-8333-333333333333" },
     ],
-  ])("offers no Import when %s, and says why", (_name, overrides) => {
-    renderWithIntl(
-      <SourcingChat archived={false} view={approvedView(overrides)} />,
-    );
-    paste(threeUrls);
+  ])(
+    "shows Import disabled when %s, says why, and leaves sending to the agent explicit",
+    (_name, overrides) => {
+      renderWithIntl(
+        <SourcingChat archived={false} view={approvedView(overrides)} />,
+      );
+      paste(threeUrls);
 
-    expect(
-      screen.queryByRole("button", { name: /^Import/u }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
-    expect(
-      screen.getByText(/Approve the proposal to import these profiles/u),
-    ).toBeVisible();
-  });
+      expect(
+        screen.getByRole("button", { name: "Import 3 profiles" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByText(/Approve the proposal to import these profiles/u),
+      ).toBeVisible();
+
+      fireEvent.keyDown(screen.getByLabelText(composerLabel), {
+        key: "Enter",
+      });
+      expect(importLinkedInProfilesAction).not.toHaveBeenCalled();
+      expect(sendSourcingMessageAction).not.toHaveBeenCalled();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Send to the agent instead" }),
+      );
+      expect(sendSourcingMessageAction).toHaveBeenCalledTimes(1);
+      expect(importLinkedInProfilesAction).not.toHaveBeenCalled();
+    },
+  );
 
   it("offers no Import in a locked chat, where nothing can be typed", () => {
     renderWithIntl(

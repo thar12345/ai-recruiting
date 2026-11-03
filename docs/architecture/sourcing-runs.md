@@ -305,9 +305,11 @@ checklist version. It needs no active search and does not block one.
 The Member starts an import from the chat composer. When the draft is only
 LinkedIn profile URLs (`composerImportIntent` in
 `apps/web/src/features/roles/composer-import-intent.ts`, which uses
-`parseLinkedInImportUrls`) and the chat's approved version is its current one,
-Import is the composer's primary action and Send becomes secondary. A URL beside
-any other word is a message to the agent. `importLinkedInProfilesAction` re-reads
+`parseLinkedInImportUrls`), Import is the composer's primary action and Send
+becomes secondary. Import is enabled only while the chat's approved version is
+its current one; before that it stays visible but disabled with the reason, and
+Enter does nothing, so the URLs reach the agent only through an explicit Send.
+A URL beside any other word is a message to the agent. `importLinkedInProfilesAction` re-reads
 the chat's workspace and refuses a locked chat before the database door
 (`isSourcingThreadLocked` in `sourcing-view-model.ts`, the rule the view uses),
 because the door only checks that the version is a checklist and a Crust-era one
