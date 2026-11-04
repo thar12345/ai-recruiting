@@ -527,7 +527,10 @@ describe("schema compatibility", () => {
     // Full regeneration adds an operator door and preserves worker result shapes;
     // existing runtimes understand its manual-refresh job, so no floor moves.
     // Operator launch recovery is additive; deployed runtimes retain their existing floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104015809");
+    // Readable transcript activation freezes version 3 for new Slack
+    // submissions. Every runtime the floor admits was built after the version-3
+    // reader (20261026182753), so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261104205550");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

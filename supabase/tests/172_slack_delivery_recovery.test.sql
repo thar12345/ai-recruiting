@@ -1,6 +1,6 @@
 -- SLK-07 recovery uses synthetic persisted Triage fixtures from suite 171.
 begin;
-select plan(47);
+select plan(48);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -424,8 +424,8 @@ select is(private.slack_submission_presentation(pg_temp.k('sub-1')),
 update app.candidacies set current_profile_snapshot_id=null where id=pg_temp.s(1,'candidacy_id');
 select is((select minimum_runtime_revision from app.schema_revisions where revision='20261026182753'),
   '20261021042258','reader release preserves the original runtime floor');
-select is((select minimum_runtime_revision from app.schema_revisions where revision='20261027163503'),
-  '20261026182753','version 3 activation requires the already deployed reader release');
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261104205550'),
+  '20261101021046','version 3 activation keeps the floor, which admits only runtimes built after the reader');
 set local role provena_worker;
 insert into tr select 'cl-1',to_jsonb(r) from private.claim_submission_delivery(pg_temp.k('sub-1'),'worker',pg_temp.tid(8001),300,now(),true) r;
 insert into tr select 'load-1',private.load_submission_delivery(pg_temp.k('sub-1'));

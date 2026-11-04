@@ -192,7 +192,9 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   predicate keep the logo URL they stored, so an earlier card or retry can still
   carry a `/favicon.ico` URL. Names alone
   cannot select another company's stored logo. New snapshots emit
-  `presentation.version = 3`; the worker reader and composer support versions 2
+  `presentation.version = 3` since
+  `20261104205550_activate_readable_slack_transcripts.sql`; snapshots frozen
+  earlier keep version 2. The worker reader and composer support versions 2
   and 3. The frozen presentation selects the transcript formatter, so retries
   preserve the formatter, receipt text and chunk boundaries. Snapshots without
   presentation retain the legacy plain-text formatter.
