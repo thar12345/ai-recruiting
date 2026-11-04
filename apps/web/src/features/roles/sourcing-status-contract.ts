@@ -168,8 +168,9 @@ export function sourcingStatusLiveSignature(status: SourcingStatusResponse) {
 /**
  * Equal for two responses exactly when nothing the page must show at once
  * moved: which work is in flight and how it stands (status, a new turn, a new
- * version, cards becoming available, a run finishing or its scoring job
- * starting). A change here refreshes the route immediately.
+ * version, cards becoming available, a run finishing, its scoring job starting
+ * or its last pending judgement settling, an import changing status). A change
+ * here refreshes the route immediately.
  */
 export function sourcingStatusTransitionSignature(
   status: SourcingStatusResponse,
@@ -181,8 +182,6 @@ export function sourcingStatusTransitionSignature(
           status.activeImport.id,
           status.activeImport.runId,
           status.activeImport.status,
-          status.activeImport.settledRowCount,
-          status.activeImport.rowCount,
         ],
     status.activeRun === null
       ? null
@@ -207,8 +206,7 @@ export function sourcingStatusTransitionSignature(
           status.run.status,
           status.run.completedAt,
           status.run.evaluationJobId,
-          status.run.pendingJudgementCount,
-          status.run.persistedRescoreBatches,
+          status.run.pendingJudgementCount === 0,
           status.run.scoring === null,
         ],
     status.threadRun === null
@@ -219,12 +217,20 @@ export function sourcingStatusTransitionSignature(
 
 /**
  * Equal for two responses exactly when the counts the page shows have not
- * moved: cards shown, scoring and scan figures. They move on every search page
- * and judge batch, so the poller refreshes for them at most once in a while.
+ * moved: cards shown, scoring, scan and pending-judgement figures, rescore
+ * batches and the rows an import has settled. They move on every search page,
+ * judge batch and imported profile, so the poller refreshes for them at most
+ * once in a while.
  */
 export function sourcingStatusCountsSignature(status: SourcingStatusResponse) {
   const scoring = status.run?.scoring ?? null;
   return JSON.stringify([
+    status.activeImport === null
+      ? null
+      : [status.activeImport.settledRowCount, status.activeImport.rowCount],
+    status.run === null
+      ? null
+      : [status.run.pendingJudgementCount, status.run.persistedRescoreBatches],
     status.viewedThreadRun?.cardCount ?? null,
     scoring === null
       ? null

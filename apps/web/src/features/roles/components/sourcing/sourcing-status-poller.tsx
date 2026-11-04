@@ -70,9 +70,6 @@ type PollerContext = Readonly<{
   /** True once the status route answered 401, 403 or 404: the Member no
    * longer sees this Role, so the page will not update until it is reloaded. */
   connectionLost: boolean;
-  /** The figures the last answer carried that the page updates in place; null
-   * before the first answer and after the poller stops or starts over. */
-  live: SourcingStatusLive | null;
   /** True once the poller gave up while the page still expects a change: it
    * polled for hours with nothing new, or the route did not answer as this
    * build expects (a deploy in between). The page will not update until it is
@@ -82,6 +79,45 @@ type PollerContext = Readonly<{
 }>;
 
 const SourcingStatusPollerContext = createContext<PollerContext | null>(null);
+
+/** The figures the last answer carried that the page updates in place. They
+ * have a context of their own so an answer re-renders only what shows them,
+ * not every component that holds the poller or registers a run. */
+const SourcingStatusLiveContext = createContext<SourcingStatusLive | null>(
+  null,
+);
+
+/**
+ * What the page shows of the live figures after an answer. A figure the answer
+ * no longer carries (the turn finished, the run left the view) stays while the
+ * render still shows that turn or run, so the thinking row and the spend line
+ * do not fall back to the render's older values before the refresh lands.
+ */
+function mergeLive(
+  previous: SourcingStatusLive | null,
+  next: SourcingStatusLive,
+  render: Readonly<{
+    turn: SourcingStatusRender["turn"];
+    viewedThreadRun: SourcingStatusRender["viewedThreadRun"];
+  }>,
+): SourcingStatusLive {
+  const previousRun = previous?.viewedThreadRun ?? null;
+  const previousTurn = previous?.viewedTurn ?? null;
+  return {
+    viewedThreadRun:
+      next.viewedThreadRun === null &&
+      previousRun !== null &&
+      render.viewedThreadRun?.id === previousRun.id
+        ? previousRun
+        : next.viewedThreadRun,
+    viewedTurn:
+      next.viewedTurn === null &&
+      previousTurn !== null &&
+      render.turn?.id === previousTurn.id
+        ? previousTurn
+        : next.viewedTurn,
+  };
+}
 
 function sameRegistration(
   a: SourcingStatusRunRegistration | null,
@@ -182,7 +218,8 @@ function differsFromRender(
     if (
       status.run.status !== run.status ||
       status.run.evaluationJobId !== run.evaluationJobId ||
-      status.run.pendingJudgementCount !== run.pendingJudgementCount ||
+      (status.run.pendingJudgementCount === 0) !==
+        (run.pendingJudgementCount === 0) ||
       (status.run.completedAt !== null) !== run.completed
     ) {
       return true;
@@ -265,6 +302,10 @@ export function SourcingStatusPoller({
   const holds = useRef(0);
   const refreshPendingRef = useRef(false);
   const lastFetchAt = useRef(Number.NEGATIVE_INFINITY);
+  // Kept across the restarts a refresh causes, so the spacing between count
+  // refreshes holds whatever the loop does.
+  const lastRefreshAt = useRef(Number.NEGATIVE_INFINITY);
+  const liveRef = useRef<SourcingStatusLive | null>(null);
 
   const active =
     runActive ||
@@ -341,14 +382,13 @@ export function SourcingStatusPoller({
         };
       },
       connectionLost,
-      live,
       stalled,
       registerRun: (next) =>
         setRun((previous) =>
           sameRegistration(previous, next) ? previous : next,
         ),
     }),
-    [connectionLost, live, stalled],
+    [connectionLost, stalled],
   );
 
   useEffect(() => {
@@ -366,23 +406,21 @@ export function SourcingStatusPoller({
       transition: string;
     }> | null = null;
     let countsPending = false;
-    let lastRefreshAt = Number.NEGATIVE_INFINITY;
     let staleRefreshes = 0;
     let controller: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    // The live figures belong to the loop that read them: a render that
-    // follows a refresh, or another run, never shows them.
+    // A stop for a reason of the poller's own leaves the live figures, since
+    // the render still shows the work they belong to.
     const stop = () => {
       stopped = true;
       controller?.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      setLive(null);
     };
 
     const refresh = () => {
-      lastRefreshAt = Date.now();
+      lastRefreshAt.current = Date.now();
       countsPending = false;
       startRefresh(() => latest.current.router.refresh());
     };
@@ -398,7 +436,12 @@ export function SourcingStatusPoller({
       baseline = next;
       const sameKey = previous !== null && previous.key === key;
       if (!sameKey || previous.live !== next.live) {
-        setLive(sourcingStatusLive(status));
+        liveRef.current = mergeLive(
+          liveRef.current,
+          sourcingStatusLive(status),
+          latest.current,
+        );
+        setLive(liveRef.current);
       }
       if (!sameKey) countsPending = false;
       if (sameKey && previous.transition !== next.transition) {
@@ -409,7 +452,7 @@ export function SourcingStatusPoller({
       if (sameKey && previous.counts !== next.counts) countsPending = true;
       if (
         countsPending &&
-        Date.now() - lastRefreshAt >= countRefreshSpacingMilliseconds
+        Date.now() - lastRefreshAt.current >= countRefreshSpacingMilliseconds
       ) {
         staleRefreshes = 0;
         refresh();
@@ -528,12 +571,21 @@ export function SourcingStatusPoller({
     arm();
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    return stop;
+    // The loop ends because the render changed (a refresh landed, the work is
+    // over) or the page left: figures read for the render before it are not
+    // shown on the one after.
+    return () => {
+      stop();
+      liveRef.current = null;
+      setLive(null);
+    };
   }, [active, startRefresh, watchedFacts]);
 
   return (
     <SourcingStatusPollerContext value={context}>
-      {children}
+      <SourcingStatusLiveContext value={live}>
+        {children}
+      </SourcingStatusLiveContext>
     </SourcingStatusPollerContext>
   );
 }
@@ -616,7 +668,7 @@ export function useSourcingConnectionLost(): boolean {
 export function useSourcingLiveRunCost(
   runId: string,
 ): NonNullable<SourcingStatusLive["viewedThreadRun"]> | null {
-  const run = useContext(SourcingStatusPollerContext)?.live?.viewedThreadRun;
+  const run = useContext(SourcingStatusLiveContext)?.viewedThreadRun;
   return run?.id === runId ? run : null;
 }
 
@@ -628,6 +680,6 @@ export function useSourcingLiveRunCost(
 export function useSourcingLiveTurnProgress(
   turnId: string | null,
 ): NonNullable<SourcingStatusLive["viewedTurn"]> | null {
-  const turn = useContext(SourcingStatusPollerContext)?.live?.viewedTurn;
+  const turn = useContext(SourcingStatusLiveContext)?.viewedTurn;
   return turnId !== null && turn?.id === turnId ? turn : null;
 }

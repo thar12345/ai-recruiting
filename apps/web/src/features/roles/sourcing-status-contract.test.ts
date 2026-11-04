@@ -184,14 +184,6 @@ const transitionVariants: [string, SourcingStatusResponse][] = [
     { ...busy, activeImport: { ...busy.activeImport!, status: "evaluating" } },
   ],
   [
-    "an import's settled rows",
-    { ...busy, activeImport: { ...busy.activeImport!, settledRowCount: 5 } },
-  ],
-  [
-    "an import's rows",
-    { ...busy, activeImport: { ...busy.activeImport!, rowCount: 13 } },
-  ],
-  [
     "an import's id",
     { ...busy, activeImport: { ...busy.activeImport!, id: ids.active } },
   ],
@@ -253,12 +245,8 @@ const transitionVariants: [string, SourcingStatusResponse][] = [
     { ...busy, run: { ...busy.run!, evaluationJobId: null } },
   ],
   [
-    "the run's pending judgements",
-    { ...busy, run: { ...busy.run!, pendingJudgementCount: 2 } },
-  ],
-  [
-    "the run's rescore batches",
-    { ...busy, run: { ...busy.run!, persistedRescoreBatches: 2 } },
+    "the run's last pending judgement settling",
+    { ...busy, run: { ...busy.run!, pendingJudgementCount: 0 } },
   ],
   [
     "the run's scoring ending",
@@ -271,6 +259,22 @@ const transitionVariants: [string, SourcingStatusResponse][] = [
   ],
 ];
 const countsVariants: [string, SourcingStatusResponse][] = [
+  [
+    "an import's settled rows",
+    { ...busy, activeImport: { ...busy.activeImport!, settledRowCount: 5 } },
+  ],
+  [
+    "an import's rows",
+    { ...busy, activeImport: { ...busy.activeImport!, rowCount: 13 } },
+  ],
+  [
+    "the run's pending judgements",
+    { ...busy, run: { ...busy.run!, pendingJudgementCount: 2 } },
+  ],
+  [
+    "the run's rescore batches",
+    { ...busy, run: { ...busy.run!, persistedRescoreBatches: 2 } },
+  ],
   [
     "the number of cards",
     { ...busy, viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: 9 } },
@@ -404,6 +408,23 @@ describe("the status signatures", () => {
     );
     expect(sourcingStatusLiveSignature(copy)).toBe(
       sourcingStatusLiveSignature(busy),
+    );
+  });
+
+  it("treats the last pending judgement settling as a transition and each batch before it as a count", () => {
+    const batch = {
+      ...busy,
+      run: { ...busy.run!, pendingJudgementCount: 2 },
+    };
+    expect(sourcingStatusTransitionSignature(batch)).toBe(
+      sourcingStatusTransitionSignature(busy),
+    );
+    expect(sourcingStatusCountsSignature(batch)).not.toBe(
+      sourcingStatusCountsSignature(busy),
+    );
+    const last = { ...busy, run: { ...busy.run!, pendingJudgementCount: 0 } };
+    expect(sourcingStatusTransitionSignature(last)).not.toBe(
+      sourcingStatusTransitionSignature(busy),
     );
   });
 

@@ -310,20 +310,27 @@ and refreshes the route when something it shows has changed.
    - Transitions (`sourcingStatusTransitionSignature`): which work is in flight
      and how it stands, such as a run's status, a new turn or strategy version,
      the cards becoming available (`cardCount` going from null to a number), a
-     run finishing or its scoring job starting, and a LinkedIn import's
-     progress. A change starts one `router.refresh()` in a transition at once.
+     run finishing, its scoring job starting or its last pending judgement
+     settling, and a LinkedIn import changing status. A change starts one
+     `router.refresh()` in a transition at once.
    - Counts (`sourcingStatusCountsSignature`): the number of cards, the scoring
-     coverage and the scan, match, near-miss, pool, page and judgement counts.
-     They move on every Exa page and judge batch, so a change refreshes the route
-     at most once every ten seconds.
+     coverage, the scan, match, near-miss, pool, page and judgement counts, the
+     run's pending judgements and rescore batches, and the rows an import has
+     settled. They move on every Exa page, judge batch and imported profile, so
+     a change refreshes the route at most once every ten seconds, counted from
+     the last refresh whatever started it.
    - Live figures (`sourcingStatusLiveSignature`): the viewed run's spend and cap,
      and the viewed turn's progress label, detail and update time. A change
      refreshes nothing. The poller keeps the figures in its context, and the
      run status's spend line (`useSourcingLiveRunCost`) and the chat's thinking
      row (`useSourcingLiveTurnProgress`) read them, but only for the run or turn
      id that matches the one rendered, so a figure for another run or turn never
-     shows. The context drops them when the poller stops, when the watched facts
-     change and starts over, and when the page shows no work in flight.
+     shows. They live in a context of their own, so an answer re-renders only
+     what shows them. A figure an answer no longer carries (the turn finished)
+     stays while the render still shows that turn or run, and so does one the
+     poller holds when it stops or stalls; they go when the watched facts change
+     and the loop starts over, which a refresh that lands causes, and when the
+     page shows no work in flight.
 
    The first answer is the baseline, and it also refreshes once if the page
    already disagrees with it on a fact it shows (not on spend, progress or a

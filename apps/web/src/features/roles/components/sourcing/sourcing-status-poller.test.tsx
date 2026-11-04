@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { type ReactNode } from "react";
+import { Profiler, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SourcingStatusResponse } from "@/features/roles/sourcing-status-contract";
@@ -558,7 +558,7 @@ describe("SourcingStatusPoller", () => {
       fetchMock.mockResolvedValue(
         answer({
           ...evaluating,
-          run: { ...evaluating.run!, pendingJudgementCount: 1 },
+          run: { ...evaluating.run!, pendingJudgementCount: 0 },
         }),
       );
       render(
@@ -658,6 +658,7 @@ describe("SourcingStatusPoller", () => {
           ...evaluating,
           run: {
             ...evaluating.run!,
+            pendingJudgementCount: 1,
             scoring: { ...evaluating.run!.scoring!, scoredCount: 1 },
           },
         }),
@@ -1373,21 +1374,95 @@ describe("SourcingStatusPoller", () => {
       expect(screen.getByTestId("live-cost")).toHaveTextContent("no cost");
     });
 
-    it("drops the figures when the poller stops", async () => {
+    it("keeps the last figures when the poller stops, since the page still shows that run", async () => {
       fetchMock
         .mockResolvedValueOnce(answer(withRun(120_000)))
         .mockResolvedValue(answer(null, 404));
       render(
         <Poller runActive viewedThreadRun={viewedRun}>
           <Live />
+          <ConnectionLost />
         </Poller>,
       );
       await advance(2_000);
-      expect(screen.getByTestId("live-cost")).not.toHaveTextContent("no cost");
+      expect(screen.getByTestId("live-cost")).toHaveTextContent(
+        "120000/2500000",
+      );
 
       await advance(2_000);
 
-      expect(screen.getByTestId("live-cost")).toHaveTextContent("no cost");
+      expect(screen.getByRole("status")).toHaveTextContent("lost");
+      expect(screen.getByTestId("live-cost")).toHaveTextContent(
+        "120000/2500000",
+      );
+    });
+
+    it("keeps the last figures when the ceiling stalls the poller", async () => {
+      fetchMock.mockResolvedValue(answer(withRun(120_000)));
+      render(
+        <Poller runActive viewedThreadRun={viewedRun}>
+          <Live />
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      await advance(121 * 60_000);
+
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+      expect(screen.getByTestId("live-cost")).toHaveTextContent(
+        "120000/2500000",
+      );
+    });
+
+    it("keeps a turn's last progress when its answer no longer carries the turn, until the page stops showing it", async () => {
+      fetchMock
+        .mockResolvedValueOnce(
+          answer(withTurn({ progressLabel: "searching_web" })),
+        )
+        .mockResolvedValue(answer(idle));
+      const view = render(
+        <Poller turnActive>
+          <Live />
+        </Poller>,
+      );
+      await advance(2_000);
+      expect(screen.getByTestId("live-progress")).toHaveTextContent(
+        "searching_web|",
+      );
+
+      // The turn finished; the refresh has not landed, so the page still
+      // shows it and must not step back to the label it was rendered with.
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("live-progress")).toHaveTextContent(
+        "searching_web|",
+      );
+
+      // The render that follows shows no turn: the figure goes with it.
+      view.rerender(
+        <Poller>
+          <Live />
+        </Poller>,
+      );
+      expect(screen.getByTestId("live-progress")).toHaveTextContent(
+        "no progress",
+      );
+    });
+
+    it("keeps a run's last spend when its answer no longer carries the run", async () => {
+      fetchMock
+        .mockResolvedValueOnce(answer(withRun(480_000)))
+        .mockResolvedValue(answer(idle));
+      render(
+        <Poller runActive viewedThreadRun={viewedRun}>
+          <Live />
+        </Poller>,
+      );
+      await advance(4_000);
+
+      expect(screen.getByTestId("live-cost")).toHaveTextContent(
+        "480000/2500000",
+      );
     });
 
     it("drops the figures once the page shows no work in flight", async () => {
@@ -1406,6 +1481,155 @@ describe("SourcingStatusPoller", () => {
       );
 
       expect(screen.getByTestId("live-cost")).toHaveTextContent("no cost");
+    });
+  });
+
+  describe("judging, rescoring and imports", () => {
+    const judging = (
+      pending: number,
+      scored: number,
+    ): SourcingStatusResponse => ({
+      ...idle,
+      run: {
+        ...evaluating.run!,
+        pendingJudgementCount: pending,
+        scoring: { ...evaluating.run!.scoring!, scoredCount: scored },
+      },
+    });
+
+    it("refreshes at most once every ten seconds while judge batches settle", async () => {
+      let pending = 40;
+      fetchMock.mockImplementation(async () => {
+        pending -= 1;
+        return answer(judging(pending, 40 - pending));
+      });
+      render(
+        <Poller>
+          <Run run={registration({ pendingJudgementCount: 40 })} />
+        </Poller>,
+      );
+
+      // The first answer is the baseline, the second is the first batch.
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(8_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("refreshes at once when the last pending judgement settles, inside the window", async () => {
+      fetchMock
+        .mockResolvedValueOnce(answer(judging(3, 0)))
+        .mockResolvedValueOnce(answer(judging(2, 1)))
+        .mockResolvedValueOnce(answer(judging(1, 2)))
+        .mockResolvedValue(answer(judging(0, 3)));
+      render(
+        <Poller>
+          <Run run={registration({ pendingJudgementCount: 3 })} />
+        </Poller>,
+      );
+
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("refreshes at most once every ten seconds while an import settles rows", async () => {
+      let settled = 0;
+      fetchMock.mockImplementation(async () => {
+        settled += 1;
+        return answer({
+          ...importing,
+          activeImport: {
+            ...importing.activeImport!,
+            settledRowCount: settled,
+          },
+        });
+      });
+      render(<Poller activeImport={{ id: importId, status: "running" }} />);
+
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(8_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("the spacing between count refreshes", () => {
+    it("holds across the restart a landed refresh causes", async () => {
+      let count = 0;
+      fetchMock
+        .mockResolvedValueOnce(answer(running))
+        .mockResolvedValueOnce(answer(runningLater))
+        .mockImplementation(async () => {
+          count += 100;
+          return answer({
+            ...runningLater,
+            threadRun: { ...scanned(count).threadRun!, status: "evaluating" },
+          });
+        });
+      const view = render(<Poller runActive />);
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+      // The refresh lands: the facts change and the loop starts over.
+      view.rerender(
+        <Poller
+          activeRun={{ id: activeRunId, status: "evaluating" }}
+          runActive
+        />,
+      );
+      // The first answer after it is a baseline, the next one moves a count,
+      // and that is still inside ten seconds of the refresh at four.
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("what re-renders when a figure moves", () => {
+    it("leaves the components that hold or register with the poller alone", async () => {
+      const onRender = vi.fn();
+      function Holder() {
+        useSourcingPollHold(false);
+        return null;
+      }
+      fetchMock
+        .mockResolvedValueOnce(answer(running))
+        .mockResolvedValue(answer(running));
+      render(
+        <Poller runActive viewedThreadRun={viewedRun}>
+          <Profiler id="holder" onRender={onRender}>
+            <Holder />
+          </Profiler>
+          <Live />
+        </Poller>,
+      );
+      await advance(2_000);
+      const before = onRender.mock.calls.length;
+
+      let spent = 100_000;
+      fetchMock.mockImplementation(async () => {
+        spent += 10_000;
+        return answer({
+          ...idle,
+          activeRun: running.activeRun,
+          viewedThreadRun: { ...viewedRun, costMicroUsd: spent },
+        });
+      });
+      await advance(8_000);
+
+      expect(screen.getByTestId("live-cost")).not.toHaveTextContent("no cost");
+      expect(onRender).toHaveBeenCalledTimes(before);
     });
   });
 
