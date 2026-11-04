@@ -10,11 +10,14 @@ import {
   composePassView,
   composeProvenaMemberRefusedReply,
   composeSubmissionCard,
+  composeReadableTranscriptMessages,
+  composeSubmissionTranscript,
   composeTranscriptMessages,
   composeFormattedTranscriptMessages,
   composeWithdrawnCard,
   composeWithdrawnReply,
   composeWithdrawnThreadLine,
+  slackSubmissionDate,
 } from "../../src/slack/compose/index.ts";
 
 const card = {
@@ -566,5 +569,39 @@ describe("scannable Slack submissions", () => {
       expect(message.blocks.length).toBeLessThanOrEqual(50);
       expect(message.text.length).toBeLessThanOrEqual(4000);
     }
+  });
+});
+
+describe("composeSubmissionTranscript", () => {
+  const input = {
+    asOf: "2026-11-02T23:30:00-05:00",
+    candidateName: "Kyle Rodrigo",
+    lines: [
+      {
+        at: "2026-10-28T09:00:00Z",
+        author: "Rohit Shenoy",
+        body: "<p>Hi Kyle</p>",
+      },
+    ],
+  };
+  const dated = {
+    candidate: "Kyle Rodrigo",
+    date: "Nov 3, 2026",
+    lines: [
+      { at: "Oct 28, 2026", author: "Rohit Shenoy", body: "<p>Hi Kyle</p>" },
+    ],
+  };
+
+  it("dates in UTC and picks the formatter the frozen version names", () => {
+    expect(slackSubmissionDate(input.asOf)).toBe("Nov 3, 2026");
+    expect(
+      composeSubmissionTranscript({ ...input, formatterVersion: 3 }),
+    ).toStrictEqual(composeReadableTranscriptMessages(dated));
+    expect(
+      composeSubmissionTranscript({ ...input, formatterVersion: 2 }),
+    ).toStrictEqual(composeFormattedTranscriptMessages(dated));
+    expect(
+      composeSubmissionTranscript({ ...input, formatterVersion: null }),
+    ).toStrictEqual(composeTranscriptMessages(dated));
   });
 });

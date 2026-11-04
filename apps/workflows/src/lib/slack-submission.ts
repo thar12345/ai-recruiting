@@ -15,22 +15,14 @@ import {
 } from "@provena/database";
 import {
   composeSubmissionCard,
-  composeTranscriptMessages,
-  composeFormattedTranscriptMessages,
-  composeReadableTranscriptMessages,
+  composeSubmissionTranscript,
   composeWithdrawnCard,
   composeWithdrawnThreadLine,
+  slackSubmissionDate,
 } from "@provena/integrations/slack/compose";
 
 import { workflowsLogger } from "../observability";
 
-const dateFormat = new Intl.DateTimeFormat("en-US", {
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-  timeZone: "UTC",
-});
-const date = (value: string) => dateFormat.format(new Date(value));
 const cardInput = (state: SlackSubmissionDelivery) => ({
   candidateName: state.candidateName,
   presentation: state.presentation ?? null,
@@ -47,23 +39,16 @@ export const slackSubmissionComposer: SlackSubmissionComposer = Object.freeze({
       nonce: state.actionNonce,
     }),
   transcript: (state: SlackSubmissionDelivery) =>
-    (state.presentation?.version === 3
-      ? composeReadableTranscriptMessages
-      : state.presentation?.version === 2
-        ? composeFormattedTranscriptMessages
-        : composeTranscriptMessages)({
-      candidate: state.candidateName,
-      date: date(state.postRequestedAt),
-      lines: state.transcript.map((line) => ({
-        author: line.author,
-        body: line.body,
-        at: date(line.at),
-      })),
+    composeSubmissionTranscript({
+      asOf: state.postRequestedAt,
+      candidateName: state.candidateName,
+      formatterVersion: state.presentation?.version ?? null,
+      lines: state.transcript,
     }),
   withdrawnCard: (state: SlackSubmissionDelivery) =>
     composeWithdrawnCard(
       cardInput(state),
-      date(state.withdrawnAt ?? state.postRequestedAt),
+      slackSubmissionDate(state.withdrawnAt ?? state.postRequestedAt),
     ),
   withdrawnNotice: composeWithdrawnThreadLine,
 });

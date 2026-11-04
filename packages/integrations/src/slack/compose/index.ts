@@ -7,6 +7,7 @@ export {
   escapeMarkdown,
   type SlackBlock,
   type SlackModalView,
+  type SlackRichTextBlock,
 } from "./block-kit.ts";
 export {
   composeDecidedCard,
@@ -34,9 +35,12 @@ export {
   slackThreadLineCopy,
 } from "./thread-lines.ts";
 export {
+  composeSubmissionTranscript,
   composeTranscriptMessages,
   composeFormattedTranscriptMessages,
   composeReadableTranscriptMessages,
+  slackSubmissionDate,
+  type SubmissionTranscriptInput,
   type TranscriptMessagesInput,
 } from "./transcript.ts";
 export {
