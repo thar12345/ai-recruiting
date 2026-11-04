@@ -18,6 +18,7 @@ import {
 } from "../members-view-model";
 import type { PublishedSelection } from "../publish-selection-state";
 import { HeyReachExportSheet } from "./heyreach-export-sheet";
+import { MembersAttentionBadge } from "./members-attention-badge";
 import { LatestMembersBatch, MembersHistory } from "./members-batches";
 import { MembersRefresher, MembersRefreshProvider } from "./members-refresher";
 import { PublishEntry } from "./publish-entry";
@@ -180,8 +181,15 @@ export function MembersCard({
   const headingId = useId();
   const [dismissedBatchId, setDismissedBatchId] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedSelection | null>(null);
+  const [acknowledgedCount, setAcknowledgedCount] = useState(0);
   function onDismissed(batchId: string) {
     setDismissedBatchId(batchId);
+    document.getElementById(headingId)?.focus({ preventScroll: true });
+  }
+  // The control disappears once the server clears the tag, so focus moves to
+  // the card heading rather than being lost with it.
+  function onBouncesAcknowledged() {
+    setAcknowledgedCount((count) => count + 1);
     document.getElementById(headingId)?.focus({ preventScroll: true });
   }
   function onPublished(result: PublishedSelection) {
@@ -292,7 +300,18 @@ export function MembersCard({
                     </p>
                   )
                 ) : null}
-                {data.view.summary.kind === "members" ? (
+                {data.view.summary.kind === "members" &&
+                data.view.summary.phase === "attention" &&
+                data.view.summary.acknowledgeBouncesToken !== null &&
+                !data.view.archived ? (
+                  <MembersAttentionBadge
+                    key={data.view.summary.acknowledgeBouncesToken}
+                    label={t(phaseKeys.attention)}
+                    roleId={data.view.roleId}
+                    token={data.view.summary.acknowledgeBouncesToken}
+                    onAcknowledged={onBouncesAcknowledged}
+                  />
+                ) : data.view.summary.kind === "members" ? (
                   <Badge
                     variant={phaseVariant}
                     className="h-auto max-w-full whitespace-normal motion-reduce:transition-none"
@@ -321,6 +340,11 @@ export function MembersCard({
               ) : null}
               {/* The stored batch summary is the visible result; this only says
                   that the confirmed batch arrived, and counts what committed. */}
+              {acknowledgedCount > 0 ? (
+                <span key={`acknowledged-${acknowledgedCount}`}>
+                  {t("acknowledgeBounces.success")}
+                </span>
+              ) : null}
               {published !== null ? (
                 <span key={published.batchId}>
                   {t("publishedSuccess", { count: published.publishedCount })}
