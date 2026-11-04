@@ -10,10 +10,15 @@ import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
+import { slackCardImageChecker } from "@/server/slack-card-image-check";
 
 import { toSubmitNoteDraftState } from "./submit-note-draft";
 import {
   submitNoteMaxLength,
+  type LoadSubmitCardPreviewActionState,
+  type SubmitCardImageVerdict,
+  type SubmitCardPreview,
+  type SubmitTranscriptPreview,
   type LoadSubmitNoteDraftStateActionState,
   type RequestSubmitNoteDraftActionState,
   type SubmitFromTriageActionState,
@@ -74,6 +79,9 @@ const submitSchema = z
       .max(Number.MAX_SAFE_INTEGER),
     idempotencyKey: z.guid(),
     noteText: z.string().max(maximumRawTextLength),
+    // A page loaded before the preview shipped posts no choice; it keeps the
+    // logo, as it always did.
+    removeEmployerLogo: z.boolean().default(false),
     sourceDraftId: z.guid().nullable(),
   })
   .strict();
@@ -114,6 +122,77 @@ export async function loadSubmitNoteDraftStateAction(
     },
     refused("unavailable"),
   );
+}
+
+/**
+ * The Slack card Submit would post, read through the same actor and thread
+ * checks as Submit. It reads stored state only and never calls Slack.
+ */
+export async function loadSubmitCardPreviewAction(
+  conversationId: unknown,
+): Promise<LoadSubmitCardPreviewActionState> {
+  if (!triageInboxEnabled()) return notEnabled;
+  // Outside any `try`: revocation redirects, and that is control flow.
+  const member = await requireActiveMember();
+  const parsed = z.guid().safeParse(conversationId);
+  if (!parsed.success) return refused("not_found");
+
+  const state = await runTriageCommand<
+    | Exclude<LoadSubmitCardPreviewActionState, { status: "loaded" }>
+    | Readonly<{
+        card: SubmitCardPreview;
+        status: "read";
+        transcript: SubmitTranscriptPreview;
+      }>
+  >(
+    member,
+    "load_card_preview",
+    async (database, actor) => {
+      const result = await database.loadTriageSubmissionCardPreview({
+        actor,
+        conversationId: parsed.data,
+      });
+      switch (result.outcome) {
+        case "loaded":
+          return Object.freeze({
+            card: result.card,
+            status: "read" as const,
+            transcript: result.transcript,
+          });
+        case "thread_unmatched":
+          return stale;
+        case "not_found":
+          return refused("not_found");
+        case "actor_forbidden":
+        case "invalid_request":
+          return refused("unavailable");
+      }
+    },
+    refused("unavailable"),
+  );
+  if (state.status !== "read") return state;
+  // Outside the database command: the images are checked over the network.
+  const { employerLogoUrl, photoUrl } = state.card.presentation;
+  const [photo, logo] = await Promise.all([
+    photoUrl === null ? null : checkCardImage(photoUrl),
+    employerLogoUrl === null ? null : checkCardImage(employerLogoUrl),
+  ]);
+  return Object.freeze({
+    card: state.card,
+    imageChecks: Object.freeze({ logo, photo }),
+    status: "loaded" as const,
+    transcript: state.transcript,
+  });
+}
+
+async function checkCardImage(
+  imageUrl: string,
+): Promise<SubmitCardImageVerdict> {
+  try {
+    return await slackCardImageChecker.check(imageUrl);
+  } catch {
+    return "unverified";
+  }
 }
 
 type ComplaintRefusal = Extract<
@@ -255,6 +334,7 @@ export async function submitFromTriageAction(
         expectedLockVersion: parsed.data.expectedLockVersion,
         idempotencyKey: parsed.data.idempotencyKey,
         noteText,
+        removeEmployerLogo: parsed.data.removeEmployerLogo,
         sourceDraftId: parsed.data.sourceDraftId,
       });
       switch (result.outcome) {

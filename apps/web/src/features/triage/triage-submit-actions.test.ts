@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   inboxEnabled: vi.fn(),
   loadMessageDraftState: vi.fn(),
+  checkImage: vi.fn(),
+  loadTriageSubmissionCardPreview: vi.fn(),
   logError: vi.fn(),
   refresh: vi.fn(),
   requestMessageDraft: vi.fn(),
@@ -31,6 +33,9 @@ vi.mock("@/lib/auth/require-member", () => ({
 vi.mock("@/observability", () => ({
   webLogger: { error: mocks.logError, warn: vi.fn() },
 }));
+vi.mock("@/server/slack-card-image-check", () => ({
+  slackCardImageChecker: { check: mocks.checkImage },
+}));
 vi.mock("@/server/a2-outbox-wake", () => ({
   scheduleCommittedOutboxWake: mocks.scheduleWake,
 }));
@@ -40,6 +45,7 @@ vi.mock("./triage-runtime-availability.server", () => ({
 }));
 
 import {
+  loadSubmitCardPreviewAction,
   loadSubmitNoteDraftStateAction,
   requestSubmitNoteDraftAction,
   submitFromTriageAction,
@@ -82,6 +88,7 @@ const submitInput = Object.freeze({
   expectedLockVersion: 4,
   idempotencyKey,
   noteText: "  Dana ran outbound at Plaid and asked for times next week.  ",
+  removeEmployerLogo: true,
   sourceDraftId: draftId,
 });
 
@@ -104,9 +111,10 @@ beforeEach(() => {
 });
 
 describe("the Submit gate and guard", () => {
-  it("refuses all three before the guard or any database call while the tab is off", async () => {
+  it("refuses every action before the guard or any database call while the tab is off", async () => {
     mocks.inboxEnabled.mockReturnValue(false);
     const refused = { code: "not_enabled", status: "error" };
+    expect(await loadSubmitCardPreviewAction(conversationId)).toEqual(refused);
     expect(await loadSubmitNoteDraftStateAction(conversationId)).toEqual(
       refused,
     );
@@ -128,6 +136,9 @@ describe("the Submit gate and guard", () => {
       redirect,
     );
     await expect(submitFromTriageAction(submitInput)).rejects.toBe(redirect);
+    await expect(loadSubmitCardPreviewAction(conversationId)).rejects.toBe(
+      redirect,
+    );
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 });
@@ -395,10 +406,32 @@ describe("submitFromTriageAction", () => {
       expectedLockVersion: 4,
       idempotencyKey,
       noteText: "Dana ran outbound at Plaid and asked for times next week.",
+      removeEmployerLogo: true,
       sourceDraftId: draftId,
     });
     expect(mocks.close).toHaveBeenCalledOnce();
     expectRefreshed();
+  });
+
+  it("keeps the logo for a page that posts no logo choice", async () => {
+    mocks.submitFromTriage.mockResolvedValue({
+      outcome: "submitted",
+      submissionId: "99999999-9999-4999-8999-999999999999",
+      triageLockVersion: 5,
+      wasReplayed: false,
+    });
+    const legacy = Object.fromEntries(
+      Object.entries(submitInput).filter(
+        ([key]) => key !== "removeEmployerLogo",
+      ),
+    );
+    expect(await submitFromTriageAction(legacy)).toEqual({
+      status: "submitted",
+      triageLockVersion: 5,
+    });
+    expect(mocks.submitFromTriage).toHaveBeenCalledWith(
+      expect.objectContaining({ removeEmployerLogo: false }),
+    );
   });
 
   it("draws a conflict with its actor and refreshes nothing", async () => {
@@ -421,6 +454,10 @@ describe("submitFromTriageAction", () => {
     ["a malformed draft id", { ...submitInput, sourceDraftId: "draft" }],
     ["a negative version", { ...submitInput, expectedLockVersion: -1 }],
     ["an extra field", { ...submitInput, status: "awaiting_delivery" }],
+    [
+      "a logo choice that is not a boolean",
+      { ...submitInput, removeEmployerLogo: "yes" },
+    ],
   ])("refuses %s without a database call", async (_, input) => {
     expect(await submitFromTriageAction(input)).toEqual({
       code: "invalid",
@@ -485,5 +522,115 @@ describe("submitFromTriageAction", () => {
     );
     expect(JSON.stringify(mocks.logError.mock.calls)).not.toContain("Plaid");
     expectNotRefreshed();
+  });
+});
+
+describe("loadSubmitCardPreviewAction", () => {
+  const card = Object.freeze({
+    candidateName: "Dana Fox",
+    cplFirstName: "Sam",
+    headline: "SDR II",
+    linkedinUrl: "https://linkedin.com/in/danafox",
+    presentation: Object.freeze({
+      employerLogoUrl: "https://plaid.example.test/favicon.ico",
+      employerName: "Plaid",
+      photoUrl: "https://media.example.test/dana.jpg",
+    }),
+    roleTitle: "Sr SDR",
+  });
+
+  const transcript = Object.freeze({
+    formatterVersion: 2,
+    lines: [
+      {
+        at: "2026-11-02T09:00:00+00:00",
+        author: "Dana Fox",
+        body: "Sounds good.",
+        direction: "inbound",
+      },
+    ],
+  });
+
+  it("reads the card and thread for the server's actor, then checks its images", async () => {
+    mocks.loadTriageSubmissionCardPreview.mockResolvedValue({
+      card,
+      outcome: "loaded",
+      transcript,
+    });
+    mocks.checkImage.mockImplementation(async (imageUrl: string) => {
+      // The database handle is closed before any image is fetched.
+      expect(mocks.close).toHaveBeenCalledOnce();
+      return imageUrl === card.presentation.photoUrl ? "accepted" : "refused";
+    });
+    expect(await loadSubmitCardPreviewAction(conversationId)).toEqual({
+      card,
+      imageChecks: { logo: "refused", photo: "accepted" },
+      status: "loaded",
+      transcript,
+    });
+    expect(mocks.loadTriageSubmissionCardPreview).toHaveBeenCalledWith({
+      actor,
+      conversationId,
+    });
+    expect(mocks.checkImage.mock.calls).toEqual([
+      [card.presentation.photoUrl],
+      [card.presentation.employerLogoUrl],
+    ]);
+    expectNotRefreshed();
+  });
+
+  it("checks no image a card does not have, and reads a thrown check as unverified", async () => {
+    mocks.loadTriageSubmissionCardPreview.mockResolvedValue({
+      card: {
+        ...card,
+        presentation: { ...card.presentation, employerLogoUrl: null },
+      },
+      outcome: "loaded",
+      transcript,
+    });
+    mocks.checkImage.mockRejectedValue(new Error("socket hang up"));
+    expect(await loadSubmitCardPreviewAction(conversationId)).toMatchObject({
+      imageChecks: { logo: null, photo: "unverified" },
+      status: "loaded",
+    });
+    expect(mocks.checkImage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["thread_unmatched", { status: "stale" }],
+    ["not_found", { code: "not_found", status: "error" }],
+    ["actor_forbidden", { code: "unavailable", status: "error" }],
+    ["invalid_request", { code: "unavailable", status: "error" }],
+  ])("maps %s and fails closed", async (outcome, state) => {
+    mocks.loadTriageSubmissionCardPreview.mockResolvedValue({ outcome });
+    expect(await loadSubmitCardPreviewAction(conversationId)).toEqual(state);
+    expectNotRefreshed();
+    expect(mocks.checkImage).not.toHaveBeenCalled();
+  });
+
+  it.each([["thread"], [null], [{ conversationId }]])(
+    "refuses %j without a database call",
+    async (input) => {
+      expect(await loadSubmitCardPreviewAction(input)).toEqual({
+        code: "not_found",
+        status: "error",
+      });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("logs a thrown read with its operation only", async () => {
+    mocks.loadTriageSubmissionCardPreview.mockRejectedValue(
+      new Error("Dana Fox at Plaid"),
+    );
+    expect(await loadSubmitCardPreviewAction(conversationId)).toEqual({
+      code: "unavailable",
+      status: "error",
+    });
+    expect(mocks.logError).toHaveBeenCalledWith(
+      { correlation_id: uuid, operation: "load_card_preview" },
+      "triage_command_failed",
+    );
+    expect(JSON.stringify(mocks.logError.mock.calls)).not.toContain("Plaid");
   });
 });
