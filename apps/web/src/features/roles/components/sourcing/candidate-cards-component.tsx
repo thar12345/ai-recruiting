@@ -133,6 +133,40 @@ const idleLoad: LoadState = Object.freeze({
   loadedCount: 0,
 });
 
+/** Pages of Show more read again at once after the server rendered again. */
+const refetchConcurrency = 3;
+
+/**
+ * Runs the tasks with at most `limit` in flight and answers how each settled,
+ * in the order given. It starts no task once `signal` aborts, and the answer
+ * of an aborted run is not to be read.
+ */
+async function settleBounded<T>(
+  tasks: readonly (() => Promise<T>)[],
+  limit: number,
+  signal: AbortSignal,
+): Promise<PromiseSettledResult<T>[]> {
+  const settled = new Array<PromiseSettledResult<T>>(tasks.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < tasks.length && !signal.aborted) {
+      const index = next;
+      next += 1;
+      const task = tasks[index];
+      if (task === undefined) return;
+      try {
+        settled[index] = { status: "fulfilled", value: await task() };
+      } catch (reason) {
+        settled[index] = { status: "rejected", reason };
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, tasks.length) }, worker),
+  );
+  return settled;
+}
+
 /**
  * Reads one page of a run's band through the cards route. Throws on a refusal,
  * on an answer that is not the contract and on a page of another band, so a
@@ -370,7 +404,8 @@ function CardsReady({
 
   // The server rendered again (the poll saw the search move, or a decision
   // refreshed the page): the pages Show more added were read before it and are
-  // read again, so a row that has since been judged or decided is not stale.
+  // read again, a few at a time, so a row that has since been judged or decided
+  // is not stale and a long list does not wait on one page after another.
   const renderedData = useRef(data);
   useEffect(() => {
     if (renderedData.current === data) return;
@@ -381,36 +416,54 @@ function CardsReady({
     if (groups.length === 0) return;
     const controller = new AbortController();
     const refetch = async () => {
-      try {
-        for (const group of groups) {
-          const band: SourcingCardsBand = legacy
-            ? "all"
-            : group === "match"
-              ? "match"
-              : "near_miss";
-          const lastPage = extraRef.current[group].lastPage;
-          const rows: SourcingResultsRowView[] = [];
-          let pagination: SourcingResultsPaginationView | null = null;
-          for (let page = 2; page <= lastPage; page += 1) {
-            const read = await fetchCardsPage(
-              { roleId, threadId },
-              runId,
-              band,
-              page,
-              controller.signal,
-            );
-            if (controller.signal.aborted) return;
-            rows.push(...read.rows);
-            pagination = read.pagination;
+      const reads = groups.map((group) => {
+        const band: SourcingCardsBand = legacy
+          ? "all"
+          : group === "match"
+            ? "match"
+            : "near_miss";
+        return { band, group, lastPage: extraRef.current[group].lastPage };
+      });
+      const settled = await settleBounded(
+        reads.flatMap(({ band, lastPage }) =>
+          Array.from(
+            { length: lastPage - 1 },
+            (_, index) => () =>
+              fetchCardsPage(
+                { roleId, threadId },
+                runId,
+                band,
+                index + 2,
+                controller.signal,
+              ),
+          ),
+        ),
+        refetchConcurrency,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      let offset = 0;
+      for (const { group, lastPage } of reads) {
+        const pages = settled.slice(offset, offset + lastPage - 1);
+        offset += lastPage - 1;
+        const rows: SourcingResultsRowView[] = [];
+        let pagination: SourcingResultsPaginationView | null = null;
+        let complete = true;
+        for (const page of pages) {
+          if (page.status !== "fulfilled") {
+            complete = false;
+            break;
           }
-          setExtra((previous) => ({
-            ...previous,
-            [group]: { lastPage, pagination, rows },
-          }));
+          rows.push(...page.value.rows);
+          pagination = page.value.pagination;
         }
-      } catch {
-        // The earlier pages stay as they were read; a decision on a row that
-        // moved is refused by the door, not stored wrong.
+        // A group with a page that failed keeps the pages it had; a decision
+        // on a row that moved is refused by the door, not stored wrong.
+        if (!complete) continue;
+        setExtra((previous) => ({
+          ...previous,
+          [group]: { lastPage, pagination, rows },
+        }));
       }
     };
     void refetch();

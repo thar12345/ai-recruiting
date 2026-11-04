@@ -277,10 +277,15 @@ and refreshes the route when something it shows has changed.
    active while the render shows an active search, a running turn in the viewed
    chat, a turn in another open chat, a LinkedIn import, an evaluating run or a
    scoring repair that was asked for.
-2. Every two seconds, while the tab is visible, it requests
-   `/api/roles/{roleId}/sourcing/status` with the viewed chat and the run a
-   component registered with `useSourcingStatusRun`. It sends at most one request at a time, at most 240 until the
-   work it watches changes, and none while a hold is registered or a refresh it started is running.
+2. While the tab is visible, it requests `/api/roles/{roleId}/sourcing/status`
+   with the viewed chat and the run a component registered with
+   `useSourcingStatusRun`. It asks every two seconds for the first eight minutes
+   of polling, every five seconds until twenty minutes, then every ten, so a long
+   Exa run keeps updating without a request every two seconds. It sends at most
+   one request at a time, and none while a hold is registered or a refresh it
+   started is running; time spent waiting for those or for a hidden tab does not
+   count toward the pace. A new watched fact (a turn sent while a search scans, a
+   run that moved on) starts the pace over.
 3. `apps/web/src/app/api/roles/[roleId]/sourcing/status/route.ts` calls
    `requireActiveMember`, parses the params and the query strictly, and reads
    `private.load_sourcing_status` through `loadSourcingStatus` in
@@ -299,20 +304,45 @@ and refreshes the route when something it shows has changed.
    also holds `viewedThreadRun`: the run's provider and its dollar cost and cap in
    millionths of a dollar, and `cardCount`, its matches and near misses together
    (null until the run has banded its rows). The active run carries its provider.
-5. The poller compares the answer with the previous one through
-   `sourcingStatusSignature`
-   (`apps/web/src/features/roles/sourcing-status-contract.ts`). A different
-   signature starts one `router.refresh()` in a transition. The first answer is
-   the baseline, and it also refreshes once if the page already disagrees with it.
-   A refresh that leaves the page disagreeing is repeated at most three times.
+5. The poller sorts every fact of the answer into one of three groups in
+   `apps/web/src/features/roles/sourcing-status-contract.ts`, and compares each
+   with the previous answer:
+   - Transitions (`sourcingStatusTransitionSignature`): which work is in flight
+     and how it stands, such as a run's status, a new turn or strategy version,
+     the cards becoming available (`cardCount` going from null to a number), a
+     run finishing or its scoring job starting, and a LinkedIn import's
+     progress. A change starts one `router.refresh()` in a transition at once.
+   - Counts (`sourcingStatusCountsSignature`): the number of cards, the scoring
+     coverage and the scan, match, near-miss, pool, page and judgement counts.
+     They move on every Exa page and judge batch, so a change refreshes the route
+     at most once every ten seconds.
+   - Live figures (`sourcingStatusLiveSignature`): the viewed run's spend and cap,
+     and the viewed turn's progress label, detail and update time. A change
+     refreshes nothing. The poller keeps the figures in its context, and the
+     run status's spend line (`useSourcingLiveRunCost`) and the chat's thinking
+     row (`useSourcingLiveTurnProgress`) read them, but only for the run or turn
+     id that matches the one rendered, so a figure for another run or turn never
+     shows. The context drops them when the poller stops, when the watched facts
+     change and starts over, and when the page shows no work in flight.
+
+   The first answer is the baseline, and it also refreshes once if the page
+   already disagrees with it on a fact it shows (not on spend, progress or a
+   count). A refresh that leaves the page disagreeing is repeated at most three
+   times. At most one refresh is in flight: the poller sends no request while
+   one runs, so a change that happens meanwhile is compared with the baseline
+   afterwards and costs one more refresh.
+
 6. 401, 403, 404, an unexpected status or a body outside the contract stop the
    poller. A 401, 403, 404 or a redirect (an ended session) also sets
    `connectionLost`, which the chat shows once as a status line under the
    transcript. Any other stop, a body outside the contract (a deploy between the
-   page and the route) or an unexpected status, and the end of the 240 requests,
-   sets `stalled` while the page still shows work in flight, and the chat shows a
-   status line asking for a reload. A 5xx or a network failure retries on the
-   next tick and spends one of the 240 requests.
+   page and the route) or an unexpected status, sets `stalled` while the page
+   still shows work in flight, and the chat shows a status line asking for a
+   reload. A run that outlasts the eight fast minutes does not stop the poller:
+   it only slows. The one time stop is a ceiling of two hours of polling with no
+   new watched fact, after which a run that is still going is stuck rather than
+   slow, and `stalled` asks for a reload. A 5xx or a network failure retries on
+   the next tick and counts toward that ceiling like any other request.
 
 Components register a hold with `useSourcingPollHold` while an action, decision or
 save is pending, so a poll refresh never queues ahead of the Member's action. The
@@ -400,8 +430,10 @@ decidable in the words they were judged against.
    run keeps the poller alive and a refresh brings judged rows in, and holds the
    poller while a page is being read. Rows Show more brought are keyed by
    `resultId`, read again when the server renders, and counted for a card's place
-   from the de-duplicated list. The review state they came with is used only
-   while it is the one the server last rendered.
+   from the de-duplicated list. The pages of both bands are read again in
+   parallel, at most three at a time; a band whose page cannot be read keeps the
+   rows it had, and unmounting stops the reads still waiting. The review state
+   they came with is used only while it is the one the server last rendered.
 4. A decision goes through the unchanged Server Actions. A card stores decision
    context version 3 (`view: "chat"`, the turn it hung on, its place among the
    cards, how many cards were showing, its band and the run's strategy version)

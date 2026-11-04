@@ -975,6 +975,198 @@ describe("Show more beside the server's own render", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1]?.[0])).toContain("page=2");
   });
+
+  describe("when the server renders again with pages opened", () => {
+    const nearMore = () =>
+      screen.getByRole("button", { name: "Show more near misses" });
+    const readOf = (url: unknown) => {
+      const query = new URL(String(url), "http://localhost").searchParams;
+      return { band: query.get("band")!, page: Number(query.get("page")) };
+    };
+    /** Opens page 2 and 3 of both bands, each page one row of its own. */
+    async function openPages() {
+      fetchMock.mockImplementation(async (url) => {
+        const { band, page: number } = readOf(url);
+        const base = band === "match" ? 100 * number : 5_000 + 100 * number;
+        return answer(
+          page(band as "match" | "near_miss", [card(base, band as "match")], {
+            pagination: pagination(300, 100 * number, number),
+          }),
+        );
+      });
+      const first = ready(
+        matches6,
+        near2,
+        {},
+        {
+          matches: 300,
+          nearMisses: 300,
+        },
+      );
+      const view = renderCards(first);
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^Near misses/u }));
+      });
+      for (const button of [more, more, nearMore, nearMore]) {
+        await act(async () => {
+          fireEvent.click(button());
+        });
+      }
+      await waitFor(() => {
+        expect(screen.getByText("Person 5300")).toBeInTheDocument();
+      });
+      expect(screen.getByText("Person 300")).toBeInTheDocument();
+      fetchMock.mockClear();
+      return { first, view };
+    }
+
+    function again(first: SourcingChatCardsData) {
+      return (
+        <>
+          <textarea aria-label="Reply" id={composerInputId} />
+          <CandidateCardsComponent
+            data={{ ...first } as SourcingChatCardsData}
+            env={env}
+            turnId={turnId}
+          />
+        </>
+      );
+    }
+
+    /** Holds each read until the test answers it, in the order it chooses. */
+    function holdReads() {
+      const started: string[] = [];
+      const resolvers = new Map<string, (response: Response) => void>();
+      fetchMock.mockImplementation((url) => {
+        const { band, page: number } = readOf(url);
+        const key = `${band}:${String(number)}`;
+        started.push(key);
+        return new Promise<Response>((resolve) => resolvers.set(key, resolve));
+      });
+      const settle = async (band: "match" | "near_miss", number: number) => {
+        const base = band === "match" ? 100 * number : 5_000 + 100 * number;
+        await act(async () => {
+          resolvers.get(`${band}:${String(number)}`)!(
+            answer(
+              page(band, [card(base, band)], {
+                pagination: pagination(300, 100 * number, number),
+              }),
+            ),
+          );
+        });
+      };
+      return { settle, started };
+    }
+
+    it("reads the opened pages of both bands at once, three at a time", async () => {
+      const { first, view } = await openPages();
+      const { settle, started } = holdReads();
+
+      view.rerender(again(first));
+
+      // Three reads are out before any is answered; the fourth waits for one.
+      await waitFor(() => {
+        expect(started).toEqual(["match:2", "match:3", "near_miss:2"]);
+      });
+      await settle("near_miss", 2);
+      await waitFor(() => {
+        expect(started).toEqual([
+          "match:2",
+          "match:3",
+          "near_miss:2",
+          "near_miss:3",
+        ]);
+      });
+    });
+
+    it("lands the rows in page order whichever read answers first", async () => {
+      const { first, view } = await openPages();
+      const { settle, started } = holdReads();
+      view.rerender(again(first));
+      await waitFor(() => {
+        expect(started).toHaveLength(3);
+      });
+
+      await settle("match", 3);
+      await settle("near_miss", 2);
+      await waitFor(() => {
+        expect(started).toHaveLength(4);
+      });
+      await settle("near_miss", 3);
+      await settle("match", 2);
+
+      await waitFor(() => {
+        const names = within(screen.getByRole("list", { name: "Matches" }))
+          .getAllByRole("heading", { level: 3 })
+          .map((heading) => heading.textContent);
+        expect(names.slice(-2)).toEqual(["Person 200", "Person 300"]);
+      });
+      const nearNames = within(
+        screen.getByRole("list", { name: "Near misses" }),
+      )
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent);
+      expect(nearNames.slice(-2)).toEqual(["Person 5200", "Person 5300"]);
+    });
+
+    it("keeps the rows a band had when one of its pages cannot be read, and still updates the other band", async () => {
+      const { first, view } = await openPages();
+      fetchMock.mockImplementation(async (url) => {
+        const { band, page: number } = readOf(url);
+        if (band === "match" && number === 3) {
+          return new Response("{}", { status: 503 });
+        }
+        return answer(
+          page(
+            band as "match" | "near_miss",
+            [
+              card(
+                band === "match" ? 100 * number : 6_000 + number,
+                band as "match",
+              ),
+            ],
+            { pagination: pagination(300, 100 * number, number) },
+          ),
+        );
+      });
+
+      view.rerender(again(first));
+
+      await waitFor(() => {
+        expect(screen.getByText("Person 6003")).toBeInTheDocument();
+      });
+      expect(screen.getByText("Person 200")).toBeInTheDocument();
+      expect(screen.getByText("Person 300")).toBeInTheDocument();
+    });
+
+    it("starts no further read once it is unmounted", async () => {
+      const { first, view } = await openPages();
+      const { settle, started } = holdReads();
+      view.rerender(again(first));
+      await waitFor(() => {
+        expect(started).toHaveLength(3);
+      });
+
+      view.unmount();
+      await settle("match", 2);
+
+      expect(started).toHaveLength(3);
+    });
+
+    it("reads nothing when only the poller's own figures moved and the server rendered the same data", async () => {
+      const { first, view } = await openPages();
+
+      view.rerender(
+        <>
+          <textarea aria-label="Reply" id={composerInputId} />
+          <CandidateCardsComponent data={first} env={env} turnId={turnId} />
+        </>,
+      );
+      await act(async () => {});
+
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("an earlier search's group", () => {

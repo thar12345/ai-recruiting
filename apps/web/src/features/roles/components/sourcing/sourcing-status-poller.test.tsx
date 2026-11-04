@@ -13,6 +13,8 @@ vi.mock("next/navigation", () => ({
 import {
   SourcingStatusPoller,
   useSourcingConnectionLost,
+  useSourcingLiveRunCost,
+  useSourcingLiveTurnProgress,
   useSourcingPollHold,
   useSourcingPollingStalled,
   useSourcingStatusRun,
@@ -102,6 +104,23 @@ const evaluated: SourcingStatusResponse = {
   },
 };
 
+/** A search that has scanned `count` profiles: only its counts differ. */
+const scanned = (count: number): SourcingStatusResponse => ({
+  ...running,
+  threadRun: {
+    id: activeRunId,
+    matchCount: count / 10,
+    nearMissCount: 0,
+    notRecheckedCount: null,
+    pendingJudgementCount: 0,
+    persistedPages: count / 100,
+    poolTotalCount: 900,
+    recheckedCount: null,
+    scannedCount: count,
+    status: "running",
+  },
+});
+
 const fetchMock = vi.fn<typeof fetch>();
 function answer(body: unknown, status = 200) {
   return {
@@ -125,8 +144,6 @@ type Props = {
   /** The page shows the viewed chat's newest search run. */
   viewedThreadRun?: {
     cardCount: number | null;
-    costCapMicroUsd: number | null;
-    costMicroUsd: number;
     id: string;
     source: string;
     status: string;
@@ -147,16 +164,7 @@ function Poller({
       roleId={roleId}
       runActive={runActive}
       threadId={threadId}
-      turn={
-        turnActive
-          ? {
-              id: turnId,
-              progressDetail: null,
-              progressLabel: "queued",
-              status: "pending",
-            }
-          : null
-      }
+      turn={turnActive ? { id: turnId, status: "pending" } : null}
       viewedThreadRun={null}
       {...props}
     >
@@ -187,6 +195,32 @@ function Hold({ pending }: { pending: boolean }) {
 function Run({ run }: { run: SourcingStatusRunRegistration | null }) {
   useSourcingStatusRun(run);
   return null;
+}
+
+/** Shows what the poller says about the run and turn it was asked for. */
+function Live({
+  liveRunId = activeRunId,
+  liveTurnId = turnId,
+}: {
+  liveRunId?: string;
+  liveTurnId?: string;
+}) {
+  const cost = useSourcingLiveRunCost(liveRunId);
+  const progress = useSourcingLiveTurnProgress(liveTurnId);
+  return (
+    <>
+      <p data-testid="live-cost">
+        {cost === null
+          ? "no cost"
+          : `${cost.costMicroUsd}/${cost.costCapMicroUsd}`}
+      </p>
+      <p data-testid="live-progress">
+        {progress === null
+          ? "no progress"
+          : `${progress.progressLabel}|${progress.progressDetail}|${progress.updatedAt}`}
+      </p>
+    </>
+  );
 }
 
 function ConnectionLost() {
@@ -304,21 +338,6 @@ describe("SourcingStatusPoller", () => {
     });
 
     it("refreshes once when the search's progress moves, and never while it stands still", async () => {
-      const scanned = (count: number): SourcingStatusResponse => ({
-        ...running,
-        threadRun: {
-          id: activeRunId,
-          matchCount: count / 10,
-          nearMissCount: 0,
-          notRecheckedCount: null,
-          pendingJudgementCount: 0,
-          persistedPages: count / 100,
-          poolTotalCount: 900,
-          recheckedCount: null,
-          scannedCount: count,
-          status: "running",
-        },
-      });
       fetchMock
         .mockResolvedValueOnce(answer(scanned(100)))
         .mockResolvedValueOnce(answer(scanned(100)))
@@ -517,17 +536,6 @@ describe("SourcingStatusPoller", () => {
     });
 
     it.each([
-      [
-        "a turn whose progress moved on",
-        {
-          ...turnRunning,
-          viewedTurn: {
-            ...turnRunning.viewedTurn!,
-            progressLabel: "looking_up",
-          },
-        },
-        { turnActive: true },
-      ],
       [
         "a new strategy version",
         { ...turnRunning, viewedThreadCurrentVersionId: newJobId },
@@ -825,44 +833,136 @@ describe("SourcingStatusPoller", () => {
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
-
-    it("stops after two hundred and forty requests", async () => {
-      fetchMock.mockResolvedValue(answer(running));
-      render(<Poller runActive />);
-
-      await advance(20 * 60 * 1_000);
-
-      expect(fetchMock).toHaveBeenCalledTimes(240);
-      expect(vi.getTimerCount()).toBe(0);
-    });
   });
 
-  describe("the cap on requests", () => {
-    it("watches new work that begins after the cap was reached", async () => {
+  describe("a long run", () => {
+    const minute = 60_000;
+
+    it("keeps asking after eight minutes, less often, instead of stopping", async () => {
       fetchMock.mockResolvedValue(answer(running));
-      const view = render(<Poller runActive />);
-      await advance(20 * 60 * 1_000);
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      await advance(8 * minute);
       expect(fetchMock).toHaveBeenCalledTimes(240);
 
+      await advance(4_000);
+      expect(fetchMock).toHaveBeenCalledTimes(240);
+      await advance(1_000);
+      expect(fetchMock).toHaveBeenCalledTimes(241);
+
+      await advance(12 * minute - 5_000);
+      expect(fetchMock).toHaveBeenCalledTimes(240 + 144);
+      await advance(9_999);
+      expect(fetchMock).toHaveBeenCalledTimes(240 + 144);
+      await advance(1);
+      expect(fetchMock).toHaveBeenCalledTimes(240 + 144 + 1);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("is still polling at thirty minutes and refreshes for a change seen at minute twenty-five", async () => {
+      fetchMock.mockResolvedValue(answer(running));
+      render(<Poller runActive />);
+      await advance(25 * minute);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+
+      fetchMock.mockResolvedValue(answer(runningLater));
+      await advance(10_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+      // React renders only between acts, so the refresh above settles first.
+      fetchMock.mockClear();
+      for (let step = 0; step < 30; step += 1) await advance(10_000);
+      expect(fetchMock).toHaveBeenCalledTimes(30);
+    });
+
+    it("returns to the fast pace when new work begins", async () => {
+      fetchMock.mockResolvedValue(answer(running));
+      const view = render(<Poller runActive />);
+      await advance(30 * minute);
+
+      fetchMock.mockClear();
       fetchMock.mockResolvedValue(
         answer({ ...running, viewedTurn: turnRunning.viewedTurn }),
       );
       view.rerender(<Poller runActive turnActive />);
-      await advance(2_000);
+      await advance(10_000);
 
-      expect(fetchMock).toHaveBeenCalledTimes(241);
-      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
     });
 
     it("does not start a new period for a re-render that changes nothing watched", async () => {
       fetchMock.mockResolvedValue(answer(running));
       const view = render(<Poller runActive />);
-      await advance(20 * 60 * 1_000);
+      await advance(30 * minute);
 
       view.rerender(<Poller runActive />);
+      fetchMock.mockClear();
       await advance(20_000);
 
-      expect(fetchMock).toHaveBeenCalledTimes(240);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops and asks for a reload after two hours with nothing new", async () => {
+      fetchMock.mockResolvedValue(answer(running));
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      await advance(119 * minute);
+      expect(screen.queryByRole("status")).toBeNull();
+      await advance(2 * minute);
+
+      expect(fetchMock).toHaveBeenCalledTimes(240 + 144 + 600);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+    });
+
+    it("counts requests that failed toward the ceiling, not toward a stall of their own", async () => {
+      fetchMock.mockResolvedValue(answer(null, 503));
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      await advance(30 * minute);
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(240);
+      expect(screen.queryByRole("status")).toBeNull();
+
+      await advance(91 * minute);
+
+      expect(fetchMock).toHaveBeenCalledTimes(240 + 144 + 600);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+    });
+
+    it("asks at once when the tab is shown after the slow interval, and not sooner", async () => {
+      fetchMock.mockResolvedValue(answer(running));
+      const visibility = vi.spyOn(document, "visibilityState", "get");
+      render(<Poller runActive />);
+      await advance(25 * minute);
+
+      // Six seconds is past the old two-second pace and short of the slow one.
+      await advance(6_000);
+      fetchMock.mockClear();
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      visibility.mockReturnValue("hidden");
+      await advance(30_000);
+      visibility.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -938,43 +1038,6 @@ describe("SourcingStatusPoller", () => {
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(vi.getTimerCount()).toBe(0);
-      expect(screen.getByRole("status")).toHaveTextContent("stalled");
-    });
-
-    it("asks for a reload when the requests run out with the work still in flight", async () => {
-      fetchMock.mockResolvedValue(answer(running));
-      render(
-        <Poller runActive>
-          <ConnectionLost />
-        </Poller>,
-      );
-
-      // Two hundred and thirty-five requests so far, five before the cap.
-      await advance(470_000);
-      expect(screen.queryByRole("status")).toBeNull();
-
-      await advance(30_000);
-
-      expect(fetchMock).toHaveBeenCalledTimes(240);
-      expect(vi.getTimerCount()).toBe(0);
-      expect(screen.getByRole("status")).toHaveTextContent("stalled");
-    });
-
-    it("spends requests on a 503 and asks for a reload only once they are gone", async () => {
-      fetchMock.mockResolvedValue(answer(null, 503));
-      render(
-        <Poller runActive>
-          <ConnectionLost />
-        </Poller>,
-      );
-
-      await advance(60_000);
-      expect(fetchMock.mock.calls.length).toBeGreaterThan(20);
-      expect(screen.queryByRole("status")).toBeNull();
-
-      await advance(20 * 60 * 1_000);
-
-      expect(fetchMock).toHaveBeenCalledTimes(240);
       expect(screen.getByRole("status")).toHaveTextContent("stalled");
     });
 
@@ -1089,20 +1152,6 @@ describe("SourcingStatusPoller", () => {
       expect(mocks.refresh).not.toHaveBeenCalled();
     });
 
-    it("refreshes once when what the run has spent moves", async () => {
-      fetchMock
-        .mockResolvedValueOnce(answer(withRun()))
-        .mockResolvedValueOnce(answer(withRun()))
-        .mockResolvedValue(answer(withRun({ costMicroUsd: 120_000 })));
-      render(<Poller runActive viewedThreadRun={viewedRun} />);
-
-      await advance(4_000);
-      expect(mocks.refresh).not.toHaveBeenCalled();
-      await advance(2_000);
-
-      expect(mocks.refresh).toHaveBeenCalledTimes(1);
-    });
-
     it("refreshes on the first answer when the page shows no run but the chat has one", async () => {
       fetchMock.mockResolvedValue(answer(withRun()));
       render(<Poller runActive viewedThreadRun={null} />);
@@ -1115,8 +1164,7 @@ describe("SourcingStatusPoller", () => {
     it.each([
       ["the run's status", { status: "completed" }],
       ["the provider", { source: "crust_search" }],
-      ["the cap", { costCapMicroUsd: null }],
-      ["the number of candidate cards", { cardCount: 8 }],
+      ["cards becoming available", { cardCount: 8 }],
     ] as const)(
       "refreshes on the first answer when %s differs from the page's",
       async (_name, override) => {
@@ -1136,6 +1184,255 @@ describe("SourcingStatusPoller", () => {
       await advance(2_000);
 
       expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("counts that only move", () => {
+    it("refreshes at most once every ten seconds while a search scans", async () => {
+      let count = 0;
+      fetchMock.mockImplementation(async () => {
+        count += 100;
+        return answer(scanned(count));
+      });
+      render(<Poller runActive />);
+
+      // The first answer is the baseline, the second is the first move.
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(8_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+      await advance(10_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(3);
+    });
+
+    it("does not lose a move that came inside the window, and stays quiet once it is shown", async () => {
+      fetchMock
+        .mockResolvedValueOnce(answer(scanned(100)))
+        .mockResolvedValueOnce(answer(scanned(200)))
+        .mockResolvedValue(answer(scanned(300)));
+      render(<Poller runActive />);
+
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(8_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+      await advance(30_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("refreshes a transition at once, inside the window", async () => {
+      fetchMock
+        .mockResolvedValueOnce(answer(scanned(100)))
+        .mockResolvedValueOnce(answer(scanned(200)))
+        .mockResolvedValueOnce(answer(scanned(300)))
+        .mockResolvedValue(answer(runningLater));
+      render(<Poller runActive />);
+
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("figures the page updates in place", () => {
+    const withRun = (costMicroUsd: number) => ({
+      ...idle,
+      activeRun: running.activeRun,
+      viewedThreadRun: { ...viewedRun, costMicroUsd },
+    });
+    const withTurn = (
+      progress: Partial<{
+        progressDetail: string | null;
+        progressLabel: string;
+        updatedAt: string;
+      }>,
+    ) => ({
+      ...turnRunning,
+      viewedTurn: { ...turnRunning.viewedTurn!, ...progress },
+    });
+
+    it("shows the spend as the answers carry it and never refreshes for it", async () => {
+      let spent = 97_000;
+      fetchMock.mockImplementation(async () => {
+        const body = withRun(spent);
+        spent += 23_000;
+        return answer(body);
+      });
+      render(
+        <Poller runActive viewedThreadRun={viewedRun}>
+          <Live />
+        </Poller>,
+      );
+      expect(screen.getByTestId("live-cost")).toHaveTextContent("no cost");
+
+      await advance(2_000);
+      expect(screen.getByTestId("live-cost")).toHaveTextContent(
+        "97000/2500000",
+      );
+      await advance(2_000);
+      expect(screen.getByTestId("live-cost")).toHaveTextContent(
+        "120000/2500000",
+      );
+      await advance(60_000);
+
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      expect(screen.getByTestId("live-cost")).not.toHaveTextContent("no cost");
+    });
+
+    it("shows a turn's progress as the answers carry it and never refreshes for it", async () => {
+      fetchMock
+        .mockResolvedValueOnce(answer(withTurn({})))
+        .mockResolvedValueOnce(
+          answer(withTurn({ progressLabel: "looking_up" })),
+        )
+        .mockResolvedValueOnce(
+          answer(
+            withTurn({ progressDetail: "brex", progressLabel: "looking_up" }),
+          ),
+        )
+        .mockResolvedValue(
+          answer(
+            withTurn({
+              progressDetail: "brex",
+              progressLabel: "looking_up",
+              updatedAt: "2026-10-14T12:00:09.000Z",
+            }),
+          ),
+        );
+      render(
+        <Poller turnActive>
+          <Live />
+        </Poller>,
+      );
+
+      await advance(2_000);
+      expect(screen.getByTestId("live-progress")).toHaveTextContent(
+        "queued|null|2026-10-14T12:00:00.000Z",
+      );
+      await advance(2_000);
+      expect(screen.getByTestId("live-progress")).toHaveTextContent(
+        "looking_up|null|",
+      );
+      await advance(2_000);
+      expect(screen.getByTestId("live-progress")).toHaveTextContent(
+        "looking_up|brex|",
+      );
+      await advance(2_000);
+      expect(screen.getByTestId("live-progress")).toHaveTextContent(
+        "looking_up|brex|2026-10-14T12:00:09.000Z",
+      );
+
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it("shows nothing for a run or a turn other than the one asked for", async () => {
+      fetchMock.mockResolvedValue(
+        answer({ ...withRun(120_000), viewedTurn: turnRunning.viewedTurn }),
+      );
+      render(
+        <Poller runActive turnActive>
+          <Live liveRunId={runId} liveTurnId={newJobId} />
+        </Poller>,
+      );
+
+      await advance(4_000);
+
+      expect(screen.getByTestId("live-cost")).toHaveTextContent("no cost");
+      expect(screen.getByTestId("live-progress")).toHaveTextContent(
+        "no progress",
+      );
+    });
+
+    it("drops the figures when the thread changes, so another chat never shows them", async () => {
+      fetchMock.mockResolvedValue(answer(withRun(120_000)));
+      const view = render(
+        <Poller runActive viewedThreadRun={viewedRun}>
+          <Live />
+        </Poller>,
+      );
+      await advance(2_000);
+      expect(screen.getByTestId("live-cost")).not.toHaveTextContent("no cost");
+
+      view.rerender(
+        <Poller
+          runActive
+          threadId="99999999-9999-4999-8999-999999999999"
+          viewedThreadRun={viewedRun}
+        >
+          <Live />
+        </Poller>,
+      );
+
+      expect(screen.getByTestId("live-cost")).toHaveTextContent("no cost");
+    });
+
+    it("drops the figures when the poller stops", async () => {
+      fetchMock
+        .mockResolvedValueOnce(answer(withRun(120_000)))
+        .mockResolvedValue(answer(null, 404));
+      render(
+        <Poller runActive viewedThreadRun={viewedRun}>
+          <Live />
+        </Poller>,
+      );
+      await advance(2_000);
+      expect(screen.getByTestId("live-cost")).not.toHaveTextContent("no cost");
+
+      await advance(2_000);
+
+      expect(screen.getByTestId("live-cost")).toHaveTextContent("no cost");
+    });
+
+    it("drops the figures once the page shows no work in flight", async () => {
+      fetchMock.mockResolvedValue(answer(withRun(120_000)));
+      const view = render(
+        <Poller runActive viewedThreadRun={viewedRun}>
+          <Live />
+        </Poller>,
+      );
+      await advance(2_000);
+
+      view.rerender(
+        <Poller runActive={false} viewedThreadRun={viewedRun}>
+          <Live />
+        </Poller>,
+      );
+
+      expect(screen.getByTestId("live-cost")).toHaveTextContent("no cost");
+    });
+  });
+
+  describe("one refresh at a time", () => {
+    it("asks nothing while a refresh runs, then refreshes once more for what moved meanwhile", async () => {
+      let finish: () => void = () => {};
+      mocks.refresh.mockImplementationOnce(
+        () => new Promise<void>((resolve) => (finish = resolve)),
+      );
+      fetchMock
+        .mockResolvedValueOnce(answer(running))
+        .mockResolvedValueOnce(answer({ ...running, run: evaluating.run }))
+        .mockResolvedValue(answer({ ...running, run: evaluated.run }));
+      render(<Poller runActive />);
+
+      await advance(4_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+      await advance(20_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      await act(async () => finish());
+      await advance(2_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+      await advance(20_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -1212,15 +1509,6 @@ describe("SourcingStatusPoller", () => {
 
       expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(mocks.refresh).not.toHaveBeenCalled();
-    });
-
-    it("counts a failed request against the two hundred and forty", async () => {
-      fetchMock.mockResolvedValue(answer(null, 503));
-      render(<Poller runActive />);
-
-      await advance(20 * 60 * 1_000);
-
-      expect(fetchMock).toHaveBeenCalledTimes(240);
     });
   });
 });

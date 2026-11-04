@@ -85,6 +85,7 @@ import { currentRoleText } from "./sourcing-current-role-text";
 import { composerFocus, composerInputId } from "./sourcing-composer-focus";
 import {
   useSourcingConnectionLost,
+  useSourcingLiveTurnProgress,
   useSourcingPollHold,
   useSourcingPollingStalled,
 } from "./sourcing-status-poller";
@@ -509,7 +510,10 @@ function isProgressLabel(
 
 function thinkingLabel(
   t: Translate,
-  turn: Pick<SourcingChatTurnView, "progressDetail" | "progressLabel"> | null,
+  turn: Readonly<{
+    progressDetail: string | null;
+    progressLabel: string;
+  }> | null,
 ): string {
   if (turn === null || !isProgressLabel(turn.progressLabel)) {
     return t(thinkingKeys.queued);
@@ -948,6 +952,9 @@ export function SourcingChat({
             : null;
   const activeTurn = view.activeTurn;
   const inFlight = pendingMessage !== null || activeTurn !== null;
+  // The poller's progress is newer than the render's while the turn runs.
+  const thinking =
+    useSourcingLiveTurnProgress(activeTurn?.id ?? null) ?? activeTurn;
   const newestCompletedId =
     turns.findLast((turn) => !turn.isActive)?.id ?? null;
   const newestConversationTurnId =
@@ -1141,7 +1148,7 @@ export function SourcingChat({
               <MemberBubble message={pendingMessage} t={t} />
             </li>
           )}
-          {inFlight ? <StatusRow label={thinkingLabel(t, activeTurn)} /> : null}
+          {inFlight ? <StatusRow label={thinkingLabel(t, thinking)} /> : null}
           {trailingCards === null ? null : (
             <li data-turn-id={`cards-${trailingCards.runId}`}>
               <ChatComponent
