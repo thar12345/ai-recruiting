@@ -13,11 +13,14 @@ import {
   readLatestNoteDraftJob,
   readSubmitFacts,
   readTriageSubmissions,
+  readCardLogoState,
   readTriageThread,
   recordFollowUpReply,
   removeOtherTriageMember,
   seedPersonLinkedIn,
   seedProfileSnapshot,
+  seedOutboundEmail,
+  seedProfileSnapshotWithVisuals,
   setRoleClientReview,
   tagThreadAsOtherMember,
   withSubmissionNotePromptActive,
@@ -134,6 +137,66 @@ function submitButton(dialog: Locator): Locator {
   return dialog.getByRole("button", { exact: true, name: submitCopy.confirm });
 }
 
+function cardPreview(dialog: Locator): Locator {
+  return dialog.getByRole("region", {
+    exact: true,
+    name: submitCopy.card.title,
+  });
+}
+
+const cardCopy = submitCopy.card;
+// Visible synthetic squares, so screenshots show where each image sits.
+const photoImage = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsItqEbsY1Qi+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgvbGdFa+7rfTwAAAABJRU5ErkJggg==",
+  "base64",
+);
+const logoImage = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mN4UaFBU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULADlpIFtxnwoRAAAAAElFTkSuQmCC",
+  "base64",
+);
+
+/**
+ * Card images load the exact addresses Slack is given. The synthetic hosts
+ * are answered here, so no browser request leaves the machine.
+ */
+async function serveCardImages(
+  page: Page,
+  failing: readonly string[] = [],
+): Promise<void> {
+  await page.route("https://*.example.test/**", (route) =>
+    failing.includes(route.request().url())
+      ? route.fulfill({ status: 404 })
+      : route.fulfill({
+          body: route.request().url().startsWith("https://logos.")
+            ? logoImage
+            : photoImage,
+          contentType: "image/png",
+        }),
+  );
+}
+
+/** Saves the card and thread preview beside the run's results and attaches it. */
+async function captureDialog(
+  dialog: Locator,
+  testInfo: TestInfo,
+  name: string,
+): Promise<void> {
+  const path = testInfo.outputPath(`slack-preview-${name}.png`);
+  const page = dialog.page();
+  const viewport = page.viewportSize();
+  // The phone sheet scrolls; a tall viewport of the same width keeps the
+  // whole card and thread in one picture without changing the layout width.
+  if (viewport !== null && viewport.width < 768) {
+    await page.setViewportSize({ height: 2400, width: viewport.width });
+  }
+  await cardPreview(dialog).screenshot({ animations: "disabled", path });
+  if (viewport !== null) await page.setViewportSize(viewport);
+  await testInfo.attach(`slack-preview-${name}`, {
+    contentType: "image/png",
+    path,
+  });
+}
+
 function noProfileSentence(): string {
   return submitCopy.noProfile;
 }
@@ -229,17 +292,13 @@ test.describe("Triage submit", () => {
       await expect(note).toHaveValue(firstDraftText, {
         timeout: draftPollTimeout,
       });
-      const preview = dialog.getByRole("region", {
-        exact: true,
-        name: submitCopy.notePreview,
-      });
+      const preview = cardPreview(dialog);
       await expect(
-        preview.getByRole("heading", { name: "Relevant experience" }),
+        preview.getByText("Relevant experience", { exact: true }),
       ).toBeVisible();
       await expect(
-        preview.getByRole("heading", { name: "Candidate interest" }),
+        preview.getByText("Candidate interest", { exact: true }),
       ).toBeVisible();
-      await expect(preview.getByRole("listitem")).toHaveCount(2);
       await expect(
         dialog.getByText(submitCopy.groundedIn, { exact: true }),
       ).toBeVisible();
@@ -415,7 +474,9 @@ test.describe("Triage submit", () => {
       .getByRole("button", { exact: true, name: submitCopy.included.title })
       .click();
     await expect(
-      dialog.getByText(submitCopy.included.noLinkedin, { exact: true }),
+      dialog
+        .getByRole("listitem")
+        .getByText(submitCopy.included.noLinkedin, { exact: true }),
     ).toBeVisible();
     await expect(
       dialog.getByText(submitCopy.clientReviewOff, { exact: true }),
@@ -448,6 +509,213 @@ test.describe("Triage submit", () => {
     await expect(submit).toHaveAccessibleDescription(
       triage.actions.reason.submission_in_flight,
     );
+  });
+
+  test("previews the Slack card and its thread, and removes the logo for this submission only", async ({
+    page,
+  }, testInfo) => {
+    test.slow();
+    await page.setViewportSize({ height: 900, width: 1280 });
+    const { interested } = fixture.threads;
+    const visuals = await seedProfileSnapshotWithVisuals(
+      interested.personId,
+      interested.candidateName,
+      "Founding Enterprise SDR @ Campfire · ex-Ramp",
+      {
+        employerLogoUrl: `https://logos.example.test/${interested.personId}.png`,
+        employerName: "Campfire Synthetic",
+        photoUrl: `https://photos.example.test/${interested.personId}.png`,
+      },
+    );
+    await seedOutboundEmail(
+      interested.conversationId,
+      '<html><body><p>Hi Jordan,</p><p>I lead talent at a synthetic startup.<br>Open to a <a href="https://example.test/role">quick chat</a>?</p><p>Sam</p></body></html>',
+      3,
+    );
+    await recordFollowUpReply(
+      interested.conversationId,
+      "Thursday works.\n\nOn Mon, Sam wrote:\n> Hi Jordan,\n> Open to a quick chat?",
+    );
+    await serveCardImages(page);
+    const region = await openThread(page, interested);
+    const dialog = await openSubmit(page, region, interested, fixture);
+    const preview = cardPreview(dialog);
+
+    const photo = preview.getByRole("img", {
+      exact: true,
+      name: message(cardCopy.photoAlt, { name: interested.candidateName }),
+    });
+    const logo = preview.getByRole("img", {
+      exact: true,
+      name: message(cardCopy.logoAlt, { employer: visuals.employerName }),
+    });
+    await expect(photo).toHaveAttribute("src", visuals.photoUrl);
+    await expect(logo).toHaveAttribute("src", visuals.employerLogoUrl);
+    await expect(
+      preview.getByText(visuals.employerName, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview.getByText("Founding Enterprise SDR @ Campfire · ex-Ramp", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(
+      preview.getByRole("button", { exact: true, name: "Approve intro" }),
+    ).toBeDisabled();
+    await expect(
+      preview.getByRole("button", { exact: true, name: "Pass" }),
+    ).toBeDisabled();
+    // The synthetic hosts cannot be asked from the server, so the preview
+    // says so rather than promising Slack will load them.
+    await expect(
+      preview.getByText(cardCopy.imagesUnverified, { exact: true }),
+    ).toBeVisible();
+
+    // The thread, as the readable version-3 formatter posts it: provider HTML
+    // laid out as text with inert links, and quoted history left out.
+    const thread = preview.getByRole("region", {
+      name: /in the card.s thread$/u,
+    });
+    await expect(
+      thread.getByText(
+        new RegExp(
+          `^Email thread with ${escapeRegExp(interested.candidateName)}, as of `,
+          "u",
+        ),
+      ),
+    ).toBeVisible();
+    await expect(
+      thread.getByText(/quick chat \(https:\/\/example\.test\/role\)/u),
+    ).toBeVisible();
+    await expect(thread.getByText(/<p>/u)).toHaveCount(0);
+    await expect(thread.getByText(/^Thursday works\./u)).toBeVisible();
+    await expect(thread.getByText(/> Open to a quick chat\?/u)).toHaveCount(0);
+    await expect(preview.getByRole("img")).toHaveCount(2);
+
+    // Candidate text in the note stays inert: it is drawn, never parsed.
+    await dialog
+      .getByRole("button", { exact: true, name: submitCopy.writeItMyself })
+      .click();
+    const typed =
+      '## Background\n- <img src=x onerror="alert(1)"> & ran outbound\n## Green flags\n- Asked for times';
+    await noteField(dialog).fill(typed);
+    await expect(
+      preview.getByText("Background", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview.getByText("Green flags", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview.getByText('<img src=x onerror="alert(1)"> & ran outbound', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(preview.getByRole("img")).toHaveCount(2);
+
+    await auditDialog(page, testInfo, "submit-card-preview-desktop");
+    await captureDialog(dialog, testInfo, "logo-shown-thread-1280");
+
+    // Remove, undo from the keyboard, then remove again.
+    const remove = preview.getByRole("button", {
+      exact: true,
+      name: cardCopy.removeLogo,
+    });
+    await remove.click();
+    await expect(logo).toHaveCount(0);
+    await expect(
+      preview.getByText(
+        message(cardCopy.logoRemoved, { employer: visuals.employerName }),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await captureDialog(dialog, testInfo, "logo-removed-1280");
+    const keep = preview.getByRole("button", {
+      exact: true,
+      name: cardCopy.keepLogo,
+    });
+    await keep.focus();
+    await page.keyboard.press("Enter");
+    await expect(logo).toBeVisible();
+
+    await page.setViewportSize({ height: 844, width: 390 });
+    await expect(photo).toBeVisible();
+    await auditDialog(page, testInfo, "submit-card-preview-narrow");
+    await captureDialog(dialog, testInfo, "logo-shown-thread-390");
+    await remove.focus();
+    await page.keyboard.press("Space");
+    await expect(logo).toHaveCount(0);
+    await captureDialog(dialog, testInfo, "logo-removed-390");
+
+    await submitButton(dialog).click();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(() =>
+        readCardLogoState(interested.conversationId, visuals.providerCompanyId),
+      )
+      .toEqual({ logoUrl: visuals.employerLogoUrl, removals: [true] });
+  });
+
+  test("previews the card Slack gets when an image does not load, and keeps the layout", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ height: 900, width: 1280 });
+    const { interested } = fixture.threads;
+    const visuals = await seedProfileSnapshotWithVisuals(
+      interested.personId,
+      interested.candidateName,
+      "Founding Enterprise SDR @ Campfire · ex-Ramp",
+      {
+        employerLogoUrl: `https://logos.example.test/${interested.personId}.png`,
+        employerName: "Campfire Synthetic",
+        photoUrl: `https://photos.example.test/${interested.personId}.png`,
+      },
+    );
+    await serveCardImages(page, [visuals.employerLogoUrl]);
+    const region = await openThread(page, interested);
+    const dialog = await openSubmit(page, region, interested, fixture);
+    const preview = cardPreview(dialog);
+
+    // Slack refuses a card whose image does not load, and delivery sends it
+    // again without the photo and the logo: that is the card drawn here.
+    await expect(
+      preview.getByText(cardCopy.imagesDropped, { exact: true }),
+    ).toBeVisible();
+    await expect(preview.getByRole("img")).toHaveCount(0);
+    await expect(
+      preview.getByText(visuals.employerName, { exact: true }),
+    ).toBeVisible();
+    await auditDialog(page, testInfo, "submit-card-preview-image-failed");
+    await captureDialog(dialog, testInfo, "image-failed-1280");
+    await page.setViewportSize({ height: 844, width: 390 });
+    await expect(
+      preview.getByText(cardCopy.imagesDropped, { exact: true }),
+    ).toBeVisible();
+    await captureDialog(dialog, testInfo, "image-failed-390");
+    await page.setViewportSize({ height: 900, width: 1280 });
+
+    // Removing the logo that failed brings the photo back.
+    await preview
+      .getByRole("button", { exact: true, name: cardCopy.removeLogo })
+      .click();
+    await expect(
+      preview.getByRole("img", {
+        exact: true,
+        name: message(cardCopy.photoAlt, { name: interested.candidateName }),
+      }),
+    ).toBeVisible();
+    await expect(preview.getByText(cardCopy.imagesDropped)).toHaveCount(0);
+
+    await dialog
+      .getByRole("button", { exact: true, name: submitCopy.writeItMyself })
+      .click();
+    await noteField(dialog).fill("Sent without the logo that failed.");
+    await submitButton(dialog).click();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(() =>
+        readCardLogoState(interested.conversationId, visuals.providerCompanyId),
+      )
+      .toEqual({ logoUrl: visuals.employerLogoUrl, removals: [true] });
   });
 
   test("flow S8: a conflict keeps the note, names the Member and reloads to continue", async ({
