@@ -34,8 +34,9 @@ export const unknownThreadId = "00000000-0000-0000-0000-000000000000";
  * A chat id that is not this Role's reads the default chat instead and says so
  * through `threadNotFound`, so a stale bookmark shows a notice rather than an
  * error. `unknownThreadId` is known not to be a chat, so it reads the default
- * chat once without asking the door first. The results and activation loaders resolve the chat the same way, so
- * every region of the tab is about the same one.
+ * chat once without asking the door first. The results and activation loaders
+ * resolve the chat the same way, so every region of the tab is about the same
+ * one.
  */
 export async function readSourcingWorkspaceForThread(
   database: Database,
@@ -230,16 +231,20 @@ export const readEarlierCardRuns = cache(async function readEarlierCardRuns(
       "loader",
       startedAt,
     );
-    webLogger.error(
-      {
-        category: diagnostic.category,
-        code: diagnostic.code,
-        correlation_id: correlationId,
-        operation,
-        outcome: "failed",
-      },
-      "sourcing_earlier_runs_unavailable",
-    );
+    // A cancelled read (the request went away) is not a failure; the read
+    // reporter skips it the same way.
+    if (diagnostic.outcome !== "cancelled") {
+      webLogger.error(
+        {
+          category: diagnostic.category,
+          code: diagnostic.code,
+          correlation_id: correlationId,
+          operation,
+          outcome: "failed",
+        },
+        "sourcing_earlier_runs_unavailable",
+      );
+    }
     return [];
   } finally {
     await database?.close().catch(() => undefined);

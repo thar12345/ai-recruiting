@@ -352,8 +352,12 @@ search left undecided are reachable only from that search. The page lists them
 beside the workspace: `readEarlierCardRuns` in
 `apps/web/src/features/roles/sourcing-data.ts` reads
 `private.load_unfinished_candidate_review_runs` through
-`loadUnfinishedCandidateReviewRuns`, keeps the thread's completed runs other than
-the newest, and counts their pending and skipped candidates. Each becomes an
+`loadUnfinishedCandidateReviewRuns` in one call, `limit` 25 and no
+`beforeRunNumber`. The door lists the whole Role's unfinished runs newest first
+and takes no chat, so the read sees only the Role's 25 newest and keeps those
+that belong to the thread, counting their pending and skipped candidates. The
+view model drops the thread's newest run, whose cards the transcript draws. Each
+remaining run becomes an
 `earlierCards` group on that run's newest status turn, or at the top of the
 transcript when it has none, drawn by `EarlierRunCards` as a collapsed
 "{n} undecided from an earlier search". Nothing is read until it opens: the
@@ -452,6 +456,10 @@ result's image, left out when that is LinkedIn's shared silhouette.
 
 ## Known gaps
 
+- The earlier-runs read is one call over the Role's 25 newest unfinished runs.
+  A chat's older unfinished run beyond that window gets no earlier-cards group,
+  so its undecided people are not reachable from the chat until newer runs
+  finish. A chat-scoped door parameter would remove the window.
 - An import into an Exa chat skips company facts, so a definition requirement
   reads `unverified` on an imported profile. See
   [sourcing-runs.md](sourcing-runs.md).

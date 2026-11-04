@@ -72,7 +72,11 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
     mocks.diagnoseReadFailure.mockReset().mockReturnValue({
-      diagnostic: { category: "database_timeout", code: "57014" },
+      diagnostic: {
+        category: "statement_timeout",
+        code: "57014",
+        outcome: "failure",
+      },
     });
     mocks.sourcingReadReporter.mockReset().mockResolvedValue(undefined);
     mocks.webLoggerError.mockReset();
@@ -448,7 +452,7 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
           expect(mocks.webLoggerError).toHaveBeenCalledOnce();
           const [fields, message] = mocks.webLoggerError.mock.calls[0] ?? [];
           expect(fields).toEqual({
-            category: "database_timeout",
+            category: "statement_timeout",
             code: "57014",
             correlation_id: expect.stringMatching(correlationIdPattern),
             operation: "earlier_card_runs",
@@ -468,6 +472,26 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
           expect(mocks.sourcingReadReporter).toHaveBeenCalledWith(
             fields.correlation_id,
           );
+          expect(mocks.webLoggerWarn).not.toHaveBeenCalled();
+          expect(mocks.close).toHaveBeenCalled();
+        });
+
+        it("does not log a cancelled read as a failure, and still builds the view", async () => {
+          mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+          mocks.loadUnfinishedCandidateReviewRuns.mockRejectedValue(
+            new Error("aborted"),
+          );
+          mocks.diagnoseReadFailure.mockReturnValue({
+            diagnostic: { outcome: "cancelled" },
+          });
+
+          const data = await loadSourcingWorkspaceData("role-id", chatId);
+
+          expect(data).toMatchObject({
+            status: "ready",
+            view: { options: { earlierRuns: [] } },
+          });
+          expect(mocks.webLoggerError).not.toHaveBeenCalled();
           expect(mocks.webLoggerWarn).not.toHaveBeenCalled();
           expect(mocks.close).toHaveBeenCalled();
         });
