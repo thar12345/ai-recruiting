@@ -805,6 +805,7 @@ export {
   type ReadyPoolResult,
 } from "./campaign-publication.ts";
 export type {
+  CampaignBounceAcknowledgementRead,
   CampaignMemberEnrichmentFacetPort,
   CampaignMemberEnrichmentFacetRead,
   CampaignMemberEnrichmentSummaryRow,
@@ -822,6 +823,13 @@ export type {
   HeyReachExportHistoryRow,
   HeyReachExportHistoryQuery,
 } from "./campaign-members.ts";
+export {
+  acknowledgeCampaignBounces,
+  type AcknowledgeCampaignBouncesCommand,
+  type AcknowledgeCampaignBouncesResult,
+  type CampaignBounceAcknowledgementPort,
+  type CampaignBounceAcknowledgementWrite,
+} from "./campaign-bounce-acknowledgement.ts";
 
 export {
   unavailableContactEnrichmentDiscovery,
