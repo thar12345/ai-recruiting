@@ -2060,6 +2060,15 @@ export {
   type SourcingReviewUnavailableReason,
 } from "./sourcing-review-facets.ts";
 export {
+  loadSourcingCardProfiles,
+  sourcingCardProfilesMaximumResultIds,
+  type SourcingCardFace,
+  type SourcingCardProfilesCommand,
+  type SourcingCardProfilesOutcome,
+  type SourcingCardProfilesPort,
+  type SourcingCardProfilesRow,
+} from "./sourcing-card-profiles.ts";
+export {
   loadSourcingVersionRequirementLabels,
   sourcingVersionRequirementLabelsMaximumVersionIds,
   type SourcingVersionRequirementLabels,

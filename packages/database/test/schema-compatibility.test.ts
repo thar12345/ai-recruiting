@@ -527,8 +527,12 @@ describe("schema compatibility", () => {
     // Full regeneration adds an operator door and preserves worker result shapes;
     // existing runtimes understand its manual-refresh job, so no floor moves.
     // Operator launch recovery is additive; deployed runtimes retain their existing floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104015809");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
+    // The Sourcing card profiles revision is a web-only read. The cards call
+    // it for every page and the card details call it on open, so the web
+    // minimum moves to it; nothing a deployed build calls changed shape, so the
+    // worker minimum and the ledger floor stay put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261104020700");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104020700");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
