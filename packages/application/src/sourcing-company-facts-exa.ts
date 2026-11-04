@@ -125,23 +125,37 @@ function snapshotFromEntity(
   });
 }
 
+export type ExaCompanyFactsProvider = CompanyFactsProviderPort &
+  Readonly<{
+    /** True once a lookup for this id has been sent on this page, whatever it
+     * answered, so a later pass need not ask Exa about the same employer. */
+    attempted: (providerCompanyId: string) => boolean;
+  }>;
+
 /**
  * `namesById` is the employer name each id carries in the page's profiles;
  * an id with no name cannot be looked up and is left unread. The port runs one
- * lookup per id, one batch of one at a time, so every request passes the Exa
- * gate individually.
+ * lookup per id and the caller sends one id per call, so every request passes
+ * the Exa gate individually; calls may overlap, which the halt below is safe
+ * for.
  */
 export function createExaCompanyFactsProvider(
   lookup: SourcingCompanyLookupPort,
   namesById: ReadonlyMap<string, string | null>,
   context: ExaCompanyFactsContext,
-): CompanyFactsProviderPort {
+): ExaCompanyFactsProvider {
   const timeout = context.callTimeoutMilliseconds ?? 30_000;
   // A refused, failed or ambiguous lookup ends the provider's lookups for the
   // page: the employers left unread stay unverified, and a later page tries
   // them again. The provider lives for one page.
   let halted = false;
+  // Lookups already in flight when one is refused may be refused too; the
+  // shared gate needs the cooldown once.
+  let cooldownRecorded = false;
+  const attemptedIds = new Set<string>();
   return Object.freeze({
+    attempted: (providerCompanyId: string) =>
+      attemptedIds.has(providerCompanyId),
     // Exa returns no headcount history or dated rounds to fetch.
     enrich: async () => Object.freeze({ creditsUsedMilli: null, results: [] }),
     halted: () => halted,
@@ -153,6 +167,7 @@ export function createExaCompanyFactsProvider(
         if (halted) break;
         const name = cleanName(namesById.get(id));
         if (name === null) continue;
+        attemptedIds.add(id);
         const outcome = await lookup.lookup(
           {
             numResults: lookupResultCount,
@@ -189,8 +204,10 @@ export function createExaCompanyFactsProvider(
         if (
           outcome.outcome === "failed" &&
           outcome.errorCode === "provider_rate_limited" &&
-          outcome.metadata.retryAfterMs !== null
+          outcome.metadata.retryAfterMs !== null &&
+          !cooldownRecorded
         ) {
+          cooldownRecorded = true;
           await context.onRateLimited?.(outcome.metadata.retryAfterMs);
         }
         break;

@@ -1233,8 +1233,9 @@ describe("company facts for an Exa page", () => {
       },
       provider: "exa",
     };
-    // Three people, three employers: without a halt the scan, which looks
-    // companies up one at a time, would go on to the second and third.
+    // Three people, three employers. The scan keeps lookups in flight, so the
+    // second was admitted before the first refusal came back; the halt stops
+    // it from sending a request and the third from being admitted at all.
     const people = [1, 2, 3].map((number) => {
       const row = personRow(number);
       return {
@@ -1265,7 +1266,7 @@ describe("company facts for an Exa page", () => {
       database.state.admitCalls.filter(
         (call) => call.endpoint === "company_search",
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(database.state.cooldowns).toEqual([
       { admissionId: database.state.pages[0]!.id, retryAfterMs: 4_000 },
     ]);
@@ -1320,6 +1321,210 @@ describe("company facts for an Exa page", () => {
       maximumOrdinal: 1,
     });
     expect(requests).toEqual([]);
+  });
+
+  describe("a page whose employers are looked up together", () => {
+    const startMs = Date.parse("2026-10-15T00:00:00.000Z");
+    const latencyMs = 1_200;
+    const judgedFundedSpec = () =>
+      specFor(threeVariants, {
+        definitions: [recentlyFunded],
+        requirements: [
+          requirement("funded", {
+            definitionId: "recently-funded",
+            kind: "employer_definition",
+            minMonths: null,
+            quantifier: "current",
+          }),
+          requirement("cold-calling", {
+            kind: "judgement",
+            text: "Is comfortable with cold calling",
+          }),
+        ],
+      });
+
+    /** `count` people at `employers` distinct current employers. */
+    function pageOfPeople(count: number, employers: number) {
+      return Array.from({ length: count }, (_, index) => {
+        const row = personRow(index + 1);
+        const employer = (index % employers) + 1;
+        return {
+          ...row,
+          entity: {
+            ...row.entity!,
+            workHistory: [
+              {
+                ...row.entity!.workHistory![0]!,
+                company: {
+                  id: `synthetic-company-${String(employer)}`,
+                  name: `Employer ${String(employer)} Synthetic`,
+                },
+              },
+            ],
+          },
+        };
+      });
+    }
+
+    /** Runs one page in virtual time behind a gate that admits one request
+     * per 100 ms and a lookup that answers after 1.2 s. */
+    async function pageInVirtualTime(
+      database: ReturnType<typeof createDatabase>,
+      people: ReturnType<typeof pageOfPeople>,
+    ) {
+      vi.useFakeTimers();
+      vi.setSystemTime(startMs);
+      try {
+        const requests: string[] = [];
+        const admittedAt: number[] = [];
+        let nextEligibleMs = 0;
+        vi.mocked(database.store.admitExaRequest).mockImplementation(
+          async () => {
+            const nowMs = Date.now();
+            if (nowMs < nextEligibleMs) {
+              return {
+                nextEligibleAt: new Date(nextEligibleMs),
+                outcome: "waiting",
+              };
+            }
+            nextEligibleMs = nowMs + 100;
+            admittedAt.push(nowMs);
+            return {
+              nextEligibleAt: new Date(nextEligibleMs),
+              outcome: "admitted",
+            };
+          },
+        );
+        const lookup: SourcingCompanyLookupPort = {
+          lookup: async (request) => {
+            requests.push(request.query);
+            await new Promise((resolve) => setTimeout(resolve, latencyMs));
+            const employer = /Employer (\d+) Synthetic/u.exec(
+              request.query,
+            )![1]!;
+            return {
+              dispatched: true,
+              metadata: {
+                costMicroUsd: 7_000,
+                requestId: null,
+                retryAfterMs: null,
+              },
+              outcome: "accepted",
+              value: [
+                {
+                  description: `Employer ${employer} sells synthetic software.`,
+                  foundedYear: 2018,
+                  fundingTotalUsd: 4_717_125_000,
+                  headcount: 120,
+                  headquarters: null,
+                  latestRound: {
+                    amountUsd: 9_000_000,
+                    date: "2026-09-01",
+                    name: "Series B",
+                  },
+                  name: `Employer ${employer} Synthetic`,
+                  providerCompanyId: `synthetic-company-${employer}`,
+                },
+              ],
+            };
+          },
+          provider: "exa",
+        };
+        const wiring = companyFactsPorts();
+        const loads: (readonly string[])[] = [];
+        const companyFacts: SourcingRunScanCompanyFactsPorts = {
+          ...wiring.ports,
+          clock: {
+            now: () => new Date(),
+            sleep: (milliseconds) =>
+              new Promise((resolve) => setTimeout(resolve, milliseconds)),
+          },
+          store: {
+            ...wiring.ports.store,
+            loadCompanyFacts: async (provider, companyIds) => {
+              loads.push(companyIds);
+              return wiring.ports.store.loadCompanyFacts(provider, companyIds);
+            },
+          },
+        };
+        const pending = scan(database, scriptedSearch(accepted(people)), {
+          companyFacts,
+          companyLookup: lookup,
+          maximumOrdinal: 1,
+        });
+        let settled = false;
+        void pending.finally(() => {
+          settled = true;
+        });
+        while (!settled) await vi.runAllTimersAsync();
+        const results = await pending;
+        return {
+          admittedAt,
+          elapsedMs: Date.now() - startMs,
+          loads,
+          requests,
+          reservationKinds: wiring.reservationKinds,
+          results,
+        };
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    it("looks 60 employers up at least four times faster than one at a time, once each, every request admitted", async () => {
+      const database = createDatabase(judgedFundedSpec());
+      const { admittedAt, elapsedMs, loads, requests, reservationKinds } =
+        await pageInVirtualTime(database, pageOfPeople(100, 60));
+
+      expect(new Set(requests).size).toBe(60);
+      expect(requests).toHaveLength(60);
+      // One admission for the page's search, then one per lookup.
+      expect(admittedAt).toHaveLength(1 + requests.length);
+      // 60 lookups one at a time take 60 x 1.2 s = 72 s; ten in flight behind
+      // the gate take 8.2 s (the page's search holds the gate's first slot).
+      expect(elapsedMs).toBe(8_200);
+      expect(elapsedMs * 4).toBeLessThanOrEqual(60 * latencyMs);
+      expect(database.state.persisted).toHaveLength(100);
+      for (const row of database.state.persisted) {
+        expect(row.band).toBe("match");
+      }
+      expect(database.state.settles).toEqual([
+        expect.objectContaining({
+          costMicroUsd: 7_000 + 60 * 7_000,
+          outcome: "persisted",
+        }),
+      ]);
+      // The description pass reuses what the code stage just looked up: no
+      // description reservation, no further lookup, and the only cache read is
+      // the code stage's own.
+      expect(reservationKinds).toEqual(["snapshot", "snapshot", "snapshot"]);
+      expect(loads).toHaveLength(1);
+    });
+
+    it("holds the run's cost cap with lookups in flight: the page persists having made exactly the lookups the cap affords", async () => {
+      // 150,000 - 7,000 for the search - 14,000 reserved for the two variants
+      // still to come leaves 129,000: eighteen lookups at 7,000.
+      const database = createDatabase(judgedFundedSpec(), {
+        costCapMicroUsd: 150_000,
+      });
+      const { admittedAt, requests, results } = await pageInVirtualTime(
+        database,
+        pageOfPeople(100, 60),
+      );
+
+      expect(requests).toHaveLength(18);
+      expect(admittedAt).toHaveLength(1 + 18);
+      expect(results).toEqual([
+        expect.objectContaining({ outcome: "continue" }),
+      ]);
+      expect(database.state.persisted).toHaveLength(100);
+      expect(database.state.settles).toEqual([
+        expect.objectContaining({
+          costMicroUsd: 7_000 + 18 * 7_000,
+          outcome: "persisted",
+        }),
+      ]);
+    });
   });
 
   describe("the current employer's description, for the judge", () => {
@@ -1475,7 +1680,8 @@ describe("company facts for an Exa page", () => {
         "Employer 1 Synthetic",
         "Employer 2 Synthetic",
       ]);
-      expect(reservationKinds).toEqual(["description", "description"]);
+      // Both employers are reserved in one call; each is still its own lookup.
+      expect(reservationKinds).toEqual(["description"]);
       expect(cache.get("synthetic-company-1")?.description).toBe(
         "Employer 1 sells synthetic software.",
       );
@@ -1748,8 +1954,8 @@ describe("company facts for an Exa page", () => {
               },
             },
           }),
-          14_000,
-          "the lookup that was made is still settled",
+          21_000,
+          "both lookups in flight are still settled",
         ],
       ];
 
@@ -1783,7 +1989,7 @@ describe("company facts for an Exa page", () => {
             {
               code: "exa_description_pass_failed",
               jobId: ids.job,
-              lookupsMade: settledCost === 14_000 ? 1 : 0,
+              lookupsMade: (settledCost - 7_000) / 7_000,
             },
           ]);
           expect(JSON.stringify(warnings)).not.toMatch(/Employer|synthetic-/u);

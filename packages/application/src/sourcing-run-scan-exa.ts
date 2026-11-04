@@ -77,6 +77,14 @@ import { chunk, mapSearchErrorCode } from "./sourcing-run.ts";
 /** What Exa's gate admits: the account's documented ten requests a second. */
 export const exaRequestsPerSecond = 10;
 
+/** How many company lookups a page keeps in flight: the gate's own request
+ * rate, so the gate, not this count, is what paces them. Admission itself
+ * stays one request at a time inside the process. */
+const exaCompanyLookupConcurrency = exaRequestsPerSecond;
+
+/** Ids per `reserve_company_fact_fetches` call, the door's cap. */
+const exaCompanyReserveBatchSize = 25;
+
 const searchDeadlineMilliseconds = 30_000;
 
 export type ExaScanAdmission =
@@ -496,8 +504,11 @@ export async function runExaSourcingScanPage(
       provider: exaCompanyFacts,
       reserveKind,
       runId: claim.runId,
-      // One lookup per admission, so each request passes the shared gate.
+      // One lookup per admission, so each request passes the shared gate;
+      // up to ten are in flight at once, and reserving is not a lookup.
+      reserveBatchSize: exaCompanyReserveBatchSize,
       snapshotBatchSize: 1,
+      snapshotConcurrency: exaCompanyLookupConcurrency,
       snapshotPricePerCompany: companyLookupPriceMicroUsd,
       store: {
         admit: async (): Promise<CompanyFactsAdmitOutcome> => {
@@ -576,11 +587,13 @@ export async function runExaSourcingScanPage(
     const spentBefore = lookupLedger.microUsd;
     const callsBefore = lookupLedger.calls;
     try {
+      // An employer the code stage looked up on this page has answered for its
+      // description already, so only the others are read from the cache.
       const survivorIds = currentEmployerCompanyIds(
         inputRows.filter(
           (row) => scoreByProviderRank.get(row.providerRank)?.band !== "hidden",
         ),
-      );
+      ).filter((id) => !exaCompanyFacts.attempted(id));
       const known =
         survivorIds.length === 0
           ? new Map<string, CompanyFactsView>()

@@ -127,12 +127,18 @@ ports fails the page `configuration_unavailable`.
    fail the `::jsonb` cast that persists the chunk.
 5. Company facts, one Exa company lookup per employer id, within a dollar
    budget (remaining headroom less this search and a reserve for the variants
-   still to run). When the spec has a judgement requirement or a judgement
-   preference, a second pass after the code stage looks up the current employer
-   of each person the code stage left standing whose description has not been
-   looked up in the last thirty days (`description_observed_at` null or older, a
-   no-match answer counting as looked up), so the judge can read its
-   description. It reserves under the `description` kind, spends from the same
+   still to run). Up to ten lookups are in flight at once, the gate's own
+   request rate. Each is still admitted through `private.admit_exa_request`,
+   one admission at a time inside the process, and holds its worst-case price
+   against the budget from before its admission until its reported cost
+   replaces it. A stop (deadline, refusal, budget) admits nothing further and
+   lets the lookups already admitted finish and be recorded. When the spec has
+   a judgement requirement or a judgement preference, a second pass after the
+   code stage looks up the current employer of each person the code stage left
+   standing, except an employer the page itself looked up, whose description
+   has not been looked up in the last thirty days (`description_observed_at`
+   null or older, a no-match answer counting as looked up), so the judge can
+   read its description. It reserves under the `description` kind, spends from the same
    budget, trims to what the budget covers before reserving anything, and a
    hidden row triggers no lookup. The pass shares one provider with the code
    stage, so a refusal there ends it. Any failure of the pass (cache read,
