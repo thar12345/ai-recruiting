@@ -1463,6 +1463,7 @@ export {
   closeTriageThreadNotInterestedOutcomes,
   declineTriageThreadOutcomes,
   submitFromTriageOutcomes,
+  triageSubmissionCardPreviewOutcomes,
   triageSuppressionOutcomes,
   type CloseTriageThreadNotInterestedCommand,
   type CloseTriageThreadNotInterestedOutcome,
@@ -1470,10 +1471,15 @@ export {
   type DeclineTriageThreadCommand,
   type DeclineTriageThreadOutcome,
   type DeclineTriageThreadPortResult,
+  type LoadTriageSubmissionCardPreviewPortResult,
+  type LoadTriageSubmissionCardPreviewQuery,
   type SubmitFromTriageCommand,
   type SubmitFromTriageOutcome,
   type SubmitFromTriagePortResult,
   type TriageDecisionStorePort,
+  type TriageSubmissionCardPreview,
+  type TriageSubmissionCardPreviewOutcome,
+  type TriageSubmissionTranscriptPreview,
   type TriageSuppressionOutcome,
 } from "./triage/decisions.ts";
 export {

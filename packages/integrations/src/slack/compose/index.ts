@@ -7,6 +7,7 @@ export {
   escapeMarkdown,
   type SlackBlock,
   type SlackModalView,
+  type SlackRichTextBlock,
 } from "./block-kit.ts";
 export {
   composeDecidedCard,
@@ -19,6 +20,7 @@ export {
   type SubmissionCardDecision,
   type SubmissionCardInput,
   type SubmissionCardMessage,
+  type SubmissionCardVisuals,
 } from "./card.ts";
 export {
   composeAlreadyDecidedReply,
@@ -33,10 +35,13 @@ export {
   slackThreadLineCopy,
 } from "./thread-lines.ts";
 export {
+  composeSubmissionTranscript,
   composeTranscriptMessages,
   composeFormattedTranscriptMessages,
   composeReadableTranscriptMessages,
   composeMailClientTranscriptMessages,
+  slackSubmissionDate,
+  type SubmissionTranscriptInput,
   type TranscriptMessagesInput,
 } from "./transcript.ts";
 export {
