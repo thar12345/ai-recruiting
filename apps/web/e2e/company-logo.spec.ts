@@ -13,8 +13,11 @@ import { waitForLandmark, workspaceMain } from "./landmarks";
 
 const logo = englishMessages.Product.Company.logo;
 
-// Decodable 2x2 images, so the avatar only shows them once the browser has
-// rendered what the route served.
+// Decodable 2x2 images, so the avatar image reaches data-status="loaded" only
+// once the browser has rendered what the route served; the img carries its src
+// from the first render, so the src alone proves nothing.
+const loadedLogo = 'img[data-slot="avatar-image"][data-status="loaded"]';
+
 const pngBase64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGPUiFrAwMDAxMDAwMDAAAANSgEmo0LrwgAAAABJRU5ErkJggg==";
 const webpBase64 =
@@ -104,7 +107,7 @@ test.describe("company logo", () => {
       name: message(logo.replace, fixture.companyName),
     });
     const firstSrc = `/api/companies/${fixture.companyId}/logo?v=0`;
-    await expect(replace.locator("img")).toHaveAttribute("src", firstSrc);
+    await expect(replace.locator(loadedLogo)).toHaveAttribute("src", firstSrc);
     expect(await readStoredCompanyLogo(fixture.companyId)).toEqual({
       bytesBase64: pngBase64,
       lockVersion: "0",
@@ -128,7 +131,7 @@ test.describe("company logo", () => {
       mimeType: "image/webp",
       name: "logo.webp",
     });
-    await expect(replace.locator("img")).toHaveAttribute(
+    await expect(replace.locator(loadedLogo)).toHaveAttribute(
       "src",
       `/api/companies/${fixture.companyId}/logo?v=1`,
     );
@@ -145,7 +148,7 @@ test.describe("company logo", () => {
           exact: true,
           name: message(logo.replace, fixture.companyName),
         })
-        .locator("img"),
+        .locator(loadedLogo),
     ).toHaveAttribute("src", `/api/companies/${fixture.companyId}/logo?v=1`);
     await expectNoAccessibilityViolations({
       attachmentName: "company-logo-accessibility-desktop",
@@ -194,7 +197,7 @@ test.describe("company logo", () => {
       exact: true,
       name: message(logo.replace, fixture.companyName),
     });
-    await expect(replace.locator("img")).toHaveAttribute(
+    await expect(replace.locator(loadedLogo)).toHaveAttribute(
       "src",
       `/api/companies/${fixture.companyId}/logo?v=0`,
     );
@@ -242,7 +245,7 @@ test.describe("company logo", () => {
           exact: true,
           name: message(logo.replace, fixture.companyName),
         })
-        .locator("img"),
+        .locator(loadedLogo),
     ).toHaveAttribute("src", `/api/companies/${fixture.companyId}/logo?v=0`);
     await expectNoHorizontalOverflow(page);
     // A click hovers first, which a phone tap does not; let the hint close.

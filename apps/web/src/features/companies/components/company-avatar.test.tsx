@@ -1,16 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import {
-  createElement,
-  type ComponentProps,
-  type PropsWithChildren,
-} from "react";
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@/components/ui/avatar", () => ({
-  Avatar: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  AvatarFallback: ({ children }: PropsWithChildren) => <span>{children}</span>,
-  AvatarImage: (props: ComponentProps<"img">) => createElement("img", props),
-}));
+import { describe, expect, it } from "vitest";
 
 import { companyLogoUrl } from "@/lib/company-logo-url";
 

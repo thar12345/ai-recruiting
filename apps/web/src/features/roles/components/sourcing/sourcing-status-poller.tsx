@@ -14,15 +14,43 @@ import {
 import { useRouter } from "next/navigation";
 
 import {
+  sourcingStatusCountsSignature,
+  sourcingStatusLive,
+  sourcingStatusLiveSignature,
   sourcingStatusResponseSchema,
-  sourcingStatusSignature,
+  sourcingStatusTransitionSignature,
+  type SourcingStatusLive,
   type SourcingStatusResponse,
 } from "@/features/roles/sourcing-status-contract";
 
-const pollIntervalMilliseconds = 2_000;
-const maximumPolls = 240;
+/**
+ * How often the loop asks, by how long it has been asking without a new watched
+ * fact: every two seconds for the first eight minutes (what a search usually
+ * takes), then it backs off, so a long Exa run keeps updating without a request
+ * every two seconds for an hour.
+ */
+const pollSchedule: readonly Readonly<{
+  everyMilliseconds: number;
+  untilMilliseconds: number;
+}>[] = [
+  { everyMilliseconds: 2_000, untilMilliseconds: 8 * 60_000 },
+  { everyMilliseconds: 5_000, untilMilliseconds: 20 * 60_000 },
+];
+const slowestPollIntervalMilliseconds = 10_000;
+/** A run that polled this long with no new watched fact is stuck, not slow. */
+const pollingCeilingMilliseconds = 2 * 60 * 60_000;
+/** Counts that only moved (a scan page, a judge batch) refresh the route at
+ * most this often; a transition refreshes at once. */
+const countRefreshSpacingMilliseconds = 10_000;
 const maximumStaleRefreshes = 3;
 const memberLostStatuses: ReadonlySet<number> = new Set([401, 403, 404]);
+
+function pollIntervalMilliseconds(polledMilliseconds: number): number {
+  const stage = pollSchedule.find(
+    ({ untilMilliseconds }) => polledMilliseconds < untilMilliseconds,
+  );
+  return stage?.everyMilliseconds ?? slowestPollIntervalMilliseconds;
+}
 
 /** The run the results show, as the render that registered it saw it. */
 export type SourcingStatusRunRegistration = Readonly<{
@@ -43,13 +71,53 @@ type PollerContext = Readonly<{
    * longer sees this Role, so the page will not update until it is reloaded. */
   connectionLost: boolean;
   /** True once the poller gave up while the page still expects a change: it
-   * used up its requests, or the route did not answer as this build expects (a
-   * deploy in between). The page will not update until it is reloaded. */
+   * polled for hours with nothing new, or the route did not answer as this
+   * build expects (a deploy in between). The page will not update until it is
+   * reloaded. */
   stalled: boolean;
   registerRun: (run: SourcingStatusRunRegistration | null) => void;
 }>;
 
 const SourcingStatusPollerContext = createContext<PollerContext | null>(null);
+
+/** The figures the last answer carried that the page updates in place. They
+ * have a context of their own so an answer re-renders only what shows them,
+ * not every component that holds the poller or registers a run. */
+const SourcingStatusLiveContext = createContext<SourcingStatusLive | null>(
+  null,
+);
+
+/**
+ * What the page shows of the live figures after an answer. A figure the answer
+ * no longer carries (the turn finished, the run left the view) stays while the
+ * render still shows that turn or run, so the thinking row and the spend line
+ * do not fall back to the render's older values before the refresh lands.
+ */
+function mergeLive(
+  previous: SourcingStatusLive | null,
+  next: SourcingStatusLive,
+  render: Readonly<{
+    turn: SourcingStatusRender["turn"];
+    viewedThreadRun: SourcingStatusRender["viewedThreadRun"];
+  }>,
+): SourcingStatusLive {
+  const previousRun = previous?.viewedThreadRun ?? null;
+  const previousTurn = previous?.viewedTurn ?? null;
+  return {
+    viewedThreadRun:
+      next.viewedThreadRun === null &&
+      previousRun !== null &&
+      render.viewedThreadRun?.id === previousRun.id
+        ? previousRun
+        : next.viewedThreadRun,
+    viewedTurn:
+      next.viewedTurn === null &&
+      previousTurn !== null &&
+      render.turn?.id === previousTurn.id
+        ? previousTurn
+        : next.viewedTurn,
+  };
+}
 
 function sameRegistration(
   a: SourcingStatusRunRegistration | null,
@@ -77,18 +145,11 @@ export type SourcingStatusRender = Readonly<{
   otherChatBusy: boolean;
   run: SourcingStatusRunRegistration | null;
   runActive: boolean;
-  turn: Readonly<{
-    id: string;
-    progressDetail: string | null;
-    progressLabel: string;
-    status: string;
-  }> | null;
+  turn: Readonly<{ id: string; status: string }> | null;
   /** PRO-481. The viewed chat's newest search run, as the page shows it. */
   viewedThreadRun: Readonly<{
     /** PRO-489. Matches and near misses together; null until banded. */
     cardCount: number | null;
-    costCapMicroUsd: number | null;
-    costMicroUsd: number;
     id: string;
     source: string;
     status: string;
@@ -98,10 +159,10 @@ export type SourcingStatusRender = Readonly<{
 /**
  * Whether the rendered page disagrees with the status on a fact the page
  * shows: work it still shows in flight that is over, work it does not show that
- * has begun, a progress label that moved, a new version, a run whose scoring
- * moved on or a repair it has not yet seen. Facts the page cannot show (a
- * rescore batch count, a turn's update time) are the signature's business, not
- * this comparison's.
+ * has begun, cards that became available, a new version, a run whose scoring
+ * moved on or a repair it has not yet seen. Figures the page updates in place
+ * (spend, a turn's progress) and counts that only move are the signatures'
+ * business, not this comparison's.
  */
 function differsFromRender(
   status: SourcingStatusResponse,
@@ -133,9 +194,8 @@ function differsFromRender(
     (status.viewedThreadRun.id !== viewedRun.id ||
       status.viewedThreadRun.status !== viewedRun.status ||
       status.viewedThreadRun.source !== viewedRun.source ||
-      status.viewedThreadRun.cardCount !== viewedRun.cardCount ||
-      status.viewedThreadRun.costMicroUsd !== viewedRun.costMicroUsd ||
-      status.viewedThreadRun.costCapMicroUsd !== viewedRun.costCapMicroUsd)
+      (status.viewedThreadRun.cardCount === null) !==
+        (viewedRun.cardCount === null))
   ) {
     return true;
   }
@@ -149,10 +209,7 @@ function differsFromRender(
   if (
     turn !== null &&
     viewed !== null &&
-    (turn.id !== viewed.id ||
-      turn.status !== viewed.status ||
-      turn.progressLabel !== viewed.progressLabel ||
-      turn.progressDetail !== viewed.progressDetail)
+    (turn.id !== viewed.id || turn.status !== viewed.status)
   ) {
     return true;
   }
@@ -161,7 +218,8 @@ function differsFromRender(
     if (
       status.run.status !== run.status ||
       status.run.evaluationJobId !== run.evaluationJobId ||
-      status.run.pendingJudgementCount !== run.pendingJudgementCount ||
+      (status.run.pendingJudgementCount === 0) !==
+        (run.pendingJudgementCount === 0) ||
       (status.run.completedAt !== null) !== run.completed
     ) {
       return true;
@@ -172,9 +230,17 @@ function differsFromRender(
 
 /**
  * The Sourcing tab's one poller. While the rendered page shows work in flight
- * (a search, a chat turn, a scoring pass), it asks the status route every two
- * seconds whether anything changed and refreshes the route once when it did,
- * instead of rendering the whole route on every tick.
+ * (a search, a chat turn, a scoring pass), it asks the status route whether
+ * anything changed, every two seconds at first and less often as a long run
+ * goes on, instead of rendering the whole route on every tick. What it does
+ * with an answer depends on what moved:
+ *
+ * - a transition (status, a new turn or version, cards becoming available, a
+ *   run finishing) refreshes the route at once;
+ * - counts (scan, scoring and card figures) refresh it at most every ten
+ *   seconds;
+ * - live figures (spend, a turn's progress) refresh nothing: the run status and
+ *   the thinking row read them from this poller.
  *
  * It waits while a Member action, decision or save is pending (see
  * `useSourcingPollHold`), while a refresh it started is still running, while a
@@ -188,10 +254,13 @@ function differsFromRender(
  * poller: the Member no longer sees this Role, or the route is not the one this
  * build expects. A 401, 403, 404 or a redirect also sets `connectionLost`,
  * which the chat shows as a quiet line. A 5xx or a network failure tries again
- * on the next tick and spends one of the requests like any other. Whenever the
- * poller stops while the page still expects a change (the requests ran out, or
- * the answer was not the contract) it sets `stalled`, which the chat shows as a
- * prompt to reload, so the page never freezes without saying so.
+ * on the next tick and counts toward the ceiling like any other. An answer that
+ * arrives while a refresh is running is dropped and compared afterwards, so at
+ * most one refresh is in flight and a change seen meanwhile costs one more.
+ * Whenever the poller stops while the page still expects a change (it polled
+ * for two hours with nothing new, or the answer was not the contract) it sets
+ * `stalled`, which the chat shows as a prompt to reload, so the page never
+ * freezes without saying so.
  */
 export function SourcingStatusPoller({
   activeImport,
@@ -228,10 +297,15 @@ export function SourcingStatusPoller({
   const [run, setRun] = useState<SourcingStatusRunRegistration | null>(null);
   const [connectionLost, setConnectionLost] = useState(false);
   const [pollingStopped, setPollingStopped] = useState(false);
+  const [live, setLive] = useState<SourcingStatusLive | null>(null);
 
   const holds = useRef(0);
   const refreshPendingRef = useRef(false);
   const lastFetchAt = useRef(Number.NEGATIVE_INFINITY);
+  // Kept across the restarts a refresh causes, so the spacing between count
+  // refreshes holds whatever the loop does.
+  const lastRefreshAt = useRef(Number.NEGATIVE_INFINITY);
+  const liveRef = useRef<SourcingStatusLive | null>(null);
 
   const active =
     runActive ||
@@ -245,9 +319,9 @@ export function SourcingStatusPoller({
   const stalled = pollingStopped && active;
 
   // What the loop below watches for. A new fact (a turn sent while a search is
-  // scanning, a run that moved on) starts a fresh period, so the cap on polls
-  // never leaves new work unwatched. Progress figures and labels are not part
-  // of it: they come back through the answers.
+  // scanning, a run that moved on) starts a fresh period, so the back-off and
+  // the ceiling never leave new work unwatched. Progress figures and labels are
+  // not part of it: they come back through the answers.
   const watchedFacts = JSON.stringify([
     activeImport?.id ?? null,
     activeImport?.status ?? null,
@@ -320,35 +394,71 @@ export function SourcingStatusPoller({
   useEffect(() => {
     if (!active) return;
 
-    let polls = 0;
+    // How long the loop has spent asking, which sets its pace and its ceiling.
+    // A tick that waited (a hidden tab, a hold, a refresh) does not count.
+    let polledMilliseconds = 0;
     let inFlight = false;
     let stopped = false;
-    let baseline: Readonly<{ key: string; signature: string }> | null = null;
+    let baseline: Readonly<{
+      counts: string;
+      key: string;
+      live: string;
+      transition: string;
+    }> | null = null;
+    let countsPending = false;
     let staleRefreshes = 0;
     let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
+    // A stop for a reason of the poller's own leaves the live figures, since
+    // the render still shows the work they belong to.
     const stop = () => {
       stopped = true;
       controller?.abort();
-      clearInterval(timer);
+      clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
 
-    const refresh = () => startRefresh(() => latest.current.router.refresh());
+    const refresh = () => {
+      lastRefreshAt.current = Date.now();
+      countsPending = false;
+      startRefresh(() => latest.current.router.refresh());
+    };
 
     const settle = (status: SourcingStatusResponse, key: string) => {
-      const signature = sourcingStatusSignature(status);
+      const next = {
+        counts: sourcingStatusCountsSignature(status),
+        key,
+        live: sourcingStatusLiveSignature(status),
+        transition: sourcingStatusTransitionSignature(status),
+      };
       const previous = baseline;
-      baseline = { key, signature };
+      baseline = next;
+      const sameKey = previous !== null && previous.key === key;
+      if (!sameKey || previous.live !== next.live) {
+        liveRef.current = mergeLive(
+          liveRef.current,
+          sourcingStatusLive(status),
+          latest.current,
+        );
+        setLive(liveRef.current);
+      }
+      if (!sameKey) countsPending = false;
+      if (sameKey && previous.transition !== next.transition) {
+        staleRefreshes = 0;
+        refresh();
+        return;
+      }
+      if (sameKey && previous.counts !== next.counts) countsPending = true;
       if (
-        previous !== null &&
-        previous.key === key &&
-        previous.signature !== signature
+        countsPending &&
+        Date.now() - lastRefreshAt.current >= countRefreshSpacingMilliseconds
       ) {
         staleRefreshes = 0;
         refresh();
         return;
       }
+      if (countsPending) return;
       // The first answer is a baseline, and a later one that did not change
       // is quiet, unless the render contradicts it: the work moved on before
       // the first answer, or a refresh did not land.
@@ -366,12 +476,12 @@ export function SourcingStatusPoller({
       if (stopped || inFlight) return;
       if (document.visibilityState !== "visible") return;
       if (holds.current > 0 || refreshPendingRef.current) return;
-      if (polls >= maximumPolls) {
+      if (polledMilliseconds >= pollingCeilingMilliseconds) {
         setPollingStopped(true);
         stop();
         return;
       }
-      polls += 1;
+      polledMilliseconds += pollIntervalMilliseconds(polledMilliseconds);
       inFlight = true;
       lastFetchAt.current = Date.now();
 
@@ -443,26 +553,39 @@ export function SourcingStatusPoller({
     const onVisibilityChange = () => {
       if (
         document.visibilityState === "visible" &&
-        Date.now() - lastFetchAt.current >= pollIntervalMilliseconds
+        Date.now() - lastFetchAt.current >=
+          pollIntervalMilliseconds(polledMilliseconds)
       ) {
         void tick();
       }
     };
 
-    const timer = setInterval(() => void tick(), pollIntervalMilliseconds);
+    // Each tick is armed from the one before, so the pace follows the schedule;
+    // `tick` adds to `polledMilliseconds` before its first await.
+    const arm = () => {
+      timer = setTimeout(() => {
+        void tick();
+        if (!stopped) arm();
+      }, pollIntervalMilliseconds(polledMilliseconds));
+    };
+    arm();
     document.addEventListener("visibilitychange", onVisibilityChange);
 
+    // The loop ends because the render changed (a refresh landed, the work is
+    // over) or the page left: figures read for the render before it are not
+    // shown on the one after.
     return () => {
-      stopped = true;
-      controller?.abort();
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      stop();
+      liveRef.current = null;
+      setLive(null);
     };
   }, [active, startRefresh, watchedFacts]);
 
   return (
     <SourcingStatusPollerContext value={context}>
-      {children}
+      <SourcingStatusLiveContext value={live}>
+        {children}
+      </SourcingStatusLiveContext>
     </SourcingStatusPollerContext>
   );
 }
@@ -522,8 +645,8 @@ export function useSourcingStatusRun(
 
 /**
  * True once the poller gave up, with the page still expecting a change, because
- * it ran out of requests or the route did not answer as this build expects.
- * Outside the poller it is false.
+ * it polled for hours with nothing new or the route did not answer as this
+ * build expects. Outside the poller it is false.
  */
 export function useSourcingPollingStalled(): boolean {
   return useContext(SourcingStatusPollerContext)?.stalled ?? false;
@@ -535,4 +658,28 @@ export function useSourcingPollingStalled(): boolean {
  */
 export function useSourcingConnectionLost(): boolean {
   return useContext(SourcingStatusPollerContext)?.connectionLost ?? false;
+}
+
+/**
+ * The spend of the run `runId`, as the poller last read it, or null when it has
+ * read none for that run (outside the poller, before the first answer, or for
+ * another run). The page updates the spend line from it with no refresh.
+ */
+export function useSourcingLiveRunCost(
+  runId: string,
+): NonNullable<SourcingStatusLive["viewedThreadRun"]> | null {
+  const run = useContext(SourcingStatusLiveContext)?.viewedThreadRun;
+  return run?.id === runId ? run : null;
+}
+
+/**
+ * The progress of the turn `turnId`, as the poller last read it, or null when
+ * it has read none for that turn. The thinking row updates from it with no
+ * refresh.
+ */
+export function useSourcingLiveTurnProgress(
+  turnId: string | null,
+): NonNullable<SourcingStatusLive["viewedTurn"]> | null {
+  const turn = useContext(SourcingStatusLiveContext)?.viewedTurn;
+  return turnId !== null && turn?.id === turnId ? turn : null;
 }

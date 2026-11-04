@@ -47,6 +47,8 @@ vi.mock("./sourcing-status-poller", () => ({
     return <div data-testid="poller">{children}</div>;
   },
   useSourcingConnectionLost: () => false,
+  useSourcingLiveRunCost: () => null,
+  useSourcingLiveTurnProgress: () => null,
   useSourcingPollHold: () => undefined,
   useSourcingPollingStalled: () => false,
   useSourcingStatusRun: () => undefined,
@@ -416,13 +418,15 @@ describe("SourcingChatScreen", () => {
         turn: null,
         viewedThreadRun: {
           cardCount: null,
-          costCapMicroUsd: 2_500_000,
-          costMicroUsd: 97_000,
           id: "run-1",
           source: "exa_search",
           status: "running",
         },
       });
+      // Spend moves in place from the poller's answers, so it is not a prop.
+      expect(pollerProps.at(-1)?.viewedThreadRun).not.toHaveProperty(
+        "costMicroUsd",
+      );
     });
 
     it("hands it the viewed chat's turn in flight", () => {
@@ -467,13 +471,10 @@ describe("SourcingChatScreen", () => {
         }),
       );
       expect(pollerProps.at(-1)).toMatchObject({
-        turn: {
-          id: "turn-1",
-          progressDetail: "Ramp",
-          progressLabel: "looking_up",
-          status: "processing",
-        },
+        turn: { id: "turn-1", status: "processing" },
       });
+      // Progress moves in place from the poller's answers, so it is not a prop.
+      expect(pollerProps.at(-1)?.turn).not.toHaveProperty("progressLabel");
     });
 
     it("hands it a turn in flight that the transcript leaves out, so it polls for it", () => {

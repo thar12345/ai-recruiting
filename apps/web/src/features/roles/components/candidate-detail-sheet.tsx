@@ -117,7 +117,6 @@ function SheetIdentity({
         <Avatar size="lg">
           <AvatarImage
             alt=""
-            decoding="async"
             referrerPolicy="no-referrer"
             src={profile?.photoUrl ?? undefined}
           />

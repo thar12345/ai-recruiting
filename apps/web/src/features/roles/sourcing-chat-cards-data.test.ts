@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadSourcingCardProfiles: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   loadSourcingRunReviewFacets: vi.fn(),
   loadSourcingVersionRequirementLabels: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
+  loadSourcingCardProfiles: mocks.loadSourcingCardProfiles,
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
   loadSourcingVersionRequirementLabels:
@@ -115,14 +117,14 @@ function page(
     ok: true as const,
     companyOptions: [],
     pagination: {
-      hasNext: totalCount > pageNumber * 100,
+      hasNext: totalCount > pageNumber * 25,
       hasPrevious: pageNumber > 1,
       page: pageNumber,
-      pageSize: 100 as const,
+      pageSize: 25 as const,
       rangeEnd: ids.length,
       rangeStart: ids.length === 0 ? 0 : 1,
       totalCount,
-      totalPages: Math.ceil(totalCount / 100),
+      totalPages: Math.ceil(totalCount / 25),
     },
     rows: ids.map((id) => resultRow(id, band)),
     run: {
@@ -171,6 +173,19 @@ function facets(ids: readonly string[]) {
   };
 }
 
+/** The card faces door's answer: a photo and a location per result. */
+function faces(ids: readonly string[]) {
+  return {
+    outcome: "loaded" as const,
+    rows: ids.map((resultId) => ({
+      location: `Location of ${resultId}`,
+      photoUrl: `https://images.example.test/${resultId}.jpg`,
+      profile: null,
+      resultId,
+    })),
+  };
+}
+
 /** The door's answer for one version: its requirement labels, by id. */
 function versionLabels(
   versionId: string,
@@ -196,6 +211,10 @@ beforeEach(() => {
     async (_database: unknown, command: { versionIds: string[] }) =>
       versionLabels(command.versionIds[0] ?? "", pinnedLabels),
   );
+  mocks.loadSourcingCardProfiles.mockImplementation(
+    async (_database: unknown, command: { resultIds: string[] }) =>
+      faces(command.resultIds),
+  );
   mocks.requireActiveMember.mockResolvedValue(actor);
   mocks.createDatabase.mockReturnValue(database);
   mocks.close.mockResolvedValue(undefined);
@@ -215,7 +234,7 @@ describe("loadSourcingReviewActor", () => {
 });
 
 describe("readSourcingCardsPage", () => {
-  it("reads one hundred rows of the band with their profiles and, for a checklist run, criteria", async () => {
+  it("reads a page of the band with its faces, no saved profile and, for a checklist run, criteria", async () => {
     mocks.loadSourcingRunResultsPage.mockResolvedValue(page(["a"], "match"));
     mocks.loadSourcingRunReviewFacets.mockResolvedValue(facets(["a"]));
 
@@ -235,7 +254,7 @@ describe("readSourcingCardsPage", () => {
         band: "match",
         company: null,
         page: 2,
-        pageSize: 100,
+        pageSize: 25,
         review: "all",
         roleId,
         runId,
@@ -250,7 +269,18 @@ describe("readSourcingCardsPage", () => {
         actorAuthUserId: "auth-id",
         actorMemberId: "member-id",
         includeCriteria: true,
-        includeProfiles: true,
+        includeProfiles: false,
+        resultIds: ["a"],
+        roleId,
+        runId,
+      },
+    );
+    expect(mocks.loadSourcingCardProfiles).toHaveBeenCalledExactlyOnceWith(
+      database,
+      {
+        actorAuthUserId: "auth-id",
+        actorMemberId: "member-id",
+        includeProfile: false,
         resultIds: ["a"],
         roleId,
         runId,
@@ -259,6 +289,66 @@ describe("readSourcingCardsPage", () => {
     expect(read).toMatchObject({ ok: true, review: { runId } });
     if (!read.ok) throw new Error("expected a page");
     expect(read.rows[0]?.review?.reviewable).toBe(true);
+    expect(read.rows[0]?.review?.profile).toBeNull();
+  });
+
+  it("puts each result's photo and location on its row, and nulls on a row the faces door did not name", async () => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue(
+      page(["a", "b"], "match"),
+    );
+    mocks.loadSourcingRunReviewFacets.mockResolvedValue(facets(["a", "b"]));
+    mocks.loadSourcingCardProfiles.mockResolvedValue({
+      outcome: "loaded",
+      rows: [
+        {
+          location: "Lisbon, Portugal",
+          photoUrl: "https://images.example.test/a.jpg",
+          profile: null,
+          resultId: "a",
+        },
+      ],
+    });
+
+    const read = await readSourcingCardsPage(database as never, actor, {
+      band: "match",
+      page: 1,
+      roleId,
+      runId,
+      strategyId: threadId,
+    });
+
+    if (!read.ok) throw new Error("expected a page");
+    expect(
+      read.rows.map((row) => [row.resultId, row.photoUrl, row.location]),
+    ).toEqual([
+      ["a", "https://images.example.test/a.jpg", "Lisbon, Portugal"],
+      ["b", null, null],
+    ]);
+  });
+
+  it("reads the facets and the faces together, before either answers", async () => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue(page(["a"], "match"));
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mocks.loadSourcingRunReviewFacets.mockImplementation(async () => {
+      await gate;
+      return facets(["a"]);
+    });
+
+    const reading = readSourcingCardsPage(database as never, actor, {
+      band: "match",
+      page: 1,
+      roleId,
+      runId,
+      strategyId: threadId,
+    });
+    await vi.waitFor(() => {
+      expect(mocks.loadSourcingCardProfiles).toHaveBeenCalledOnce();
+    });
+    release?.();
+    await expect(reading).resolves.toMatchObject({ ok: true });
   });
 
   it("asks for no criteria on a run written before the checklist", async () => {
@@ -317,6 +407,47 @@ describe("readSourcingCardsPage", () => {
         strategyId: threadId,
       }),
     ).resolves.toEqual({ ok: false, refusal });
+  });
+
+  it.each([
+    ["actor_forbidden", "forbidden"],
+    ["role_not_found", "not_found"],
+    ["run_not_found", "not_found"],
+    ["invalid_request", "failed"],
+  ])("reads the faces outcome %s as %s", async (outcome, refusal) => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue(page(["a"], "match"));
+    mocks.loadSourcingRunReviewFacets.mockResolvedValue(facets(["a"]));
+    mocks.loadSourcingCardProfiles.mockResolvedValue({ outcome });
+
+    await expect(
+      readSourcingCardsPage(database as never, actor, {
+        band: "match",
+        page: 1,
+        roleId,
+        runId,
+        strategyId: threadId,
+      }),
+    ).resolves.toEqual({ ok: false, refusal });
+  });
+
+  it("reads a forbidden answer from either door as forbidden, whatever the other said", async () => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue(page(["a"], "match"));
+    mocks.loadSourcingRunReviewFacets.mockResolvedValue({
+      outcome: "invalid_request",
+    });
+    mocks.loadSourcingCardProfiles.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await expect(
+      readSourcingCardsPage(database as never, actor, {
+        band: "match",
+        page: 1,
+        roleId,
+        runId,
+        strategyId: threadId,
+      }),
+    ).resolves.toEqual({ ok: false, refusal: "forbidden" });
   });
 });
 
@@ -462,7 +593,7 @@ describe("loadSourcingChatCardsData", () => {
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
-  it("reads each band's first hundred and facets once, and labels from the version the run is pinned to", async () => {
+  it("reads each band's first page, its facets and faces once, and labels from the version the run is pinned to", async () => {
     mocks.loadSourcingRunResultsPage.mockImplementation(
       async (_database: unknown, command: { band: string }) =>
         command.band === "match"
@@ -480,6 +611,22 @@ describe("loadSourcingChatCardsData", () => {
 
     expect(data.matches.rows.map((row) => row.resultId)).toEqual(["m1", "m2"]);
     expect(data.nearMisses.rows.map((row) => row.resultId)).toEqual(["n1"]);
+    expect(data.matches.rows[0]).toMatchObject({
+      location: "Location of m1",
+      photoUrl: "https://images.example.test/m1.jpg",
+    });
+    expect(
+      mocks.loadSourcingCardProfiles.mock.calls.map(
+        ([, command]) =>
+          (command as { includeProfile: boolean }).includeProfile,
+      ),
+    ).toEqual([false, false]);
+    expect(
+      mocks.loadSourcingRunReviewFacets.mock.calls.map(
+        ([, command]) =>
+          (command as { includeProfiles: boolean }).includeProfiles,
+      ),
+    ).toEqual([false, false]);
     expect(data.requirementLabels).toEqual(pinnedLabels);
     expect(data.review).toMatchObject({ runId });
     expect(data.asOfUtc).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
@@ -686,6 +833,26 @@ describe("loadSourcingChatCardsData", () => {
     [
       "a read that throws",
       () => mocks.loadSourcingRunResultsPage.mockRejectedValue(new Error("db")),
+    ],
+    [
+      "a thrown faces read",
+      () => {
+        mocks.loadSourcingRunResultsPage.mockResolvedValue(
+          page(["a"], "match"),
+        );
+        mocks.loadSourcingCardProfiles.mockRejectedValue(new Error("db"));
+      },
+    ],
+    [
+      "a faces refusal",
+      () => {
+        mocks.loadSourcingRunResultsPage.mockResolvedValue(
+          page(["a"], "match"),
+        );
+        mocks.loadSourcingCardProfiles.mockResolvedValue({
+          outcome: "invalid_request",
+        });
+      },
     ],
     [
       "a facets refusal",

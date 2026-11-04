@@ -8,6 +8,7 @@ import type {
   SourcingResultsTierFilter,
 } from "@provena/contracts";
 import type {
+  SourcingCardFace,
   SourcingReviewDisposition,
   SourcingReviewFacetsCriterion,
   SourcingReviewFacetsProfile,
@@ -64,7 +65,8 @@ export type SourcingResultsCriterionView = Readonly<{
 /** PRO-329. One row's review state, read beside the results page: the fence
  * operands the commands check, whether the row can be decided and, when not,
  * the closed reason, and the stored decision. `profile` is null unless the
- * facet read asked for profiles. */
+ * facet read asked for profiles, which the chat's cards never do: a card reads
+ * its profile when its details open. */
 export type SourcingResultsReviewRowView = Readonly<{
   resultId: string;
   candidacyId: string | null;
@@ -177,8 +179,14 @@ export type SourcingResultsRowView = Readonly<{
   headline: string | null;
   judgementPending: number;
   linkedinUrl: string | null;
+  /** PRO-505. Where the person is, from the saved profile; null when the face
+   * read did not name the row or the profile has none. */
+  location: string | null;
   matchRank: number;
   matchScore: number | null;
+  /** PRO-505. The profile photo, an https URL, from the saved profile; null
+   * when the face read did not name the row or the profile has none. */
+  photoUrl: string | null;
   providerRank: number;
   rankingReason: string | null;
   tenure: SourcingResultsTenureView;
@@ -290,6 +298,7 @@ export type SourcingResultsView =
 export function toSourcingResultsView(
   result: SourcingRunResultsPageResult & Readonly<{ ok: true }>,
   facets: ReadonlyMap<string, SourcingReviewFacetsRow> | null = null,
+  faces: ReadonlyMap<string, SourcingCardFace> | null = null,
 ): SourcingResultsView {
   return Object.freeze({
     outcome: "loaded" as const,
@@ -311,8 +320,10 @@ export function toSourcingResultsView(
           headline: row.headline,
           judgementPending: row.signalScores.judgementPending,
           linkedinUrl: row.linkedinUrl,
+          location: faces?.get(row.resultId)?.location ?? null,
           matchRank: row.matchRank,
           matchScore: row.matchScore,
+          photoUrl: faces?.get(row.resultId)?.photoUrl ?? null,
           providerRank: row.providerRank,
           rankingReason: row.rankingReason,
           tenure: row.signalScores.facts.tenure,

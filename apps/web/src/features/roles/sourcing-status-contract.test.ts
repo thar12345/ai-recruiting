@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  sourcingStatusCountsSignature,
+  sourcingStatusLive,
+  sourcingStatusLiveSignature,
   sourcingStatusResponseSchema,
-  sourcingStatusSignature,
+  sourcingStatusTransitionSignature,
   type SourcingStatusResponse,
 } from "./sourcing-status-contract";
 
@@ -173,125 +176,317 @@ describe("sourcing status response schema", () => {
   });
 });
 
-describe("sourcingStatusSignature", () => {
-  it("is equal for equal statuses and differs for each field that changes", () => {
-    expect(sourcingStatusSignature(busy)).toBe(
-      sourcingStatusSignature(structuredClone(busy)),
+/** Every field of the status, as the group of signatures that names it. */
+const transitionVariants: [string, SourcingStatusResponse][] = [
+  ["no import", { ...busy, activeImport: null }],
+  [
+    "an import's status",
+    { ...busy, activeImport: { ...busy.activeImport!, status: "evaluating" } },
+  ],
+  [
+    "an import's id",
+    { ...busy, activeImport: { ...busy.activeImport!, id: ids.active } },
+  ],
+  [
+    "an import's run",
+    { ...busy, activeImport: { ...busy.activeImport!, runId: ids.active } },
+  ],
+  ["no active run", { ...busy, activeRun: null }],
+  [
+    "the active run's status",
+    {
+      ...busy,
+      activeRun: { id: ids.active, source: "exa_search", status: "evaluating" },
+    },
+  ],
+  [
+    "the active run's provider",
+    {
+      ...busy,
+      activeRun: { id: ids.active, source: "crust_search", status: "running" },
+    },
+  ],
+  ["no viewed run", { ...busy, viewedThreadRun: null }],
+  [
+    "the viewed run's status",
+    {
+      ...busy,
+      viewedThreadRun: { ...busy.viewedThreadRun!, status: "completed" },
+    },
+  ],
+  [
+    "the viewed run's provider",
+    {
+      ...busy,
+      viewedThreadRun: { ...busy.viewedThreadRun!, source: "crust_search" },
+    },
+  ],
+  [
+    "cards becoming unavailable",
+    { ...busy, viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: null } },
+  ],
+  [
+    "the viewed run's id",
+    { ...busy, viewedThreadRun: { ...busy.viewedThreadRun!, id: ids.run } },
+  ],
+  ["the other chat finishing", { ...busy, otherThreadTurnActive: false }],
+  ["a new version", { ...busy, viewedThreadCurrentVersionId: null }],
+  ["no viewed turn", { ...busy, viewedTurn: null }],
+  [
+    "the viewed turn's status",
+    { ...busy, viewedTurn: { ...busy.viewedTurn!, status: "pending" } },
+  ],
+  ["a new turn", { ...busy, viewedTurn: { ...busy.viewedTurn!, id: ids.run } }],
+  ["no run", { ...busy, run: null }],
+  ["the run's status", { ...busy, run: { ...busy.run!, status: "completed" } }],
+  ["the run finishing", { ...busy, run: { ...busy.run!, completedAt: null } }],
+  [
+    "the run's scoring job",
+    { ...busy, run: { ...busy.run!, evaluationJobId: null } },
+  ],
+  [
+    "the run's last pending judgement settling",
+    { ...busy, run: { ...busy.run!, pendingJudgementCount: 0 } },
+  ],
+  [
+    "the run's scoring ending",
+    { ...busy, run: { ...busy.run!, scoring: null } },
+  ],
+  ["no search progress", { ...busy, threadRun: null }],
+  [
+    "the search progress' status",
+    { ...busy, threadRun: { ...busy.threadRun!, status: "evaluating" } },
+  ],
+];
+const countsVariants: [string, SourcingStatusResponse][] = [
+  [
+    "an import's settled rows",
+    { ...busy, activeImport: { ...busy.activeImport!, settledRowCount: 5 } },
+  ],
+  [
+    "an import's rows",
+    { ...busy, activeImport: { ...busy.activeImport!, rowCount: 13 } },
+  ],
+  [
+    "the run's pending judgements",
+    { ...busy, run: { ...busy.run!, pendingJudgementCount: 2 } },
+  ],
+  [
+    "the run's rescore batches",
+    { ...busy, run: { ...busy.run!, persistedRescoreBatches: 2 } },
+  ],
+  [
+    "the number of cards",
+    { ...busy, viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: 9 } },
+  ],
+  [
+    "the profiles scored",
+    {
+      ...busy,
+      run: { ...busy.run!, scoring: { ...busy.run!.scoring!, scoredCount: 8 } },
+    },
+  ],
+  [
+    "the profiles hidden",
+    {
+      ...busy,
+      run: {
+        ...busy.run!,
+        scoring: { ...busy.run!.scoring!, hiddenCount: 3 },
+      },
+    },
+  ],
+  [
+    "the profiles scanned",
+    { ...busy, threadRun: { ...busy.threadRun!, scannedCount: 41 } },
+  ],
+  [
+    "the matches found",
+    { ...busy, threadRun: { ...busy.threadRun!, matchCount: 8 } },
+  ],
+  [
+    "the near misses found",
+    { ...busy, threadRun: { ...busy.threadRun!, nearMissCount: 4 } },
+  ],
+  [
+    "the pool size",
+    { ...busy, threadRun: { ...busy.threadRun!, poolTotalCount: 901 } },
+  ],
+  [
+    "the pages stored",
+    { ...busy, threadRun: { ...busy.threadRun!, persistedPages: 3 } },
+  ],
+  [
+    "the profiles rechecked",
+    { ...busy, threadRun: { ...busy.threadRun!, recheckedCount: 1 } },
+  ],
+  [
+    "the profiles not rechecked",
+    { ...busy, threadRun: { ...busy.threadRun!, notRecheckedCount: 1 } },
+  ],
+  [
+    "the pending judgements",
+    { ...busy, threadRun: { ...busy.threadRun!, pendingJudgementCount: 1 } },
+  ],
+];
+const liveVariants: [string, SourcingStatusResponse][] = [
+  [
+    "the spend",
+    {
+      ...busy,
+      viewedThreadRun: { ...busy.viewedThreadRun!, costMicroUsd: 98_000 },
+    },
+  ],
+  [
+    "the cap",
+    {
+      ...busy,
+      viewedThreadRun: { ...busy.viewedThreadRun!, costCapMicroUsd: null },
+    },
+  ],
+  [
+    "the progress label",
+    { ...busy, viewedTurn: { ...busy.viewedTurn!, progressLabel: "queued" } },
+  ],
+  [
+    "the progress detail",
+    { ...busy, viewedTurn: { ...busy.viewedTurn!, progressDetail: "brex" } },
+  ],
+  [
+    "the turn's update time",
+    {
+      ...busy,
+      viewedTurn: {
+        ...busy.viewedTurn!,
+        updatedAt: "2026-10-14T12:00:02.000Z",
+      },
+    },
+  ],
+];
+
+describe("the status signatures", () => {
+  it.each(transitionVariants)("refreshes at once for %s", (_name, variant) => {
+    expect(sourcingStatusTransitionSignature(variant)).not.toBe(
+      sourcingStatusTransitionSignature(busy),
     );
-    const variants: SourcingStatusResponse[] = [
-      { ...busy, activeImport: null },
-      {
-        ...busy,
-        activeImport: { ...busy.activeImport!, status: "evaluating" },
-      },
-      {
-        ...busy,
-        activeImport: { ...busy.activeImport!, settledRowCount: 5 },
-      },
-      { ...busy, activeImport: { ...busy.activeImport!, rowCount: 13 } },
-      { ...busy, activeImport: { ...busy.activeImport!, id: ids.active } },
-      { ...busy, activeImport: { ...busy.activeImport!, runId: ids.active } },
-      { ...busy, activeRun: null },
-      {
-        ...busy,
-        activeRun: {
-          id: ids.active,
-          source: "exa_search",
-          status: "evaluating",
-        },
-      },
-      {
-        ...busy,
-        activeRun: {
-          id: ids.active,
-          source: "crust_search",
-          status: "running",
-        },
-      },
-      { ...busy, viewedThreadRun: null },
-      {
-        ...busy,
-        viewedThreadRun: { ...busy.viewedThreadRun!, status: "completed" },
-      },
-      {
-        ...busy,
-        viewedThreadRun: { ...busy.viewedThreadRun!, source: "crust_search" },
-      },
-      {
-        ...busy,
-        viewedThreadRun: { ...busy.viewedThreadRun!, costMicroUsd: 98_000 },
-      },
-      {
-        ...busy,
-        viewedThreadRun: { ...busy.viewedThreadRun!, costCapMicroUsd: null },
-      },
-      {
-        ...busy,
-        viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: 9 },
-      },
-      {
-        ...busy,
-        viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: null },
-      },
-      { ...busy, viewedThreadRun: { ...busy.viewedThreadRun!, id: ids.run } },
-      { ...busy, otherThreadTurnActive: false },
-      { ...busy, viewedThreadCurrentVersionId: null },
-      { ...busy, viewedTurn: null },
-      {
-        ...busy,
-        viewedTurn: { ...busy.viewedTurn!, progressLabel: "queued" },
-      },
-      {
-        ...busy,
-        viewedTurn: { ...busy.viewedTurn!, progressDetail: "brex" },
-      },
-      {
-        ...busy,
-        viewedTurn: {
-          ...busy.viewedTurn!,
-          updatedAt: "2026-10-14T12:00:02.000Z",
-        },
-      },
-      { ...busy, run: null },
-      { ...busy, run: { ...busy.run!, status: "completed" } },
-      { ...busy, run: { ...busy.run!, completedAt: null } },
-      { ...busy, run: { ...busy.run!, evaluationJobId: null } },
-      { ...busy, run: { ...busy.run!, pendingJudgementCount: 2 } },
-      { ...busy, run: { ...busy.run!, persistedRescoreBatches: 2 } },
-      { ...busy, run: { ...busy.run!, scoring: null } },
-      {
-        ...busy,
-        run: {
-          ...busy.run!,
-          scoring: { ...busy.run!.scoring!, scoredCount: 8 },
-        },
-      },
-      {
-        ...busy,
-        run: {
-          ...busy.run!,
-          scoring: { ...busy.run!.scoring!, hiddenCount: 3 },
-        },
-      },
-      { ...busy, threadRun: null },
-      { ...busy, threadRun: { ...busy.threadRun!, status: "evaluating" } },
-      { ...busy, threadRun: { ...busy.threadRun!, scannedCount: 41 } },
-      { ...busy, threadRun: { ...busy.threadRun!, matchCount: 8 } },
-      { ...busy, threadRun: { ...busy.threadRun!, nearMissCount: 4 } },
-      { ...busy, threadRun: { ...busy.threadRun!, poolTotalCount: 901 } },
-      { ...busy, threadRun: { ...busy.threadRun!, persistedPages: 3 } },
-      { ...busy, threadRun: { ...busy.threadRun!, recheckedCount: 1 } },
-      { ...busy, threadRun: { ...busy.threadRun!, notRecheckedCount: 1 } },
-      {
-        ...busy,
-        threadRun: { ...busy.threadRun!, pendingJudgementCount: 1 },
-      },
-    ];
-    const signatures = new Set([
-      sourcingStatusSignature(busy),
-      ...variants.map(sourcingStatusSignature),
-    ]);
-    expect(signatures.size).toBe(variants.length + 1);
+  });
+
+  it.each(countsVariants)("moves only the counts for %s", (_name, variant) => {
+    expect(sourcingStatusCountsSignature(variant)).not.toBe(
+      sourcingStatusCountsSignature(busy),
+    );
+    expect(sourcingStatusTransitionSignature(variant)).toBe(
+      sourcingStatusTransitionSignature(busy),
+    );
+    expect(sourcingStatusLiveSignature(variant)).toBe(
+      sourcingStatusLiveSignature(busy),
+    );
+  });
+
+  it.each(liveVariants)(
+    "moves only the live figures for %s",
+    (_name, variant) => {
+      expect(sourcingStatusLiveSignature(variant)).not.toBe(
+        sourcingStatusLiveSignature(busy),
+      );
+      expect(sourcingStatusTransitionSignature(variant)).toBe(
+        sourcingStatusTransitionSignature(busy),
+      );
+      expect(sourcingStatusCountsSignature(variant)).toBe(
+        sourcingStatusCountsSignature(busy),
+      );
+    },
+  );
+
+  it("is equal for equal statuses", () => {
+    const copy = structuredClone(busy);
+    expect(sourcingStatusTransitionSignature(copy)).toBe(
+      sourcingStatusTransitionSignature(busy),
+    );
+    expect(sourcingStatusCountsSignature(copy)).toBe(
+      sourcingStatusCountsSignature(busy),
+    );
+    expect(sourcingStatusLiveSignature(copy)).toBe(
+      sourcingStatusLiveSignature(busy),
+    );
+  });
+
+  it("treats the last pending judgement settling as a transition and each batch before it as a count", () => {
+    const batch = {
+      ...busy,
+      run: { ...busy.run!, pendingJudgementCount: 2 },
+    };
+    expect(sourcingStatusTransitionSignature(batch)).toBe(
+      sourcingStatusTransitionSignature(busy),
+    );
+    expect(sourcingStatusCountsSignature(batch)).not.toBe(
+      sourcingStatusCountsSignature(busy),
+    );
+    const last = { ...busy, run: { ...busy.run!, pendingJudgementCount: 0 } };
+    expect(sourcingStatusTransitionSignature(last)).not.toBe(
+      sourcingStatusTransitionSignature(busy),
+    );
+  });
+
+  it("treats cards becoming available as a transition and their number as a count", () => {
+    const banding = {
+      ...busy,
+      viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: null },
+    };
+    expect(sourcingStatusTransitionSignature(banding)).not.toBe(
+      sourcingStatusTransitionSignature(busy),
+    );
+    expect(sourcingStatusCountsSignature(banding)).not.toBe(
+      sourcingStatusCountsSignature(busy),
+    );
+  });
+
+  it("places every leaf of the status in at least one group", () => {
+    const signatures = (status: SourcingStatusResponse) =>
+      [
+        sourcingStatusTransitionSignature(status),
+        sourcingStatusCountsSignature(status),
+        sourcingStatusLiveSignature(status),
+      ].join("|");
+    const mutate = (value: unknown): unknown => {
+      if (value === null) return 1;
+      if (typeof value === "number") return value + 1;
+      if (typeof value === "boolean") return !value;
+      if (typeof value === "string") return `${value}-changed`;
+      return value;
+    };
+    const walk = (
+      node: unknown,
+      path: readonly string[],
+      found: string[][],
+    ) => {
+      if (node !== null && typeof node === "object") {
+        for (const [key, child] of Object.entries(node)) {
+          walk(child, [...path, key], found);
+        }
+        return;
+      }
+      found.push([...path]);
+    };
+    const leaves: string[][] = [];
+    walk(busy, [], leaves);
+    expect(leaves.length).toBeGreaterThan(30);
+    for (const path of leaves) {
+      const changed = structuredClone(busy) as unknown as Record<
+        string,
+        unknown
+      >;
+      let parent = changed;
+      for (const key of path.slice(0, -1)) {
+        parent = parent[key] as Record<string, unknown>;
+      }
+      const last = path[path.length - 1]!;
+      parent[last] = mutate(parent[last]);
+      expect(
+        signatures(changed as unknown as SourcingStatusResponse),
+        path.join("."),
+      ).not.toBe(signatures(busy));
+    }
   });
 
   it("names every field of the schema", () => {
@@ -306,5 +501,27 @@ describe("sourcingStatusSignature", () => {
       "viewedThreadRun",
       "viewedTurn",
     ]);
+  });
+});
+
+describe("sourcingStatusLive", () => {
+  it("carries the run's spend and the turn's progress, with their ids", () => {
+    expect(sourcingStatusLive(busy)).toEqual({
+      viewedThreadRun: {
+        costCapMicroUsd: busy.viewedThreadRun!.costCapMicroUsd,
+        costMicroUsd: busy.viewedThreadRun!.costMicroUsd,
+        id: busy.viewedThreadRun!.id,
+      },
+      viewedTurn: {
+        id: busy.viewedTurn!.id,
+        progressDetail: busy.viewedTurn!.progressDetail,
+        progressLabel: busy.viewedTurn!.progressLabel,
+        updatedAt: busy.viewedTurn!.updatedAt,
+      },
+    });
+    expect(sourcingStatusLive(idle)).toEqual({
+      viewedThreadRun: null,
+      viewedTurn: null,
+    });
   });
 });

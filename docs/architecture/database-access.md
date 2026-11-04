@@ -182,13 +182,15 @@ connections in `scripts/local/verify-*-concurrency.ts`. See
 - The `web` runtime without an execution profile shares one pool and one
   `PrismaClient` per server instance. `packages/database/src/shared-database-runtime.ts`
   keeps them in a registry on `globalThis`, keyed by runtime, profile and
-  connection string, so hot reloads reuse them. The first call builds the pool
-  and registers it with `attachDatabasePool` from `@vercel/functions`. A failed
-  construction is not retained. The shared pool takes its size from the web
-  pool settings in `packages/database/src/client.ts`, keeps none open at rest
-  and sets `statement_timeout`, `lock_timeout` and `application_name` on each
+  connection string, so hot reloads reuse them. The first call builds the pool.
+  A failed construction is not retained. The shared pool takes its size from
+  the web pool settings in `packages/database/src/client.ts`, keeps none open
+  at rest and sets `statement_timeout`, `lock_timeout` and `application_name` on each
   connection. It holds no session state, so it fits Supavisor transaction mode.
   An idle connection error is counted, never logged or surfaced.
+  Idle connections close on the pool idle timeout. Nothing registers with the
+  Vercel runtime to keep a function alive for them, so no invocation outlives
+  its response because of the pool.
 - Closing a shared facade makes that facade refuse further calls and leaves the
   pool open. Other facades keep working. The `worker`, readiness and
   `slack-interaction` runtimes build a private pool and client per facade, and

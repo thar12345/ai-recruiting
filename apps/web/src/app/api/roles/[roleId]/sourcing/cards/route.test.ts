@@ -47,14 +47,14 @@ const database = { close: mocks.close };
 const read = {
   ok: true,
   pagination: {
-    hasNext: false,
+    hasNext: true,
     hasPrevious: true,
     page: 2,
-    pageSize: 100,
-    rangeEnd: 120,
-    rangeStart: 101,
+    pageSize: 25,
+    rangeEnd: 50,
+    rangeStart: 26,
     totalCount: 120,
-    totalPages: 2,
+    totalPages: 5,
   },
   review: {
     approvedCount: 0,
@@ -124,6 +124,31 @@ describe("sourcing cards route", () => {
       { band: "match", page: 2, roleId, runId, strategyId: threadId },
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("answers each row's photo and location, which the page reads without the saved profile", async () => {
+    mocks.readSourcingCardsPage.mockResolvedValue({
+      ...read,
+      rows: [
+        {
+          ...fixtureRow,
+          band: "match",
+          location: "Lisbon, Portugal",
+          photoUrl: "https://images.example.test/face.jpg",
+          review: reviewRow(fixtureRow.resultId, { profile: null }),
+        },
+      ],
+    });
+
+    const body = sourcingCardsPageResponseSchema.parse(
+      await (await get()).json(),
+    );
+
+    expect(body.rows[0]).toMatchObject({
+      location: "Lisbon, Portugal",
+      photoUrl: "https://images.example.test/face.jpg",
+      review: { profile: null },
+    });
   });
 
   describe("the requirement labels of the run's own version", () => {
@@ -305,7 +330,7 @@ describe("sourcing cards route", () => {
   it("answers 503 rather than a body that is not the contract", async () => {
     mocks.readSourcingCardsPage.mockResolvedValue({
       ...read,
-      pagination: { ...read.pagination, pageSize: 25 },
+      pagination: { ...read.pagination, pageSize: 30 },
     });
 
     const response = await get();

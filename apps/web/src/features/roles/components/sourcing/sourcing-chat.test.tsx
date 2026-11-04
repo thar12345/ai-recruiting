@@ -51,6 +51,14 @@ const importLinkedInProfilesAction = vi.fn<
 
 const pollHold = vi.fn<(pending: boolean) => void>();
 const connection = vi.hoisted(() => ({ lost: false, stalled: false }));
+const liveProgress = vi.hoisted(() => ({
+  value: null as {
+    id: string;
+    progressDetail: string | null;
+    progressLabel: string;
+    updatedAt: string;
+  } | null,
+}));
 
 vi.mock("@/features/roles/sourcing-actions", () => ({
   sendSourcingMessageAction: (
@@ -77,6 +85,9 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
 
 vi.mock("./sourcing-status-poller", () => ({
   useSourcingConnectionLost: () => connection.lost,
+  useSourcingLiveRunCost: () => null,
+  useSourcingLiveTurnProgress: (turnId: string | null) =>
+    liveProgress.value?.id === turnId ? liveProgress.value : null,
   useSourcingPollHold: (pending: boolean) => pollHold(pending),
   useSourcingPollingStalled: () => connection.stalled,
   useSourcingStatusRun: () => undefined,
@@ -177,6 +188,7 @@ const runningTurn = (overrides: Partial<Turn> = {}) =>
 const composerLabel = "Message the sourcing agent";
 
 beforeEach(() => {
+  liveProgress.value = null;
   composerFocus.cancel();
   sendSourcingMessageAction.mockClear();
   sendSourcingMessageAction.mockResolvedValue({ status: "sent" });
@@ -991,6 +1003,46 @@ describe("SourcingChat transcript", () => {
       />,
     );
     expect(screen.getByText("Looking up Ramp…")).toBeInTheDocument();
+  });
+
+  it("shows the progress the poller read for the turn in flight, over the render's", () => {
+    liveProgress.value = {
+      id: "turn-1",
+      progressDetail: "Ramp",
+      progressLabel: "looking_up",
+      updatedAt: "2026-10-14T12:00:09.000Z",
+    };
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [runningTurn({ id: "turn-1", progressLabel: "queued" })],
+        })}
+      />,
+    );
+    expect(screen.getByText("Looking up Ramp…")).toBeInTheDocument();
+    expect(screen.queryByText("Waiting to start…")).toBeNull();
+  });
+
+  it("ignores progress the poller read for another turn", () => {
+    liveProgress.value = {
+      id: "turn-2",
+      progressDetail: null,
+      progressLabel: "searching_web",
+      updatedAt: "2026-10-14T12:00:09.000Z",
+    };
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [runningTurn({ id: "turn-1", progressLabel: "queued" })],
+        })}
+      />,
+    );
+    expect(screen.getByText("Waiting to start…")).toBeInTheDocument();
+    expect(screen.queryByText("Searching the web…")).toBeNull();
   });
 });
 

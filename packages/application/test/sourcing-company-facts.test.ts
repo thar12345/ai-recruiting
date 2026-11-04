@@ -2714,6 +2714,50 @@ describe("ensureCompanyFacts", () => {
       expect(result.budgetExhausted).toBe(true);
     });
 
+    it("admits and dispatches batches strictly one after the other unless a concurrency is asked for", async () => {
+      const events: string[] = [];
+      const store = fakeStore(new Map(), async () => {
+        events.push("admit");
+        await Promise.resolve();
+        return { outcome: "admitted" as const };
+      });
+      const inner = fakeProvider([1, 2, 3, 4, 5].map(snapshot));
+      const provider: CompanyFactsProviderPort = {
+        enrich: inner.enrich,
+        searchByIds: async (companyIds) => {
+          events.push(`start ${companyIds.join(",")}`);
+          for (let tick = 0; tick < 5; tick += 1) await Promise.resolve();
+          events.push(`end ${companyIds.join(",")}`);
+          return inner.searchByIds(companyIds);
+        },
+      };
+
+      await ensureCompanyFacts({
+        claimToken: "token",
+        clock: fakeClock(0),
+        companyIds: ["1", "2", "3", "4", "5"],
+        deadline: new Date(60_000),
+        jobId: "job",
+        planHistory: () => [],
+        provider,
+        runId: "run",
+        snapshotBatchSize: 2,
+        store,
+      });
+
+      expect(events).toEqual([
+        "admit",
+        "start 1,2",
+        "end 1,2",
+        "admit",
+        "start 3,4",
+        "end 3,4",
+        "admit",
+        "start 5",
+        "end 5",
+      ]);
+    });
+
     it("makes no provider call and reports exhaustion when not even one company fits", async () => {
       const store = fakeStore();
       const provider = fakeProvider([snapshot(1)]);

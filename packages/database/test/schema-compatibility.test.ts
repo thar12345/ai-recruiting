@@ -527,8 +527,31 @@ describe("schema compatibility", () => {
     // Full regeneration adds an operator door and preserves worker result shapes;
     // existing runtimes understand its manual-refresh job, so no floor moves.
     // Operator launch recovery is additive; deployed runtimes retain their existing floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104015809");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
+    // The once-per-call suppression revision replaces two web-only reads with
+    // the same signatures and result shapes and raises the planner cost of two
+    // normalisers, so only the head moves.
+    // The page-scoped Candidates read replaces a web-only door in place with the
+    // same signature, rows and counts, so only the head moves.
+    // The persist chunk suppression revision replaces a function with the same
+    // signature and result shape, so only the head moves.
+    // The judgement batch budget replaces a function with the same signature
+    // and the same result and adds an internal helper only the database calls,
+    // so only the head moves.
+    // Chat prompt v26 is template only, in envelope 6, and takes a smaller
+    // input only for a turn pinned to it. A build that predates it reads the
+    // row and sends the full input, which the template treats as not cut, so
+    // only the head moves.
+    // The sending reconciliation revision replaces function bodies and planner
+    // settings behind unchanged signatures and result shapes and adds one index,
+    // so only the head moves.
+    // Dropping three unused Sourcing indexes changes no function, column or
+    // grant, so only the head moves.
+    // The Sourcing card profiles revision is a web-only read. The cards call
+    // it for every page and the card details call it on open, so the web
+    // minimum moves to it; nothing a deployed build calls changed shape, so the
+    // worker minimum and the ledger floor stay put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261104020700");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104020700");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

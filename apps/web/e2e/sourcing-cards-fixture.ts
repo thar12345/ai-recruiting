@@ -81,6 +81,8 @@ export type ExaCardRow = Readonly<{
   company?: string;
   location?: string;
   name: string;
+  /** An https URL the card draws as the candidate's photo. */
+  photoUrl?: string;
   slug: string;
   title?: string;
 }>;
@@ -144,6 +146,7 @@ function profileJson(row: ExaCardRow): Record<string, unknown> {
     location: row.location ?? "Synthetic City, Nowhere",
     observedAt: null,
     pastEmployment: [],
+    ...(row.photoUrl === undefined ? {} : { photoUrl: row.photoUrl }),
     schemaVersion: 5,
     schools: [
       {
@@ -226,7 +229,7 @@ export function exaScoredRow(
     linkedinUrl: `https://www.linkedin.com/in/${row.slug}`,
     matchRank: providerRank,
     matchScore: row.band === "match" ? 90 : 60,
-    photoUrl: null,
+    photoUrl: row.photoUrl ?? null,
     profileJson: profile,
     providerPersonId: `exa-${row.slug}`,
     providerRank,

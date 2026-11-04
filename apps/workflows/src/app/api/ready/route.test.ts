@@ -504,6 +504,7 @@ function databaseHandle(
     reassignEnrollment: vi.fn(),
     resumeMailboxSends: vi.fn(),
     loadSourcingRunReviewFacets: vi.fn(),
+    loadSourcingCardProfiles: vi.fn(),
     loadSourcingVersionRequirementLabels: vi.fn(),
     loadSourcingStatus: vi.fn(),
     recordCandidateStage: vi.fn(),

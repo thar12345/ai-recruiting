@@ -44,6 +44,7 @@ import type {
   LinkedInImportRequestPort,
   LinkedInImportRunPort,
   SourcingReviewFacetsPort,
+  SourcingCardProfilesPort,
   SourcingVersionRequirementLabelsPort,
   SourcingStatusPort,
   CandidateStagePort,
@@ -196,6 +197,7 @@ import {
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createLinkedInImportRepository } from "./linkedin-import-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
+import { createSourcingCardProfilesRepository } from "./sourcing-card-profiles-repository.ts";
 import { createSourcingVersionRequirementLabelsRepository } from "./sourcing-version-requirement-labels-repository.ts";
 import { type SourcingExaRunStore } from "./sourcing-exa-run-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
@@ -394,6 +396,7 @@ export interface Database
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingReviewFacetsPort,
+    SourcingCardProfilesPort,
     SourcingVersionRequirementLabelsPort,
     SourcingStatusPort,
     CandidateStagePort,
@@ -853,6 +856,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingReviewFacets = createSourcingReviewFacetsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingCardProfiles = createSourcingCardProfilesRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3702,6 +3709,14 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
+    },
+    loadSourcingCardProfiles: async (
+      ...arguments_: Parameters<
+        SourcingCardProfilesPort["loadSourcingCardProfiles"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingCardProfiles.loadSourcingCardProfiles(...arguments_);
     },
     loadSourcingVersionRequirementLabels: async (
       ...arguments_: Parameters<
