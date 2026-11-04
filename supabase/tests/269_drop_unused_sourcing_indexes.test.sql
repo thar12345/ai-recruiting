@@ -8,7 +8,7 @@ select plan(15);
 select ok(
   exists (
     select 1 from app.schema_revisions as revision
-    where revision.revision = '20261104020600'
+    where revision.revision = '20261104210600'
       and revision.minimum_runtime_revision = '20261101021046'
       and revision.release_sha is null
   ),
