@@ -2522,16 +2522,28 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261104015809",
   }),
   Object.freeze({
-    filename: "20261104020000_check_suppression_once_in_review_reads.sql",
-    name: "check_suppression_once_in_review_reads",
+    filename: "20261104203823_acknowledge_bounced_attention.sql",
+    name: "acknowledge_bounced_attention",
     statements: Object.freeze(["select 372"]),
-    version: "20261104020000",
+    version: "20261104203823",
   }),
   Object.freeze({
-    filename: "20261104020100_role_candidates_page_scoped_found_by.sql",
-    name: "role_candidates_page_scoped_found_by",
+    filename: "20261104205550_activate_readable_slack_transcripts.sql",
+    name: "activate_readable_slack_transcripts",
     statements: Object.freeze(["select 373"]),
-    version: "20261104020100",
+    version: "20261104205550",
+  }),
+  Object.freeze({
+    filename: "20261104210000_check_suppression_once_in_review_reads.sql",
+    name: "check_suppression_once_in_review_reads",
+    statements: Object.freeze(["select 374"]),
+    version: "20261104210000",
+  }),
+  Object.freeze({
+    filename: "20261104210100_role_candidates_page_scoped_found_by.sql",
+    name: "role_candidates_page_scoped_found_by",
+    statements: Object.freeze(["select 375"]),
+    version: "20261104210100",
   }),
 ]);
 
@@ -4379,7 +4391,7 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261104020100");
+    assert.equal(MAX_SCHEMA_REVISION, "20261104210100");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

@@ -104,6 +104,33 @@ describe("submission card delivery", () => {
     expect(JSON.stringify(posts[1])).not.toContain("Earlier email.");
   });
 
+  it("lays out version 4 emails one line per provider div", async () => {
+    const r = rig();
+    r.store.state = {
+      ...r.store.state,
+      presentation: {
+        version: 4,
+        photoUrl: null,
+        employerName: null,
+        employerLogoUrl: null,
+      },
+      transcript: [
+        {
+          author: "Synthetic Sender",
+          at: submissionFixtureStart.toISOString(),
+          body: "<div>Best,</div><div>Sam Synthetic</div><div>Founder</div>",
+          direction: "outbound",
+        },
+      ],
+    };
+    await r.run();
+    const posts = callsOf(r.slack, "postMessage");
+    expect(posts).toHaveLength(2);
+    expect(JSON.stringify(posts[1])).toContain(
+      JSON.stringify("Best,\nSam Synthetic\nFounder"),
+    );
+  });
+
   it("keeps frozen photos and safe formatted exchanges across duplicate delivery attempts", async () => {
     const r = rig();
     r.store.state = {
