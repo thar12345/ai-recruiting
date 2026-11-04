@@ -179,11 +179,23 @@ turn: `resolve`, `explore_values`, `preview_people`, `find_companies` and
   from open is waited for. A 429's Retry-After (five seconds when it names none) is recorded with
   `private.record_exa_rate_cooldown`. A call is never retried, because Exa has
   no idempotency key.
-- The gate carries no claim fence. The executor writes progress before each
-  lookup, and `private.record_sourcing_chat_turn_progress` fences on the claim
-  token, so a stopped or taken-over turn dispatches no further company lookup
-  after its next lookup. The hosted `web_search` runs inside the OpenAI call and
-  is not fenced before it starts; a round that shows the claim gone ends the turn.
+- The gate carries no claim fence. The executor writes one progress record
+  before a round's lookups, and `private.record_sourcing_chat_turn_progress`
+  fences on the claim token, so a stopped or taken-over turn dispatches no
+  company lookup of that round and no later round. The round's lookups then run
+  concurrently, three at a time, so the gate's spacing and the three admission
+  attempts still hold; their results return in the model's call order. A stop
+  that lands after the fence does not recall the rest of that round: the
+  lookups in flight and those still queued dispatch, up to the ten-lookup cap,
+  and the closing `drafting_proposal` write finds the stop. A lookup that
+  throws stops the round from starting more. The hosted `web_search` runs
+  inside the OpenAI call and is not fenced before it starts; a round that shows
+  the claim gone ends the turn.
+- A lookup counts against the ten-lookup cap in the synchronous step it starts
+  in, before it awaits, so calls running side by side cannot pass the cap
+  together. It gives the count back if the gate will not admit it, so only a
+  call that reaches Exa spends a lookup and a later call of the same round may
+  take its place; a call that starts with the cap full answers `cap_reached`.
 - The caps (ten lookups, two web searches, twelve calls) belong to one attempt.
   A retried turn starts a fresh executor, so its attempts together may spend
   more; the Inngest retry count bounds that.
@@ -199,11 +211,21 @@ turn: `resolve`, `explore_values`, `preview_people`, `find_companies` and
 - The cards an earlier turn showed reach the model as `cardsShown`, plain text
   rendered by `packages/application/src/sourcing-chat-recent-cards.ts` from the
   validated component schema. Each turn is bounded at 1,500 characters and all
-  ten together at 6,000, spent from the newest turn backwards; a cut carries a
+  ten together at 6,000 (1,000 and 3,000 under a prompt that names
+  `jobDescriptionCut`, below), spent from the newest turn backwards; a cut carries a
   truncation marker and a turn with no room reads as an omission marker. A
   company's provider id is left out, so the agent still grounds each company it
   puts in a spec with a lookup of the turn. Only a turn pinned to a prompt whose template names `cardsShown` is sent
   it; an older pin gets the input it was written for.
+- A turn pinned to a prompt whose template names `jobDescriptionCut` (v26) is
+  sent a smaller input: its cards are bounded at 1,000 characters a turn and
+  3,000 together, and once the thread holds a persona the job description is
+  cut to its first 2,000 characters with a `[cut]` marker and
+  `jobDescriptionCut: true`, before a persona exists it is sent whole (bounded
+  at 20,000), and each earlier turn's reply is cut at 1,200 characters. Every
+  tool round replays the whole input, so the cut is what keeps a long job
+  description from being paid for in each round. An older pin gets the input it
+  was written for.
 - The previous provider's calls pass `admit_sourcing_chat_lookup` and the gate
   `app.crust_token_rate_gate`. Credits are recorded as `credits_used_milli`.
 

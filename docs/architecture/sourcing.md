@@ -389,8 +389,12 @@ search left undecided are reachable only from that search. The page lists them
 beside the workspace: `readEarlierCardRuns` in
 `apps/web/src/features/roles/sourcing-data.ts` reads
 `private.load_unfinished_candidate_review_runs` through
-`loadUnfinishedCandidateReviewRuns`, keeps the thread's completed runs other than
-the newest, and counts their pending and skipped candidates. Each becomes an
+`loadUnfinishedCandidateReviewRuns` in one call, `limit` 25 and no
+`beforeRunNumber`. The door lists the whole Role's unfinished runs newest first
+and takes no chat, so the read sees only the Role's 25 newest and keeps those
+that belong to the thread, counting their pending and skipped candidates. The
+view model drops the thread's newest run, whose cards the transcript draws. Each
+remaining run becomes an
 `earlierCards` group on that run's newest status turn, or at the top of the
 transcript when it has none, drawn by `EarlierRunCards` as a collapsed
 "{n} undecided from an earlier search". Nothing is read until it opens: the
@@ -416,23 +420,46 @@ decidable in the words they were judged against.
 1. The page reads the cards after the workspace, because the run comes from it.
    `loadSourcingChatCardsData`
    (`apps/web/src/features/roles/sourcing-chat-cards-data.ts`) reads the first
-   100 rows of the matches band and of the near-miss band, in parallel, through
-   `loadSourcingRunResultsPage`, then each band's review facets through
-   `loadSourcingRunReviewFacets` with profiles (a card shows the saved snapshot's
-   location and, behind a toggle, its experience and education) and, for a
-   checklist run, criteria. A run that never banded its rows is one group of
-   every row. A failed read is `unavailable` and never fails the page.
+   page of the matches band and of the near-miss band, 25 rows each and in
+   parallel, through `loadSourcingRunResultsPage`. For each page it reads, in
+   parallel, the review facets through `loadSourcingRunReviewFacets` without
+   profiles (and, for a checklist run, with criteria) and the card faces through
+   `loadSourcingCardProfiles` and `private.load_sourcing_card_profiles`. That
+   door is web-only and checks the same Member, Role and run scope as the facets
+   door but reads no completeness, suppression or review state. For each result
+   it returns the photo and the location taken from the saved snapshot's JSON,
+   which the adapter re-validates (an https photo of at most 2048 characters, a
+   location of at most 300). The saved profile never rides with a card page: the
+   page and the cards route carry only the face, so a render's size follows the
+   number of cards and not the size of their histories. A run that never banded
+   its rows is one group of every row. A failed read of either door is
+   `unavailable` and never fails the page.
 2. Show more reads the next page of one band through
-   `apps/web/src/app/api/roles/[roleId]/sourcing/cards/route.ts`. It calls
-   `requireActiveMember`, parses the params and the `run`, `thread`, `band` and
-   `page` keys strictly (and an optional `labels=1`), and reads the same two doors.
-   It also returns the run, and with `labels=1` its requirement labels, which an
-   earlier group's first read asks for. It answers 403 for a
+   `apps/web/src/app/api/roles/[roleId]/sourcing/cards/route.ts`. Every page,
+   the first and each Show more, is 25 rows, one of the sizes the results door
+   serves, so a card's place in its list is counted in pages of one size. The
+   route calls `requireActiveMember`, parses the params and the `run`, `thread`,
+   `band` and `page` keys strictly (and an optional `labels=1`), and reads the
+   same three doors. It also returns the run, and with `labels=1` its requirement
+   labels, which an earlier group's first read asks for. It answers 403 for a
    Member the door refuses, 404 for a Role, chat or run outside the Member's
    scope, 400 for a malformed request, 503 when the read fails, and never caches.
    `sourcingCardsPageResponseSchema`
    (`apps/web/src/features/roles/sourcing-cards-contract.ts`) shapes the body, and
    the browser parses it again.
+   A card's experience and education are read when its details first open.
+   `useSourcingCardProfile` fetches
+   `apps/web/src/app/api/roles/[roleId]/sourcing/profile/route.ts` with the `run`
+   and `result` keys, which reads one result through
+   `private.load_sourcing_card_profiles` with the profile included and answers the
+   `sourcingProfileResponseSchema` body. The route calls `requireActiveMember`
+   first, refuses a repeated or unknown key with 400, answers 403 for a Member the
+   door refuses, 404 for a Role, run or result outside the Member's scope or a
+   result with no profile, 503 when the read fails, and never caches. The card
+   shows a loading line while it waits, a note that the profile is unavailable for
+   a 400, 403 or 404 or a profile this build cannot read, and a failure with a
+   Try again button for anything else. The answer is kept while the details close,
+   so reopening them reads nothing.
 3. The component registers its run with `useSourcingStatusRun`, so an evaluating
    run keeps the poller alive and a refresh brings judged rows in, and holds the
    poller while a page is being read. Rows Show more brought are keyed by
@@ -491,6 +518,10 @@ result's image, left out when that is LinkedIn's shared silhouette.
 
 ## Known gaps
 
+- The earlier-runs read is one call over the Role's 25 newest unfinished runs.
+  A chat's older unfinished run beyond that window gets no earlier-cards group,
+  so its undecided people are not reachable from the chat until newer runs
+  finish. A chat-scoped door parameter would remove the window.
 - An import into an Exa chat skips company facts, so a definition requirement
   reads `unverified` on an imported profile. See
   [sourcing-runs.md](sourcing-runs.md).

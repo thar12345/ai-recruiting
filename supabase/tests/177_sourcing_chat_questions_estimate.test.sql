@@ -41,9 +41,10 @@ select is(
   -- signal schema; v21 routes a named place to a pool filter; v22 adds a
   -- job-fit judgement requirement for a type-of-job search; v23 lets code
   -- narrow the pool by a named employer; v24 answers in the search-provider
-  -- envelope; v25 warns when a requirement may leave people unconfirmed.
-  '25',
-  'prompt v25 is the sole active sourcing chat turn prompt'
+  -- envelope; v25 warns when a requirement may leave people unconfirmed; v26 sends a
+  -- smaller input once a persona exists.
+  '26',
+  'prompt v26 is the sole active sourcing chat turn prompt'
 );
 
 -- ---------------------------------------------------------------------------

@@ -44,7 +44,7 @@ function readQuery(url: string) {
 
 /**
  * One page of one band of a run's candidate cards, for the chat's "Show more".
- * It is the read the page makes for the first hundred, through the same Member-
+ * It is the read the page makes for the first page, through the same Member-
  * and Role-scoped doors, so a Member sees here exactly what the chat shows.
  * It is read-only and answers with stored state: no provider is called.
  */

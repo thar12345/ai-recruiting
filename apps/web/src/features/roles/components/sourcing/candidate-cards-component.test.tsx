@@ -16,6 +16,7 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
   rejectCandidateFromResultsAction: mocks.reject,
 }));
 
+import { sourcingCardsPageSize } from "@/features/roles/sourcing-cards-contract";
 import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
 import type {
   SourcingResultsPaginationView,
@@ -128,11 +129,11 @@ function pagination(
     hasNext: shown < totalCount,
     hasPrevious: page > 1,
     page,
-    pageSize: 100,
+    pageSize: sourcingCardsPageSize,
     rangeEnd: shown,
     rangeStart: shown === 0 ? 0 : 1,
     totalCount,
-    totalPages: Math.ceil(totalCount / 100),
+    totalPages: Math.ceil(totalCount / sourcingCardsPageSize),
   };
 }
 
@@ -702,7 +703,7 @@ describe("CandidateCardsComponent", () => {
         contextBand: "match",
         contextView: "cards",
         contextPage: "1",
-        contextPageSize: "100",
+        contextPageSize: "25",
         contextOrdinalOnPage: "2",
         contextReview: "all",
         contextTier: "all",
@@ -990,7 +991,7 @@ describe("Show more beside the server's own render", () => {
         const base = band === "match" ? 100 * number : 5_000 + 100 * number;
         return answer(
           page(band as "match" | "near_miss", [card(base, band as "match")], {
-            pagination: pagination(300, 100 * number, number),
+            pagination: pagination(300, sourcingCardsPageSize * number, number),
           }),
         );
       });
@@ -1049,7 +1050,11 @@ describe("Show more beside the server's own render", () => {
           resolvers.get(`${band}:${String(number)}`)!(
             answer(
               page(band, [card(base, band)], {
-                pagination: pagination(300, 100 * number, number),
+                pagination: pagination(
+                  300,
+                  sourcingCardsPageSize * number,
+                  number,
+                ),
               }),
             ),
           );
@@ -1125,7 +1130,13 @@ describe("Show more beside the server's own render", () => {
                 band as "match",
               ),
             ],
-            { pagination: pagination(300, 100 * number, number) },
+            {
+              pagination: pagination(
+                300,
+                sourcingCardsPageSize * number,
+                number,
+              ),
+            },
           ),
         );
       });

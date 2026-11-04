@@ -162,6 +162,46 @@ describe("toSourcingResultsView", () => {
     expect(withoutFacets.rows[0]?.review).toBeNull();
   });
 
+  it("fills each row's photo and location from the faces read by result id, and nulls where none names it (PRO-505)", () => {
+    const face = {
+      location: "Lisbon, Portugal",
+      photoUrl: "https://images.example.test/face.jpg",
+      resultId,
+    };
+    const named = toSourcingResultsView(
+      pageResult,
+      null,
+      new Map([[resultId, face]]),
+    );
+    const other = toSourcingResultsView(
+      pageResult,
+      null,
+      new Map([
+        [
+          "88888888-8888-4888-8888-888888888888",
+          { ...face, resultId: "88888888-8888-4888-8888-888888888888" },
+        ],
+      ]),
+    );
+    const withoutFaces = toSourcingResultsView(pageResult);
+    if (
+      named.outcome !== "loaded" ||
+      other.outcome !== "loaded" ||
+      withoutFaces.outcome !== "loaded"
+    ) {
+      throw new Error("unreachable");
+    }
+    expect(named.rows[0]).toMatchObject({
+      location: "Lisbon, Portugal",
+      photoUrl: "https://images.example.test/face.jpg",
+    });
+    expect(other.rows[0]).toMatchObject({ location: null, photoUrl: null });
+    expect(withoutFaces.rows[0]).toMatchObject({
+      location: null,
+      photoUrl: null,
+    });
+  });
+
   it("turns a stored decision into ISO time and splits feedback into reason and note (PRO-329)", () => {
     expect(toSourcingResultsReviewRowView(facet).decision).toEqual({
       action: "reject",

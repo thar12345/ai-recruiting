@@ -19,7 +19,6 @@
     "@provena/domain": "workspace:*",
     "@prisma/adapter-pg": "7.10.0",
     "@prisma/client": "7.10.0",
-    "@vercel/functions": "3.9.9",
     "pg": "8.23.0",
     "server-only": "0.0.1"
   },
