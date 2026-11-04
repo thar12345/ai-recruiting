@@ -36,6 +36,7 @@ export {
   composeTranscriptMessages,
   composeFormattedTranscriptMessages,
   composeReadableTranscriptMessages,
+  composeMailClientTranscriptMessages,
   type TranscriptMessagesInput,
 } from "./transcript.ts";
 export {
