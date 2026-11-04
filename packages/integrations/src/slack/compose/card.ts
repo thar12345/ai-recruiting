@@ -1,5 +1,4 @@
 import { slackApproveActionId, slackPassActionId } from "@provena/contracts";
-import type { SlackSubmissionDelivery } from "@provena/application";
 import type { SlackDecisionKind } from "@provena/domain";
 
 import {
@@ -15,6 +14,16 @@ import {
 } from "./block-kit.ts";
 
 /**
+ * The card's images, given to Slack as these exact URLs. A frozen delivery
+ * presentation and Submit's preview both satisfy it.
+ */
+export type SubmissionCardVisuals = Readonly<{
+  photoUrl: string | null;
+  employerName: string | null;
+  employerLogoUrl: string | null;
+}>;
+
+/**
  * The candidate card as V1-CLI-1 draws it. One body serves the pending,
  * decided and withdrawn states: the facts are the same and only the last
  * block changes, so a client reads a decision on the card they pressed.
@@ -25,7 +34,7 @@ export type SubmissionCardInput = Readonly<{
   candidateName: string;
   /** Omitted from the card when null; a missing headline is not a blank line. */
   headline: string | null;
-  presentation?: SlackSubmissionDelivery["presentation"];
+  presentation?: SubmissionCardVisuals | null;
   note: string;
   linkedinUrl: string | null;
 }>;

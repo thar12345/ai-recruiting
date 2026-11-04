@@ -12,7 +12,7 @@ select plan(18);
 set local track_functions = 'all';
 
 create function pg_temp.sid(n integer) returns uuid language sql immutable as $fn$
-  select ('26500000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
+  select ('26600000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
 $fn$;
 
 create function pg_temp.exa_row(
@@ -39,7 +39,7 @@ $fn$;
 select ok(
   exists (
     select 1 from app.schema_revisions as revision
-    where revision.revision = '20261104210200'
+    where revision.revision = '20261104233200'
       and revision.minimum_runtime_revision = '20261101021046'
       and revision.release_sha is null
   ),

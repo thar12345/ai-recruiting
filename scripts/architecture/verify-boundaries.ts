@@ -198,6 +198,17 @@ async function main() {
       },
       {
         allowed: false,
+        name: "Slack image check outside its server composition",
+        source: 'import "@provena/integrations/slack/image-check";',
+      },
+      {
+        allowed: false,
+        name: "dynamic Slack image check outside its server composition",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/slack/image-check");',
+      },
+      {
+        allowed: false,
         name: "dynamic credentialless execution outside server composition",
         ruleId: "no-restricted-syntax",
         source: 'void import("@provena/integrations/jd-extraction");',
@@ -275,6 +286,26 @@ async function main() {
         allowed: false,
         name: "production testkit",
         source: 'import "@provena/testkit";',
+      },
+    ]);
+
+    await verifyEslintCases(webEslint, "src/server/slack-card-image-check.ts", [
+      {
+        allowed: true,
+        name: "Slack image check server composition",
+        source: 'import "@provena/integrations/slack/image-check";',
+      },
+      {
+        allowed: false,
+        name: "JD extraction in the Slack image check composition",
+        source: 'import "@provena/integrations/jd-extraction";',
+      },
+      {
+        allowed: false,
+        name: "Slack image check re-export",
+        ruleId: "no-restricted-syntax",
+        source:
+          'export { createSlackImageChecker } from "@provena/integrations/slack/image-check";',
       },
     ]);
 

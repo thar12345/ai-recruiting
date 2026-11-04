@@ -46,9 +46,19 @@ const webIntegrationSubpaths = "[^/]+/ingress|slack/(?:interactive|compose)";
 const webIntegrationSubpathsSelector =
   "[^/]+\\/ingress|slack\\/(?:interactive|compose)";
 
-function webRestrictedDynamicImports(allowJdExtraction) {
-  const integrationModulePattern = allowJdExtraction
-    ? `/^@provena\\/integrations(?:$|\\/(?!(?:${webIntegrationSubpathsSelector}|jd-extraction)$))/`
+// A server-only adapter is reachable from exactly one designated server
+// composition file, named by its subpath in selector and plain regex forms.
+const designatedServerAdapters = Object.freeze({
+  jdExtraction: { plain: "jd-extraction", selector: "jd-extraction" },
+  slackImageCheck: {
+    plain: "slack/image-check",
+    selector: "slack\\/image-check",
+  },
+});
+
+function webRestrictedDynamicImports(designated) {
+  const integrationModulePattern = designated
+    ? `/^@provena\\/integrations(?:$|\\/(?!(?:${webIntegrationSubpathsSelector}|${designated.selector})$))/`
     : `/^@provena\\/integrations(?:$|\\/(?!(?:${webIntegrationSubpathsSelector})$))/`;
   const message =
     "Dynamic integration imports must use a reviewed web subpath and server-only composition boundary.";
@@ -75,9 +85,9 @@ function webRestrictedDynamicImports(allowJdExtraction) {
   ];
 }
 
-function webRestrictedImports(allowJdExtraction) {
-  const integrationSubpaths = allowJdExtraction
-    ? `^@provena/integrations/(?!(?:${webIntegrationSubpaths}|jd-extraction)$)`
+function webRestrictedImports(designated) {
+  const integrationSubpaths = designated
+    ? `^@provena/integrations/(?!(?:${webIntegrationSubpaths}|${designated.plain})$)`
     : `^@provena/integrations/(?!(?:${webIntegrationSubpaths})$)`;
 
   return [
@@ -203,10 +213,10 @@ const eslintConfig = defineConfig([
       "src/test/**",
     ],
     rules: {
-      "no-restricted-imports": webRestrictedImports(false),
+      "no-restricted-imports": webRestrictedImports(null),
       "no-restricted-syntax": [
         "error",
-        ...webRestrictedDynamicImports(false),
+        ...webRestrictedDynamicImports(null),
         ...integrationReexportRestrictions,
       ],
     },
@@ -229,25 +239,34 @@ const eslintConfig = defineConfig([
       ],
       "no-restricted-syntax": [
         "error",
-        ...webRestrictedDynamicImports(false),
+        ...webRestrictedDynamicImports(null),
         ...integrationReexportRestrictions,
         ...catalogBackedCopyRestrictions,
       ],
     },
   },
-  {
-    files: ["src/server/job-description-resolver.ts"],
+  ...[
+    [
+      "src/server/job-description-resolver.ts",
+      designatedServerAdapters.jdExtraction,
+    ],
+    [
+      "src/server/slack-card-image-check.ts",
+      designatedServerAdapters.slackImageCheck,
+    ],
+  ].map(([file, designated]) => ({
+    files: [file],
     ignores: ["src/**/*.test.{ts,tsx}", "src/**/*.spec.{ts,tsx}"],
     rules: {
-      "no-restricted-imports": webRestrictedImports(true),
+      "no-restricted-imports": webRestrictedImports(designated),
       "no-restricted-syntax": [
         "error",
-        ...webRestrictedDynamicImports(true),
+        ...webRestrictedDynamicImports(designated),
         ...integrationReexportRestrictions,
         ...catalogBackedCopyRestrictions,
       ],
     },
-  },
+  })),
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
