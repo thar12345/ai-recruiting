@@ -3,6 +3,7 @@ import {
   sourcingChecklistEvidenceV6Schema,
   sourcingChecklistEvidenceV7Schema,
   sourcingProfileJudgementVerdicts,
+  sourcingResultsPageSizeSchema,
   sourcingRunResultEligibilities,
   sourcingSignalScoreFactsSchema,
   type SourcingChecklistEvidence,
@@ -30,6 +31,12 @@ import type {
 const uuid = z.uuid();
 const timestamp = z.iso.datetime({ offset: true });
 const verdict = z.enum(sourcingProfileJudgementVerdicts);
+const httpsUrl = z
+  .string()
+  .max(2048)
+  .refine(
+    (value) => URL.canParse(value) && new URL(value).protocol === "https:",
+  );
 
 const decisionSchema = z.strictObject({
   action: z.enum(["approve", "reject"]),
@@ -117,16 +124,12 @@ const cardRowSchema = z.strictObject({
   fullyScored: z.boolean(),
   headline: z.string().max(500).nullable(),
   judgementPending: z.number().int().min(0),
-  linkedinUrl: z
-    .string()
-    .max(2048)
-    .refine(
-      (value) => URL.canParse(value) && new URL(value).protocol === "https:",
-    )
-    .nullable(),
+  linkedinUrl: httpsUrl.nullable(),
+  location: z.string().max(300).nullable(),
   matchRank: z.number().int(),
   matchScore: z.number().nullable(),
   notFullyScored: z.boolean(),
+  photoUrl: httpsUrl.nullable(),
   providerRank: z.number().int(),
   rankingReason: z.string().max(2_000).nullable(),
   resultId: uuid,
@@ -141,7 +144,7 @@ const paginationSchema = z.strictObject({
   hasNext: z.boolean(),
   hasPrevious: z.boolean(),
   page: z.number().int().min(1),
-  pageSize: z.literal(100),
+  pageSize: sourcingResultsPageSizeSchema,
   rangeEnd: z.number().int().min(0),
   rangeStart: z.number().int().min(0),
   totalCount: z.number().int().min(0),
@@ -206,8 +209,20 @@ export const sourcingCardsBands = ["match", "near_miss", "all"] as const;
 export type SourcingCardsBand = (typeof sourcingCardsBands)[number];
 
 /** Every page reads this many cards; a group shows its first page and adds the
- * next with Show more. */
-export const sourcingCardsPageSize = 100;
+ * next with Show more. One size serves both, because Show more asks for the
+ * next page number and the cards' ordinals are counted in pages of this size.
+ * A card's face is read with the page, so the page is kept small. */
+export const sourcingCardsPageSize = 25;
+
+/** Where a card's saved profile is read when its details open. */
+export function sourcingCardProfilePath(
+  roleId: string,
+  runId: string,
+  resultId: string,
+): string {
+  const query = new URLSearchParams({ result: resultId, run: runId });
+  return `/api/roles/${roleId}/sourcing/profile?${query.toString()}`;
+}
 
 export const sourcingCardsPageResponseSchema = z.strictObject({
   band: z.enum(sourcingCardsBands),
@@ -218,7 +233,9 @@ export const sourcingCardsPageResponseSchema = z.strictObject({
     .record(z.string().min(1).max(200), z.string().max(500))
     .nullable(),
   review: reviewRunSchema,
-  rows: z.array(cardRowSchema).max(sourcingCardsPageSize),
+  // The widest page the results door serves, so a page of any accepted size
+  // parses.
+  rows: z.array(cardRowSchema).max(100),
   run: runSchema,
 });
 

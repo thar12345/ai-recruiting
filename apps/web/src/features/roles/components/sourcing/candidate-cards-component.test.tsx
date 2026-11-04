@@ -702,7 +702,7 @@ describe("CandidateCardsComponent", () => {
         contextBand: "match",
         contextView: "cards",
         contextPage: "1",
-        contextPageSize: "100",
+        contextPageSize: "25",
         contextOrdinalOnPage: "2",
         contextReview: "all",
         contextTier: "all",

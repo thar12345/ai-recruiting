@@ -1,11 +1,15 @@
 import "server-only";
 
 import {
+  loadSourcingCardProfiles,
   loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets,
   loadSourcingVersionRequirementLabels,
 } from "@provena/application";
-import type { SourcingReviewFacetsRow } from "@provena/application";
+import type {
+  SourcingCardFace,
+  SourcingReviewFacetsRow,
+} from "@provena/application";
 import type { SourcingResultsBandFilter } from "@provena/contracts";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -25,7 +29,7 @@ import {
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
-/** One band of a run's cards: the first hundred rows, and what is left. */
+/** One band of a run's cards: the first page of rows, and what is left. */
 export type SourcingChatCardsGroup = Readonly<{
   pagination: SourcingResultsPaginationView;
   rows: readonly SourcingResultsRowView[];
@@ -89,12 +93,14 @@ export type SourcingCardsPageRead =
   | Readonly<{ ok: false; refusal: SourcingCardsPageRefusal }>;
 
 /**
- * One page of one band of a run's results with each row's review state, read
- * through the Member- and Role-scoped doors. Profiles come with the rows (a card
- * shows its location and an expandable history from the saved snapshot), and
- * judged criteria only for a checklist run, whose verdict chips a Member can
- * correct. A page is at most 100 rows, which is also the most the facets door
- * takes. Provider calls never happen here: both doors read stored state.
+ * One page of one band of a run's results with each row's review state and
+ * card face, read through the Member- and Role-scoped doors. The saved profile
+ * stays in the database: a card's face needs only its photo and location, which
+ * a slim door reads, and its experience and education are read when a Member
+ * opens the card's details. Judged criteria come only for a checklist run,
+ * whose verdict chips a Member can correct. A page is at most 100 rows, which
+ * is also the most either door takes. Provider calls never happen here: every
+ * door reads stored state.
  */
 export async function readSourcingCardsPage(
   database: Database,
@@ -130,31 +136,50 @@ export async function readSourcingCardsPage(
           : ("not_found" as const),
     });
   }
-  const facets = await loadSourcingRunReviewFacets(database, {
-    actorAuthUserId: actor.authUserId,
-    actorMemberId: actor.id,
-    includeCriteria: result.run.kind === "checklist",
-    includeProfiles: true,
-    resultIds: result.rows.map((row) => row.resultId),
-    roleId: input.roleId,
-    runId: result.run.id,
-  });
-  if (facets.outcome === "actor_forbidden") {
-    return Object.freeze({ ok: false as const, refusal: "forbidden" as const });
+  const resultIds = result.rows.map((row) => row.resultId);
+  const [facets, faces] = await Promise.all([
+    loadSourcingRunReviewFacets(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      includeCriteria: result.run.kind === "checklist",
+      includeProfiles: false,
+      resultIds,
+      roleId: input.roleId,
+      runId: result.run.id,
+    }),
+    loadSourcingCardProfiles(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      includeProfile: false,
+      resultIds,
+      roleId: input.roleId,
+      runId: result.run.id,
+    }),
+  ]);
+  for (const read of [facets, faces]) {
+    if (read.outcome === "actor_forbidden") {
+      return Object.freeze({
+        ok: false as const,
+        refusal: "forbidden" as const,
+      });
+    }
+    if (read.outcome === "role_not_found" || read.outcome === "run_not_found") {
+      return Object.freeze({
+        ok: false as const,
+        refusal: "not_found" as const,
+      });
+    }
   }
-  if (
-    facets.outcome === "role_not_found" ||
-    facets.outcome === "run_not_found"
-  ) {
-    return Object.freeze({ ok: false as const, refusal: "not_found" as const });
-  }
-  if (facets.outcome !== "loaded") {
+  if (facets.outcome !== "loaded" || faces.outcome !== "loaded") {
     return Object.freeze({ ok: false as const, refusal: "failed" as const });
   }
   const rowsById: ReadonlyMap<string, SourcingReviewFacetsRow> = new Map(
     facets.rows.map((row) => [row.resultId, row]),
   );
-  const view = toSourcingResultsView(result, rowsById);
+  const facesById: ReadonlyMap<string, SourcingCardFace> = new Map(
+    faces.rows.map((row) => [row.resultId, row]),
+  );
+  const view = toSourcingResultsView(result, rowsById, facesById);
   if (view.outcome !== "loaded") {
     return Object.freeze({ ok: false as const, refusal: "failed" as const });
   }
@@ -245,7 +270,7 @@ export function versionOfRows(
 }
 
 /**
- * The first hundred of a run's cards per band. A banded run reads its matches
+ * The first page of a run's cards per band. A banded run reads its matches
  * and its near misses together; one that never banded its rows reads every row as
  * a single group. `banded` is the caller's guess from the counts it already
  * holds, and the first read corrects a wrong one at the cost of one more read.

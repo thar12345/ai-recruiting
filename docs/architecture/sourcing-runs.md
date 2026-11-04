@@ -480,6 +480,10 @@ spends nothing more once the step in flight ends.
 - Facets come from `private.load_sourcing_run_review_facets` through
   `packages/application/src/sourcing-review-facets.ts`. Dispositions are
   `pending`, `approved`, `rejected`, `skipped`, `not_reviewable`.
+- A card's photo and location, and on request its saved profile, come from
+  `private.load_sourcing_card_profiles` through
+  `packages/application/src/sourcing-card-profiles.ts`: a web-only door with the
+  facets door's scope checks that reads only the named results' snapshots.
 - Approve and reject are in `packages/application/src/candidate-review.ts` and
   `packages/database/src/candidate-review-repository.ts`. Commands carry fence
   operands: run, result, Candidacy, snapshot, strategy version, expected lock
