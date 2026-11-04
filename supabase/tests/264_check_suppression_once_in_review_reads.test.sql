@@ -18,7 +18,7 @@ select plan(37);
 -- ---------------------------------------------------------------------------
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261104210000'
+  where revision.revision = '20261104233000'
     and revision.minimum_runtime_revision = '20261101021046'
     and revision.release_sha is null),
   'the once-per-call suppression revision keeps the previous runtime floor');
@@ -69,29 +69,29 @@ select is((select p.procost::integer from pg_catalog.pg_proc as p
 -- ---------------------------------------------------------------------------
 
 grant provena_web to postgres with inherit false, set true;
-insert into auth.users(id) values ('00000000-0000-4000-8000-000000026301');
+insert into auth.users(id) values ('00000000-0000-4000-8000-000000026401');
 set local role provena_migrator;
 insert into app.members(id,auth_user_id,email,display_name) values
-  ('00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301','once-263@example.test','Once Reviewer');
+  ('00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401','once-264@example.test','Once Reviewer');
 insert into app.companies(id,name,slug,time_zone,created_by_member_id) values
-  ('00000000-0000-4000-8000-000000026321','Once Co','once-co-263','UTC','00000000-0000-4000-8000-000000026311'),
-  ('00000000-0000-4000-8000-000000026322','Other Once Co','other-once-co-263','UTC','00000000-0000-4000-8000-000000026311');
+  ('00000000-0000-4000-8000-000000026421','Once Co','once-co-264','UTC','00000000-0000-4000-8000-000000026411'),
+  ('00000000-0000-4000-8000-000000026422','Other Once Co','other-once-co-264','UTC','00000000-0000-4000-8000-000000026411');
 insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values
-  ('00000000-0000-4000-8000-000000026331','00000000-0000-4000-8000-000000026321','Once Role','active','UTC','00000000-0000-4000-8000-000000026311');
+  ('00000000-0000-4000-8000-000000026431','00000000-0000-4000-8000-000000026421','Once Role','active','UTC','00000000-0000-4000-8000-000000026411');
 insert into app.role_brains(id,role_id) values
-  ('00000000-0000-4000-8000-000000026341','00000000-0000-4000-8000-000000026331');
+  ('00000000-0000-4000-8000-000000026441','00000000-0000-4000-8000-000000026431');
 insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id) values
-  ('00000000-0000-4000-8000-000000026351','00000000-0000-4000-8000-000000026341',1,'human_edit',1,'once-v1','{}','00000000-0000-4000-8000-000000026311');
-update app.role_brains set current_version_id='00000000-0000-4000-8000-000000026351',latest_approved_version_id='00000000-0000-4000-8000-000000026351'
-where id='00000000-0000-4000-8000-000000026341';
+  ('00000000-0000-4000-8000-000000026451','00000000-0000-4000-8000-000000026441',1,'human_edit',1,'once-v1','{}','00000000-0000-4000-8000-000000026411');
+update app.role_brains set current_version_id='00000000-0000-4000-8000-000000026451',latest_approved_version_id='00000000-0000-4000-8000-000000026451'
+where id='00000000-0000-4000-8000-000000026441';
 insert into app.strategies(id,role_id) values
-  ('00000000-0000-4000-8000-000000026361','00000000-0000-4000-8000-000000026331');
+  ('00000000-0000-4000-8000-000000026461','00000000-0000-4000-8000-000000026431');
 insert into app.strategy_versions(id,strategy_id,version_number,source,role_brain_version_id,filters_json,filters_display_text,criteria_display_text,change_reason,created_by_member_id) values
-  ('00000000-0000-4000-8000-000000026371','00000000-0000-4000-8000-000000026361',1,'human_edit','00000000-0000-4000-8000-000000026351',
+  ('00000000-0000-4000-8000-000000026471','00000000-0000-4000-8000-000000026461',1,'human_edit','00000000-0000-4000-8000-000000026451',
    '{"filters":[{"field":"current_title","mode":"include","values":["Engineer"],"companyIds":null,"min":null,"max":null,"radiusKm":null}],"ranking":[],"sort":"stable"}',
-   'Engineer','None','Once fixture','00000000-0000-4000-8000-000000026311');
-update app.strategies set current_version_id='00000000-0000-4000-8000-000000026371',latest_approved_version_id='00000000-0000-4000-8000-000000026371'
-where id='00000000-0000-4000-8000-000000026361';
+   'Engineer','None','Once fixture','00000000-0000-4000-8000-000000026411');
+update app.strategies set current_version_id='00000000-0000-4000-8000-000000026471',latest_approved_version_id='00000000-0000-4000-8000-000000026471'
+where id='00000000-0000-4000-8000-000000026461';
 
 create function pg_temp.p503_rows(p_prefix text, p_count integer)
 returns jsonb language sql as $function$
@@ -114,8 +114,8 @@ returns text language sql as $function$
       t.row_json->>'approvedCount',t.row_json->>'rejectedCount',t.row_json->>'unavailableCount',
       t.row_json->>'storedCount',t.row_json->>'entryPass',t.row_json->>'entryResultId')
     from private.load_unfinished_candidate_review_runs(
-      '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301',
-      '00000000-0000-4000-8000-000000026331',null,25) as t
+      '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401',
+      '00000000-0000-4000-8000-000000026431',null,25) as t
     where t.row_json->>'runId' = p_run::text),'absent');
 $function$;
 
@@ -124,8 +124,8 @@ create function pg_temp.p503_facets_run(p_run uuid, p_ids uuid[])
 returns text language sql as $function$
   select coalesce((select t.run_json->>'undecidedCount'||':'||(t.run_json->>'unavailableCount')
     from private.load_sourcing_run_review_facets(
-      '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301',
-      '00000000-0000-4000-8000-000000026331',p_run,p_ids,false,false) as t
+      '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401',
+      '00000000-0000-4000-8000-000000026431',p_run,p_ids,false,false) as t
     where t.run_json is not null),'absent');
 $function$;
 
@@ -135,8 +135,8 @@ returns text language sql as $function$
   select coalesce(pg_catalog.string_agg((t.row_json->>'reviewable')||'/'||coalesce(t.row_json->>'unavailableReason','-'),
     ',' order by t.ord),'none')
   from private.load_sourcing_run_review_facets(
-    '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301',
-    '00000000-0000-4000-8000-000000026331',p_run,p_ids,false,false) with ordinality as t(outcome,run_json,row_json,ord)
+    '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401',
+    '00000000-0000-4000-8000-000000026431',p_run,p_ids,false,false) with ordinality as t(outcome,run_json,row_json,ord)
   where t.row_json is not null;
 $function$;
 
@@ -146,8 +146,8 @@ returns text language sql as $function$
     coalesce(pg_catalog.string_agg(t.row_json->>'runNumber',',' order by t.ord) filter (where t.row_json is not null),'none')||':'||
     coalesce(pg_catalog.bool_or(t.has_more)::text,'null')
   from private.load_unfinished_candidate_review_runs(
-    '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301',
-    '00000000-0000-4000-8000-000000026331',p_before,p_limit) with ordinality as t(outcome,row_json,has_more,ord);
+    '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401',
+    '00000000-0000-4000-8000-000000026431',p_before,p_limit) with ordinality as t(outcome,row_json,has_more,ord);
 $function$;
 
 grant execute on function pg_temp.p503_run(uuid) to provena_web;
@@ -157,8 +157,8 @@ grant execute on function pg_temp.p503_page(bigint,integer) to provena_web;
 
 -- Run X: nine undecided people.
 select job_id,run_id from private.request_sourcing_run(
-  '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301',
-  '00000000-0000-4000-8000-000000026331','00000000-0000-4000-8000-000000026371',
+  '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401',
+  '00000000-0000-4000-8000-000000026431','00000000-0000-4000-8000-000000026471',
   null,300,null,'once-run-x',pg_catalog.gen_random_uuid()) \gset x_
 select claim_token from private.claim_sourcing_run(:'x_job_id'::uuid) \gset x_claim_
 select outcome from private.persist_sourcing_run_chunk(:'x_job_id'::uuid,:'x_claim_claim_token'::uuid,pg_temp.p503_rows('p503x',9)) \gset x_chunk_
@@ -195,40 +195,40 @@ insert into app.contact_methods(person_id,kind,classification,value,normalized_v
 -- Rank 1: suppressed by Person. Rank 5: a Person suppression that is revoked
 -- below. Rank 6: a Person suppression in another Company.
 insert into app.company_suppressions(id,company_id,person_id,display_name,reason,source_type,created_by_actor_kind) values
-  ('00000000-0000-4000-8000-000000026391','00000000-0000-4000-8000-000000026321',:'xperson1'::uuid,'Once X1','manual','test','system'),
-  ('00000000-0000-4000-8000-000000026392','00000000-0000-4000-8000-000000026321',:'xperson5'::uuid,'Once X5','manual','test','system'),
-  ('00000000-0000-4000-8000-000000026393','00000000-0000-4000-8000-000000026322',:'xperson6'::uuid,'Once X6','manual','test','system');
-update app.company_suppressions set is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026311'
-where id='00000000-0000-4000-8000-000000026392';
+  ('00000000-0000-4000-8000-000000026491','00000000-0000-4000-8000-000000026421',:'xperson1'::uuid,'Once X1','manual','test','system'),
+  ('00000000-0000-4000-8000-000000026492','00000000-0000-4000-8000-000000026421',:'xperson5'::uuid,'Once X5','manual','test','system'),
+  ('00000000-0000-4000-8000-000000026493','00000000-0000-4000-8000-000000026422',:'xperson6'::uuid,'Once X6','manual','test','system');
+update app.company_suppressions set is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026411'
+where id='00000000-0000-4000-8000-000000026492';
 
 set local role provena_web;
 -- Rank 2: LinkedIn identifier only, in another accepted spelling.
 select outcome,suppression_id from private.apply_company_suppression(
-  '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301','00000000-0000-4000-8000-000000026321',
+  '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401','00000000-0000-4000-8000-000000026421',
   'Once X2','manual','manual',
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('kind','linkedin_url','rawValue','http://linkedin.com/in/P503X-2/?x=1','normalizedValue',:'x2_linkedin'::text)),
   pg_catalog.now(),pg_catalog.gen_random_uuid()) \gset s2_
 -- Rank 3: LinkedIn identifier only, through the mobile-web path and a fragment.
 select outcome,suppression_id from private.apply_company_suppression(
-  '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301','00000000-0000-4000-8000-000000026321',
+  '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401','00000000-0000-4000-8000-000000026421',
   'Once X3','manual','manual',
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('kind','linkedin_url','rawValue','https://www.linkedin.com/mwlite/in/p503x-3#frag','normalizedValue',:'x3_linkedin'::text)),
   pg_catalog.now(),pg_catalog.gen_random_uuid()) \gset s3_
 -- Rank 4: email identifier only.
 select outcome,suppression_id from private.apply_company_suppression(
-  '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301','00000000-0000-4000-8000-000000026321',
+  '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401','00000000-0000-4000-8000-000000026421',
   'Once X4','manual','manual',
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('kind','email','rawValue','p503.four@example.test','normalizedValue',:'x4_email'::text)),
   pg_catalog.now(),pg_catalog.gen_random_uuid()) \gset s4_
 -- Rank 7: LinkedIn identifier suppressed in another Company only.
 select outcome,suppression_id from private.apply_company_suppression(
-  '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301','00000000-0000-4000-8000-000000026322',
+  '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401','00000000-0000-4000-8000-000000026422',
   'Once X7','manual','manual',
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('kind','linkedin_url','rawValue','https://www.linkedin.com/in/p503x-7','normalizedValue',:'x7_linkedin'::text)),
   pg_catalog.now(),pg_catalog.gen_random_uuid()) \gset s7_
 -- Rank 8: LinkedIn identifier suppression that is revoked below.
 select outcome,suppression_id from private.apply_company_suppression(
-  '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301','00000000-0000-4000-8000-000000026321',
+  '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401','00000000-0000-4000-8000-000000026421',
   'Once X8','manual','manual',
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('kind','linkedin_url','rawValue','HTTPS://LinkedIn.com/in/p503x-8/','normalizedValue',:'x8_linkedin'::text)),
   pg_catalog.now(),pg_catalog.gen_random_uuid()) \gset s8_
@@ -237,19 +237,19 @@ set local role provena_migrator;
 -- the identifier can match. Revoke rank 8's suppression.
 update app.company_suppressions set person_id=null
 where id in (:'s2_suppression_id'::uuid,:'s3_suppression_id'::uuid,:'s4_suppression_id'::uuid);
-update app.company_suppressions set person_id=null,is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026311'
+update app.company_suppressions set person_id=null,is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026411'
 where id=:'s8_suppression_id'::uuid;
 select is(:'s2_outcome'||':'||:'s3_outcome'||':'||:'s4_outcome'||':'||:'s7_outcome'||':'||:'s8_outcome','created:created:created:created:created',
   'the identifier suppressions are written by the real door');
 select is((select pg_catalog.count(*)::text||':'||pg_catalog.count(*) filter (where s.person_id is null)::text
     from app.company_suppressions s
-    where s.company_id='00000000-0000-4000-8000-000000026321' and s.is_active),
+    where s.company_id='00000000-0000-4000-8000-000000026421' and s.is_active),
   '4:3','four active suppressions: one by Person and three by identifier alone');
 
 -- Run Y: two undecided people, both suppressed by identifier alone.
 select job_id,run_id from private.request_sourcing_run(
-  '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301',
-  '00000000-0000-4000-8000-000000026331','00000000-0000-4000-8000-000000026371',
+  '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401',
+  '00000000-0000-4000-8000-000000026431','00000000-0000-4000-8000-000000026471',
   null,300,null,'once-run-y',pg_catalog.gen_random_uuid()) \gset y_
 select claim_token from private.claim_sourcing_run(:'y_job_id'::uuid) \gset y_claim_
 select outcome from private.persist_sourcing_run_chunk(:'y_job_id'::uuid,:'y_claim_claim_token'::uuid,pg_temp.p503_rows('p503y',2)) \gset y_chunk_
@@ -263,12 +263,12 @@ insert into app.contact_methods(person_id,kind,classification,value,normalized_v
   (:'yperson1'::uuid,'email','personal','P503.YOne+Tag@Example.TEST','p503.yone@example.test','unverified',pg_catalog.now(),pg_catalog.now());
 set local role provena_web;
 select outcome,suppression_id from private.apply_company_suppression(
-  '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301','00000000-0000-4000-8000-000000026321',
+  '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401','00000000-0000-4000-8000-000000026421',
   'Once Y1','manual','manual',
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('kind','email','rawValue','p503.yone@example.test','normalizedValue',:'y1_email'::text)),
   pg_catalog.now(),pg_catalog.gen_random_uuid()) \gset sy1_
 select outcome,suppression_id from private.apply_company_suppression(
-  '00000000-0000-4000-8000-000000026311','00000000-0000-4000-8000-000000026301','00000000-0000-4000-8000-000000026321',
+  '00000000-0000-4000-8000-000000026411','00000000-0000-4000-8000-000000026401','00000000-0000-4000-8000-000000026421',
   'Once Y2','manual','manual',
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('kind','linkedin_url','rawValue','https://linkedin.com/in/P503Y-2?utm=1','normalizedValue',:'y2_linkedin'::text)),
   pg_catalog.now(),pg_catalog.gen_random_uuid()) \gset sy2_
@@ -306,11 +306,11 @@ select is(pg_temp.p503_facets_rows(:'x_run_id'::uuid,:'x_ids'::uuid[]),
 -- ---------------------------------------------------------------------------
 
 set local role provena_migrator;
-update app.company_suppressions set is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026311'
-where id='00000000-0000-4000-8000-000000026391';
-update app.company_suppressions set is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026311'
+update app.company_suppressions set is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026411'
+where id='00000000-0000-4000-8000-000000026491';
+update app.company_suppressions set is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026411'
 where id=:'s4_suppression_id'::uuid;
-update app.company_suppressions set is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026311'
+update app.company_suppressions set is_active=false,revoked_at=pg_catalog.now(),revoked_by_member_id='00000000-0000-4000-8000-000000026411'
 where id=:'sy1_suppression_id'::uuid;
 set local role provena_web;
 select is(pg_temp.p503_run(:'x_run_id'::uuid),'7:0:0:0:2:9:pending:'||:'x1',
@@ -326,7 +326,7 @@ select is(pg_temp.p503_page(null,10),'loaded:'||:'y_no'||','||:'x_no'||':false',
 -- Suppressing again hides the person again.
 set local role provena_migrator;
 update app.company_suppressions set is_active=true,revoked_at=null,revoked_by_member_id=null
-where id='00000000-0000-4000-8000-000000026391';
+where id='00000000-0000-4000-8000-000000026491';
 set local role provena_web;
 select is(pg_temp.p503_run(:'x_run_id'::uuid),'6:0:0:0:3:9:pending:'||((:'x_ids'::uuid[])[4])::text,
   'reinstating the Person suppression hides rank 1 again while rank 4 stays actionable');
