@@ -22,6 +22,7 @@
     "./slack/interactive": "./src/slack/interactive/index.ts",
     "./slack/execution": "./src/slack/execution/index.ts",
     "./slack/compose": "./src/slack/compose/index.ts",
+    "./slack/image-check": "./src/slack/image-check/index.ts",
     "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts",
     "./sourcing-chat/openai": "./src/sourcing-chat/openai-sourcing-chat.ts",
     "./sourcing-judgement/openai": "./src/sourcing-judgement/openai-sourcing-profile-judge.ts",
