@@ -379,6 +379,9 @@ select is((select status::text from app.sequence_enrollments where id=pg_temp.t2
 -- already consumed as attributed skips the lookup that bounds candidates itself,
 -- so these cases reach the resolver's own bound: 50 equal candidates fulfill
 -- the slot, a 51st is refused.
+create function pg_temp.t267b(ns integer, n bigint) returns uuid language sql immutable as $fn$
+  select ('26700000-0000-4000-' || pg_catalog.lpad(ns::text, 4, '0') || '-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
+$fn$;
 create function pg_temp.t267_boundary_group(g integer) returns void language plpgsql as $fn$
 declare
   co uuid := pg_temp.t267(20);
