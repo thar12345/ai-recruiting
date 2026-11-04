@@ -448,14 +448,31 @@ describe("loadTriageSubmissionCardPreview", () => {
     },
     roleTitle: "Platform Engineer",
   };
-  const loaded = { card, outcome: "loaded", schemaVersion: 1 };
+  const transcript = {
+    formatterVersion: 2,
+    lines: [
+      {
+        at: "2026-10-28T09:00:00+00:00",
+        author: "Sender Synthetic",
+        body: "Hi Dana",
+        direction: "outbound",
+      },
+      {
+        at: "2026-11-02T09:00:00+00:00",
+        author: "Synthetic Candidate",
+        body: "Sounds good.",
+        direction: "inbound",
+      },
+    ],
+  };
+  const loaded = { card, outcome: "loaded", schemaVersion: 1, transcript };
 
   it("maps the card and sends exact arguments", async () => {
     const { execute, port } = repository([{ result: loaded }]);
 
     await expect(
       port.loadTriageSubmissionCardPreview(query),
-    ).resolves.toStrictEqual({ card, outcome: "loaded" });
+    ).resolves.toStrictEqual({ card, outcome: "loaded", transcript });
     expect(sql(execute)).toContain(
       "private.load_triage_submission_card_preview(",
     );
@@ -481,7 +498,7 @@ describe("loadTriageSubmissionCardPreview", () => {
 
     await expect(
       port.loadTriageSubmissionCardPreview(query),
-    ).resolves.toStrictEqual({ card: bare, outcome: "loaded" });
+    ).resolves.toStrictEqual({ card: bare, outcome: "loaded", transcript });
   });
 
   it.each([
@@ -548,6 +565,41 @@ describe("loadTriageSubmissionCardPreview", () => {
     ],
     ["an unknown outcome", { outcome: "thread_closed", schemaVersion: 1 }],
     ["another schema version", { ...loaded, schemaVersion: 2 }],
+    ["a missing transcript", { card, outcome: "loaded", schemaVersion: 1 }],
+    [
+      "an unknown formatter version",
+      { ...loaded, transcript: { ...transcript, formatterVersion: 4 } },
+    ],
+    [
+      "a transcript line with an extra key",
+      {
+        ...loaded,
+        transcript: {
+          ...transcript,
+          lines: [{ ...transcript.lines[0], step: 1 }],
+        },
+      },
+    ],
+    [
+      "a transcript line with an unknown direction",
+      {
+        ...loaded,
+        transcript: {
+          ...transcript,
+          lines: [{ ...transcript.lines[0], direction: "internal" }],
+        },
+      },
+    ],
+    [
+      "a transcript line with a malformed time",
+      {
+        ...loaded,
+        transcript: {
+          ...transcript,
+          lines: [{ ...transcript.lines[0], at: "yesterday" }],
+        },
+      },
+    ],
   ])("fails closed on %s", async (_name, result) => {
     const { port } = repository([{ result }]);
 

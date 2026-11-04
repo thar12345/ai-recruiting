@@ -23,6 +23,7 @@ import {
   readInteger,
   readMember,
   readString,
+  readTimestampText,
   readNull,
   readNullableString,
   readRecord,
@@ -250,7 +251,7 @@ function mapCardPreview(
       ] as const),
     });
   }
-  readRecord(document, ["card", "outcome", "schemaVersion"]);
+  readRecord(document, ["card", "outcome", "schemaVersion", "transcript"]);
   const card = readRecord(document.card, [
     "candidateName",
     "cplFirstName",
@@ -264,6 +265,25 @@ function mapCardPreview(
     "employerName",
     "photoUrl",
   ]);
+  const transcript = readRecord(document.transcript, [
+    "formatterVersion",
+    "lines",
+  ]);
+  if (
+    (transcript.formatterVersion !== 2 && transcript.formatterVersion !== 3) ||
+    !Array.isArray(transcript.lines)
+  ) {
+    fail();
+  }
+  const lines = transcript.lines.map((value: unknown) => {
+    const line = readRecord(value, ["at", "author", "body", "direction"]);
+    return Object.freeze({
+      at: readTimestampText(line.at),
+      author: readString(line.author),
+      body: readString(line.body),
+      direction: readMember(line.direction, ["inbound", "outbound"] as const),
+    });
+  });
   return Object.freeze({
     card: Object.freeze({
       candidateName: readString(card.candidateName),
@@ -278,6 +298,10 @@ function mapCardPreview(
       roleTitle: readString(card.roleTitle),
     }),
     outcome: "loaded",
+    transcript: Object.freeze({
+      formatterVersion: transcript.formatterVersion,
+      lines: Object.freeze(lines),
+    }),
   });
 }
 

@@ -1471,6 +1471,7 @@ export {
   type TriageDecisionStorePort,
   type TriageSubmissionCardPreview,
   type TriageSubmissionCardPreviewOutcome,
+  type TriageSubmissionTranscriptPreview,
   type TriageSuppressionOutcome,
 } from "./triage/decisions.ts";
 export {

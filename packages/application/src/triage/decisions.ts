@@ -148,13 +148,32 @@ export type TriageSubmissionCardPreview = Readonly<{
   roleTitle: string;
 }>;
 
+/**
+ * The messages Submit would freeze into the card thread, as the snapshot
+ * freezes each line, and the formatter version the snapshot would select.
+ * Bodies are candidate content: they go only to the Member's page.
+ */
+export type TriageSubmissionTranscriptPreview = Readonly<{
+  formatterVersion: 2 | 3;
+  lines: readonly Readonly<{
+    at: string;
+    author: string;
+    body: string;
+    direction: "inbound" | "outbound";
+  }>[];
+}>;
+
 export type LoadTriageSubmissionCardPreviewQuery = Readonly<{
   actor: TriageActor;
   conversationId: string;
 }>;
 
 export type LoadTriageSubmissionCardPreviewPortResult =
-  | Readonly<{ card: TriageSubmissionCardPreview; outcome: "loaded" }>
+  | Readonly<{
+      card: TriageSubmissionCardPreview;
+      outcome: "loaded";
+      transcript: TriageSubmissionTranscriptPreview;
+    }>
   | Readonly<{
       outcome: Exclude<TriageSubmissionCardPreviewOutcome, "loaded">;
     }>;
