@@ -46,11 +46,17 @@ are in [slack-client-approval.md](slack-client-approval.md).
    `app.submissions` in `awaiting_delivery` and freezes transcript rows. It
    requests delivery, which `post-submission-card-v1` performs. Before submitting,
    the dialog reads `private.load_triage_submission_card_preview` and draws the
-   Slack card with `composeSubmissionCard`, the composer delivery uses. The
-   preview shares `private.slack_card_visuals` with the frozen presentation and
-   calls no provider. The Member may remove the employer logo; the choice is
-   stored in `submissions.employer_logo_removed`, belongs to the command hash only
-   when chosen, and leaves `app.company_facts` unchanged.
+   Slack card with `composeSubmissionCard` and its thread replies with
+   `composeSubmissionTranscript`, the composers delivery uses. The preview reads
+   the visuals, transcript lines and formatter version the snapshot would freeze
+   and calls no Slack method. The server action asks each card image's host for
+   its status and type through `@provena/integrations/slack/image-check`, over
+   the pinned public-address transport of `jd-extraction`, because a browser
+   draws a 404 image body. A refused image previews the card without the photo
+   and the logo, as delivery's `invalid_blocks` retry posts it. The Member may
+   remove the employer logo; the choice is stored in
+   `submissions.employer_logo_removed`, belongs to the command hash only when
+   chosen, and leaves `app.company_facts` unchanged.
 10. **Late reply.** A later reply reopens a handled thread as unread and keeps the
     earlier outcome. After a confirmed intro, a reopened thread cannot submit again
     (`supabase/migrations/20261002040000_block_resubmission_after_intro.sql`).
@@ -128,7 +134,7 @@ write returns `triage_conflict` and names the Member who acted first
 | Tag                       | `tag_triage_thread`                               | Writes `triage_edge_cases`.                                                                                                                                                                                                                                          |
 | Decline                   | `decline_triage_thread`                           | Closes `declined`. Writes a `triage_decline` feedback event. Suppresses nobody.                                                                                                                                                                                      |
 | Not interested            | `close_triage_thread_not_interested`              | Calls `apply_company_suppression` first, in the same transaction, then closes `not_interested`. Shows `stopping_at_provider` until Sending confirms the stop.                                                                                                        |
-| Submit preview            | `load_triage_submission_card_preview`             | Reads the card facts and visuals Submit would freeze. Applies Submit's actor, thread and owner checks without its lock. Writes nothing.                                                                                                                              |
+| Submit preview            | `load_triage_submission_card_preview`             | Reads the card facts, visuals and transcript lines Submit would freeze. Applies Submit's actor, thread and owner checks without its lock. Writes nothing.                                                                                                            |
 | Submit                    | `submit_from_triage`                              | Closes `submitted`, inserts the submission with the logo choice, freezes the transcript, pins the approved Role Brain version. Refusals include `submission_in_flight`, `client_passed_for_role`, `intro_already_sent`, `role_brain_unapproved`, `draft_not_usable`. |
 | Link or dismiss unmatched | `link_unmatched_reply`, `dismiss_unmatched_reply` | See thread model.                                                                                                                                                                                                                                                    |
 
