@@ -1,6 +1,8 @@
 import "server-only";
 
 import {
+  recentTurnCardsCompactBounds,
+  recentTurnCardsFullBounds,
   renderRecentTurnsCards,
   zodIssuesToFailureIssues,
   type SourcingChatAgentOutcome,
@@ -486,6 +488,22 @@ function boundedJobDescription(text: string | null): string | null {
     : characters.slice(0, maximumJobDescriptionCharacters).join("");
 }
 
+/** Once the thread holds a persona, the persona and Brains carry what the job
+ * description said, so each turn replays only its opening. Every tool round
+ * replays the whole input, so this is what keeps a long description from being
+ * paid for again and again. */
+const cutJobDescriptionCharacters = 2_000;
+/** An earlier reply is context for the new message, not the thing to answer. */
+const cutEarlierReplyCharacters = 1_200;
+const cutMarker = "[cut]";
+
+function cutText(text: string, maximumCharacters: number): string {
+  const characters = Array.from(text);
+  return characters.length <= maximumCharacters
+    ? text
+    : `${characters.slice(0, maximumCharacters).join("")}${cutMarker}`;
+}
+
 /** What the model reads of a Member's answer: the question's own words and
  * what they chose or typed, never the identifiers the stored bundle uses. */
 function answerLines(request: SourcingChatAgentRequest["answers"]) {
@@ -507,10 +525,15 @@ function answerLines(request: SourcingChatAgentRequest["answers"]) {
  */
 function searchProviderChatInput(request: SourcingChatAgentRequest): string {
   // The turn is pinned to the prompt it was requested under, and only a prompt
-  // that names `cardsShown` is sent it: an older pin gets the input it was
-  // written for, byte for byte.
+  // that names `cardsShown` is sent it, and only one that names
+  // `jobDescriptionCut` is sent the cut input and the compact card bounds: an
+  // older pin gets the input it was written for, byte for byte.
+  const cutsInput = request.promptTemplate.includes("jobDescriptionCut");
   const cards = request.promptTemplate.includes("cardsShown")
-    ? renderRecentTurnsCards(request.recentTurns)
+    ? renderRecentTurnsCards(
+        request.recentTurns,
+        cutsInput ? recentTurnCardsCompactBounds : recentTurnCardsFullBounds,
+      )
     : request.recentTurns.map(() => null);
   const recentTurnsWithCards = request.recentTurns.map((turn, index) => ({
     cards: cards[index] ?? null,
@@ -524,11 +547,19 @@ function searchProviderChatInput(request: SourcingChatAgentRequest): string {
         section: line.section,
         text: line.text,
       }));
+  const boundedDescription = boundedJobDescription(request.jobDescriptionText);
+  const cutDescription =
+    cutsInput && request.promptText !== null && boundedDescription !== null
+      ? cutText(boundedDescription, cutJobDescriptionCharacters)
+      : boundedDescription;
   return JSON.stringify({
     untrustedRequest: {
       roleTitle: request.roleTitle,
       companyName: request.companyName,
-      jobDescription: boundedJobDescription(request.jobDescriptionText),
+      jobDescription: cutDescription,
+      ...(cutsInput
+        ? { jobDescriptionCut: cutDescription !== boundedDescription }
+        : {}),
       roleBrain: sourceLines("role_brain"),
       companyBrain: sourceLines("company_brain"),
       currentPersona: {
@@ -537,7 +568,9 @@ function searchProviderChatInput(request: SourcingChatAgentRequest): string {
         queryPlan: request.queryPlan,
       },
       recentTurns: recentTurnsWithCards.map(({ cards, turn }) => ({
-        agentReply: turn.agentReply,
+        agentReply: cutsInput
+          ? cutText(turn.agentReply, cutEarlierReplyCharacters)
+          : turn.agentReply,
         answers: answerLines(turn.answers),
         // What the turn showed (text, companies, facts), as bounded plain
         // text; the key is absent for a turn that showed nothing.
