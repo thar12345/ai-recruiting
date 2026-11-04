@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { hydrateRoot } from "react-dom/client";
+import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -26,7 +26,12 @@ function image(container: HTMLElement): HTMLImageElement | null {
 }
 
 describe("Avatar", () => {
+  const hydratedRoots: Root[] = [];
+
   afterEach(() => {
+    act(() => {
+      for (const root of hydratedRoots.splice(0)) root.unmount();
+    });
     document.body.replaceChildren();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -184,7 +189,7 @@ describe("Avatar", () => {
         "get",
       ).mockReturnValue(settled.naturalWidth);
       act(() => {
-        hydrateRoot(container, <Person />);
+        hydratedRoots.push(hydrateRoot(container, <Person />));
       });
       return container;
     }

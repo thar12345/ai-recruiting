@@ -742,6 +742,9 @@ test.describe("the employer logos in a candidate's experience", () => {
       "img[src*='s2/favicons?domain=zenith.example']",
     );
     await expect(logo).toHaveCount(1);
+    // The img is in the page before its request settles; the icon is drawn
+    // once it reports loaded.
+    await expect(logo).toHaveAttribute("data-status", "loaded");
     await expect(logo).toHaveAttribute("referrerpolicy", "no-referrer");
     await expect(logo).toHaveAttribute("alt", "");
     // The employer with no stored domain asks the service for nothing.
