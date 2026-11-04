@@ -4,7 +4,7 @@ import {
   scrubUrlLabel,
   scrubUrlToOrigin,
   urlOrigin,
-} from "./url-scrub.js";
+} from "./url-scrub.ts";
 
 interface SentryRequest {
   cookies?: unknown;

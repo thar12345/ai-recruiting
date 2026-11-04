@@ -1,6 +1,6 @@
 import type { AttributeValue, Attributes } from "@opentelemetry/api";
 
-import { scrubUrl, urlHost } from "./url-scrub.js";
+import { scrubUrl, urlHost } from "./url-scrub.ts";
 
 type EndedSpan = Readonly<{
   attributes: Attributes;
