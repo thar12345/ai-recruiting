@@ -1,6 +1,7 @@
 import type {
   CompanyFactsAdmitEndpoint,
   CompanyFactsAdmitOutcome,
+  CompanyFactsProviderName,
   CompanyFactsReserveOutcome,
   CompanyFactsStorePort,
   CompanyFactsView,
@@ -11,8 +12,11 @@ import type {
 
 /**
  * Adapts the S3 (PRO-302) worker-only company-facts doors in `private` to
- * the application `CompanyFactsStorePort`, following
- * `sourcing-run-repository.ts`'s own `execute` tagged-template convention.
+ * the application `CompanyFactsStorePort`. The doors are keyed by provider
+ * and a text company id: snapshots are read and reserved for the provider the
+ * caller names (`crust` or `exa`), while history (Crust only; Exa returns none)
+ * names `crust`. Following `sourcing-run-repository.ts`'s own `execute`
+ * tagged-template convention.
  */
 
 /**
@@ -109,13 +113,27 @@ function toFundingRounds(value: unknown): readonly CompanyFundingRound[] {
   return Object.freeze(rounds);
 }
 
-function rowToFactsView(row: Record<string, unknown>): CompanyFactsView {
+function rowToFactsView(
+  row: Record<string, unknown>,
+  provider: CompanyFactsProviderName,
+): CompanyFactsView {
   const historyPoints = Array.isArray(row.historyPoints)
     ? (row.historyPoints as readonly Record<string, unknown>[])
     : [];
   return Object.freeze({
     acquisitionStatus:
       typeof row.acquisitionStatus === "string" ? row.acquisitionStatus : null,
+    description:
+      typeof row.description === "string" && row.description !== ""
+        ? row.description
+        : null,
+    descriptionObservedAt:
+      row.descriptionObservedAt instanceof Date
+        ? row.descriptionObservedAt.toISOString()
+        : typeof row.descriptionObservedAt === "string" &&
+            row.descriptionObservedAt !== ""
+          ? row.descriptionObservedAt
+          : null,
     fundingRounds: toFundingRounds(row.fundingRounds),
     growthPctTwelveMonthToday: bpToPercent(row.headcountGrowth12mBp),
     headcountTotal: toNullableNumber(row.headcountTotal),
@@ -141,7 +159,8 @@ function rowToFactsView(row: Record<string, unknown>): CompanyFactsView {
       typeof row.lastRoundType === "string" && row.lastRoundType !== ""
         ? row.lastRoundType
         : null,
-    providerCompanyId: Number(row.providerCompanyId),
+    provider,
+    providerCompanyId: String(row.providerCompanyId),
     snapshotObservedAt:
       row.snapshotObservedAt instanceof Date
         ? row.snapshotObservedAt.toISOString()
@@ -166,13 +185,16 @@ function snapshotToWireRow(
     percent === null ? null : Math.round(percent * 100);
   return Object.freeze({
     acquisitionStatus: snapshot.acquisitionStatus,
+    description: snapshot.description ?? null,
     headcountGrowth12mBp: toBp(snapshot.growthPctTwelveMonthToday),
     headcountTotal: snapshot.headcountTotal,
     ipoOn: snapshot.ipoOn,
     lastFundraiseOn: snapshot.lastFundraiseOn,
     lastRoundType: snapshot.lastRoundType,
+    matched: snapshot.matched ?? true,
     name: snapshot.name,
     logoUrl: snapshot.logoUrl ?? null,
+    provider: snapshot.provider,
     providerCompanyId: snapshot.providerCompanyId,
     totalInvestmentUsd: snapshot.totalInvestmentUsd,
     yearFounded: snapshot.yearFounded,
@@ -219,8 +241,9 @@ export function createCompanyFactsRepository(
     },
 
     async loadCompanyFacts(
-      companyIds: readonly number[],
-    ): Promise<ReadonlyMap<number, CompanyFactsView>> {
+      provider: CompanyFactsProviderName,
+      companyIds: readonly string[],
+    ): Promise<ReadonlyMap<string, CompanyFactsView>> {
       try {
         if (companyIds.length === 0) return new Map();
         const rows = asRows(
@@ -236,13 +259,18 @@ export function createCompanyFactsRepository(
             headcount_total as "headcountTotal",
             last_round_type as "lastRoundType",
             last_fundraise_on as "lastFundraiseOn",
-            funding_rounds as "fundingRounds"
-          from private.load_company_facts(${companyIds}::pg_catalog.int8[])
+            funding_rounds as "fundingRounds",
+            description,
+            description_observed_at as "descriptionObservedAt"
+          from private.load_company_facts(
+            ${provider}::pg_catalog.text,
+            ${[...companyIds]}::pg_catalog.text[]
+          )
         `,
         );
-        const result = new Map<number, CompanyFactsView>();
+        const result = new Map<string, CompanyFactsView>();
         for (const row of rows) {
-          const view = rowToFactsView(row);
+          const view = rowToFactsView(row, provider);
           result.set(view.providerCompanyId, view);
         }
         return result;
@@ -263,7 +291,8 @@ export function createCompanyFactsRepository(
           select private.record_company_history(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
-            ${params.companyId}::pg_catalog.int8,
+            'crust'::pg_catalog.text,
+            ${params.companyId}::pg_catalog.text,
             ${JSON.stringify(write?.history ?? [])}::jsonb,
             ${JSON.stringify(write?.rounds ?? [])}::jsonb,
             ${params.status}::text
@@ -296,12 +325,12 @@ export function createCompanyFactsRepository(
 
     async reserveHistory(
       params: Parameters<CompanyFactsStorePort["reserveHistory"]>[0],
-    ): Promise<ReadonlyMap<number, CompanyFactsReserveOutcome>> {
+    ): Promise<ReadonlyMap<string, CompanyFactsReserveOutcome>> {
       try {
         const jobId = normalizeUuid(params.jobId);
         const claimToken = normalizeUuid(params.claimToken);
         const runId = normalizeUuid(params.runId);
-        const result = new Map<number, CompanyFactsReserveOutcome>();
+        const result = new Map<string, CompanyFactsReserveOutcome>();
         if (jobId === null || claimToken === null || runId === null) {
           for (const id of params.companyIds)
             result.set(id, "pending_elsewhere");
@@ -313,7 +342,8 @@ export function createCompanyFactsRepository(
           from private.reserve_company_fact_fetches(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
-            ${params.companyIds}::pg_catalog.int8[],
+            'crust'::pg_catalog.text,
+            ${[...params.companyIds]}::pg_catalog.text[],
             'history'::text,
             ${runId}::pg_catalog.uuid
           )
@@ -326,7 +356,7 @@ export function createCompanyFactsRepository(
             outcome === "fresh" ||
             outcome === "pending_elsewhere"
           ) {
-            result.set(Number(row.companyId), outcome);
+            result.set(String(row.companyId), outcome);
           }
         }
         return result;
@@ -337,11 +367,11 @@ export function createCompanyFactsRepository(
 
     async reserveSnapshots(
       params: Parameters<CompanyFactsStorePort["reserveSnapshots"]>[0],
-    ): Promise<ReadonlyMap<number, CompanyFactsReserveOutcome>> {
+    ): Promise<ReadonlyMap<string, CompanyFactsReserveOutcome>> {
       try {
         const jobId = normalizeUuid(params.jobId);
         const claimToken = normalizeUuid(params.claimToken);
-        const result = new Map<number, CompanyFactsReserveOutcome>();
+        const result = new Map<string, CompanyFactsReserveOutcome>();
         if (jobId === null || claimToken === null) {
           for (const id of params.companyIds)
             result.set(id, "pending_elsewhere");
@@ -353,8 +383,9 @@ export function createCompanyFactsRepository(
           from private.reserve_company_fact_fetches(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
-            ${params.companyIds}::pg_catalog.int8[],
-            'snapshot'::text,
+            ${params.provider}::pg_catalog.text,
+            ${[...params.companyIds]}::pg_catalog.text[],
+            ${params.kind ?? "snapshot"}::pg_catalog.text,
             null::pg_catalog.uuid
           )
         `,
@@ -366,7 +397,7 @@ export function createCompanyFactsRepository(
             outcome === "fresh" ||
             outcome === "pending_elsewhere"
           ) {
-            result.set(Number(row.companyId), outcome);
+            result.set(String(row.companyId), outcome);
           }
         }
         return result;

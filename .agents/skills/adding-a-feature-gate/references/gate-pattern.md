@@ -63,7 +63,7 @@ Gate state that the database cannot read must be passed to the database command 
 
 - A gate is a server process property. One server cannot show both states, so each state needs its own suite and its own `testMatch`. Models: `playwright.triage.config.ts` (gates on), `playwright.triage-reply-gate-off.config.ts` (one gate blank), `playwright.config.ts` (inbox off).
 - Servers reuse ports 3100 and 3102. The comments in those configs explain that the authenticated test harness admits no other origin, so a new suite runs after the previous one stops and starts the existing build.
-- Web-only gates are not in `PROVIDER_FREE_TEST_OVERRIDES`. Pin them with `environment: { NAME: "" }` in `playwright.config.ts`, `playwright.dev.config.ts`, `playwright.publish.config.ts`, `playwright.sending-release.config.ts` and `playwright.live-sourcing.config.ts`, as `TRIAGE_INBOX_ENABLED` is.
+- Web-only gates are not in `PROVIDER_FREE_TEST_OVERRIDES`. Pin them with `environment: { NAME: "" }` in `playwright.config.ts`, `playwright.dev.config.ts`, `playwright.publish.config.ts`, and `playwright.sending-release.config.ts`, as `TRIAGE_INBOX_ENABLED` is.
 - The `*-browser-contract.test.ts` files pin each suite's env, the other suites' off state, and the `package.json` script order. Extend them with the config.
 - Specs must not call a provider. The Triage suite runs with no key and no worker, so a request is stored and never executed.
 

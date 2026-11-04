@@ -20,6 +20,10 @@ export {
   type SourcingReviewFacetsQueryExecutor,
 } from "./sourcing-review-facets-repository.ts";
 export {
+  createSourcingVersionRequirementLabelsRepository,
+  type SourcingVersionRequirementLabelsQueryExecutor,
+} from "./sourcing-version-requirement-labels-repository.ts";
+export {
   createLinkedInImportRepository,
   type LinkedInImportQueryExecutor,
 } from "./linkedin-import-repository.ts";
@@ -128,6 +132,11 @@ export {
   type SourcingLabelSampleStore,
   type SourcingProfileRedactionStore,
 } from "./sourcing-run-repository.ts";
+export {
+  createSourcingExaRunRepository,
+  type SourcingExaRunQueryExecutor,
+  type SourcingExaRunStore,
+} from "./sourcing-exa-run-repository.ts";
 export {
   createSendingProvisionalSendRepository,
   SendingProvisionalSendRepositoryError,
@@ -374,3 +383,8 @@ export {
   createCompanySendingDomainsRepository,
   type CompanySendingDomainsQueryExecutor,
 } from "./company-sending-domains-repository.ts";
+
+export {
+  createCompanyCreationRepository,
+  type CompanyCreationQueryExecutor,
+} from "./company-creation-repository.ts";

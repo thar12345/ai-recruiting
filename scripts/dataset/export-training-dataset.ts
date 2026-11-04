@@ -8,10 +8,7 @@ import {
   productionTrainingDatasetProjectRef,
   type ProductionTrainingDatasetConfig,
 } from "../../packages/config/src/dataset.js";
-import {
-  sourcingChecklistEvaluatorVersion,
-  sourcingJudgeProfileProjectionVersion,
-} from "@provena/contracts";
+import { sourcingChecklistEvaluatorVersion } from "@provena/contracts";
 import {
   createTrainingDatasetPseudonymizer,
   trainingDatasetRedactionVersion,
@@ -24,7 +21,12 @@ import {
 } from "../../packages/database/src/schema-compatibility.js";
 import { verifiedPostgresConnection } from "@provena/database/transport-security";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
-import { buildTrainingDatasetRelease } from "./build-release.js";
+import {
+  TrainingDatasetProjectionMismatch,
+  buildTrainingDatasetRelease,
+  trainingDatasetAcceptedProjectionVersions,
+  trainingDatasetProjectionVersion,
+} from "./build-release.js";
 import {
   readDatasetColumnInventory,
   readTrainingDatasetColumnClassification,
@@ -82,8 +84,8 @@ import {
 
 export const trainingDatasetExportFailure = "Training dataset export failed.";
 export const trainingDatasetExportUsage = [
-  "Usage: pnpm dataset:production:export -- --as-of <RFC3339 instant> --output <absolute directory> --created-by <member uuid> --confirm-project-ref <project ref> --confirm-export",
-  "       pnpm dataset:production:export -- --dry-run --as-of <RFC3339 instant> --output <absolute directory>",
+  "Usage: pnpm dataset:production:export -- --as-of <RFC3339 instant> --output <absolute directory> --created-by <member uuid> --confirm-project-ref <project ref> --confirm-export [--accept-projection-mismatch]",
+  "       pnpm dataset:production:export -- --dry-run --as-of <RFC3339 instant> --output <absolute directory> [--accept-projection-mismatch]",
 ].join("\n");
 
 /** The first decisions with recorded presentation context (20261012150100). */
@@ -98,11 +100,13 @@ const gitShaPattern = /^[0-9a-f]{40}$/u;
 
 export type TrainingDatasetExportArguments =
   | Readonly<{
+      acceptProjectionMismatch: boolean;
       asOf: Date;
       dryRun: true;
       output: string;
     }>
   | Readonly<{
+      acceptProjectionMismatch: boolean;
       asOf: Date;
       confirmProjectRef: string;
       createdBy: string;
@@ -116,7 +120,11 @@ const valueFlags = new Set([
   "--created-by",
   "--output",
 ]);
-const switchFlags = new Set(["--confirm-export", "--dry-run"]);
+const switchFlags = new Set([
+  "--accept-projection-mismatch",
+  "--confirm-export",
+  "--dry-run",
+]);
 
 /** Flags exactly as documented; anything else is a usage error. */
 export function parseTrainingDatasetExportArguments(
@@ -158,6 +166,7 @@ export function parseTrainingDatasetExportArguments(
     return null;
   }
   const asOf = new Date(asOfText);
+  const acceptProjectionMismatch = switches.has("--accept-projection-mismatch");
   if (switches.has("--dry-run")) {
     if (
       switches.has("--confirm-export") ||
@@ -166,7 +175,12 @@ export function parseTrainingDatasetExportArguments(
     ) {
       return null;
     }
-    return Object.freeze({ asOf, dryRun: true, output });
+    return Object.freeze({
+      acceptProjectionMismatch,
+      asOf,
+      dryRun: true,
+      output,
+    });
   }
   const createdBy = values.get("--created-by");
   const confirmProjectRef = values.get("--confirm-project-ref");
@@ -179,6 +193,7 @@ export function parseTrainingDatasetExportArguments(
     return null;
   }
   return Object.freeze({
+    acceptProjectionMismatch,
     asOf,
     confirmProjectRef,
     createdBy,
@@ -215,6 +230,7 @@ export class TrainingDatasetReleaseRefused extends Error {
 }
 
 export interface TrainingDatasetExportRun {
+  readonly acceptProjectionMismatch: boolean;
   readonly asOf: Date;
   readonly codeSha: string;
   readonly connect: () => Promise<TrainingDatasetClient>;
@@ -235,6 +251,18 @@ export interface TrainingDatasetExportSummary {
 
 function fail(): never {
   throw new Error(trainingDatasetExportFailure);
+}
+
+/**
+ * Terminal decisions by `as_of` that the selection's joins cannot reach. The
+ * export stops rather than train on a population with silent holes.
+ */
+export class TrainingDatasetRootIncomplete extends Error {
+  readonly decisions: number;
+  constructor(decisions: number) {
+    super("The release holds terminal decisions the selection cannot reach.");
+    this.decisions = decisions;
+  }
 }
 
 interface DatabaseShape {
@@ -359,7 +387,13 @@ export async function exportTrainingDataset(
   }
   const hmac = trainingDatasetHmac(run.keyHex);
   const before = await readSnapshot(run, classification);
+  if (before.source.rootIncompleteDecisions > 0) {
+    throw new TrainingDatasetRootIncomplete(
+      before.source.rootIncompleteDecisions,
+    );
+  }
   const content = buildTrainingDatasetRelease(before.source, {
+    acceptProjectionMismatch: run.acceptProjectionMismatch,
     asOf: run.asOf,
     classification,
     hmac,
@@ -372,14 +406,16 @@ export async function exportTrainingDataset(
     files.push(await writeJsonl(run.root, file.path, file.lines));
   }
   const manifest: TrainingDatasetManifest = {
+    acceptProjectionMismatch: run.acceptProjectionMismatch,
     asOf: run.asOf.toISOString(),
     codeSha: run.codeSha,
     consentPolicyRule: trainingDatasetConsentPolicyRule,
     dryRun: run.dryRun,
     evaluatorVersion: sourcingChecklistEvaluatorVersion,
     files,
-    formatVersion: 1,
-    projectionVersion: sourcingJudgeProfileProjectionVersion,
+    formatVersion: 2,
+    projectionVersion: trainingDatasetProjectionVersion,
+    projectionVersions: [...trainingDatasetAcceptedProjectionVersions],
     pseudonymKeyId: trainingDatasetKeyId(run.keyHex),
     redactionVersion: trainingDatasetRedactionVersion,
     rowCounts: content.rowCounts,
@@ -498,6 +534,11 @@ export function trainingDatasetSummaryLines(
       : "Training dataset export passed.",
     `manifest_checksum=${summary.manifestChecksum}`,
     `counts ${scalar.join(" ")}`,
+    ...(summary.manifest.formatVersion === 2
+      ? [
+          `projection versions=${summary.manifest.projectionVersions.join(",")} accept_mismatch=${String(summary.manifest.acceptProjectionMismatch)}`,
+        ]
+      : []),
     ...(summary.parity === null
       ? []
       : [
@@ -548,6 +589,7 @@ export async function runTrainingDatasetExportCli(
     let run: TrainingDatasetExportRun;
     if (parsed.dryRun) {
       run = {
+        acceptProjectionMismatch: parsed.acceptProjectionMismatch,
         asOf: parsed.asOf,
         codeSha: dependencies.codeSha(),
         connect: dependencies.connectLocal,
@@ -562,6 +604,7 @@ export async function runTrainingDatasetExportCli(
     } else {
       const { config, signOff } = refuseUnlessProduction(parsed, dependencies);
       run = {
+        acceptProjectionMismatch: parsed.acceptProjectionMismatch,
         asOf: parsed.asOf,
         codeSha: config.appVersion,
         connect: () => dependencies.connectProduction(config),
@@ -583,14 +626,38 @@ export async function runTrainingDatasetExportCli(
     }
     return 0;
   } catch (error) {
-    dependencies.stderr(
-      error instanceof TrainingDatasetReleaseRefused &&
-        /^[a-z_]{1,32}$/u.test(error.outcome)
-        ? `${trainingDatasetExportFailure} The release door returned ${error.outcome}.`
-        : trainingDatasetExportFailure,
-    );
+    dependencies.stderr(failureLine(error));
     return 1;
   }
+}
+
+const unrecognizedShapePattern = /^unrecognized_[a-z_]{1,48}$/u;
+
+/**
+ * The one failure line. Beyond the generic text it names only a count, a
+ * ledger outcome or the code of a shape the redaction rules do not know, never
+ * a row, an identifier or a value.
+ */
+function failureLine(error: unknown): string {
+  if (
+    error instanceof TrainingDatasetReleaseRefused &&
+    /^[a-z_]{1,32}$/u.test(error.outcome)
+  ) {
+    return `${trainingDatasetExportFailure} The release door returned ${error.outcome}.`;
+  }
+  if (error instanceof TrainingDatasetProjectionMismatch) {
+    return `${trainingDatasetExportFailure} ${String(error.decisions)} decisions were judged under a projection version outside [${trainingDatasetAcceptedProjectionVersions.join(",")}]; pass --accept-projection-mismatch to export without them.`;
+  }
+  if (error instanceof TrainingDatasetRootIncomplete) {
+    return `${trainingDatasetExportFailure} ${String(error.decisions)} terminal decisions are missing a result, run, strategy version, Candidacy or Role row.`;
+  }
+  if (
+    error instanceof TypeError &&
+    unrecognizedShapePattern.test(error.message)
+  ) {
+    return `${trainingDatasetExportFailure} A stored row has a shape the export does not recognise (${error.message}).`;
+  }
+  return trainingDatasetExportFailure;
 }
 
 export function trainingDatasetClientConfig(

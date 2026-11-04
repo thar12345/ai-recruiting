@@ -21,6 +21,11 @@ import { createStoredRoleFixture } from "./roles-dashboard-fixture";
  * a sourcing run pins it, and name the state whose change the synthetic Member
  * made. `supabase/tests/231_load_role_candidate_detail.test.sql` seeds the same
  * shape.
+ *
+ * PRO-483. A seed may name the chat that found it: its own chat (strategy), a
+ * completed sourcing run of that chat and the result row that holds the
+ * candidacy. `supabase/tests/243_role_candidates_found_by.test.sql` seeds the
+ * same shape.
  */
 
 const fixtureFailureMessage = "Synthetic Role candidates fixture setup failed.";
@@ -77,10 +82,20 @@ export type RoleCandidateProfileSeed = Readonly<{
   }>[];
 }>;
 
+/** The chat that found a candidacy; none for a candidacy no search holds. */
+export type RoleCandidateFoundBySeed = Readonly<{
+  /** The run's source; a search by default. */
+  source?: "candidate_csv" | "crust_search" | "linkedin_url_import";
+  /** The chat's title; null while it is untitled. */
+  title: string | null;
+}>;
+
 export type RoleCandidateSeed = Readonly<{
   /** Minutes since the current state began; smaller sorts first. */
   ageMinutes: number;
   company?: string | null;
+  /** The chat that found the candidacy; none when omitted. */
+  foundBy?: RoleCandidateFoundBySeed;
   /** The person's saved headline. */
   headline?: string | null;
   linkedinOnly?: boolean;
@@ -101,6 +116,8 @@ export type RoleCandidatesFixture = Readonly<{
     candidacyId: string;
     name: string;
     state: FixtureCandidateState;
+    /** The chat (strategy) that found the candidacy; null when none did. */
+    threadId: string | null;
   }>[];
   roleId: string;
   roleTitle: string;
@@ -213,6 +230,167 @@ export function bulkRoleCandidateSeeds(
   }));
 }
 
+const emptySignalScores = JSON.stringify({
+  criteria: [],
+  facts: {
+    tenure: { averageMonths: null, currentMonths: null, employers: 0 },
+    trajectory: { label: "unknown", promotions: 0, spanMonths: null },
+  },
+  judgementPending: 0,
+  schemaVersion: 1,
+});
+
+/**
+ * One chat for each candidate that names one: the strategy and its version, a
+ * completed run (an import for a LinkedIn or CSV source) and the eligible
+ * result row that holds the candidacy. Runs are numbered in seed order, so the
+ * earlier seed is the earlier run. The Role needs an approved Role Brain
+ * version, which the stored Role does not have.
+ */
+async function insertFoundByRuns(
+  owner: Client,
+  input: Readonly<{
+    candidates: readonly Readonly<{
+      candidacyId: string;
+      personId: string;
+      seed: RoleCandidateSeed;
+      threadId: string | null;
+    }>[];
+    companyId: string;
+    memberId: string;
+    roleId: string;
+  }>,
+): Promise<void> {
+  const brain = await owner.query<{ brainId: string }>(
+    `select id as "brainId" from app.role_brains where role_id = $1::uuid`,
+    [input.roleId],
+  );
+  const brainId = brain.rows[0]?.brainId;
+  if (brainId === undefined) throw new Error(fixtureFailureMessage);
+  const brainVersionId = randomUUID();
+  await owner.query(
+    `insert into app.role_brain_versions (
+       id, role_brain_id, version_number, source, schema_version,
+       content_checksum, section_coverage_json, created_by_member_id
+     )
+     values ($1::uuid, $2::uuid, 1, 'human_edit'::app.brain_version_source, 1,
+       $3::text, '{}'::jsonb, $4::uuid)`,
+    [brainVersionId, brainId, randomUUID(), input.memberId],
+  );
+  await owner.query(
+    `update app.role_brains
+     set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+     where id = $2::uuid`,
+    [brainVersionId, brainId],
+  );
+
+  for (const [index, candidate] of input.candidates.entries()) {
+    const { foundBy } = candidate.seed;
+    if (foundBy === undefined || candidate.threadId === null) continue;
+    const source = foundBy.source ?? "crust_search";
+    const number = index + 1;
+    const versionId = randomUUID();
+    const runId = randomUUID();
+    const jobId = randomUUID();
+    const correlationId = randomUUID();
+    const importId = source === "crust_search" ? null : randomUUID();
+    await owner.query(
+      `insert into app.strategies (id, role_id, thread_number, title)
+       values ($1::uuid, $2::uuid, $3::integer, $4::text)`,
+      [candidate.threadId, input.roleId, number, foundBy.title],
+    );
+    await owner.query(
+      `insert into app.strategy_versions (
+         id, strategy_id, version_number, source, role_brain_version_id,
+         filters_json, filters_display_text, criteria_display_text,
+         change_reason, created_by_member_id
+       )
+       values ($1::uuid, $2::uuid, 1, 'human_edit'::app.strategy_version_source,
+         $3::uuid, '{"filters":[],"ranking":[],"sort":"stable"}'::jsonb,
+         'No filters', 'No ranking criteria', 'Synthetic fixture.', $4::uuid)`,
+      [versionId, candidate.threadId, brainVersionId, input.memberId],
+    );
+    if (importId !== null) {
+      await owner.query(
+        `insert into app.imports (
+           id, type, company_id, role_id, status, row_count,
+           created_by_member_id, completed_at
+         )
+         values ($1::uuid, $2::text, $3::uuid, $4::uuid, 'succeeded', 0,
+           $5::uuid, now())`,
+        [
+          importId,
+          source === "candidate_csv" ? "candidate_csv" : "linkedin_urls",
+          input.companyId,
+          input.roleId,
+          input.memberId,
+        ],
+      );
+    }
+    await owner.query(
+      `insert into app.job_runs (
+         id, job_type, workload_lane, subject_type, subject_id, status,
+         attempt_number, idempotency_key, input_json, correlation_id, completed_at
+       )
+       values ($1::uuid, 'execute-sourcing-run-v1', 'bulk', 'sourcing_run',
+         $2::uuid, 'succeeded'::app.work_status, 1, $1::text, '{}'::jsonb,
+         $3::uuid, now())`,
+      [jobId, runId, correlationId],
+    );
+    await owner.query(
+      `insert into app.sourcing_runs (
+         id, role_id, strategy_id, run_number, source, source_import_id,
+         strategy_version_id, role_brain_version_id, requested_batch_size,
+         status, requested_by_member_id, job_run_id, correlation_id, completed_at
+       )
+       values ($1::uuid, $2::uuid, $3::uuid, $4::integer,
+         $5::app.run_source, $6::uuid, $7::uuid, $8::uuid, 100,
+         'completed'::app.run_status, $9::uuid, $10::uuid, $11::uuid, now())`,
+      [
+        runId,
+        input.roleId,
+        candidate.threadId,
+        number,
+        source,
+        importId,
+        versionId,
+        brainVersionId,
+        input.memberId,
+        jobId,
+        correlationId,
+      ],
+    );
+    const snapshotId = randomUUID();
+    await owner.query(
+      `insert into app.person_profile_snapshots (
+         id, person_id, profile_schema_version, full_name, profile_json,
+         content_checksum, observed_at
+       )
+       values ($1::uuid, $2::uuid, 2, $3::text, '{"schemaVersion":2}'::jsonb,
+         $4::text, now())`,
+      [snapshotId, candidate.personId, candidate.seed.name, randomUUID()],
+    );
+    await owner.query(
+      `insert into app.sourcing_run_results (
+         sourcing_run_id, role_id, strategy_version_id, person_id, candidacy_id,
+         profile_snapshot_id, provider_rank, signal_scores_json, is_net_new,
+         eligibility, review_disposition
+       )
+       values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, 1,
+         $7::jsonb, true, 'eligible', 'pending')`,
+      [
+        runId,
+        input.roleId,
+        versionId,
+        candidate.personId,
+        candidate.candidacyId,
+        snapshotId,
+        emptySignalScores,
+      ],
+    );
+  }
+}
+
 async function withOwnerClient<T>(
   operation: (client: Client) => Promise<T>,
 ): Promise<T> {
@@ -241,6 +419,7 @@ export async function createRoleCandidatesFixture(
     personId: randomUUID(),
     seed,
     state: seed.state,
+    threadId: seed.foundBy === undefined ? null : randomUUID(),
   }));
 
   return withOwnerClient(async (owner) => {
@@ -350,6 +529,16 @@ export async function createRoleCandidatesFixture(
         }
       }
 
+      const found = candidates.filter(({ seed }) => seed.foundBy !== undefined);
+      if (found.length > 0) {
+        await insertFoundByRuns(owner, {
+          candidates: found,
+          companyId,
+          memberId,
+          roleId: role.roleId,
+        });
+      }
+
       const linkedinOnly = candidates.filter(
         ({ seed }) => seed.linkedinOnly === true,
       );
@@ -417,8 +606,8 @@ export async function createRoleCandidatesFixture(
     }
     return Object.freeze({
       candidates: Object.freeze(
-        candidates.map(({ candidacyId, name, state }) =>
-          Object.freeze({ candidacyId, name, state }),
+        candidates.map(({ candidacyId, name, state, threadId }) =>
+          Object.freeze({ candidacyId, name, state, threadId }),
         ),
       ),
       roleId: role.roleId,

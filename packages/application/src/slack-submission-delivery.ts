@@ -183,6 +183,51 @@ export async function postCall(
     return { outcome: "ambiguous", reasonCode: "transport_failed" };
   }
 }
+/**
+ * The delivery with its photo and employer logo dropped, or null when it has
+ * neither. Slack downloads every image URL when it accepts a card and answers
+ * `invalid_blocks` for the whole message if one does not load, and the favicon
+ * service answers 404 for a domain it has no icon for.
+ */
+export function withoutImages(
+  state: SlackSubmissionDelivery,
+): SlackSubmissionDelivery | null {
+  const presentation = state.presentation;
+  if (
+    presentation === null ||
+    presentation === undefined ||
+    (presentation.photoUrl === null && presentation.employerLogoUrl === null)
+  )
+    return null;
+  return {
+    ...state,
+    presentation: { ...presentation, photoUrl: null, employerLogoUrl: null },
+  };
+}
+
+/**
+ * Sends a card, and when Slack refuses it with `invalid_blocks` sends the
+ * image-free card once. A definite refusal created or changed nothing, so the
+ * second call belongs to the same provider effect. Any other outcome, including
+ * an ambiguous one, is returned untouched.
+ */
+export async function postCardCall(
+  send: (
+    message: SlackSubmissionMessage,
+  ) => ReturnType<SlackPort["postMessage"]>,
+  card: SlackSubmissionMessage,
+  imageless: SlackSubmissionMessage | null,
+  recordWait?: (seconds: number) => void,
+): Promise<ProviderCallOutcome> {
+  const called = await postCall(() => send(card), recordWait);
+  if (
+    called.outcome !== "rejected" ||
+    called.errorCode !== "invalid_blocks" ||
+    imageless === null
+  )
+    return called;
+  return postCall(() => send(imageless), recordWait);
+}
 export function effectReason(effect: ExecuteProviderEffectResult): string {
   if (effect.outcome === "failed") return effect.errorCode;
   if (effect.outcome === "ambiguous") return effect.reasonCode;
@@ -204,6 +249,8 @@ export async function postEffect(
     subjectId: string;
     metadata: SlackMessageMetadata;
     message: SlackSubmissionMessage;
+    /** The same message without images, sent once if Slack answers `invalid_blocks`. */
+    imageless?: SlackSubmissionMessage;
     threadTs?: string;
     plainText?: boolean;
     root?: boolean;
@@ -247,11 +294,11 @@ export async function postEffect(
             };
           }
         }
-        const called = await postCall(
-          () =>
+        const called = await postCardCall(
+          (message) =>
             ports.slack.postMessage({
               channelId,
-              ...input.message,
+              ...message,
               metadata: input.metadata,
               ...(input.threadTs === undefined
                 ? {}
@@ -260,6 +307,8 @@ export async function postEffect(
                 ? {}
                 : { plainText: input.plainText }),
             }),
+          input.message,
+          input.imageless ?? null,
           (seconds) => {
             retryAfterSeconds = seconds;
           },
@@ -384,10 +433,14 @@ export async function postSubmissionCard(
       eventType: "provena_submission",
       eventPayload: { nonce: state.actionNonce },
     };
+    const bare = withoutImages(state);
     const effect = await postEffect(ports, state, {
       effectName: "slack_submission_card",
       subjectId: submissionId,
       message: ports.composer.card(state, reference),
+      ...(bare === null
+        ? {}
+        : { imageless: ports.composer.card(bare, reference) }),
       metadata,
       root: true,
       plainText: true,
@@ -532,19 +585,23 @@ export async function updateSubmissionCard(
       },
       requestFingerprintToken: state.actionNonce,
       resourceType: "slack_message",
-      perform: () =>
-        postCall(
-          () =>
+      perform: () => {
+        const bare = withoutImages(state);
+        return postCardCall(
+          (message) =>
             ports.slack.updateMessage({
               channelId,
               ts,
-              ...ports.composer.withdrawnCard(state),
+              ...message,
               plainText: true,
             }),
+          ports.composer.withdrawnCard(state),
+          bare === null ? null : ports.composer.withdrawnCard(bare),
           (seconds) => {
             retryAfterSeconds = seconds;
           },
-        ),
+        );
+      },
       // chat.update replaces the exact same card with the exact frozen withdrawal.
       // Repeating this overwrite is safe; unlike posting it creates no new message.
       reconcile: async () => ({ state: "absent", observedAt: ports.now() }),

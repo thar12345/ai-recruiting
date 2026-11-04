@@ -2,16 +2,17 @@ import {
   isSourcingChecklistSpec,
   sourcingFieldCatalog,
   sourcingSearchCriterionKey,
-  sourcingSearchSpecSchema,
+  sourcingCrustSearchSpecSchema,
   type SourcingChecklistFilter,
   type SourcingChecklistRequirementOrigin,
+  type SourcingChecklistSpec,
+  type SourcingCrustSearchSpec,
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
   type SourcingFilterMode,
   type SourcingSearchCriterion,
   type SourcingSearchFilter,
   type SourcingSearchSort,
-  type SourcingSearchSpec,
 } from "@provena/contracts";
 
 import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
@@ -167,9 +168,7 @@ function sameSortedItems<T>(
  * only a version saved before a derived key existed lacks it, and a wider
  * pool never drops a match.
  */
-function checklistDerivedFiltersAreFresh(
-  spec: Extract<SourcingSearchSpec, { kind: "checklist" }>,
-): boolean {
+function checklistDerivedFiltersAreFresh(spec: SourcingChecklistSpec): boolean {
   const stored = spec.filters.filter(isDerivedChecklistFilter);
   if (stored.length === 0) return true;
   const fresh = deriveSafeNarrowing(spec).filters.filter(
@@ -492,6 +491,9 @@ function compileSort(sort: SourcingSearchSort): CompiledSourcingSort {
  * matches"), not correlated with a sibling on the same array. Root exclusions
  * therefore stay recall-safe beside the company node and beside `all_of`. A
  * legacy spec never produces `all_of`; only a derived filter does.
+ *
+ * A checklist v2 spec has no pool filters to compile, so it is refused as
+ * `invalid_spec`.
  */
 export function compileSourcingSearch(
   spec: unknown,
@@ -504,7 +506,7 @@ export function compileSourcingSearch(
     };
   }
 
-  const parsed = sourcingSearchSpecSchema.safeParse(spec);
+  const parsed = sourcingCrustSearchSpecSchema.safeParse(spec);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return {
@@ -680,7 +682,7 @@ function chip(
  * crosses this boundary; `apps/web/messages/en.json` renders phrasing in F2.
  */
 export function describeSourcingSearchChips(
-  spec: SourcingSearchSpec,
+  spec: SourcingCrustSearchSpec,
 ): readonly SourcingSearchChip[] {
   const chips: SourcingSearchChip[] = [];
   for (const row of sourcingFieldCatalog) {
@@ -797,8 +799,8 @@ function sameCriterionParams(
  * key persisting while its bound moved.
  */
 export function diffSourcingSearchSpecs(
-  previous: SourcingSearchSpec | null,
-  next: SourcingSearchSpec,
+  previous: SourcingCrustSearchSpec | null,
+  next: SourcingCrustSearchSpec,
 ): SourcingSearchSpecDiff {
   const previousChips =
     previous === null ? [] : describeSourcingSearchChips(previous);

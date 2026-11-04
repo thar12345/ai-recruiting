@@ -9,6 +9,7 @@ export type LinkedInImportActionErrorCode =
   | "conflict"
   | "import-active"
   | "invalid"
+  | "locked"
   | "not-approved"
   | "not-found"
   | "role-brain-not-approved"

@@ -6,26 +6,26 @@ provider credentials except the Slack pair.
 
 ## App Router structure
 
-| Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                  |
-| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `/`                                                  | `page.tsx`                                                | `requireMember()` then redirect to `/roles`.                             |
-| `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                     |
-| `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                           |
-| `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                         |
-| `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                |
-| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs.                                                               |
-| `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                  |
-| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                       |
-| `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                   |
-| `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                   |
-| `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.               |
-| `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                              |
-| `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                    |
-| `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.   |
-| `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).          |
-| `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only candidate profile read. See [sourcing.md](sourcing.md).        |
-| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                             |
-| `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md). |
+| Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                       |
+| ---------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `/`                                                  | `page.tsx`                                                | `requireMember()` then redirect to `/roles`.                                  |
+| `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                          |
+| `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                                |
+| `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                              |
+| `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                     |
+| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs.                                                                    |
+| `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                       |
+| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                            |
+| `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                        |
+| `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                        |
+| `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                    |
+| `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                   |
+| `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                         |
+| `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.        |
+| `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).               |
+| `/api/roles/[roleId]/sourcing/cards`                 | `api/roles/[roleId]/sourcing/cards/route.ts`              | Read-only page of the chat's candidate cards. See [sourcing.md](sourcing.md). |
+| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                  |
+| `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).      |
 
 Layouts:
 
@@ -44,8 +44,8 @@ Layouts:
   `not_found` and renders the header.
 - State files: `loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`.
   `(role-tabs)/loading.tsx` draws the tab body under the Role header while a
-  tab loads. The Sourcing tab has none: its own Suspense boundaries show the
-  step, results and Calibration skeletons.
+  tab loads. The Sourcing tab has none: its own Suspense boundary shows the chat
+  skeleton, a list of chats beside a transcript and a composer.
 
 `apps/web/src/proxy.ts` replaces middleware. Its matcher excludes static assets,
 `/api/health`, `/api/ready` and `/api/slack/events`. It refreshes the session with

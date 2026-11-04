@@ -13,7 +13,8 @@
     "./provider-free-test": "./src/provider-free-test.ts",
     "./release": "./src/release.ts",
     "./test": "./src/test.ts",
-    "./crust-probe": "./src/crust-probe.ts"
+    "./crust-probe": "./src/crust-probe.ts",
+    "./exa-probe": "./src/exa-probe.ts"
   },
   "scripts": {
     "test": "vitest run",

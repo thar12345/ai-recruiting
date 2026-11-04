@@ -11,6 +11,7 @@ import {
   partitionTrainingDatasetEvidence,
   partitionTrainingDatasetStrategyFilters,
   projectTrainingDatasetJudgeOutput,
+  pseudonymizeTrainingDatasetEmployerKeys,
   scrubTrainingDatasetFreeText,
   trainingDatasetEntityScopes,
   trainingDatasetRedactionVersion,
@@ -63,13 +64,17 @@ export type RedactionFixtureInput = Readonly<{
   }> | null)[];
   profiles: readonly Readonly<{
     countryCode: string | null;
-    projection: unknown;
+    stored: unknown;
     scrubSubject: TrainingDatasetScrubSubject;
     subject: string;
   }>[];
   pseudonyms: readonly Readonly<{ id: string; scope: string }>[];
   roleIds: readonly string[];
   strategyFilters: Readonly<{
+    filtersJson: unknown;
+    subject: TrainingDatasetScrubSubject;
+  }>;
+  strategyFiltersV2: Readonly<{
     filtersJson: unknown;
     subject: TrainingDatasetScrubSubject;
   }>;
@@ -104,7 +109,7 @@ export function runRedactionFixture(input: RedactionFixtureInput): unknown {
 
   const profileOverlays = input.profiles.map((entry) => ({
     overlay: overlayTrainingDatasetProfile(
-      entry.projection,
+      entry.stored,
       entry.countryCode,
       trainingDatasetScrubTerms(entry.scrubSubject),
     ),
@@ -123,6 +128,10 @@ export function runRedactionFixture(input: RedactionFixtureInput): unknown {
   const strategy = partitionTrainingDatasetStrategyFilters(
     input.strategyFilters.filtersJson,
     strategyTerms,
+  );
+  const strategyV2 = partitionTrainingDatasetStrategyFilters(
+    input.strategyFiltersV2.filtersJson,
+    trainingDatasetScrubTerms(input.strategyFiltersV2.subject),
   );
   const evidenceTerms = trainingDatasetScrubTerms(input.evidence.subject);
   const freeTextTerms = trainingDatasetScrubTerms(input.freeText.subject);
@@ -155,13 +164,16 @@ export function runRedactionFixture(input: RedactionFixtureInput): unknown {
     ),
     profiles: {
       pastTitlesSuppressed: generalized.pastTitlesSuppressed,
-      profiles: generalized.profiles,
+      profiles: generalized.profiles.map((profile) =>
+        pseudonymizeTrainingDatasetEmployerKeys(profile, hmac),
+      ),
       scrubbedFieldCounts: profileOverlays.map(
         ({ overlay }) => overlay.scrubbedFieldCount,
       ),
       titlesGeneralized: generalized.titlesGeneralized,
     },
     strategyFilters: strategy,
+    strategyFiltersV2: strategyV2,
     evidence: input.evidence.cases.map(({ json, label }) => ({
       label,
       partition: partitionTrainingDatasetEvidence(
@@ -170,8 +182,8 @@ export function runRedactionFixture(input: RedactionFixtureInput): unknown {
         evidenceTerms,
       ),
     })),
-    decisionContexts: input.decisionContexts.map(
-      filterTrainingDatasetDecisionContext,
+    decisionContexts: input.decisionContexts.map((json) =>
+      filterTrainingDatasetDecisionContext(json, pseudonymize),
     ),
     structuredFeedback: input.structuredFeedback.map((json) =>
       filterTrainingDatasetStructuredFeedback(json, pseudonymize),

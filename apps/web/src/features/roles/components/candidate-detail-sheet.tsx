@@ -27,6 +27,7 @@ import {
   type CandidateSheetHeader,
 } from "@/features/roles/candidate-detail-view-model";
 import { personInitials } from "@/features/roles/candidate-card-view-model";
+import { CandidateFoundBy } from "@/features/roles/components/candidate-found-by";
 import { CandidatePipelineSteps } from "@/features/roles/components/candidate-pipeline-steps";
 import { CandidateTierBadge } from "@/features/roles/components/candidate-tier-badge";
 import {
@@ -37,6 +38,7 @@ import { useCandidateDetail } from "@/features/roles/components/use-candidate-de
 import {
   candidatePipelineStateBadgeVariant,
   candidatePipelineStateCopyKey,
+  type CandidateFoundByView,
   type CandidateRowView,
 } from "@/features/roles/role-candidates-view-model";
 import { cn } from "@/lib/utils";
@@ -65,12 +67,30 @@ function SheetBadges({ header }: Readonly<{ header: CandidateSheetHeader }>) {
   );
 }
 
+function SheetFoundBy({
+  foundBy,
+  roleId,
+}: Readonly<{ foundBy: CandidateFoundByView; roleId: string }>) {
+  const t = useTranslations("Product.Role.candidates.foundBy");
+
+  return (
+    <dl className="flex flex-wrap gap-x-1.5 pt-1 type-caption text-muted-foreground">
+      <dt>{t("column")}</dt>
+      <dd className="min-w-0 break-words">
+        <CandidateFoundBy foundBy={foundBy} roleId={roleId} />
+      </dd>
+    </dl>
+  );
+}
+
 function SheetIdentity({
   header,
   profile,
+  roleId,
 }: Readonly<{
   header: CandidateSheetHeader | null;
   profile: CandidateReviewProfile | null;
+  roleId: string;
 }>) {
   const t = useTranslations("Product.Role.candidates");
   const detail = useTranslations("Product.Role.candidates.detail");
@@ -135,6 +155,7 @@ function SheetIdentity({
             </p>
           )}
           <SheetBadges header={header} />
+          <SheetFoundBy foundBy={header.foundBy} roleId={roleId} />
         </div>
       </div>
     </SheetHeader>
@@ -292,7 +313,11 @@ export function CandidateDetailSheet({
         closeLabel={t("close")}
         {...(finalFocus === undefined ? {} : { finalFocus })}
       >
-        <SheetIdentity header={header} profile={view?.profile ?? null} />
+        <SheetIdentity
+          header={header}
+          profile={view?.profile ?? null}
+          roleId={roleId}
+        />
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex flex-col gap-6 px-4 pb-4">
             {state.status === "loading" ? <LoadingBody /> : null}

@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 
 import {
   type SourcingChatAgentPort,
+  type SourcingChatAgentRequest,
+  unavailableSourcingCompanyLookup,
   unavailableSourcingExploreValues,
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
 } from "@provena/application";
 import { createDatabase } from "@provena/database";
+import { companyBrainSections } from "@provena/domain";
 import { RecordingEventPublisher } from "@provena/testkit";
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
@@ -180,36 +183,64 @@ async function run(request: Request) {
     }
     let calls = 0;
     const agent: SourcingChatAgentPort = Object.freeze({
-      respond: async () => {
+      respond: async (request: SourcingChatAgentRequest) => {
+        const companySources = request.sources.filter(
+          (source) => source.kind === "company_brain",
+        );
+        const roleSources = request.sources.filter(
+          (source) => source.kind === "role_brain",
+        );
+        if (
+          companySources.length !== companyBrainSections.length ||
+          !companyBrainSections.every((section) =>
+            companySources.some(
+              (source) =>
+                source.section === section &&
+                source.ordinal === 0 &&
+                source.text === `Persisted nine ${section}`,
+            ),
+          ) ||
+          roleSources.length !== 1 ||
+          roleSources[0]?.section !== "must_have" ||
+          roleSources[0]?.text !== "TypeScript"
+        )
+          throw new Error("Sourcing worker received unexpected Brain context");
         calls += 1;
         return Object.freeze({
-          assumptions: Object.freeze([]),
           costMinor: 0,
+          envelope: {
+            assumptions: [],
+            components: [],
+            kind: "proposal" as const,
+            proposal: {
+              additions: [],
+              promptText: "Engineers.",
+              spec: {
+                definitions: [],
+                kind: "checklist" as const,
+                notes: { answers: [], assumptions: [] },
+                queryPlan: {
+                  schemaVersion: 1 as const,
+                  variants: [{ numResults: 10, query: "engineers" }],
+                },
+                ranking: [],
+                requirements: [],
+                schemaVersion: 2 as const,
+              },
+            },
+            questions: null,
+            reply: "I proposed a synthetic engineering search.",
+            schemaVersion: 6 as const,
+          },
           inputTokenCount: 0,
-          outcome: "drafted" as const,
+          outcome: "answered" as const,
           outputTokenCount: 0,
-          questions: null,
-          reply: "I added a synthetic engineering title filter.",
-          spec: Object.freeze({
-            filters: Object.freeze([
-              Object.freeze({
-                companyIds: null,
-                field: "current_title",
-                max: null,
-                min: null,
-                mode: "include",
-                radiusKm: null,
-                values: Object.freeze(["Engineer"]),
-              }),
-            ]),
-            ranking: Object.freeze([]),
-            sort: "stable",
-          }),
         });
       },
     });
     const responder = createRespondSourcingChat(client, worker, agent, {
       companyFacts: null,
+      companyLookup: unavailableSourcingCompanyLookup,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       preview: unavailableSourcingPeoplePreview,

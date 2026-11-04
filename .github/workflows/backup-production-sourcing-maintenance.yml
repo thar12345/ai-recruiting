@@ -18,6 +18,8 @@ on:
           - outreach
           - weekly_sending
           - blank_subjects
+          - company_brain
+          - chat_sourcing_exa
       confirm_project_ref:
         description: Exact production Supabase project reference
         required: true

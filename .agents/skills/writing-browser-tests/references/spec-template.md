@@ -5,8 +5,10 @@ comment names the source file it was lifted from and how to retarget the
 imports when you copy it into place.
 
 ```ts
-// Lifted and trimmed from apps/web/e2e/sourcing-candidate-cards.spec.ts
-// ("approves and rejects from a card ..." and the dark-mode phone-width test).
+// Shaped after the Sourcing tab's candidate-card spec ("approves and rejects
+// from a card ..." and the dark-mode phone-width test), which was deleted with
+// that surface. The same checks run on a surface that still exists in
+// apps/web/e2e/role-candidates.spec.ts.
 //
 // Imports below resolve from this folder so the file type-checks in place.
 // When you copy it to apps/web/e2e/<name>.spec.ts, change

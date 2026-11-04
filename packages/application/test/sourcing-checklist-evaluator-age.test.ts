@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  sourcingChecklistEvidenceV6Schema,
+  sourcingChecklistEvidenceV7Schema,
   sourcingSearchSpecSchema,
   type SourcingChecklistSpec,
 } from "@provena/contracts";
@@ -175,7 +175,7 @@ describe("estimated age evidence", () => {
     });
     expect(entry.evidence.estimatedAge).toBe(26);
     expect(
-      sourcingChecklistEvidenceV6Schema.safeParse(result.checklistEvidence)
+      sourcingChecklistEvidenceV7Schema.safeParse(result.checklistEvidence)
         .success,
     ).toBe(true);
   });

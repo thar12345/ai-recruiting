@@ -767,6 +767,29 @@ describe("runtime database client", () => {
     await database.close();
   });
 
+  it("refuses standalone Company creation on worker and closed web handles before querying", async () => {
+    const command = {
+      actorAuthUserId: memberIdentity.authUserId,
+      actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      idempotencyKey: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      name: "Prepared Company",
+      primaryDomain: null,
+      trainingUse: "denied" as const,
+    };
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(worker.createCompany(command)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await worker.close();
+    const web = createDatabase(connectionString, { runtime: "web" });
+    await web.close();
+    await expect(web.createCompany(command)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+  });
+
   it("refuses outbox dispatch and operator tasks on a web handle before querying", async () => {
     const database = createDatabase(connectionString, { runtime: "web" });
 

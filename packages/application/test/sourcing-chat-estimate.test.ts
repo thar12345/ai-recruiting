@@ -132,13 +132,13 @@ function previewingPort(
 }
 
 function fakeCompanyFactsStore(
-  initial: ReadonlyMap<number, CompanyFactsView> = new Map(),
+  initial: ReadonlyMap<string, CompanyFactsView> = new Map(),
 ): SourcingRunScanCompanyFactsStore & { snapshotCalls: number } {
   const cache = new Map(initial);
   const store = {
     admitCompanyFactFetch: async () => ({ outcome: "admitted" as const }),
-    loadCompanyFacts: async (ids: readonly number[]) => {
-      const result = new Map<number, CompanyFactsView>();
+    loadCompanyFacts: async (_provider: string, ids: readonly string[]) => {
+      const result = new Map<string, CompanyFactsView>();
       for (const id of ids) {
         const value = cache.get(id);
         if (value !== undefined) result.set(id, value);
@@ -147,11 +147,13 @@ function fakeCompanyFactsStore(
     },
     recordHistory: async () => undefined,
     recordSnapshots: async (params: {
-      snapshots: readonly Readonly<{ providerCompanyId: number }>[];
+      snapshots: readonly Readonly<{ providerCompanyId: string }>[];
     }) => {
       for (const snapshot of params.snapshots) {
         cache.set(snapshot.providerCompanyId, {
           acquisitionStatus: null,
+          description: null,
+          descriptionObservedAt: null,
           fundingRounds: [],
           growthPctTwelveMonthToday: 25,
           headcountTotal: null,
@@ -160,6 +162,7 @@ function fakeCompanyFactsStore(
           ipoOn: null,
           lastFundraiseOn: null,
           lastRoundType: null,
+          provider: "crust",
           providerCompanyId: snapshot.providerCompanyId,
           snapshotObservedAt: "2026-01-01T00:00:00.000Z",
           totalInvestmentUsd: null,
@@ -169,9 +172,9 @@ function fakeCompanyFactsStore(
       store.snapshotCalls += 1;
     },
     reserveHistory: async () => new Map(),
-    reserveSnapshots: async (params: { companyIds: readonly number[] }) => {
+    reserveSnapshots: async (params: { companyIds: readonly string[] }) => {
       const outcomes = new Map<
-        number,
+        string,
         "fresh" | "pending_elsewhere" | "reserve"
       >();
       for (const id of params.companyIds) {
@@ -186,31 +189,34 @@ function fakeCompanyFactsStore(
 
 function fakeCompanyFactsProvider(): CompanyFactsProviderPort & {
   searchCalls: number;
-  searchedIds: number[][];
+  searchedIds: string[][];
 } {
   const port = {
     enrich: async () => ({ creditsUsedMilli: 0, results: [] }),
     searchCalls: 0,
-    async searchByIds(companyIds: readonly number[]) {
+    async searchByIds(companyIds: readonly string[]) {
       port.searchCalls += 1;
       port.searchedIds.push([...companyIds]);
       return {
         creditsUsedMilli: companyIds.length * 30,
         results: companyIds.map((id) => ({
           acquisitionStatus: null,
+          description: null,
+          descriptionObservedAt: null,
           growthPctTwelveMonthToday: 25,
           headcountTotal: null,
           ipoOn: null,
           lastFundraiseOn: null,
           lastRoundType: null,
           name: null,
+          provider: "crust" as const,
           providerCompanyId: id,
           totalInvestmentUsd: null,
           yearFounded: null,
         })),
       };
     },
-    searchedIds: [] as number[][],
+    searchedIds: [] as string[][],
   };
   return port;
 }
@@ -570,7 +576,7 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
     ).toBeLessThanOrEqual(3_000 + 2 * 30);
     // The two most frequent employers (1 and 2) were the ones fetched.
     const fetchedIds = provider.searchedIds.flat();
-    expect(new Set(fetchedIds)).toEqual(new Set([1, 2]));
+    expect(new Set(fetchedIds)).toEqual(new Set(["1", "2"]));
   });
 
   it("prices only the current employers under a current-quantifier definition", async () => {
@@ -637,9 +643,7 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
       needed: 3,
       unfetched: 0,
     });
-    expect(provider.searchedIds.flat().sort((a, b) => a - b)).toEqual([
-      1, 2, 3,
-    ]);
+    expect(provider.searchedIds.flat().sort()).toEqual(["1", "2", "3"]);
     expect(result.estimate.companyCreditsMilli).toBe(90);
   });
 
@@ -699,7 +703,7 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
       needed: 1,
       unfetched: 0,
     });
-    expect(provider.searchedIds.flat()).toEqual([1]);
+    expect(provider.searchedIds.flat()).toEqual(["1"]);
     expect(result.estimate.companyCreditsMilli).toBe(30);
   });
 
@@ -708,9 +712,11 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
     const store = fakeCompanyFactsStore(
       new Map([
         [
-          1,
+          "1",
           {
             acquisitionStatus: null,
+            description: null,
+            descriptionObservedAt: null,
             fundingRounds: [],
             growthPctTwelveMonthToday: 25,
             headcountTotal: null,
@@ -719,7 +725,8 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
             ipoOn: null,
             lastFundraiseOn: null,
             lastRoundType: null,
-            providerCompanyId: 1,
+            provider: "crust" as const,
+            providerCompanyId: "1",
             snapshotObservedAt: "2025-12-01T00:00:00.000Z",
             totalInvestmentUsd: null,
             yearFounded: null,
@@ -803,7 +810,7 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
         jobId: "11111111-1111-4111-8111-111111111111",
         ports: {
           companyFactsProvider: provider,
-          companyFactsStore: fakeCompanyFactsStore(new Map([[1, view]])),
+          companyFactsStore: fakeCompanyFactsStore(new Map([["1", view]])),
           preview: previewingPort({
             previewPeople: vi.fn().mockResolvedValue({
               creditsUsedMilli: 3_000,
@@ -829,6 +836,8 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
       overrides: Partial<CompanyFactsView>,
     ): CompanyFactsView => ({
       acquisitionStatus: null,
+      description: null,
+      descriptionObservedAt: null,
       fundingRounds: [],
       growthPctTwelveMonthToday: 25,
       headcountTotal: null,
@@ -837,7 +846,8 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
       ipoOn: null,
       lastFundraiseOn: null,
       lastRoundType: null,
-      providerCompanyId: 1,
+      provider: "crust",
+      providerCompanyId: "1",
       snapshotObservedAt: "2025-12-01T00:00:00.000Z",
       totalInvestmentUsd: null,
       yearFounded: null,

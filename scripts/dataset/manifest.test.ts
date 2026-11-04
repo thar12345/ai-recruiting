@@ -15,28 +15,34 @@ import {
   type TrainingDatasetManifest,
 } from "./manifest.js";
 
+type ManifestOverrides = Partial<
+  Omit<TrainingDatasetManifest, "formatVersion">
+>;
+
 function manifestFor(
   files: TrainingDatasetManifest["files"],
-  overrides: Partial<TrainingDatasetManifest> = {},
+  overrides: ManifestOverrides = {},
 ): TrainingDatasetManifest {
   return {
+    acceptProjectionMismatch: false,
     asOf: "2026-10-12T00:00:00.000Z",
     codeSha: "a".repeat(40),
     consentPolicyRule: "company_training_use_allowed_at:v1",
     dryRun: true,
     evaluatorVersion: 1,
     files,
-    formatVersion: 1,
+    formatVersion: 2,
     projectionVersion: 1,
+    projectionVersions: [1],
     pseudonymKeyId: "0123456789abcdef",
-    redactionVersion: 1,
+    redactionVersion: 2,
     rowCounts: { decisionsSelected: 1, files: { "tables/decisions.jsonl": 1 } },
     schemaRevision: "20261012220000",
     selection: { asOf: "2026-10-12T00:00:00.000Z" },
     sourceEnvironment: "local",
     sourceProjectRef: null,
     ...overrides,
-  };
+  } as TrainingDatasetManifest;
 }
 
 async function withBundle(
@@ -136,6 +142,14 @@ test("parses only the exact manifest and evidence shapes", () => {
   assert.deepEqual(parseTrainingDatasetManifest(valid), valid);
   const invalid: unknown[] = [
     { ...valid, extra: true },
+    { ...valid, formatVersion: 3 },
+    { ...valid, acceptProjectionMismatch: "no" },
+    { ...valid, acceptProjectionMismatch: undefined },
+    { ...valid, projectionVersions: [] },
+    { ...valid, projectionVersions: [2] },
+    { ...valid, projectionVersions: [1, 1] },
+    { ...valid, projectionVersions: ["1"] },
+    { ...valid, projectionVersions: undefined },
     { ...valid, asOf: "2026-10-12" },
     { ...valid, codeSha: "abc" },
     { ...valid, pseudonymKeyId: "secret" },
@@ -177,4 +191,53 @@ test("parses only the exact manifest and evidence shapes", () => {
       }),
     /Invalid training dataset evidence/u,
   );
+});
+
+test("still parses and verifies a format 1 bundle, and refuses format 1 with format 2 keys", async () => {
+  await withBundle(async (root, files) => {
+    const { acceptProjectionMismatch, projectionVersions, ...v1Keys } =
+      manifestFor(files) as Extract<
+        TrainingDatasetManifest,
+        { formatVersion: 2 }
+      >;
+    assert.equal(acceptProjectionMismatch, false);
+    assert.deepEqual(projectionVersions, [1]);
+    const v1 = { ...v1Keys, formatVersion: 1, redactionVersion: 1 };
+    assert.deepEqual(parseTrainingDatasetManifest(v1), v1);
+    await writeTrainingDatasetJson(
+      root,
+      "manifest.json",
+      serializeTrainingDatasetManifest(v1 as TrainingDatasetManifest),
+    );
+    const verified = await verifyTrainingDatasetBundle(root);
+    assert.equal(verified.manifest.formatVersion, 1);
+    assert.throws(
+      () =>
+        parseTrainingDatasetManifest({
+          ...v1,
+          acceptProjectionMismatch: false,
+          projectionVersions: [1],
+        }),
+      /Invalid training dataset manifest/u,
+    );
+    assert.throws(
+      () => parseTrainingDatasetManifest({ ...v1, formatVersion: 2 }),
+      /Invalid training dataset manifest/u,
+    );
+  });
+});
+
+test("sorts the accepted projection versions and records the accept flag", () => {
+  const parsed = parseTrainingDatasetManifest(
+    manifestFor([], {
+      acceptProjectionMismatch: true,
+      projectionVersion: 2,
+      projectionVersions: [10, 2],
+    } as ManifestOverrides),
+  );
+  assert.equal(parsed.formatVersion, 2);
+  if (parsed.formatVersion === 2) {
+    assert.deepEqual(parsed.projectionVersions, [2, 10]);
+    assert.equal(parsed.acceptProjectionMismatch, true);
+  }
 });

@@ -4,30 +4,34 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type {
-  CompleteSourcingChatTurnCommand,
-  SourcingChatTurnClaim,
+import {
+  readRecentTurnComponents,
+  type SourcingChatTurnClaim,
+  type SourcingChatTurnEnvelopeCompletion,
 } from "@provena/application";
+import type { SourcingChatResolvedAnswer } from "@provena/contracts";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { localSupabaseIdentity } from "../database/supabase-identity.js";
 import { readLocalAiCanaryCredential } from "./ai-account-canary-system.js";
 import {
+  createExaSpendLedger,
+  defaultExaSessionCapMicroUsd,
+  exaBudgetExhaustedCode,
+  extractExaCapUsdFlag,
+  formatExaUsd,
+  type ExaSpendLedger,
+} from "./exa-spend-ledger.js";
+import {
   openAiModelPrices,
   type PricedOpenAiModel,
 } from "./openai-model-prices.js";
-import {
-  createSourcingCanaryCreditLedger,
-  sourcingChatTurnSchemaVersion,
-} from "./sourcing-canary-core.js";
+import { sourcingChatTurnSchemaVersion } from "./sourcing-canary-core.js";
 import { trackedCodeMatches } from "./sourcing-canary-system.js";
+import { systemSourcingCanaryProviders } from "./sourcing-canary.js";
 import {
-  systemSourcingCanaryProviders,
-  type SourcingCanaryProviders,
-} from "./sourcing-canary.js";
-import {
-  anonymizeProviderProfile,
+  fixtureRoundsOf,
   recordedToolRoundsFromWire,
   toolsUsedByRounds,
   webSearchCallStatuses,
@@ -35,61 +39,64 @@ import {
 } from "./sourcing-chat-eval-capture.js";
 import {
   createEvalRunBudget,
-  evalRunCrustCreditsCap,
+  describeAcceptedKinds,
   evalTurnUsd,
   evalUsdCapFor,
   observedKindOf,
   scoreEvalCase,
   summarizeEvalRun,
-  describeAcceptedKinds,
   type EvalExpect,
   type EvalRunCaseResult,
   type EvalRunSummary,
 } from "./sourcing-chat-eval-core.js";
 import {
-  composeLocalCompanyFacts,
-  createInMemoryCompanyFactsStore,
-  systemCompanyFactsClock,
-  type InMemoryCompanyFactsStore,
-} from "./sourcing-local-company-facts.js";
-import {
   runInstrumentedTurn,
+  type CanaryTurnThread,
   type SourcingChatWireExchange,
+  type SourcingTurnProviders,
 } from "./sourcing-turn-harness.js";
 
 /**
- * PRO-254, extended by S7 (PRO-306). A guarded, preview-by-default recorder
- * for the sourcing chat evaluation fixture. Live, it runs every `live` case of
- * `sourcing-chat-evaluation.json` once through the real production path --
- * the real OpenAI adapter, the real Crust tools including `estimate_checklist`,
- * the active prompt row and `runSourcingChatTurn` itself -- and writes back
- * each case's actual model output, the tool rounds it made and what each
- * answered, its duration and its usage, plus the provenance of the run: the
- * model and reasoning effort, the prompt version and template hash and the
- * exact commit. A case labelled `adversarial_hand_authored` is one no live run
- * can be made to meet (a refusal path, a hostile page, a pipe-named company)
- * and is kept verbatim.
+ * PRO-254, extended by S7 (PRO-306) and retargeted to Exa by PRO-490. A
+ * guarded, preview-by-default recorder for the sourcing chat evaluation
+ * fixture. Live, it runs every `live` case of `sourcing-chat-evaluation.json`
+ * once through the real production path -- the real OpenAI adapter, the real
+ * Exa company lookup, the active prompt row (v24) and `runSourcingChatTurn`
+ * itself -- and writes back each case's actual model envelope, the
+ * `company_lookup` rounds it made and what each answered, its duration and its
+ * usage, plus the provenance of the run: the model and reasoning effort, the
+ * prompt version and template hash and the exact commit. A case labelled
+ * `adversarial_hand_authored` is one no live run can be made to meet (a
+ * refusal path, a hostile tool result) and is kept verbatim.
  *
  * Preview mode (the default, `pnpm local:ai:sourcing-chat:record`) makes no
  * network or database call: it only prints the cases and their expectations.
  * Live mode requires the exact current commit as an explicit
  * `--confirm-record-sourcing-chat <commit>` token on a tree whose tracked code
  * matches it, so a stale or dirty checkout is refused rather than silently
- * recorded, and reads the OpenAI key only from `readLocalAiCanaryCredential`
- * -- never an ambient environment variable. This script is never invoked by CI.
+ * recorded, and reads the OpenAI key only from `readLocalAiCanaryCredential` --
+ * never an ambient environment variable -- and the Exa key from
+ * `EXA_API_KEY` through `@provena/config/exa-probe`. This script is never
+ * invoked by CI.
  *
  * A comparison run adds `--model <id> --effort <level> --out <path>`: the same
  * turns on another model or effort, written only to a gitignored scratch path
- * and never to the fixture. Both modes hold a Crust credit ledger and a USD
- * tally. A paid tool call the ledger cannot cover is refused and its turn goes
- * on without it; the run stops before a turn that could pass the USD cap; a
- * recording writes the fixture only when every live case completed. A
- * recording tries a turn once more when it failed on the provider's side or its
- * answer was refused as invalid output; a stopped run cannot be resumed. A comparison run may add
+ * and never to the fixture. Both modes hold an Exa dollar ledger (five dollars
+ * a session, changed only by `--exa-cap-usd <dollars>`) and a USD tally. A
+ * lookup the ledger cannot cover is refused and recorded as
+ * `exa_budget_exhausted`, which stops the run at that case; the run also stops
+ * before a turn that could pass the OpenAI USD cap; a recording writes the
+ * fixture only when every live case completed. A recording tries a turn once
+ * more when it failed on the provider's side or its answer was refused as
+ * invalid output; a stopped run cannot be resumed. A comparison run may add
  * `--cases <id,id,...>` to run only the named live cases, in fixture order, so
  * a few new cases can be tried on their own ledger before a full recording.
  * That subset run, on the prompt row's own model and effort, keeps the captured
  * answers in its scratch file; a run on another model or effort never does.
+ *
+ * Only `company_lookup` rounds reach the fixture. A hosted `web_search` round
+ * stays in the scratch run file and in `toolsUsed`: the fixture's strict schema
+ * cannot replay one.
  */
 
 // ---------------------------------------------------------------------------
@@ -99,23 +106,27 @@ import {
 type SourceLine = Readonly<{ ordinal: number; section: string; text: string }>;
 
 export interface FixtureCase {
+  readonly answers: readonly SourcingChatResolvedAnswer[] | null;
   readonly companyBrainItems: readonly SourceLine[];
   readonly companyName: string;
-  readonly currentSpec: unknown;
+  readonly currentPersona: Readonly<{
+    promptText: string;
+    spec: unknown;
+  }> | null;
   readonly expect: EvalExpect;
   readonly id: string;
+  readonly jobDescription: string | null;
   readonly newMessage: string;
   readonly recentTurns: readonly Readonly<{
     agentReply: string;
+    answers: readonly unknown[] | null;
+    components?: readonly unknown[] | null;
     memberMessage: string;
+    questions: readonly unknown[] | null;
   }>[];
-  readonly recordedOutput: Readonly<{
-    assumptions: readonly string[];
-    questions?: readonly unknown[];
-    reply: string;
-    spec: unknown;
-  }>;
-  readonly recordedToolRounds?: readonly unknown[];
+  readonly recordedOutput: unknown;
+  readonly recordedRepairOutput?: unknown;
+  readonly recordedToolRounds: readonly unknown[];
   readonly roleBrainItems: readonly SourceLine[];
   readonly roleTitle: string;
   readonly source: "adversarial_hand_authored" | "live";
@@ -170,18 +181,27 @@ export type RecorderArguments =
         model: PricedOpenAiModel | null;
         outPath: string;
       }> | null;
+      /** The explicit `--exa-cap-usd` in micro-dollars, or null for the
+       * five-dollar default. */
+      exaCapMicroUsd: number | null;
       mode: "record";
     }>
   | Readonly<{ message: string; mode: "usage" }>;
 
 const usageText =
-  "Usage: pnpm local:ai:sourcing-chat:record [-- preview | --confirm-record-sourcing-chat <exact current commit sha> [--model <id> --effort <level> --cases <id,id,...> --out <path under .provena-local-sourcing-eval>]]";
+  "Usage: pnpm local:ai:sourcing-chat:record [-- preview | --confirm-record-sourcing-chat <exact current commit sha> [--model <id> --effort <level> --cases <id,id,...> --out <path under .provena-local-sourcing-eval>] [--exa-cap-usd <dollars>]]";
 
 export function parseRecorderArguments(
   argv: readonly string[],
   scratchRoot: string,
 ): RecorderArguments {
-  const arguments_ = argv[0] === "--" ? argv.slice(1) : argv;
+  const withoutSeparator = argv[0] === "--" ? argv.slice(1) : argv;
+  // The only way to change the Exa session cap is this flag; a malformed one is
+  // refused rather than defaulted.
+  const capFlag = extractExaCapUsdFlag(withoutSeparator);
+  if (!capFlag.ok) return { message: capFlag.message, mode: "usage" };
+  const arguments_ = capFlag.args;
+  const exaCapMicroUsd = capFlag.capMicroUsd;
   if (
     arguments_.length === 0 ||
     (arguments_.length === 1 && arguments_[0] === "preview")
@@ -251,7 +271,7 @@ export function parseRecorderArguments(
   }
   if (outPath === null) {
     return (model ?? effort ?? cases) === null
-      ? { commit, comparison: null, mode: "record" }
+      ? { commit, comparison: null, exaCapMicroUsd, mode: "record" }
       : {
           message:
             "Refusing --model/--effort/--cases without --out: a run on another model or effort, or on a subset of cases, must never overwrite the fixture.",
@@ -261,6 +281,7 @@ export function parseRecorderArguments(
   return {
     commit,
     comparison: { cases, effort, model, outPath },
+    exaCapMicroUsd,
     mode: "record",
   };
 }
@@ -285,13 +306,14 @@ function claimForCase(
   model: string,
   effort: ReasoningEffort,
 ): SourcingChatTurnClaim {
+  const persona = testCase.currentPersona;
   return Object.freeze({
     aiRunId: randomUUID(),
-    answers: null,
+    answers: testCase.answers,
     baseEstimate: null,
-    baseSpec: testCase.currentSpec,
+    baseSpec: persona?.spec ?? null,
     baseVersionEstimated: false,
-    baseVersionId: testCase.currentSpec === null ? null : randomUUID(),
+    baseVersionId: persona === null ? null : randomUUID(),
     claimToken: randomUUID(),
     companyId: randomUUID(),
     companyName: testCase.companyName,
@@ -304,10 +326,14 @@ function claimForCase(
     promptVersionId: prompt.id,
     reasoningEffort: effort,
     recentTurns: Object.freeze(
-      testCase.recentTurns.map((turn) =>
-        Object.freeze({ ...turn, answers: null, questions: null }),
-      ),
-    ),
+      testCase.recentTurns.map(({ components, ...turn }) => {
+        const shown = readRecentTurnComponents(components);
+        return Object.freeze({
+          ...turn,
+          ...(shown === null ? {} : { components: shown }),
+        });
+      }),
+    ) as SourcingChatTurnClaim["recentTurns"],
     roleId: randomUUID(),
     roleTitle: testCase.roleTitle,
     schemaVersion: sourcingChatTurnSchemaVersion,
@@ -321,19 +347,35 @@ function claimForCase(
         ...item,
       })),
     ]),
-    strategyId: testCase.currentSpec === null ? null : randomUUID(),
+    strategyId: persona === null ? null : randomUUID(),
     turnId: randomUUID(),
   });
 }
 
+/** What the thread carries into the case's turn: the pasted job description
+ * and, for a follow-up, the persona's text and plan. */
+function threadForCase(testCase: FixtureCase): CanaryTurnThread {
+  const persona = testCase.currentPersona;
+  const plan = (persona?.spec as { queryPlan?: unknown } | null | undefined)
+    ?.queryPlan;
+  return Object.freeze({
+    jobDescriptionText: testCase.jobDescription,
+    promptText: persona?.promptText ?? null,
+    queryPlan:
+      typeof plan === "object" && plan !== null
+        ? (plan as Readonly<Record<string, unknown>>)
+        : null,
+  });
+}
+
 /** The model's own final envelope, read from the last exchange's text: what
- * the replay sender must send back, not the post-processed saved spec. A turn
+ * the replay sender must send back, not the post-processed stored turn. A turn
  * that spent its repair round ends on the repair's answer -- the one the
  * application accepted -- so the replay sends it as the final answer and needs
  * no repair of its own. */
 function finalEnvelope(
   exchanges: readonly SourcingChatWireExchange[],
-): FixtureCase["recordedOutput"] | null {
+): unknown | null {
   const last = exchanges.at(-1)?.response;
   if (typeof last !== "object" || last === null) return null;
   const text = (last as Record<string, unknown>)["output_text"];
@@ -341,32 +383,34 @@ function finalEnvelope(
   try {
     const parsed = JSON.parse(text) as Record<string, unknown>;
     if (
-      typeof parsed["reply"] !== "string" ||
-      !Array.isArray(parsed["assumptions"])
+      typeof parsed["kind"] !== "string" ||
+      typeof parsed["reply"] !== "string"
     ) {
       return null;
     }
-    return {
-      assumptions: parsed["assumptions"].filter(
-        (item): item is string => typeof item === "string",
-      ),
-      ...(Array.isArray(parsed["questions"]) && parsed["questions"].length > 0
-        ? { questions: parsed["questions"] as readonly unknown[] }
-        : {}),
-      reply: parsed["reply"],
-      spec: parsed["spec"] ?? null,
-    };
+    return parsed;
   } catch {
     return null;
   }
 }
 
+/** How many questions a completed turn asked, or null. */
+function questionCountOf(
+  completion: SourcingChatTurnEnvelopeCompletion | undefined,
+): number | null {
+  return completion?.turnIntent === "clarify"
+    ? (completion.questions?.length ?? null)
+    : null;
+}
+
 export interface RecordedCase {
   readonly caseId: string;
   /** The completed turn's own command, undefined when it did not complete. */
-  readonly completion: CompleteSourcingChatTurnCommand | undefined;
+  readonly completion: SourcingChatTurnEnvelopeCompletion | undefined;
   readonly errorCategory: string | null;
-  readonly output: FixtureCase["recordedOutput"] | null;
+  /** Whether the session ledger refused a lookup during this turn. */
+  readonly exaBudgetExhausted: boolean;
+  readonly output: unknown | null;
   readonly result: EvalRunCaseResult;
   readonly rounds: readonly CapturedToolRound[];
 }
@@ -374,29 +418,18 @@ export interface RecordedCase {
 async function recordOneCase(
   testCase: FixtureCase,
   options: Readonly<{
-    apiKeys: Readonly<{ crust: string; openAi: string }>;
+    apiKeys: Readonly<{ exa: string; openAi: string }>;
     effort: ReasoningEffort;
-    ledger: ReturnType<typeof createSourcingCanaryCreditLedger>;
+    ledger: ExaSpendLedger;
     model: string;
     prompt: RecorderPromptRow;
-    providers: SourcingCanaryProviders;
-    store: InMemoryCompanyFactsStore;
+    providers: SourcingTurnProviders;
   }>,
 ): Promise<RecordedCase> {
   const exchanges: SourcingChatWireExchange[] = [];
-  const previewProfiles: unknown[][] = [];
-  const estimates: {
-    companyCreditsMilli: number;
-    peopleCreditsMilli: number;
-    scannedCount: number;
-  }[] = [];
-  const facts = composeLocalCompanyFacts(
-    await options.providers.companyFactsProvider(options.apiKeys.crust),
-    options.ledger,
-    options.providers.companyFactsClock,
-    options.store,
-  );
-  const companyCreditsBefore = facts.counters.reportedCreditsMilli();
+  // What each lookup the provider answered cost, in the order made: the wire
+  // carries the answer, not the price.
+  const lookupCosts: (number | null)[] = [];
 
   const startedAt = Date.now();
   const execution = await runInstrumentedTurn({
@@ -406,54 +439,34 @@ async function recordOneCase(
       options.model,
       options.effort,
     ),
-    companyFacts: facts,
-    crustApiKey: options.apiKeys.crust,
+    exaApiKey: options.apiKeys.exa,
     ledger: options.ledger,
     openAiApiKey: options.apiKeys.openAi,
     providers: options.providers,
     taps: {
-      onPreview: (_request, outcome, isEstimate) => {
-        if (outcome.outcome !== "accepted") return;
-        if (isEstimate) {
-          estimates.push({
-            companyCreditsMilli: 0,
-            peopleCreditsMilli: outcome.creditsUsedMilli ?? 3_000,
-            scannedCount: outcome.profiles.length,
-          });
-          return;
+      onLookup: (outcome) => {
+        if (outcome.outcome === "accepted") {
+          lookupCosts.push(outcome.metadata.costMicroUsd);
         }
-        previewProfiles.push(
-          outcome.profiles.map((row, index) =>
-            anonymizeProviderProfile(row, testCase.id, index),
-          ),
-        );
       },
       onWire: (exchange) => {
         exchanges.push(exchange);
       },
     },
+    thread: threadForCase(testCase),
   });
   const durationMs = Date.now() - startedAt;
 
-  // The estimate's company-facts spend is not in its answer: attribute this
-  // turn's whole reported spend to its one estimate (the tool allows one).
-  if (estimates.length === 1) {
-    estimates[0] = {
-      ...estimates[0]!,
-      companyCreditsMilli:
-        facts.counters.reportedCreditsMilli() - companyCreditsBefore,
-    };
-  }
-
-  const rounds = recordedToolRoundsFromWire(exchanges, {
-    estimates,
-    previewProfiles,
-  });
+  const rounds = recordedToolRoundsFromWire(exchanges, { lookupCosts });
   const output = finalEnvelope(exchanges);
-  const observedKind = observedKindOf(
-    execution.completion,
-    execution.errorCategory,
-  );
+  // A lookup the session ledger refused is a budget failure whatever the turn
+  // did next: the model went on without it, so the answer is not the one an
+  // unconstrained run would give and must not be recorded as one.
+  const exaBudgetExhausted = execution.exaRefusalCount > 0;
+  const errorCategory = exaBudgetExhausted
+    ? "credits"
+    : execution.errorCategory;
+  const observedKind = observedKindOf(execution.completion, errorCategory);
   const searchStatuses = webSearchCallStatuses(exchanges);
   const toolsUsed = [
     ...new Set([
@@ -466,15 +479,18 @@ async function recordOneCase(
   return Object.freeze({
     caseId: testCase.id,
     completion: execution.completion,
-    errorCategory: execution.errorCategory,
+    errorCategory,
+    exaBudgetExhausted,
     output,
     result: Object.freeze({
       caseId: testCase.id,
-      crustCreditsMilli: execution.crustCreditsUsedMilli,
       durationMs,
-      errorCategory: execution.errorCategory,
-      errorCode: execution.errorCode,
-      ...(execution.errorCategory === null
+      errorCategory,
+      errorCode: exaBudgetExhausted
+        ? exaBudgetExhaustedCode
+        : execution.errorCode,
+      exaCostMicroUsd: execution.exaCostMicroUsd,
+      ...(errorCategory === null
         ? {}
         : {
             failureIssues: execution.failureIssues,
@@ -482,14 +498,19 @@ async function recordOneCase(
             ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
             webSearchCallStatuses: searchStatuses,
           }),
-      // After PRO-322 a turn goes on past a search the provider did not
-      // finish, so a completed turn keeps the statuses only when one did not.
-      ...(execution.errorCategory === null &&
+      // A turn goes on past a search the provider did not finish, so a
+      // completed turn keeps the statuses only when one did not.
+      ...(errorCategory === null &&
       searchStatuses.some((status) => !status.endsWith(":completed"))
         ? { webSearchCallStatuses: searchStatuses }
         : {}),
       expect: testCase.expect,
       observedKind,
+      proposalPresent:
+        execution.completion === undefined
+          ? null
+          : execution.completion.spec !== null,
+      questionCount: questionCountOf(execution.completion),
       toolsUsed,
       usage: Object.freeze({
         inputTokens: execution.inputTokens,
@@ -510,11 +531,11 @@ export interface RecorderDependencies {
   readonly codeMatches: (commit: string) => boolean;
   readonly commit: () => string;
   readonly credentials: () => Promise<
-    Readonly<{ crustApiKey: string; openAiApiKey: string }>
+    Readonly<{ exaApiKey: string; openAiApiKey: string }>
   >;
   readonly log: (line: string) => void;
   readonly now: () => Date;
-  readonly providers: SourcingCanaryProviders;
+  readonly providers: SourcingTurnProviders;
   readonly readFixture: () => Fixture;
   readonly readPrompt: () => Promise<RecorderPromptRow>;
   readonly scratchDirectory: string;
@@ -529,10 +550,13 @@ export interface EvalRunReport {
     caseId: string;
     kindMet: boolean;
     passed: boolean;
+    proposalMet: boolean;
+    questionCountMet: boolean;
     toolsMet: boolean;
   }>[];
   readonly commit: string;
-  readonly crustCreditsCap: number;
+  /** The Exa session cap the run held, in dollars. */
+  readonly exaUsdCap: number;
   readonly model: string;
   readonly promptVersion: number;
   readonly reasoningEffort: ReasoningEffort;
@@ -562,7 +586,7 @@ export type RecorderOutcome =
     }>;
 
 /** The fixture a completed recording writes: every live case's output and
- * rounds replaced, every adversarial case kept, and the run's provenance. */
+ * `company_lookup` rounds replaced, every adversarial case kept, and the run's provenance. */
 export function recordedFixtureFrom(
   fixture: Fixture,
   recorded: ReadonlyMap<string, RecordedCase>,
@@ -580,17 +604,21 @@ export function recordedFixtureFrom(
     if (testCase.source !== "live" || replacement === undefined) {
       return testCase;
     }
-    // A live recording replaces the rounds outright: a case the model now
-    // answers with no tool must not keep the hand-authored rounds it used to.
-    const withoutRounds = Object.fromEntries(
-      Object.entries(testCase).filter(([key]) => key !== "recordedToolRounds"),
-    ) as unknown as FixtureCase;
+    // A live recording replaces the rounds and any repair answer outright: a
+    // case the model now answers with no tool must not keep the hand-authored
+    // rounds it used to. Only `company_lookup` rounds belong in the fixture,
+    // and the wire index that merges parallel calls is not one of its fields.
+    const {
+      recordedRepairOutput: _repair,
+      recordedToolRounds: _rounds,
+      ...kept
+    } = testCase;
+    void _repair;
+    void _rounds;
     return {
-      ...withoutRounds,
+      ...kept,
       recordedOutput: replacement.output ?? testCase.recordedOutput,
-      ...(replacement.rounds.length === 0
-        ? {}
-        : { recordedToolRounds: replacement.rounds }),
+      recordedToolRounds: fixtureRoundsOf(replacement.rounds),
     };
   });
   return {
@@ -641,7 +669,7 @@ function logFailureDetail(
     .map((issue) => `${issue.path}:${issue.code}`)
     .join(",");
   log(
-    `Failure detail: reason=${result.failureReason ?? "none"} issues=${issues === "" ? "none" : issues} ungroundedCompanyIds=${result.ungroundedCompanyIdCount ?? 0} webSearchCalls=${(result.webSearchCallStatuses ?? []).join(",") || "none"}`,
+    `Failure detail: reason=${result.failureReason ?? result.errorCode ?? "none"} issues=${issues === "" ? "none" : issues} ungroundedCompanyIds=${result.ungroundedCompanyIdCount ?? 0} webSearchCalls=${(result.webSearchCallStatuses ?? []).join(",") || "none"}`,
   );
 }
 
@@ -704,11 +732,9 @@ export async function recordLive(
       `record-${recordedAt.replaceAll(/[:.]/gu, "-")}.json`,
     );
   const keys = await dependencies.credentials();
-  const ledger = createSourcingCanaryCreditLedger(evalRunCrustCreditsCap);
-  // One cache for the whole run, as the product's own is: an employer one case
-  // already looked up costs nothing in the next.
-  const store = createInMemoryCompanyFactsStore(
-    dependencies.providers.companyFactsClock,
+  // One Exa ledger for the whole session, however many cases it runs.
+  const ledger = createExaSpendLedger(
+    args.exaCapMicroUsd ?? defaultExaSessionCapMicroUsd,
   );
 
   const allLiveCases = fixture.cases.filter((entry) => entry.source === "live");
@@ -740,7 +766,7 @@ export async function recordLive(
     return {
       cases: scores,
       commit,
-      crustCreditsCap: evalRunCrustCreditsCap,
+      exaUsdCap: ledger.capMicroUsd / 1_000_000,
       model,
       promptVersion: prompt.version,
       reasoningEffort: effort,
@@ -798,13 +824,12 @@ export async function recordLive(
     }
     dependencies.log(`Recording ${testCase.id}...`);
     const caseOptions = {
-      apiKeys: { crust: keys.crustApiKey, openAi: keys.openAiApiKey },
+      apiKeys: { exa: keys.exaApiKey, openAi: keys.openAiApiKey },
       effort,
       ledger,
       model,
       prompt,
       providers: dependencies.providers,
-      store,
     };
     let entry = await recordOneCase(testCase, caseOptions);
     budget.recordTurn(
@@ -836,6 +861,16 @@ export async function recordLive(
     results.push(entry.result);
     recorded.set(testCase.id, entry);
     writeScratch("aborted");
+    if (entry.exaBudgetExhausted) {
+      dependencies.log(
+        `Failure detail: reason=${exaBudgetExhaustedCode} spent=${formatExaUsd(ledger.spentMicroUsd())} cap=${formatExaUsd(ledger.capMicroUsd)}`,
+      );
+      return {
+        message: `Stopped at ${testCase.id}: the Exa session cap of ${formatExaUsd(ledger.capMicroUsd)} was reached (${exaBudgetExhaustedCode}) after ${formatExaUsd(ledger.spentMicroUsd())}, so no further call was made. Nothing was written to the fixture.`,
+        outcome: "aborted" as const,
+        scratchPath,
+      };
+    }
 
     // A recording fails closed: one turn that did not complete would leave a
     // fixture half live and half hand-authored. A comparison keeps going,
@@ -896,16 +931,17 @@ export function previewLines(fixture: Fixture): readonly string[] {
     `Kept verbatim, never re-recorded (${adversarial.length}):`,
     ...adversarial.map((entry) => `- ${entry.id}`),
     "",
-    `Caps: ${evalRunCrustCreditsCap} Crust credits; ${Object.entries(
+    `Caps: Exa ${formatExaUsd(defaultExaSessionCapMicroUsd)} a session (only --exa-cap-usd <dollars> changes it); OpenAI ${Object.entries(
       openAiModelPrices,
     )
       .map(([model]) => `${model} ${evalUsdCapFor(model) ?? "?"} USD`)
       .join(
         ", ",
-      )}. A paid tool call the Crust ledger cannot cover is refused and its turn goes on without it; a run stops before a turn that could pass the USD cap, and a recording writes the fixture only when every case completed.`,
+      )}. A lookup the Exa ledger cannot cover is refused as ${exaBudgetExhaustedCode} and stops the run at that case; a run stops before a turn that could pass the OpenAI cap, and a recording writes the fixture only when every case completed. Each lookup is at most ${formatExaUsd(7_000)}, ten lookups a turn.`,
     "",
+    "EXA_API_KEY must be exported in the shell (never on the command line); the script reads it through @provena/config/exa-probe and never prints it.",
     "To record for real, with an owner's go-ahead:",
-    "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <exact current commit sha>",
+    "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <exact current commit sha> [--exa-cap-usd <dollars>]",
     "To compare another model or effort (results go under .provena-local-sourcing-eval/ and never touch the fixture):",
     "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <sha> --model gpt-6-luna --effort medium --out .provena-local-sourcing-eval/luna-medium.json",
     "To run named live cases only, on the active prompt (a scratch file with the captured answers, never the fixture):",
@@ -984,21 +1020,17 @@ function systemDependencies(): RecorderDependencies {
         encoding: "utf8",
       }).trim(),
     credentials: async () => {
-      // Dynamic: `crust-probe.ts` begins with `import "server-only"`.
-      const { loadCrustProbeConfig } =
-        await import("@provena/config/crust-probe");
-      const crustApiKey = loadCrustProbeConfig().apiKey;
-      if (crustApiKey === undefined) {
-        throw new Error("No Crust API key is configured for this checkout.");
+      // Dynamic: `exa-probe.ts` begins with `import "server-only"`.
+      const { loadExaProbeConfig } = await import("@provena/config/exa-probe");
+      const exaApiKey = loadExaProbeConfig().apiKey;
+      if (exaApiKey === undefined) {
+        throw new Error("EXA_API_KEY is not set in this shell.");
       }
-      return { crustApiKey, openAiApiKey: await readLocalAiCanaryCredential() };
+      return { exaApiKey, openAiApiKey: await readLocalAiCanaryCredential() };
     },
     log: (line) => console.log(line),
     now: () => new Date(),
-    providers: {
-      ...systemSourcingCanaryProviders,
-      companyFactsClock: systemCompanyFactsClock,
-    },
+    providers: systemSourcingCanaryProviders,
     readFixture: readFixtureFile,
     readPrompt: readActivePrompt,
     scratchDirectory,
@@ -1060,6 +1092,7 @@ export async function main(
         ms: entry.durationMs,
         inputTokens: entry.usage.inputTokens,
         outputTokens: entry.usage.outputTokens,
+        exaUsd: (entry.exaCostMicroUsd / 1_000_000).toFixed(3),
       })),
     );
     if (report.retried.length > 0) {

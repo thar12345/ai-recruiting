@@ -78,6 +78,7 @@ No root. Each subpath is one runtime surface.
 | `./release`             | no          | tooling; web and workflows ESLint reject it                                                |
 | `./test`                | no          | tooling; web and workflows ESLint reject it                                                |
 | `./crust-probe`         | yes         | tooling under `scripts/`                                                                   |
+| `./exa-probe`           | yes         | tooling under `scripts/` (the local canary and eval recorder)                              |
 
 The web allow list is the regex `^@provena/config/(?!web-(?:public|readiness|server)$)` in `apps/web/eslint.config.mjs`. The workflows list is `^@provena/config/(?!(?:workflows|workflows-readiness)$)` in `apps/workflows/eslint.config.mjs`.
 

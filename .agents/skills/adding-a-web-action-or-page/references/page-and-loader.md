@@ -90,7 +90,7 @@ A pure module that turns an application result into a frozen, serialisable view 
 
 ## Screen: `components/<x>-screen.tsx`
 
-A component that takes the loader data as props and handles every status. It stays a Server Component unless it needs state. Make only the interactive leaves `"use client"`. Examples: `apps/web/src/features/roles/components/sourcing/sourcing-screen.tsx` (server composition) and `apps/web/src/features/triage/components/triage-page.tsx`.
+A component that takes the loader data as props and handles every status. It stays a Server Component unless it needs state. Make only the interactive leaves `"use client"`. Examples: `apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx` (server composition) and `apps/web/src/features/triage/components/triage-page.tsx`.
 
 A client form uses `useActionState` with the server action and the idle constant from the `*-action-state.ts` file, as `apps/web/src/features/roles/components/sourcing/candidate-decision-controls.tsx` does.
 

@@ -22,13 +22,14 @@ import {
 } from "@provena/domain";
 import {
   isSourcingChecklistSpec,
+  isSourcingChecklistV2Spec,
   linkedInImportMaximumRows,
   sourcingSearchSpecSchema,
   type LinkedInImportRowErrorCode,
   type LinkedInImportRowFailureCode,
   type LinkedInImportRowOutcome,
+  type SourcingChecklistAnySpec,
   type SourcingChecklistBand,
-  type SourcingChecklistSpec,
   type SourcingRunScoredRow,
 } from "@provena/contracts";
 
@@ -381,6 +382,10 @@ export type LinkedInImportView = Readonly<{
   completedAt: string | null;
   createdAt: string;
   failedRowCount: number;
+  /** The run's failure code, null unless it failed. Only the by-chat read
+   * carries it; the Role-wide read leaves it null. A run that failed
+   * `sourcing_scoring_incomplete` still holds readable candidates. */
+  failureCode: string | null;
   importId: string;
   /** Null when the Member who ran the import has no display name. */
   importedByName: string | null;
@@ -409,6 +414,15 @@ export type LoadLinkedInImportsPortResult =
     }>
   | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }>;
 
+export type LoadLinkedInImportsByThreadPortResult =
+  | Readonly<{
+      imports: readonly LinkedInImportView[];
+      outcome: "loaded";
+    }>
+  | Readonly<{
+      outcome: "actor_forbidden" | "role_not_found" | "thread_not_found";
+    }>;
+
 export type LoadLinkedInImportStatusPortResult =
   | Readonly<{
       active: LinkedInImportStatusView | null;
@@ -419,10 +433,16 @@ export type LoadLinkedInImportStatusPortResult =
 export type LinkedInImportReadCommand = LinkedInImportActor &
   Readonly<{ roleId: string }>;
 
+export type LinkedInImportsByThreadCommand = LinkedInImportReadCommand &
+  Readonly<{ strategyId: string }>;
+
 export type LinkedInImportReadPort = Readonly<{
   loadLinkedInImports: (
     command: LinkedInImportReadCommand,
   ) => Promise<LoadLinkedInImportsPortResult>;
+  loadLinkedInImportsByThread: (
+    command: LinkedInImportsByThreadCommand,
+  ) => Promise<LoadLinkedInImportsByThreadPortResult>;
   loadLinkedInImportStatus: (
     command: LinkedInImportReadCommand,
   ) => Promise<LoadLinkedInImportStatusPortResult>;
@@ -450,6 +470,37 @@ export async function loadLinkedInImports(
     });
   }
   const result = await port.loadLinkedInImports(command);
+  if (result.outcome === "loaded") {
+    return Object.freeze({ imports: result.imports, ok: true });
+  }
+  return Object.freeze({
+    error: Object.freeze({
+      code:
+        result.outcome === "actor_forbidden"
+          ? ("forbidden" as const)
+          : ("not_found" as const),
+    }),
+    ok: false,
+  });
+}
+
+/** One chat's ten newest imports, each with its run's failure code. */
+export async function loadLinkedInImportsByThread(
+  port: LinkedInImportReadPort,
+  command: LinkedInImportsByThreadCommand,
+): Promise<LoadLinkedInImportsResult> {
+  if (
+    !uuidPattern.test(command.actorAuthUserId) ||
+    !uuidPattern.test(command.actorMemberId) ||
+    !uuidPattern.test(command.roleId) ||
+    !uuidPattern.test(command.strategyId)
+  ) {
+    return Object.freeze({
+      error: Object.freeze({ code: "invalid_request" as const }),
+      ok: false,
+    });
+  }
+  const result = await port.loadLinkedInImportsByThread(command);
   if (result.outcome === "loaded") {
     return Object.freeze({ imports: result.imports, ok: true });
   }
@@ -755,13 +806,19 @@ export async function runLinkedInImportRow(
   }
 
   const parsedSpec = sourcingSearchSpecSchema.safeParse(claim.specJson);
-  if (!parsedSpec.success || !isSourcingChecklistSpec(parsedSpec.data)) {
-    // An import is requested only against an approved checklist; anything
-    // else reaching here is corrupted state, not a normal outcome. Nothing
-    // was fetched, so nothing is spent.
+  if (
+    !parsedSpec.success ||
+    !(
+      isSourcingChecklistSpec(parsedSpec.data) ||
+      isSourcingChecklistV2Spec(parsedSpec.data)
+    )
+  ) {
+    // An import is requested only against an approved checklist, either
+    // schema version; anything else reaching here is corrupted state, not a
+    // normal outcome. Nothing was fetched, so nothing is spent.
     return settleFailed(port, claim, "sourcing_run_spec_invalid", null);
   }
-  const spec: SourcingChecklistSpec = parsedSpec.data;
+  const spec: SourcingChecklistAnySpec = parsedSpec.data;
 
   const now = clock.now();
   const asOfDateUtc = claim.poolAsOfDate ?? now.toISOString().slice(0, 10);
@@ -858,10 +915,14 @@ export async function runLinkedInImportRow(
     Object.freeze({ profileJson: row.profileJson, providerRank: rowOrdinal }),
   ];
 
-  let companyFactsView: ReadonlyMap<number, CompanyFactsView> | undefined;
+  let companyFactsView: ReadonlyMap<string, CompanyFactsView> | undefined;
   let companyCreditsUsedMilli = 0;
+  // A v2 spec's definition requirements read unverified: its company ids are
+  // Exa's, which the Crust company-facts lookups cannot resolve, and the
+  // import run carries no Exa budget. The evaluator reports that honestly.
   if (
     companyFacts !== undefined &&
+    isSourcingChecklistSpec(spec) &&
     sourcingChecklistSpecNeedsCompanyFacts(spec)
   ) {
     const selection = selectRowsNeedingCompanyFacts(
@@ -909,6 +970,7 @@ export async function runLinkedInImportRow(
 
   const [evaluated] = evaluateSourcingChecklist(spec, inputRows, {
     asOfDateUtc,
+    provider: "import",
     ...(companyFactsView === undefined
       ? {}
       : { companyFacts: companyFactsView }),

@@ -103,7 +103,7 @@ const defaultProjectionMatchCount = 50;
 
 function isRecordWithCompanyId(
   value: unknown,
-): value is Readonly<{ companyId: number | null }> {
+): value is Readonly<{ providerCompanyId: string | null }> {
   return typeof value === "object" && value !== null;
 }
 
@@ -113,31 +113,34 @@ function isRecordWithCompanyId(
  * caller's own stable sort (ascending id), so the result is deterministic. */
 function frequencyOrderedEmployerIds(
   rows: readonly Readonly<{ profileJson: unknown }>[],
-  candidateIds: ReadonlySet<number>,
-): readonly number[] {
-  const counts = new Map<number, number>();
+  candidateIds: ReadonlySet<string>,
+): readonly string[] {
+  const counts = new Map<string, number>();
   for (const row of rows) {
     const profile = readProfile(row.profileJson);
-    const seenThisRow = new Set<number>();
+    const seenThisRow = new Set<string>();
     for (const entry of [
       ...profile.currentEmployment,
       ...profile.pastEmployment,
     ]) {
       if (
         isRecordWithCompanyId(entry) &&
-        entry.companyId !== null &&
-        candidateIds.has(entry.companyId) &&
-        !seenThisRow.has(entry.companyId)
+        entry.providerCompanyId !== null &&
+        candidateIds.has(entry.providerCompanyId) &&
+        !seenThisRow.has(entry.providerCompanyId)
       ) {
-        seenThisRow.add(entry.companyId);
-        counts.set(entry.companyId, (counts.get(entry.companyId) ?? 0) + 1);
+        seenThisRow.add(entry.providerCompanyId);
+        counts.set(
+          entry.providerCompanyId,
+          (counts.get(entry.providerCompanyId) ?? 0) + 1,
+        );
       }
     }
   }
   return Object.freeze(
     [...candidateIds].sort((left, right) => {
       const byFrequency = (counts.get(right) ?? 0) - (counts.get(left) ?? 0);
-      return byFrequency !== 0 ? byFrequency : left - right;
+      return byFrequency !== 0 ? byFrequency : left < right ? -1 : 1;
     }),
   );
 }
@@ -231,16 +234,18 @@ export async function runSourcingChecklistEstimate(
         selectRowsNeedingCompanyFacts(spec, evaluatorInputRows, asOfDateUtc),
         asOfDateUtc,
       )
-    : Object.freeze([] as readonly number[]);
+    : Object.freeze([] as readonly string[]);
 
-  let companyFacts: ReadonlyMap<number, CompanyFactsView> = new Map();
+  let companyFacts: ReadonlyMap<string, CompanyFactsView> = new Map();
   let companyCreditsUsedMilli = 0;
   let cachedCount = 0;
   let fetchedCount = 0;
 
   if (neededIds.length > 0) {
-    const initialFacts =
-      await ports.companyFactsStore.loadCompanyFacts(neededIds);
+    const initialFacts = await ports.companyFactsStore.loadCompanyFacts(
+      "crust",
+      neededIds,
+    );
     const cachedIds = neededIds.filter(
       (id) => initialFacts.get(id)?.snapshotObservedAt != null,
     );

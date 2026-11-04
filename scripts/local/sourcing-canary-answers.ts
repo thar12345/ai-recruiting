@@ -1,10 +1,10 @@
 import type {
-  SourcingChatQuestion,
+  SourcingChatOptionQuestion,
   SourcingChatResolvedAnswer,
 } from "@provena/contracts";
 
 /**
- * S7 (PRO-306). The deterministic policy a canary answers the agent's
+ * S7 (PRO-306), extended for the v24 question bundle by PRO-490. The deterministic policy a canary answers the agent's
  * clarifying questions with. It stands in for the recruiter the reference
  * requests (the NYC SDR and SF engineer searches) assume: the
  * SDR and engineer searches are about candidates who are based there, SF
@@ -18,8 +18,12 @@ import type {
  * Keyword rules, not a model: the same questions always get the same
  * answers, so a rerun differs only in what the agent asked. A question no
  * rule matches -- by its prompt and then by one of its option labels -- keeps
- * the agent's own default. Only the counts of questions and defaulted ones
- * are ever reported; the wording never leaves this module.
+ * the agent's own default. A v24 question may also be answered in the
+ * Member's own words, so the last question that allows free text is answered
+ * with the chain's fixed sentence instead, which exercises the free-text path
+ * of the request door and of the next turn's message. Only the counts of
+ * questions, defaulted and free-text answers are ever reported; the wording
+ * never leaves this module.
  */
 
 interface AnswerRule {
@@ -75,16 +79,34 @@ export interface CanaryAnswerResult {
   readonly answers: readonly SourcingChatResolvedAnswer[];
   /** Questions no rule matched, answered with the agent's own default. */
   readonly defaultedCount: number;
+  /** Questions answered in the Member's own words: at most one. */
+  readonly freeTextCount: number;
 }
 
 export function answerSourcingChatQuestions(
-  questions: readonly SourcingChatQuestion[],
+  questions: readonly SourcingChatOptionQuestion[],
   growthWindow: SourcingCanaryGrowthWindow = "while_there",
+  freeText: string | null = null,
 ): CanaryAnswerResult {
   const answerRules = answerRulesFor(growthWindow);
+  const freeTextQuestion =
+    freeText === null
+      ? undefined
+      : questions.findLast((question) => question.allowFreeText);
   let defaultedCount = 0;
+  let freeTextCount = 0;
   const answers = questions.map((question) => {
-    let chosen: SourcingChatQuestion["options"][number] | undefined;
+    if (freeText !== null && question === freeTextQuestion) {
+      freeTextCount += 1;
+      return Object.freeze({
+        label: null,
+        optionId: null,
+        prompt: question.prompt,
+        questionId: question.id,
+        text: freeText,
+      });
+    }
+    let chosen: SourcingChatOptionQuestion["options"][number] | undefined;
     for (const rule of answerRules) {
       if (!rule.prompt.test(question.prompt)) continue;
       chosen = question.options.find((option) => rule.label.test(option.label));
@@ -92,9 +114,10 @@ export function answerSourcingChatQuestions(
     }
     if (chosen === undefined) {
       defaultedCount += 1;
-      chosen = question.options.find(
-        (option) => option.id === question.defaultOptionId,
-      );
+      chosen =
+        question.options.find(
+          (option) => option.id === question.defaultOptionId,
+        ) ?? question.options[0];
     }
     if (chosen === undefined) {
       throw new Error("A sourcing question's default option is missing.");
@@ -104,11 +127,13 @@ export function answerSourcingChatQuestions(
       optionId: chosen.id,
       prompt: question.prompt,
       questionId: question.id,
+      text: null,
     });
   });
   return Object.freeze({
     answers: Object.freeze(answers),
     defaultedCount,
+    freeTextCount,
   });
 }
 
@@ -118,6 +143,6 @@ export function composeAnsweredMessage(
   answers: readonly SourcingChatResolvedAnswer[],
 ): string {
   return answers
-    .map((answer) => `${answer.prompt}: ${answer.label}`)
+    .map((answer) => `${answer.prompt}: ${answer.label ?? answer.text ?? ""}`)
     .join("\n");
 }

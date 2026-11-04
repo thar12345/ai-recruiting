@@ -34,6 +34,7 @@ type HeldLocalAuthRuntime = Readonly<{
 
 type AuthenticatedFixtures = {
   allowlistEmail: string;
+  faviconServiceStub: void;
   member: SyntheticMember;
   revokeMember: () => Promise<void>;
   syntheticSession: SyntheticSession;
@@ -181,6 +182,18 @@ export const test = base.extend<
       }
     },
     { scope: "worker" },
+  ],
+  // Company and employer avatars load their icon from the favicon service by
+  // domain. No spec reaches the real service; a spec that needs an icon routes
+  // the page itself, which takes precedence over this context route.
+  faviconServiceStub: [
+    async ({ context }, provide) => {
+      await context.route("https://www.google.com/s2/favicons**", (route) =>
+        route.fulfill({ status: 404 }),
+      );
+      await provide();
+    },
+    { auto: true },
   ],
   syntheticSession: async ({ baseURL, localAuthRuntime }, provide) => {
     requireApplicationOrigin(baseURL);

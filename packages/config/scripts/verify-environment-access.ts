@@ -74,6 +74,7 @@ const REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS = new Map<
 
 const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/crust-probe.ts",
+  "packages/config/src/exa-probe.ts",
   "packages/config/src/backup.ts",
   "packages/config/src/dataset.ts",
   "packages/config/src/staging-backup.ts",
@@ -91,6 +92,10 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
+  [
+    "scripts/local/verify-company-brain-regeneration-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   [
     "scripts/operators/production-sending-credential.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
@@ -155,6 +160,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
   [
+    "scripts/operators/company-brain-regeneration.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/providers/crustdata-probe.ts",
     new Set(["argv", "exitCode", "stdin", "stdout"]),
   ],
@@ -211,6 +220,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/dataset/provision-database-login.ts",
     new Set(["argv", "exitCode"]),
   ],
+  ["scripts/dataset/check-training-export.ts", new Set(["argv", "exitCode"])],
   ["scripts/dataset/export-training-dataset.ts", new Set(["argv", "exitCode"])],
   ["scripts/dataset/verify-training-dataset.ts", new Set(["argv", "exitCode"])],
   ["scripts/backup/create-production-backup.ts", new Set(["argv", "exitCode"])],
@@ -233,6 +243,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "scripts/database/provision-hosted-database.ts",
     new Set(["argv", "execPath", "exitCode"]),
+  ],
+  [
+    "scripts/database/rehearse-exa-foundation.ts",
+    new Set(["argv", "exitCode"]),
   ],
   ["scripts/database/local-prisma-introspection.ts", new Set(["execPath"])],
   ["scripts/database/local-prisma-schema-check.ts", new Set(["execPath"])],
@@ -346,6 +360,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "cwd", "execPath"]),
   ],
   [
+    "scripts/local/verify-company-creation-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-company-domain-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -443,11 +461,6 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   // Isolated synthetic child denies network while importing the actual manual CLI.
   ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
-  // Reads a picked approval tag's rendered colours against the dialog's.
-  [
-    "apps/web/e2e/sourcing-candidate-cards.spec.ts",
-    new Set(["getComputedStyle"]),
-  ],
   // Test-only component executor: no app route or provider capability is mounted.
   ["apps/web/e2e/publish-candidates.spec.ts", new Set(["publishHarness"])],
   [
@@ -522,6 +535,7 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
     ]),
   ],
   ["packages/config/src/crust-probe.ts", new Set(["CRUSTDATA_API_KEY"])],
+  ["packages/config/src/exa-probe.ts", new Set(["EXA_API_KEY"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
   [
     "apps/web/src/instrumentation-client.ts",
@@ -1757,6 +1771,10 @@ function verifyRuleFixtures(): number {
         "const environment = { CRUSTDATA_API_KEY: process.env.CRUSTDATA_API_KEY };",
     },
     {
+      path: "packages/config/src/exa-probe.ts",
+      source: "const environment = { EXA_API_KEY: process.env.EXA_API_KEY };",
+    },
+    {
       path: "scripts/providers/crustdata-probe.ts",
       source:
         "const args = process.argv; const input = process.stdin; process.stdout.write(args.join()); process.exitCode = 0;",
@@ -2000,6 +2018,10 @@ function verifyRuleFixtures(): number {
     },
     {
       path: "packages/config/src/crust-probe.ts",
+      source: "const key = process.env.DATABASE_URL;",
+    },
+    {
+      path: "packages/config/src/exa-probe.ts",
       source: "const key = process.env.DATABASE_URL;",
     },
     {

@@ -71,23 +71,31 @@ It refuses later targets and retired production bridge requests. Provisioning
 rechecks maintenance immediately before applying once. The workflow requires
 operator unarchive after canonical worker readiness and before registry sync.
 Changing a bridge does not create sending authority or enable provider execution.
+A schema head advance retires the pinned bridge before database or platform
+access, even when the compatible runtime floor stays unchanged.
 
-The production Outreach bridge gives the checked LinkedIn suppression index
-build a bounded maintenance execution budget through
+Historical production snapshot replay gives the checked LinkedIn suppression
+index a bounded execution budget through
 `scripts/database/outreach-maintenance-index.ts`.
-The executor requires the exact migration fingerprint, source schema and ledger
-prefix. It retains the original lock limit and every other statement budget.
-The complete migration and its original ledger statements commit atomically;
-an already applied migration is verified and never replayed. Production snapshot
-rehearsal uses the same budget. Ordinary releases and read-only preflight do not
-invoke this executor.
+The replay requires the exact migration fingerprint and retains the original lock
+limit and every other statement budget. The complete migration and its original
+ledger statements commit atomically. Hosted provisioning and read-only preflight
+do not invoke this executor.
 
-Blank first-email subjects use the retained staging `slack_contract_bridge` and
-production `outreach_contract_bridge` selectors. Both admit the same finite source
-and intermediate migration boundaries, with separate project pins. Staging requires
-both canonical domains to already use the recorded maintenance deployments before
-the bridge proceeds. The `blank_subjects` source profile preserves the distinct web
-and worker serving windows in `scripts/backup/staging-maintenance-source-profile.ts`.
+Chat sourcing on Exa uses the retained staging `slack_contract_bridge` and
+production `outreach_contract_bridge` selectors. It raises the database floor
+from `20261030202059` to `20261101021046` and moves the head from
+`20261030235629` to `20261102070056`. Both selectors admit the same finite source
+and intermediate migration boundaries, with separate project pins. They reject
+every older source, including the retired Company Brain transition, and any
+target outside the reviewed head and floor. An ordinary release refuses this
+transition, because the target floor passes the serving runtimes' maximum, so
+the batch ledger blocks it as `maintenance_required`.
+Staging requires both canonical domains to already use the recorded maintenance
+deployments before the bridge proceeds. The `chat_sourcing_exa` source profile pins
+the source ledger and both serving runtime windows in
+`scripts/backup/staging-maintenance-source-profile.ts`.
+Historical source profiles remain available for snapshot validation.
 
 Outreach maintenance also accepts an immutable `release-candidate/<source-sha>`
 through explicit dispatch. Preparation, snapshot and deployment require the exact

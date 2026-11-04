@@ -26,6 +26,13 @@ export interface TrainingDatasetSource {
   readonly decisions: readonly TrainingDatasetSourceRow[];
   /** Decisions made by `as_of` but recorded after it; never exported. */
   readonly lateDecisionIds: readonly string[];
+  /**
+   * Terminal decisions by `as_of` the root query cannot reach because a result,
+   * run, strategy version, Candidacy or Role row is missing or mismatched.
+   * The inner joins of the root query and the lineage door drop such a
+   * decision from both sides, so parity cannot show it.
+   */
+  readonly rootIncompleteDecisions: number;
   readonly tables: Readonly<
     Record<string, readonly TrainingDatasetSourceRow[]>
   >;
@@ -119,6 +126,31 @@ where review.action in ${decisionActions}
   and review.occurred_at <= $1::timestamptz
   and review.recorded_at > $1::timestamptz
 order by review.id`,
+);
+
+/**
+ * The probe for what `decisionJoins` silently drops: every terminal decision
+ * made and recorded by `$1` whose chain to a result, Role, run, strategy
+ * version and Candidacy is not whole. The foreign keys make a break
+ * unreachable in a healthy database, so any count is a defect to stop on.
+ */
+export const rootCompletenessSql = named(
+  "root_completeness",
+  `select pg_catalog.count(*)::integer as incomplete
+from app.review_actions as review
+left join app.sourcing_run_results as result
+  on result.id = review.sourcing_run_result_id
+  and result.candidacy_id = review.candidacy_id
+left join app.roles as role_row on role_row.id = result.role_id
+left join app.sourcing_runs as run on run.id = result.sourcing_run_id
+left join app.strategy_versions as strategy_version
+  on strategy_version.id = result.strategy_version_id
+left join app.candidacies as candidacy on candidacy.id = review.candidacy_id
+where review.action in ${decisionActions}
+  and review.occurred_at <= $1::timestamptz
+  and review.recorded_at <= $1::timestamptz
+  and (result.id is null or role_row.id is null or run.id is null
+    or strategy_version.id is null or candidacy.id is null)`,
 );
 
 export const snapshotInstantSql = named(
@@ -423,6 +455,19 @@ export async function readTrainingDatasetSource(
   const lateDecisionIds = (
     await rows(client, lateDecisionsSql, [asOfText])
   ).map((row) => stringValue(row, "id"));
+  const probe = await client.query<{ incomplete: unknown }>(
+    rootCompletenessSql,
+    [asOfText],
+  );
+  const incomplete = probe.rows[0]?.incomplete;
+  if (
+    probe.rows.length !== 1 ||
+    typeof incomplete !== "number" ||
+    !Number.isSafeInteger(incomplete) ||
+    incomplete < 0
+  ) {
+    throw new Error("The training dataset selection returned a malformed row.");
+  }
   const admitted = new Set(admit(decisions));
   const selected = decisions.filter((row) =>
     admitted.has(stringValue(row, "id")),
@@ -569,6 +614,7 @@ export async function readTrainingDatasetSource(
   return Object.freeze({
     decisions,
     lateDecisionIds: Object.freeze(lateDecisionIds),
+    rootIncompleteDecisions: incomplete,
     tables: Object.freeze({
       "app.ai_prompt_versions": promptVersions,
       "app.ai_run_sources": judgeRunSources,

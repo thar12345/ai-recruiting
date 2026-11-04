@@ -11,6 +11,8 @@ import { localWorkerDatabaseUrl } from "./environment.js";
  * with the runs, results and terminal Approve and Reject decisions that ran on
  * them, rolled up by Company and by Role. Their evidence is audit-only and
  * never a model feature; this report is the inventory that policy needs.
+ * Each version also names the search sources of its runs and the providers of
+ * its snapshots (PRO-490), so Crust-era and Exa-era usage read separately.
  *
  * It calls `private.load_protected_attribute_rule_usage` as the local worker
  * login, the one runtime that door is granted to, and prints identifiers,
@@ -20,6 +22,24 @@ import { localWorkerDatabaseUrl } from "./environment.js";
  * Run after `pnpm local:setup`. An empty result is reported plainly: this
  * script never seeds work of its own.
  */
+
+/** Every value of `app.run_source`: the two provider searches and the two
+ * imports, which keep their runs and so must not break the audit. */
+export type ProtectedAttributeRunSource =
+  "candidate_csv" | "crust_search" | "exa_search" | "linkedin_url_import";
+export type ProtectedAttributeSnapshotProvider = "crust" | "exa" | "import";
+
+const runSources: ReadonlySet<string> = new Set([
+  "candidate_csv",
+  "crust_search",
+  "exa_search",
+  "linkedin_url_import",
+]);
+const snapshotProviders: ReadonlySet<string> = new Set([
+  "crust",
+  "exa",
+  "import",
+]);
 
 export interface ProtectedAttributeUsageRow {
   readonly approveCount: number;
@@ -34,6 +54,10 @@ export interface ProtectedAttributeUsageRow {
   readonly resultCount: number;
   readonly roleId: string;
   readonly runCount: number;
+  /** Distinct `sourcing_runs.source` values of the version's runs. */
+  readonly runSources: readonly ProtectedAttributeRunSource[];
+  /** Distinct `person_profile_snapshots.provider` values of its results. */
+  readonly snapshotProviders: readonly ProtectedAttributeSnapshotProvider[];
   readonly strategyId: string;
   readonly strategyVersionId: string;
   readonly versionCreatedAt: string;
@@ -50,6 +74,10 @@ export interface ProtectedAttributeUsageSummary {
   readonly roles: number;
   readonly runs: number;
   readonly versions: number;
+  readonly versionsRunOnCrust: number;
+  readonly versionsRunOnExa: number;
+  /** Versions with at least one import run (a CSV or a LinkedIn URL list). */
+  readonly versionsRunOnImport: number;
   readonly versionsWithEstimatedAge: number;
   readonly versionsWithInferredGender: number;
 }
@@ -58,6 +86,11 @@ export interface ProtectedAttributeUsageRollup {
   readonly decisions: number;
   readonly id: string;
   readonly versions: number;
+  /** Versions with at least one Crust run, and with at least one Exa run. A
+   * version that holds both counts in both. */
+  readonly versionsRunOnCrust: number;
+  readonly versionsRunOnExa: number;
+  readonly versionsRunOnImport: number;
   readonly withEstimatedAge: number;
   readonly withInferredGender: number;
 }
@@ -93,6 +126,19 @@ function flag(value: unknown): boolean {
   return value;
 }
 
+function closedList<Value extends string>(
+  value: unknown,
+  allowed: ReadonlySet<string>,
+): readonly Value[] {
+  if (
+    !Array.isArray(value) ||
+    !value.every((entry) => typeof entry === "string" && allowed.has(entry))
+  ) {
+    throw new Error("Expected a closed list column.");
+  }
+  return Object.freeze([...value] as Value[]);
+}
+
 function instant(value: unknown): string {
   if (!(value instanceof Date)) throw new Error("Expected a timestamp column.");
   return value.toISOString();
@@ -113,6 +159,14 @@ function readRow(row: Record<string, unknown>): ProtectedAttributeUsageRow {
     resultCount: count(row.result_count),
     roleId: text(row.role_id),
     runCount: count(row.run_count),
+    runSources: closedList<ProtectedAttributeRunSource>(
+      row.run_sources,
+      runSources,
+    ),
+    snapshotProviders: closedList<ProtectedAttributeSnapshotProvider>(
+      row.snapshot_providers,
+      snapshotProviders,
+    ),
     strategyId: text(row.strategy_id),
     strategyVersionId: text(row.strategy_version_id),
     versionCreatedAt: instant(row.version_created_at),
@@ -138,6 +192,14 @@ export async function collectProtectedAttributeRuleUsage(
   }
 }
 
+const ranOnCrust = (row: ProtectedAttributeUsageRow): boolean =>
+  row.runSources.includes("crust_search");
+const ranOnExa = (row: ProtectedAttributeUsageRow): boolean =>
+  row.runSources.includes("exa_search");
+const ranOnImport = (row: ProtectedAttributeUsageRow): boolean =>
+  row.runSources.includes("candidate_csv") ||
+  row.runSources.includes("linkedin_url_import");
+
 export function summarizeProtectedAttributeRuleUsage(
   rows: readonly ProtectedAttributeUsageRow[],
 ): ProtectedAttributeUsageSummary {
@@ -154,6 +216,9 @@ export function summarizeProtectedAttributeRuleUsage(
     roles: new Set(rows.map((row) => row.roleId)).size,
     runs: sum((row) => row.runCount),
     versions: rows.length,
+    versionsRunOnCrust: rows.filter(ranOnCrust).length,
+    versionsRunOnExa: rows.filter(ranOnExa).length,
+    versionsRunOnImport: rows.filter(ranOnImport).length,
     versionsWithEstimatedAge: rows.filter((row) => row.hasEstimatedAge).length,
     versionsWithInferredGender: rows.filter((row) => row.hasInferredGender)
       .length,
@@ -175,6 +240,9 @@ function rollupBy(
       decisions: group.reduce((total, row) => total + row.decisionCount, 0),
       id,
       versions: group.length,
+      versionsRunOnCrust: group.filter(ranOnCrust).length,
+      versionsRunOnExa: group.filter(ranOnExa).length,
+      versionsRunOnImport: group.filter(ranOnImport).length,
       withEstimatedAge: group.filter((row) => row.hasEstimatedAge).length,
       withInferredGender: group.filter((row) => row.hasInferredGender).length,
     }))
@@ -217,6 +285,18 @@ export function parseProtectedAttributeReportArguments(
   return { companyId, since };
 }
 
+/** The provider lists as comma-joined cells, so the table prints them flat. */
+export function tableRow(
+  row: ProtectedAttributeUsageRow,
+): Record<string, boolean | number | string | null> {
+  const { runSources: sources, snapshotProviders: providers, ...rest } = row;
+  return {
+    ...rest,
+    runSources: sources.join(",") || "none",
+    snapshotProviders: providers.join(",") || "none",
+  };
+}
+
 export async function runProtectedAttributeReportCli(
   arguments_: readonly string[],
 ): Promise<number> {
@@ -241,7 +321,7 @@ export async function runProtectedAttributeReportCli(
       );
       return 0;
     }
-    console.table(rows);
+    console.table(rows.map(tableRow));
     console.log("\nBy Company:");
     console.table(rollupByCompany(rows));
     console.log("By Role:");

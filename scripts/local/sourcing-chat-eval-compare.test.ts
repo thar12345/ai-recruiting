@@ -5,6 +5,7 @@ import type { EvalRunCaseResult } from "./sourcing-chat-eval-core.js";
 import {
   comparisonRows,
   formatComparisonMarkdown,
+  isCrustEraRunFile,
   main,
   parseEvalRunFile,
   parseFixtureExpectations,
@@ -15,12 +16,14 @@ import {
 function turn(overrides: Partial<EvalRunCaseResult> = {}): EvalRunCaseResult {
   return {
     caseId: "case",
-    crustCreditsMilli: 600,
     durationMs: 12_000,
     errorCategory: null,
-    expect: { kind: "legacy", tools: ["resolve"] },
-    observedKind: "legacy",
-    toolsUsed: ["resolve"],
+    exaCostMicroUsd: 14_000,
+    expect: { kind: "answer", tools: ["company_lookup"] },
+    observedKind: "answer",
+    proposalPresent: false,
+    questionCount: null,
+    toolsUsed: ["company_lookup"],
     usage: {
       inputTokens: 40_000,
       outputTokens: 4_000,
@@ -69,7 +72,7 @@ describe("comparison", () => {
   const sol = run("gpt-6-sol", [
     turn({ durationMs: 10_000 }),
     turn({ durationMs: 20_000 }),
-    turn({ durationMs: 30_000, observedKind: "questions" }),
+    turn({ durationMs: 30_000, observedKind: "clarify", questionCount: 2 }),
     turn({ durationMs: 40_000 }),
   ]);
   const luna = run("gpt-6-luna", [
@@ -110,6 +113,36 @@ describe("comparison", () => {
     );
     assert.match(lines[3]!, /gpt-6-astra at medium \(stopped early\)/u);
     assert.match(lines[0]!, /Pass rate/u);
+  });
+
+  it("shows the Exa dollars per turn and the kind, question-count and proposal misses", () => {
+    const table = formatComparisonMarkdown(
+      comparisonRows([
+        run("gpt-6-sol", [
+          turn(),
+          turn({
+            expect: { kind: "clarify", tools: [] },
+            observedKind: "clarify",
+            questionCount: 5,
+          }),
+          turn({
+            expect: { kind: "proposal", tools: [] },
+            observedKind: "proposal",
+            proposalPresent: false,
+          }),
+          turn({ observedKind: "clarify", questionCount: 1 }),
+        ]),
+      ]),
+    );
+    const [header, , row] = table.split("\n");
+    assert.match(header!, /Exa \$ per turn/u);
+    assert.match(
+      header!,
+      /Kind misses \| Question-count misses \| Proposal misses \| Tool misses/u,
+    );
+    assert.doesNotMatch(table, /Crust/u);
+    // $0.0140 a turn; one kind miss, one question-count miss, one proposal miss.
+    assert.match(row!, /\| \$0\.0140 \| 1 \| 1 \| 1 \| 0 \|$/u);
   });
 
   it("prints n/a rather than a number it could not compute", () => {
@@ -159,13 +192,51 @@ describe("main", () => {
       1,
     );
   });
+
+  it("refuses a Crust-era scratch file, saying why", (context) => {
+    const errors: string[] = [];
+    context.mock.method(console, "error", (line: string) => errors.push(line));
+    const crustEra = JSON.stringify({
+      ...run("gpt-6-sol", []),
+      results: [
+        {
+          caseId: "old",
+          crustCreditsMilli: 600,
+          durationMs: 1,
+          errorCategory: null,
+          expect: { kind: "legacy", tools: ["resolve"] },
+          observedKind: "legacy",
+          toolsUsed: ["resolve"],
+          usage: {
+            inputTokens: 1,
+            outputTokens: 1,
+            reported: true,
+            webSearches: 0,
+          },
+        },
+      ],
+    });
+    assert.equal(parseEvalRunFile(crustEra), null);
+    assert.equal(isCrustEraRunFile(crustEra), true);
+    assert.equal(
+      isCrustEraRunFile(JSON.stringify(run("gpt-6-sol", [turn()]))),
+      false,
+    );
+    assert.equal(isCrustEraRunFile("not json"), false);
+    assert.equal(
+      main(["old.json"], () => crustEra),
+      1,
+    );
+    assert.match(errors.join("\n"), /from before the Exa chat/u);
+    assert.match(errors.join("\n"), /Crust credits, not Exa dollars/u);
+  });
 });
 
 describe("rescoring a run against the fixture's current expectations", () => {
   const fixtureText = JSON.stringify({
     cases: [
-      { expect: { kind: ["checklist", "questions"], tools: [] }, id: "asks" },
-      { expect: { kind: "legacy", tools: ["resolve"] }, id: "names" },
+      { expect: { kind: ["clarify", "proposal"], tools: [] }, id: "asks" },
+      { expect: { kind: "answer", tools: ["company_lookup"] }, id: "names" },
     ],
   });
   // Stored expectations from when the run was made: `asks` wanted a bundle and
@@ -173,14 +244,15 @@ describe("rescoring a run against the fixture's current expectations", () => {
   const stored = run("gpt-6-sol", [
     turn({
       caseId: "asks",
-      expect: { kind: "questions", tools: [] },
-      observedKind: "checklist",
+      expect: { kind: "clarify", tools: [] },
+      observedKind: "proposal",
+      proposalPresent: true,
       toolsUsed: [],
     }),
     turn({
       caseId: "names",
-      expect: { kind: "legacy", tools: [] },
-      observedKind: "legacy",
+      expect: { kind: "answer", tools: [] },
+      observedKind: "answer",
       toolsUsed: [],
     }),
   ]);
@@ -188,12 +260,12 @@ describe("rescoring a run against the fixture's current expectations", () => {
   it("reads each case's expect from a fixture, and nothing else", () => {
     const expectations = parseFixtureExpectations(fixtureText)!;
     assert.deepEqual(expectations.get("asks"), {
-      kind: ["checklist", "questions"],
+      kind: ["clarify", "proposal"],
       tools: [],
     });
     assert.deepEqual(expectations.get("names"), {
-      kind: "legacy",
-      tools: ["resolve"],
+      kind: "answer",
+      tools: ["company_lookup"],
     });
     assert.equal(parseFixtureExpectations("not json"), null);
     assert.equal(parseFixtureExpectations("{}"), null);
@@ -202,9 +274,12 @@ describe("rescoring a run against the fixture's current expectations", () => {
     for (const expect of [
       { kind: "maybe", tools: [] },
       { kind: [], tools: [] },
-      { kind: ["checklist", "guess"], tools: [] },
-      { kind: "legacy", tools: ["telepathy"] },
-      { kind: "legacy" },
+      { kind: ["clarify", "guess"], tools: [] },
+      { kind: "answer", tools: ["telepathy"] },
+      // The previous envelope's kinds and tools are not the Exa chat's.
+      { kind: "checklist", tools: [] },
+      { kind: "answer", tools: ["resolve"] },
+      { kind: "answer" },
     ]) {
       assert.equal(
         parseFixtureExpectations(
@@ -223,8 +298,8 @@ describe("rescoring a run against the fixture's current expectations", () => {
     assert.deepEqual(
       rescored.results.map((result) => result.expect),
       [
-        { kind: ["checklist", "questions"], tools: [] },
-        { kind: "legacy", tools: ["resolve"] },
+        { kind: ["clarify", "proposal"], tools: [] },
+        { kind: "answer", tools: ["company_lookup"] },
       ],
     );
     // Nothing but the expectation differs between a stored turn and its
@@ -236,7 +311,7 @@ describe("rescoring a run against the fixture's current expectations", () => {
     assert.equal(rescored.model, stored.model);
     // The stored run is not touched.
     assert.deepEqual(stored.results[0]?.expect, {
-      kind: "questions",
+      kind: "clarify",
       tools: [],
     });
   });
@@ -262,10 +337,10 @@ describe("rescoring a run against the fixture's current expectations", () => {
       main(["--", "sol.json"], readFile, (line) => without.push(line)),
       0,
     );
-    // `asks` completed as a checklist but stored a bundle; `names` used no
+    // `asks` completed as a proposal but stored a bundle; `names` used no
     // tool but its stored expectation named none.
     assert.match(without.join("\n"), /\| 2 \| 1\/2 \(50%\) \|/u);
-    assert.match(without.join("\n"), /\| 1 \| 0 \|\n/u);
+    assert.match(without.join("\n"), /\| 1 \| 0 \| 0 \| 0 \|\n/u);
     assert.match(without.join("\n"), /the expect each run stored/u);
 
     const withFlag: string[] = [];
@@ -275,10 +350,10 @@ describe("rescoring a run against the fixture's current expectations", () => {
       ),
       0,
     );
-    // Now `asks` accepts a checklist, and `names` is judged by the fixture's
-    // expect, which asks for `resolve`: the turn used none.
+    // Now `asks` accepts a proposal, and `names` is judged by the fixture's
+    // expect, which asks for `company_lookup`: the turn used none.
     assert.match(withFlag.join("\n"), /\| 2 \| 1\/2 \(50%\) \|/u);
-    assert.match(withFlag.join("\n"), /\| 0 \| 1 \|\n/u);
+    assert.match(withFlag.join("\n"), /\| 0 \| 0 \| 0 \| 1 \|\n/u);
     assert.match(withFlag.join("\n"), /fixture's current expect/u);
   });
 

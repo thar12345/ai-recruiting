@@ -5,6 +5,8 @@ import {
   sourcingChatTurnFailureTelemetry,
   sourcingChatTurnRepairTelemetry,
   type SourcingChatAgentPort,
+  type SourcingChatExaAdmission,
+  type SourcingChatTurnEnvelopeStore,
   type SourcingChatTurnPort,
   type SourcingChatTurnTools,
 } from "@provena/application";
@@ -59,7 +61,9 @@ export async function deadLetterSourcingChatTurn(
  */
 export function createRespondSourcingChat(
   inngest: Inngest,
-  database: SourcingChatTurnPort,
+  database: SourcingChatTurnPort &
+    SourcingChatTurnEnvelopeStore &
+    SourcingChatExaAdmission,
   agent: SourcingChatAgentPort,
   tools: SourcingChatTurnTools,
 ) {

@@ -54,21 +54,22 @@ select ok((select pg_catalog.bool_and(proc.proowner = 'provena_migrator'::pg_cat
     'private.strategy_version_checklist_rule_kinds(jsonb)'::pg_catalog.regprocedure)),
   'both functions are stable security definers with an empty search path, owned by the migrator');
 
--- The output is identifiers, booleans, counts and timestamps; no text, json,
--- jsonb or bytea can carry free text out.
+-- The output is identifiers, booleans, counts, timestamps and the two closed
+-- provider lists (PRO-490, suite 253); no text, json, jsonb or bytea scalar
+-- can carry free text out.
 select is((select pg_catalog.array_agg(distinct pg_catalog.format_type(proc.proallargtypes[position], null))
   from pg_catalog.pg_proc as proc
   cross join lateral pg_catalog.generate_subscripts(proc.proargmodes, 1) as position
   where proc.oid = 'private.load_protected_attribute_rule_usage(uuid,timestamptz,integer,uuid)'::pg_catalog.regprocedure
     and proc.proargmodes[position] = 't'),
-  array['boolean', 'integer', 'timestamp with time zone', 'uuid'],
-  'the usage returns only ids, booleans, counts and timestamps');
+  array['boolean', 'integer', 'text[]', 'timestamp with time zone', 'uuid'],
+  'the usage returns only ids, booleans, counts, timestamps and the two provider lists');
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.pg_proc as proc
   cross join lateral pg_catalog.generate_subscripts(proc.proargmodes, 1) as position
   where proc.oid = 'private.load_protected_attribute_rule_usage(uuid,timestamptz,integer,uuid)'::pg_catalog.regprocedure
     and proc.proargmodes[position] = 't'),
-  15, 'the usage returns its 15 columns');
+  17, 'the usage returns its 17 columns');
 
 -- ---------------------------------------------------------------------------
 -- The helper walks the rule tree, including nested groups.
@@ -291,8 +292,8 @@ select is((select pg_catalog.jsonb_agg(entry ->> 'strategy_version_id' order by 
 
 select is((select pg_catalog.count(*)::integer
     from pg_catalog.jsonb_array_elements(:'page_all'::jsonb) as entry
-    where (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(entry)) <> 15),
-  0, 'every row has exactly the 15 columns');
+    where (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(entry)) <> 17),
+  0, 'every row has exactly the 17 columns');
 
 select is((:'page_all'::jsonb -> 0) - 'version_created_at' - 'latest_decided_at',
   pg_catalog.jsonb_build_object(
@@ -300,7 +301,9 @@ select is((:'page_all'::jsonb -> 0) - 'version_created_at' - 'latest_decided_at'
     'role_id', pg_temp.tid(31), 'company_id', pg_temp.tid(21),
     'has_inferred_gender', true, 'has_estimated_age', true,
     'run_count', 1, 'completed_run_count', 1, 'result_count', 3, 'evidenced_result_count', 2,
-    'decision_count', 2, 'approve_count', 1, 'reject_count', 1),
+    'decision_count', 2, 'approve_count', 1, 'reject_count', 1,
+    'run_sources', pg_catalog.jsonb_build_array('crust_search'),
+    'snapshot_providers', pg_catalog.jsonb_build_array('crust')),
   'version 1 reports both rules, its run, results, evidence and the two decisions but not the skip');
 select ok((:'page_all'::jsonb -> 0 ->> 'latest_decided_at') is not null
   and (:'page_all'::jsonb -> 0 ->> 'version_created_at') is not null,
@@ -312,7 +315,8 @@ select is((:'page_all'::jsonb -> 1) - 'version_created_at',
     'role_id', pg_temp.tid(33), 'company_id', pg_temp.tid(22),
     'has_inferred_gender', false, 'has_estimated_age', true,
     'run_count', 0, 'completed_run_count', 0, 'result_count', 0, 'evidenced_result_count', 0,
-    'decision_count', 0, 'approve_count', 0, 'reject_count', 0, 'latest_decided_at', null),
+    'decision_count', 0, 'approve_count', 0, 'reject_count', 0, 'latest_decided_at', null,
+    'run_sources', '[]'::jsonb, 'snapshot_providers', '[]'::jsonb),
   'version 3 reports its age rule with zero runs, results and decisions');
 
 select is((select pg_catalog.jsonb_agg(entry ->> 'strategy_version_id')
@@ -367,8 +371,9 @@ select ok(:'page_all'::text !~* 'zephyr|canary|@|https?:',
 select is((select pg_catalog.count(*)::integer
     from pg_catalog.jsonb_array_elements(:'page_all'::jsonb) as entry
     cross join lateral pg_catalog.jsonb_each(entry) as field(key, value)
-    where pg_catalog.jsonb_typeof(field.value) in ('object', 'array')),
-  0, 'no column of the page is a nested json value');
+    where pg_catalog.jsonb_typeof(field.value) in ('object', 'array')
+      and field.key not in ('run_sources', 'snapshot_providers')),
+  0, 'no column of the page is a nested json value besides the two provider lists');
 
 select * from finish();
 rollback;

@@ -1,6 +1,5 @@
-import { isValidOptionalRoleCompanyPrimaryDomain } from "@provena/domain";
-
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { companyLogoUrl } from "@/lib/company-logo-url";
 
 export type CompanyAvatarProps = Readonly<{
   companyId: string;
@@ -20,18 +19,10 @@ export function companyInitials(name: string): string {
   );
 }
 
-export function companyLogoUrl(primaryDomain: string | null): string | null {
-  if (primaryDomain === null) return null;
-  const domain = primaryDomain.trim().toLowerCase();
-  if (domain === "" || !isValidOptionalRoleCompanyPrimaryDomain(domain)) {
-    return null;
-  }
-  return `https://${domain}/favicon.ico`;
-}
-
 /**
- * A Member-uploaded logo wins over the domain favicon. Its version is part of
- * the URL, so a replacement changes the image source and is drawn at once.
+ * A Member-uploaded logo wins over the favicon the browser loads by domain.
+ * Its version is part of the URL, so a replacement changes the image source and
+ * is drawn at once.
  */
 export function companyAvatarSrc(
   companyId: string,

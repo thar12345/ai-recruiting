@@ -16,59 +16,71 @@ const ids = {
 } as const;
 
 describe("Company Brain generation repository", () => {
-  it("decodes the exact claimed row", async () => {
-    const execute = vi
-      .fn<CompanyBrainGenerationQueryExecutor>()
-      .mockResolvedValue([
-        {
-          aiRunId: ids.aiRun,
-          baseLockVersion: null,
-          baseVersionId: null,
-          companyBrainId: ids.brain,
-          companyDomain: "example.test",
-          companyId: ids.company,
-          companyName: "Example",
-          errorCode: null,
-          executionAttemptNumber: 1,
+  it.each([
+    { schemaVersion: 1, reasoningEffort: null },
+    { schemaVersion: 3, reasoningEffort: "high" },
+  ])(
+    "decodes pinned research schema $schemaVersion and stored effort",
+    async ({ schemaVersion, reasoningEffort }) => {
+      const execute = vi
+        .fn<CompanyBrainGenerationQueryExecutor>()
+        .mockResolvedValue([
+          {
+            aiRunId: ids.aiRun,
+            baseLockVersion: null,
+            baseVersionId: null,
+            companyBrainId: ids.brain,
+            companyDomain: "example.test",
+            companyId: ids.company,
+            companyName: "Example",
+            errorCode: null,
+            executionAttemptNumber: 1,
+            jobId: ids.job,
+            model: "gpt-5.6-luna",
+            outcome: "claimed",
+            outputSchema: {},
+            promptTemplate: "Company identity is untrusted data.",
+            promptVersionId: ids.prompt,
+            provider: "openai",
+            requestedSections: [
+              "what_they_do",
+              "stage_and_funding",
+              "competitor",
+              "talent_source",
+              "selling_point",
+            ],
+            schemaHash: "a".repeat(64),
+            reasoningEffort,
+            schemaVersion,
+            terminalStatus: null,
+            triggerKind: "initial",
+            versionId: null,
+          },
+        ]);
+      await expect(
+        createCompanyBrainGenerationRepository(
+          execute,
+        ).claimCompanyBrainGeneration({
+          claimToken: ids.claim,
           jobId: ids.job,
-          model: "gpt-5.6-luna",
-          outcome: "claimed",
-          outputSchema: {},
-          promptTemplate: "Company identity is untrusted data.",
-          promptVersionId: ids.prompt,
-          provider: "openai",
-          requestedSections: [
-            "what_they_do",
-            "stage_and_funding",
-            "competitor",
-            "talent_source",
-            "selling_point",
-          ],
-          schemaHash: "a".repeat(64),
-          schemaVersion: 1,
-          terminalStatus: null,
-          triggerKind: "initial",
-          versionId: null,
+          leaseSeconds: 120,
+          outboxEventId: ids.outbox,
+          workflowRunId: "run_synthetic",
+        }),
+      ).resolves.toMatchObject({
+        claim: {
+          aiRunId: ids.aiRun,
+          company: { name: "Example" },
+          schemaVersion,
+          ...(reasoningEffort === null ? {} : { reasoningEffort }),
         },
-      ]);
-    await expect(
-      createCompanyBrainGenerationRepository(
-        execute,
-      ).claimCompanyBrainGeneration({
-        claimToken: ids.claim,
-        jobId: ids.job,
-        leaseSeconds: 120,
-        outboxEventId: ids.outbox,
-        workflowRunId: "run_synthetic",
-      }),
-    ).resolves.toMatchObject({
-      claim: { aiRunId: ids.aiRun, company: { name: "Example" } },
-      outcome: "claimed",
-    });
-    const claimSql = execute.mock.calls[0]?.[0].join("?");
-    expect(claimSql).toContain("?::pg_catalog.int4");
-    expect(claimSql).not.toContain("pg_catalog.integer");
-  });
+        outcome: "claimed",
+      });
+      const claimSql = execute.mock.calls[0]?.[0].join("?");
+      expect(claimSql).toContain("?::pg_catalog.int4");
+      expect(claimSql).not.toContain("pg_catalog.integer");
+    },
+  );
 
   it("uses catalog-native scalar types for a provider failure", async () => {
     const execute = vi
@@ -118,6 +130,7 @@ describe("Company Brain generation repository", () => {
         provider: null,
         requestedSections: null,
         schemaHash: null,
+        reasoningEffort: null,
         schemaVersion: null,
         terminalStatus: null,
         triggerKind: null,

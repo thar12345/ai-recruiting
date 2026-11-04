@@ -677,4 +677,54 @@ describe("Crust workflows-only configuration", () => {
       }),
     ).toThrow(/CRUSTDATA_API_KEY/);
   });
+  it.each([undefined, ""])(
+    "leaves absent/blank Exa key %j unconfigured",
+    (value) => {
+      const config = parseWorkflowsEnv({
+        ...localWorkflowsEnv,
+        EXA_API_KEY: value,
+      });
+      expect(config.exaApiKey).toBeUndefined();
+      expect(Object.keys(config)).not.toContain("exaApiKey");
+    },
+  );
+  it("refuses whitespace-only Exa key configuration", () => {
+    expect(() =>
+      parseWorkflowsEnv({ ...localWorkflowsEnv, EXA_API_KEY: "  " }),
+    ).toThrow(/EXA_API_KEY/);
+  });
+  it("accepts a configured hosted Exa key", () => {
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        EXA_API_KEY: "test-only-exa-key",
+      }).exaApiKey,
+    ).toBe("test-only-exa-key");
+  });
+  it("rejects a hosted Exa placeholder naming the variable but not its value", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        EXA_API_KEY: "fake-local-only",
+      }),
+    ).toThrow(/EXA_API_KEY/);
+    try {
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        EXA_API_KEY: "fake-local-only",
+      });
+    } catch (error) {
+      expect(String(error)).not.toContain("fake-local-only");
+    }
+  });
+  it("selects the Exa key independently of every gate", () => {
+    const config = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      EXA_API_KEY: "test-only-exa-key",
+    });
+    expect(config.contactEnrichmentEnabled).toBe(false);
+    expect(config.instantlyProviderExecutionEnabled).toBe(false);
+    expect(config.triageReplySendEnabled).toBe(false);
+    expect(config.slackClientApprovalEnabled).toBe(false);
+  });
 });

@@ -16,8 +16,13 @@ import type {
   SourcingStatusViewedTurn,
 } from "@provena/application";
 
+import {
+  readSourcingStatusExaColumns,
+  sourcingStatusExaColumns,
+} from "./sourcing-exa-reads.ts";
+
 /**
- * Adapts `private.load_sourcing_status` to the application port. The row's
+ * Adapts `private.load_sourcing_status_v2` to the application port. The row's
  * keys are checked exactly, so a database revision this adapter was not
  * written for is refused rather than half-read.
  */
@@ -30,6 +35,7 @@ const canonicalUuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 const rowKeys = [
+  ...sourcingStatusExaColumns,
   "activeRunId",
   "activeRunStatus",
   "otherThreadTurnActive",
@@ -131,15 +137,22 @@ function readTimestamp(value: unknown): Date {
 
 function readActiveRun(
   row: Record<string, unknown>,
+  activeRunSource: ReturnType<
+    typeof readSourcingStatusExaColumns
+  >["activeRunSource"],
 ): SourcingStatus["activeRun"] {
   if (row.activeRunId === null) {
-    if (row.activeRunStatus !== null) {
+    if (row.activeRunStatus !== null || activeRunSource !== null) {
       throw new Error("Sourcing status names a status without a run.");
     }
     return null;
   }
+  if (activeRunSource === null) {
+    throw new Error("Sourcing status names an active run without a source.");
+  }
   return Object.freeze({
     id: readUuid(row.activeRunId),
+    source: activeRunSource,
     status: readText(row.activeRunStatus),
   });
 }
@@ -218,6 +231,7 @@ const threadRunKeys = [
 
 function readThreadRun(
   row: Record<string, unknown>,
+  exa: ReturnType<typeof readSourcingStatusExaColumns>["threadRun"],
 ): SourcingStatusThreadRun | null {
   if (row.threadRunId === null) {
     if (threadRunKeys.some((key) => row[key] !== null)) {
@@ -225,7 +239,12 @@ function readThreadRun(
     }
     return null;
   }
+  if (exa === null) {
+    throw new Error("Sourcing status names a search without its source.");
+  }
   return Object.freeze({
+    costCapMicroUsd: exa.costCapMicroUsd,
+    costMicroUsd: exa.costMicroUsd,
     id: readUuid(row.threadRunId),
     matchCount: readNullableCount(row.threadRunMatchCount),
     nearMissCount: readNullableCount(row.threadRunNearMissCount),
@@ -235,6 +254,7 @@ function readThreadRun(
     poolTotalCount: readNullableCount(row.threadRunPoolTotalCount),
     recheckedCount: readNullableCount(row.threadRunRecheckedCount),
     scannedCount: readNullableCount(row.threadRunScannedCount),
+    source: exa.source,
     status: readText(row.threadRunStatus),
   });
 }
@@ -282,7 +302,8 @@ function readLoaded(
   }
   const viewedTurn = readViewedTurn(row);
   const currentVersionId = readNullableUuid(row.viewedThreadCurrentVersionId);
-  const threadRun = readThreadRun(row);
+  const exa = readSourcingStatusExaColumns(row);
+  const threadRun = readThreadRun(row, exa.threadRun);
   if (
     query.strategyId === null &&
     (viewedTurn !== null || currentVersionId !== null || threadRun !== null)
@@ -290,7 +311,7 @@ function readLoaded(
     throw new Error("Sourcing status names a thread that was not requested.");
   }
   return Object.freeze({
-    activeRun: readActiveRun(row),
+    activeRun: readActiveRun(row, exa.activeRunSource),
     otherThreadTurnActive: readBoolean(row.otherThreadTurnActive),
     run,
     threadRun,
@@ -345,8 +366,11 @@ export function createSourcingStatusRepository(
           thread_run_not_rechecked_count as "threadRunNotRecheckedCount",
           thread_run_pending_judgement_count as "threadRunPendingJudgementCount",
           run_eligible_count as "runEligibleCount", run_scored_count as "runScoredCount",
-          run_match_count as "runMatchCount", run_near_miss_count as "runNearMissCount", run_hidden_count as "runHiddenCount"
-          from private.load_sourcing_status(${actor.actorMemberId}::uuid, ${actor.actorAuthUserId}::uuid,
+          run_match_count as "runMatchCount", run_near_miss_count as "runNearMissCount", run_hidden_count as "runHiddenCount",
+          active_run_source as "activeRunSource", thread_run_source as "threadRunSource",
+          thread_run_provider as "threadRunProvider", thread_run_cost_micro_usd as "threadRunCostMicroUsd",
+          thread_run_cost_cap_micro_usd as "threadRunCostCapMicroUsd", thread_run_query_variant_cap as "threadRunQueryVariantCap"
+          from private.load_sourcing_status_v2(${actor.actorMemberId}::uuid, ${actor.actorAuthUserId}::uuid,
             ${query.roleId}::uuid, ${query.strategyId}::uuid, ${query.runId}::uuid)`;
         if (!Array.isArray(rows) || rows.length !== 1) {
           throw new Error("Invalid sourcing status result.");

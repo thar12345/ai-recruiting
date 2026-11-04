@@ -211,7 +211,9 @@ function fixture(
                   : profile === "outreach"
                     ? sourceHead
                     : profile === "weekly_sending" ||
-                        profile === "blank_subjects"
+                        profile === "blank_subjects" ||
+                        profile === "company_brain" ||
+                        profile === "chat_sourcing_exa"
                       ? stagingMaintenanceSources[profile][
                           runtime === "worker" ? "workerMinimum" : "webMinimum"
                         ]
@@ -482,6 +484,8 @@ test("prepares every reviewed source on both hosted environments", async () => {
     "outreach",
     "weekly_sending",
     "blank_subjects",
+    "company_brain",
+    "chat_sourcing_exa",
   ] as const) {
     for (const production of [false, true]) {
       const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;

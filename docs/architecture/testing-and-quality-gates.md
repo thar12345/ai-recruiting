@@ -20,7 +20,7 @@
 | Browser (Playwright)        | `apps/web/e2e/*.spec.ts`, `apps/web/playwright*.config.ts`                                                                                                            | `pnpm test:e2e`, `pnpm test:e2e:ci`                                                | User journeys, gate-on and gate-off server states, axe checks.                                                                                                             | `local:setup`, zero Members, Chromium, free ports.    |
 | Backup recovery smoke       | `scripts/backup/verify-production-backup-recovery.smoke.ts`                                                                                                           | `pnpm backup:recovery:smoke`                                                       | Backup login, dump, restore into an isolated database, row counts.                                                                                                         | Fresh `local:setup` stack.                            |
 | Provider-free AI evals      | `packages/integrations/test/*-evaluation.test.ts` and fixtures                                                                                                        | `pnpm --filter @provena/integrations test`                                         | Recorded model output replays and scores with no key.                                                                                                                      | None.                                                 |
-| Live canaries               | `scripts/local/{ai-account,sourcing}-canary*.ts`, `apps/web/playwright.live-sourcing.config.ts`, `scripts/local/canary-evidence/LOCAL_*_EVIDENCE.json`                | `pnpm local:ai:canary`, `local:sourcing:canary`                                    | Real account, pipeline and model behavior with spending caps and chained evidence.                                                                                         | Real keys, explicit approval. Never in CI.            |
+| Live canaries               | `scripts/local/{ai-account,sourcing}-canary*.ts`, `scripts/local/exa-spend-ledger.ts`, `scripts/local/canary-evidence/LOCAL_*_EVIDENCE.json`                          | `pnpm local:ai:canary`, `local:sourcing:canary`                                    | Real account, pipeline and model behavior with spending caps and chained evidence.                                                                                         | Real keys, explicit approval. Never in CI.            |
 
 ## Testkit
 
@@ -106,12 +106,12 @@ a private port or the CI-owned database inside GitHub Actions. Several lanes run
 
 ## Command contract
 
-| Command                    | Runs                                                                                                                                                     |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check`               | `db:generate:check`, `format:check`, `lint`, `typecheck`, `test` (scripts and every workspace), `build:test`, `build:workflows:test`. No Docker.         |
-| `pnpm check:database:core` | The steps of the Database workflow `foundation` job, in order, with resets after candidate review and drift.                                             |
-| `pnpm check:foundation`    | `pnpm check` plus the Regression foundation sequence, including recovery smoke and workflow integration.                                                 |
-| `pnpm lint`                | `lint:code`, `lint:dependencies`, `lint:architecture` (boundary verifier, migration authority, schema compatibility, catalog names, environment access). |
+| Command                    | Runs                                                                                                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check`               | `db:generate:check`, `format:check`, `lint`, `typecheck`, `test` (scripts and every workspace), `build:test`, `build:workflows:test`. No Docker.                                                                      |
+| `pnpm check:database:core` | The steps of the Database workflow `foundation` job, in order, with resets after candidate review and drift. It includes `check:training-export`, the seeded dry run of the training dataset export, after `db:test`. |
+| `pnpm check:foundation`    | `pnpm check` plus the Regression foundation sequence, including recovery smoke and workflow integration.                                                                                                              |
+| `pnpm lint`                | `lint:code`, `lint:dependencies`, `lint:architecture` (boundary verifier, migration authority, schema compatibility, catalog names, environment access).                                                              |
 
 `scripts/infrastructure/database-workflow.test.ts` parses the `run: pnpm ...` lines
 of `database.yml` and `regression.yml` and asserts they equal the `package.json`

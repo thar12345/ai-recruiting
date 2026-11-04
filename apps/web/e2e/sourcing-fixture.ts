@@ -8,6 +8,7 @@ import {
   type CompanyFactsView,
 } from "@provena/application";
 import {
+  isSourcingChecklistAnySpec,
   isSourcingChecklistSpec,
   sourcingProfileV3Schema,
   sourcingProfileV4Schema,
@@ -450,11 +451,11 @@ export async function saveCandidateReviewPublicationSequence(
   );
 }
 
-function fail(cause: unknown): never {
+export function fail(cause: unknown): never {
   throw new Error(fixtureFailureMessage, { cause });
 }
 
-async function withOwnerClient<T>(
+export async function withOwnerClient<T>(
   applicationName: string,
   operation: (client: Client) => Promise<T>,
 ): Promise<T> {
@@ -474,7 +475,7 @@ async function withOwnerClient<T>(
 }
 
 /** Use the real runtime login: the fixture owner may not assume worker roles. */
-async function withWorkerClient<T>(
+export async function withWorkerClient<T>(
   applicationName: string,
   operation: (client: Client) => Promise<T>,
 ): Promise<T> {
@@ -891,6 +892,9 @@ export async function seedActiveSourcingRun(
   roleId: string,
   memberId: string,
   strategyId?: string,
+  /** `queued` is in flight to the archive door's rule (queued within one lease
+   * horizon); `running` is an open run whose job holds no lease. */
+  status: "queued" | "running" = "running",
 ): Promise<string> {
   return withOwnerClient("provena_e2e_sourcing_run_seed", async (owner) => {
     await owner.query("begin");
@@ -925,10 +929,15 @@ export async function seedActiveSourcingRun(
            attempt_number, idempotency_key, input_json, correlation_id
          ) values (
            $1::uuid, 'execute-sourcing-run-v1', 'bulk', 'sourcing_run',
-           $2::uuid, 'processing'::app.work_status, 1, $1::text, '{}'::jsonb,
+           $2::uuid, $4::app.work_status, 1, $1::text, '{}'::jsonb,
            $3::uuid
          )`,
-        [jobId, runId, correlationId],
+        [
+          jobId,
+          runId,
+          correlationId,
+          status === "queued" ? "pending" : "processing",
+        ],
       );
       await owner.query(
         `insert into app.sourcing_runs (
@@ -946,7 +955,7 @@ export async function seedActiveSourcingRun(
              1
            ),
            'crust_search'::app.run_source, $3::uuid, $4::uuid, 300,
-           'running'::app.run_status, $5::uuid, $6::uuid, $7::uuid
+           $9::app.run_status, $5::uuid, $6::uuid, $7::uuid
          )`,
         [
           runId,
@@ -957,6 +966,7 @@ export async function seedActiveSourcingRun(
           jobId,
           correlationId,
           strategy.id,
+          status,
         ],
       );
       await owner.query("commit");
@@ -1184,8 +1194,8 @@ export async function readSourcingStrategyVersions(strategyId: string): Promise<
 
 /**
  * S1 (PRO-300). Whether a Candidacy exists for this Role and full name --
- * `sourcing-checklist.spec.ts` uses this to prove a Hidden row never opens
- * one, the way `persist_sourcing_run_chunk`'s own filtered branch intends.
+ * a spec uses this to prove a Hidden row never opens one, the way
+ * `persist_sourcing_run_chunk`'s own filtered branch intends.
  */
 export async function readCandidacyExistsByFullName(
   roleId: string,
@@ -1396,8 +1406,9 @@ function fixtureNormalizedRow(
 
 /**
  * Browser expectations use the same pure, pinned scorer/evaluator as worker
- * settlement. S1 (PRO-300): a checklist spec is banded through the real
- * `evaluateSourcingChecklist`, exactly as `runSourcingRun` branches in
+ * settlement. S1 (PRO-300): a checklist spec of either schema version (PRO-491:
+ * a LinkedIn import into an Exa chat scores a v2 spec) is banded through the
+ * real `evaluateSourcingChecklist`, exactly as `runSourcingRun` branches in
  * production; a legacy spec keeps the F7 code scorer, with `band` and
  * `checklistEvidence` normalized to `null` so `settleQueuedSourcingRun` can
  * spread either shape onto a chunk row the same way.
@@ -1405,7 +1416,7 @@ function fixtureNormalizedRow(
 export function scoreSourcingFixtureRows(
   specInput: unknown,
   rows: readonly SourcingRunResultFixtureRow[],
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ) {
   const spec = sourcingSearchSpecSchema.parse(specInput);
   const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
@@ -1415,7 +1426,7 @@ export function scoreSourcingFixtureRows(
   }));
   const asOfDateUtc = new Date().toISOString().slice(0, 10);
 
-  if (isSourcingChecklistSpec(spec)) {
+  if (isSourcingChecklistAnySpec(spec)) {
     return evaluateSourcingChecklist(spec, inputRows, {
       asOfDateUtc,
       ...(companyFacts === undefined ? {} : { companyFacts }),
@@ -1501,7 +1512,7 @@ async function claimSourcingFixturePage(
 export async function settleQueuedSourcingRun(
   roleId: string,
   rows: readonly SourcingRunResultFixtureRow[],
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ): Promise<Readonly<{ netNewCount: number; runId: string }>> {
   return withWorkerClient("provena_e2e_sourcing_run_settle", async (worker) => {
     await worker.query("begin");
@@ -1939,7 +1950,7 @@ export async function finishSourcingScanRun(
  */
 export async function settleSourcingRescore(
   roleId: string,
-  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts?: ReadonlyMap<string, CompanyFactsView>,
 ): Promise<
   Readonly<{
     hiddenCount: number;
@@ -2626,6 +2637,62 @@ export async function markSourcingChatTurnLookingUp(
 }
 
 /**
+ * PRO-486. Claims a seeded turn and records `label` as its progress, with no
+ * detail, through the real worker-only doors, then leaves it processing. For
+ * the labels of the Exa chat (`reading_context`, `looking_up_companies`,
+ * `searching_web`, `drafting_proposal`, `answering`). Returns the live claim so
+ * the caller can settle the same turn with completeClaimedSourcingChatTurn.
+ */
+export async function markSourcingChatTurnProgress(
+  jobId: string,
+  label: string,
+): Promise<SourcingChatTurnLookingUpClaim> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_progress",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const progress = await worker.query<{ outcome: string }>(
+          `select outcome from private.record_sourcing_chat_turn_progress(
+           $1::uuid, $2::uuid, $3::text, null::text, 1::int4, 0::int4
+         )`,
+          [jobId, claim.claimToken, label],
+        );
+        if (progress.rows[0]?.outcome !== "recorded") {
+          fail(
+            new Error(
+              `Could not record ${label} progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          aiRunId: claim.aiRunId,
+          claimToken: claim.claimToken,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
  * F9 (PRO-259). Claim a seeded turn and record it as `previewing_people`
  * through the real worker-only doors, then leave it processing (no
  * completion) so the tab's thinking bubble renders the label a live
@@ -3114,6 +3181,141 @@ export async function readSourcingSampleLabels(roleId: string) {
 }
 
 /**
+ * PRO-491. Every label row of the Role's samples, one entry per Member and
+ * sample, so a spec can tell two Members' labels apart. Names and counts only.
+ */
+export async function readSourcingSampleLabelsByMember(roleId: string) {
+  return withOwnerClient(
+    "provena_e2e_sourcing_sample_labels_by_member",
+    async (owner) => {
+      const result = await owner.query<{
+        actorMemberId: string;
+        criterionRows: number;
+        fullName: string;
+        overallRows: number;
+        wouldApprove: boolean | null;
+      }>(
+        `select label.actor_member_id as "actorMemberId",
+           person.full_name as "fullName",
+           (count(label.id) filter (where label.strategy_criterion_id is not null))::int
+             as "criterionRows",
+           (count(label.id) filter (where label.strategy_criterion_id is null))::int
+             as "overallRows",
+           bool_or(label.overall_would_approve)
+             filter (where label.strategy_criterion_id is null) as "wouldApprove"
+         from app.sourcing_sample_labels as label
+         join app.sourcing_label_samples as sample on sample.id = label.sample_id
+         join app.people as person on person.id = sample.person_id
+         where sample.role_id = $1::uuid
+         group by label.actor_member_id, person.full_name
+         order by person.full_name, label.actor_member_id`,
+        [roleId],
+      );
+      return result.rows;
+    },
+  );
+}
+
+/**
+ * PRO-491. A second Member labels a sampled person through the real labelling
+ * door, as the web runtime would: every judgement criterion `verdict` and the
+ * overall answer `wouldApprove`. The Member is created active for the call
+ * and revoked after it, so nothing else sees them. Returns the door's outcome
+ * and the new Member's id.
+ */
+export async function labelSourcingSampleAsAnotherMember(
+  roleId: string,
+  fullName: string,
+  label: Readonly<{
+    verdict: "met" | "not" | "not_enough_evidence" | "partly";
+    wouldApprove: boolean;
+  }>,
+): Promise<Readonly<{ actorMemberId: string; outcome: string }>> {
+  const authUserId = randomUUID();
+  const memberId = randomUUID();
+  return withOwnerClient("provena-e2e-second-labeller", async (client) => {
+    await client.query("begin");
+    try {
+      await client.query("insert into auth.users (id) values ($1::uuid)", [
+        authUserId,
+      ]);
+      await client.query("set local role provena_migrator");
+      await client.query(
+        `insert into app.members (id, auth_user_id, email, display_name)
+         values ($1::uuid, $2::uuid, $3::extensions.citext, 'Second Labeller')`,
+        [memberId, authUserId, `second-labeller-${memberId}@example.test`],
+      );
+      await client.query("reset role");
+      const target = await client.query<{
+        sampleId: string;
+        strategyVersionId: string;
+      }>(
+        `select sample.id as "sampleId",
+           sample.strategy_version_id as "strategyVersionId"
+         from app.sourcing_label_samples as sample
+         join app.people as person on person.id = sample.person_id
+         where sample.role_id = $1::uuid and person.full_name = $2::text`,
+        [roleId, fullName],
+      );
+      const sample = target.rows[0];
+      if (target.rows.length !== 1 || sample === undefined) fail("sample");
+      const criteria = await client.query<{ criterionId: string }>(
+        `select distinct label.strategy_criterion_id as "criterionId"
+         from app.sourcing_sample_labels as label
+         where label.strategy_version_id = $1::uuid
+           and label.strategy_criterion_id is not null`,
+        [sample.strategyVersionId],
+      );
+      const verdicts = criteria.rows.map((row) => ({
+        strategyCriterionId: row.criterionId,
+        verdict: label.verdict,
+      }));
+      // The door is granted to the web runtime role alone; the local owner
+      // holds the admin option but not SET, so take it the way pgTAP does.
+      await client.query(
+        "grant provena_web to current_user with inherit false, set true",
+      );
+      await client.query("set local role provena_web");
+      const labelled = await client.query<{ outcome: string }>(
+        `select outcome from private.label_sourcing_sample(
+           $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::jsonb,
+           $7::boolean, null::text, $8::uuid, $9::uuid)`,
+        [
+          memberId,
+          authUserId,
+          roleId,
+          sample.sampleId,
+          sample.strategyVersionId,
+          JSON.stringify(verdicts),
+          label.wouldApprove,
+          randomUUID(),
+          randomUUID(),
+        ],
+      );
+      await client.query("reset role");
+      await client.query("set local role provena_migrator");
+      await client.query(
+        `update app.members
+            set status = 'revoked'::app.member_status,
+                revoked_at = pg_catalog.transaction_timestamp(),
+                lock_version = lock_version + 1,
+                updated_at = pg_catalog.transaction_timestamp()
+          where id = $1::uuid`,
+        [memberId],
+      );
+      await client.query("commit");
+      return Object.freeze({
+        actorMemberId: memberId,
+        outcome: labelled.rows[0]?.outcome ?? "none",
+      });
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
+    }
+  });
+}
+
+/**
  * PRO-351. What the review pipeline holds for the Role: Candidacies, their
  * state events, review actions and every result's eligibility and disposition.
  * A label must leave all of it as it found it.
@@ -3480,4 +3682,622 @@ export async function settleLinkedInImport(
       }
     },
   );
+}
+
+/**
+ * PRO-486. What a settled chat turn of the Exa chat carries: its reply, the
+ * envelope's intent and the generative components it renders.
+ */
+export type SourcingChatTurnV6Settlement = Readonly<{
+  agentReply: string;
+  /** Closed component shapes, as `sourcingChatComponentsSchema` accepts them. */
+  components: readonly unknown[];
+  /** Millionths of a dollar the turn spent. */
+  costMicroUsd?: number;
+  /** A clarify turn's bundle, which stores no spec. */
+  questions?: unknown;
+  /**
+   * A proposal's saved version: the checklist v2 spec with its query plan, and
+   * the words the version is stored with. The door writes a real
+   * `strategy_versions` row and stamps its id on the turn, so the card has a
+   * version to approve.
+   */
+  proposal?: Readonly<{
+    criteriaDisplayText: string;
+    filtersDisplayText: string;
+    promptText: string;
+    spec: unknown;
+  }>;
+  turnIntent?: "acknowledge" | "answer" | "clarify" | "proposal";
+}>;
+
+/**
+ * PRO-486. Settles a seeded turn through the real worker-only claim and the
+ * 23-argument completion door, as `provena_worker`, storing envelope 6 with its
+ * intent, components and cost. Unless the settlement carries a `proposal` it
+ * saves no spec, so the chat is not locked and its composer stays open: the
+ * turn is an answer, not a proposal.
+ */
+export async function settleSourcingChatTurnV6(
+  jobId: string,
+  settlement: SourcingChatTurnV6Settlement,
+): Promise<void> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_settle_v6",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const claimed = await worker.query<{
+          aiRunId: string;
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, ai_run_id as "aiRunId", claim_token as "claimToken"
+         from private.claim_sourcing_chat_turn($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing chat turn job ${jobId}`));
+        }
+        const proposal = settlement.proposal;
+        const queryPlan =
+          proposal === undefined
+            ? null
+            : z.object({ queryPlan: z.unknown() }).parse(proposal.spec)
+                .queryPlan;
+        const completed = await worker.query<{ outcome: string }>(
+          `select outcome from private.complete_sourcing_chat_turn(
+           $1::uuid, $2::uuid, $3::uuid, $9::jsonb, $4::text, $10::text,
+           $11::text, '[]'::jsonb, '{}'::jsonb, 0, 0, 0, null::jsonb,
+           '[]'::jsonb, $8::jsonb, null::jsonb, null::jsonb, $5::text, 6,
+           $6::jsonb, $12::text, $13::jsonb, $7::bigint
+         )`,
+          [
+            jobId,
+            claim.aiRunId,
+            claim.claimToken,
+            settlement.agentReply,
+            settlement.turnIntent ?? "answer",
+            JSON.stringify(settlement.components),
+            settlement.costMicroUsd ?? 0,
+            settlement.questions === undefined
+              ? null
+              : JSON.stringify(settlement.questions),
+            proposal === undefined ? null : JSON.stringify(proposal.spec),
+            proposal?.filtersDisplayText ?? null,
+            proposal?.criteriaDisplayText ?? null,
+            proposal?.promptText ?? null,
+            queryPlan === null ? null : JSON.stringify(queryPlan),
+          ],
+        );
+        if (
+          completed.rows[0] === undefined ||
+          !["completed", "unchanged"].includes(completed.rows[0].outcome)
+        ) {
+          fail(
+            new Error(
+              `Sourcing chat turn completion refused: ${completed.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * PRO-486. A run's lifecycle line in its thread: a system turn with no Member
+ * message and one `run_status` component, written the way
+ * `private.record_sourcing_system_turn` leaves one. The door itself is fenced
+ * by a scan or evaluation job's claim, which the production lane has no worker
+ * to hold, so the row is written directly against the run it names.
+ */
+export async function seedSourcingSystemTurn(
+  runId: string,
+  steps: readonly Readonly<{ code: string; detailCount: number | null }>[],
+): Promise<string> {
+  return withOwnerClient("provena_e2e_sourcing_system_turn", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const components = JSON.stringify([{ kind: "run_status", runId, steps }]);
+      const inserted = await owner.query<{ id: string }>(
+        `insert into app.sourcing_chat_turns (
+           id, role_id, company_id, strategy_id, member_message, agent_reply,
+           status, progress_label, kind, role_brain_version_id,
+           company_brain_version_id, correlation_id, created_by_member_id,
+           completed_at, turn_intent, envelope_version, components_json,
+           system_run_id, system_entry_digest
+         )
+         select gen_random_uuid(), run_row.role_id, role_row.company_id,
+           run_row.strategy_id, null, 'Run update.', 'succeeded', 'queued',
+           'message', run_row.role_brain_version_id,
+           run_row.company_brain_version_id, run_row.correlation_id,
+           run_row.requested_by_member_id, now(), 'system', 6, $2::jsonb,
+           run_row.id, md5($2::text)
+         from app.sourcing_runs as run_row
+         join app.roles as role_row on role_row.id = run_row.role_id
+         where run_row.id = $1::uuid
+         returning id`,
+        [runId, components],
+      );
+      await owner.query("commit");
+      const id = inserted.rows[0]?.id;
+      if (id === undefined) fail(new Error("The system turn was not written"));
+      return id;
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/** PRO-488. A checklist v2 spec with a one-variant query plan, as an agent's
+ * proposal carries it: the only kind the Exa chat searches. */
+export const exaProposalSpec = Object.freeze({
+  definitions: Object.freeze([]),
+  kind: "checklist",
+  notes: Object.freeze({
+    answers: Object.freeze([]),
+    assumptions: Object.freeze([]),
+  }),
+  queryPlan: Object.freeze({
+    schemaVersion: 1,
+    variants: Object.freeze([
+      Object.freeze({ numResults: 10, query: "SDRs in New York" }),
+    ]),
+  }),
+  ranking: Object.freeze([]),
+  requirements: Object.freeze([]),
+  schemaVersion: 2,
+});
+
+export type SourcingProposalTurnSettlement = Readonly<{
+  agentReply?: string;
+  /** Ranges of `promptText`, in UTF-16 code units. */
+  additions: readonly Readonly<{ end: number; start: number }>[];
+  promptText: string;
+  /** Another v2 spec, to give a later proposal a version of its own. */
+  spec?: unknown;
+}>;
+
+/**
+ * PRO-488. Settles a seeded turn as the agent's proposal: a `proposal`
+ * component, a saved checklist v2 version carrying its query plan, and the
+ * version's id stamped on the turn, through the real completion door. A later
+ * call on the same chat appends the next version, so a spec can show an older
+ * card replaced or stale.
+ */
+export async function completeSourcingProposalTurnV6(
+  jobId: string,
+  proposal: SourcingProposalTurnSettlement,
+): Promise<void> {
+  await settleSourcingChatTurnV6(jobId, {
+    agentReply: proposal.agentReply ?? "Here is who I would search for.",
+    components: [
+      {
+        additions: proposal.additions,
+        assumptions: [],
+        kind: "proposal",
+        promptText: proposal.promptText,
+      },
+    ],
+    proposal: {
+      criteriaDisplayText: "No ranking criteria yet.",
+      filtersDisplayText: "Search plan",
+      promptText: proposal.promptText,
+      spec: proposal.spec ?? exaProposalSpec,
+    },
+    turnIntent: "proposal",
+  });
+}
+
+/**
+ * PRO-488. Seeds a pending turn on the Role's chat and settles it as a
+ * proposal, returning the version it saved. The chat's first call opens the
+ * blank thread the turn belongs to.
+ */
+export async function seedSourcingProposal(
+  fixture: Readonly<{ companyId: string; memberId: string; roleId: string }>,
+  proposal: SourcingProposalTurnSettlement,
+  memberMessage = "Find SDRs",
+  /** The chat the proposal belongs to; the Role's first chat by default. */
+  threadId?: string,
+): Promise<Readonly<{ strategyId: string; versionId: string }>> {
+  const turn = await seedSourcingChatTurn(
+    fixture.roleId,
+    fixture.companyId,
+    fixture.memberId,
+    memberMessage,
+    threadId,
+  );
+  await completeSourcingProposalTurnV6(turn.jobId, proposal);
+  const turns = await readSourcingChatTurnKinds(fixture.roleId);
+  const versionId = turns.at(-1)?.resultVersionId;
+  const thread = (await readSourcingThreads(fixture.roleId)).find(
+    (candidate) => threadId === undefined || candidate.id === threadId,
+  );
+  if (versionId === undefined || versionId === null || thread === undefined) {
+    fail(new Error("The proposal did not save a version"));
+  }
+  return Object.freeze({ strategyId: thread.id, versionId });
+}
+
+/** PRO-488. A search run as the Exa chat stores one, written directly against
+ * the thread's current version: the production lane has no worker to run it. */
+export type ExaSourcingRunSeed = Readonly<{
+  /** Micro-dollars the run has spent, and its cap. */
+  costCapMicroUsd?: number;
+  costMicroUsd?: number;
+  failureCode?: string;
+  /** What the run left for a continuation: `{ cursor, state }`. */
+  providerCursor?: unknown;
+  /**
+   * How many people the run stored awaiting the judge with no evaluation yet,
+   * which is what a scoring repair finds to do. The chat's version must carry
+   * a judgement criterion for the repair to enqueue the judge. The run's search job is then a
+   * succeeded one, because the search finished before its scoring failed.
+   */
+  unevaluatedResults?: number;
+  /** The run searched the chat's current version. */
+  status:
+    "cancelled" | "completed" | "evaluating" | "failed" | "queued" | "running";
+  stopReason?: "credit_cap" | "page_cap" | "pool_exhausted" | "target_reached";
+  strategyId?: string;
+}>;
+
+export async function seedExaSourcingRun(
+  roleId: string,
+  memberId: string,
+  seed: ExaSourcingRunSeed,
+): Promise<string> {
+  return withOwnerClient("provena_e2e_exa_sourcing_run_seed", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const strategy = await firstOpenThread(owner, roleId, seed.strategyId);
+      const currentVersionId = strategy?.currentVersionId;
+      if (
+        strategy === undefined ||
+        currentVersionId === undefined ||
+        currentVersionId === null
+      ) {
+        fail(new Error("A saved proposal is needed before seeding a run"));
+      }
+      const brain = await owner.query<{ versionId: string | null }>(
+        `select current_version_id as "versionId"
+         from app.role_brains where role_id = $1::uuid`,
+        [roleId],
+      );
+      const roleBrainVersionId = brain.rows[0]?.versionId;
+      if (roleBrainVersionId === undefined || roleBrainVersionId === null) {
+        fail(new Error("Role Brain must be approved before seeding a run"));
+      }
+
+      const runId = randomUUID();
+      const jobId = randomUUID();
+      const correlationId = randomUUID();
+      const terminal = ["completed", "failed", "cancelled"].includes(
+        seed.status,
+      );
+      await owner.query(
+        `insert into app.job_runs (
+           id, job_type, workload_lane, subject_type, subject_id, status,
+           attempt_number, idempotency_key, input_json, correlation_id,
+           completed_at
+         ) values (
+           $1::uuid, 'execute-sourcing-scan-v1', 'bulk', 'sourcing_run',
+           $2::uuid, $4::app.work_status, 1, $1::text, '{}'::jsonb, $3::uuid,
+           case when $5::boolean then now() else null end
+         )`,
+        [
+          jobId,
+          runId,
+          correlationId,
+          terminal
+            ? seed.status === "failed" &&
+              seed.failureCode !== "sourcing_scoring_incomplete"
+              ? "failed"
+              : seed.status === "cancelled"
+                ? "cancelled"
+                : "succeeded"
+            : seed.status === "queued"
+              ? "pending"
+              : "processing",
+          terminal,
+        ],
+      );
+      await owner.query(
+        `insert into app.sourcing_runs (
+           id, role_id, strategy_id, run_number, source, strategy_version_id,
+           role_brain_version_id, requested_batch_size, status,
+           requested_by_member_id, job_run_id, correlation_id,
+           requested_match_count, page_size, cost_micro_usd,
+           cost_cap_micro_usd, query_variant_cap, stop_reason, failure_code,
+           completed_at, provider_cursor_json
+         ) values (
+           $1::uuid, $2::uuid, $8::uuid,
+           coalesce(
+             (select max(run_number) + 1 from app.sourcing_runs
+               where role_id = $2::uuid),
+             1
+           ),
+           'exa_search'::app.run_source, $3::uuid, $4::uuid, 100,
+           $9::app.run_status, $5::uuid, $6::uuid, $7::uuid,
+           50, 100, $10::bigint, $11::bigint, 5, $12::text, $13::text,
+           case when $14::boolean then now() else null end, $15::jsonb
+         )`,
+        [
+          runId,
+          roleId,
+          currentVersionId,
+          roleBrainVersionId,
+          memberId,
+          jobId,
+          correlationId,
+          strategy.id,
+          seed.status,
+          seed.costMicroUsd ?? 0,
+          seed.costCapMicroUsd ?? 2_500_000,
+          seed.stopReason ?? null,
+          seed.failureCode ?? null,
+          terminal,
+          seed.providerCursor === undefined
+            ? null
+            : JSON.stringify(seed.providerCursor),
+        ],
+      );
+      for (let index = 0; index < (seed.unevaluatedResults ?? 0); index += 1) {
+        await insertUnevaluatedResult(owner, {
+          index,
+          roleId,
+          runId,
+          strategyVersionId: currentVersionId,
+        });
+      }
+      await owner.query("commit");
+      return runId;
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/** One person a run stored for the judge and nothing has evaluated. */
+async function insertUnevaluatedResult(
+  owner: Client,
+  input: Readonly<{
+    index: number;
+    roleId: string;
+    runId: string;
+    strategyVersionId: string;
+  }>,
+): Promise<void> {
+  const fullName = `Unevaluated Candidate ${String(input.index + 1).padStart(3, "0")}`;
+  const person = await owner.query<{ id: string }>(
+    `insert into app.people (full_name) values ($1::text) returning id`,
+    [fullName],
+  );
+  const personId = person.rows[0]?.id;
+  if (personId === undefined) fail(new Error("The person was not written"));
+  const snapshot = await owner.query<{ id: string }>(
+    `insert into app.person_profile_snapshots (
+       person_id, profile_schema_version, full_name, profile_json,
+       content_checksum, observed_at
+     ) values ($1::uuid, 4, $2::text, $3::jsonb, md5($2::text), now())
+     returning id`,
+    [personId, fullName, JSON.stringify({ fullName })],
+  );
+  const snapshotId = snapshot.rows[0]?.id;
+  if (snapshotId === undefined) fail(new Error("The snapshot was not written"));
+  await owner.query(
+    `insert into app.sourcing_run_results (
+       sourcing_run_id, role_id, strategy_version_id, person_id,
+       profile_snapshot_id, is_net_new, eligibility, signal_scores_json,
+       band, match_rank, review_disposition, code_checklist_evidence_json
+     ) values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, true,
+       'awaiting_judgement', '{}'::jsonb, 'match', $6::integer,
+       'not_reviewable', '{}'::jsonb)`,
+    [
+      input.runId,
+      input.roleId,
+      input.strategyVersionId,
+      personId,
+      snapshotId,
+      input.index + 1,
+    ],
+  );
+}
+
+/** PRO-488. The audit actions the Role's search run has recorded. */
+export async function readSourcingRunAuditActions(
+  runId: string,
+): Promise<readonly string[]> {
+  return withOwnerClient("provena_e2e_run_audit_actions", async (owner) => {
+    const found = await owner.query<{ action: string }>(
+      `select action from app.audit_events
+       where resource_type = 'sourcing_run' and resource_id = $1::uuid
+       order by occurred_at, id`,
+      [runId],
+    );
+    return found.rows.map((row) => row.action);
+  });
+}
+
+/** PRO-488. The newest search run of the Role: which provider ran it, what it
+ * may spend and how it stands. */
+export async function readNewestSourcingRunFacts(roleId: string): Promise<
+  Readonly<{
+    costCapMicroUsd: string | null;
+    id: string;
+    requestedMatchCount: number | null;
+    source: string;
+    status: string;
+    strategyVersionId: string;
+  }>
+> {
+  return withOwnerClient("provena_e2e_newest_run_facts", async (owner) => {
+    const found = await owner.query<{
+      costCapMicroUsd: string | null;
+      id: string;
+      requestedMatchCount: number | null;
+      source: string;
+      status: string;
+      strategyVersionId: string;
+    }>(
+      `select id, source::text as source, status::text as status,
+         cost_cap_micro_usd::text as "costCapMicroUsd",
+         requested_match_count::integer as "requestedMatchCount",
+         strategy_version_id as "strategyVersionId"
+       from app.sourcing_runs
+       where role_id = $1::uuid
+       order by run_number desc
+       limit 1`,
+      [roleId],
+    );
+    const row = found.rows[0];
+    if (row === undefined) {
+      fail(new Error(`No sourcing run exists yet for Role ${roleId}`));
+    }
+    return Object.freeze(row);
+  });
+}
+
+/** PRO-488. How many search runs the Role has: what a refused Approve must
+ * leave unchanged. */
+export async function countSourcingRuns(roleId: string): Promise<number> {
+  return withOwnerClient("provena_e2e_sourcing_run_count", async (owner) => {
+    const found = await owner.query<{ count: number }>(
+      `select count(*)::integer as count from app.sourcing_runs
+       where role_id = $1::uuid`,
+      [roleId],
+    );
+    return found.rows[0]?.count ?? 0;
+  });
+}
+
+/**
+ * PRO-488. Withdraws the Role Brain's approval after a proposal was made, so
+ * Approve meets the refusal an unapproved Brain gives.
+ */
+export async function withdrawRoleBrainApproval(roleId: string): Promise<void> {
+  return withOwnerClient(
+    "provena_e2e_withdraw_brain_approval",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const updated = await owner.query(
+          `update app.role_brains set latest_approved_version_id = null
+         where role_id = $1::uuid and latest_approved_version_id is not null`,
+          [roleId],
+        );
+        if (updated.rowCount !== 1)
+          fail(new Error("No Brain approval to withdraw"));
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * PRO-488. Approves the chat's current version the way the approval door
+ * leaves the pointer, for a story that needs an approved version without the
+ * search the Approve button would start.
+ */
+export async function approveCurrentSourcingVersion(
+  strategyId: string,
+): Promise<void> {
+  return withOwnerClient(
+    "provena_e2e_approve_current_version",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const updated = await owner.query(
+          `update app.strategies
+         set latest_approved_version_id = current_version_id,
+           lock_version = lock_version + 1
+         where id = $1::uuid and current_version_id is not null`,
+          [strategyId],
+        );
+        if (updated.rowCount !== 1) fail(new Error("No version to approve"));
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * PRO-488. A seeded search finishing while the page is open, the way the
+ * worker's settlement leaves it: the run and its job complete together, so the
+ * poll has something to bring in.
+ */
+export async function finishSeededExaSourcingRun(
+  runId: string,
+  finish: Readonly<{
+    costMicroUsd: number;
+    providerCursor?: unknown;
+    stopReason: "credit_cap" | "page_cap" | "pool_exhausted" | "target_reached";
+  }>,
+): Promise<void> {
+  return withOwnerClient("provena_e2e_finish_exa_run", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `update app.job_runs set status = 'succeeded'::app.work_status,
+           completed_at = now()
+         where id = (select job_run_id from app.sourcing_runs where id = $1::uuid)`,
+        [runId],
+      );
+      const updated = await owner.query(
+        `update app.sourcing_runs
+         set status = 'completed'::app.run_status, completed_at = now(),
+           cost_micro_usd = $2::bigint, stop_reason = $3::text,
+           provider_cursor_json = $4::jsonb
+         where id = $1::uuid`,
+        [
+          runId,
+          finish.costMicroUsd,
+          finish.stopReason,
+          finish.providerCursor === undefined
+            ? null
+            : JSON.stringify(finish.providerCursor),
+        ],
+      );
+      if (updated.rowCount !== 1) fail(new Error("No run to finish"));
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/** PRO-488. How many judge jobs a search run has: a repair that was requested
+ * leaves one. */
+export async function countEvaluationJobs(runId: string): Promise<number> {
+  return withOwnerClient("provena_e2e_evaluation_job_count", async (owner) => {
+    const found = await owner.query<{ count: number }>(
+      `select count(*)::integer as count from app.job_runs
+       where job_type = 'evaluate-sourcing-run-v1'
+         and subject_type = 'sourcing_run' and subject_id = $1::uuid`,
+      [runId],
+    );
+    return found.rows[0]?.count ?? 0;
+  });
 }

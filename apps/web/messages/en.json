@@ -650,7 +650,6 @@
       "sourcing": {
         "chat": {
           "title": "Sourcing agent",
-          "contextCaption": "Uses the Role Brain and Company Brain",
           "inputLabel": "Message the sourcing agent",
           "inputPlaceholder": "Describe who you want, e.g. founding AEs who worked at Ramp, based in NYC",
           "inputHint": "Enter to send · Shift+Enter for a new line",
@@ -660,7 +659,6 @@
           "transcriptLabel": "Sourcing chat",
           "memberLabel": "You",
           "agentLabel": "Sourcing agent",
-          "emptyState": "Describe who you want, and the agent will set up a search strategy.",
           "assumptionsLabel": "Assumptions",
           "assumptionsToggle": "{count, plural, one {# assumption} other {# assumptions}}",
           "thinking": {
@@ -671,7 +669,12 @@
             "exploringValues": "Checking what the data calls this…",
             "findingCompanies": "Finding companies that fit…",
             "estimating": "Estimating pool size and cost…",
-            "previewingPeople": "Checking who matches…"
+            "previewingPeople": "Checking who matches…",
+            "readingContext": "Reading the conversation…",
+            "lookingUpCompanies": "Looking up companies…",
+            "searchingWeb": "Searching the web…",
+            "draftingProposal": "Drafting a proposal…",
+            "answering": "Writing a reply…"
           },
           "preview": {
             "label": "Sample matches",
@@ -689,11 +692,8 @@
             "companyCoveragePartial": "Company data available for {fetched, number} of {needed, number} companies"
           },
           "questions": {
-            "formLabel": "Answer the sourcing agent's questions",
-            "submit": "Answer",
-            "submitting": "Answering…",
             "yourAnswer": "You answered: {label}",
-            "superseded": "A newer message was sent, so this question can no longer be answered."
+            "readOnly": "This question can no longer be answered."
           },
           "webSources": {
             "label": "Sources",
@@ -703,7 +703,6 @@
           "resending": "Resending…",
           "notEditableArchived": "This Role is archived, so chat is unavailable.",
           "notEditableBrainNotApproved": "The Role Brain must be approved before you can chat.",
-          "notEditableAnalysisRunning": "Analysis running…",
           "errors": {
             "configurationUnavailable": "The sourcing agent isn't configured right now.",
             "providerCreditsExhausted": "The sourcing agent is out of credit.",
@@ -728,340 +727,20 @@
             "roleLocked": "This Role is archived, so chat is unavailable.",
             "unavailable": "The message could not be stopped. Try again."
           },
-          "answerError": {
-            "invalidRequest": "That answer couldn't be sent.",
-            "notFound": "This Role could no longer be found.",
-            "questionTurnStale": "This question is no longer current. Send a new message instead.",
-            "answersInvalid": "That answer couldn't be understood.",
-            "roleBrainNotApproved": "The Role Brain must be approved before you can chat.",
-            "roleLocked": "This Role is archived, so chat is unavailable.",
-            "turnInFlight": "A message is already being answered.",
-            "unavailable": "The answer could not be sent. Try again."
+          "notEditableThreadArchived": "This chat is archived. Restore it to keep chatting.",
+          "emptyTitle": "Who are we looking for?",
+          "suggestedPrompts": {
+            "label": "Suggested prompts",
+            "competitors": "Find me competitors for this company",
+            "candidates": "Source some candidates",
+            "example": "Find me Ramp SDRs who have a CS degree and have been working for 1-2 years who have been promoted recently"
           },
-          "notEditableThreadArchived": "This chat is archived. Restore it to keep chatting."
-        },
-        "strategy": {
-          "tabsLabel": "Search strategy",
-          "filtersTab": "Filters",
-          "rankingTab": "Ranking",
-          "filtersDescription": "Who the search returns.",
-          "rankingDescription": "How the returned people are ordered, most important first.",
-          "include": "Include",
-          "exclude": "Exclude",
-          "excludedValue": "Excluded: {value}",
-          "removeFilter": "Remove {value}",
-          "removingFilter": "Removing {value}…",
-          "filtersEmpty": "No strategy yet.",
-          "filtersEmptyDescription": "This chat has no sourcing strategy yet.",
-          "groups": {
-            "currentTitle": "Current title",
-            "pastTitle": "Past title",
-            "anyTitle": "Any title",
-            "currentCompany": "Current company",
-            "pastCompany": "Past company",
-            "anyCompany": "Any company",
-            "industry": "Industry",
-            "seniority": "Seniority",
-            "function": "Function",
-            "location": "Location",
-            "companyHeadcount": "Company size",
-            "experience": "Experience",
-            "skills": "Skills",
-            "education": "Education",
-            "signals": "Signals",
-            "profile": "Profile"
-          },
-          "fields": {
-            "current_title": "Current title",
-            "past_title": "Past title",
-            "any_title": "Title (current or past)",
-            "headline": "Headline",
-            "profile_summary": "Profile summary",
-            "skill": "Skill",
-            "education_field_of_study": "Field of study",
-            "current_company_industry": "Current company industry",
-            "past_company_industry": "Past company industry",
-            "any_company_industry": "Company industry (current or past)",
-            "person_city": "City",
-            "person_region": "Region",
-            "person_country": "Country",
-            "current_seniority": "Current seniority",
-            "past_seniority": "Past seniority",
-            "any_seniority": "Seniority (current or past)",
-            "current_function": "Current function",
-            "past_function": "Past function",
-            "any_function": "Function (current or past)",
-            "years_of_experience": "Years of experience",
-            "current_company_headcount": "Current company size",
-            "past_company_headcount": "Past company size",
-            "current_company_tenure_years": "Tenure at current company",
-            "current_role_tenure_months": "Tenure in current role",
-            "past_role_ended_within": "Left their last role within",
-            "profile_updated_within": "Profile updated within",
-            "person_location_radius": "Within a radius",
-            "recently_changed_jobs": "Recently changed jobs",
-            "open_to_work": "Open to work",
-            "current_company": "Current company",
-            "past_company": "Past company",
-            "any_company": "Any company"
-          },
-          "chipFormat": {
-            "rangeBoth": "{min, number} – {max, number}",
-            "rangeMinOnly": "{min, number}+",
-            "rangeMaxOnly": "Up to {max, number}",
-            "monthsBoth": "{min, number} – {max, number} months",
-            "monthsMinOnly": "{min, number}+ months",
-            "monthsMaxOnly": "Up to {max, number} months",
-            "radius": "Within {radius, number} km of {value}"
-          },
-          "weight": {
-            "high": "High",
-            "medium": "Medium",
-            "low": "Low"
-          },
-          "signals": {
-            "company_set": "Worked at one of these companies",
-            "title_match": "Title matches",
-            "promotion_velocity": "Promoted quickly",
-            "tenure_stability": "Stays at companies",
-            "experience_fit": "Experience fits",
-            "school_set": "Attended one of these schools",
-            "job_change_recency": "Changed jobs recently",
-            "promoted_into_current_role": "Promoted into current role",
-            "named_company_experience": "Experience at a named company",
-            "employer_growth": "Employer growth",
-            "current_company_tenure_sweet_spot": "Current company tenure"
-          },
-          "rankingListLabel": "Ranking criteria",
-          "rankingEmpty": "No ranking criteria yet.",
-          "rank": "{rank, number}",
-          "rankingNeedsDetails": "Needs details",
-          "rankingParamsValues": "{values}",
-          "rankingExperienceBoth": "{min, number} – {max, number} yrs",
-          "rankingExperienceMinOnly": "{min, number}+ yrs",
-          "rankingExperienceMaxOnly": "Up to {max, number} yrs",
-          "sorts": {
-            "stable": "Stable",
-            "recently_updated": "Recently updated profiles",
-            "recently_changed_jobs": "Recently changed jobs",
-            "latest_role_start": "Latest role start",
-            "longest_company_tenure": "Longest company tenure"
-          },
-          "sortLabel": "Sort: {sort}",
-          "versionMeta": "Version {number, number} · edited by {name}",
-          "versionMetaUnknownAuthor": "Version {number, number}",
-          "versionMetaFromChat": "Version {number, number} · from your message",
-          "notEditableArchived": "This Role is archived, so its strategy cannot be edited.",
-          "notEditableBrainNotApproved": "The Role Brain must be approved before the strategy can be edited.",
-          "notEditableThreadArchived": "This chat is archived, so its filters can't be changed. Restore it to edit them."
-        },
-        "checklist": {
-          "title": "Checklist",
-          "sections": {
-            "pool": "Search pool",
-            "poolDescription": "Who the search returns.",
-            "requirements": "Requirements",
-            "requirementsDescription": "What a candidate must satisfy, checked after the search.",
-            "preferences": "Preferences",
-            "preferencesDescription": "How the returned people are ordered, most important first."
-          },
-          "requirementsEmpty": "No requirements yet.",
-          "preferencesEmpty": "No preferences yet.",
-          "origin": {
-            "assumed": "Assumed",
-            "chosen": "You chose",
-            "safeNarrowing": "Safe narrowing"
-          },
-          "narrowing": {
-            "currentCompany": "Currently at {value}",
-            "pastCompany": "Previously at {value}",
-            "anyCompany": "Worked at {value}",
-            "after": "Current role started after {date}",
-            "before": "Current role started before {date}",
-            "between": "Current role started after {after} and before {before}",
-            "experienceMax": "Up to {max, number} years of experience, or none recorded"
-          },
-          "removeRequirement": "Remove requirement: {label}",
-          "removingRequirement": "Removing {label}…",
-          "removePreference": "Remove preference: {label}",
-          "removingPreference": "Removing {label}…",
-          "allowance": {
-            "symmetric": "±{months, number} mo",
-            "asymmetric": "-{min, number}/+{max, number} mo",
-            "minOnly": "-{min, number} mo",
-            "maxOnly": "+{max, number} mo",
-            "points": "±{points, number} pts",
-            "yearsSymmetric": "±{years, number} yr",
-            "yearsAsymmetric": "-{min, number}/+{max, number} yr",
-            "yearsMinOnly": "-{min, number} yr",
-            "yearsMaxOnly": "+{max, number} yr"
-          },
-          "rule": {
-            "groupNot": "not ({rule})",
-            "groupAnd": " and ",
-            "groupOr": " or ",
-            "employerAny": "worked at {values}",
-            "employerCurrent": "currently works at {values}",
-            "employerPast": "previously worked at {values}",
-            "employerDefinitionAny": "any employer meets \"{name}\"",
-            "employerDefinitionCurrent": "current employer meets \"{name}\"",
-            "employerDefinitionPast": "a past employer meets \"{name}\"",
-            "roleTenureBoth": "{min, number}–{max, number} months in the current role",
-            "roleTenureMin": "at least {min, number} months in the current role",
-            "roleTenureMax": "at most {max, number} months in the current role",
-            "companyTenureBoth": "{min, number}–{max, number} months at the current company",
-            "companyTenureMin": "at least {min, number} months at the current company",
-            "companyTenureMax": "at most {max, number} months at the current company",
-            "yearsOfExperienceBoth": "{min, number}–{max, number} years of experience",
-            "yearsOfExperienceMin": "at least {min, number} years of experience",
-            "yearsOfExperienceMax": "at most {max, number} years of experience",
-            "estimatedAgeBoth": "{min, number}–{max, number} years old (estimated)",
-            "estimatedAgeMin": "at least {min, number} years old (estimated)",
-            "estimatedAgeMax": "at most {max, number} years old (estimated)",
-            "yearsSinceGraduationBoth": "{min, number}–{max, number} years since graduating",
-            "yearsSinceGraduationMin": "at least {min, number} years since graduating",
-            "yearsSinceGraduationMax": "at most {max, number} years since graduating",
-            "inferredGender": "inferred gender from the name: {value}",
-            "inferredGenderMale": "male",
-            "inferredGenderFemale": "female",
-            "promotionCountBoth": "{min, number}–{max, number} promotions",
-            "promotionCountMin": "at least {min, number} promotions",
-            "promotionCountMax": "at most {max, number} promotions",
-            "titleHeldCurrent": "currently holds the title {values}",
-            "titleHeldAny": "has held the title {values}",
-            "school": "attended {values}",
-            "judgement": "judged from the profile: {text}",
-            "withMinMonths": "{rule} for at least {months, plural, one {# month} other {# months}}",
-            "withMinYears": "{rule} for at least {years, plural, one {# year} other {# years}}"
-          },
-          "aiJudged": "AI-judged",
-          "judgementSurvivorsNote": "Checked by AI only for people who pass everything else.",
-          "inference": {
-            "estimatedBadge": "Estimated",
-            "estimatedNote": "Age is estimated from education dates, or from the first job when there are none. It can be off by 2–4 years.",
-            "genderBadge": "Inferred from first name",
-            "genderNote": "Gender is inferred from the first name. Ambiguous or unfamiliar names read as Not known, and coverage is uneven outside the US."
-          },
-          "requirementPassedCount": "{passedCount, number} scanned so far passed",
-          "editAllowance": "Edit allowance: {label}",
-          "editWeight": "Edit weight: {label}",
-          "editorClose": "Cancel",
-          "definitions": {
-            "title": "Definitions",
-            "description": "Editable company-fact definitions an \"employer meets a definition\" requirement can reference.",
-            "usedBy": "Used by {count, plural, =0 {no requirements} one {# requirement} other {# requirements}}",
-            "edit": "Edit definition: {name}",
-            "cancel": "Cancel",
-            "save": "Save",
-            "saving": "Saving…",
-            "raisedWithinNote": "Read from round dates, whatever \"measured\" says. With no stage named, any equity round counts, but not debt, grants or secondary sales. A round up to 3 months earlier is a near miss, and a company with no funding record reads Not known.",
-            "fields": {
-              "name": "Name",
-              "minRaised": "Minimum raised ($M)",
-              "minGrowth": "Minimum headcount growth (%/yr)",
-              "foundedAfter": "Founded after (year)",
-              "foundedAfterPlaceholder": "Any year",
-              "notAcquired": "Not acquired",
-              "notPublic": "Not public",
-              "measured": "Measured",
-              "fundingStages": "Funding stage",
-              "fundingStagesHint": "Any of the ticked stages. Leave all unticked for any stage.",
-              "minHeadcount": "Minimum headcount",
-              "maxHeadcount": "Maximum headcount",
-              "headcountPlaceholder": "Any size",
-              "headcountRangeError": "Minimum headcount can't be more than the maximum.",
-              "measuredHint": "Applies to stage, size and growth. Results mark any figure read as of today.",
-              "raisedWithinMonths": "Raised within (months)",
-              "raisedWithinMonthsPlaceholder": "Any time",
-              "raisedWithinMonthsHint": "Whole months, 1 to 120. A company must have raised a round at a ticked stage in that time: any equity round if no stage is ticked, the IPO if only IPO is ticked. Measured then applies only to size and growth. Leave empty to check the stage a company held."
-            },
-            "measured": {
-              "while_there": "while there",
-              "today": "today"
-            },
-            "stages": {
-              "pre_seed": "Pre-seed",
-              "seed": "Seed",
-              "series_a": "Series A",
-              "series_b": "Series B",
-              "series_c": "Series C",
-              "series_d": "Series D",
-              "series_e": "Series E",
-              "series_f": "Series F",
-              "series_g": "Series G",
-              "series_h": "Series H",
-              "growth": "Growth",
-              "ipo": "IPO"
-            },
-            "predicate": {
-              "notAcquired": "not acquired",
-              "notPublic": "not public",
-              "foundedAfter": "founded after {year}",
-              "minRaised": "raised >= ${millions, number}M",
-              "growth": "headcount growth >= {percent, number}%/yr, measured {measured}",
-              "fundingStages": "{stages} stage",
-              "headcountBoth": "{min, number}–{max, number} people",
-              "headcountMin": "at least {min, number} people",
-              "headcountMax": "at most {max, number} people",
-              "measuredOnly": "measured {measured}",
-              "raisedWithin": "raised {stages} in the last {months, plural, one {month} other {# months}}",
-              "raisedAnyWithin": "raised a round in the last {months, plural, one {month} other {# months}}",
-              "wentPublicWithin": "went public in the last {months, plural, one {month} other {# months}}",
-              "raisedOrWentPublicWithin": "raised {stages} or went public in the last {months, plural, one {month} other {# months}}",
-              "sizeMeasuredOnly": "size measured {measured}"
-            }
-          },
-          "allowanceEditor": {
-            "title": "Allowance",
-            "minLabel": "Min (mo)",
-            "maxLabel": "Max (mo)",
-            "minLabelYears": "Min (yr)",
-            "maxLabelYears": "Max (yr)",
-            "pointsLabel": "Tolerance (pts)",
-            "save": "Save",
-            "saving": "Saving…",
-            "saveLabel": "Save allowance: {label}"
-          },
-          "weightEditor": {
-            "title": "Weight",
-            "label": "Weight",
-            "save": "Save",
-            "saving": "Saving…",
-            "saveLabel": "Save weight: {label}"
-          }
-        },
-        "approval": {
-          "approve": "Approve strategy",
-          "undo": "Undo approval",
-          "status": {
-            "approved": "Approved by {reviewer} on {date}.",
-            "approvedUnattributed": "Approved on {date}.",
-            "stale": "Version {version, number} was approved; this version isn't.",
-            "notApproved": "Not approved yet."
-          },
-          "blocked": {
-            "archived": "This Role is archived, so its strategy cannot be approved.",
-            "brainNotApproved": "The Role Brain must be approved before the strategy can be approved.",
-            "emptyStrategy": "Add at least one filter before approving.",
-            "runActive": "A search is currently running against this strategy; undo isn't available until it finishes.",
-            "threadArchived": "This chat is archived, so its strategy cannot be approved. Restore it first."
-          },
-          "feedback": {
-            "refusedTitle": "That didn't go through",
-            "conflict": "Someone else changed this strategy. It now shows their change.",
-            "notFound": "This Role could no longer be found.",
-            "roleLocked": "This Role is archived, so its strategy cannot be approved.",
-            "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be approved.",
-            "strategyEmpty": "Add at least one filter before approving.",
-            "runActive": "A search is currently running against this strategy; undo isn't available until it finishes.",
-            "invalidRequest": "That request could not be understood.",
-            "unavailable": "The change could not be saved. Try again."
-          }
+          "connectionLost": "Connection lost. Reload to continue.",
+          "pollingStopped": "This page stopped updating. Reload to see the latest.",
+          "notEditableLocked": "This chat is read-only. Start a new persona to search again or to import profiles.",
+          "notEditableOtherChatBusy": "Another chat is being answered. Wait for it to finish."
         },
         "activation": {
-          "title": "Role activation",
-          "activate": "Activate Role",
-          "pending": "Activating…",
           "timeZoneField": {
             "label": "Role time zone",
             "description": "Confirm the time zone this Role works in. Activation saves it.",
@@ -1069,323 +748,12 @@
             "empty": "No matching time zone.",
             "clear": "Clear time zone",
             "trigger": "Show time zones"
-          },
-          "unavailable": "Activation status is unavailable. Reload the page before continuing.",
-          "success": "Role activated. Saved runs can now be reviewed.",
-          "reason": {
-            "ready": "The approved Role Brain and sourcing strategy are ready. Activation does not start a search.",
-            "active": "Active · ready for sourcing and candidate review.",
-            "roleInactive": "This Role cannot be activated from its current state.",
-            "companyInactive": "The Company must be active before this Role can be activated.",
-            "roleBrainNotApproved": "Approve the current Role Brain before activation.",
-            "strategyNotApproved": "Approve the current sourcing strategy before activation.",
-            "strategyEmpty": "Add at least one supported filter before activation."
-          },
-          "error": {
-            "invalidRequest": "That activation request could not be understood.",
-            "conflict": "The Role or its approved inputs changed. The page is up to date; review them before activating.",
-            "notFound": "This Role could no longer be found.",
-            "roleInactive": "This Role cannot be activated from its current state.",
-            "companyInactive": "The Company must be active before this Role can be activated.",
-            "timeZoneMissing": "Choose a valid time zone before activating.",
-            "roleBrainNotApproved": "Approve the current Role Brain before activation.",
-            "strategyNotApproved": "Approve the current sourcing strategy before activation.",
-            "strategyEmpty": "Add at least one supported filter before activation.",
-            "unavailable": "Activation is temporarily unavailable. Nothing changed."
-          },
-          "otherThreadApproved": "This chat's strategy isn't approved yet. <chat>“{title}”</chat> is: activate from there."
-        },
-        "footer": {
-          "approveChecklist": "Approve checklist",
-          "runSearch": "Run search",
-          "reviewCandidates": "Review {count, plural, one {# candidate} other {# candidates}}",
-          "viewCandidates": "View candidates",
-          "analyze": "Analyze",
-          "analyzing": "Analyzing…",
-          "analyzeHint": "Optional. Checks the strategy before you approve it.",
-          "analysisReady": "{count, plural, =0 {Analysis ready: no changes suggested} one {Analysis ready: # suggestion} other {Analysis ready: # suggestions}}",
-          "analysisFailed": "The last analysis didn't finish. Open it to try again.",
-          "analysisApplied": "{applied, number} of {total, plural, one {# suggestion} other {# suggestions}} applied",
-          "analysisOutdated": "Analysis is for version {version, number}. Analyze again for the current checklist."
-        },
-        "analysis": {
-          "blocked": {
-            "archived": "This Role is archived, so its strategy cannot be analyzed.",
-            "threadArchived": "This chat is archived, so its strategy cannot be analyzed. Restore it first.",
-            "brainNotApproved": "The Role Brain must be approved before the strategy can be analyzed.",
-            "emptyStrategy": "Describe who you want in the chat first. There is no strategy to analyze yet.",
-            "notChecklist": "This strategy was made before checklists, so it cannot be analyzed. Describe the search again in the chat to build a checklist.",
-            "turnActive": "The sourcing agent is still working in this chat. Analyze when it finishes."
-          },
-          "feedback": {
-            "refusedTitle": "That didn't go through",
-            "invalidRequest": "That request could not be understood.",
-            "notFound": "This chat could no longer be found.",
-            "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be analyzed.",
-            "roleLocked": "This Role is archived, so its strategy cannot be analyzed.",
-            "strategyEmpty": "There is no strategy to analyze yet.",
-            "strategyNotChecklist": "This strategy was made before checklists, so it cannot be analyzed.",
-            "turnInFlight": "The sourcing agent is already working in this chat.",
-            "unavailable": "The analysis could not be started. Try again."
-          },
-          "dialog": {
-            "title": "Strategy analysis",
-            "subtitle": "{role} · version {version, number}",
-            "closeLabel": "Close analysis",
-            "footerNote": "Each suggestion you apply saves a new checklist version. Approve the checklist when you are happy with it.",
-            "done": "Done"
-          },
-          "running": {
-            "title": "Analyzing your strategy",
-            "description": "Checking how the sourcing engine will run each filter and requirement in version {version, number}. This usually takes under a minute.",
-            "descriptionNoVersion": "Checking how the sourcing engine will run each filter and requirement. This usually takes under a minute.",
-            "stepsLabel": "Analysis progress",
-            "stepRead": "Read the filters and requirements",
-            "stepSample": "Sampling people from the search pool",
-            "stepWrite": "Writing suggested changes",
-            "stepDone": "done",
-            "stepInProgress": "in progress",
-            "stepWaiting": "waiting",
-            "closeNote": "You can close this window. The analysis keeps running and the Analyze button shows when it is ready."
-          },
-          "failed": {
-            "title": "The analysis didn't finish",
-            "tryAgain": "Try again",
-            "tryingAgain": "Starting…",
-            "errors": {
-              "configurationUnavailable": "The analysis is not set up for this workspace yet.",
-              "providerCreditsExhausted": "The AI provider has no credits left. Try again later.",
-              "providerRefused": "The AI provider could not analyze this strategy.",
-              "providerTimeout": "The analysis took too long. Try again.",
-              "outputInvalid": "The analysis couldn't be read. Try again.",
-              "baseStale": "The strategy changed while it was being analyzed. Analyze again for the current checklist.",
-              "workflowRetriesExhausted": "The analysis couldn't be completed after several tries. Try again.",
-              "unknown": "Something went wrong while analyzing. Try again."
-            }
-          },
-          "verdict": {
-            "label": "Verdict",
-            "tooBroad": "Verdict: too broad",
-            "tooNiche": "Verdict: too niche",
-            "aboutRight": "Verdict: about right"
-          },
-          "facts": {
-            "pool": "About {count, number} in pool",
-            "poolAtLeast": "At least {count, number} in pool",
-            "poolNotMeasured": "Pool size not measured",
-            "sample": "{pass, number} of {sample, number} sampled passed",
-            "requirements": "{count, plural, =0 {No requirements} one {# requirement} other {# requirements}}"
-          },
-          "suggestions": {
-            "title": "Suggested changes",
-            "progress": "{reviewed, number} of {total, number} reviewed · {applied, number} applied",
-            "none": "No changes suggested. The strategy reads well as it is."
-          },
-          "kind": {
-            "addRequirement": "Add requirement",
-            "removeRequirement": "Remove requirement",
-            "changePoolFilter": "Change filter",
-            "addPreference": "Add preference",
-            "removePreference": "Remove preference"
-          },
-          "impact": {
-            "narrows": "Narrows the pool",
-            "widens": "Widens the pool",
-            "orderOnly": "Changes the order only"
-          },
-          "suggestion": {
-            "heading": "{ordinal, number}. {title}",
-            "changeLabel": "Proposed change",
-            "apply": "Apply",
-            "applying": "Applying…",
-            "dismiss": "Dismiss",
-            "dismissing": "Dismissing…",
-            "undo": "Undo",
-            "undoing": "Restoring…",
-            "applied": "Applied · saved as version {version, number}",
-            "appliedNoVersion": "Applied",
-            "dismissed": "Dismissed",
-            "errors": {
-              "applied": "This suggestion was already applied.",
-              "conflict": "The strategy changed at the same time. Try again.",
-              "dismissed": "This suggestion was dismissed. Undo the dismissal to apply it.",
-              "invalidRequest": "That request could not be understood.",
-              "notFound": "This suggestion could no longer be found.",
-              "roleBrainNotApproved": "The Role Brain must be approved before a suggestion can be applied.",
-              "roleLocked": "This Role is archived, so its strategy cannot be changed.",
-              "stale": "The checklist has changed since this suggestion was made, so it no longer fits. Analyze again.",
-              "unavailable": "The suggestion could not be applied. Try again."
-            }
-          },
-          "line": {
-            "label": {
-              "add": "+ Add",
-              "exclude": "− Exclude",
-              "remove": "− Remove"
-            },
-            "requirement": "Requirement: {text}",
-            "requirementJudged": "Requirement (AI judged): {text}",
-            "definition": "Definition: {text}",
-            "preference": "Preference: {text}",
-            "preferenceJudged": "Preference (AI judged): {text}",
-            "pool": "{field}: {values}",
-            "poolExcluded": "{field}: {values} (excluded)"
-          }
-        },
-        "run": {
-          "runAgain": "Run again",
-          "notApproved": "Approve the strategy before running a search.",
-          "notApprovedChecklist": "Approve the checklist before running a search.",
-          "roleInactive": "This Role must be Active before running a search.",
-          "batchSizeLabel": "Candidates to fetch",
-          "queued": "Queued…",
-          "running": "Running…",
-          "scoring": "Scoring candidates…",
-          "scoringJudgement": "Scoring candidates… {pendingCount, number} still being checked by AI. Match counts are provisional and can drop.",
-          "completed": "Found {netNewCount, number} new out of {returnedCount, number} returned.",
-          "cancelled": "This search was cancelled.",
-          "stop": "Stop search",
-          "stopping": "Stopping…",
-          "stopped": "Search stopped. Credits already spent are kept.",
-          "stopError": {
-            "alreadyFinished": "The search had already finished, so nothing was stopped.",
-            "invalidRequest": "That search couldn't be stopped.",
-            "notFound": "This search could no longer be found.",
-            "notStoppable": "This search can't be stopped.",
-            "roleLocked": "This Role is archived, so its search can't be stopped.",
-            "unavailable": "The search could not be stopped. Try again."
-          },
-          "failed": {
-            "configurationUnavailable": "The search isn't configured right now.",
-            "providerAuthenticationFailed": "The search provider refused this connection.",
-            "providerCreditsExhausted": "The search provider is out of credit.",
-            "providerNotEntitled": "The search provider does not allow this request.",
-            "providerRateLimited": "The search provider is rate-limiting requests right now.",
-            "providerInvalidRequest": "The search provider rejected this request.",
-            "providerUnavailable": "The search provider is unavailable right now.",
-            "providerTimeout": "The search provider took too long to answer.",
-            "providerResponseInvalid": "The search provider's answer couldn't be used.",
-            "sourcingSearchOutcomeUnknown": "The search's outcome couldn't be confirmed.",
-            "sourcingRunSpecInvalid": "The strategy couldn't be compiled into a search.",
-            "sourcingScoringIncomplete": "Candidate scoring did not finish. Review the saved results and retry scoring there.",
-            "roleInactive": "This search stopped because its Role is no longer active. Review the Role state before requesting another search.",
-            "workflowRetriesExhausted": "The search couldn't be reached.",
-            "unknown": "The search could not finish."
-          },
-          "error": {
-            "conflict": "Someone else changed this strategy. It now shows their change.",
-            "creditCapAcknowledgementRequired": "Confirm the credit cap warning before running.",
-            "invalidRequest": "That request could not be understood.",
-            "notFound": "This Role could no longer be found.",
-            "roleBrainNotApproved": "The Role Brain must be approved before running a search.",
-            "roleLocked": "Activate this Role before running a search.",
-            "runActive": "A search is already running for this Role.",
-            "strategyNotApproved": "Approve the strategy before running a search.",
-            "unavailable": "The search could not be requested. Try again.",
-            "continuationUnavailable": "This search can no longer be continued. Run a new search instead.",
-            "poolChanged": "The strategy has changed since this search ran. Run a new search to use the current pool."
-          },
-          "matchesToFindLabel": "Matches to find",
-          "estimate": {
-            "pool": "~{count, number} in pool",
-            "poolAtLeast": "at least {count, number} in pool",
-            "matchRate": "{pct, number}% of a {sampleSize, number}-person sample passed",
-            "noMatches": "no matches in the last {sampleSize, number}-person sample",
-            "projection": "about {credits, number} credits for {matches, number} matches",
-            "companyCoveragePartial": "Company data available for {fetched, number} of {needed, number} companies"
-          },
-          "creditCapDialog": {
-            "title": "This search may hit the credit cap",
-            "description": "Based on the last estimate, finding {matches, number} matches would use about {credits, number} credits — more than the {cap, number}-credit cap. The search will likely stop early once it reaches the cap.",
-            "cancel": "Cancel",
-            "confirm": "Run anyway",
-            "confirmPending": "Running…"
-          },
-          "scanRunning": "Scanning… scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches",
-          "scanCompleted": "Scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches, {nearMissCount, number} near misses · {creditsKnown, select, true {{creditsDisplay} credits{hasCompanyCredits, select, true { ({peopleCreditsDisplay} people + {companyCreditsDisplay} company)} other {}}} other {credits unknown}} · stopped: {stopReasonText}",
-          "scanFailedPrefix": "Scanned {scannedCount, number} before the search failed. ",
-          "stopReason": {
-            "targetReached": "reached the requested match count",
-            "poolExhausted": "the provider's pool was exhausted",
-            "creditCap": "the credit cap was reached",
-            "pageCap": "the page cap was reached",
-            "importComplete": "every profile was processed",
-            "failed": "a page failed"
-          },
-          "rescoreQueued": "Re-check queued…",
-          "rescoreRunning": "Re-checking… {recheckedCount, number} people checked so far",
-          "rescoreCompleted": "Re-checked {recheckedCount, number} people: {matchCount, number} still match, {nearMissCount, number} near-misses · 0 credits{hasNotRechecked, select, true { · {notRecheckedCount, number} not re-checked (redacted)} other {}}",
-          "continuationCompleted": "Found {scannedCount, number} more people scanned · {matchCount, number} matches and {nearMissCount, number} near-misses in all · stopped: {stopReasonText}",
-          "findMore": {
-            "action": "Find more",
-            "matchesToFindLabel": "Matches to find more"
-          },
-          "blocked": {
-            "otherThread": "A search is running in <chat>“{title}”</chat>. Run and Find more wait until it finishes.",
-            "otherThreadPlain": "A search is running in another chat."
           }
         },
         "results": {
-          "title": "Candidates",
-          "loading": "Loading candidates",
-          "emptyTitle": "No candidates yet",
-          "emptyDescription": "Run a search to see candidates here.",
-          "emptyAfterRunTitle": "No candidates found",
-          "emptyAfterRunDescription": "This search returned no eligible candidates.",
-          "filters": {
-            "title": "Filter candidates",
-            "company": "Company",
-            "tier": "Tier",
-            "score": "Score",
-            "pageSize": "Candidates per page",
-            "all": "All",
-            "companyNotRecorded": "Company not recorded",
-            "unknownSelectedCompany": "Selected company (not in this run)",
-            "score80Plus": "80 and above",
-            "score50To80": "50 to below 80",
-            "scoreBelow50": "Below 50",
-            "decision": "Decision",
-            "decisionUndecided": "Undecided",
-            "decisionApproved": "Approved",
-            "decisionRejected": "Rejected",
-            "clear": "Clear filters",
-            "noMatchesTitle": "No matching candidates",
-            "noMatchesDescription": "Try changing or clearing the filters."
-          },
-          "unavailableTitle": "Results aren't available right now",
-          "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
-          "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
-          "summaryChecklist": "Run {runNumber, number} · {matchCount, number} matches · {nearMissCount, number} near misses · {hiddenCount, number} hidden",
-          "summaryImport": "Import {runNumber, number} · Manual LinkedIn import by {name} on {date, date, shortDateTime} · {matchCount, number} matches · {nearMissCount, number} near misses",
-          "summaryImportNoName": "Import {runNumber, number} · Manual LinkedIn import on {date, date, shortDateTime} · {matchCount, number} matches · {nearMissCount, number} near misses",
-          "scoringNote": " · Scoring candidates…",
-          "scoringNoteJudgement": " · Scoring candidates… {pendingCount, number} still being checked by AI, so these counts are provisional",
-          "scoredCount": "{scored, number} of {eligible, number} candidates fully scored",
-          "band": {
-            "tabsLabel": "Result bands",
-            "matchWithCount": "Matches ({count, number})",
-            "nearMissWithCount": "Near misses ({count, number})",
-            "emptyTitle": "No candidates in this band",
-            "emptyDescription": "No candidates fell into this band for this run."
-          },
-          "incomplete": {
-            "title": "Scoring incomplete",
-            "description": "Some candidates have no saved evaluation. Review and publishing stay closed until this run is fully scored.",
-            "retry": "Retry scoring",
-            "errors": {
-              "invalid-request": "Reload this run and try again.",
-              "not-found": "This run is no longer available.",
-              "conflict": "This run changed. Reload it before retrying.",
-              "run-active": "Scoring is already running for this Role.",
-              "source-unavailable": "The saved source needed for this run is unavailable.",
-              "not-repairable": "This run cannot be retried.",
-              "unavailable": "Scoring could not be queued. Try again."
-            }
-          },
           "columns": {
             "match": "Match",
             "score": "Score",
-            "why": "Why",
             "tier": "Tier",
             "reason": "Reason",
             "trajectory": "Growth trajectory",
@@ -1446,7 +814,21 @@
             "raisedUntyped": "Raised {date}",
             "lastRaisedStage": "Last raised {stage} · {date}",
             "lastRaisedUntyped": "Last raised {date}",
-            "wentPublic": "Went public · {date}"
+            "wentPublic": "Went public · {date}",
+            "stages": {
+              "pre_seed": "Pre-seed",
+              "seed": "Seed",
+              "series_a": "Series A",
+              "series_b": "Series B",
+              "series_c": "Series C",
+              "series_d": "Series D",
+              "series_e": "Series E",
+              "series_f": "Series F",
+              "series_g": "Series G",
+              "series_h": "Series H",
+              "growth": "Growth",
+              "ipo": "IPO"
+            }
           },
           "match": {
             "score": "{score}",
@@ -1496,20 +878,6 @@
             "undecidedEligible": "Undecided · eligible"
           },
           "linkedinLink": "LinkedIn profile for {name}",
-          "pagination": {
-            "label": "Candidate result pages",
-            "pageLabel": "Page",
-            "ofPages": "of {pages, number}",
-            "range": "{start, number}–{end, number} of {total, number} candidates",
-            "previous": "Previous",
-            "next": "Next"
-          },
-          "view": {
-            "label": "View",
-            "focus": "Focus",
-            "cards": "Cards",
-            "openInFocus": "Opens this candidate in the Focus view"
-          },
           "decision": {
             "approve": "Approve",
             "byMemberOn": "by {name} · {date}",
@@ -1542,18 +910,6 @@
                 "reason": "Pick between one and three tags, add a note if you picked Other, and keep the note under 2,000 characters."
               }
             },
-            "unavailableTitle": "Review controls aren't available right now",
-            "unavailableDescription": "Reload the page in a moment. The candidates are still listed below.",
-            "banner": {
-              "roleInactiveTitle": "Role not active",
-              "roleInactive": "This Role is not active. Activate it from Set up search before approving or rejecting candidates.",
-              "roleBrainNotApprovedTitle": "Role Brain not approved",
-              "roleBrainNotApproved": "Approve the current Role Brain before reviewing candidates.",
-              "roleBrainLink": "Open the Role overview",
-              "supersededTitle": "This run has newer results",
-              "superseded": "A newer search already carried these candidates forward with their decisions kept.",
-              "supersededLink": "Go to the newest run"
-            },
             "errors": {
               "title": "Could not record the decision",
               "invalid": "The submitted decision was invalid. Reload and try again.",
@@ -1563,10 +919,10 @@
               "existingRejected": "This candidate was already rejected: {reason}",
               "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept.",
               "supersededLink": "Go to the newest run",
+              "suppressed": "This person is on a do-not-contact list for this Company, so the decision was not recorded.",
               "unavailable": "We could not confirm whether the decision was recorded. Retry this same request to check without creating a duplicate."
             }
           },
-          "caption": "Candidates from this completed search, {returnedCount, number} returned.",
           "alsoIn": {
             "chat": "Also in <link>“{title}”</link> · {decision}",
             "run": "Also in <link>Run {run, number}</link> · {decision}",
@@ -1602,29 +958,9 @@
           "invalidHistory": "{count, plural, one {# returned entry was incomplete or unreadable and could not be saved.} other {# returned entries were incomplete or unreadable and could not be saved.}}",
           "detailsNotSaved": "Degree, location, and school description details were not saved in this older profile.",
           "shortenedText": "Saved source text was shortened by Provena.",
-          "profileUnavailable": "Profile details aren't available right now",
-          "profileLoading": "Loading profile"
+          "profileUnavailable": "Profile details aren't available right now"
         },
         "review": {
-          "listLabel": "Candidates on this page",
-          "detailLabel": "Selected candidate",
-          "progress": "{decided, number} of {total, number} decided",
-          "selectPrompt": "Choose a candidate to review.",
-          "allDecided": "Every candidate on this page is decided",
-          "nextPage": "Next page",
-          "back": "Back to candidates",
-          "againstChecklist": "Against your checklist",
-          "approveAndNext": "Approve and next",
-          "next": "Next candidate",
-          "previous": "Previous candidate",
-          "shortcuts": {
-            "description": "Shortcuts in this view: J next, K previous, A approve, R reject.",
-            "approve": "A",
-            "reject": "R",
-            "next": "J",
-            "previous": "K"
-          },
-          "notOnPage": "That candidate isn't on this page, so the first undecided candidate is shown.",
           "announce": {
             "saved": "Decision saved for {name}.",
             "failed": "Decision for {name} was not saved. Check that candidate to see why.",
@@ -1670,7 +1006,7 @@
           },
           "notLabellable": {
             "title": "Labelling is paused",
-            "roleInactive": "This Role is not active. Activate it from the Role activation card before labelling.",
+            "roleInactive": "This Role isn't active yet. Approving a persona's proposal activates it and starts labelling.",
             "brainNotApproved": "Approve the current Role Brain before labelling."
           },
           "loadError": {
@@ -1688,47 +1024,21 @@
             "expired": "This profile is no longer available to label.",
             "criteriaChanged": "The criteria for this profile changed. Reload to see the current ones.",
             "notLabellable": "Labelling is paused for this Role. Reload to see why."
+          },
+          "disclosure": {
+            "header": "Calibration ({count, number} to label)",
+            "headerNoCount": "Calibration",
+            "sheetTitle": "Calibration",
+            "sheetDescription": "Label sampled profiles against this Role's criteria.",
+            "close": "Close calibration"
           }
-        },
-        "reviewRuns": {
-          "pickerLabel": "Choose a run",
-          "run": "Run {run, number}",
-          "runImport": "Import {run, number}",
-          "item": "Run {run, number} · {date} · {count, number} undecided",
-          "itemOtherChat": "Run {run, number} · {date} · {count, number} undecided · Chat: {title}",
-          "itemImport": "Import {run, number} · {date} · {count, number} undecided",
-          "itemImportOtherChat": "Import {run, number} · {date} · {count, number} undecided · Chat: {title}",
-          "viewInOutreach": "View {count, number} in Outreach",
-          "more": "Show older runs",
-          "unavailableTitle": "Saved review runs aren't available right now",
-          "unavailableDescription": "The candidates below are still available. Reload to try loading other runs again."
-        },
-        "steps": {
-          "navLabel": "Sourcing steps",
-          "setup": "Set up search",
-          "review": "Review candidates",
-          "reviewWithCount": "Review candidates · {count, number} to review",
-          "number": "{number, number}"
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
-        "actionFeedback": {
-          "saved": "Removed. Version {number, number} saved.",
-          "conflict": "Someone else changed this strategy. The filters below are up to date.",
-          "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be edited.",
-          "roleLocked": "This Role is archived, so its strategy cannot be edited.",
-          "notFound": "That filter is no longer part of the strategy.",
-          "invalidRequest": "That request could not be understood.",
-          "unavailable": "The change could not be saved. Try again.",
-          "runActive": "A search is currently running for this Role; edits aren't saved until it finishes.",
-          "tuningSaved": "Version {number, number} saved.",
-          "tuningSavedRescoring": "Version {number, number} saved · re-checking scanned people."
-        },
         "threads": {
           "navLabel": "Chats",
-          "selectorLabel": "Chat: {chat}",
           "untitled": "New chat",
-          "new": "New chat",
+          "new": "New persona",
           "newPending": "Opening…",
           "limitReached": "You can keep {count, number} chats open. Close one to start another.",
           "menuLabel": "Options for {title}",
@@ -1737,11 +1047,7 @@
           "renameSave": "Save name",
           "renameCancel": "Cancel rename",
           "close": "Close chat",
-          "archivedBadge": "Archived",
-          "archivedMenuHeading": "Archived chats",
           "archivedOn": "Closed {date}",
-          "archivedBanner": "“{title}” is archived and read-only. Restore it to keep working in it.",
-          "restore": "Restore chat",
           "restorePending": "Restoring…",
           "notFound": "That chat wasn't found, so the most recent chat is shown.",
           "dismissNotice": "Dismiss",
@@ -1763,100 +1069,313 @@
             "turnInFlight": "The agent is still answering in this chat. Close it once the answer arrives.",
             "unavailable": "That didn't go through. Try again."
           },
-          "tabWorking": "{title}, answering a message",
-          "tabSearching": "{title}, search running",
-          "tabOpening": "{title} (opening)"
+          "openList": "Open chat list: {title}",
+          "closeList": "Close chat list",
+          "drawerDescription": "Choose a chat, or start a new persona.",
+          "running": "{title}, working",
+          "archivedHeading": "Archived",
+          "restoreChat": "Restore {title}"
         },
-        "linkedinImport": {
-          "action": "Import LinkedIn profiles",
-          "dialog": {
-            "title": "Import LinkedIn profiles",
-            "description": "Paste LinkedIn profile URLs. Each profile is fetched, checked against this chat's approved checklist and added to Review. Nothing is approved, published or sent.",
-            "retryDescription": "These URLs failed last time. Importing them again fetches only these profiles; anyone who already succeeded is left as they are.",
-            "label": "Profile URLs",
-            "placeholder": "https://www.linkedin.com/in/example",
-            "hint": "One per line, up to {max, number}. New lines, spaces and commas all separate URLs.",
-            "consequence": "Imported people join the Review queue as undecided. Approving them is a separate step.",
-            "submit": "Import profiles",
-            "submitting": "Importing",
-            "close": "Close"
+        "components": {
+          "unsupported": "This message has content this version can't show.",
+          "locked": {
+            "crustEra": "This chat was made with the previous search. Start a new persona to search again."
           },
-          "validation": {
-            "empty": "Paste at least one LinkedIn profile URL.",
-            "invalidLine": "Line {line, number} is not a LinkedIn profile URL.",
-            "overLimit": "Line {line, number} is past the limit of {max, number} profiles."
+          "companyList": {
+            "label": "Companies",
+            "headcount": "{count, plural, one {# person} other {# people}}"
           },
-          "errors": {
-            "invalid": "That request could not be read. Check the URLs and try again.",
-            "conflict": "This chat changed while you were importing. Reload and try again.",
-            "notApproved": "Approve this chat's checklist before importing profiles.",
-            "checklistRequired": "This chat has no checklist to judge profiles against. Set one up first.",
-            "roleBrainNotApproved": "Approve this role's brain before importing profiles.",
-            "roleLocked": "This role is archived, so it cannot import profiles.",
-            "roleInactive": "This role is not active, so it cannot import profiles.",
-            "notFound": "This role or chat could not be found.",
-            "importActive": "Another import is still running for this role. Try again when it finishes.",
-            "unavailable": "Importing is not available right now. Try again in a moment."
+          "factList": {
+            "label": "Details"
           },
-          "card": {
-            "title": "LinkedIn imports",
-            "description": "Every pasted URL and what became of it.",
-            "empty": "No profiles have been imported yet. Use Import LinkedIn profiles to add some; each URL's outcome appears here.",
-            "unavailableTitle": "Imports aren't available right now",
-            "unavailableDescription": "Reload to try loading them again. The review queue above is not affected.",
-            "sourceLabel": "Manual LinkedIn import",
+          "suggestedActions": {
+            "label": "Suggested replies"
+          },
+          "questionOptions": {
+            "submit": "Send answers",
+            "submitting": "Sending",
+            "freeTextLabel": "Your own answer to: {question}",
+            "freeTextPlaceholder": "Or type your own answer",
+            "errors": {
+              "answersInvalid": "Those answers don't match the questions. Reload the chat and try again.",
+              "invalidRequest": "Those answers couldn't be sent. Reload the chat and try again.",
+              "notFound": "This chat could not be found. Reload the page.",
+              "questionTurnStale": "These questions were already answered or replaced. Reload the chat to see the latest.",
+              "roleBrainNotApproved": "The Role Brain needs approval before this chat can continue.",
+              "roleLocked": "This Role is archived or paused, so the chat can't continue.",
+              "turnInFlight": "The agent is still answering. Try again when it has finished.",
+              "unavailable": "The answers couldn't be sent right now. Try again."
+            }
+          },
+          "proposal": {
+            "heading": "Is this who you want?",
+            "additionDescription": "added by the agent",
+            "additionMarker": " (added by the agent)",
+            "notStarted": "Approved, but the search has not started.",
+            "startSearch": "Start search",
+            "starting": "Starting",
+            "startSearchLabel": "Start search for proposal {number, number}",
+            "blocked": {
+              "answering": "The agent is answering. Approve once it has finished.",
+              "otherChat": "Another chat on this Role is searching. Approve once it has finished or been stopped.",
+              "searching": "A search is running on this Role. Approve once it has finished or been stopped."
+            },
+            "note": "Underlined details are what I added to your request.",
+            "searchNote": "Approving starts a search with Exa that costs up to {cap, number, usd}.",
+            "activationNote": "This Role is still a draft. Approving also activates it.",
+            "approve": "Approve",
+            "approving": "Approving",
+            "approveLabel": "Approve proposal {number, number}",
+            "requestChanges": "Request changes",
+            "requestChangesLabel": "Request changes to proposal {number, number}",
+            "approved": "Approved",
+            "superseded": "Replaced by a newer proposal",
+            "stale": "This proposal is out of date: the search has changed since. Ask for changes in the chat to get a current one.",
+            "readOnly": "This chat is read-only, so this proposal can't be approved.",
+            "activationUnavailable": "Approving is unavailable because the Role's status could not be read. Reload the page to try again.",
+            "timeZoneRequired": "Choose this Role's time zone to approve.",
+            "errors": {
+              "invalidRequest": "That approval couldn't be sent. Reload the chat and try again.",
+              "notCurrentVersion": "The search changed before this was approved. Review the latest proposal.",
+              "notFound": "This chat could not be found. Reload the page.",
+              "otherThreadRunActive": "Another chat on this Role is searching, so a new search could not start. Try again once it has finished or been stopped.",
+              "companyInactive": "This Role's company is not active, so nothing was approved.",
+              "roleChanged": "The Role changed since this page loaded. Reload the page and try again.",
+              "searchNotStarted": "The proposal is approved, but the search could not start because something changed. Reload the page and use Start search.",
+              "turnInFlight": "The agent is still answering, so nothing was approved. Approve once it has finished.",
+              "planMissing": "This proposal has no search plan, so no search was started. Ask the agent to propose it again.",
+              "roleBrainNotApproved": "The Role Brain needs approval before this can be approved.",
+              "roleLocked": "This Role is archived or paused, so nothing can be approved.",
+              "runActive": "A search is already running on this Role, so a new one could not start. Try again once it has finished or been stopped.",
+              "unavailable": "That approval couldn't be completed right now. Reload the page to see what was saved.",
+              "activationFailed": {
+                "companyInactive": "The proposal was approved, but the Role could not be activated because its company is not active. No search was started.",
+                "conflict": "The proposal was approved, but the Role changed before it could be activated. Reload the page. No search was started.",
+                "roleBrainNotApproved": "The proposal was approved, but the Role could not be activated because its Role Brain is not approved. No search was started.",
+                "roleInactive": "The proposal was approved, but the Role could not be activated because it is not available. No search was started.",
+                "strategyNotApproved": "The proposal was approved, but the Role could not be activated against it. Reload the page. No search was started.",
+                "timeZoneMissing": "Choose this Role's time zone before approving. Nothing was approved."
+              }
+            }
+          },
+          "requestChanges": {
+            "label": "What should change in proposal {number, number}?",
+            "placeholder": "Describe what to change",
+            "update": "Update",
+            "hint": "Press Escape to cancel."
+          },
+          "runStatus": {
+            "label": "Search progress",
+            "steps": {
+              "readBrains": {
+                "active": "Reading the Role and Company Brains",
+                "done": "Read the Role and Company Brains"
+              },
+              "searching": {
+                "active": "Searching with Exa",
+                "done": "Searched with Exa"
+              },
+              "readingProfiles": {
+                "active": "Searching with Exa, {count, plural, one {# profile returned so far} other {# profiles returned so far}}",
+                "activeUnknown": "Searching with Exa and reading profiles",
+                "done": "Searched with Exa, which returned {count, plural, one {# profile} other {# profiles}}",
+                "doneUnknown": "Searched with Exa and read the profiles"
+              },
+              "judging": {
+                "active": "Judging {count, plural, one {# profile} other {# profiles}}",
+                "activeUnknown": "Judging the profiles",
+                "done": "Judged the profiles"
+              }
+            },
+            "stopped": "Search stopped",
+            "failed": "The search failed",
+            "failures": {
+              "configurationUnavailable": "Searching isn't set up right now.",
+              "providerAuthenticationFailed": "Exa didn't accept our credentials.",
+              "providerCreditsExhausted": "The Exa account is out of credit.",
+              "providerNotEntitled": "Our Exa plan doesn't include this search.",
+              "providerRateLimited": "Exa is limiting how fast we can search right now. Try again in a minute.",
+              "providerInvalidRequest": "Exa couldn't accept this search.",
+              "providerUnavailable": "Exa isn't responding.",
+              "providerTimeout": "Exa took too long to answer.",
+              "providerResponseInvalid": "Exa sent back something we couldn't read.",
+              "sourcingSearchOutcomeUnknown": "We can't tell whether the last Exa request went through, so the search stopped rather than risk searching twice.",
+              "sourcingRunSpecInvalid": "This search can't be run as written.",
+              "sourcingScoringIncomplete": "Some profiles weren't judged. Try again to judge only those.",
+              "roleInactive": "The Role isn't active, so the search stopped.",
+              "workflowRetriesExhausted": "The search kept failing and was given up.",
+              "unknown": "Something went wrong."
+            },
+            "stopReasons": {
+              "targetReached": "The search stopped because it found as many matches as it was asked for.",
+              "poolExhausted": "The search stopped because there is nobody else to read for this proposal.",
+              "pageCap": "The search stopped because it reached its page limit.",
+              "creditCap": "The search stopped because it reached its cost cap."
+            },
+            "cost": "Spent {spent, number, usd} of {cap, number, usd} on Exa searches",
+            "costUncapped": "Spent {spent, number, usd} on Exa searches",
+            "stop": "Stop search",
+            "stopping": "Stopping",
+            "tryAgain": "Try again",
+            "tryAgainNote": "Starts a new search with Exa that costs up to {cap, number, usd}.",
+            "repairNote": "Judges only the profiles that were not judged. No new search starts.",
+            "findMoreNote": "Starts a new search with Exa for more people, costing up to {cap, number, usd}.",
+            "tryingAgain": "Starting",
+            "findMore": "Find more",
+            "findingMore": "Starting",
+            "errors": {
+              "run": {
+                "conflict": "The search changed before this could start. Reload the page and try again.",
+                "continuationUnavailable": "This search can't be continued.",
+                "invalidRequest": "That request couldn't be sent. Reload the page and try again.",
+                "notFound": "This chat could not be found. Reload the page.",
+                "planExhausted": "Every variation of this search has already been tried.",
+                "planMissing": "This proposal has no search plan. Ask the agent to propose it again.",
+                "roleBrainNotApproved": "The Role Brain needs approval before a search can start.",
+                "roleLocked": "This Role is archived or paused, so no search can start.",
+                "runActive": "A search is already running on this Role.",
+                "strategyNotApproved": "Approve the proposal before searching again.",
+                "unavailable": "The search couldn't be started right now. Try again."
+              },
+              "stop": {
+                "alreadyFinished": "The search finished before it could be stopped.",
+                "invalidRequest": "That request couldn't be sent. Reload the page and try again.",
+                "notFound": "This search could not be found. Reload the page.",
+                "notStoppable": "This search can't be stopped now.",
+                "roleLocked": "This Role is archived or paused, so the search can't be changed.",
+                "unavailable": "The search couldn't be stopped right now. Try again."
+              },
+              "rescore": {
+                "conflict": "The search changed before this could start. Reload the page and try again.",
+                "invalidRequest": "That request couldn't be sent. Reload the page and try again.",
+                "notFound": "This search could not be found. Reload the page.",
+                "notRepairable": "This search can't be repaired now.",
+                "runActive": "A search is already running on this Role.",
+                "sourceUnavailable": "The saved profiles for this search are no longer available.",
+                "unavailable": "The repair couldn't be started right now. Try again."
+              }
+            }
+          },
+          "cards": {
+            "heading": "{count, plural, one {# person matches. Approve the ones you want to reach out to.} other {# people match. Approve the ones you want to reach out to.}}",
+            "headingNearMissesOnly": "No one matched every requirement. Look through the near misses and approve the ones worth reaching out to.",
+            "headingCandidates": "{count, plural, one {# candidate from this search. Approve the ones you want to reach out to.} other {# candidates from this search. Approve the ones you want to reach out to.}}",
+            "headingImport": "{count, plural, one {# imported profile} other {# imported profiles}}",
+            "matchesLabel": "Matches",
+            "nearMissesLabel": "Near misses",
+            "nearMisses": "Near misses ({count, number})",
+            "shortfall": "Falls short on {items}",
+            "unconfirmed": "Profile doesn’t say enough to confirm {items}",
+            "unchecked": "Not enough data to check {items}",
+            "roleAtCompany": "{title} at {company}",
+            "details": "Experience and education",
+            "showMoreMatches": "Show more matches",
+            "showMoreNearMisses": "Show more near misses",
+            "loadingMore": "Loading more candidates",
+            "loadedMore": "{count, plural, one {# more candidate shown.} other {# more candidates shown.}}",
+            "loadMoreFailed": "More candidates couldn't be loaded. Try again.",
+            "readyForOutreach": "View {count, number} in Outreach",
+            "empty": "No one matched this persona yet. Change the prompt or widen it.",
+            "changePrompt": "Change the prompt",
+            "unavailable": "The candidates from this search couldn't be loaded. Reload the page to try again.",
+            "banner": {
+              "roleInactiveTitle": "Role not active",
+              "roleInactive": "This Role is not active. Activate it before approving or rejecting candidates.",
+              "roleBrainNotApprovedTitle": "Role Brain not approved",
+              "roleBrainNotApproved": "Approve the current Role Brain before reviewing candidates.",
+              "roleBrainLink": "Open the Role overview",
+              "supersededTitle": "This search has newer results",
+              "superseded": "A newer search already carried these candidates forward with their decisions kept.",
+              "supersededLink": "Go to the newest results"
+            },
+            "earlier": "{count, plural, one {# undecided from an earlier search} other {# undecided from an earlier search}}",
+            "earlierFailed": "This earlier search's candidates couldn't be loaded. Try again.",
+            "earlierRetry": "Try again"
+          },
+          "import": {
+            "action": "{count, plural, one {Import # profile} other {Import # profiles}}",
+            "actionDisabled": "Import profiles",
+            "importing": "Importing",
+            "sendInstead": "Send to the agent instead",
+            "hint": "Enter fetches and imports {count, plural, one {# profile} other {# profiles}} from LinkedIn · Shift+Enter for a new line",
+            "approveFirst": "Approve the proposal to import these profiles, so Enter does nothing yet. You can still send them to the agent.",
+            "validation": {
+              "empty": "Paste at least one LinkedIn profile URL.",
+              "invalidLine": "Line {line, number} is not a LinkedIn profile URL.",
+              "overLimit": "Line {line, number} is past the limit of {max, number} profiles."
+            },
+            "errors": {
+              "invalid": "That request could not be read. Check the URLs and try again.",
+              "conflict": "This chat changed while you were importing. Reload and try again.",
+              "notApproved": "Approve this chat's checklist before importing profiles.",
+              "checklistRequired": "This chat has no checklist to judge profiles against. Set one up first.",
+              "roleBrainNotApproved": "Approve this role's brain before importing profiles.",
+              "roleLocked": "This role is archived, so it cannot import profiles.",
+              "roleInactive": "This role is not active, so it cannot import profiles.",
+              "notFound": "This role or chat could not be found.",
+              "importActive": "Another import is still running for this Role. Try again when it finishes.",
+              "unavailable": "Importing is not available right now. Try again in a moment.",
+              "locked": "This chat was made with the previous search. Start a new persona to import profiles."
+            },
+            "title": "Manual LinkedIn import",
             "sectionLabel": "Manual LinkedIn import, run {runNumber, number}",
             "source": "Imported by {name} on {date, date, shortDateTime}",
             "sourceNoName": "Imported on {date, date, shortDateTime}",
             "progress": "{settled, number} of {total, number} processed",
             "summary": "{imported, number} imported · {alreadyInRole, number} already on this role · {suppressed, number} suppressed · {failed, number} failed",
-            "rowHeadline": "{address} · {headline}",
-            "review": "Review",
-            "reviewFor": "candidate {name}",
+            "listLabel": "Profiles that were not imported",
             "retry": "Retry {count, plural, one {# failed URL} other {# failed URLs}}",
-            "openRun": "Open in Review",
-            "openRunFor": "import from {date}"
-          },
-          "outcome": {
-            "pending": "Waiting",
-            "processing": "Fetching",
-            "readyToReview": "Ready to review",
-            "evaluating": "Imported, being evaluated",
-            "approved": "Approved",
-            "rejected": "Rejected",
-            "alreadyApproved": "Already approved for this role",
-            "alreadyAwaitingReview": "Already on this role, awaiting review",
-            "alreadyRejected": "Already rejected for this role",
-            "alreadyInRole": "Already on this role",
-            "suppressed": "Suppressed, not fetched"
-          },
-          "failed": {
-            "profileNotFound": "No LinkedIn profile found at this address",
-            "profileRedacted": "The profile is withheld by its owner",
-            "profileIdentityAmbiguous": "The address matched more than one person",
-            "profileInvalid": "The profile could not be read",
-            "profileMismatch": "The profile belongs to a different address",
-            "profileIdentityConflict": "The profile matched two different people on file",
-            "profileNotReviewable": "The profile was saved but cannot be reviewed",
-            "configurationUnavailable": "Profile lookup is not configured",
-            "providerAuthenticationFailed": "The provider rejected our credentials",
-            "providerCreditsExhausted": "The provider is out of credits",
-            "providerNotEntitled": "Our provider plan does not include this lookup",
-            "providerRateLimited": "The provider is rate limiting requests",
-            "providerInvalidRequest": "The provider rejected the request",
-            "providerUnavailable": "The provider is unavailable",
-            "providerTimeout": "The provider timed out",
-            "providerResponseInvalid": "The provider's answer could not be used",
-            "outcomeUnknown": "The result is unknown. Check before retrying.",
-            "specInvalid": "The checklist could not be applied",
-            "retriesExhausted": "The import stopped before this URL",
-            "roleInactive": "The role stopped being active"
+            "retrying": "Importing",
+            "outcome": {
+              "pending": "Waiting",
+              "processing": "Fetching",
+              "alreadyApproved": "Already approved for this role",
+              "alreadyAwaitingReview": "Already on this role, awaiting review",
+              "alreadyRejected": "Already rejected for this role",
+              "alreadyInRole": "Already on this role",
+              "suppressed": "Suppressed, not fetched"
+            },
+            "failed": {
+              "profileNotFound": "No LinkedIn profile found at this address",
+              "profileRedacted": "The profile is withheld by its owner",
+              "profileIdentityAmbiguous": "The address matched more than one person",
+              "profileInvalid": "The profile could not be read",
+              "profileMismatch": "The profile belongs to a different address",
+              "profileIdentityConflict": "The profile matched two different people on file",
+              "profileNotReviewable": "The profile was saved but cannot be reviewed",
+              "configurationUnavailable": "Profile lookup is not configured",
+              "providerAuthenticationFailed": "The provider rejected our credentials",
+              "providerCreditsExhausted": "The provider is out of credits",
+              "providerNotEntitled": "Our provider plan does not include this lookup",
+              "providerRateLimited": "The provider is rate limiting requests",
+              "providerInvalidRequest": "The provider rejected the request",
+              "providerUnavailable": "The provider is unavailable",
+              "providerTimeout": "The provider timed out",
+              "providerResponseInvalid": "The provider's answer could not be used",
+              "outcomeUnknown": "The result is unknown. Check before retrying.",
+              "specInvalid": "The checklist could not be applied",
+              "retriesExhausted": "The import stopped before this URL",
+              "roleInactive": "The role stopped being active"
+            },
+            "overLimitHint": "Line {line, number} is past the limit of {max, number} profiles, so Enter does nothing. Remove some to import them.",
+            "retryBlocked": {
+              "importActive": "Another import is still running. Retry when it finishes.",
+              "notApproved": "Approve the proposal to retry these URLs.",
+              "busy": "The agent is answering. Retry when it has finished.",
+              "readOnly": "This chat is read-only, so these URLs can't be retried here."
+            },
+            "judgingIncomplete": "Judging some of these profiles didn't finish. The people below are listed without a verdict for them; judging can be tried again."
           }
         }
       },
       "candidates": {
         "delivery": {
           "linkedinOnly": "LinkedIn only"
+        },
+        "foundBy": {
+          "column": "Found by",
+          "import": "Import",
+          "none": "Not from a search"
         },
         "filters": {
           "label": "Filter candidates by pipeline state",
@@ -2038,6 +1557,7 @@
         "conflict": "Another reviewer or workflow changed this candidate. The page now shows where it stands; review it before deciding again.",
         "refused": "This candidate can no longer be rejected. Reload the review to see where it stands.",
         "forbidden": "Your Member access changed. Reload before continuing.",
+        "suppressed": "This person is on a do-not-contact list for this Company, so the rejection was not recorded.",
         "unavailable": "We could not confirm whether the rejection was recorded. Retry this same request to check without creating a duplicate.",
         "existingApproved": "This candidate was already approved.",
         "existingRejected": "This candidate was already rejected: {reason}",
@@ -2062,11 +1582,30 @@
       },
       "empty": {
         "title": "No companies yet",
-        "description": "Create a company while starting the first role."
+        "description": "Create a company to prepare its Company Brain before starting a role."
       },
       "unavailable": {
         "title": "Companies are temporarily unavailable",
         "description": "The live company register could not be loaded. Try again."
+      },
+      "create": {
+        "trigger": "New company",
+        "title": "New company",
+        "description": "Add a company and start its Company Brain research before your role kickoff.",
+        "name": "Company name",
+        "domain": "Company domain (optional)",
+        "domainPlaceholder": "example.com",
+        "domainHelp": "Use the company’s domain without https:// or a page path. This helps research find the right business.",
+        "submit": "Create company",
+        "pending": "Creating company…",
+        "errors": {
+          "invalid": "Enter a company name and a valid domain, or leave the domain blank.",
+          "forbidden": "Your account cannot create a company.",
+          "duplicate": "This company already exists. Find it in Companies to open its Brain.",
+          "inactive": "This company exists but is inactive. Contact your administrator.",
+          "conflict": "This request changed. Edit a field and try again.",
+          "unavailable": "The company could not be created. Try again."
+        }
       }
     },
     "Company": {
@@ -2149,7 +1688,7 @@
           "states": {
             "not_started": {
               "title": "Research has not started",
-              "description": "The five sections remain unavailable until bounded public-web research runs."
+              "description": "Start research to prepare this Company Brain from public sources."
             },
             "pending": {
               "title": "Research queued",
@@ -2215,6 +1754,11 @@
               "not_due": "Research is not due yet.",
               "retryable": "The last refresh did not apply. Retry against the current version."
             }
+          },
+          "preparing": {
+            "title": "Preparing your Company Brain",
+            "description": "We’re researching public sources and putting your Company Brain together. This may take a few minutes. Refresh this page to see the latest results.",
+            "sections": "Company Brain research loading"
           }
         },
         "sections": {
@@ -2222,7 +1766,11 @@
           "stageFunding": "Stage and funding",
           "competitors": "Competitors",
           "talentPool": "Talent pool",
-          "sellPoints": "Candidate sell-points"
+          "sellPoints": "Candidate sell-points",
+          "customersBusinessModel": "Customers and business model",
+          "technologyEngineering": "Technology and engineering",
+          "growthMomentum": "Growth and momentum",
+          "foundersTeam": "Founders and team"
         }
       },
       "roles": {

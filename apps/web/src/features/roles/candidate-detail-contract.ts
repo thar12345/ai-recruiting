@@ -41,11 +41,19 @@ const historyEvent = z.strictObject({
   toState: pipelineState,
 });
 
+const foundBy = z.strictObject({
+  source: z.enum(["crust_search", "linkedin_url_import", "exa_search"]),
+  threadId: z.uuid(),
+  threadNumber: z.number().int().min(1),
+  title: rowText.nullable(),
+});
+
 export const candidateDetailResponseSchema = z.strictObject({
   candidacyId: z.uuid(),
   currentCompanyName: rowText.nullable(),
   currentState: pipelineState,
   currentTitle: rowText.nullable(),
+  foundBy: foundBy.nullable(),
   fullName: rowText.min(1),
   headline: rowText.nullable(),
   history: z.array(historyEvent).min(1).max(candidateDetailHistoryLimit),

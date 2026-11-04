@@ -2,6 +2,7 @@
 
 import type { CompanyBrainSectionSnapshot } from "@provena/application";
 import {
+  companyBrainLegacySections,
   type CompanyBrainEditSnapshot,
   type CompanyBrainSection,
 } from "@provena/domain";
@@ -20,18 +21,15 @@ import { editCompanyBrainAction } from "@/features/company-brain/company-brain-a
 
 const labels = Object.freeze({
   competitor: "competitors",
+  customers_and_business_model: "customersBusinessModel",
+  technology_and_engineering: "technologyEngineering",
+  growth_and_momentum: "growthMomentum",
+  founders_and_team: "foundersTeam",
   selling_point: "sellPoints",
   stage_and_funding: "stageFunding",
   talent_source: "talentPool",
   what_they_do: "whatTheyDo",
 } as const satisfies Record<CompanyBrainSection, string>);
-const caps = Object.freeze({
-  competitor: 10,
-  selling_point: 10,
-  stage_and_funding: 1,
-  talent_source: 10,
-  what_they_do: 1,
-} as const satisfies Record<CompanyBrainSection, number>);
 
 type DraftItem = { clientKey: string; itemId: string | null; text: string };
 type DraftSection = {
@@ -181,6 +179,7 @@ export function CompanyBrainEditor({
       <input name="idempotencyKey" type="hidden" value={idempotencyKey} />
       <input name="snapshot" type="hidden" value={JSON.stringify(snapshot)} />
       {draft.map((section, sectionIndex) => {
+        if (section.section === "talent_source") return null;
         const label = sectionT(labels[section.section]);
         return (
           <fieldset
@@ -290,7 +289,12 @@ export function CompanyBrainEditor({
                 </div>
               </div>
             ))}
-            {section.items.length < caps[section.section] ? (
+            {section.items.length <
+            (sections.length === companyBrainLegacySections.length &&
+            (section.section === "what_they_do" ||
+              section.section === "stage_and_funding")
+              ? 1
+              : 10) ? (
               <Button
                 className="self-start"
                 ref={focusRef(section.section)}

@@ -4,28 +4,16 @@ import type {
 } from "@provena/application";
 import type { LinkedInImportRowErrorCode } from "@provena/contracts";
 
-import {
-  parseSourcingResultsPage,
-  sourcingCandidateHref,
-} from "@/features/roles/sourcing-results-view-model";
-
-/** How a URL's outcome is told apart without colour: its words are always
- * shown, and the tone only chooses which badge surface carries them. */
-export type LinkedInImportTone =
-  "destructive" | "info" | "neutral" | "success" | "warning";
-
-/** The `outcome.*` key under `Product.Role.sourcing.linkedinImport`. */
+/** The `outcome.*` key under `Product.Role.sourcing.components.import` for a
+ * URL that was not imported. An imported URL is a card, so it has no words
+ * here. */
 export type LinkedInImportOutcomeKey =
   | "alreadyApproved"
   | "alreadyAwaitingReview"
   | "alreadyInRole"
   | "alreadyRejected"
-  | "approved"
-  | "evaluating"
   | "pending"
   | "processing"
-  | "readyToReview"
-  | "rejected"
   | "suppressed";
 
 const failureKeys = {
@@ -58,27 +46,23 @@ export type LinkedInImportFailureKey =
   (typeof failureKeys)[keyof typeof failureKeys];
 
 export type LinkedInImportRowDisplay = Readonly<{
-  /** `failed.<key>` when the row failed, otherwise `outcome.<key>`. */
+  /** `failed.<key>` when the row failed, `outcome.<key>` when it waits, was
+   * left alone or was suppressed, and `imported` when it became a card. */
   detail:
     | Readonly<{ key: LinkedInImportFailureKey; kind: "failure" }>
+    | Readonly<{ kind: "imported" }>
     | Readonly<{ key: LinkedInImportOutcomeKey; kind: "outcome" }>;
-  fullName: string | null;
-  headline: string | null;
   inFlight: boolean;
   /** `linkedin.com/in/<slug>`, the address as entered. */
   profileAddress: string;
-  /** The address of this person in the Review step, when they are there. */
-  reviewHref: string | null;
   /** A failed row the Member can submit again; one that already succeeded or
    * was suppressed never is. */
   retryable: boolean;
   rowNumber: number;
-  tone: LinkedInImportTone;
   url: string;
 }>;
 
 export type LinkedInImportDisplay = Readonly<{
-  completedAt: string | null;
   createdAt: string;
   failedCount: number;
   importId: string;
@@ -89,9 +73,17 @@ export type LinkedInImportDisplay = Readonly<{
   retryUrls: readonly string[];
   rowCount: number;
   rows: readonly LinkedInImportRowDisplay[];
-  runHref: string;
+  runId: string;
   runNumber: number;
+  /** The run failed because judging some of its profiles ran out. The people
+   * it did persist are still candidates, and the scoring repair can judge the
+   * rest. */
+  scoringIncomplete: boolean;
   settledCount: number;
+  /** Whether the import's candidates are cards in the chat: the run finished,
+   * is being judged or failed only in judging, and at least one profile became
+   * a candidate. */
+  showsCards: boolean;
   strategyId: string;
   summary: Readonly<{
     alreadyInRoleCount: number;
@@ -105,47 +97,15 @@ function rowAddress(url: string): string {
   return url.replace(/^https:\/\/www\./u, "");
 }
 
-function reviewHref(
-  roleId: string,
-  importView: LinkedInImportView,
-  row: LinkedInImportRowView,
-): string | null {
-  if (row.resultId === null || row.candidacyState !== "surfaced") return null;
-  return sourcingCandidateHref(
-    roleId,
-    "step=review",
-    {
-      ...parseSourcingResultsPage({}),
-      band: row.band === "hidden" ? "all" : (row.band ?? "all"),
-    },
-    row.resultId,
-    { runId: importView.runId, threadId: importView.strategyId },
-  );
-}
-
-function importedKey(row: LinkedInImportRowView): LinkedInImportOutcomeKey {
-  if (row.eligibility === "awaiting_judgement") return "evaluating";
-  if (row.candidacyState === "cpl_rejected") return "rejected";
-  if (row.candidacyState === "surfaced") return "readyToReview";
-  return row.candidacyState === null ? "evaluating" : "approved";
-}
-
 function existingKey(row: LinkedInImportRowView): LinkedInImportOutcomeKey {
   if (row.candidacyState === "cpl_rejected") return "alreadyRejected";
   if (row.candidacyState === "surfaced") return "alreadyAwaitingReview";
   return row.candidacyState === null ? "alreadyInRole" : "alreadyApproved";
 }
 
-function toRow(
-  roleId: string,
-  importView: LinkedInImportView,
-  row: LinkedInImportRowView,
-): LinkedInImportRowDisplay {
+function toRow(row: LinkedInImportRowView): LinkedInImportRowDisplay {
   const base = {
-    fullName: row.fullName,
-    headline: row.headline,
     profileAddress: rowAddress(row.linkedinUrl),
-    reviewHref: reviewHref(roleId, importView, row),
     rowNumber: row.rowNumber,
     url: row.linkedinUrl,
   } as const;
@@ -160,7 +120,6 @@ function toRow(
         }),
         inFlight: true,
         retryable: false,
-        tone: "neutral" as const,
       });
     case "processing":
       return Object.freeze({
@@ -171,23 +130,14 @@ function toRow(
         }),
         inFlight: true,
         retryable: false,
-        tone: "info" as const,
       });
-    case "imported": {
-      const key = importedKey(row);
+    case "imported":
       return Object.freeze({
         ...base,
-        detail: Object.freeze({ key, kind: "outcome" as const }),
+        detail: Object.freeze({ kind: "imported" as const }),
         inFlight: false,
         retryable: false,
-        tone:
-          key === "rejected"
-            ? ("neutral" as const)
-            : key === "evaluating"
-              ? ("info" as const)
-              : ("success" as const),
       });
-    }
     case "already_in_role":
       return Object.freeze({
         ...base,
@@ -197,7 +147,6 @@ function toRow(
         }),
         inFlight: false,
         retryable: false,
-        tone: "neutral" as const,
       });
     case "suppressed":
       return Object.freeze({
@@ -208,7 +157,6 @@ function toRow(
         }),
         inFlight: false,
         retryable: false,
-        tone: "warning" as const,
       });
     case "failed": {
       // A row only carries `suppressed` as the code of a suppressed outcome,
@@ -225,31 +173,43 @@ function toRow(
         }),
         inFlight: false,
         retryable: true,
-        tone: "destructive" as const,
       });
     }
   }
 }
 
-/** The Imports card's read model: every URL with the words for its outcome, a
- * link to the person in Review where they can be decided, and the URLs a
- * retry would fetch again. */
+/** The failure code of a run whose only failure is unfinished judging, which
+ * the results door still reads as it does a completed run's. */
+const scoringIncompleteCode = "sourcing_scoring_incomplete";
+
+/** The run statuses whose candidates the results door reads. */
+const readableRunStatuses: ReadonlySet<string> = new Set([
+  "completed",
+  "evaluating",
+]);
+
+/** What a chat shows of each import: every URL with the words for what became
+ * of it, and the URLs a retry would fetch again. */
 export function toLinkedInImportDisplays(
-  roleId: string,
   imports: readonly LinkedInImportView[],
 ): readonly LinkedInImportDisplay[] {
   return Object.freeze(
     imports.map((importView) => {
-      const rows = importView.rows.map((row) => toRow(roleId, importView, row));
+      const rows = importView.rows.map(toRow);
+      const failedCount = rows.filter(
+        (row) => row.detail.kind === "failure",
+      ).length;
+      const scoringIncomplete =
+        importView.runStatus === "failed" &&
+        importView.failureCode === scoringIncompleteCode;
       const inFlight =
         importView.runStatus === "queued" ||
         importView.runStatus === "running" ||
         importView.status === "pending" ||
         importView.status === "processing";
       return Object.freeze({
-        completedAt: importView.completedAt,
         createdAt: importView.createdAt,
-        failedCount: rows.filter((row) => row.detail.kind === "failure").length,
+        failedCount,
         importId: importView.importId,
         importedByName: importView.importedByName,
         inFlight,
@@ -258,22 +218,20 @@ export function toLinkedInImportDisplays(
         ),
         rowCount: importView.rowCount,
         rows: Object.freeze(rows),
-        runHref: sourcingCandidateHref(
-          roleId,
-          "step=review",
-          parseSourcingResultsPage({}),
-          null,
-          { runId: importView.runId, threadId: importView.strategyId },
-        ),
+        runId: importView.runId,
         runNumber: importView.runNumber,
+        scoringIncomplete,
         settledCount: rows.filter((row) => !row.inFlight).length,
+        showsCards:
+          (readableRunStatuses.has(importView.runStatus) ||
+            scoringIncomplete) &&
+          importView.rows.some((row) => row.outcome === "imported"),
         strategyId: importView.strategyId,
         summary: Object.freeze({
           alreadyInRoleCount: importView.rows.filter(
             (row) => row.outcome === "already_in_role",
           ).length,
-          failedCount: rows.filter((row) => row.detail.kind === "failure")
-            .length,
+          failedCount,
           importedCount: importView.rows.filter(
             (row) => row.outcome === "imported",
           ).length,

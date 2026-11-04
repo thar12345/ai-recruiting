@@ -87,7 +87,7 @@ export type SourcingCanaryPromptPin = Readonly<{
 }>;
 
 export type SourcingCanaryContext = Readonly<{
-  crustApiKey: string;
+  exaApiKey: string;
   openAiApiKey: string;
   profileJudgementPrompt: SourcingCanaryPromptRow;
   turnPrompt: SourcingCanaryPromptRow;
@@ -120,41 +120,17 @@ export const localSourcingCanaryEvidencePath = path.join(
   "LOCAL_SOURCING_CANARY_EVIDENCE.json",
 );
 
-export const localSourcingCanaryContinuationEvidencePath = path.join(
-  localSupabaseIdentity.workdir,
-  "scripts",
-  "local",
-  "canary-evidence",
-  "LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json",
-);
-
-/** The first live attempt (2026-09-29): it failed at `simple_turn` on an
- * OpenAI strict-schema rejection, with no tokens or credits spent, and left
- * this file behind, which consumed `execute`'s one-shot guard. The
- * continuation phase is pinned to exactly these bytes, so it can only ever
- * follow that recorded failure. */
-export const localSourcingCanaryPredecessorEvidenceRepoPath =
-  "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_EVIDENCE.json";
-export const localSourcingCanaryPredecessorEvidenceSha256 =
-  "baa48cff16c67c6943a3ce92c45cb3a2bd223150efc7a5fdc9805a6de462914c";
-
-/** The second live attempt (the `continue` phase): it got past the schema,
- * completed `simple_turn` and failed `vague_resolve` as invalid output. The
- * first `attempt` phase (attempt 3) is pinned by its SHA-256, given on the
- * command line, to this file. */
-export const localSourcingCanaryContinuationEvidenceRepoPath =
-  "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json";
-
-/** The first attempt number the `attempt` phase serves: attempts 1 and 2 are
- * `execute` and `continue`, whose evidence already exists. */
-export const firstSourcingCanaryAttemptNumber = 3;
+/** The first attempt number the `attempt` phase serves: attempt 1 is
+ * `execute`, whose evidence file is the predecessor of attempt 2. The Exa
+ * cohort starts its chain here; the Crust-era evidence files were never
+ * tracked, so no earlier file is pinned. */
+export const firstSourcingCanaryAttemptNumber = 2;
 const maximumSourcingCanaryAttemptNumber = 99;
 
-export const sourcingCanaryContinuationFormat =
-  "local-sourcing-canary-continuation-v1";
-export const sourcingCanaryAttemptFormat = "local-sourcing-canary-attempt-v1";
+export const sourcingCanaryExecuteFormat = "local-sourcing-canary-v2";
+export const sourcingCanaryAttemptFormat = "local-sourcing-canary-attempt-v2";
 export const sourcingCanaryRehearsalFormat =
-  "local-sourcing-canary-rehearsal-v1";
+  "local-sourcing-canary-rehearsal-v2";
 
 const evidenceDirectory = path.join(
   localSupabaseIdentity.workdir,
@@ -216,6 +192,9 @@ export function parseSourcingCanaryAttemptNumber(value: string): number | null {
     : null;
 }
 
+export const localSourcingCanaryExecuteEvidenceRepoPath =
+  "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_EVIDENCE.json";
+
 export function localSourcingCanaryAttemptEvidenceRepoPath(
   attempt: number,
 ): string {
@@ -224,8 +203,8 @@ export function localSourcingCanaryAttemptEvidenceRepoPath(
 
 /** One link of the attempt chain: attempt N writes its own evidence file,
  * which is its one-shot guard, and is authorized only by the failed evidence
- * of the attempt before it -- the continuation file for attempt 3, attempt
- * N-1's own file after that -- whose exact bytes the operator pinned. */
+ * of the attempt before it -- `execute`'s file for attempt 2, attempt N-1's
+ * own file after that -- whose exact bytes the operator pinned. */
 export type SourcingCanaryAttemptTarget = Readonly<{
   attempt: number;
   evidencePath: string;
@@ -242,7 +221,7 @@ export function sourcingCanaryAttemptTarget(
 ): SourcingCanaryAttemptTarget {
   const predecessorRepoPath =
     attempt === firstSourcingCanaryAttemptNumber
-      ? localSourcingCanaryContinuationEvidenceRepoPath
+      ? localSourcingCanaryExecuteEvidenceRepoPath
       : localSourcingCanaryAttemptEvidenceRepoPath(attempt - 1);
   return Object.freeze({
     attempt,
@@ -254,7 +233,7 @@ export function sourcingCanaryAttemptTarget(
       attempt === firstSourcingCanaryAttemptNumber ? null : attempt - 1,
     predecessorFormat:
       attempt === firstSourcingCanaryAttemptNumber
-        ? sourcingCanaryContinuationFormat
+        ? sourcingCanaryExecuteFormat
         : sourcingCanaryAttemptFormat,
     predecessorPath: path.join(
       localSupabaseIdentity.workdir,
@@ -277,15 +256,15 @@ export type SourcingCanaryPredecessorExpectation = Readonly<{
 /**
  * Whether `evidencePath` is a regular, single-link, non-symlink file whose
  * bytes hash to `expectedSha256`, parse as a report of the expected format
- * (the first attempt's `local-sourcing-canary-v1` unless told otherwise) and
- * record status `failed`. A passed, running, blocked or altered predecessor
+ * (`execute`'s `local-sourcing-canary-v2` unless told otherwise) and record
+ * status `failed`. A passed, running, blocked or altered predecessor
  * never authorizes a later attempt.
  */
 export async function failedPredecessorEvidenceVerified(
   evidencePath: string,
   expectedSha256: string,
   expected: SourcingCanaryPredecessorExpectation = {
-    formatVersion: "local-sourcing-canary-v1",
+    formatVersion: sourcingCanaryExecuteFormat,
   },
 ): Promise<boolean> {
   let handle: Awaited<ReturnType<typeof open>> | undefined;
@@ -417,9 +396,7 @@ export function sourcingCanaryOwnEvidencePath(
     }
     return attempt.evidencePath;
   }
-  return phase === "continuation"
-    ? localSourcingCanaryContinuationEvidencePath
-    : localSourcingCanaryEvidencePath;
+  return localSourcingCanaryEvidencePath;
 }
 
 async function sourcingCanaryPredecessorVerified(
@@ -427,12 +404,6 @@ async function sourcingCanaryPredecessorVerified(
   attempt: SourcingCanaryAttemptTarget | undefined,
 ): Promise<boolean> {
   if (phase === "initial" || phase === "rehearsal") return true;
-  if (phase === "continuation") {
-    return failedPredecessorEvidenceVerified(
-      localSourcingCanaryEvidencePath,
-      localSourcingCanaryPredecessorEvidenceSha256,
-    );
-  }
   if (attempt === undefined) return false;
   return failedPredecessorEvidenceVerified(
     attempt.predecessorPath,
@@ -458,7 +429,7 @@ export async function collectSourcingCanaryPreflight(
     backlogCount: -1,
     commit: "unknown",
     commitMatches: false,
-    crustCredentialVerified: false,
+    exaCredentialVerified: false,
     openAiCredentialVerified: false,
     pinnedModels: [],
     predecessorVerified: false,
@@ -550,29 +521,29 @@ export async function collectSourcingCanaryPreflight(
       !priorExecutionFound;
 
     let openAiApiKey: string | undefined;
-    let crustApiKey: string | undefined;
+    let exaApiKey: string | undefined;
     if (safeForCredential) {
       try {
         openAiApiKey = await readLocalAiCanaryCredential();
       } catch {
         // The public result retains only the fixed blocker.
       }
-      // Dynamic: `crust-probe.ts` begins with `import "server-only"`, which
+      // Dynamic: `exa-probe.ts` begins with `import "server-only"`, which
       // throws unconditionally outside `--conditions=react-server`; this
       // door is reached only once every other blocker has already cleared,
-      // mirroring `sourcing-chat-eval-record.ts`'s own read.
-      const { loadCrustProbeConfig } =
-        await import("@provena/config/crust-probe");
-      crustApiKey = loadCrustProbeConfig().apiKey;
+      // mirroring `sourcing-chat-eval-record.ts`'s own read. The key comes
+      // from the process environment and is never printed.
+      const { loadExaProbeConfig } = await import("@provena/config/exa-probe");
+      exaApiKey = loadExaProbeConfig().apiKey;
     }
 
     const context: SourcingCanaryContext | undefined =
       openAiApiKey !== undefined &&
-      crustApiKey !== undefined &&
+      exaApiKey !== undefined &&
       turnPrompt !== undefined &&
       profileJudgementPrompt !== undefined
         ? Object.freeze({
-            crustApiKey,
+            exaApiKey,
             openAiApiKey,
             profileJudgementPrompt,
             turnPrompt,
@@ -584,7 +555,7 @@ export async function collectSourcingCanaryPreflight(
       commit,
       commitMatches: commit === reviewedCommit,
       ...(context === undefined ? {} : { context }),
-      crustCredentialVerified: crustApiKey !== undefined,
+      exaCredentialVerified: exaApiKey !== undefined,
       openAiCredentialVerified: openAiApiKey !== undefined,
       pinnedModels: rows.map((row) => row.model),
       predecessorVerified,

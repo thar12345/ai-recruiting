@@ -160,7 +160,16 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
 - The card is composed in `packages/integrations/src/slack/compose/card.ts` with
   three states sharing one fact body: pending with buttons, decided, withdrawn.
   The body renders note headings and bullets, an optional candidate photo, and
-  an optional employer logo beside the employer name.
+  an optional employer logo beside the employer name. When Slack refuses a card
+  post, the withdrawn rewrite or the decided update with `invalid_blocks`, which
+  it answers for the whole message when an image URL does not load, the worker
+  sends the same card once more without the photo and the logo, keeping the
+  employer name text, under the same provider effect. A definite refusal created
+  or changed no message, so the second call is safe. An ambiguous outcome, any
+  other refusal, and an `invalid_blocks` for a card with no image behave as
+  before. The retry is `postCardCall` in
+  `packages/application/src/slack-submission-delivery.ts`, which the decided
+  update shares.
   Message metadata carries only the nonce. Thread lines come from
   `compose/thread-lines.ts` and modals from `compose/windows.ts`.
 - Client and bot replies in the card thread become `app.messages` in a
@@ -172,7 +181,16 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   falling back to the Person's saved profile only when the Candidacy has no
   snapshot. Redacted snapshots omit visuals without falling back. Employer logos
   come from `app.company_facts` by the current job's exact provider company id,
-  or from the matching job's validated employer-domain favicon. Names alone
+  or from Google's favicon service for the matching job's validated employer
+  domain, with the URL shape `apps/web/src/lib/company-logo-url.ts` builds
+  (`https://www.google.com/s2/favicons?domain=<domain>&sz=64`). The service
+  answers 404 for a domain it has no icon for, which the fail-safe above
+  absorbs. `private.is_employer_identity_domain` mirrors `isEmployerIdentityDomain`,
+  so a link shortener, a subdomain of one, or `careers.linkedin.com` has no
+  logo. `scripts/database/employer-identity-domain-drift.test.ts` fails when the
+  SQL and TypeScript host lists differ. Presentations frozen before this
+  predicate keep the logo URL they stored, so an earlier card or retry can still
+  carry a `/favicon.ico` URL. Names alone
   cannot select another company's stored logo. New snapshots emit
   `presentation.version = 2`; the worker reader and composer support versions 2
   and 3. The frozen presentation selects the transcript formatter, so retries

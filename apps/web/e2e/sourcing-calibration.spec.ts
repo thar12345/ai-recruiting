@@ -5,189 +5,79 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
-import { openReviewStep } from "./sourcing-review-locators";
+import {
+  exaCardRows,
+  seedExaCardsChat,
+  type ExaCardRow,
+} from "./sourcing-cards-fixture";
+import {
+  chatLink,
+  chatList,
+  drawerStrip,
+  hasHorizontalOverflow,
+  sourcingWorkspace,
+} from "./sourcing-chat-locators";
 import {
   createSourcingFixture,
   drawSourcingLabelSamples,
+  labelSourcingSampleAsAnotherMember,
   readSourcingPipelineFootprint,
   readSourcingSampleLabels,
+  readSourcingSampleLabelsByMember,
   readSourcingSampleNames,
   redactSourcingSampleProfiles,
-  seedSourcingStrategy,
-  settleQueuedSourcingRun,
   settleSourcingRunEvaluation,
   suppressSourcingSamplePerson,
-  type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
-import type { SourcingEvaluationOptions } from "./sourcing-worker-bridge";
 
 const sourcing = englishMessages.Product.Role.sourcing;
 const copy = sourcing.calibration;
+const threads = sourcing.threads;
 const verdict = sourcing.results.why.verdict;
 
+/** The judgement requirement of the judged Exa version, which the sample asks
+ * about: the text of the rule, not its label. */
+const judgedCriterion = "Led a team of at least five sellers";
+
 /**
- * PRO-351. "Tenure 12-24 months in the current role" (code) plus
- * "has worked on payments infrastructure" as an AI-judged requirement and
- * "mentors other engineers" as an AI-judged preference: two criteria to label.
- * Every fixture row passes the code requirement, so each survivor is judged by
- * the fake judge below; no provider is called.
+ * Three eligible matches and one near miss, each with a saved Exa profile, so
+ * the draw takes four samples. The names carry a per-call tag so each Role has
+ * its own people and profile snapshots: redacting or suppressing one Role's
+ * samples must not reach another spec's rows. They avoid the words the card
+ * must never show (band, rank, score), which the spec searches the card for.
  */
-const judgementSpec = Object.freeze({
-  kind: "checklist" as const,
-  schemaVersion: 1 as const,
-  filters: Object.freeze([
-    Object.freeze({
-      companyIds: null,
-      field: "current_title",
-      max: null,
-      min: null,
-      mode: "include",
-      radiusKm: null,
-      values: Object.freeze(["Account Executive"]),
-    }),
-  ]),
-  ranking: Object.freeze([
-    Object.freeze({
-      companyIds: null,
-      kind: "judgement" as const,
-      max: null,
-      min: null,
-      signal: null,
-      text: "mentors other engineers",
-      values: null,
-      weight: "low" as const,
-    }),
-  ]),
-  sort: "stable" as const,
-  requirements: Object.freeze([
-    Object.freeze({
-      id: "tenure-in-role",
-      label: "12-24 months in current role",
-      rule: Object.freeze({
-        kind: "role_tenure_months" as const,
-        min: 12,
-        max: 24,
-      }),
-      allowance: Object.freeze({ min: null, max: null }),
-      origin: "agent" as const,
-    }),
-    Object.freeze({
-      id: "payments-infra",
-      label: "Has worked on payments infrastructure",
-      rule: Object.freeze({
-        kind: "judgement" as const,
-        text: "has worked on payments infrastructure",
-      }),
-      allowance: Object.freeze({ min: null, max: null }),
-      origin: "agent" as const,
-    }),
-  ]),
-  definitions: Object.freeze([]),
-  notes: Object.freeze({
-    assumptions: Object.freeze([]),
-    answers: Object.freeze([]),
-  }),
-});
-
-const preferenceCriterion = "mentors other engineers";
-const requirementCriterion = "has worked on payments infrastructure";
-
-function monthsAgo(months: number): Readonly<{
-  precision: "day";
-  value: string;
-}> {
-  const date = new Date();
-  date.setUTCMonth(date.getUTCMonth() - months);
-  return { precision: "day", value: date.toISOString().slice(0, 10) };
+function sampledRows(tag: string): readonly ExaCardRow[] {
+  return [
+    ...exaCardRows(`Ledger ${tag}`, "match", 3),
+    ...exaCardRows(`Harbor ${tag}`, "near_miss", 1),
+  ];
 }
 
-function judgedRow(
-  fullName: string,
-  providerRank: number,
-  tenureMonths = 18,
-): SourcingRunResultFixtureRow {
-  return Object.freeze({
-    currentCompanyName: "Ramp",
-    currentTitle: "Account Executive",
-    fullName,
-    linkedinUrl: `https://www.linkedin.com/in/${fullName
-      .toLowerCase()
-      .replaceAll(" ", "-")}`,
-    providerRank,
-    employment: Object.freeze({
-      current: Object.freeze([
-        Object.freeze({
-          employerName: "Ramp",
-          title: "Account Executive",
-          startDate: monthsAgo(tenureMonths),
-        }),
-      ]),
-    }),
-  });
-}
-
-// The judge sees only code survivors, in provider-rank order (refs p1..p4).
-// One month in role fails the code requirement outright: never judged.
-// Names carry a per-call tag so each Role gets its own people and profile
-// snapshots: redacting one Role's samples must not reach another spec's rows.
-function judgedRows(tag: string): readonly SourcingRunResultFixtureRow[] {
-  return Object.freeze([
-    judgedRow(`Riley Rejected ${tag}`, 1),
-    judgedRow(`Morgan Judged ${tag}`, 2),
-    judgedRow(`Pat Partly ${tag}`, 3),
-    judgedRow(`Nora Noevidence ${tag}`, 4),
-    judgedRow(`Harper Codehidden ${tag}`, 5, 1),
-  ]);
-}
-
-const judgedVerdicts: NonNullable<SourcingEvaluationOptions["verdicts"]> =
-  Object.freeze({
-    p1: "not",
-    p2: "met",
-    p3: "partly",
-    p4: "not_enough_evidence",
-  });
-
-async function requestRun(page: Page): Promise<void> {
-  const actionResponse = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname.endsWith("/sourcing"),
-  );
-  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
-  expect((await actionResponse).ok()).toBe(true);
-}
-
-/** A Role with an approved judged strategy and a finished, judged run. */
-async function judgedRun(
-  page: Page,
-  memberId: string,
-): Promise<Readonly<{ roleId: string; memberId: string }>> {
+/**
+ * A Role whose chat holds a finished, judged Exa search: the version carries one
+ * requirement only the judge can decide, so each sample asks one criterion
+ * question and the overall one. The judge's verdicts are the worker bridge's
+ * defaults; no provider is called.
+ */
+async function roleWithSearch(memberId: string) {
   const fixture = await createSourcingFixture(memberId);
-  await seedSourcingStrategy(
+  await seedExaCardsChat(
     fixture.roleId,
     fixture.memberId,
-    judgementSpec,
-    "Current title includes Account Executive",
-    "Requirements: 12-24 months in current role; has worked on payments infrastructure (AI-judged); Preferences: mentors other engineers (AI-judged)",
+    sampledRows(randomUUID().slice(0, 8)),
+    { judged: true },
   );
-  await page.goto(`/roles/${fixture.roleId}/sourcing`);
-  await page
-    .getByRole("button", { name: sourcing.footer.approveChecklist })
-    .click();
-  await expect(
-    page.getByRole("button", { name: sourcing.approval.undo }),
-  ).toBeVisible();
-  await requestRun(page);
-  await settleQueuedSourcingRun(
-    fixture.roleId,
-    judgedRows(randomUUID().slice(0, 8)),
-  );
-  await settleSourcingRunEvaluation(fixture.roleId, {
-    verdicts: judgedVerdicts,
-  });
+  await settleSourcingRunEvaluation(fixture.roleId);
   return fixture;
+}
+
+/** The disclosure row that opens the card, named with the count to label. */
+function calibrationRow(page: Page): Locator {
+  return page.getByRole("button", {
+    name: /^Calibration(?: \(\d+ to label\))?$/u,
+  });
 }
 
 function calibrationRegion(page: Page): Locator {
@@ -195,101 +85,47 @@ function calibrationRegion(page: Page): Locator {
 }
 
 function countsLine(remaining: number, labelled: number): string {
-  return `${remaining} left to label · ${labelled} labelled by you`;
+  return `${String(remaining)} left to label · ${String(labelled)} labelled by you`;
 }
 
-async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const hasHorizontalOverflow = await page.evaluate(
-    () =>
-      document.documentElement.scrollWidth >
-      document.documentElement.clientWidth,
-  );
-  expect(hasHorizontalOverflow).toBe(false);
+function rowName(remaining: number): string {
+  return `Calibration (${String(remaining)} to label)`;
 }
 
-test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
-  test("holds its place below the results, so the results card does not move when it arrives", async ({
-    page,
-    syntheticSession,
-  }) => {
-    test.slow();
-    const fixture = await judgedRun(page, syntheticSession.ids.memberId);
-    expect(await drawSourcingLabelSamples()).toBeGreaterThan(0);
-    const sampled = await readSourcingSampleNames(fixture.roleId);
-    await page.addInitScript(() => {
-      type Shift = { nodes: Node[]; value: number };
-      const shifts: Shift[] = [];
-      // Kept on `document`, so the script never needs the global object.
-      Object.defineProperty(document, "layoutShifts", { value: shifts });
-      new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-          const shift = entry as PerformanceEntry & {
-            hadRecentInput: boolean;
-            sources: readonly { node: Node | null }[];
-            value: number;
-          };
-          if (shift.hadRecentInput) continue;
-          shifts.push({
-            nodes: shift.sources.flatMap((source) =>
-              source.node === null ? [] : [source.node],
-            ),
-            value: shift.value,
-          });
-        }
-      }).observe({ buffered: true, type: "layout-shift" });
-    });
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await openReviewStep(page);
+async function openSourcing(page: Page, roleId: string): Promise<void> {
+  await page.goto(`/roles/${roleId}/sourcing`);
+  await sourcingWorkspace(page);
+}
 
-    const resultsCard = await waitForLandmark(
-      page.locator('[data-slot="card"]').filter({
-        has: page.getByRole("heading", {
-          exact: true,
-          level: 2,
-          name: sourcing.results.title,
-        }),
-      }),
-    );
-    await expect(
-      page.getByRole("region", { name: sourcing.review.listLabel }),
-    ).toBeVisible();
-    const before = await resultsCard.boundingBox();
-
-    const region = await waitForLandmark(calibrationRegion(page));
-    await expect(region.getByRole("article")).toHaveCount(sampled.length);
-    const after = await resultsCard.boundingBox();
-
-    expect(before).not.toBeNull();
-    expect(after).toEqual(before);
-    const shiftsInResults = await resultsCard.evaluate(
-      (card) =>
-        (
-          document as unknown as {
-            layoutShifts: readonly { nodes: readonly Node[] }[];
-          }
-        ).layoutShifts.filter((shift) =>
-          shift.nodes.some((node) => card.contains(node)),
-        ).length,
-    );
-    expect(shiftsInResults).toBe(0);
-  });
-
+test.describe("the Calibration card in the chat list column (PRO-491)", () => {
   test("labels a sampled profile from the Calibration card and stores independent labels", async ({
     page,
     syntheticSession,
   }, testInfo) => {
     test.slow();
-    const fixture = await judgedRun(page, syntheticSession.ids.memberId);
+    const fixture = await roleWithSearch(syntheticSession.ids.memberId);
     expect(await drawSourcingLabelSamples()).toBeGreaterThan(0);
     const sampled = await readSourcingSampleNames(fixture.roleId);
     expect(sampled.length).toBeGreaterThan(0);
     expect(sampled.length).toBeLessThanOrEqual(5);
     const pipelineBefore = await readSourcingPipelineFootprint(fixture.roleId);
 
-    await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await openReviewStep(page);
-    const region = await waitForLandmark(calibrationRegion(page));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openSourcing(page, fixture.roleId);
+
+    // The card closes the chat list column and is closed until asked for.
+    const region = await waitForLandmark(
+      chatList(page).getByRole("region", { exact: true, name: copy.title }),
+    );
+    const row = calibrationRow(page);
+    await expect(row).toHaveText(rowName(sampled.length));
+    await expect(row).toHaveAttribute("aria-expanded", "false");
+    await expect(region.getByRole("article")).toHaveCount(0);
+
+    // The row is server-rendered; until it hydrates the click opens nothing.
+    await expectHydrated(row);
+    await row.click();
+    await expect(row).toHaveAttribute("aria-expanded", "true");
     await expect(region.getByText(copy.description)).toBeVisible();
     await expect(
       region.getByText(countsLine(sampled.length, 0), { exact: true }),
@@ -307,48 +143,46 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
     );
     await expect(region.locator("[data-slot=badge]")).toHaveCount(0);
     await expect(region.getByRole("radio", { checked: true })).toHaveCount(0);
-
-    await page.setViewportSize({ width: 1280, height: 900 });
+    // The sample fits the 16rem column: nothing in the card scrolls sideways
+    // or runs out past the column's edge.
+    expect(
+      await region.evaluate(
+        (element) => element.scrollWidth > element.clientWidth,
+      ),
+    ).toBe(false);
+    const column = await chatList(page).boundingBox();
+    const firstCard = await articles.first().boundingBox();
+    expect(column).not.toBeNull();
+    expect(firstCard).not.toBeNull();
+    expect(firstCard!.x + firstCard!.width).toBeLessThanOrEqual(
+      column!.x + column!.width + 1,
+    );
     await testInfo.attach("calibration-card-1280", {
       body: await region.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });
-    await page.setViewportSize({ width: 320, height: 800 });
-    await expectNoHorizontalOverflow(page);
-    await testInfo.attach("calibration-card-320", {
-      body: await region.screenshot({ animations: "disabled" }),
-      contentType: "image/png",
-    });
-    await page.setViewportSize({ width: 1280, height: 900 });
 
-    // Fully by keyboard: Tab between groups, Space and the arrow keys inside.
+    // Fully by keyboard: Space on the criterion, Tab to the overall answer, the
+    // note and Save.
     const card = articles.first();
     const labelledName = await card
       .getByRole("heading", { level: 3 })
       .innerText();
-    const preference = card.getByRole("group", { name: preferenceCriterion });
-    const requirement = card.getByRole("group", { name: requirementCriterion });
+    const criterion = card.getByRole("group", { name: judgedCriterion });
     const overall = card.getByRole("group", { name: copy.overall.legend });
-    await expect(preference.getByRole("radio")).toHaveCount(4);
+    await expect(criterion.getByRole("radio")).toHaveCount(4);
     await expect(overall.getByRole("radio")).toHaveCount(2);
     const save = card.getByRole("button", { name: copy.submit });
     await expect(save).toBeDisabled();
 
-    await preference
+    await criterion
       .getByRole("radio", { exact: true, name: verdict.met })
       .focus();
     await page.keyboard.press("Space");
     await expect(
-      preference.getByRole("radio", { exact: true, name: verdict.met }),
+      criterion.getByRole("radio", { exact: true, name: verdict.met }),
     ).toBeChecked();
-    await page.keyboard.press("Tab");
-    await expect(
-      requirement.getByRole("radio", { exact: true, name: verdict.met }),
-    ).toBeFocused();
-    await page.keyboard.press("ArrowRight");
-    await expect(
-      requirement.getByRole("radio", { exact: true, name: verdict.partly }),
-    ).toBeChecked();
+    await expect(save).toBeDisabled();
     await page.keyboard.press("Tab");
     await expect(
       overall.getByRole("radio", { name: copy.overall.yes }),
@@ -363,19 +197,14 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
     ).toBeFocused();
     await page.keyboard.type("Strong profile for the Role.");
     await expect(save).toBeEnabled();
-    await expect(
-      card.getByText("28 of 2,000 characters", { exact: true }),
-    ).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(save).toBeFocused();
-    await testInfo.attach("calibration-picker-1280", {
-      body: await card.screenshot({ animations: "disabled" }),
-      contentType: "image/png",
-    });
     await page.keyboard.press("Enter");
 
     await expect(card.getByRole("status")).toHaveText(copy.labelled);
     await expect(card.getByRole("radio")).toHaveCount(0);
+    // The row and the counts move without waiting for a reload.
+    await expect(row).toHaveText(rowName(sampled.length - 1));
     await expect(
       region.getByText(countsLine(sampled.length - 1, 1), { exact: true }),
     ).toBeVisible();
@@ -383,22 +212,40 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
       body: await card.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });
-    await page.setViewportSize({ width: 320, height: 800 });
-    await expectNoHorizontalOverflow(page);
-    await testInfo.attach("calibration-labelled-320", {
-      body: await card.screenshot({ animations: "disabled" }),
-      contentType: "image/png",
-    });
-    await page.setViewportSize({ width: 1280, height: 900 });
 
-    // One criterion row per judgement criterion and one overall row, the
-    // sample's retention shortened to 30 days from the label, and nothing in
-    // the review pipeline touched.
+    // Closing the card and opening it again keeps the confirmation: the sample
+    // is not offered a second time.
+    await row.click();
+    await row.click();
+    await expect(
+      articles.filter({ hasText: labelledName }).getByRole("status"),
+    ).toHaveText(copy.labelled);
+    await expect(
+      articles.filter({ hasText: labelledName }).getByRole("radio"),
+    ).toHaveCount(0);
+
+    // A refresh without a reload, as the status poll does (the chat's own link
+    // asks the server for the page again): the count stays what the door says,
+    // so the label is not taken off it a second time.
+    const refreshed = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).searchParams.has("_rsc"),
+    );
+    await chatLink(page, threads.untitled).click();
+    await refreshed;
+    await expect(row).toHaveText(rowName(sampled.length - 1));
+    await expect(
+      region.getByText(countsLine(sampled.length - 1, 1), { exact: true }),
+    ).toBeVisible();
+
+    // One row for the judgement criterion plus the overall row for the Member
+    // and none for the others, the sample's retention shortened to 30 days from
+    // the label, and nothing in the review pipeline touched.
     const stored = await readSourcingSampleLabels(fixture.roleId);
-    const labelled = stored.filter((sample) => sample.labelled);
-    expect(labelled).toEqual([
+    expect(stored.filter((sample) => sample.labelled)).toEqual([
       {
-        criterionRows: 2,
+        criterionRows: 1,
         fullName: labelledName,
         labelled: true,
         note: "Strong profile for the Role.",
@@ -415,10 +262,61 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
       pipelineBefore,
     );
 
-    // A reload lists one fewer sample and counts this label.
+    // A second Member labels the same person, and another one the first
+    // Member has not labelled, through the same door. Each label is a set of
+    // its own: nothing of the first Member's is overwritten or shared.
+    const others = sampled.filter((name) => name !== labelledName);
+    const [alsoLabelled] = others;
+    expect(alsoLabelled).toBeDefined();
+    const second = await labelSourcingSampleAsAnotherMember(
+      fixture.roleId,
+      labelledName,
+      { verdict: "not", wouldApprove: false },
+    );
+    expect(second.outcome).toBe("labelled");
+    const secondOther = await labelSourcingSampleAsAnotherMember(
+      fixture.roleId,
+      alsoLabelled!,
+      { verdict: "partly", wouldApprove: true },
+    );
+    expect(secondOther.outcome).toBe("labelled");
+    const byMember = await readSourcingSampleLabelsByMember(fixture.roleId);
+    const firstMemberRows = byMember.filter(
+      (entry) => entry.actorMemberId === fixture.memberId,
+    );
+    expect(firstMemberRows).toEqual([
+      {
+        actorMemberId: fixture.memberId,
+        criterionRows: 1,
+        fullName: labelledName,
+        overallRows: 1,
+        wouldApprove: true,
+      },
+    ]);
+    expect(
+      byMember.filter((entry) => entry.fullName === labelledName),
+    ).toHaveLength(2);
+    expect(
+      byMember.find((entry) => entry.actorMemberId === second.actorMemberId),
+    ).toMatchObject({
+      criterionRows: 1,
+      fullName: labelledName,
+      overallRows: 1,
+      wouldApprove: false,
+    });
+
+    // A reload lists one fewer sample for the first Member, counts only the
+    // first Member's label, and closes the card. The person the second Member
+    // labelled is still the first Member's to label.
     await page.reload();
-    await openReviewStep(page);
-    const reloaded = await waitForLandmark(calibrationRegion(page));
+    await sourcingWorkspace(page);
+    await expect(calibrationRow(page)).toHaveText(rowName(sampled.length - 1));
+    await expect(calibrationRow(page)).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await calibrationRow(page).click();
+    const reloaded = calibrationRegion(page);
     await expect(
       reloaded.getByText(countsLine(sampled.length - 1, 1), { exact: true }),
     ).toBeVisible();
@@ -426,10 +324,13 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
     await expect(
       reloaded.getByRole("heading", { level: 3, name: labelledName }),
     ).toHaveCount(0);
+    await expect(
+      reloaded.getByRole("heading", { level: 3, name: alsoLabelled! }),
+    ).toHaveCount(1);
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-calibration-card-axe-results",
-      include: "[aria-labelledby]",
+      include: '[data-slot="calibration-disclosure"]',
       page,
       testInfo,
     });
@@ -440,32 +341,29 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
     syntheticSession,
   }, testInfo) => {
     test.slow();
-    const fixture = await judgedRun(page, syntheticSession.ids.memberId);
+    const fixture = await roleWithSearch(syntheticSession.ids.memberId);
 
-    await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await openReviewStep(page);
-    let region = await waitForLandmark(calibrationRegion(page));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openSourcing(page, fixture.roleId);
+    await expect(calibrationRow(page)).toHaveText(rowName(0));
+    await calibrationRow(page).click();
+    let region = calibrationRegion(page);
     await expect(region.getByText(copy.empty.noSamples.title)).toBeVisible();
     await expect(region.getByRole("article")).toHaveCount(0);
+    await expect(region.getByRole("alert")).toHaveCount(0);
     await testInfo.attach("calibration-no-samples-1280", {
       body: await region.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });
-    await page.setViewportSize({ width: 320, height: 800 });
-    await expectNoHorizontalOverflow(page);
-    await testInfo.attach("calibration-no-samples-320", {
-      body: await region.screenshot({ animations: "disabled" }),
-      contentType: "image/png",
-    });
-    await page.setViewportSize({ width: 1280, height: 900 });
 
     expect(await drawSourcingLabelSamples()).toBeGreaterThan(0);
     expect(await redactSourcingSampleProfiles(fixture.roleId)).toBeGreaterThan(
       0,
     );
     await page.reload();
-    await openReviewStep(page);
-    region = await waitForLandmark(calibrationRegion(page));
+    await sourcingWorkspace(page);
+    await calibrationRow(page).click();
+    region = calibrationRegion(page);
     await expect(region.getByText(copy.empty.unavailable.title)).toBeVisible();
     await expect(region.getByRole("article")).toHaveCount(0);
     await expect(region.getByRole("alert")).toHaveCount(0);
@@ -473,16 +371,10 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
       body: await region.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });
-    await page.setViewportSize({ width: 320, height: 800 });
-    await expectNoHorizontalOverflow(page);
-    await testInfo.attach("calibration-redacted-320", {
-      body: await region.screenshot({ animations: "disabled" }),
-      contentType: "image/png",
-    });
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-calibration-empty-axe-results",
-      include: "[aria-labelledby]",
+      include: '[data-slot="calibration-disclosure"]',
       page,
       testInfo,
     });
@@ -493,7 +385,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
     syntheticSession,
   }) => {
     test.slow();
-    const fixture = await judgedRun(page, syntheticSession.ids.memberId);
+    const fixture = await roleWithSearch(syntheticSession.ids.memberId);
     expect(await drawSourcingLabelSamples()).toBeGreaterThan(0);
     const sampled = await readSourcingSampleNames(fixture.roleId);
     expect(sampled.length).toBeGreaterThan(1);
@@ -504,9 +396,11 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
       suppressed!,
     );
 
-    await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await openReviewStep(page);
-    const region = await waitForLandmark(calibrationRegion(page));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openSourcing(page, fixture.roleId);
+    await expect(calibrationRow(page)).toHaveText(rowName(sampled.length - 1));
+    await calibrationRow(page).click();
+    const region = calibrationRegion(page);
     await expect(region.getByRole("article")).toHaveCount(sampled.length - 1);
     await expect(
       region.getByRole("heading", { level: 3, name: suppressed! }),
@@ -515,5 +409,107 @@ test.describe("the Calibration card on the Sourcing tab (PRO-351)", () => {
       region.getByText(countsLine(sampled.length - 1, 0), { exact: true }),
     ).toBeVisible();
     await expect(region.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("opens as a sheet at phone width, traps focus and returns it on Escape, with no horizontal overflow and no axe violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.slow();
+    const fixture = await roleWithSearch(syntheticSession.ids.memberId);
+    expect(await drawSourcingLabelSamples()).toBeGreaterThan(0);
+    const sampled = await readSourcingSampleNames(fixture.roleId);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openSourcing(page, fixture.roleId);
+    // The list is a drawer below the lg breakpoint; the row is at its foot.
+    await drawerStrip(page).click();
+    const drawer = page.getByRole("dialog", {
+      exact: true,
+      name: threads.navLabel,
+    });
+    await expect(drawer).toBeVisible();
+    const row = drawer.getByRole("button", { name: rowName(sampled.length) });
+    await expect(row).toBeVisible();
+
+    await row.click();
+    const sheet = page.getByRole("dialog", {
+      exact: true,
+      name: copy.disclosure.sheetTitle,
+    });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole("article")).toHaveCount(sampled.length);
+    await expect(
+      sheet.getByRole("button", { name: copy.disclosure.close }),
+    ).toBeVisible();
+    expect(await hasHorizontalOverflow(page)).toBe(false);
+    await testInfo.attach("calibration-sheet-390", {
+      body: await page.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+
+    // Focus stays inside the sheet however far Tab goes.
+    for (let press = 0; press < 12; press += 1) {
+      await page.keyboard.press("Tab");
+      expect(
+        await sheet.evaluate((element) =>
+          element.contains(document.activeElement),
+        ),
+      ).toBe(true);
+    }
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-calibration-sheet-axe-results",
+      include: '[data-slot="sheet-content"][data-side="right"]',
+      page,
+      testInfo,
+    });
+
+    // Escape closes the sheet alone and returns focus to the row that opened it.
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await expect(row).toBeFocused();
+
+    // Labels are held above the drawer: label a sample, close the sheet and the
+    // drawer, open them again, and the sample is confirmed, not offered again.
+    await row.click();
+    const card = sheet.getByRole("article").first();
+    const labelledName = await card
+      .getByRole("heading", { level: 3 })
+      .innerText();
+    await card
+      .getByRole("group", { name: judgedCriterion })
+      .getByRole("radio", { exact: true, name: verdict.met })
+      .check();
+    await card
+      .getByRole("group", { name: copy.overall.legend })
+      .getByRole("radio", { name: copy.overall.yes })
+      .check();
+    await card.getByRole("button", { name: copy.submit }).click();
+    await expect(card.getByRole("status")).toHaveText(copy.labelled);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+
+    await drawerStrip(page).click();
+    const reopened = page.getByRole("dialog", {
+      exact: true,
+      name: threads.navLabel,
+    });
+    const reopenedRow = reopened.getByRole("button", {
+      name: rowName(sampled.length - 1),
+    });
+    await expect(reopenedRow).toBeVisible();
+    await reopenedRow.click();
+    const again = page.getByRole("dialog", {
+      exact: true,
+      name: copy.disclosure.sheetTitle,
+    });
+    const confirmed = again
+      .getByRole("article")
+      .filter({ hasText: labelledName });
+    await expect(confirmed.getByRole("status")).toHaveText(copy.labelled);
+    await expect(confirmed.getByRole("radio")).toHaveCount(0);
   });
 });

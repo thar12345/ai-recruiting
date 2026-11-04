@@ -217,7 +217,7 @@ function parseSource(
       !Number.isSafeInteger(step.position) ||
       typeof step.dayOffset !== "number" ||
       !Number.isSafeInteger(step.dayOffset) ||
-      (step.subject !== null && !text(step.subject)) ||
+      (step.subject !== null && step.subject !== "" && !text(step.subject)) ||
       !text(step.body)
     )
       return null;

@@ -105,6 +105,86 @@ describe("requestSourcingRun", () => {
   });
 });
 
+describe("requestSourcingRun for an Exa run", () => {
+  const exaCommand = (overrides: Partial<RequestSourcingRunCommand> = {}) =>
+    requestCommand({
+      providerQuery: null,
+      requestedMatchCount: 50,
+      source: "exa_search",
+      ...overrides,
+    });
+
+  it("passes the source and the dollar and variant caps through to the port", async () => {
+    const requestSourcingRunPort = vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+    const port = fakePort({ requestSourcingRun: requestSourcingRunPort });
+    await requestSourcingRun(
+      port,
+      exaCommand({ costCapMicroUsd: 5_000_000, queryVariantCap: 12 }),
+    );
+    expect(requestSourcingRunPort).toHaveBeenCalledWith(
+      expect.objectContaining({
+        costCapMicroUsd: 5_000_000,
+        queryVariantCap: 12,
+        source: "exa_search",
+      }),
+    );
+  });
+
+  it.each([
+    ["a cost cap under the minimum", { costCapMicroUsd: 99_999 }],
+    ["a cost cap over the maximum", { costCapMicroUsd: 10_000_001 }],
+    ["a fractional cost cap", { costCapMicroUsd: 250_000.5 }],
+    ["no variants", { queryVariantCap: 0 }],
+    ["more variants than a plan may have", { queryVariantCap: 26 }],
+    ["a credit cap, which belongs to a Crust run", { creditCapMilli: 30_000 }],
+  ] as const)(
+    "refuses %s before calling the port",
+    async (_name, overrides) => {
+      const port = fakePort();
+      const result = await requestSourcingRun(port, exaCommand(overrides));
+      expect(result.ok).toBe(false);
+      expect(port.requestSourcingRun).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a Crust run that names a dollar cap or a variant cap", async () => {
+    for (const overrides of [
+      { costCapMicroUsd: 500_000 },
+      { queryVariantCap: 3 },
+    ]) {
+      const port = fakePort();
+      const result = await requestSourcingRun(
+        port,
+        requestCommand({
+          requestedMatchCount: 50,
+          creditCapMilli: 30_000,
+          ...overrides,
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(port.requestSourcingRun).not.toHaveBeenCalled();
+    }
+  });
+
+  it("maps the two Exa-only refusals to their own conflict errors", async () => {
+    for (const [outcome, code] of [
+      ["plan_missing", "sourcing_run_plan_missing"],
+      ["plan_exhausted", "sourcing_run_plan_exhausted"],
+    ] as const) {
+      const port = fakePort({
+        requestSourcingRun: vi.fn().mockResolvedValue({ outcome }),
+      });
+      const result = await requestSourcingRun(port, exaCommand());
+      expect(result).toEqual({
+        error: { code, kind: "conflict" },
+        ok: false,
+      });
+    }
+  });
+});
+
 describe("stopSourcingRun", () => {
   const stopCommand: StopSourcingRunCommand = {
     ...actor,

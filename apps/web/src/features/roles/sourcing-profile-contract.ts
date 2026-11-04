@@ -10,8 +10,8 @@ import {
 import { z } from "zod";
 
 /**
- * What `GET /api/roles/{roleId}/sourcing/profile` answers: one candidate's
- * saved profile, as the Review facets door reads it for a Focus selection. The
+ * One candidate's saved profile as the Review facets door reads it, which the
+ * Candidates tab's detail answer and the chat's candidate cards both carry. The
  * server and the browser both import this file, so it carries no server-only
  * code. The browser parses every answer with it, because a profile is personal
  * data drawn into the page and its photo and links are followed.

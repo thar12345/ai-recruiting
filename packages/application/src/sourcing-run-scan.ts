@@ -16,18 +16,28 @@
 
 import type { PartialCalendarDate } from "@provena/domain";
 import {
-  forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
   sourcingSearchSpecSchema,
-  type SourcingChecklistSpec,
   type SourcingRunFailFunctionCode,
   type SourcingRunFailureCode,
   type SourcingRunRequirementPassCount,
+  type SourcingRunRowQuarantineReason,
   type SourcingRunScoredRow,
   type SourcingScanStopReason,
 } from "@provena/contracts";
 
 import { normalizeSourcingSearchRows } from "./sourcing-run-normalizer.ts";
+import {
+  exaSpecHasJudgement,
+  recordExaRunStatus,
+  runExaSourcingScanPage,
+  type SourcingRunExaScanPorts,
+} from "./sourcing-run-scan-exa.ts";
+import {
+  companyFactsDeadlineMilliseconds,
+  requirementPassCountsForPage,
+  sourcingChecklistSpecNeedsCompanyFacts,
+} from "./sourcing-run-scan-support.ts";
 import type {
   SourcingRunSearchCallContext,
   SourcingRunSearchOutcome,
@@ -100,32 +110,7 @@ export type SourcingRunScanCompanyFactsPorts = Readonly<{
   store: SourcingRunScanCompanyFactsStore;
 }>;
 
-/** Deadline, from page-claim time, for the whole company-facts phase (S3
- * §6): comfortably inside the 180 s job lease alongside the up-to-30 s
- * search call and persistence. */
-const companyFactsDeadlineMilliseconds = 120_000;
-
-/**
- * Whether this spec's requirements or ranking need the company-facts cache
- * at all -- a scan with neither an `employer_definition` requirement nor an
- * `employer_growth` preference makes zero company-facts calls, even when the
- * caller wires the ports in.
- */
-export function sourcingChecklistSpecNeedsCompanyFacts(
-  spec: SourcingChecklistSpec,
-): boolean {
-  for (const requirement of spec.requirements) {
-    let found = false;
-    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
-      if (predicate.kind === "employer_definition") found = true;
-    });
-    if (found) return true;
-  }
-  return spec.ranking.some(
-    (criterion) =>
-      criterion.kind === "signal" && criterion.signal === "employer_growth",
-  );
-}
+export { requirementPassCountsForPage, sourcingChecklistSpecNeedsCompanyFacts };
 
 // -----------------------------------------------------------------------
 // Claiming one page
@@ -145,31 +130,53 @@ export type ClaimSourcingScanPagePortResult =
       jobId: string;
       outcome: "stop";
       runId: string;
+      /** The pinned version's spec, which an Exa run reads to learn whether a
+       * judgement stage follows the scan. Null for a Crust run. */
+      specJson?: unknown;
       stopReason: SourcingScanStopReason;
     }>
   | Readonly<{ nextEligibleAt: string; outcome: "waiting" }>
-  | Readonly<{
-      claimToken: string;
-      companyId: string;
-      cursorIn: string | null;
-      jobId: string;
-      outcome: "page";
-      pageId: string;
-      pageOrdinal: number;
-      pageSize: number;
-      roleId: string;
-      runId: string;
-      specJson: unknown;
-      /** S5a (PRO-303): the run's pinned compile date. Null for a run from
-       * before this migration -- `runSourcingScanPage` falls back to today. */
-      poolAsOfDate: string | null;
-      /** S7 (PRO-306): the run's credit-cap headroom, in milli-credits,
-       * before this page's own people search -- cap minus people-search
-       * spend, company-facts spend and the price of every persisted page
-       * whose cost was never reported. `runSourcingScanPage` subtracts this
-       * page's search cost from it to budget company-facts spend. */
-      remainingCreditMilli: number;
-    }>;
+  | CrustScanPageClaim
+  | ExaScanPageClaim;
+
+type ScanPageClaimBase = Readonly<{
+  claimToken: string;
+  companyId: string;
+  cursorIn: string | null;
+  jobId: string;
+  outcome: "page";
+  pageId: string;
+  pageOrdinal: number;
+  pageSize: number;
+  /** S5a (PRO-303): the run's pinned compile date. Null for a run from
+   * before that migration -- `runSourcingScanPage` falls back to today. */
+  poolAsOfDate: string | null;
+  roleId: string;
+  runId: string;
+  specJson: unknown;
+}>;
+
+export type CrustScanPageClaim = ScanPageClaimBase &
+  Readonly<{
+    /** S7 (PRO-306): the run's credit-cap headroom, in milli-credits,
+     * before this page's own people search -- cap minus people-search
+     * spend, company-facts spend and the price of every persisted page
+     * whose cost was never reported. `runSourcingScanPage` subtracts this
+     * page's search cost from it to budget company-facts spend. */
+    remainingCreditMilli: number;
+    remainingCostMicroUsd: null;
+    variant: null;
+  }>;
+
+/** PRO-485: a page of an Exa run is one query variant of the plan, capped in
+ * dollars rather than credits. */
+export type ExaScanPageClaim = ScanPageClaimBase &
+  Readonly<{
+    remainingCreditMilli: null;
+    /** Micro-dollars left under the run's cap before this page's search. */
+    remainingCostMicroUsd: number;
+    variant: Readonly<{ index: number; numResults: number; query: string }>;
+  }>;
 
 export type MarkSourcingScanPageDispatchedPortResult = Readonly<{
   outcome: "dispatched" | "lease_expired" | "replayed" | "stale";
@@ -260,8 +267,17 @@ export interface SourcingRunScanPort {
 // Running one page (worker)
 // -----------------------------------------------------------------------
 
+/** What an Exa page did, as counts only: identifiers, counts and codes are the
+ * only things a step output may carry. */
+export type ExaScanPageSummary = Readonly<{
+  persistedCount: number;
+  quarantinedByReason: Readonly<Record<SourcingRunRowQuarantineReason, number>>;
+  returnedCount: number;
+  suppressedCount: number;
+}>;
+
 export type RunSourcingScanPageOutcome =
-  | Readonly<{ outcome: "continue" }>
+  | Readonly<{ exaPage?: ExaScanPageSummary; outcome: "continue" }>
   | Readonly<{
       outcome: "completed";
       runId: string;
@@ -272,37 +288,6 @@ export type RunSourcingScanPageOutcome =
         "already_settled" | "busy" | "failed" | "not_found" | "role_inactive";
     }>
   | Readonly<{ nextEligibleAt: string; outcome: "waiting" }>;
-
-/** Every requirement's pass count on this page, from the evaluator's own
- * output -- a row the evaluator never saw (quarantined at normalization)
- * contributes to none of them, and a requirement with zero passes on this
- * page is still reported at 0, never omitted. */
-/** Exported for the e2e checklist fixture, which settles a synthetic scan
- * page directly against the SQL doors and must derive the same
- * `p_requirement_pass_counts` value `runSourcingScanPage` would, rather than
- * approximating it. */
-export function requirementPassCountsForPage(
-  requirementIds: readonly string[],
-  evaluated: readonly Readonly<{
-    checklistEvidence: Readonly<{
-      requirements: readonly Readonly<{ id: string; status: string }>[];
-    }>;
-  }>[],
-): readonly SourcingRunRequirementPassCount[] {
-  const counts = new Map<string, number>(requirementIds.map((id) => [id, 0]));
-  for (const row of evaluated) {
-    for (const requirement of row.checklistEvidence.requirements) {
-      if (requirement.status === "pass" && counts.has(requirement.id)) {
-        counts.set(requirement.id, (counts.get(requirement.id) ?? 0) + 1);
-      }
-    }
-  }
-  return Object.freeze(
-    [...counts.entries()].map(([id, passedCount]) =>
-      Object.freeze({ id, passedCount }),
-    ),
-  );
-}
 
 /**
  * Claims one page of a checklist scan, evaluates it and persists its rows,
@@ -319,6 +304,7 @@ export async function runSourcingScanPage(
   clock: RunSourcingRunClock,
   compileOptions?: CompileSourcingSearchOptions,
   companyFacts?: SourcingRunScanCompanyFactsPorts,
+  exa?: SourcingRunExaScanPorts,
 ): Promise<RunSourcingScanPageOutcome> {
   const claim = await port.claimSourcingScanPage(jobId, pageOrdinal);
 
@@ -335,6 +321,25 @@ export async function runSourcingScanPage(
     return Object.freeze({ outcome: "failed" as const });
   }
   if (claim.outcome === "stop") {
+    // An Exa run with no judgement stage ends here, so its last turn is
+    // written now: completing the run ends the claim the turn is fenced by.
+    // A run that goes on to judgement is finished by that stage.
+    if (
+      exa !== undefined &&
+      claim.specJson != null &&
+      exaSpecHasJudgement(claim.specJson) === false
+    ) {
+      await recordExaRunStatus(
+        exa.store,
+        {
+          claimToken: claim.claimToken,
+          jobId: claim.jobId,
+          runId: claim.runId,
+        },
+        "done",
+        null,
+      );
+    }
     const completeResult = await port.completeSourcingRun({
       claimToken: claim.claimToken,
       creditsUsedMilli: null,
@@ -368,6 +373,38 @@ export async function runSourcingScanPage(
   // `claimResult.outcome !== "claimed"` uses in `sourcing-run.ts`.
   if (claim.outcome !== "page") {
     return Object.freeze({ outcome: claim.outcome });
+  }
+  if (claim.variant !== null) {
+    if (exa === undefined) {
+      // A worker without the Exa ports reached an Exa run: the page is
+      // failed rather than left claimed, and no request is made.
+      const dispatchResult = await port.markSourcingScanPageDispatched({
+        claimToken: claim.claimToken,
+        jobId: claim.jobId,
+        pageId: claim.pageId,
+      });
+      if (
+        dispatchResult.outcome === "stale" ||
+        dispatchResult.outcome === "lease_expired"
+      ) {
+        return Object.freeze({ outcome: "busy" as const });
+      }
+      await port.settleSourcingScanPage({
+        claimToken: claim.claimToken,
+        creditsUsedMilli: null,
+        cursorOut: null,
+        cursorState: null,
+        failureCode: "configuration_unavailable" as const,
+        jobId: claim.jobId,
+        outcome: "failed" as const,
+        pageId: claim.pageId,
+        poolTotalCount: null,
+        requirementPassCounts: null,
+        returnedCount: null,
+      });
+      return Object.freeze({ outcome: "failed" as const });
+    }
+    return runExaSourcingScanPage(port, exa, claim, clock, companyFacts);
   }
   const now = clock.now();
   // S5a (PRO-303): an explicit override wins (tests, mainly); otherwise a
@@ -509,7 +546,7 @@ export async function runSourcingScanPage(
   // preference can be evaluated confidently. A spec with neither, or a
   // caller that wired no company-facts ports (the legacy `execute-sourcing-
   // run-v1` path never does), makes zero company-facts calls.
-  let companyFactsView: ReadonlyMap<number, CompanyFactsView> | undefined;
+  let companyFactsView: ReadonlyMap<string, CompanyFactsView> | undefined;
   // S7 (PRO-306): company-facts spend may never carry the run past its
   // credit cap. The claim reports the headroom before this page's search;
   // this page's own search cost comes off it, whatever the provider said or
