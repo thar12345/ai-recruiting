@@ -791,6 +791,49 @@ describe("ensureCompanyFacts for Exa, with lookups in flight together", () => {
     expect(result.timedOut).toBe(false);
   });
 
+  it("sends nothing for an admission granted after a dispatch failed", async () => {
+    const { names } = employers(3);
+    const { store } = fakeExaStore();
+    const lookup = lookupReturning(accepted([company()]));
+    let releaseSecondAdmission = () => {};
+    const secondAdmission = new Promise<void>((resolve) => {
+      releaseSecondAdmission = resolve;
+    });
+    let admissions = 0;
+    const result = await ensureCompanyFacts({
+      budgetMilli: 10_000_000,
+      claimToken: "token",
+      clock,
+      companyIds: [...names.keys()],
+      deadline: new Date("2026-10-15T00:02:00.000Z"),
+      jobId: "job",
+      planHistory: () => [],
+      provider: createExaCompanyFactsProvider(lookup, names, context),
+      runId: "run",
+      snapshotBatchSize: 1,
+      snapshotConcurrency: 2,
+      snapshotPricePerCompany: exaCompanyLookupPriceMicroUsd,
+      store: {
+        ...store,
+        // The first worker is admitted at once; the second is at the gate
+        // until the first worker's dispatch has failed.
+        admit: async () => {
+          admissions += 1;
+          if (admissions === 2) await secondAdmission;
+          return { outcome: "admitted" as const };
+        },
+        recordSnapshots: async () => {
+          setTimeout(releaseSecondAdmission, 0);
+          throw new Error("write down");
+        },
+      },
+    }).catch((error: unknown) => error);
+
+    expect(result).toEqual(new Error("write down"));
+    expect(admissions).toBe(2);
+    expect(lookup.calls).toHaveLength(1);
+  });
+
   it("lets the lookups in flight finish and be recorded when one fails, then rethrows", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(startMs);

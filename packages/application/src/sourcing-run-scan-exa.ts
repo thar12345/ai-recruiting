@@ -78,8 +78,9 @@ import { chunk, mapSearchErrorCode } from "./sourcing-run.ts";
 export const exaRequestsPerSecond = 10;
 
 /** How many company lookups a page keeps in flight: the gate's own request
- * rate, so the gate, not this count, is what paces them. Admission itself
- * stays one request at a time inside the process. */
+ * rate, so the gate, not this count, is what paces them. Within one page
+ * pass admission is one request at a time; passes of other pages admit
+ * independently and the gate's SQL keeps the global rate. */
 const exaCompanyLookupConcurrency = exaRequestsPerSecond;
 
 /** Ids per `reserve_company_fact_fetches` call, the door's cap. */

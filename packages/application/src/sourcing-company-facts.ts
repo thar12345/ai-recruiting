@@ -1613,14 +1613,16 @@ function chunk<T>(
  * work already recorded.
  *
  * Up to `concurrency` batches are in flight at once (one, the serial loop,
- * when omitted). Admission stays one at a time inside the process: a single
- * worker polls the gate while the others wait their turn, so the gate sees
- * one request per spacing instead of every worker polling it, while the
- * dispatches that follow an admission overlap. A batch's worst-case charge is
- * held against the budget from before its admission until its reported spend
+ * when omitted). Within this call admission is one at a time: a single
+ * worker polls the gate while the others wait their turn, so one page pass
+ * does not have every worker polling it, while the dispatches that follow an
+ * admission overlap. Two passes (two scan pages) can still admit at once; the
+ * gate's own SQL keeps the global rate. A batch's worst-case charge is held
+ * against the budget from before its admission until its reported spend
  * replaces it, so racing workers can never spend past the cap. A stop (a
- * refusal, the deadline, a halted provider) pulls no further batch; batches
- * already admitted finish and are recorded.
+ * refusal, the deadline, a halted provider, a failed dispatch) pulls no
+ * further batch and sends nothing more after an admission already granted;
+ * batches already dispatched finish and are recorded.
  */
 async function runAdmittedBatches(
   batches: readonly (readonly string[])[],
@@ -1734,7 +1736,19 @@ async function runAdmittedBatches(
           timedOut = timedOut || turn === "timed_out";
           break;
         }
-        const spentMilli = await dispatch(batch);
+        if (stopped) {
+          // A stop (a failed dispatch included) reached us between this
+          // admission and its dispatch: send nothing further.
+          chargedMilli -= heldMilli;
+          break;
+        }
+        let spentMilli: number | null;
+        try {
+          spentMilli = await dispatch(batch);
+        } catch (error) {
+          stopped = true;
+          throw error;
+        }
         calls += 1;
         if (spentMilli !== null) creditsUsedMilli += spentMilli;
         if (budget !== undefined) {
