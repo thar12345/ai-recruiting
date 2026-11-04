@@ -1705,6 +1705,7 @@ export {
 } from "./sourcing-profile-text.ts";
 export {
   planSourcingJudgementWaves,
+  planSourcingJudgementWavesForRun,
   runSourcingJudgementBatch,
   sourcingJudgementBatchMaxAttempts,
   sourcingJudgementWaveMaxBatches,

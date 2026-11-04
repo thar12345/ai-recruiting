@@ -3,7 +3,7 @@
 -- synthetic.
 begin;
 
-select plan(34);
+select plan(38);
 
 select ok(exists (select 1 from app.schema_revisions
   where revision='20261104020300'
@@ -129,8 +129,10 @@ select is((select pg_catalog.string_agg(batch_index::text||':'||row_count::text,
   from private.load_sourcing_judgement_batch_plan(:'crust_eval_job_id'::uuid)),
   '0:25|1:1','the plan reader returns each stored batch row count in order');
 
--- Mixed run: ranks 1,2,6,7 carry no text; ranks 3-5 carry 4,000 characters
--- (estimate 5,600); rank 8 carries 2,000 (estimate 3,600).
+-- Mixed run: ranks 1, 2 and 6 are Crust rows (estimate 600). Ranks 3-5 are Exa
+-- rows with 4,000 characters of text (5,600), rank 7 an Exa row with no text
+-- (1,600, the employer-description allowance only) and rank 8 an Exa row with
+-- 2,000 characters (3,600).
 select job_id,run_id from private.request_sourcing_run(
   '00000000-0000-4000-8000-000000026511','00000000-0000-4000-8000-000000026501',
   '00000000-0000-4000-8000-000000026532','00000000-0000-4000-8000-000000026572',
@@ -143,7 +145,9 @@ select outcome,persisted_count from private.persist_sourcing_run_chunk(
     'linkedinUrl',null,'firstName',null,'lastName',null,
     'fullName','Mixed Person '||n,'headline',null,'currentTitle',null,
     'currentCompanyName',null,'photoUrl',null,
-    'profileJson',pg_catalog.jsonb_build_object('schemaVersion',2,'currentEmployment','[]'::jsonb)
+    'profileJson',pg_catalog.jsonb_build_object(
+      'schemaVersion',case when n in (3,4,5,7,8) then 5 else 2 end,
+      'currentEmployment','[]'::jsonb)
       || case when n between 3 and 5
           then pg_catalog.jsonb_build_object('profileText',pg_catalog.repeat('x',4000))
         when n=8 then pg_catalog.jsonb_build_object('profileText',pg_catalog.repeat('x',2000))
@@ -190,8 +194,8 @@ select is((select pg_catalog.string_agg(cardinality::text,':' order by batch_ind
 select is((select pg_catalog.string_agg(ranks,'|' order by batch_index) from (
     select batch_index,pg_catalog.string_agg(provider_rank::text,',' order by provider_rank) as ranks
     from plan_ranks where scenario='over' group by batch_index) cut),
-  '1,2|3|4|5|6,7,8',
-  'a row over the budget by itself becomes its own batch and nothing is dropped');
+  '1,2|3|4|5|6,7|8',
+  'a row over the budget by itself becomes its own batch, and a text-less Exa row still carries the employer-description allowance');
 select ok((select pg_catalog.bool_and(span.last_rank-span.first_rank+1=span.row_count)
   from (select scenario,batch_index,pg_catalog.min(provider_rank) as first_rank,
       pg_catalog.max(provider_rank) as last_rank,pg_catalog.count(*) as row_count
@@ -232,7 +236,7 @@ select outcome,persisted_count from private.persist_sourcing_run_chunk(
     'linkedinUrl',null,'firstName',null,'lastName',null,
     'fullName','Exa Person '||n,'headline',null,'currentTitle',null,
     'currentCompanyName',null,'photoUrl',null,
-    'profileJson',pg_catalog.jsonb_build_object('schemaVersion',2,'currentEmployment','[]'::jsonb,
+    'profileJson',pg_catalog.jsonb_build_object('schemaVersion',5,'currentEmployment','[]'::jsonb,
       'profileText',pg_catalog.repeat('x',4000)),
     'contentChecksum',pg_catalog.lpad(n::text,64,'c'),
     'matchRank',n,'matchScore',null,
@@ -284,7 +288,7 @@ select is((select outcome from private.settle_sourcing_judgement_batch(
   '{"expectedCount":2,"validCount":0,"missingCount":2,"invalidCount":0,"reasons":{}}',
   'sourcing_profile_judgement_output_invalid',true,0,0,0)),
   'settled','a retryable failure settles only that batch');
-select outcome,ai_run_id,attempt_number,rows_json
+select outcome,ai_run_id,claim_token,attempt_number,rows_json
 from private.begin_sourcing_judgement_batch(:'exa_eval_job_id'::uuid,1) \gset exa2_
 select is(:'exa2_outcome'::text||':'||:'exa2_attempt_number'::text||':'||
   pg_catalog.jsonb_array_length(:'exa2_rows_json'::jsonb)::text,
@@ -294,6 +298,26 @@ select is((select pg_catalog.array_to_string(pg_catalog.array_agg(ai.idempotency
   where ai.id in (:'exa1_ai_run_id'::uuid,:'exa2_ai_run_id'::uuid)),
   :'exa_eval_job_id'||':1:1,'||:'exa_eval_job_id'||':1:2',
   'each attempt keeps its job:batch:attempt idempotency key');
+
+-- Batches of one evaluation run in parallel. Batch 1 is claimed (attempt 2);
+-- batch 0 claims beside it, a second claim of batch 0 is refused as busy, and
+-- each settles on its own token in either order.
+select outcome,ai_run_id,claim_token,attempt_number
+from private.begin_sourcing_judgement_batch(:'exa_eval_job_id'::uuid,0) \gset exa0_
+select is(:'exa0_outcome'::text||':'||:'exa0_attempt_number'::text,
+  'claimed:1','a second batch claims while another batch of the run is in flight');
+select is((select outcome from private.begin_sourcing_judgement_batch(
+  :'exa_eval_job_id'::uuid,0)),'busy','a batch in flight cannot be claimed twice');
+select is((select outcome from private.settle_sourcing_judgement_batch(
+  :'exa_eval_job_id'::uuid,1,:'exa2_ai_run_id'::uuid,:'exa2_claim_token'::uuid,'[]',
+  '{"expectedCount":2,"validCount":0,"missingCount":2,"invalidCount":0,"reasons":{}}',
+  'sourcing_profile_judgement_output_invalid',true,0,0,0)),
+  'settled','the later claim settles first without the other batch');
+select is((select outcome from private.settle_sourcing_judgement_batch(
+  :'exa_eval_job_id'::uuid,0,:'exa0_ai_run_id'::uuid,:'exa0_claim_token'::uuid,'[]',
+  '{"expectedCount":5,"validCount":0,"missingCount":5,"invalidCount":0,"reasons":{}}',
+  'sourcing_profile_judgement_output_invalid',true,0,0,0)),
+  'settled','the earlier claim then settles on its own token');
 
 select * from finish();
 rollback;

@@ -1,7 +1,7 @@
 import { eventType, type Inngest } from "inngest";
 
 import {
-  planSourcingJudgementWaves,
+  planSourcingJudgementWavesForRun,
   runSourcingJudgementBatch,
   sourcingJudgementBatchMaxAttempts,
   type CompanyFactsStorePort,
@@ -59,14 +59,23 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
 /**
  * Scores a run's eligible rows against its judgement criteria in bounded
  * batches cut by input length (at most twenty-five rows). Batches run in
- * waves sized from the stored batch row counts: up to 100 rows in flight and
- * twelve batches, so full Crust batches still run four at a time and small
- * Exa batches run in wider waves (`planSourcingJudgementWaves`). Finalization
- * completes only with exact evaluation coverage; otherwise it retains valid
- * evidence and marks the run failed for an explicit missing-only repair. A
- * scan that paused on provisional matches and found fewer judged matches than
- * requested finalizes as `scan_resumed`: the run went back to running under a
- * new scan job, which is a finished outcome here, not a retry or a failure.
+ * waves of up to four concurrent steps, sized from the stored batch row counts
+ * (`planSourcingJudgementWavesForRun`). Finalization completes only with exact
+ * evaluation coverage; otherwise it retains valid evidence and marks the run
+ * failed for an explicit missing-only repair. A scan that paused on
+ * provisional matches and found fewer judged matches than requested finalizes
+ * as `scan_resumed`: the run went back to running under a new scan job, which
+ * is a finished outcome here, not a retry or a failure.
+ *
+ * Concurrency: Inngest's `limit` caps concurrent STEPS of a function, not
+ * runs. It was 2 overall and 1 per Role, so a Role's waves of four ran one
+ * batch at a time and only two batches ran system-wide. It is 4 per Role and
+ * 8 overall: one evaluation can run a whole wave, and two Roles' waves can
+ * overlap. Two evaluations of one Role (a repair starts a successor job) may
+ * interleave their steps, which the database allows safely: a batch claim locks the job, run and batch rows, answers
+ * `busy` while a lease is live, fences a settle on its claim token, and a
+ * stopped, superseded or repaired run answers `stale` or `run_active`
+ * (pgTAP 159, 233 and 265).
  *
  * Each provider attempt is its own `score-judgement-batch-${i}-attempt-${n}`
  * step, so one attempt may use the judge's whole provider timeout without the
@@ -89,7 +98,7 @@ export function createEvaluateSourcingRun(
 ) {
   return inngest.createFunction(
     {
-      concurrency: [{ limit: 2 }, { key: "event.data.roleId", limit: 1 }],
+      concurrency: [{ limit: 8 }, { key: "event.data.roleId", limit: 4 }],
       id: "evaluate-sourcing-run-v1",
       name: "Score a Role's sourcing run against its judgement criteria",
       onFailure: async ({ event, step }) => {
@@ -154,7 +163,8 @@ export function createEvaluateSourcingRun(
       }
 
       let shortCircuited = false;
-      for (const waveBatchIndexes of planSourcingJudgementWaves(
+      for (const waveBatchIndexes of planSourcingJudgementWavesForRun(
+        begin.batchCount,
         begin.batchRowCounts,
       )) {
         if (shortCircuited) break;

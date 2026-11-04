@@ -28,7 +28,7 @@ lock across threads.
 | `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                                                |
 | `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page, Crust or Exa by the claim. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
 | `import-linkedin-profiles-v1`           | `apps/workflows/src/inngest/import-linkedin-profiles.ts`          | Crash retries only. One per Role.    | One step per URL. A `waiting` pacing gate sleeps, within a bounded horizon, then the import dead-letters with `provider_rate_limited`.                                  |
-| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. One per Role.       | Judgement batches in waves, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.                         |
+| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. 4 steps per Role.   | Judgement batches in waves, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.                         |
 | `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                                               |
 | `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.                             |
 | `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                                                        |
@@ -269,18 +269,20 @@ Tables `app.company_facts` (key `provider_company_id`),
 - Batching: `begin_sourcing_run_evaluation` cuts the batches in rank order
   through `private.plan_sourcing_judgement_batches` by estimated input length,
   32,000 characters with a 25-row cap. A row counts 600 characters of
-  structure plus, when its profile carries `profileText`, that text and a flat
-  1,000 characters for the employer description, so Crust rows still batch at
-  25 and Exa rows batch at fewer. A row over the budget on its own gets its own
-  batch. The worker reads each batch's row count from the stored batches
+  structure, its `profileText` length, and for an Exa profile (schema version 5) a flat 1,000 characters for the employer description the evaluation reads
+  for every Exa row. So Crust rows still batch at 25 and Exa rows batch at
+  fewer. A row over the budget on its own gets its own batch. The worker reads
+  each batch's row count from the stored batches
   (`private.load_sourcing_judgement_batch_plan`, worker only) and runs the
-  batches in waves through `planSourcingJudgementWaves`: a wave takes batches
-  in order up to 100 rows (four full batches, as before) and at most twelve
-  batches, so full Crust batches still run four at a time and small Exa
-  batches run in wider waves with about the same profile text in flight. The
-  twelve-batch ceiling bounds concurrent provider calls and worker steps (the
-  function runs two evaluations at once) and keeps twelve calls of about 8,000
-  input tokens below the 120,000 four full Exa batches held. Claims, leases,
+  batches in waves through `planSourcingJudgementWavesForRun`: up to four
+  concurrent batches and 100 rows per wave, and waves of four when a stored
+  `begin-judgement` output predates the counts. Inngest's concurrency `limit`
+  caps concurrent steps, so `evaluate-sourcing-run-v1` allows 4 per Role and 8
+  overall, enough for one wave and for two Roles' waves at once; at most about
+  64,000 input tokens are in flight. Two evaluations of one Role may interleave
+  steps. A batch claim locks the job, run and batch rows, answers `busy` while
+  a lease is live and fences the settle on its claim token, and a stopped or
+  superseded run answers `stale` (`run_active` for a repair). Claims, leases,
   the three-attempt budget and the per-attempt idempotency key stay per batch.
 - Durable state: `app.sourcing_judgement_batches` (bounded size and attempts,
   claim token and a 200 second lease that outlives the judge's 150 second

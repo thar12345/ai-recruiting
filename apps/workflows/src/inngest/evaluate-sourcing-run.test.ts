@@ -328,10 +328,9 @@ describe("evaluate-sourcing-run-v1", () => {
     expect(db.finalizeSourcingRunEvaluation).toHaveBeenCalledWith(ids.job);
   });
 
-  it("runs small batches in one wide wave, capped at twelve batches", async () => {
-    // Thirty five-row batches: the 100-row budget would allow twenty, so the
-    // twelve-batch ceiling binds and only the first wave runs before the
-    // short circuit.
+  it("runs small batches four at a time, never wider", async () => {
+    // Thirty five-row batches: the ceiling of four binds, so a short-circuit
+    // after the first wave leaves the other twenty-six untouched.
     const db = database(
       30,
       Array.from({ length: 30 }, () => 5),
@@ -345,32 +344,15 @@ describe("evaluate-sourcing-run-v1", () => {
     const result = await workflow(db, judge).execute({ events: [event()] });
 
     expect(result.error).toBeUndefined();
-    expect(batchIndexes(db)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(batchIndexes(db)).toEqual([0, 1, 2, 3]);
   });
 
-  it("sizes a wave by rows when the batches are mid-sized", async () => {
-    // Nine-row batches: eleven fit the 100-row budget, the twelfth does not.
-    const db = database(
-      20,
-      Array.from({ length: 20 }, () => 9),
-    );
-    const judge = {
-      judge: vi
-        .fn()
-        .mockResolvedValue(failed("provider_credits_exhausted", false)),
-    };
-
-    await workflow(db, judge).execute({ events: [event()] });
-
-    expect(batchIndexes(db)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  });
-
-  it("waves a mixed Crust and Exa run by the rows each batch holds", async () => {
-    // Four full Crust batches fill the first wave; the twelve five-row Exa
-    // batches after them make the second, 60 rows wide.
-    const db = database(16, [
+  it("waves a mixed Crust and Exa run by the batches' stored rows", async () => {
+    // Four full Crust batches make the first wave and the four five-row Exa
+    // batches after them the second.
+    const db = database(8, [
       ...fullBatches(4),
-      ...Array.from({ length: 12 }, () => 5),
+      ...Array.from({ length: 4 }, () => 5),
     ]);
     const judge = {
       judge: vi
@@ -387,21 +369,60 @@ describe("evaluate-sourcing-run-v1", () => {
     const result = await workflow(db, judge).execute({ events: [event()] });
 
     expect(result.result).toMatchObject({ outcome: "failed", scoredCount: 4 });
-    expect(batchIndexes(db)).toEqual(Array.from({ length: 16 }, (_, i) => i));
+    expect(batchIndexes(db)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(settledBatchIndexes(db, null)).toEqual([0, 1, 2, 3]);
   });
 
-  it("keeps the peers of a failing batch in a wide wave and retries only that batch", async () => {
+  it("replays an old-shape begin output as waves of four", async () => {
+    // A `begin-judgement` output stored before the row counts existed has none.
+    const db = database(9);
+    (
+      db.beginSourcingRunEvaluation as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({ batchCount: 9, outcome: "claimed", runId: ids.run });
+    const judge = {
+      judge: vi
+        .fn()
+        .mockResolvedValue(failed("provider_credits_exhausted", false)),
+    };
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(batchIndexes(db)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("does not trust stored row counts that do not match the batches", async () => {
+    const db = database(9);
+    (
+      db.beginSourcingRunEvaluation as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({
+      batchCount: 9,
+      batchRowCounts: [1, 1],
+      outcome: "claimed",
+      runId: ids.run,
+    });
+    const judge = {
+      judge: vi
+        .fn()
+        .mockResolvedValue(failed("provider_credits_exhausted", false)),
+    };
+
+    await workflow(db, judge).execute({ events: [event()] });
+
+    expect(batchIndexes(db)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("keeps the peers of a failing batch in a wave and retries only that batch", async () => {
     const db = database(
-      12,
-      Array.from({ length: 12 }, () => 5),
+      4,
+      Array.from({ length: 4 }, () => 5),
     );
     const judge = {
       judge: vi
         .fn()
         .mockImplementation((request: { rows: readonly unknown[] }) =>
           Promise.resolve(
-            /batch-3\b/u.test(JSON.stringify(request.rows))
+            /batch-2\b/u.test(JSON.stringify(request.rows))
               ? failed("provider_timeout", true)
               : met,
           ),
@@ -411,17 +432,32 @@ describe("evaluate-sourcing-run-v1", () => {
     const result = await workflow(db, judge).execute({ events: [event()] });
 
     expect(result.error).toBeUndefined();
-    expect(result.result).toMatchObject({ outcome: "failed", scoredCount: 11 });
-    expect(settledBatchIndexes(db, null)).toEqual([
-      0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11,
-    ]);
-    expect(settledBatchIndexes(db, "provider_timeout")).toEqual([3]);
+    expect(result.result).toMatchObject({ outcome: "failed", scoredCount: 3 });
+    expect(settledBatchIndexes(db, null)).toEqual([0, 1, 3]);
+    expect(settledBatchIndexes(db, "provider_timeout")).toEqual([2]);
     const settlements = (
       db.settleSourcingJudgementBatch as ReturnType<typeof vi.fn>
     ).mock.calls as [{ batchIndex: number }][];
     expect(
-      settlements.filter(([command]) => command.batchIndex === 3),
+      settlements.filter(([command]) => command.batchIndex === 2),
     ).toHaveLength(3);
+  });
+
+  it("declares step concurrency of four per Role and eight overall", () => {
+    const fn = createEvaluateSourcingRun(
+      new Inngest({ id: "evaluate-sourcing-run-config-test", isDev: true }),
+      database(1),
+      { judge: vi.fn() },
+    );
+    const concurrency = (
+      fn as unknown as {
+        opts: { concurrency: readonly { key?: string; limit: number }[] };
+      }
+    ).opts.concurrency;
+    expect(concurrency).toEqual([
+      { limit: 8 },
+      { key: "event.data.roleId", limit: 4 },
+    ]);
   });
 
   it("waits for an active claim before finalizing its complete run", async () => {

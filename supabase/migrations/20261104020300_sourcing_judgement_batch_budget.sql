@@ -18,19 +18,19 @@ set search_path = '';
 -- not touched, and neither are the prompt, the output schema or the model.
 --
 -- The door passes a 32,000-character budget (about 8,000 tokens) and the
--- table's 25-row cap. A row without profile text is estimated at 600
--- characters, so 25 of them stay under the budget and a Crust run still cuts
--- at 25 rows.
+-- table's 25-row cap. A Crust row is estimated at 600 characters, so 25 of
+-- them stay under the budget and a Crust run still cuts at 25 rows. An Exa row
+-- adds its profileText and a flat 1,000-character allowance for the employer
+-- description the evaluation reads for every Exa row.
 --
 -- The replaced door body is the 20260930 definition plus the Exa judging-turn
 -- write that 20261031000400 patched into it.
 --
--- Smaller batches would cost extra waves at a fixed wave size of four, so the
--- worker sizes each wave by the rows its batches hold. It reads those counts
--- from the durable batch rows through load_sourcing_judgement_batch_plan,
+-- The worker sizes each wave from the rows its batches hold. It reads those
+-- counts from the durable batch rows through load_sourcing_judgement_batch_plan,
 -- which only the worker calls. A worker build that calls it needs this
 -- revision, so only WORKER_MIN_SCHEMA_REVISION moves; older workers keep
--- scoring waves of four and the ledger floor stays.
+-- their own wave sizing and the ledger floor stays.
 -- ---------------------------------------------------------------------------
 
 create function private.plan_sourcing_judgement_batches(
@@ -62,10 +62,10 @@ begin
   for cohort_row in
     select rr.id,
       structured_allowance + case
-        when ps.profile_json ->> 'profileText' is null then 0
-        else pg_catalog.length(ps.profile_json ->> 'profileText')
-          + employer_description_allowance
-      end as estimated_characters
+        when ps.profile_json ->> 'schemaVersion' = '5'
+          then employer_description_allowance else 0
+      end + coalesce(pg_catalog.length(ps.profile_json ->> 'profileText'), 0)
+        as estimated_characters
     from app.sourcing_run_results rr
     left join app.person_profile_snapshots ps on ps.id = rr.profile_snapshot_id
     where rr.sourcing_run_id = p_run_id
@@ -90,7 +90,7 @@ end
 $function$;
 
 comment on function private.plan_sourcing_judgement_batches(uuid, text, integer, integer) is
-  'PRO-510. Internal helper of begin_sourcing_run_evaluation_unchecked, no grant. Assigns a run''s cohort rows of one eligibility, in provider_rank then id order, to contiguous batches: a batch closes when the next row would push its estimated input past p_character_budget or when it holds p_row_cap rows. A row estimates 600 characters of structure plus, when its profile carries profileText, that text and a flat 1,000-character employer-description allowance. A single row over the budget gets its own batch, so no row is dropped.';
+  'PRO-510. Internal helper of begin_sourcing_run_evaluation_unchecked, no grant. Assigns a run''s cohort rows of one eligibility, in provider_rank then id order, to contiguous batches: a batch closes when the next row would push its estimated input past p_character_budget or when it holds p_row_cap rows. A row estimates 600 characters of structure, plus its profileText length, plus a flat 1,000-character employer-description allowance when its profile is an Exa one (schemaVersion 5), because the evaluation reads a current-employer description for every Exa row. A single row over the budget gets its own batch, so no row is dropped.';
 
 revoke all privileges on function private.plan_sourcing_judgement_batches(uuid, text, integer, integer)
 from public, anon, authenticated, service_role, authenticator,
