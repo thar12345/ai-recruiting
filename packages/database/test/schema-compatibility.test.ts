@@ -527,6 +527,13 @@ describe("schema compatibility", () => {
     // Full regeneration adds an operator door and preserves worker result shapes;
     // existing runtimes understand its manual-refresh job, so no floor moves.
     // Operator launch recovery is additive; deployed runtimes retain their existing floor.
+    // The once-per-call suppression revision replaces two web-only reads with
+    // the same signatures and result shapes and raises the planner cost of two
+    // normalisers, so only the head moves.
+    // The page-scoped Candidates read replaces a web-only door in place with the
+    // same signature, rows and counts, so only the head moves.
+    // The persist chunk suppression revision replaces a function with the same
+    // signature and result shape, so only the head moves.
     // The judgement batch budget replaces a function with the same signature
     // and the same result and adds an internal helper only the database calls,
     // so only the head moves.
