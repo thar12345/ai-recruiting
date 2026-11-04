@@ -410,7 +410,12 @@ function SubmitForm({
     );
     if (!mounted.current) return;
     if (state.status === "loaded") {
-      setCardPreview({ card: state.card, status: "loaded" });
+      setCardPreview({
+        card: state.card,
+        imageChecks: state.imageChecks,
+        status: "loaded",
+        transcript: state.transcript,
+      });
     } else if (
       state.status === "stale" ||
       (state.status === "error" && state.code === "not_found")

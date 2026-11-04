@@ -10,11 +10,15 @@ import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
+import { slackCardImageChecker } from "@/server/slack-card-image-check";
 
 import { toSubmitNoteDraftState } from "./submit-note-draft";
 import {
   submitNoteMaxLength,
   type LoadSubmitCardPreviewActionState,
+  type SubmitCardImageVerdict,
+  type SubmitCardPreview,
+  type SubmitTranscriptPreview,
   type LoadSubmitNoteDraftStateActionState,
   type RequestSubmitNoteDraftActionState,
   type SubmitFromTriageActionState,
@@ -133,7 +137,14 @@ export async function loadSubmitCardPreviewAction(
   const parsed = z.guid().safeParse(conversationId);
   if (!parsed.success) return refused("not_found");
 
-  return runTriageCommand<LoadSubmitCardPreviewActionState>(
+  const state = await runTriageCommand<
+    | Exclude<LoadSubmitCardPreviewActionState, { status: "loaded" }>
+    | Readonly<{
+        card: SubmitCardPreview;
+        status: "read";
+        transcript: SubmitTranscriptPreview;
+      }>
+  >(
     member,
     "load_card_preview",
     async (database, actor) => {
@@ -145,7 +156,8 @@ export async function loadSubmitCardPreviewAction(
         case "loaded":
           return Object.freeze({
             card: result.card,
-            status: "loaded" as const,
+            status: "read" as const,
+            transcript: result.transcript,
           });
         case "thread_unmatched":
           return stale;
@@ -158,6 +170,29 @@ export async function loadSubmitCardPreviewAction(
     },
     refused("unavailable"),
   );
+  if (state.status !== "read") return state;
+  // Outside the database command: the images are checked over the network.
+  const { employerLogoUrl, photoUrl } = state.card.presentation;
+  const [photo, logo] = await Promise.all([
+    photoUrl === null ? null : checkCardImage(photoUrl),
+    employerLogoUrl === null ? null : checkCardImage(employerLogoUrl),
+  ]);
+  return Object.freeze({
+    card: state.card,
+    imageChecks: Object.freeze({ logo, photo }),
+    status: "loaded" as const,
+    transcript: state.transcript,
+  });
+}
+
+async function checkCardImage(
+  imageUrl: string,
+): Promise<SubmitCardImageVerdict> {
+  try {
+    return await slackCardImageChecker.check(imageUrl);
+  } catch {
+    return "unverified";
+  }
 }
 
 type ComplaintRefusal = Extract<

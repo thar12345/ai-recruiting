@@ -1222,9 +1222,13 @@ export async function seedProfileSnapshotWithVisuals(
       headline: { value: headline },
     });
     await owner.query(
-      `insert into app.company_facts (provider_company_id, name, logo_url)
-       values ($1::bigint, $2::text, $3::text)`,
-      [providerCompanyId, visuals.employerName, visuals.employerLogoUrl],
+      `insert into app.company_facts (provider, provider_company_id, name, logo_url)
+       values ('crust', $1::text, $2::text, $3::text)`,
+      [
+        String(providerCompanyId),
+        visuals.employerName,
+        visuals.employerLogoUrl,
+      ],
     );
     const snapshotId = randomUUID();
     await owner.query(
@@ -1254,6 +1258,52 @@ export async function seedProfileSnapshotWithVisuals(
   return Object.freeze({ ...visuals, providerCompanyId });
 }
 
+/**
+ * An earlier outreach step as the sending provider records it: a whole HTML
+ * document from the thread's own mailbox. No producer writes a historical
+ * provider body, so the migrator inserts it, as prepareReplyableThread does.
+ */
+export async function seedOutboundEmail(
+  conversationId: string,
+  html: string,
+  daysAgo: number,
+): Promise<void> {
+  const scope = threadScopes.get(conversationId);
+  if (scope === undefined) {
+    throw new Error("Outbound history needs a thread this worker created");
+  }
+  await withMigrator(async (owner) => {
+    const inserted = await owner.query(
+      `insert into app.messages (
+         id, conversation_id, company_id, role_id, candidacy_id, person_id,
+         channel, direction, sender_actor_kind, sender_sending_inbox_id,
+         sender_provider_connection_id, subject, body_text, body_html,
+         provider_connection_id, delivery_status, occurred_at)
+       select $1::uuid, conversation.id, conversation.company_id,
+         conversation.role_id, conversation.candidacy_id, $2::uuid, 'email',
+         'outbound', 'provider', inbox.id, $3::uuid, 'quick one', $4::text,
+         $4::text, $3::uuid, 'delivered',
+         now() - make_interval(days => $5::integer)
+         from app.conversations as conversation
+         join app.sending_inboxes as inbox
+           on inbox.email = $6::text
+        where conversation.id = $7::uuid`,
+      [
+        randomUUID(),
+        scope.person_id,
+        scope.provider_connection_id,
+        html,
+        daysAgo,
+        scope.mailbox_address,
+        conversationId,
+      ],
+    );
+    if (inserted.rowCount !== 1) {
+      throw new Error("Synthetic outbound email was not recorded");
+    }
+  });
+}
+
 /** The stored logo and each submission's removal choice, oldest first. */
 export async function readCardLogoState(
   conversationId: string,
@@ -1264,8 +1314,8 @@ export async function readCardLogoState(
       (
         await owner.query<{ logo_url: string | null }>(
           `select logo_url from app.company_facts
-            where provider_company_id = $1::bigint`,
-          [providerCompanyId],
+            where provider = 'crust' and provider_company_id = $1::text`,
+          [String(providerCompanyId)],
         )
       ).rows,
       "company facts",

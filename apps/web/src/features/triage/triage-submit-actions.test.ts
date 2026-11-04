@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   inboxEnabled: vi.fn(),
   loadMessageDraftState: vi.fn(),
+  checkImage: vi.fn(),
   loadTriageSubmissionCardPreview: vi.fn(),
   logError: vi.fn(),
   refresh: vi.fn(),
@@ -31,6 +32,9 @@ vi.mock("@/lib/auth/require-member", () => ({
 }));
 vi.mock("@/observability", () => ({
   webLogger: { error: mocks.logError, warn: vi.fn() },
+}));
+vi.mock("@/server/slack-card-image-check", () => ({
+  slackCardImageChecker: { check: mocks.checkImage },
 }));
 vi.mock("@/server/a2-outbox-wake", () => ({
   scheduleCommittedOutboxWake: mocks.scheduleWake,
@@ -535,21 +539,61 @@ describe("loadSubmitCardPreviewAction", () => {
     roleTitle: "Sr SDR",
   });
 
-  it("reads the card for the server's actor and refreshes nothing", async () => {
+  const transcript = Object.freeze({
+    formatterVersion: 2,
+    lines: [
+      {
+        at: "2026-11-02T09:00:00+00:00",
+        author: "Dana Fox",
+        body: "Sounds good.",
+        direction: "inbound",
+      },
+    ],
+  });
+
+  it("reads the card and thread for the server's actor, then checks its images", async () => {
     mocks.loadTriageSubmissionCardPreview.mockResolvedValue({
       card,
       outcome: "loaded",
+      transcript,
+    });
+    mocks.checkImage.mockImplementation(async (imageUrl: string) => {
+      // The database handle is closed before any image is fetched.
+      expect(mocks.close).toHaveBeenCalledOnce();
+      return imageUrl === card.presentation.photoUrl ? "accepted" : "refused";
     });
     expect(await loadSubmitCardPreviewAction(conversationId)).toEqual({
       card,
+      imageChecks: { logo: "refused", photo: "accepted" },
       status: "loaded",
+      transcript,
     });
     expect(mocks.loadTriageSubmissionCardPreview).toHaveBeenCalledWith({
       actor,
       conversationId,
     });
-    expect(mocks.close).toHaveBeenCalledOnce();
+    expect(mocks.checkImage.mock.calls).toEqual([
+      [card.presentation.photoUrl],
+      [card.presentation.employerLogoUrl],
+    ]);
     expectNotRefreshed();
+  });
+
+  it("checks no image a card does not have, and reads a thrown check as unverified", async () => {
+    mocks.loadTriageSubmissionCardPreview.mockResolvedValue({
+      card: {
+        ...card,
+        presentation: { ...card.presentation, employerLogoUrl: null },
+      },
+      outcome: "loaded",
+      transcript,
+    });
+    mocks.checkImage.mockRejectedValue(new Error("socket hang up"));
+    expect(await loadSubmitCardPreviewAction(conversationId)).toMatchObject({
+      imageChecks: { logo: null, photo: "unverified" },
+      status: "loaded",
+    });
+    expect(mocks.checkImage).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -561,6 +605,7 @@ describe("loadSubmitCardPreviewAction", () => {
     mocks.loadTriageSubmissionCardPreview.mockResolvedValue({ outcome });
     expect(await loadSubmitCardPreviewAction(conversationId)).toEqual(state);
     expectNotRefreshed();
+    expect(mocks.checkImage).not.toHaveBeenCalled();
   });
 
   it.each([["thread"], [null], [{ conversationId }]])(

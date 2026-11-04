@@ -5,9 +5,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   composeSubmitCardPreview,
+  composeSubmitThreadPreview,
   readMrkdwn,
+  submitCardImages,
 } from "./submit-card-preview-model";
-import type { SubmitCardPreview } from "./triage-action-state";
+import type {
+  SubmitCardImageChecks,
+  SubmitCardPreview,
+} from "./triage-action-state";
 
 const card: SubmitCardPreview = Object.freeze({
   candidateName: "Dana Fox",
@@ -23,11 +28,136 @@ const card: SubmitCardPreview = Object.freeze({
 });
 
 const reference = { actionReference: "preview", nonce: "preview" };
+const both = { logo: true, photo: true };
+const photoOnly = { logo: false, photo: true };
+const accepted: SubmitCardImageChecks = { logo: "accepted", photo: "accepted" };
+const none = new Set<"logo" | "photo">();
+
+describe("submitCardImages", () => {
+  it("sends both images Slack is expected to load", () => {
+    expect(submitCardImages(card, accepted, false, none)).toStrictEqual({
+      dropped: false,
+      sent: both,
+      unverified: false,
+    });
+  });
+
+  it("never sends a removed logo, and keeps the photo", () => {
+    expect(submitCardImages(card, accepted, true, none).sent).toStrictEqual(
+      photoOnly,
+    );
+  });
+
+  it.each([
+    ["the logo is refused by its host", { ...accepted, logo: "refused" }, none],
+    [
+      "the photo is refused by its host",
+      { ...accepted, photo: "refused" },
+      none,
+    ],
+    ["the logo did not load here", accepted, new Set(["logo"] as const)],
+  ] as const)(
+    "drops both images, as delivery's retry does, when %s",
+    (_name, checks, failedHere) => {
+      expect(submitCardImages(card, checks, false, failedHere)).toStrictEqual({
+        dropped: true,
+        sent: { logo: false, photo: false },
+        unverified: false,
+      });
+    },
+  );
+
+  it("keeps the photo once a refused logo is removed", () => {
+    expect(
+      submitCardImages(card, { ...accepted, logo: "refused" }, true, none),
+    ).toStrictEqual({ dropped: false, sent: photoOnly, unverified: false });
+  });
+
+  it("says an image is unverified without hiding it", () => {
+    expect(
+      submitCardImages(card, { ...accepted, photo: "unverified" }, false, none),
+    ).toStrictEqual({ dropped: false, sent: both, unverified: true });
+  });
+});
+
+describe("composeSubmitThreadPreview", () => {
+  const lines = [
+    {
+      at: "2026-10-28T09:00:00+00:00",
+      author: "Rohit Shenoy",
+      body: "<p>Hi Kyle,</p><p>Quick note.</p>",
+      direction: "outbound" as const,
+    },
+    {
+      at: "2026-11-02T18:30:00+00:00",
+      author: "Kyle Rodrigo",
+      body: "Sounds good.\n\nOn Tue, Rohit wrote:\n> Hi Kyle",
+      direction: "inbound" as const,
+    },
+  ];
+
+  it("dates the thread as of now and each line in UTC, as delivery does", () => {
+    const [first] = composeSubmitThreadPreview(
+      { formatterVersion: 2, lines },
+      "Kyle Rodrigo",
+      "2026-11-04T23:59:00-05:00",
+    );
+    expect(first?.blocks[0]).toStrictEqual({
+      elements: [
+        {
+          text: "*Email thread with Kyle Rodrigo, as of Nov 5, 2026*",
+          type: "mrkdwn",
+        },
+      ],
+      type: "context",
+    });
+    expect(first?.blocks[2]).toStrictEqual({
+      text: { text: "*Rohit Shenoy* · *Oct 28, 2026*", type: "mrkdwn" },
+      type: "section",
+    });
+  });
+
+  it("passes raw bodies through version 2 and cleans them in version 3", () => {
+    const [version2] = composeSubmitThreadPreview(
+      { formatterVersion: 2, lines },
+      "Kyle Rodrigo",
+      "2026-11-04T12:00:00Z",
+    );
+    expect(JSON.stringify(version2?.blocks)).toContain("<p>Hi Kyle,</p>");
+    const [version3] = composeSubmitThreadPreview(
+      { formatterVersion: 3, lines },
+      "Kyle Rodrigo",
+      "2026-11-04T12:00:00Z",
+    );
+    const text = JSON.stringify(version3?.blocks);
+    expect(text).not.toContain("<p>");
+    expect(text).toContain("Hi Kyle,");
+    expect(version3?.blocks.some((block) => block.type === "rich_text")).toBe(
+      true,
+    );
+  });
+
+  it("splits a long thread into the messages delivery would post", () => {
+    const long = Array.from({ length: 6 }, (_, index) => ({
+      ...lines[0]!,
+      body: `${"x".repeat(1_500)} ${index}`,
+    }));
+    const replies = composeSubmitThreadPreview(
+      { formatterVersion: 2, lines: long },
+      "Kyle Rodrigo",
+      "2026-11-04T12:00:00Z",
+    );
+    expect(replies.length).toBeGreaterThan(1);
+    for (const reply of replies) {
+      expect(reply.text.length).toBeLessThanOrEqual(4_000);
+    }
+  });
+});
 
 describe("composeSubmitCardPreview", () => {
   it("is the delivery composer's card for the stored note", () => {
     const note = "  ## Why they fit\n- Built outbound at Plaid.  ";
-    const { blocks } = composeSubmitCardPreview(card, note, false);
+    const { blocks } = composeSubmitCardPreview(card, note, both);
     expect(blocks).toStrictEqual(
       composeSubmissionCard(
         { ...card, note: note.trim(), presentation: card.presentation },
@@ -37,8 +167,8 @@ describe("composeSubmitCardPreview", () => {
   });
 
   it("drops only the logo when the Member removes it", () => {
-    const kept = composeSubmitCardPreview(card, "Note.", false).blocks;
-    const removed = composeSubmitCardPreview(card, "Note.", true).blocks;
+    const kept = composeSubmitCardPreview(card, "Note.", both).blocks;
+    const removed = composeSubmitCardPreview(card, "Note.", photoOnly).blocks;
     expect(removed[2]).toStrictEqual({
       elements: [{ text: "Plaid", type: "mrkdwn" }],
       type: "context",
@@ -60,7 +190,7 @@ describe("composeSubmitCardPreview", () => {
     const { blocks, noteBlocks } = composeSubmitCardPreview(
       card,
       decomposed,
-      false,
+      both,
     );
     expect(blocks[noteBlocks[0]]).toMatchObject({
       text: { text: "José" },
@@ -85,7 +215,7 @@ describe("composeSubmitCardPreview", () => {
     const { blocks, noteBlocks } = composeSubmitCardPreview(
       value,
       "One note.",
-      false,
+      both,
     );
     expect(noteBlocks).toStrictEqual(range);
     expect(blocks[noteBlocks[0]]).toMatchObject({
@@ -95,7 +225,7 @@ describe("composeSubmitCardPreview", () => {
 
   it("locates a long note that the composer splits into sections", () => {
     const note = `${"word ".repeat(700)}\n${"more ".repeat(200)}`;
-    const { blocks, noteBlocks } = composeSubmitCardPreview(card, note, false);
+    const { blocks, noteBlocks } = composeSubmitCardPreview(card, note, both);
     expect(noteBlocks).toStrictEqual([3, 5]);
     expect(blocks.at(-1)).toMatchObject({ type: "actions" });
   });

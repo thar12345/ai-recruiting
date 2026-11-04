@@ -1,9 +1,14 @@
 import {
   composeSubmissionCard,
+  composeSubmissionTranscript,
   type SlackBlock,
 } from "@provena/integrations/slack/compose";
 
-import type { SubmitCardPreview } from "./triage-action-state";
+import type {
+  SubmitCardImageChecks,
+  SubmitCardPreview,
+  SubmitTranscriptPreview,
+} from "./triage-action-state";
 
 /**
  * The pending card exactly as delivery composes it. The buttons need an
@@ -21,18 +26,62 @@ export type SubmitCardPreviewModel = Readonly<{
   noteBlocks: readonly [number, number];
 }>;
 
+export type SubmitCardImages = Readonly<{
+  /** Slack will be given these images. */
+  sent: Readonly<{ logo: boolean; photo: boolean }>;
+  /**
+   * Slack is expected to refuse one of them, so delivery posts the card again
+   * without the photo and the logo: the preview draws that card.
+   */
+  dropped: boolean;
+  /** An image whose host could not be asked; Slack may still refuse it. */
+  unverified: boolean;
+}>;
+
 /**
- * The note is trimmed and NFC-normalized as Submit stores it. A removed logo
- * leaves the employer name, as the frozen presentation does.
+ * Which images the delivered card carries. A removed logo is never sent. One
+ * refused image, by its host's answer or because it did not load here, makes
+ * Slack refuse the card, and delivery then sends it without both images.
+ */
+export function submitCardImages(
+  card: SubmitCardPreview,
+  checks: SubmitCardImageChecks,
+  employerLogoRemoved: boolean,
+  failedHere: ReadonlySet<"logo" | "photo">,
+): SubmitCardImages {
+  const offered = {
+    logo: card.presentation.employerLogoUrl !== null && !employerLogoRemoved,
+    photo: card.presentation.photoUrl !== null,
+  };
+  const refused = (role: "logo" | "photo") =>
+    offered[role] && (checks[role] === "refused" || failedHere.has(role));
+  const dropped = refused("logo") || refused("photo");
+  return Object.freeze({
+    dropped,
+    sent: Object.freeze(
+      dropped ? { logo: false, photo: false } : { ...offered },
+    ),
+    unverified:
+      !dropped &&
+      ((offered.logo && checks.logo === "unverified") ||
+        (offered.photo && checks.photo === "unverified")),
+  });
+}
+
+/**
+ * The note is trimmed and NFC-normalized as Submit stores it. A removed or
+ * dropped image leaves the employer name, as delivery does.
  */
 export function composeSubmitCardPreview(
   card: SubmitCardPreview,
   note: string,
-  employerLogoRemoved: boolean,
+  images: SubmitCardImages["sent"],
 ): SubmitCardPreviewModel {
-  const presentation = employerLogoRemoved
-    ? { ...card.presentation, employerLogoUrl: null }
-    : card.presentation;
+  const presentation = {
+    employerLogoUrl: images.logo ? card.presentation.employerLogoUrl : null,
+    employerName: card.presentation.employerName,
+    photoUrl: images.photo ? card.presentation.photoUrl : null,
+  };
   const { blocks } = composeSubmissionCard(
     {
       candidateName: card.candidateName,
@@ -52,6 +101,25 @@ export function composeSubmitCardPreview(
     blocks,
     noteBlocks: [start, blocks.length - 2] as const,
   });
+}
+
+/**
+ * The card thread exactly as delivery posts it, one Slack message per chunk,
+ * dated as of now since the preview is read before Submit.
+ */
+export function composeSubmitThreadPreview(
+  transcript: SubmitTranscriptPreview,
+  candidateName: string,
+  asOf: string,
+): readonly Readonly<{ blocks: readonly SlackBlock[]; text: string }>[] {
+  return composeSubmissionTranscript({
+    asOf,
+    candidateName,
+    formatterVersion: transcript.formatterVersion,
+    lines: transcript.lines,
+  }).map((message) =>
+    typeof message === "string" ? { blocks: [], text: message } : message,
+  );
 }
 
 export type MrkdwnToken =

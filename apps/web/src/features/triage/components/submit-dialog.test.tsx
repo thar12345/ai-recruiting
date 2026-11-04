@@ -208,6 +208,23 @@ const previewCard: SubmitCardPreview = Object.freeze({
 
 const cardCopy = englishMessages.Product.Triage.submit.card;
 
+const previewImageChecks = Object.freeze({
+  logo: "accepted",
+  photo: "accepted",
+} as const);
+
+const previewTranscript = Object.freeze({
+  formatterVersion: 2,
+  lines: [
+    {
+      at: "2026-09-02T09:00:00.000Z",
+      author: "Sarah Chen",
+      body: "Hi Dana, I'm building out the founding team.",
+      direction: "outbound",
+    },
+  ],
+} as const);
+
 const props = {
   onConflict: vi.fn(),
   onOpenChange: vi.fn(),
@@ -259,7 +276,9 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   actions.loadSubmitCardPreviewAction.mockResolvedValue({
     card: previewCard,
+    imageChecks: previewImageChecks,
     status: "loaded",
+    transcript: previewTranscript,
   });
 });
 
@@ -401,6 +420,8 @@ describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
 
   it("offers no logo control when the card has no logo", async () => {
     actions.loadSubmitCardPreviewAction.mockResolvedValue({
+      imageChecks: { ...previewImageChecks, logo: null },
+      transcript: previewTranscript,
       card: {
         ...previewCard,
         presentation: { ...previewCard.presentation, employerLogoUrl: null },
@@ -420,21 +441,30 @@ describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
     ).toBeNull();
   });
 
-  it("keeps the image's place and says so when an image does not load", async () => {
+  it("previews the card Slack gets when the logo does not load, and recovers it by removing the logo", async () => {
     actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
       loaded({ draft: draftA, kind: "idle" }),
     );
+    actions.submitFromTriageAction.mockResolvedValue({
+      status: "submitted",
+      triageLockVersion: 5,
+    });
     const { dialog } = await openDialog();
     const preview = await cardPreview(dialog);
     fireEvent.error(within(preview).getByRole("img", { name: "Plaid logo" }));
     expect(
-      within(preview).getByRole("img", { name: "Plaid logo did not load" }),
-    ).toBeVisible();
+      within(preview).queryByRole("img", { name: "Photo of Dana Fox" }),
+    ).toBeNull();
+    expect(within(preview).getByRole("status")).toHaveTextContent(
+      cardCopy.imagesDropped,
+    );
+    fireEvent.click(
+      within(preview).getByRole("button", { name: cardCopy.removeLogo }),
+    );
     expect(
-      within(preview).getByText(
-        "The Plaid logo did not load here, so Slack may not show it either. You can remove it.",
-      ),
+      within(preview).getByRole("img", { name: "Photo of Dana Fox" }),
     ).toBeVisible();
+    expect(within(preview).queryByText(cardCopy.imagesDropped)).toBeNull();
   });
 
   it("shows loading, then a retryable failure, without blocking the note", async () => {
