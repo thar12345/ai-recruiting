@@ -202,7 +202,7 @@ Live and local, owner-approved only, never in CI. The procedure is the
 - Canaries `pnpm local:ai:canary` and `pnpm local:sourcing:canary` run real
   pipelines in one-shot phases with exclusive-create evidence files chained by
   SHA-256, pinned prompt ids, exact commit and a confirmation flag. The sourcing
-  canary runs the v25 turns (clarify, answers with free text, proposal), then a
+  canary runs the active prompt's (v26) turns (clarify, answers with free text, proposal), then a
   two-variant Exa scan through the real `runSourcingScanPage` over in-memory
   ports in `scripts/local/sourcing-canary-exa-scan.ts`, a Find more
   continuation from the next variant, judgement and a provider-free rescore.

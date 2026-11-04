@@ -185,14 +185,17 @@ turn: `resolve`, `explore_values`, `preview_people`, `find_companies` and
   company lookup of that round and no later round. The round's lookups then run
   concurrently, three at a time, so the gate's spacing and the three admission
   attempts still hold; their results return in the model's call order. A stop
-  that lands after the fence does not recall a lookup already in flight; the
-  closing `drafting_proposal` write finds it. The hosted `web_search` runs
+  that lands after the fence does not recall the rest of that round: the
+  lookups in flight and those still queued dispatch, up to the ten-lookup cap,
+  and the closing `drafting_proposal` write finds the stop. A lookup that
+  throws stops the round from starting more. The hosted `web_search` runs
   inside the OpenAI call and is not fenced before it starts; a round that shows
   the claim gone ends the turn.
-- Each lookup counts against the ten-lookup cap when its call is read, before
-  any of the round awaits, and gives the count back if the gate will not admit
-  it, so parallel calls cannot pass the cap together and only a call that
-  reaches Exa spends a lookup.
+- A lookup counts against the ten-lookup cap in the synchronous step it starts
+  in, before it awaits, so calls running side by side cannot pass the cap
+  together. It gives the count back if the gate will not admit it, so only a
+  call that reaches Exa spends a lookup and a later call of the same round may
+  take its place; a call that starts with the cap full answers `cap_reached`.
 - The caps (ten lookups, two web searches, twelve calls) belong to one attempt.
   A retried turn starts a fresh executor, so its attempts together may spend
   more; the Inngest retry count bounds that.
@@ -207,14 +210,16 @@ turn: `resolve`, `explore_values`, `preview_people`, `find_companies` and
   turns and answers are quoted under `untrustedRequest`.
 - The cards an earlier turn showed reach the model as `cardsShown`, plain text
   rendered by `packages/application/src/sourcing-chat-recent-cards.ts` from the
-  validated component schema. Each turn is bounded at 1,000 characters and all
-  ten together at 3,000, spent from the newest turn backwards; a cut carries a
+  validated component schema. Each turn is bounded at 1,500 characters and all
+  ten together at 6,000 (1,000 and 3,000 under a prompt that names
+  `jobDescriptionCut`, below), spent from the newest turn backwards; a cut carries a
   truncation marker and a turn with no room reads as an omission marker. A
   company's provider id is left out, so the agent still grounds each company it
   puts in a spec with a lookup of the turn. Only a turn pinned to a prompt whose template names `cardsShown` is sent
   it; an older pin gets the input it was written for.
 - A turn pinned to a prompt whose template names `jobDescriptionCut` (v26) is
-  sent a smaller input: once the thread holds a persona the job description is
+  sent a smaller input: its cards are bounded at 1,000 characters a turn and
+  3,000 together, and once the thread holds a persona the job description is
   cut to its first 2,000 characters with a `[cut]` marker and
   `jobDescriptionCut: true`, before a persona exists it is sent whole (bounded
   at 20,000), and each earlier turn's reply is cut at 1,200 characters. Every

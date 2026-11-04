@@ -22,12 +22,24 @@ import {
   type SourcingChatComponent,
 } from "@provena/contracts";
 
-/** The most characters one earlier turn's cards render to. */
-export const recentTurnCardsMaximumLength = 1_000;
+/** How many characters the cards of earlier turns render to: at most
+ * `perTurn` for one turn and `total` for all of them together (ten turns at the
+ * per-turn bound would be several times the total). */
+export type RecentTurnCardsBounds = Readonly<{
+  perTurn: number;
+  total: number;
+}>;
 
-/** The most characters the cards of every earlier turn render to together:
- * ten turns at the per-turn bound would be over three times this. */
-export const recentTurnsCardsMaximumLength = 3_000;
+/** The bounds a turn pinned to a prompt before v26 was written for. */
+export const recentTurnCardsFullBounds: RecentTurnCardsBounds = Object.freeze({
+  perTurn: 1_500,
+  total: 6_000,
+});
+
+/** The bounds of a turn pinned to a prompt that names `jobDescriptionCut`,
+ * which sends the smaller input. */
+export const recentTurnCardsCompactBounds: RecentTurnCardsBounds =
+  Object.freeze({ perTurn: 1_000, total: 3_000 });
 
 export const recentTurnCardsTruncationMarker = "[truncated]";
 export const recentTurnCardsOmittedMarker =
@@ -114,12 +126,13 @@ function truncated(text: string, maximum: number): string {
  * bound with a marker, or null when it shows none. */
 export function renderRecentTurnCards(
   components: readonly SourcingChatComponent[] | null | undefined,
+  bounds: RecentTurnCardsBounds = recentTurnCardsFullBounds,
 ): string | null {
   if (components === null || components === undefined) return null;
   const lines = components.flatMap(renderComponent);
   return lines.length === 0
     ? null
-    : truncated(lines.join("\n"), recentTurnCardsMaximumLength);
+    : truncated(lines.join("\n"), bounds.perTurn);
 }
 
 /**
@@ -131,10 +144,13 @@ export function renderRecentTurnCards(
  */
 export function renderRecentTurnsCards(
   turns: readonly RecentTurnCardsSource[],
+  bounds: RecentTurnCardsBounds = recentTurnCardsFullBounds,
 ): readonly (string | null)[] {
-  const rendered = turns.map((turn) => renderRecentTurnCards(turn.components));
+  const rendered = turns.map((turn) =>
+    renderRecentTurnCards(turn.components, bounds),
+  );
   const result = [...rendered];
-  let remaining = recentTurnsCardsMaximumLength;
+  let remaining = bounds.total;
   for (let index = rendered.length - 1; index >= 0; index -= 1) {
     const text = rendered[index];
     if (text === null || text === undefined) continue;

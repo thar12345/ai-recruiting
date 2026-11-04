@@ -1684,12 +1684,13 @@ export type {
 } from "./sourcing-evidence-warning.ts";
 export {
   readRecentTurnComponents,
-  recentTurnCardsMaximumLength,
+  recentTurnCardsCompactBounds,
+  recentTurnCardsFullBounds,
   recentTurnCardsOmittedMarker,
   recentTurnCardsTruncationMarker,
-  recentTurnsCardsMaximumLength,
   renderRecentTurnCards,
   renderRecentTurnsCards,
+  type RecentTurnCardsBounds,
   type RecentTurnCardsSource,
 } from "./sourcing-chat-recent-cards.ts";
 export {

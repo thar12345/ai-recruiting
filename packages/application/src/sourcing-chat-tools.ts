@@ -360,7 +360,9 @@ const defaultExaRateLimitCooldownMilliseconds = 5_000;
 const sourcingChatCompanyLookupConcurrency = 3;
 
 /** Runs `task` over `items` with at most `limit` in flight, starting them in
- * order, and returns the results in item order. */
+ * order, and returns the results in item order. When a task rejects, no
+ * further item is started (those already in flight settle on their own) and
+ * the rejection is returned, so a failed round does not go on to spend. */
 async function mapWithConcurrency<Item, Result>(
   items: readonly Item[],
   limit: number,
@@ -368,11 +370,17 @@ async function mapWithConcurrency<Item, Result>(
 ): Promise<Result[]> {
   const results = new Array<Result>(items.length);
   let next = 0;
+  let failed = false;
   async function worker(): Promise<void> {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const index = next;
       next += 1;
-      results[index] = await task(items[index]!);
+      try {
+        results[index] = await task(items[index]!);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
     }
   }
   await Promise.all(
@@ -1785,24 +1793,14 @@ export function createSourcingChatToolExecutor(config: {
     }
   }
 
-  /** Reserve one `company_lookup` call before anything awaits: the ten-lookup
-   * cap is checked and taken here, synchronously, so calls dispatched side by
-   * side cannot all pass it. A call refused here (cap, invalid arguments)
-   * spends no lookup and carries the named status the model reads. */
-  function reserveCompanyLookup(
+  /** Read one `company_lookup` call's arguments. A call outside the schema
+   * answers `invalid_arguments` and spends no lookup. */
+  function parseCompanyLookupCall(
     rawArguments: string,
   ): Readonly<
-    | { numResults: number; outcome: "reserved"; query: string }
+    | { numResults: number; outcome: "parsed"; query: string }
     | { outcome: "refused"; output: string }
   > {
-    if (
-      companyLookupsUsedThisTurn >= sourcingChatToolMaximumCompanyLookupsPerTurn
-    ) {
-      return Object.freeze({
-        outcome: "refused" as const,
-        output: toolResultText({ status: "cap_reached" }),
-      });
-    }
     const parsedArguments = companyLookupToolArgumentsSchema.safeParse(
       safeJsonParse(rawArguments),
     );
@@ -1812,22 +1810,31 @@ export function createSourcingChatToolExecutor(config: {
         output: toolResultText({ status: "invalid_arguments" }),
       });
     }
-    companyLookupsUsedThisTurn += 1;
     return Object.freeze({
       numResults: parsedArguments.data.numResults,
-      outcome: "reserved" as const,
+      outcome: "parsed" as const,
       query: parsedArguments.data.query,
     });
   }
 
-  /** Run one reserved lookup. A gate that will not admit it hands the
-   * reservation back, so only a call that reaches the provider spends a
-   * lookup, whatever it returns; it is never retried -- Exa has no
-   * idempotency key, so a call that may have been served is not repeated.
-   * Every refusal is a named status the model reads, never a thrown error. */
+  /** Run one `company_lookup` call. The ten-lookup cap is checked and taken
+   * in the same synchronous step the call starts in, before anything awaits,
+   * so calls running side by side cannot all pass it; a call that finds it
+   * full answers `cap_reached`. A gate that will not admit the call hands the
+   * count back, so only a call that reaches the provider spends a lookup,
+   * whatever it returns, and a later call of the round may take the place.
+   * The call is never retried -- Exa has no idempotency key, so a call that
+   * may have been served is not repeated. Every refusal is a named status the
+   * model reads, never a thrown error. */
   async function companyLookupDispatch(
-    reserved: Readonly<{ numResults: number; query: string }>,
+    lookupCall: Readonly<{ numResults: number; query: string }>,
   ): Promise<string> {
+    if (
+      companyLookupsUsedThisTurn >= sourcingChatToolMaximumCompanyLookupsPerTurn
+    ) {
+      return toolResultText({ status: "cap_reached" });
+    }
+    companyLookupsUsedThisTurn += 1;
     const admission = await admitCompanyLookup();
     if (admission.outcome !== "admitted") {
       companyLookupsUsedThisTurn -= 1;
@@ -1835,7 +1842,7 @@ export function createSourcingChatToolExecutor(config: {
     }
 
     const outcome = await companyLookup.lookup(
-      { numResults: reserved.numResults, query: reserved.query },
+      { numResults: lookupCall.numResults, query: lookupCall.query },
       companyLookupCallContext(),
     );
 
@@ -1916,8 +1923,9 @@ export function createSourcingChatToolExecutor(config: {
    * write, the claim fence, precedes the round's lookups and another ends the
    * round. The lookups then run `sourcingChatCompanyLookupConcurrency` at a
    * time and their results return in the model's call order. A stop that lands
-   * after the fence does not recall a lookup already in flight; the closing
-   * write finds it and no further round starts. */
+   * after the fence does not recall the rest of the round's lookups: those in
+   * flight and those still queued dispatch, up to the ten-lookup cap; the
+   * closing write finds the stop and no further round starts. */
   async function executeRoundV6(
     calls: readonly SourcingChatToolCall[],
   ): Promise<SourcingChatToolExecutorResult> {
@@ -1943,16 +1951,16 @@ export function createSourcingChatToolExecutor(config: {
         outputTexts.push(toolResultText({ status: "invalid_arguments" }));
         continue;
       }
-      const reservation = reserveCompanyLookup(call.rawArguments);
-      if (reservation.outcome === "refused") {
-        outputTexts.push(reservation.output);
+      const parsed = parseCompanyLookupCall(call.rawArguments);
+      if (parsed.outcome === "refused") {
+        outputTexts.push(parsed.output);
         continue;
       }
       outputTexts.push("");
       dispatches.push({
         index,
-        numResults: reservation.numResults,
-        query: reservation.query,
+        numResults: parsed.numResults,
+        query: parsed.query,
       });
     }
 

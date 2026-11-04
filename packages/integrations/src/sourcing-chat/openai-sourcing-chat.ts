@@ -1,6 +1,8 @@
 import "server-only";
 
 import {
+  recentTurnCardsCompactBounds,
+  recentTurnCardsFullBounds,
   renderRecentTurnsCards,
   zodIssuesToFailureIssues,
   type SourcingChatAgentOutcome,
@@ -524,11 +526,14 @@ function answerLines(request: SourcingChatAgentRequest["answers"]) {
 function searchProviderChatInput(request: SourcingChatAgentRequest): string {
   // The turn is pinned to the prompt it was requested under, and only a prompt
   // that names `cardsShown` is sent it, and only one that names
-  // `jobDescriptionCut` is sent the cut input: an older pin gets the input it
-  // was written for, byte for byte.
+  // `jobDescriptionCut` is sent the cut input and the compact card bounds: an
+  // older pin gets the input it was written for, byte for byte.
   const cutsInput = request.promptTemplate.includes("jobDescriptionCut");
   const cards = request.promptTemplate.includes("cardsShown")
-    ? renderRecentTurnsCards(request.recentTurns)
+    ? renderRecentTurnsCards(
+        request.recentTurns,
+        cutsInput ? recentTurnCardsCompactBounds : recentTurnCardsFullBounds,
+      )
     : request.recentTurns.map(() => null);
   const recentTurnsWithCards = request.recentTurns.map((turn, index) => ({
     cards: cards[index] ?? null,
