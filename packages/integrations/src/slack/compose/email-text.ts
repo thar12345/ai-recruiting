@@ -2,11 +2,13 @@ import { splitTriageQuotedText } from "@provena/domain";
 import { parseFragment, type DefaultTreeAdapterMap } from "parse5";
 
 type HtmlNode = DefaultTreeAdapterMap["node"];
+type Output = { text: string };
 const omitted = new Set(["head", "script", "style", "template", "title"]);
-const blocks = new Set([
+// Mail clients draw one line per `div` and margins around paragraphs and
+// lists, so `div` breaks a line while these leave a blank line.
+const paragraphs = new Set([
   "address",
   "article",
-  "div",
   "footer",
   "h1",
   "h2",
@@ -22,37 +24,94 @@ const blocks = new Set([
   "pre",
   "section",
   "table",
-  "tr",
   "ul",
 ]);
+const lines = new Set(["div", "tr"]);
 
-function renderHtml(node: HtmlNode): string {
-  if (node.nodeName === "#text" && "value" in node)
-    return node.value.replace(/[\t\r\n ]+/gu, " ");
-  if (!("childNodes" in node)) return "";
-  if ("tagName" in node && omitted.has(node.tagName)) return "";
-  const text = node.childNodes.map(renderHtml).join("");
-  if (!("tagName" in node)) return text;
-  if (node.tagName === "br") return "\n";
-  if (node.tagName === "li") return `\n• ${text.trim()}\n`;
-  if (node.tagName === "blockquote")
-    return `\n\n${text
-      .trim()
-      .split("\n")
-      .map((line) => `> ${line}`)
-      .join("\n")}\n\n`;
-  if (node.tagName === "a") {
+function append(out: Output, text: string) {
+  // Collapsed whitespace never starts a line or doubles a space.
+  out.text +=
+    text.startsWith(" ") && (out.text === "" || /[\n ]$/u.test(out.text))
+      ? text.slice(1)
+      : text;
+}
+
+function breakLine(out: Output) {
+  out.text = out.text.replace(/ +$/u, "");
+  if (out.text !== "" && !out.text.endsWith("\n")) out.text += "\n";
+}
+
+function breakParagraph(out: Output) {
+  breakLine(out);
+  if (out.text !== "" && !out.text.endsWith("\n\n")) out.text += "\n";
+}
+
+function renderChildren(node: HtmlNode): string {
+  const out = { text: "" };
+  if ("childNodes" in node)
+    for (const child of node.childNodes) renderHtml(child, out);
+  return out.text.trim();
+}
+
+function renderHtml(node: HtmlNode, out: Output) {
+  if (node.nodeName === "#text" && "value" in node) {
+    append(out, node.value.replace(/[\t\r\n ]+/gu, " "));
+    return;
+  }
+  if (!("childNodes" in node)) return;
+  if (!("tagName" in node)) {
+    for (const child of node.childNodes) renderHtml(child, out);
+    return;
+  }
+  const tag = node.tagName;
+  if (omitted.has(tag)) return;
+  if (tag === "br") {
+    out.text = out.text.replace(/ +$/u, "") + "\n";
+    return;
+  }
+  if (tag === "li") {
+    breakLine(out);
+    append(out, `• ${renderChildren(node)}`);
+    breakLine(out);
+    return;
+  }
+  if (tag === "blockquote") {
+    breakParagraph(out);
+    append(
+      out,
+      renderChildren(node)
+        .split("\n")
+        .map((line) => `> ${line}`)
+        .join("\n"),
+    );
+    breakParagraph(out);
+    return;
+  }
+  if (tag === "a") {
+    const text = renderChildren(node);
     const href = node.attrs.find(
       (attribute) => attribute.name === "href",
     )?.value;
-    if (
+    append(
+      out,
       href !== undefined &&
-      /^https?:\/\/[^\s<>]+$/iu.test(href) &&
-      href !== text.trim()
-    )
-      return `${text} (${href})`;
+        /^https?:\/\/[^\s<>]+$/iu.test(href) &&
+        href !== text
+        ? `${text} (${href})`
+        : text,
+    );
+    return;
   }
-  return blocks.has(node.tagName) ? `\n\n${text}\n\n` : text;
+  if ((tag === "td" || tag === "th") && !/(^|\s)$/u.test(out.text))
+    out.text += " ";
+  const block = paragraphs.has(tag)
+    ? breakParagraph
+    : lines.has(tag)
+      ? breakLine
+      : undefined;
+  block?.(out);
+  for (const child of node.childNodes) renderHtml(child, out);
+  block?.(out);
 }
 
 /** Stored attribution evidence stays byte-for-byte intact; only Slack's display is normalized. */
@@ -63,8 +122,8 @@ export function slackEmailText(body: string): string {
       body,
     );
   const text = html
-    ? renderHtml(parseFragment(body))
-        .replace(/[ \t]*\n[ \t]*/gu, "\n")
+    ? renderChildren(parseFragment(body))
+        .replace(/[^\S\n]*\n[^\S\n]*/gu, "\n")
         .replace(/\n{3,}/gu, "\n\n")
         .trim()
     : body;

@@ -108,4 +108,117 @@ describe("readable Slack email transcripts", () => {
           expect(block.text.text.length).toBeLessThanOrEqual(3000);
     }
   });
+  describe("with provider-shaped bodies", () => {
+    const outbound = [
+      '<!DOCTYPE html><html><head><meta charset="utf-8">',
+      "<title>Quick question about the Platform role</title>",
+      "<style>p { margin: 0 }</style></head><body>",
+      "<div>Hi Synthetic,</div>\n<div><br></div>",
+      "<div>I lead hiring at Example Labs. We are building:</div>",
+      "<ul>\n  <li>a <b>data platform</b> for clinics</li>\n  <li><div>an open API</div></li>\n</ul>",
+      '<div>See <a href="https://example.invalid/jobs/42?ref=mail">the role</a>',
+      ' or <a href="https://example.invalid/">https://example.invalid/</a>.</div>',
+      "<div>&nbsp;</div>",
+      "<div>Best,</div><div>Sam Synthetic</div><div>Founder, Example Labs</div>",
+      '<div><a href="mailto:sam@example.invalid">sam@example.invalid</a> | +1 555 0100</div>',
+      "</body></html>",
+    ].join("");
+    const followUp =
+      "<html><head><title>Follow up</title></head><body><p>Hi Synthetic,</p>" +
+      "<p>Following up on my note.<br>Happy to share more.</p>" +
+      "<p>Thanks,<br>Sam</p></body></html>";
+    const gmailReply =
+      '<div dir="ltr"><div>Thanks Sam, this sounds interesting.</div><div>I am free Thursday.</div></div><br>' +
+      '<div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Mon, Oct 26, 2026 at 9:00 AM Sam Synthetic &lt;' +
+      '<a href="mailto:sam@example.invalid">sam@example.invalid</a>&gt; wrote:<br></div>' +
+      '<blockquote class="gmail_quote" style="margin:0 0 0 .8ex"><div>Hi Synthetic,</div>' +
+      "<div>I lead hiring at Example Labs.</div></blockquote></div>";
+    const blockquoteReply =
+      "<html><body><p>Yes, let's talk.</p><p>Synthetic Candidate</p>" +
+      "<blockquote><p>Hi Synthetic,</p><p>Following up.</p></blockquote></body></html>";
+    const wroteReply =
+      "<html><body><p>Yes, let's talk.</p><p>Synthetic Candidate</p>" +
+      "<p>On Tue, Oct 27, 2026, Sam Synthetic wrote:</p>" +
+      "<p>&gt; Hi Synthetic,<br>&gt; Following up.</p></body></html>";
+
+    it("keeps paragraphs, single line breaks, bullets and a compact signature", () => {
+      expect(paragraphs(outbound)).toBe(
+        [
+          "Hi Synthetic,",
+          "",
+          "I lead hiring at Example Labs. We are building:",
+          "",
+          "• a data platform for clinics",
+          "• an open API",
+          "",
+          "See the role (https://example.invalid/jobs/42?ref=mail) or https://example.invalid/.",
+          "",
+          "Best,",
+          "Sam Synthetic",
+          "Founder, Example Labs",
+          "sam@example.invalid | +1 555 0100",
+        ].join("\n"),
+      );
+      expect(paragraphs(followUp)).toBe(
+        "Hi Synthetic,\n\nFollowing up on my note.\nHappy to share more.\n\nThanks,\nSam",
+      );
+    });
+
+    it("omits quoted history in blockquote and attribution forms", () => {
+      expect(paragraphs(gmailReply)).toBe(
+        "Thanks Sam, this sounds interesting.\nI am free Thursday.",
+      );
+      expect(paragraphs(blockquoteReply)).toBe(
+        "Yes, let's talk.\n\nSynthetic Candidate",
+      );
+      expect(paragraphs(wroteReply)).toBe(
+        "Yes, let's talk.\n\nSynthetic Candidate",
+      );
+    });
+
+    it("splits a long thread within Slack limits with no markup or missing-content notice", () => {
+      const sent = [
+        outbound,
+        followUp,
+        gmailReply,
+        blockquoteReply,
+        wroteReply,
+      ];
+      const lines = Array.from({ length: 60 }, (_, index) => ({
+        author: index % 2 === 0 ? "Sam Synthetic" : "Synthetic Candidate",
+        at: "Oct 26",
+        body:
+          index % 7 === 6
+            ? `<p>${"A long paragraph of synthetic outreach text. ".repeat(120)}</p>`
+            : sent[index % sent.length]!,
+      }));
+      const messages = composeReadableTranscriptMessages({
+        candidate: "Synthetic Candidate",
+        date: "Oct 26",
+        lines,
+      });
+      expect(messages.length).toBeGreaterThan(1);
+      const texts = bodies(messages);
+      for (const text of texts) {
+        expect(text.length).toBeLessThanOrEqual(2400);
+        expect(text).not.toMatch(/<\/?[a-z][^>]*>|&nbsp;|&amp;|&gt;/iu);
+        expect(text).not.toContain("Email content is unavailable");
+        expect(text).not.toMatch(/^> /mu);
+      }
+      for (const message of messages) {
+        expect(message.blocks.length).toBeLessThanOrEqual(50);
+        expect(message.text.length).toBeLessThanOrEqual(4000);
+        for (const block of message.blocks) {
+          if (block.type === "section")
+            expect(block.text.text.length).toBeLessThanOrEqual(3000);
+          if (block.type === "context")
+            for (const element of block.elements)
+              if (element.type === "mrkdwn")
+                expect(element.text.length).toBeLessThanOrEqual(2000);
+          if (block.type === "rich_text")
+            expect(block.elements).toHaveLength(1);
+        }
+      }
+    });
+  });
 });
