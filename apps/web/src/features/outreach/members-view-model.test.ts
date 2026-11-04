@@ -1,3 +1,4 @@
+import type { CampaignMembersSnapshot } from "@provena/application";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -716,5 +717,110 @@ describe("Enrichment truth on the row", () => {
         ? view.batches.value[0]?.enrichment
         : undefined,
     ).toBeNull();
+  });
+});
+
+describe("Members Attention tag and bounce acknowledgement", () => {
+  const bounced = (index: number) =>
+    memberFixture(index, { status: "blocked", blockedReason: "email_bounced" });
+  function launched(
+    rows: Parameters<typeof membersSnapshot>[0],
+    acknowledgement?: CampaignMembersSnapshot["bounceAcknowledgement"],
+    archived = false,
+  ) {
+    const snapshot = membersSnapshot(
+      rows,
+      acknowledgement === undefined
+        ? {}
+        : { bounceAcknowledgement: acknowledgement },
+    );
+    return toMembersView(
+      {
+        ...snapshot,
+        base: {
+          ...snapshot.base,
+          campaignStatus: "launched",
+          roleArchived: archived,
+        },
+      },
+      unavailablePool,
+      membersNow,
+      null,
+    );
+  }
+  const token = "9".repeat(64);
+
+  it("offers the rendered token while unacknowledged bounces are the only reason", () => {
+    expect(launched([bounced(1), bounced(2)]).summary).toMatchObject({
+      kind: "members",
+      phase: "attention",
+      acknowledgeBouncesToken: token,
+    });
+  });
+
+  it("keeps Attention without the control while a blocked member exists", () => {
+    expect(
+      launched([
+        bounced(1),
+        memberFixture(2, { status: "blocked", blockedReason: "suppressed" }),
+      ]).summary,
+    ).toMatchObject({ phase: "attention", acknowledgeBouncesToken: null });
+  });
+
+  it("keeps Attention without the control while a failed member exists", () => {
+    const snapshot = membersSnapshot([bounced(1), memberFixture(2)]);
+    const view = toMembersView(
+      {
+        ...snapshot,
+        buckets: { ...snapshot.buckets, still_finding: 0, failed: 1 },
+      },
+      unavailablePool,
+      membersNow,
+      null,
+    );
+    expect(view.summary).toMatchObject({
+      phase: "attention",
+      acknowledgeBouncesToken: null,
+    });
+  });
+
+  it("falls through to In Outreach once every bounce is acknowledged", () => {
+    expect(
+      launched([bounced(1), bounced(2)], {
+        kind: "available",
+        value: { acknowledgedCount: 2, unacknowledgedCount: 0, token: null },
+      }).summary,
+    ).toMatchObject({ phase: "live", acknowledgeBouncesToken: null });
+  });
+
+  it("returns with the control for a bounce after the acknowledgement", () => {
+    expect(
+      launched([bounced(1), bounced(2), bounced(3)], {
+        kind: "available",
+        value: { acknowledgedCount: 2, unacknowledgedCount: 1, token },
+      }).summary,
+    ).toMatchObject({ phase: "attention", acknowledgeBouncesToken: token });
+  });
+
+  it("shows the tag without the control when the acknowledgement is unreadable", () => {
+    expect(
+      launched([bounced(1)], { kind: "unavailable" }).summary,
+    ).toMatchObject({ phase: "attention", acknowledgeBouncesToken: null });
+  });
+
+  it("has no tag and no control without bounces", () => {
+    expect(
+      launched([memberFixture(1, { status: "enrolled" })]).summary,
+    ).toMatchObject({ acknowledgeBouncesToken: null });
+    expect(
+      launched([memberFixture(1, { status: "enrolled" })]).summary,
+    ).not.toMatchObject({ phase: "attention" });
+  });
+
+  it("shows only the archived summary for an archived Role", () => {
+    expect(launched([bounced(1)], undefined, true).summary).toEqual({
+      kind: "archived",
+      total: 1,
+    });
   });
 });

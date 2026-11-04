@@ -4,16 +4,23 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { loadWebServerConfig } from "@provena/config/web-server";
+import { acknowledgeCampaignBounces } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
 import { parseCampaignPublicationRequest } from "@provena/domain";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
-import type { MembersDismissalState } from "./members-action-state";
+import type {
+  BounceAcknowledgementState,
+  MembersDismissalState,
+} from "./members-action-state";
 import type { PublishConfirmationResult } from "./publish-selection-state";
 
 const inputSchema = z.object({ roleId: z.uuid(), batchId: z.uuid() }).strict();
+const bounceInputSchema = z
+  .object({ roleId: z.uuid(), token: z.string().regex(/^[0-9a-f]{64}$/u) })
+  .strict();
 
 /**
  * The public Publish command. The protected M2 function remains the sole
@@ -129,6 +136,60 @@ export async function dismissMembersBatchAction(
       return { status: "error", code: dismissal.outcome };
     revalidatePath(`/roles/${input.data.roleId}/outreach`);
     return { status: "success", batchId: input.data.batchId };
+  } catch {
+    return { status: "error", code: "unavailable" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+}
+
+/**
+ * A Role-wide presentation acknowledgement of the bounces one rendered card
+ * named. It changes no membership, campaign or sending state. A stale token
+ * refreshes the card so a newer bounce is shown rather than hidden.
+ */
+export async function acknowledgeBouncesAction(
+  _previous: BounceAcknowledgementState,
+  formData: FormData,
+): Promise<BounceAcknowledgementState> {
+  const actor = await requireActiveMember();
+  const keys = Array.from(formData.keys()).filter(
+    (key) => !key.startsWith("$ACTION_"),
+  );
+  if (
+    keys.length !== 2 ||
+    keys.some((key) => formData.getAll(key).length !== 1)
+  )
+    return { status: "error", code: "invalid_request" };
+  const input = bounceInputSchema.safeParse(
+    Object.fromEntries(keys.map((key) => [key, formData.get(key)])),
+  );
+  if (!input.success) return { status: "error", code: "invalid_request" };
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    const result = await acknowledgeCampaignBounces(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId: input.data.roleId,
+      token: input.data.token,
+      correlationId: randomUUID(),
+    });
+    const settled =
+      result.outcome === "acknowledged" ||
+      result.outcome === "already_acknowledged";
+    if (settled || result.outcome === "stale") {
+      try {
+        revalidatePath(`/roles/${input.data.roleId}/outreach`);
+      } catch {
+        // A refresh failure cannot undo a committed acknowledgement.
+      }
+    }
+    return settled
+      ? { status: "success" }
+      : { status: "error", code: result.outcome };
   } catch {
     return { status: "error", code: "unavailable" };
   } finally {

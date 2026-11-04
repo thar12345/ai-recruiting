@@ -13,7 +13,7 @@ export function composeTranscriptMessages(
   return chunkTranscript(input);
 }
 
-import { slackEmailText } from "./email-text.ts";
+import { slackEmailText, slackMailClientEmailText } from "./email-text.ts";
 
 import {
   bold,
@@ -101,6 +101,22 @@ export function composeReadableTranscriptMessages(
       lines: input.lines.map((line) => ({
         ...line,
         body: slackEmailText(line.body),
+      })),
+    },
+    true,
+  );
+}
+
+/** Version 4 lays provider HTML out as a mail client draws it; version 3 deliveries keep their chunks. */
+export function composeMailClientTranscriptMessages(
+  input: TranscriptMessagesInput,
+) {
+  return formatTranscript(
+    {
+      ...input,
+      lines: input.lines.map((line) => ({
+        ...line,
+        body: slackMailClientEmailText(line.body),
       })),
     },
     true,
