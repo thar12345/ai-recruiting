@@ -527,7 +527,9 @@ describe("schema compatibility", () => {
     // Full regeneration adds an operator door and preserves worker result shapes;
     // existing runtimes understand its manual-refresh job, so no floor moves.
     // Operator launch recovery is additive; deployed runtimes retain their existing floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104015809");
+    // Dropping three unused Sourcing indexes changes no function, column or
+    // grant, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261104020600");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
