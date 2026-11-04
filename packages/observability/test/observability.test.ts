@@ -8,7 +8,12 @@ import {
   currentObservabilityContext,
   runWithObservabilityContext,
 } from "../src/index.js";
-import { scrubSentryEvent } from "../src/sentry.js";
+import {
+  privateDataCollection,
+  scrubSentryEvent,
+  scrubSentrySpan,
+  scrubSentryTransaction,
+} from "../src/sentry.js";
 
 function captureDestination(lines: string[]): Writable {
   return new Writable({
@@ -157,5 +162,386 @@ describe("Sentry export boundary", () => {
     expect(JSON.stringify(event)).not.toContain("person@example.com");
     expect(JSON.stringify(event)).not.toContain("192.0.2.1");
     expect(JSON.stringify(event)).not.toContain("person-name");
+  });
+
+  it("keeps only allowlisted request headers", () => {
+    const event = scrubSentryEvent({
+      request: {
+        headers: {
+          Accept: "text/html",
+          "Accept-Language": "en",
+          Referer: "https://provena.example/triage?q=synthetic-sender",
+          "User-Agent": "fixture-agent",
+          "x-vercel-ip-city": "Syntheticville",
+          "x-vercel-ip-latitude": "0.0000",
+          "x-vercel-ip-longitude": "0.0000",
+          "x-vercel-ip-postal-code": "00000",
+          "x-vercel-ip-country-region": "SY",
+          "x-vercel-oidc-token": "synthetic-oidc-token",
+        },
+      },
+    });
+
+    expect(event.request.headers).toEqual({
+      Accept: "text/html",
+      "Accept-Language": "en",
+      "User-Agent": "fixture-agent",
+    });
+  });
+
+  it("scrubs URL-like strings in contexts, such as the failed request path", () => {
+    const event = scrubSentryEvent({
+      contexts: {
+        nextjs: {
+          request_path:
+            "/auth/callback?code=synthetic-code&candidate=123e4567-e89b-42d3-a456-426614174000",
+          router_kind: "App Router",
+          router_path: "/roles/[roleId]",
+        },
+        runtime: { name: "node" },
+      },
+    });
+
+    expect(event.contexts).toEqual({
+      nextjs: {
+        request_path: "/auth/callback",
+        router_kind: "App Router",
+        router_path: "/roles/[roleId]",
+      },
+      runtime: { name: "node" },
+    });
+  });
+
+  it("keeps a request breadcrumb's credential path out of an error event", () => {
+    const eventKey = "SYNTHETICeventKEY0123456789abcdefSYNTH";
+    const event = scrubSentryEvent({
+      breadcrumbs: [
+        {
+          category: "http",
+          data: {
+            method: "POST",
+            status_code: 200,
+            url: `https://inn.example.invalid/e/${eventKey}`,
+          },
+          type: "http",
+        },
+        {
+          category: "fetch",
+          data: { url: `/api/records/${eventKey}?token=synthetic` },
+        },
+      ],
+      exception: { values: [{ type: "Error", value: "synthetic failure" }] },
+    });
+
+    expect(event.breadcrumbs).toEqual([
+      {
+        category: "http",
+        data: {
+          method: "POST",
+          status_code: 200,
+          url: "https://inn.example.invalid",
+        },
+        type: "http",
+      },
+      { category: "fetch", data: { url: "/api/records/[id]" } },
+    ]);
+    expect(JSON.stringify(event)).not.toContain(eventKey);
+  });
+
+  it("scrubs the active transaction name an error event carries", () => {
+    const event = scrubSentryEvent({
+      transaction: "/roles/123e4567-e89b-42d3-a456-426614174000?tab=synthetic",
+    });
+
+    expect(event.transaction).toBe("/roles/[id]");
+  });
+
+  it("cuts a query at the end of the string, past whitespace", () => {
+    const event = scrubSentryEvent({
+      request: { url: "https://provena.example/a?q=Synthetic Person#frag" },
+    });
+
+    expect(event.request.url).toBe("https://provena.example/a");
+  });
+
+  it("reduces breadcrumbs to path-only navigation and request metadata", () => {
+    const event = scrubSentryEvent({
+      breadcrumbs: [
+        {
+          category: "navigation",
+          data: {
+            from: "/triage?q=synthetic-sender#top",
+            to: "/roles/123e4567-e89b-42d3-a456-426614174000?tab=synthetic-tab",
+          },
+          timestamp: 1,
+          type: "navigation",
+        },
+        {
+          category: "ui.click",
+          message: 'button[aria-label="LinkedIn profile for Synthetic Person"]',
+          timestamp: 2,
+        },
+        {
+          category: "fetch",
+          data: {
+            method: "POST",
+            status_code: 200,
+            url: "https://provena.example/api/x?token=synthetic-token",
+          },
+          type: "http",
+        },
+        { category: "console", level: "log", message: "synthetic-console" },
+      ],
+    });
+
+    expect(event.breadcrumbs).toEqual([
+      {
+        category: "navigation",
+        data: { from: "/triage", to: "/roles/[id]" },
+        timestamp: 1,
+        type: "navigation",
+      },
+      { category: "ui.click", timestamp: 2 },
+      {
+        category: "fetch",
+        data: {
+          method: "POST",
+          status_code: 200,
+          url: "https://provena.example",
+        },
+        type: "http",
+      },
+      { category: "console", level: "log" },
+    ]);
+  });
+});
+
+describe("Sentry data collection", () => {
+  it("collects no category that would identify a visitor", () => {
+    expect(privateDataCollection).toEqual({
+      cookies: false,
+      databaseQueryData: false,
+      genAI: { inputs: false, outputs: false },
+      graphQL: { document: false, variables: false },
+      httpBodies: [],
+      httpHeaders: false,
+      stackFrameVariables: false,
+      urlQueryParams: false,
+      userInfo: false,
+    });
+  });
+});
+
+describe("Sentry span scrubbing", () => {
+  const selector =
+    'main > button#save.primary[aria-label="Approve Synthetic Person"][title="Synthetic title"]';
+
+  it("neutralises the selector a standalone web-vital span is named after", () => {
+    const scrubbed = scrubSentrySpan({
+      data: {
+        "browser.web_vital.lcp.element": selector,
+        "browser.web_vital.lcp.url":
+          "https://provena.example/avatar.png?sig=synthetic-signature",
+        "cls.source.1": selector,
+        "lcp.element": selector,
+        "lcp.url": "https://provena.example/hero.png?sig=synthetic-signature",
+        "sentry.op": "ui.interaction.click",
+      },
+      description: selector,
+    });
+
+    expect(scrubbed).toEqual({
+      data: {
+        "browser.web_vital.lcp.element": "main > button#save.primary",
+        "browser.web_vital.lcp.url": "https://provena.example",
+        "cls.source.1": "main > button#save.primary",
+        "lcp.element": "main > button#save.primary",
+        "lcp.url": "https://provena.example",
+        "sentry.op": "ui.interaction.click",
+      },
+      description: "main > button#save.primary",
+    });
+    expect(JSON.stringify(scrubbed)).not.toContain("Synthetic");
+    expect(JSON.stringify(scrubbed)).not.toContain("synthetic");
+  });
+
+  it("drops a long-animation-frame script invoker and scrubs its source URL", () => {
+    const scrubbed = scrubSentrySpan({
+      data: {
+        "browser.script.invoker":
+          'IMG[src="https://x.example.invalid/p.png?s=synthetic"].onload',
+        "browser.script.invoker_type": "event-listener",
+        "code.filepath":
+          "https://app.example.com/_next/static/a.js?v=synthetic",
+        "code.function": "handler",
+      },
+      description: "Main UI thread blocked",
+      op: "ui.long-animation-frame",
+    });
+
+    expect(scrubbed.data).toEqual({
+      "browser.script.invoker_type": "event-listener",
+      "code.filepath": "https://app.example.com/_next/static/a.js",
+      "code.function": "handler",
+    });
+  });
+
+  it("scrubs a referer header attribute like any other URL", () => {
+    expect(
+      scrubSentrySpan({
+        data: {
+          "http.request.header.referer":
+            "https://app.example.com/a?q=synthetic",
+        },
+      }).data,
+    ).toEqual({ "http.request.header.referer": "https://app.example.com/a" });
+  });
+
+  it("keeps nothing of an attribute value that contains a closing bracket", () => {
+    const scrubbed = scrubSentrySpan({
+      data: { "lcp.element": 'li > button[aria-label="Remove "x"] Jane Doe"]' },
+      description: 'button[aria-label="Remove "x"] Jane Doe"]',
+    });
+
+    expect(scrubbed.description).toBe("button");
+    expect(scrubbed.data["lcp.element"]).toBe("li > button");
+  });
+
+  it("reduces a cross-origin resource span and an LCP image URL to the origin", () => {
+    const avatar =
+      "https://lh3.example.invalid/a/SYNTHETICavatarTOKEN0123456789";
+    const options = { ownOrigin: "https://app.example.com" };
+
+    expect(
+      scrubSentrySpan(
+        {
+          data: { "server.address": "lh3.example.invalid", "url.full": avatar },
+          description: avatar,
+          op: "resource.img",
+        },
+        options,
+      ),
+    ).toEqual({
+      data: {
+        "server.address": "lh3.example.invalid",
+        "url.full": "https://lh3.example.invalid",
+      },
+      description: "https://lh3.example.invalid",
+      op: "resource.img",
+    });
+    expect(
+      scrubSentrySpan(
+        { data: { "lcp.url": avatar, "browser.web_vital.lcp.url": avatar } },
+        options,
+      ).data,
+    ).toEqual({
+      "browser.web_vital.lcp.url": "https://lh3.example.invalid",
+      "lcp.url": "https://lh3.example.invalid",
+    });
+  });
+
+  it("keeps the templated path of the page's own resources", () => {
+    expect(
+      scrubSentrySpan(
+        {
+          data: {},
+          description:
+            "https://app.example.com/_next/static/chunks/main.js?v=1",
+          op: "resource.script",
+        },
+        { ownOrigin: "https://app.example.com" },
+      ).description,
+    ).toBe("https://app.example.com/_next/static/chunks/main.js");
+  });
+
+  it("drops an unterminated selector attribute and keeps HTTP descriptions", () => {
+    expect(
+      scrubSentrySpan({ data: {}, description: 'a[title="Synthetic cut off' })
+        .description,
+    ).toBe("a");
+    expect(
+      scrubSentrySpan({
+        data: {},
+        description: "GET https://provena.example/api/x?token=synthetic",
+      }).description,
+    ).toBe("GET https://provena.example/api/x");
+  });
+});
+
+describe("Sentry transaction scrubbing", () => {
+  const roleId = "123e4567-e89b-42d3-a456-426614174000";
+
+  it("strips queries and fragments and collapses UUID path segments", () => {
+    const scrubbed = scrubSentryTransaction({
+      contexts: {
+        trace: {
+          data: {
+            "http.fragment": "#private",
+            "http.query": "?email=private",
+            "lcp.element": 'img[alt="Synthetic Person"]',
+            "lcp.url": "https://app.example.com/a.png?sig=synthetic",
+            "url.full": `https://app.example.com/roles/${roleId}?email=private`,
+          },
+          op: "pageload",
+        },
+      },
+      breadcrumbs: [
+        {
+          category: "navigation",
+          data: { to: `/roles/${roleId}?q=private` },
+        },
+      ],
+      request: { url: `https://app.example.com/roles/${roleId}?q=private` },
+      spans: [
+        {
+          data: {
+            "http.query": "?token=private",
+            url: `https://app.example.com/api/roles/${roleId}/export#private`,
+          },
+          description: `GET https://app.example.com/api/roles/${roleId}?token=private`,
+          op: "http.client",
+        },
+        { description: "resource.script", op: "resource.script" },
+      ],
+      transaction: `/roles/${roleId}?tab=private`,
+      user: { email: "person@example.com" },
+    });
+
+    expect(scrubbed).toEqual({
+      breadcrumbs: [{ category: "navigation", data: { to: "/roles/[id]" } }],
+      contexts: {
+        trace: {
+          data: {
+            "lcp.element": "img",
+            "lcp.url": "https://app.example.com",
+            "url.full": "https://app.example.com/roles/[id]",
+          },
+          op: "pageload",
+        },
+      },
+      request: {
+        cookies: undefined,
+        data: undefined,
+        headers: undefined,
+        query_string: undefined,
+        url: "https://app.example.com/roles/[id]",
+      },
+      spans: [
+        {
+          data: { url: "https://app.example.com/api/roles/[id]/export" },
+          description: "GET https://app.example.com/api/roles/[id]",
+          op: "http.client",
+        },
+        { description: "resource.script", op: "resource.script" },
+      ],
+      transaction: "/roles/[id]",
+      user: { email: undefined, ip_address: undefined, username: undefined },
+    });
+  });
+
+  it("leaves a transaction without URLs or spans alone", () => {
+    expect(scrubSentryTransaction({ transaction: "/roles/[roleId]" })).toEqual({
+      transaction: "/roles/[roleId]",
+    });
   });
 });

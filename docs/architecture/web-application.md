@@ -219,9 +219,18 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
   correlation ids, persisted with the command and outbox event.
 - Sentry: `apps/web/src/sentry.server.config.ts` and
   `apps/web/src/instrumentation-client.ts` scrub events and send no default PII.
-  `apps/web/src/instrumentation.ts` registers OpenTelemetry on the Node runtime
-  with a redaction processor that strips query strings, `db.*` statements and
-  exception messages. Export runs only when both OTLP names are set.
+  The browser also traces page loads and navigations with
+  `browserTracingIntegration`, sampled by `NEXT_PUBLIC_APP_ENV` (production 0.2,
+  staging 1, otherwise 0), every `dataCollection` category off, and
+  `scrubSentryTransaction` and `scrubSentrySpan` removing queries, fragments,
+  UUIDs and element selector attributes before send.
+- `apps/web/src/instrumentation.ts` registers OpenTelemetry on the Node runtime
+  with `createTraceRedactionProcessor` from `@provena/observability/trace-redaction`.
+  It tags spans with the release and environment, names database spans after the
+  called `private.`, `app.` or `public.` function, names outbound HTTP spans after
+  client, method and host, and strips query strings, other `db.*` attributes
+  and exception messages. Export runs only when both OTLP names are set. See
+  [operations-and-infrastructure.md](operations-and-infrastructure.md).
 - The client-bundle scan `scripts/architecture/verify-web-client-bundle.ts` proves
   the generated first-name table never reaches a client chunk. It is not a secret
   scan. Secret separation is `import "server-only"`, the `web-public` subpath and
@@ -242,7 +251,7 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 
 - `apps/web/next.config.ts` sets a server action body size limit, typed routes,
   `transpilePackages` for the runtime workspace packages, the next-intl plugin and
-  `withSentryConfig`.
+  `withSentryConfig`, which pins the Sentry release to `APP_VERSION`.
 - Provider-free build: root `build:test` runs `scripts/test/run-provider-free.ts`.
 - `apps/web/vercel.json` sets the framework, region, build command, frozen install
   and disables Git deployments. Deploys come from GitHub Actions. See

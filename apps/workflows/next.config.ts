@@ -14,7 +14,11 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
 };
 
+const appVersion = process.env.APP_VERSION;
+
 export default withSentryConfig(nextConfig, {
+  // Pin the release to the deployed commit so Sentry groups telemetry by it.
+  ...(appVersion === undefined ? {} : { release: { name: appVersion } }),
   silent: true,
   sourcemaps: {
     deleteSourcemapsAfterUpload: true,
