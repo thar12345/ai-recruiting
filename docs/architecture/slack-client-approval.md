@@ -203,7 +203,8 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   renders email bodies in Slack `plain_text` sections. The version 3
   formatter uses literal text elements in Slack `rich_text` blocks to preserve
   line and paragraph spacing without interpreting candidate content as markup.
-  It converts HTML to paragraphs and inert link text, omits appended quoted
+  It converts HTML to paragraphs, single lines and bullets as a mail client
+  draws them, and links to inert `text (url)`, omits appended quoted
   history using the Triage quote policy, and explains missing content. Stored
   message and attribution evidence remain unchanged.
 - Personal data sent to Slack: candidate full name, headline, optional profile
