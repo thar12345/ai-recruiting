@@ -51,7 +51,7 @@ describe("Slack submission repository", () => {
         loaded: {
           ...document,
           presentation: {
-            version: 4,
+            version: 5,
             photoUrl: null,
             employerName: null,
             employerLogoUrl: null,
@@ -64,7 +64,7 @@ describe("Slack submission repository", () => {
     ).rejects.toThrow();
   });
 
-  it.each([2, 3])(
+  it.each([2, 3, 4])(
     "reads version %i visuals and rejects invalid image addresses",
     async (version) => {
       const presentation = {

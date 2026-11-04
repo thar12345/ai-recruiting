@@ -402,6 +402,9 @@ function databaseHandle(
     dismissPublicationBatchSummary: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    acknowledgeCampaignBounces: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     loadCampaignMembersSnapshot: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
