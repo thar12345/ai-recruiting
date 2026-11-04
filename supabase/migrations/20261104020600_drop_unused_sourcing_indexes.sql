@@ -22,8 +22,10 @@ set search_path = '';
 -- on coalesce(lineage_root_run_id, id), an expression the index does not cover.
 --
 -- app.sourcing_judgement_batches_run_idx (run_id, evaluation_job_id) is never
--- matched: every batch read keys on evaluation_job_id, which the primary key
--- (evaluation_job_id, batch_index) leads with.
+-- matched: batch reads key on evaluation_job_id, which the primary key
+-- (evaluation_job_id, batch_index) leads with, and the run_id reads in
+-- private.stop_sourcing_run and private.request_sourcing_run_rescore also filter
+-- on status = 'processing', which sourcing_judgement_batches_due_idx serves.
 --
 -- No foreign key index is added. The foreign keys these indexes happened to
 -- cover stay in place. Every foreign key on the four hot Sourcing tables is
@@ -31,9 +33,9 @@ set search_path = '';
 -- a child table.
 --
 -- DROP INDEX takes a brief ACCESS EXCLUSIVE lock and scans nothing; lock_timeout
--- aborts the migration rather than queueing behind a long transaction. The
--- drops run last so the locks are held for as little of the transaction as
--- possible.
+-- aborts the migration rather than queueing behind a long transaction. Only the
+-- catalogue check and the revision row follow the drops, so the locks are held
+-- briefly until commit.
 -- ---------------------------------------------------------------------------
 
 drop index app.sourcing_run_results_filtered_snapshot_idx;
