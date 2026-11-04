@@ -122,3 +122,55 @@ export function composeMailClientTranscriptMessages(
     true,
   );
 }
+
+const submissionDateFormat = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+/** The card thread's dates, such as "Nov 2, 2026", always in UTC. */
+export function slackSubmissionDate(value: string): string {
+  return submissionDateFormat.format(new Date(value));
+}
+
+/**
+ * The card thread as delivery posts it: the formatter the frozen
+ * presentation selects, the thread's "as of" date and each line's date in
+ * UTC. Submit's preview calls it with the version the snapshot would freeze.
+ */
+export type SubmissionTranscriptInput = Readonly<{
+  candidateName: string;
+  /** Null for snapshots frozen before presentations existed. */
+  formatterVersion: 2 | 3 | 4 | null;
+  /** When the thread is dated: the submission's request, or now in a preview. */
+  asOf: string;
+  lines: readonly Readonly<{ author: string; at: string; body: string }>[];
+}>;
+
+export function composeSubmissionTranscript(
+  input: SubmissionTranscriptInput,
+): readonly (
+  string | Readonly<{ text: string; blocks: readonly SlackBlock[] }>
+)[] {
+  const transcript = {
+    candidate: input.candidateName,
+    date: slackSubmissionDate(input.asOf),
+    lines: input.lines.map((line) => ({
+      author: line.author,
+      body: line.body,
+      at: slackSubmissionDate(line.at),
+    })),
+  };
+  switch (input.formatterVersion) {
+    case 4:
+      return composeMailClientTranscriptMessages(transcript);
+    case 3:
+      return composeReadableTranscriptMessages(transcript);
+    case 2:
+      return composeFormattedTranscriptMessages(transcript);
+    case null:
+      return composeTranscriptMessages(transcript);
+  }
+}

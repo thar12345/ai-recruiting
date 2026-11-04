@@ -38,14 +38,18 @@ import {
   type SubmitNoteIncluded,
 } from "../triage-action-state";
 import {
+  loadSubmitCardPreviewAction,
   loadSubmitNoteDraftStateAction,
   requestSubmitNoteDraftAction,
   submitFromTriageAction,
 } from "../triage-submit-actions";
 import { triageCandidateFirstName } from "../view-model";
 import type { TriageDecisionDialogProps } from "./decision-dialog-props";
+import {
+  SubmitCardPreview,
+  type SubmitCardPreviewState,
+} from "./submit-card-preview";
 import { SubmitIncluded } from "./submit-included";
-import { SubmitNotePreview } from "./submit-note-preview";
 import {
   SubmitRegeneratePanel,
   type SubmitRegenerateComplaint,
@@ -227,6 +231,10 @@ function SubmitForm({
     mode: "draft",
     note: "",
   });
+  const [cardPreview, setCardPreview] = useState<SubmitCardPreviewState>({
+    status: "loading",
+  });
+  const [employerLogoRemoved, setEmployerLogoRemoved] = useState(false);
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [regenerateError, setRegenerateError] = useState<string | null>(null);
   const [error, setError] = useState<InlineError | null>(null);
@@ -394,6 +402,35 @@ function SubmitForm({
     });
   }, [conversationId, requestFirstDraft, settle]);
 
+  // The preview starts loading; only a retry sets it back before reading.
+  const loadCardPreview = useCallback(async () => {
+    const state = await safely(
+      () => loadSubmitCardPreviewAction(conversationId),
+      unavailable,
+    );
+    if (!mounted.current) return;
+    if (state.status === "loaded") {
+      setCardPreview({
+        card: state.card,
+        imageChecks: state.imageChecks,
+        status: "loaded",
+        transcript: state.transcript,
+      });
+    } else if (
+      state.status === "stale" ||
+      (state.status === "error" && state.code === "not_found")
+    ) {
+      settle("stale");
+    } else {
+      setCardPreview({ status: "failed" });
+    }
+  }, [conversationId, settle]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => void loadCardPreview(), 0);
+    return () => clearTimeout(timer);
+  }, [loadCardPreview]);
+
   const view = loaded?.draft ?? null;
   const live = view?.kind === "drafting";
 
@@ -440,6 +477,11 @@ function SubmitForm({
   const regenerateOffered =
     latestDraftId !== null && !drafting && !regenerateOpen && failure === null;
   const writeItMyselfOffered = composer.mode === "draft";
+  // A removal means something only for a card that has a logo to remove.
+  const removeEmployerLogo =
+    employerLogoRemoved &&
+    cardPreview.status === "loaded" &&
+    cardPreview.card.presentation.employerLogoUrl !== null;
 
   function writeItMyself() {
     setComposer({ base: null, mode: "hand", note: "" });
@@ -483,6 +525,7 @@ function SubmitForm({
         composer.note.trim(),
         sourceDraftId,
         thread.triageLockVersion,
+        removeEmployerLogo,
       ]),
     );
     onPendingChange(true);
@@ -493,6 +536,7 @@ function SubmitForm({
           expectedLockVersion: thread.triageLockVersion,
           idempotencyKey,
           noteText: composer.note,
+          removeEmployerLogo,
           sourceDraftId,
         }),
       unavailable,
@@ -565,9 +609,17 @@ function SubmitForm({
       </DialogClose>
 
       <div className="flex min-w-0 flex-col gap-2">
-        {!waiting && composer.note.trim() !== "" ? (
-          <SubmitNotePreview note={composer.note} />
-        ) : null}
+        <SubmitCardPreview
+          disabled={pending}
+          employerLogoRemoved={employerLogoRemoved}
+          note={waiting ? "" : composer.note}
+          onEmployerLogoRemovedChange={setEmployerLogoRemoved}
+          onRetry={() => {
+            setCardPreview({ status: "loading" });
+            void loadCardPreview();
+          }}
+          state={cardPreview}
+        />
         <label className="type-label" htmlFor={noteId}>
           {t("submit.noteLabel")}
         </label>
