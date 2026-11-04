@@ -20,6 +20,20 @@ export const sourcingRunEvaluationRequestedEvent = eventType(
  * function's step concurrency (4 per Role) is what lets a wave overlap. */
 const batchWaveSize = 4;
 
+/**
+ * The wait before a batch's next attempt: 30 seconds per attempt already spent
+ * after a rate limit, so a per-minute token limit has time to reset before the
+ * batch's last attempt, and 5 seconds per attempt after any other retryable
+ * failure. The judge reports no retry-after hint, so the wait is fixed. It is
+ * a sleep step, not time inside an attempt, so no batch claim or lease is held.
+ */
+export function judgementRetryBackoff(
+  errorCode: string,
+  attemptsSpent: number,
+): string {
+  return `${(errorCode === "provider_rate_limited" ? 30 : 5) * attemptsSpent}s`;
+}
+
 /** A batch settling unscored for either of these means the remaining
  * batches would almost certainly fail identically -- there is no point
  * spending more provider calls (or more credits) finding that out one batch
@@ -70,17 +84,18 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
  * is a finished outcome here, not a retry or a failure.
  *
  * Concurrency: Inngest's `limit` caps concurrent STEPS of a function, not
- * runs. It was 2 overall and 1 per Role, so a Role's waves of four ran one
- * batch at a time and only two batches ran system-wide. It is 4 per Role and
- * 8 overall: one evaluation can run a whole wave, two Roles' waves can
- * overlap, and at most about 64,000 input tokens are in flight at the 32,000
- * character batch budget. The judge adapter retries nothing itself, so a rate
- * limit surfaces as one retryable batch attempt. Two evaluations of one Role
- * (a repair starts a successor job) may interleave their steps, which the
- * database allows safely: a batch claim locks the job, run and batch rows,
- * answers `busy` while a lease is live and fences a settle on its claim
- * token, and a stopped or superseded run answers `stale` (`run_active` for a
- * repair); see pgTAP 159, 233 and 265.
+ * runs, so 4 per Role and 8 overall lets one evaluation run a whole wave and
+ * two Roles' waves overlap. That is an estimated 64,000 input tokens in flight
+ * at most (eight batches of up to 32,000 characters, about four characters a
+ * token). The judge adapter retries nothing itself, so a rate limit surfaces
+ * as one retryable batch attempt, and `judgementRetryBackoff` spaces the next
+ * attempt. Two evaluations of one Role (a LinkedIn import beside a search) may
+ * interleave their steps. The database keeps that safe: a batch claim locks
+ * the job, run and batch rows, answers `busy` while a lease is live and fences
+ * a settle on its claim token; a stopped or superseded run answers `stale`
+ * (`run_active` for a repair); and a settle takes a per-Role advisory lock
+ * before it admits anyone, so two settles of one Role run in turn (pgTAP 159,
+ * 233 and 265).
  *
  * Each provider attempt is its own `score-judgement-batch-${i}-attempt-${n}`
  * step, so one attempt may use the judge's whole provider timeout without the
@@ -152,6 +167,12 @@ export function createEvaluateSourcingRun(
               ),
           );
           if (last.outcome !== "unscored" || !last.retryable) return last;
+          if (attempt < sourcingJudgementBatchMaxAttempts) {
+            await step.sleep(
+              `backoff-judgement-batch-${batchIndex}-attempt-${attempt}`,
+              judgementRetryBackoff(last.errorCode, attempt),
+            );
+          }
         }
         return last;
       };

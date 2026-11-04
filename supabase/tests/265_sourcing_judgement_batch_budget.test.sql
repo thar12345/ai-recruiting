@@ -3,7 +3,7 @@
 -- synthetic.
 begin;
 
-select plan(30);
+select plan(34);
 
 select ok(exists (select 1 from app.schema_revisions
   where revision='20261104020300'
@@ -246,6 +246,17 @@ select is((select pg_catalog.array_to_string(pg_catalog.array_agg(
   where evaluation_job_id=:'exa_eval_job_id'::uuid),
   '5:2','the Exa batches hold five and two profiles');
 
+-- A begin that runs again for the same job keeps its batches.
+select outcome,batch_count from private.begin_sourcing_run_evaluation(
+  :'exa_eval_job_id'::uuid) \gset exa_again_
+select is(:'exa_again_outcome'::text||':'||:'exa_again_batch_count'::text,
+  'claimed:2','a repeated begin reports the batches it already has');
+select is((select pg_catalog.array_to_string(pg_catalog.array_agg(
+  pg_catalog.cardinality(original_result_ids) order by batch_index),':')
+  from app.sourcing_judgement_batches
+  where evaluation_job_id=:'exa_eval_job_id'::uuid),
+  '5:2','a repeated begin cuts no further batches');
+
 select outcome,ai_run_id,claim_token,attempt_number,rows_json
 from private.begin_sourcing_judgement_batch(:'exa_eval_job_id'::uuid,1) \gset exa1_
 select is(:'exa1_outcome'::text||':'||:'exa1_attempt_number'::text||':'||
@@ -292,6 +303,25 @@ select is((select outcome from private.settle_sourcing_judgement_batch(
   '{"expectedCount":5,"validCount":0,"missingCount":5,"invalidCount":0,"reasons":{}}',
   'sourcing_profile_judgement_output_invalid',true,0,0,0)),
   'settled','the earlier claim then settles on its own token');
+
+-- Settles of one Role run in turn: each takes a transaction advisory lock keyed
+-- on the Role before it admits anyone, so two evaluations of one Role cannot
+-- race to open a Candidacy for the same person. The settles above ran in this
+-- transaction, so their lock is still held; another Role's key is not.
+select ok(exists (select 1 from pg_catalog.pg_locks as held
+  where held.locktype='advisory' and held.objsubid=1
+    and held.pid=pg_catalog.pg_backend_pid()
+    and ((held.classid::pg_catalog.int8 << 32) | held.objid::pg_catalog.int8)
+      =pg_catalog.hashtextextended(
+        'sourcing_judgement_settle:00000000-0000-4000-8000-000000026533',0)),
+  'a settle takes the advisory lock of its Role');
+select ok(not exists (select 1 from pg_catalog.pg_locks as held
+  where held.locktype='advisory' and held.objsubid=1
+    and held.pid=pg_catalog.pg_backend_pid()
+    and ((held.classid::pg_catalog.int8 << 32) | held.objid::pg_catalog.int8)
+      =pg_catalog.hashtextextended(
+        'sourcing_judgement_settle:00000000-0000-4000-8000-000000026532',0)),
+  'the lock is per Role: a Role with no settle holds none');
 
 select * from finish();
 rollback;

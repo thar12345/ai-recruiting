@@ -271,15 +271,22 @@ Tables `app.company_facts` (key `provider_company_id`),
   32,000 characters with a 25-row cap. A row counts 600 characters of
   structure, its `profileText` length, and for an Exa profile (schema version 5) a flat 1,000 characters for the employer description the evaluation reads
   for every Exa row. So Crust rows still batch at 25 and Exa rows batch at
-  fewer. A row over the budget on its own gets its own batch. The worker runs
-  the batches in waves of four. Inngest's concurrency `limit` caps concurrent
+  fewer. A row over the budget on its own gets its own batch, and a job's
+  batches are cut once: a repeated begin keeps them. The worker runs the
+  batches in waves of four. Inngest's concurrency `limit` caps concurrent
   steps, so `evaluate-sourcing-run-v1` allows 4 per Role and 8 overall, enough
-  for one wave and for two Roles' waves at once; at most about 64,000 input
-  tokens are in flight. Two evaluations of one Role may interleave steps. A
-  batch claim locks the job, run and batch rows, answers `busy` while a lease
-  is live and fences the settle on its claim token, and a stopped or
-  superseded run answers `stale` (`run_active` for a repair). Claims, leases,
-  the three-attempt budget and the per-attempt idempotency key stay per batch.
+  for one wave and for two Roles' waves at once; that is an estimated 64,000
+  input tokens in flight at most (eight batches of up to 32,000 characters).
+  A retryable failure waits before the next attempt (a sleep step, 30 seconds
+  per attempt spent after a rate limit and 5 after any other failure), since
+  the judge reports no retry-after hint. Two evaluations of one Role (a
+  LinkedIn import beside a search) may interleave steps. A batch claim locks
+  the job, run and batch rows, answers `busy` while a lease is live and fences
+  the settle on its claim token, a stopped or superseded run answers `stale`
+  (`run_active` for a repair), and a settle takes a per-Role transaction
+  advisory lock before it admits anyone, so two settles of one Role run in
+  turn. Claims, leases, the three-attempt budget and the per-attempt
+  idempotency key stay per batch.
 - Durable state: `app.sourcing_judgement_batches` (bounded size and attempts,
   claim token and a 200 second lease that outlives the judge's 150 second
   provider timeout, `current_ai_run_id`), `app.strategy_criteria`,

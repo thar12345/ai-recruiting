@@ -169,7 +169,8 @@ function settledBatchIndexes(
 }
 
 function failed(
-  errorCode: "provider_credits_exhausted" | "provider_timeout",
+  errorCode:
+    "provider_credits_exhausted" | "provider_rate_limited" | "provider_timeout",
   retryable: boolean,
 ): SourcingProfileJudgeOutcome {
   return Object.freeze({ errorCode, outcome: "failed", retryable });
@@ -189,6 +190,15 @@ function event() {
     },
     name: "provena/sourcing-run.evaluation.requested.v1",
   };
+}
+
+/** The backoff sleeps between a batch's attempts, completed as the engine
+ * would once their time has passed. */
+function backoffSteps(batchIndex: number) {
+  return [1, 2].map((attempt) => ({
+    handler: () => undefined,
+    id: `backoff-judgement-batch-${batchIndex}-attempt-${attempt}`,
+  }));
 }
 
 function workflow(
@@ -285,7 +295,10 @@ describe("evaluate-sourcing-run-v1", () => {
         ),
     };
 
-    const result = await workflow(db, judge).execute({ events: [event()] });
+    const result = await workflow(db, judge).execute({
+      events: [event()],
+      steps: backoffSteps(0),
+    });
 
     expect(result.error).toBeUndefined();
     expect(result.result).toMatchObject({ outcome: "failed", scoredCount: 1 });
@@ -347,7 +360,10 @@ describe("evaluate-sourcing-run-v1", () => {
         ),
     };
 
-    const result = await workflow(db, judge).execute({ events: [event()] });
+    const result = await workflow(db, judge).execute({
+      events: [event()],
+      steps: backoffSteps(2),
+    });
 
     expect(result.error).toBeUndefined();
     expect(result.result).toMatchObject({ outcome: "failed", scoredCount: 3 });
@@ -386,14 +402,81 @@ describe("evaluate-sourcing-run-v1", () => {
       database(1),
       { judge: vi.fn() },
     );
-    const concurrency = (
-      fn as unknown as {
-        opts: { concurrency: readonly { key?: string; limit: number }[] };
-      }
-    ).opts.concurrency;
-    expect(concurrency).toEqual([
+    expect(fn.opts.concurrency).toEqual([
       { limit: 8 },
       { key: "event.data.roleId", limit: 4 },
+    ]);
+  });
+
+  it("waits before a retry, longer after a rate limit, and not after a score", async () => {
+    const db = database(1);
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    // A rate limit, then a timeout, then a score on the batch's last attempt.
+    const judge = {
+      judge: vi
+        .fn()
+        .mockResolvedValueOnce(failed("provider_rate_limited", true))
+        .mockResolvedValueOnce(failed("provider_timeout", true))
+        .mockResolvedValue(met),
+    };
+    const fn = createEvaluateSourcingRun(
+      new Inngest({ id: "evaluate-sourcing-run-backoff-test", isDev: true }),
+      db,
+      judge,
+    );
+    type RunHandler = (input: {
+      event: ReturnType<typeof event>;
+      step: {
+        run: <T>(name: string, callback: () => Promise<T>) => Promise<T>;
+        sleep: (name: string, duration: string) => Promise<void>;
+      };
+    }) => Promise<unknown>;
+    const handler = (fn as unknown as { fn: RunHandler }).fn;
+
+    const result = await handler({
+      event: event(),
+      step: { run: async (_name, callback) => callback(), sleep },
+    });
+
+    expect(result).toMatchObject({ outcome: "completed" });
+    expect(sleep.mock.calls).toEqual([
+      ["backoff-judgement-batch-0-attempt-1", "30s"],
+      ["backoff-judgement-batch-0-attempt-2", "10s"],
+    ]);
+    expect(judge.judge).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not wait after the last attempt or after a settled score", async () => {
+    const db = database(1);
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const fn = createEvaluateSourcingRun(
+      new Inngest({ id: "evaluate-sourcing-run-nowait-test", isDev: true }),
+      db,
+      {
+        judge: vi.fn().mockResolvedValue(failed("provider_rate_limited", true)),
+      },
+    );
+    type RunHandler = (input: {
+      event: ReturnType<typeof event>;
+      step: {
+        run: <T>(name: string, callback: () => Promise<T>) => Promise<T>;
+        sleep: (name: string, duration: string) => Promise<void>;
+      };
+    }) => Promise<unknown>;
+    const handler = (fn as unknown as { fn: RunHandler }).fn;
+
+    await handler({
+      event: event(),
+      step: { run: async (_name, callback) => callback(), sleep },
+    });
+
+    expect(sleep.mock.calls.map(([name]) => name)).toEqual([
+      "backoff-judgement-batch-0-attempt-1",
+      "backoff-judgement-batch-0-attempt-2",
+    ]);
+    expect(sleep.mock.calls.map(([, duration]) => duration)).toEqual([
+      "30s",
+      "60s",
     ]);
   });
 

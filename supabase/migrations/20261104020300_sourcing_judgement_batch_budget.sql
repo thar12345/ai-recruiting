@@ -24,7 +24,11 @@ set search_path = '';
 -- description the evaluation reads for every Exa row.
 --
 -- The replaced door body is the 20260930 definition plus the Exa judging-turn
--- write that 20261031000400 patched into it.
+-- write that 20261031000400 patched into it. It cuts batches once per job.
+--
+-- The worker now runs up to four batches of an evaluation at a time (step
+-- concurrency 4 per Role), so two evaluations of one Role can settle together.
+-- The settle door takes a per-Role advisory lock before admission, below.
 -- ---------------------------------------------------------------------------
 
 create function private.plan_sourcing_judgement_batches(
@@ -153,19 +157,25 @@ begin
     end if;
   end if;
 
-  insert into app.sourcing_judgement_batches (
-    evaluation_job_id, batch_index, run_id, original_result_ids
-  )
-  select p_job_id, plan.batch_index, run_record.id,
-    pg_catalog.array_agg(plan.result_id order by rr.provider_rank, rr.id)
-  from private.plan_sourcing_judgement_batches(
-    run_record.id,
-    case when is_checklist then 'awaiting_judgement' else 'eligible' end,
-    32000, 25
-  ) plan
-  join app.sourcing_run_results rr on rr.id = plan.result_id
-  group by plan.batch_index
-  on conflict (evaluation_job_id, batch_index) do nothing;
+  -- Batches are cut once. A begin that runs again for the same job (a retried
+  -- step, or one that straddles a deploy of this cut) keeps the batches it has:
+  -- a second cut could insert higher indexes that overlap an earlier batch.
+  if not exists (select 1 from app.sourcing_judgement_batches b
+    where b.evaluation_job_id = p_job_id) then
+    insert into app.sourcing_judgement_batches (
+      evaluation_job_id, batch_index, run_id, original_result_ids
+    )
+    select p_job_id, plan.batch_index, run_record.id,
+      pg_catalog.array_agg(plan.result_id order by rr.provider_rank, rr.id)
+    from private.plan_sourcing_judgement_batches(
+      run_record.id,
+      case when is_checklist then 'awaiting_judgement' else 'eligible' end,
+      32000, 25
+    ) plan
+    join app.sourcing_run_results rr on rr.id = plan.result_id
+    group by plan.batch_index
+    on conflict (evaluation_job_id, batch_index) do nothing;
+  end if;
   select pg_catalog.count(*)::integer into cohort_count
     from app.sourcing_judgement_batches b where b.evaluation_job_id = p_job_id;
   update app.job_runs j set status = 'processing'::app.work_status,
@@ -198,6 +208,38 @@ $function$;
 comment on function private.begin_sourcing_run_evaluation_unchecked(uuid) is
   'F13 (PRO-263). Materializes the strategy criteria and claims the pending batches for this evaluation job. S6 (PRO-305): materializes both requirement and preference judgement criteria through private.sourcing_version_judgement_criteria, and cohorts a checklist run''s awaiting_judgement rows rather than its eligible ones. PRO-510: cuts the batches through private.plan_sourcing_judgement_batches by input length (32,000 characters, 25 rows) rather than a fixed 25 rows.';
 
+-- Settles of one Role admit candidates one at a time. Two evaluations of a Role
+-- (a LinkedIn import beside a search) can now settle together, and both may
+-- admit the same person: open_candidacy checks, then inserts, so the second
+-- insert would fail on the unique key and roll its whole settlement back. A
+-- transaction advisory lock keyed on the Role, taken before the share locks,
+-- runs the settles of one Role in turn. Settles are short database work; the
+-- paid judge calls stay parallel. The body is patched in place so every
+-- earlier patch of the door is kept.
+do $patch_settle_role_lock$
+declare
+  definition text;
+  marker text := $m$  select c.* into company_record from app.companies c join app.roles r
+    on r.company_id=c.id where r.id=run_record.role_id for share of c;$m$;
+  occurrences integer;
+begin
+  select pg_catalog.pg_get_functiondef(
+    'private.settle_sourcing_judgement_batch(uuid, integer, uuid, uuid, jsonb, jsonb, text, boolean, integer, integer, bigint, integer)'::pg_catalog.regprocedure
+  ) into strict definition;
+  occurrences := (pg_catalog.length(definition)
+    - pg_catalog.length(pg_catalog.replace(definition, marker, '')))
+    / pg_catalog.length(marker);
+  if occurrences <> 1 then
+    raise exception 'PRO-510: unexpected settle_sourcing_judgement_batch definition: found % occurrences of the company lock.',
+      occurrences;
+  end if;
+  execute pg_catalog.replace(definition, marker,
+    $r$  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'sourcing_judgement_settle:' || run_record.role_id::pg_catalog.text, 0));
+$r$ || marker);
+end
+$patch_settle_role_lock$;
+
 do $check$
 begin
   if pg_catalog.to_regprocedure(
@@ -215,6 +257,15 @@ begin
        'private.begin_sourcing_run_evaluation_unchecked(uuid)'::pg_catalog.regprocedure),
        'write_sourcing_system_turn') = 0 then
     raise exception 'PRO-510: the evaluation door must keep recording the Exa judging turn';
+  end if;
+  if pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+       'private.settle_sourcing_judgement_batch(uuid, integer, uuid, uuid, jsonb, jsonb, text, boolean, integer, integer, bigint, integer)'::pg_catalog.regprocedure),
+       'sourcing_judgement_settle:') = 0
+    or pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+       'private.settle_sourcing_judgement_batch(uuid, integer, uuid, uuid, jsonb, jsonb, text, boolean, integer, integer, bigint, integer)'::pg_catalog.regprocedure),
+       'not in (3, 4, 5, 6, 7)') = 0
+  then
+    raise exception 'PRO-510: the settle door must serialise per Role and keep its earlier patches';
   end if;
   if not pg_catalog.has_function_privilege('provena_worker',
        'private.begin_sourcing_run_evaluation(uuid)', 'execute') then
