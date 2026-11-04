@@ -583,6 +583,12 @@ export {
   type CampaignPublicationRequest,
 } from "./campaign-membership.ts";
 export {
+  isCampaignBounceAcknowledgementToken,
+  projectCampaignMembersAttention,
+  type CampaignBounceAcknowledgementState,
+  type CampaignMembersAttention,
+} from "./campaign-bounce-attention.ts";
+export {
   canonicalHeyReachExportRequestV1,
   checksumHeyReachExportRequestV1,
   heyReachCsvV1Columns,

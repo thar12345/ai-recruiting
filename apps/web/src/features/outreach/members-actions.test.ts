@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   loadCampaignMembersSnapshot: vi.fn(),
   dismissPublicationBatchSummary: vi.fn(),
+  acknowledgeCampaignBounces: vi.fn(),
   publishCampaignMembers: vi.fn(),
   revalidatePath: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -22,12 +23,18 @@ vi.mock("@/lib/auth/require-member", () => ({
 }));
 
 import {
+  memberFixture,
   membersBatchId,
+  membersBounceToken,
   membersRoleId,
   membersSnapshot,
 } from "@/test/members-fixture";
-import { idleMembersDismissalState } from "./members-action-state";
 import {
+  idleBounceAcknowledgementState,
+  idleMembersDismissalState,
+} from "./members-action-state";
+import {
+  acknowledgeBouncesAction,
   dismissMembersBatchAction,
   publishCampaignMembersAction,
 } from "./members-actions";
@@ -307,6 +314,183 @@ describe("public Publish command", () => {
     const redirect = new Error("NEXT_REDIRECT");
     mocks.requireActiveMember.mockRejectedValue(redirect);
     await expect(publishCampaignMembersAction(request)).rejects.toBe(redirect);
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+});
+
+describe("Role-wide bounce acknowledgement", () => {
+  const bounced = (index: number) =>
+    memberFixture(index, { status: "blocked", blockedReason: "email_bounced" });
+  function bounceForm(token = membersBounceToken): FormData {
+    const value = new FormData();
+    value.set("roleId", membersRoleId);
+    value.set("token", token);
+    return value;
+  }
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.requireActiveMember.mockResolvedValue(actor);
+    mocks.close.mockResolvedValue(undefined);
+    mocks.createDatabase.mockReturnValue(mocks);
+    mocks.loadCampaignMembersSnapshot.mockResolvedValue({
+      outcome: "loaded",
+      snapshot: membersSnapshot([bounced(1), bounced(2)]),
+    });
+    mocks.acknowledgeCampaignBounces.mockResolvedValue({
+      outcome: "acknowledged",
+      acknowledgedCount: 2,
+    });
+  });
+
+  it.each([
+    { outcome: "acknowledged", acknowledgedCount: 2 },
+    { outcome: "already_acknowledged" },
+  ])(
+    "acknowledges the rendered bounces as the server actor and refreshes: %j",
+    async (result) => {
+      mocks.acknowledgeCampaignBounces.mockResolvedValue(result);
+      const posted = bounceForm();
+      posted.set("$ACTION_ID_synthetic", "ignored framework metadata");
+      expect(
+        await acknowledgeBouncesAction(idleBounceAcknowledgementState, posted),
+      ).toEqual({ status: "success" });
+      expect(mocks.loadCampaignMembersSnapshot).toHaveBeenCalledWith({
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        roleId: membersRoleId,
+        offset: 0,
+        limit: 1,
+      });
+      expect(mocks.acknowledgeCampaignBounces).toHaveBeenCalledWith({
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        roleId: membersRoleId,
+        token: membersBounceToken,
+        correlationId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+      });
+      expect(mocks.revalidatePath).toHaveBeenCalledWith(
+        `/roles/${membersRoleId}/outreach`,
+      );
+      expect(mocks.close).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    [
+      "a missing token",
+      () => {
+        const value = new FormData();
+        value.set("roleId", membersRoleId);
+        return value;
+      },
+    ],
+    ["a malformed token", () => bounceForm("ABC")],
+    [
+      "an extra field",
+      () => {
+        const value = bounceForm();
+        value.set("batchId", membersBatchId);
+        return value;
+      },
+    ],
+    [
+      "a repeated field",
+      () => {
+        const value = bounceForm();
+        value.append("token", membersBounceToken);
+        return value;
+      },
+    ],
+    [
+      "a malformed Role",
+      () => {
+        const value = bounceForm();
+        value.set("roleId", "not-a-role");
+        return value;
+      },
+    ],
+  ])("refuses %s before any database work", async (_, build) => {
+    expect(
+      await acknowledgeBouncesAction(idleBounceAcknowledgementState, build()),
+    ).toEqual({ status: "error", code: "invalid_request" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["actor_forbidden", { outcome: "actor_forbidden" }],
+    ["not_found", { outcome: "role_not_found" }],
+    ["unavailable", { outcome: "unavailable" }],
+  ])(
+    "refuses a %s scope read without writing or refreshing",
+    async (code, read) => {
+      mocks.loadCampaignMembersSnapshot.mockResolvedValue(read);
+      expect(
+        await acknowledgeBouncesAction(
+          idleBounceAcknowledgementState,
+          bounceForm(),
+        ),
+      ).toEqual({ status: "error", code });
+      expect(mocks.acknowledgeCampaignBounces).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses an archived Role", async () => {
+    const snapshot = membersSnapshot([bounced(1)]);
+    mocks.loadCampaignMembersSnapshot.mockResolvedValue({
+      outcome: "loaded",
+      snapshot: { ...snapshot, base: { ...snapshot.base, roleArchived: true } },
+    });
+    expect(
+      await acknowledgeBouncesAction(
+        idleBounceAcknowledgementState,
+        bounceForm(),
+      ),
+    ).toEqual({ status: "error", code: "archived" });
+    expect(mocks.acknowledgeCampaignBounces).not.toHaveBeenCalled();
+  });
+
+  it("refreshes instead of hiding a bounce that arrived after the render", async () => {
+    expect(
+      await acknowledgeBouncesAction(
+        idleBounceAcknowledgementState,
+        bounceForm("1".repeat(64)),
+      ),
+    ).toEqual({ status: "error", code: "stale" });
+    expect(mocks.acknowledgeCampaignBounces).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${membersRoleId}/outreach`,
+    );
+  });
+
+  it("refreshes when the protected door finds the token stale", async () => {
+    mocks.acknowledgeCampaignBounces.mockResolvedValue({ outcome: "stale" });
+    expect(
+      await acknowledgeBouncesAction(
+        idleBounceAcknowledgementState,
+        bounceForm(),
+      ),
+    ).toEqual({ status: "error", code: "stale" });
+    expect(mocks.revalidatePath).toHaveBeenCalledOnce();
+  });
+
+  it("does not claim success or refresh on a failed write", async () => {
+    mocks.acknowledgeCampaignBounces.mockRejectedValue(new Error("offline"));
+    expect(
+      await acknowledgeBouncesAction(
+        idleBounceAcknowledgementState,
+        bounceForm(),
+      ),
+    ).toEqual({ status: "error", code: "unavailable" });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("lets the auth guard refuse before any database work", async () => {
+    mocks.requireActiveMember.mockRejectedValue(new Error("redirect"));
+    await expect(
+      acknowledgeBouncesAction(idleBounceAcknowledgementState, bounceForm()),
+    ).rejects.toThrow("redirect");
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 });

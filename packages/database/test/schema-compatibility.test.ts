@@ -527,6 +527,13 @@ describe("schema compatibility", () => {
     // Full regeneration adds an operator door and preserves worker result shapes;
     // existing runtimes understand its manual-refresh job, so no floor moves.
     // Operator launch recovery is additive; deployed runtimes retain their existing floor.
+    // Bounce acknowledgement adds a table, a membership generation column and
+    // two web-only doors. The new web build reads and calls them, so only the
+    // web minimum moves; older runtimes never call them and the floor stays.
+    // Readable transcript activation freezes version 3 for new Slack
+    // submissions. Every runtime the floor admits was built after the version-3
+    // reader (20261026182753) and renders it with the same composer, so only
+    // the head moves.
     // The once-per-call suppression revision replaces two web-only reads with
     // the same signatures and result shapes and raises the planner cost of two
     // normalisers, so only the head moves.
@@ -537,8 +544,8 @@ describe("schema compatibility", () => {
     // The judgement batch budget replaces a function with the same signature
     // and the same result and adds an internal helper only the database calls,
     // so only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104020300");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
+    expect(MAX_SCHEMA_REVISION).toBe("20261104210300");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104203823");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
