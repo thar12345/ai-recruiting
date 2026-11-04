@@ -2522,9 +2522,21 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261104015809",
   }),
   Object.freeze({
+    filename: "20261104020000_check_suppression_once_in_review_reads.sql",
+    name: "check_suppression_once_in_review_reads",
+    statements: Object.freeze(["select 372"]),
+    version: "20261104020000",
+  }),
+  Object.freeze({
+    filename: "20261104020100_role_candidates_page_scoped_found_by.sql",
+    name: "role_candidates_page_scoped_found_by",
+    statements: Object.freeze(["select 373"]),
+    version: "20261104020100",
+  }),
+  Object.freeze({
     filename: "20261104020200_check_suppression_once_per_persist_chunk.sql",
     name: "check_suppression_once_per_persist_chunk",
-    statements: Object.freeze(["select 372"]),
+    statements: Object.freeze(["select 374"]),
     version: "20261104020200",
   }),
 ]);
