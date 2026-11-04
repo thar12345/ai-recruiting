@@ -13,6 +13,7 @@ values
   ('ai_runs'),
   ('audit_events'),
   ('campaign_batch_dismissals'),
+  ('campaign_bounce_acknowledgements'),
   ('campaign_copy_drafts'),
   ('campaign_memberships'),
   ('campaign_publication_batches'),
