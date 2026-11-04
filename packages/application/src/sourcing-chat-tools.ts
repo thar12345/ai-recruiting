@@ -353,6 +353,34 @@ const maximumExaCooldownMilliseconds = 3_600_000;
  * that has just refused. */
 const defaultExaRateLimitCooldownMilliseconds = 5_000;
 
+/** Company lookups of one round in flight at once. The gate spaces admissions
+ * by its qps interval and a lookup waits for it at most
+ * `maximumExaAdmissionAttempts` times, so a wider wave would leave its tail
+ * answering `unavailable` instead of waiting its turn. */
+const sourcingChatCompanyLookupConcurrency = 3;
+
+/** Runs `task` over `items` with at most `limit` in flight, starting them in
+ * order, and returns the results in item order. */
+async function mapWithConcurrency<Item, Result>(
+  items: readonly Item[],
+  limit: number,
+  task: (item: Item) => Promise<Result>,
+): Promise<Result[]> {
+  const results = new Array<Result>(items.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await task(items[index]!);
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
+  return results;
+}
+
 function defaultSleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
@@ -1757,49 +1785,57 @@ export function createSourcingChatToolExecutor(config: {
     }
   }
 
-  /** Resolve one `company_lookup` call. A call refused before dispatch (cap,
-   * invalid arguments, the gate) spends no lookup; one that reaches the
-   * provider spends one whatever it returns, and is never retried -- Exa has
-   * no idempotency key, so a call that may have been served is not repeated.
-   * Every refusal is a named status the model reads, never a thrown error. */
-  async function companyLookupOneCall(
+  /** Reserve one `company_lookup` call before anything awaits: the ten-lookup
+   * cap is checked and taken here, synchronously, so calls dispatched side by
+   * side cannot all pass it. A call refused here (cap, invalid arguments)
+   * spends no lookup and carries the named status the model reads. */
+  function reserveCompanyLookup(
     rawArguments: string,
-  ): Promise<string | null> {
+  ): Readonly<
+    | { numResults: number; outcome: "reserved"; query: string }
+    | { outcome: "refused"; output: string }
+  > {
     if (
       companyLookupsUsedThisTurn >= sourcingChatToolMaximumCompanyLookupsPerTurn
     ) {
-      return toolResultText({ status: "cap_reached" });
+      return Object.freeze({
+        outcome: "refused" as const,
+        output: toolResultText({ status: "cap_reached" }),
+      });
     }
     const parsedArguments = companyLookupToolArgumentsSchema.safeParse(
       safeJsonParse(rawArguments),
     );
     if (!parsedArguments.success) {
-      return toolResultText({ status: "invalid_arguments" });
+      return Object.freeze({
+        outcome: "refused" as const,
+        output: toolResultText({ status: "invalid_arguments" }),
+      });
     }
+    companyLookupsUsedThisTurn += 1;
+    return Object.freeze({
+      numResults: parsedArguments.data.numResults,
+      outcome: "reserved" as const,
+      query: parsedArguments.data.query,
+    });
+  }
 
-    // The claim fence runs before every lookup, not once per round: a stop or
-    // a takeover that lands between two lookups of one round reaches no
-    // further provider.
-    if (
-      !(await recordProgress({
-        progressDetail: null,
-        progressLabel: "looking_up_companies",
-      }))
-    ) {
-      return null;
-    }
-
+  /** Run one reserved lookup. A gate that will not admit it hands the
+   * reservation back, so only a call that reaches the provider spends a
+   * lookup, whatever it returns; it is never retried -- Exa has no
+   * idempotency key, so a call that may have been served is not repeated.
+   * Every refusal is a named status the model reads, never a thrown error. */
+  async function companyLookupDispatch(
+    reserved: Readonly<{ numResults: number; query: string }>,
+  ): Promise<string> {
     const admission = await admitCompanyLookup();
     if (admission.outcome !== "admitted") {
+      companyLookupsUsedThisTurn -= 1;
       return toolResultText({ status: "unavailable" });
     }
 
-    companyLookupsUsedThisTurn += 1;
     const outcome = await companyLookup.lookup(
-      {
-        numResults: parsedArguments.data.numResults,
-        query: parsedArguments.data.query,
-      },
+      { numResults: reserved.numResults, query: reserved.query },
       companyLookupCallContext(),
     );
 
@@ -1876,9 +1912,12 @@ export function createSourcingChatToolExecutor(config: {
   }
 
   /** One search-provider round: only `company_lookup` is a function tool, so
-   * any other name burns a call and answers `invalid_arguments`. Each lookup is
-   * preceded by its own progress write, which is the claim fence, and the round
-   * ends with another. */
+   * any other name burns a call and answers `invalid_arguments`. One progress
+   * write, the claim fence, precedes the round's lookups and another ends the
+   * round. The lookups then run `sourcingChatCompanyLookupConcurrency` at a
+   * time and their results return in the model's call order. A stop that lands
+   * after the fence does not recall a lookup already in flight; the closing
+   * write finds it and no further round starts. */
   async function executeRoundV6(
     calls: readonly SourcingChatToolCall[],
   ): Promise<SourcingChatToolExecutorResult> {
@@ -1891,25 +1930,50 @@ export function createSourcingChatToolExecutor(config: {
       });
     }
 
-    const outputs: SourcingChatToolOutput[] = [];
-    for (const call of calls) {
+    const outputTexts: string[] = [];
+    const dispatches: { index: number; numResults: number; query: string }[] =
+      [];
+    for (const [index, call] of calls.entries()) {
       if (toolCallCount >= maximumCalls) {
-        outputs.push({
-          callId: call.callId,
-          output: toolResultText({ status: "cap_reached" }),
-        });
+        outputTexts.push(toolResultText({ status: "cap_reached" }));
         continue;
       }
       toolCallCount += 1;
-      const output =
-        call.name === companyLookupToolName
-          ? await companyLookupOneCall(call.rawArguments)
-          : toolResultText({ status: "invalid_arguments" });
-      if (output === null) {
-        stale = true;
-        return Object.freeze({ outcome: "stale" as const });
+      if (call.name !== companyLookupToolName) {
+        outputTexts.push(toolResultText({ status: "invalid_arguments" }));
+        continue;
       }
-      outputs.push({ callId: call.callId, output });
+      const reservation = reserveCompanyLookup(call.rawArguments);
+      if (reservation.outcome === "refused") {
+        outputTexts.push(reservation.output);
+        continue;
+      }
+      outputTexts.push("");
+      dispatches.push({
+        index,
+        numResults: reservation.numResults,
+        query: reservation.query,
+      });
+    }
+
+    if (
+      dispatches.length > 0 &&
+      !(await recordProgress({
+        progressDetail: null,
+        progressLabel: "looking_up_companies",
+      }))
+    ) {
+      stale = true;
+      return Object.freeze({ outcome: "stale" as const });
+    }
+
+    const dispatched = await mapWithConcurrency(
+      dispatches,
+      sourcingChatCompanyLookupConcurrency,
+      (dispatch) => companyLookupDispatch(dispatch),
+    );
+    for (const [position, dispatch] of dispatches.entries()) {
+      outputTexts[dispatch.index] = dispatched[position]!;
     }
 
     if (
@@ -1924,7 +1988,12 @@ export function createSourcingChatToolExecutor(config: {
 
     return Object.freeze({
       outcome: "completed" as const,
-      outputs: Object.freeze(outputs),
+      outputs: Object.freeze(
+        calls.map((call, index) => ({
+          callId: call.callId,
+          output: outputTexts[index]!,
+        })),
+      ),
       toolCallCount,
     });
   }

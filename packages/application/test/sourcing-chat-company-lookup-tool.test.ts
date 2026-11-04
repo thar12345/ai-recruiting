@@ -342,19 +342,13 @@ describe("company_lookup", () => {
     expect(lookup.lookup).not.toHaveBeenCalled();
   });
 
-  it("fences before every lookup of a round, so a stop in the middle reaches no further provider", async () => {
-    const lookup = lookupPort();
-    lookup.lookup
-      .mockResolvedValueOnce(acceptedLookup([syntheticCompany(1)], 7_000))
-      .mockResolvedValueOnce(acceptedLookup([syntheticCompany(2)], 7_000))
-      .mockResolvedValueOnce(acceptedLookup([syntheticCompany(3)], 7_000));
+  it("fences once before the round's lookups, so a stale fence dispatches nothing", async () => {
     const port = progressPort({
       recordSourcingChatTurnProgress: vi
         .fn()
-        .mockResolvedValueOnce({ outcome: "recorded" })
-        .mockResolvedValueOnce({ outcome: "stale" }),
+        .mockResolvedValue({ outcome: "stale" }),
     });
-    const { built, gate, spend } = executor({ companyLookup: lookup, port });
+    const { built, gate, lookup, spend } = executor({ port });
     const result = await built.toolSet.executeRound([
       lookupCall("a"),
       lookupCall("b"),
@@ -362,19 +356,35 @@ describe("company_lookup", () => {
     ]);
     expect(result).toEqual({ outcome: "stale" });
     expect(built.isStale()).toBe(true);
-    // The first lookup ran; the second was fenced off before it reached the
-    // gate or the provider, and the third was never considered.
-    expect(lookup.lookup).toHaveBeenCalledOnce();
-    expect(gate.admitExaCompanyLookup).toHaveBeenCalledOnce();
-    expect(port.recordSourcingChatTurnProgress).toHaveBeenCalledTimes(2);
-    // What the first lookup spent is kept even though the claim is gone.
-    expect(spend.recordSourcingChatTurnSpend).toHaveBeenCalledExactlyOnceWith({
-      costMicroUsd: 7_000,
-      jobId: claim.jobId,
-    });
+    expect(port.recordSourcingChatTurnProgress).toHaveBeenCalledOnce();
+    expect(gate.admitExaCompanyLookup).not.toHaveBeenCalled();
+    expect(lookup.lookup).not.toHaveBeenCalled();
+    expect(spend.recordSourcingChatTurnSpend).not.toHaveBeenCalled();
   });
 
-  it("writes one progress fence per lookup and none for a call refused before dispatch", async () => {
+  it("finds a stop that lands during the lookups at the closing write and keeps their spend", async () => {
+    const port = progressPort({
+      recordSourcingChatTurnProgress: vi
+        .fn()
+        .mockResolvedValueOnce({ outcome: "recorded" })
+        .mockResolvedValueOnce({ outcome: "stale" }),
+    });
+    const { built, lookup, spend } = executor({ port });
+    const result = await built.toolSet.executeRound([
+      lookupCall("a"),
+      lookupCall("b"),
+    ]);
+    expect(result).toEqual({ outcome: "stale" });
+    expect(built.isStale()).toBe(true);
+    expect(lookup.lookup).toHaveBeenCalledTimes(2);
+    expect(spend.recordSourcingChatTurnSpend).toHaveBeenCalledTimes(2);
+    expect(
+      (await built.toolSet.executeRound([lookupCall("next")])).outcome,
+    ).toBe("stale");
+    expect(lookup.lookup).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes one looking_up_companies fence and one drafting_proposal fence for a mixed round", async () => {
     const { built, port } = executor();
     await built.toolSet.executeRound([
       lookupCall("a"),
@@ -384,11 +394,23 @@ describe("company_lookup", () => {
     const labels = port.recordSourcingChatTurnProgress.mock.calls.map(
       ([command]) => (command as { progressLabel: string }).progressLabel,
     );
-    expect(labels).toEqual([
-      "looking_up_companies",
-      "looking_up_companies",
-      "drafting_proposal",
+    expect(labels).toEqual(["looking_up_companies", "drafting_proposal"]);
+    expect(port.recordSourcingChatTurnProgress).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ toolCallCount: 3 }),
+    );
+  });
+
+  it("writes no lookup fence for a round refused entirely", async () => {
+    const { built, port } = executor();
+    await built.toolSet.executeRound([
+      { callId: "bad", name: "company_lookup", rawArguments: '{"query":"x"}' },
+      { callId: "other", name: "resolve", rawArguments: "{}" },
     ]);
+    const labels = port.recordSourcingChatTurnProgress.mock.calls.map(
+      ([command]) => (command as { progressLabel: string }).progressLabel,
+    );
+    expect(labels).toEqual(["drafting_proposal"]);
   });
 
   it("adds each lookup's spend as it happens, a failed one's included, and skips an unreported or zero one", async () => {
@@ -446,5 +468,210 @@ describe("company_lookup", () => {
     expect(over.outcome).toBe("completed");
     if (over.outcome !== "completed") return;
     expect(statusOf(over.outputs[0]!.output)).toBe("cap_reached");
+  });
+});
+
+describe("company_lookup in parallel", () => {
+  function deferred<Value>() {
+    let resolve!: (value: Value) => void;
+    const promise = new Promise<Value>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  it("returns outputs in call order when the lookups resolve out of order", async () => {
+    const releases = [1, 2, 3, 4].map(() =>
+      deferred<ReturnType<typeof acceptedLookup>>(),
+    );
+    const lookup = lookupPort();
+    for (const release of releases) {
+      lookup.lookup.mockReturnValueOnce(release.promise);
+    }
+    const { built } = executor({ companyLookup: lookup });
+    const calls = ["a", "b", "c", "d"].map((query) => lookupCall(query));
+    const round = built.toolSet.executeRound(calls);
+    await vi.waitFor(() => {
+      expect(lookup.lookup).toHaveBeenCalledTimes(3);
+    });
+    releases[2]!.resolve(acceptedLookup([syntheticCompany(3)], 1_000));
+    await vi.waitFor(() => {
+      expect(lookup.lookup).toHaveBeenCalledTimes(4);
+    });
+    releases[3]!.resolve(acceptedLookup([syntheticCompany(4)], 1_000));
+    releases[1]!.resolve(acceptedLookup([syntheticCompany(2)], 1_000));
+    releases[0]!.resolve(acceptedLookup([syntheticCompany(1)], 1_000));
+    const result = await round;
+    expect(result.outcome).toBe("completed");
+    if (result.outcome !== "completed") return;
+    expect(result.outputs.map((output) => output.callId)).toEqual(
+      calls.map((call) => call.callId),
+    );
+    expect(
+      result.outputs.map(
+        (output) =>
+          (
+            JSON.parse(output.output) as {
+              untrustedToolResult: {
+                companies: { providerCompanyId: string }[];
+              };
+            }
+          ).untrustedToolResult.companies[0]?.providerCompanyId,
+      ),
+    ).toEqual([
+      "synthetic-company-1",
+      "synthetic-company-2",
+      "synthetic-company-3",
+      "synthetic-company-4",
+    ]);
+  });
+
+  it("keeps at most three lookups in flight", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const lookup = lookupPort();
+    lookup.lookup.mockImplementation(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      return acceptedLookup([syntheticCompany(1)], 1_000);
+    });
+    const { built } = executor({ companyLookup: lookup });
+    await built.toolSet.executeRound(
+      Array.from({ length: 7 }, (_, index) => lookupCall(`q${String(index)}`)),
+    );
+    expect(lookup.lookup).toHaveBeenCalledTimes(7);
+    expect(peak).toBe(3);
+  });
+
+  it("dispatches ten of eleven side-by-side lookups and answers the eleventh cap_reached", async () => {
+    const { built, lookup } = executor();
+    const result = await built.toolSet.executeRound(
+      Array.from({ length: 11 }, (_, index) => lookupCall(`q${String(index)}`)),
+    );
+    expect(result.outcome).toBe("completed");
+    if (result.outcome !== "completed") return;
+    expect(lookup.lookup).toHaveBeenCalledTimes(10);
+    expect(statusOf(result.outputs[10]!.output)).toBe("cap_reached");
+    expect(built.toolCallCount()).toBe(11);
+  });
+
+  it("hands a reservation back when the gate will not admit, so the cap counts only dispatched lookups", async () => {
+    const gate = admission({
+      admitExaCompanyLookup: vi
+        .fn()
+        .mockResolvedValueOnce({ outcome: "unavailable" })
+        .mockResolvedValue({ admissionId: "admission-1", outcome: "admitted" }),
+    });
+    const { built, lookup } = executor({ exaAdmission: gate });
+    const first = await built.toolSet.executeRound([lookupCall("a")]);
+    expect(first.outcome).toBe("completed");
+    for (let index = 0; index < 10; index += 1) {
+      await built.toolSet.executeRound([lookupCall(`q${String(index)}`)]);
+    }
+    expect(lookup.lookup).toHaveBeenCalledTimes(10);
+  });
+
+  it("sums the cost and writes the spend of every lookup of a parallel round", async () => {
+    const { built, spend } = executor();
+    await built.toolSet.executeRound(
+      ["a", "b", "c", "d", "e"].map((query) => lookupCall(query)),
+    );
+    expect(built.costMicroUsd()).toBe(35_000);
+    expect(spend.recordSourcingChatTurnSpend).toHaveBeenCalledTimes(5);
+  });
+
+  it("admits the third of a wave within the three attempts a 100 ms gate needs", async () => {
+    let attempts = 0;
+    let nextFreeAt = 0;
+    let virtualNow = 0;
+    const gate = admission({
+      admitExaCompanyLookup: vi.fn().mockImplementation(() => {
+        attempts += 1;
+        if (virtualNow >= nextFreeAt) {
+          nextFreeAt = virtualNow + 100;
+          return Promise.resolve({
+            admissionId: `admission-${String(attempts)}`,
+            outcome: "admitted",
+          });
+        }
+        return Promise.resolve({
+          outcome: "waiting",
+          retryAfterMs: nextFreeAt - virtualNow,
+        });
+      }),
+    });
+    const sleep = vi.fn().mockImplementation((milliseconds: number) => {
+      virtualNow += milliseconds;
+      return Promise.resolve();
+    });
+    const { built, lookup } = executor({ exaAdmission: gate, sleep });
+    const result = await built.toolSet.executeRound(
+      ["a", "b", "c"].map((query) => lookupCall(query)),
+    );
+    expect(result.outcome).toBe("completed");
+    if (result.outcome !== "completed") return;
+    expect(
+      result.outputs.map((output) => statusOf(output.output)),
+    ).not.toContain("unavailable");
+    expect(lookup.lookup).toHaveBeenCalledTimes(3);
+  });
+
+  describe("latency under virtual time", () => {
+    const lookupMilliseconds = 1_000;
+    const fenceMilliseconds = 200;
+
+    async function roundMilliseconds(lookups: number): Promise<number> {
+      vi.useFakeTimers();
+      try {
+        const lookup = lookupPort();
+        lookup.lookup.mockImplementation(
+          () =>
+            new Promise((resolve) =>
+              setTimeout(
+                () => resolve(acceptedLookup([syntheticCompany(1)], 1_000)),
+                lookupMilliseconds,
+              ),
+            ),
+        );
+        const port = progressPort({
+          recordSourcingChatTurnProgress: vi
+            .fn()
+            .mockImplementation(
+              () =>
+                new Promise((resolve) =>
+                  setTimeout(
+                    () => resolve({ outcome: "recorded" }),
+                    fenceMilliseconds,
+                  ),
+                ),
+            ),
+        });
+        const { built } = executor({ companyLookup: lookup, port });
+        const started = Date.now();
+        const round = built.toolSet.executeRound(
+          Array.from({ length: lookups }, (_, index) =>
+            lookupCall(`q${String(index)}`),
+          ),
+        );
+        await vi.runAllTimersAsync();
+        await round;
+        return Date.now() - started;
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    it("costs two waves, not six lookups, for a six-lookup round", async () => {
+      // Serial: 6 x (fence + lookup) + closing fence = 7,400 ms.
+      // Parallel: fence + 2 waves of 3 + closing fence = 2,400 ms.
+      expect(await roundMilliseconds(6)).toBe(
+        2 * fenceMilliseconds + 2 * lookupMilliseconds,
+      );
+      expect(await roundMilliseconds(1)).toBe(
+        2 * fenceMilliseconds + lookupMilliseconds,
+      );
+    });
   });
 });
