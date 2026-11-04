@@ -351,8 +351,9 @@ async function readRunCards(
  * The candidate cards of the chat's newest finished run, and of its LinkedIn
  * imports, keyed by run id. Older
  * searches are not read here: their cards load when the Member opens their
- * group, through the cards route. It reads nothing but the two results doors and
- * never throws: a read that fails is `unavailable` and the chat says so in place
+ * group, through the cards route. It reads nothing but stored state, through the
+ * results, review facets, card faces and requirement labels doors, and never
+ * throws: a read that fails is `unavailable` and the chat says so in place
  * of the cards, without taking the transcript down. The Member guard's redirect
  * is the only thing that can propagate.
  */

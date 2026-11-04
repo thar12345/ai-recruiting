@@ -280,6 +280,14 @@ describe("CandidateCard", () => {
         "Loading experience and education",
       );
       expect(
+        article().querySelectorAll('[data-slot="skeleton"]').length,
+      ).toBeGreaterThan(0);
+      for (const skeleton of article().querySelectorAll(
+        '[data-slot="skeleton"]',
+      )) {
+        expect(skeleton).toHaveClass("motion-reduce:animate-none");
+      }
+      expect(
         card.queryByRole("heading", { name: "Recent experience" }),
       ).toBeNull();
 
@@ -331,9 +339,18 @@ describe("CandidateCard", () => {
         fireEvent.click(card.getByRole("button", { name: "Try again" }));
       });
 
+      // The button is gone as the read starts; focus is on the details, not
+      // dropped to the page.
+      expect(card.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(
+        card.getByRole("group", { name: "Experience and education" }),
+      ).toHaveFocus();
       expect(
         await card.findByRole("heading", { name: "Recent experience" }),
       ).toBeInTheDocument();
+      expect(
+        card.getByRole("group", { name: "Experience and education" }),
+      ).toHaveFocus();
       expect(card.queryByRole("alert")).toBeNull();
       expect(profileFetch).toHaveBeenCalledTimes(2);
     });

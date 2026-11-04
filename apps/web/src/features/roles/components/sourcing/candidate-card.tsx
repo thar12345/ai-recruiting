@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { ChevronDownIcon, ExternalLinkIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
@@ -144,10 +144,10 @@ function CandidateDetailsBody({
           {tCard("detailsLoading")}
         </p>
         <div aria-hidden="true" className="flex flex-col gap-2">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-4 w-32 motion-reduce:animate-none" />
+          <Skeleton className="h-12 w-full motion-reduce:animate-none" />
+          <Skeleton className="h-4 w-24 motion-reduce:animate-none" />
+          <Skeleton className="h-8 w-full motion-reduce:animate-none" />
         </div>
       </>
     );
@@ -203,6 +203,13 @@ function CandidateDetails({
     roleId,
     runId,
   });
+  // The Try again button is replaced by the loading line as the read starts,
+  // so focus moves to the details region, which outlasts every state.
+  const region = useRef<HTMLDivElement>(null);
+  const retryAndKeepFocus = () => {
+    region.current?.focus();
+    retry();
+  };
   return (
     <Collapsible onOpenChange={setOpen} open={open}>
       <CollapsibleTrigger
@@ -221,8 +228,20 @@ function CandidateDetails({
           className={open ? "rotate-180" : undefined}
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="mt-2 flex flex-col gap-4">
-        <CandidateDetailsBody asOfUtc={asOfUtc} retry={retry} state={state} />
+      <CollapsibleContent className="mt-2">
+        <div
+          aria-label={tc("details")}
+          className="flex flex-col gap-4 outline-none"
+          ref={region}
+          role="group"
+          tabIndex={-1}
+        >
+          <CandidateDetailsBody
+            asOfUtc={asOfUtc}
+            retry={retryAndKeepFocus}
+            state={state}
+          />
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );

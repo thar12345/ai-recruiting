@@ -4,7 +4,7 @@ begin;
 
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
-select plan(20);
+select plan(23);
 
 select ok(
   exists (
@@ -242,8 +242,69 @@ values
     pg_catalog.transaction_timestamp()
   );
 
+-- The same Role's other run sources: an Exa search (which needs its budget
+-- caps), a LinkedIn import and a candidate CSV import (which need an import).
+insert into app.imports (
+  id, type, company_id, role_id, status, row_count, created_by_member_id,
+  completed_at
+)
+values
+  (
+    '00000000-0000-4000-8000-0000000269e4', 'linkedin_urls',
+    '00000000-0000-4000-8000-000000026921', '00000000-0000-4000-8000-000000026931',
+    'succeeded', 0, '00000000-0000-4000-8000-000000026911',
+    pg_catalog.transaction_timestamp()
+  ),
+  (
+    '00000000-0000-4000-8000-0000000269e5', 'candidate_csv',
+    '00000000-0000-4000-8000-000000026921', '00000000-0000-4000-8000-000000026931',
+    'succeeded', 0, '00000000-0000-4000-8000-000000026911',
+    pg_catalog.transaction_timestamp()
+  );
+
+insert into app.job_runs (
+  id, job_type, workload_lane, subject_type, subject_id, status,
+  attempt_number, idempotency_key, input_json, correlation_id, completed_at
+)
+select pg_catalog.format('00000000-0000-4000-8000-0000000269c%s', run_index)::uuid,
+  'execute-sourcing-run-v1', 'bulk', 'sourcing_run',
+  pg_catalog.format('00000000-0000-4000-8000-0000000269d%s', run_index)::uuid,
+  'succeeded'::app.work_status, 1,
+  pg_catalog.format('card-profiles-run-job-%s', run_index), '{}'::jsonb,
+  pg_catalog.format('00000000-0000-4000-8000-0000000269f%s', run_index)::uuid,
+  pg_catalog.transaction_timestamp()
+from pg_catalog.generate_series(3, 5) as run_index;
+
+insert into app.sourcing_runs (
+  id, role_id, strategy_id, run_number, source, source_import_id,
+  strategy_version_id, role_brain_version_id, requested_batch_size, status,
+  requested_by_member_id, job_run_id, correlation_id, completed_at,
+  cost_cap_micro_usd, query_variant_cap
+)
+select pg_catalog.format('00000000-0000-4000-8000-0000000269d%s', run_index)::uuid,
+  '00000000-0000-4000-8000-000000026931',
+  '00000000-0000-4000-8000-000000026961',
+  run_index - 1,
+  case run_index when 3 then 'exa_search' when 4 then 'linkedin_url_import'
+    else 'candidate_csv' end::app.run_source,
+  case run_index when 4 then '00000000-0000-4000-8000-0000000269e4'::uuid
+    when 5 then '00000000-0000-4000-8000-0000000269e5'::uuid end,
+  '00000000-0000-4000-8000-000000026971',
+  '00000000-0000-4000-8000-000000026951', 100,
+  'completed'::app.run_status,
+  '00000000-0000-4000-8000-000000026911',
+  pg_catalog.format('00000000-0000-4000-8000-0000000269c%s', run_index)::uuid,
+  pg_catalog.format('00000000-0000-4000-8000-0000000269f%s', run_index)::uuid,
+  pg_catalog.transaction_timestamp(),
+  case run_index when 3 then 1000000 end,
+  case run_index when 3 then 5 end
+from pg_catalog.generate_series(3, 5) as run_index;
+
 insert into app.people (id, full_name)
 values
+  ('00000000-0000-4000-8000-0000000269a7', 'Synthetic Exa Person'),
+  ('00000000-0000-4000-8000-0000000269a9', 'Synthetic Import Person'),
+  ('00000000-0000-4000-8000-0000000269ab', 'Synthetic Csv Person'),
   ('00000000-0000-4000-8000-0000000269a1', 'Synthetic Face Person'),
   ('00000000-0000-4000-8000-0000000269a3', 'Synthetic Bare Person'),
   ('00000000-0000-4000-8000-0000000269a5', 'Synthetic Other Role Person');
@@ -273,6 +334,27 @@ values
     2, 'Synthetic Other Role Person',
     '{"schemaVersion":2,"location":"Elsewhere"}'::jsonb,
     pg_catalog.repeat('c', 64), pg_catalog.transaction_timestamp()
+  ),
+  (
+    '00000000-0000-4000-8000-0000000269a8',
+    '00000000-0000-4000-8000-0000000269a7',
+    2, 'Synthetic Exa Person',
+    '{"schemaVersion":2,"location":"Exa City"}'::jsonb,
+    pg_catalog.repeat('d', 64), pg_catalog.transaction_timestamp()
+  ),
+  (
+    '00000000-0000-4000-8000-0000000269aa',
+    '00000000-0000-4000-8000-0000000269a9',
+    2, 'Synthetic Import Person',
+    '{"schemaVersion":2,"location":"Import City"}'::jsonb,
+    pg_catalog.repeat('e', 64), pg_catalog.transaction_timestamp()
+  ),
+  (
+    '00000000-0000-4000-8000-0000000269ac',
+    '00000000-0000-4000-8000-0000000269ab',
+    2, 'Synthetic Csv Person',
+    '{"schemaVersion":2,"location":"Csv City"}'::jsonb,
+    pg_catalog.repeat('f', 64), pg_catalog.transaction_timestamp()
   );
 
 insert into app.sourcing_run_results (
@@ -309,6 +391,36 @@ values
     '00000000-0000-4000-8000-000000026972',
     '00000000-0000-4000-8000-0000000269a5', null,
     '00000000-0000-4000-8000-0000000269a6',
+    1, true, 'awaiting_judgement', 'not_reviewable', 'match', 1, 40,
+    '{}'::jsonb, '{"schemaVersion":3}'::jsonb
+  ),
+  (
+    '00000000-0000-4000-8000-0000000269b4',
+    '00000000-0000-4000-8000-0000000269d3',
+    '00000000-0000-4000-8000-000000026931',
+    '00000000-0000-4000-8000-000000026971',
+    '00000000-0000-4000-8000-0000000269a7', null,
+    '00000000-0000-4000-8000-0000000269a8',
+    1, true, 'awaiting_judgement', 'not_reviewable', 'match', 1, 40,
+    '{}'::jsonb, '{"schemaVersion":3}'::jsonb
+  ),
+  (
+    '00000000-0000-4000-8000-0000000269b5',
+    '00000000-0000-4000-8000-0000000269d4',
+    '00000000-0000-4000-8000-000000026931',
+    '00000000-0000-4000-8000-000000026971',
+    '00000000-0000-4000-8000-0000000269a9', null,
+    '00000000-0000-4000-8000-0000000269aa',
+    1, true, 'awaiting_judgement', 'not_reviewable', 'match', 1, 40,
+    '{}'::jsonb, '{"schemaVersion":3}'::jsonb
+  ),
+  (
+    '00000000-0000-4000-8000-0000000269b6',
+    '00000000-0000-4000-8000-0000000269d5',
+    '00000000-0000-4000-8000-000000026931',
+    '00000000-0000-4000-8000-000000026971',
+    '00000000-0000-4000-8000-0000000269ab', null,
+    '00000000-0000-4000-8000-0000000269ac',
     1, true, 'awaiting_judgement', 'not_reviewable', 'match', 1, 40,
     '{}'::jsonb, '{"schemaVersion":3}'::jsonb
   );
@@ -586,6 +698,61 @@ select is(
   ),
   array['run_not_found'],
   'an unknown run is not found'
+);
+
+select is(
+  (
+    select face.row_json
+    from private.load_sourcing_card_profiles(
+      '00000000-0000-4000-8000-000000026911',
+      '00000000-0000-4000-8000-000000026901',
+      '00000000-0000-4000-8000-000000026931',
+      '00000000-0000-4000-8000-0000000269d3',
+      array['00000000-0000-4000-8000-0000000269b4']::uuid[], false
+    ) as face
+    where face.row_json is not null
+  ),
+  '{
+    "resultId": "00000000-0000-4000-8000-0000000269b4",
+    "photoUrl": null,
+    "location": "Exa City"
+  }'::jsonb,
+  'an Exa search run loads'
+);
+
+select is(
+  (
+    select face.row_json
+    from private.load_sourcing_card_profiles(
+      '00000000-0000-4000-8000-000000026911',
+      '00000000-0000-4000-8000-000000026901',
+      '00000000-0000-4000-8000-000000026931',
+      '00000000-0000-4000-8000-0000000269d4',
+      array['00000000-0000-4000-8000-0000000269b5']::uuid[], false
+    ) as face
+    where face.row_json is not null
+  ),
+  '{
+    "resultId": "00000000-0000-4000-8000-0000000269b5",
+    "photoUrl": null,
+    "location": "Import City"
+  }'::jsonb,
+  'a LinkedIn import run loads'
+);
+
+select is(
+  (
+    select pg_catalog.array_agg(face.outcome)
+    from private.load_sourcing_card_profiles(
+      '00000000-0000-4000-8000-000000026911',
+      '00000000-0000-4000-8000-000000026901',
+      '00000000-0000-4000-8000-000000026931',
+      '00000000-0000-4000-8000-0000000269d5',
+      array['00000000-0000-4000-8000-0000000269b6']::uuid[], true
+    ) as face
+  ),
+  array['run_not_found'],
+  'a candidate CSV run of the same Role is not found'
 );
 
 reset role;
