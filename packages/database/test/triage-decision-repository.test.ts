@@ -568,7 +568,7 @@ describe("loadTriageSubmissionCardPreview", () => {
     ["a missing transcript", { card, outcome: "loaded", schemaVersion: 1 }],
     [
       "an unknown formatter version",
-      { ...loaded, transcript: { ...transcript, formatterVersion: 4 } },
+      { ...loaded, transcript: { ...transcript, formatterVersion: 5 } },
     ],
     [
       "a transcript line with an extra key",

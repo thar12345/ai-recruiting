@@ -154,7 +154,7 @@ export type TriageSubmissionCardPreview = Readonly<{
  * Bodies are candidate content: they go only to the Member's page.
  */
 export type TriageSubmissionTranscriptPreview = Readonly<{
-  formatterVersion: 2 | 3;
+  formatterVersion: 2 | 3 | 4;
   lines: readonly Readonly<{
     at: string;
     author: string;

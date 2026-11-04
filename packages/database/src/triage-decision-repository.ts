@@ -270,7 +270,9 @@ function mapCardPreview(
     "lines",
   ]);
   if (
-    (transcript.formatterVersion !== 2 && transcript.formatterVersion !== 3) ||
+    (transcript.formatterVersion !== 2 &&
+      transcript.formatterVersion !== 3 &&
+      transcript.formatterVersion !== 4) ||
     !Array.isArray(transcript.lines)
   ) {
     fail();

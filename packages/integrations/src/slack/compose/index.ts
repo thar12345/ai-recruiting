@@ -39,6 +39,7 @@ export {
   composeTranscriptMessages,
   composeFormattedTranscriptMessages,
   composeReadableTranscriptMessages,
+  composeMailClientTranscriptMessages,
   slackSubmissionDate,
   type SubmissionTranscriptInput,
   type TranscriptMessagesInput,

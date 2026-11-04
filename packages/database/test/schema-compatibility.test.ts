@@ -530,6 +530,10 @@ describe("schema compatibility", () => {
     // Bounce acknowledgement adds a table, a membership generation column and
     // two web-only doors. The new web build reads and calls them, so only the
     // web minimum moves; older runtimes never call them and the floor stays.
+    // Readable transcript activation freezes version 3 for new Slack
+    // submissions. Every runtime the floor admits was built after the version-3
+    // reader (20261026182753) and renders it with the same composer, so only
+    // the head moves.
     // The Slack card preview adds a web-only read door and a Submit overload
     // carrying logo removal. The original Submit signature remains a wrapper
     // and the frozen presentation and snapshot keep their shape, so older

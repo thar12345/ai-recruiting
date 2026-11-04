@@ -10,6 +10,7 @@ import {
   composePassView,
   composeProvenaMemberRefusedReply,
   composeSubmissionCard,
+  composeMailClientTranscriptMessages,
   composeReadableTranscriptMessages,
   composeSubmissionTranscript,
   composeTranscriptMessages,
@@ -594,6 +595,9 @@ describe("composeSubmissionTranscript", () => {
 
   it("dates in UTC and picks the formatter the frozen version names", () => {
     expect(slackSubmissionDate(input.asOf)).toBe("Nov 3, 2026");
+    expect(
+      composeSubmissionTranscript({ ...input, formatterVersion: 4 }),
+    ).toStrictEqual(composeMailClientTranscriptMessages(dated));
     expect(
       composeSubmissionTranscript({ ...input, formatterVersion: 3 }),
     ).toStrictEqual(composeReadableTranscriptMessages(dated));

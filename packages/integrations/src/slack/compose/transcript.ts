@@ -13,7 +13,7 @@ export function composeTranscriptMessages(
   return chunkTranscript(input);
 }
 
-import { slackEmailText } from "./email-text.ts";
+import { slackEmailText, slackMailClientEmailText } from "./email-text.ts";
 
 import {
   bold,
@@ -107,6 +107,22 @@ export function composeReadableTranscriptMessages(
   );
 }
 
+/** Version 4 lays provider HTML out as a mail client draws it; version 3 deliveries keep their chunks. */
+export function composeMailClientTranscriptMessages(
+  input: TranscriptMessagesInput,
+) {
+  return formatTranscript(
+    {
+      ...input,
+      lines: input.lines.map((line) => ({
+        ...line,
+        body: slackMailClientEmailText(line.body),
+      })),
+    },
+    true,
+  );
+}
+
 const submissionDateFormat = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   month: "short",
@@ -127,7 +143,7 @@ export function slackSubmissionDate(value: string): string {
 export type SubmissionTranscriptInput = Readonly<{
   candidateName: string;
   /** Null for snapshots frozen before presentations existed. */
-  formatterVersion: 2 | 3 | null;
+  formatterVersion: 2 | 3 | 4 | null;
   /** When the thread is dated: the submission's request, or now in a preview. */
   asOf: string;
   lines: readonly Readonly<{ author: string; at: string; body: string }>[];
@@ -148,6 +164,8 @@ export function composeSubmissionTranscript(
     })),
   };
   switch (input.formatterVersion) {
+    case 4:
+      return composeMailClientTranscriptMessages(transcript);
     case 3:
       return composeReadableTranscriptMessages(transcript);
     case 2:
