@@ -19,6 +19,7 @@ import {
 } from "@/features/roles/sourcing-calibration-data";
 import {
   loadSourcingWorkspaceData,
+  unknownThreadId,
   type SourcingWorkspaceData,
 } from "@/features/roles/sourcing-data";
 import {
@@ -29,6 +30,7 @@ import {
 import {
   loadLinkedInImportsData,
   loadLinkedInImportStatusData,
+  type LinkedInImportsData,
   type LinkedInImportStatusData,
 } from "@/features/roles/linkedin-import-data";
 import { toLinkedInImportDisplays } from "@/features/roles/linkedin-import-view-model";
@@ -38,13 +40,6 @@ import {
   loadSourcingReviewActor,
 } from "@/features/roles/sourcing-chat-cards-data";
 import { requireMember } from "@/lib/auth/require-member";
-
-/**
- * The id no chat has. A `?thread=` that is not even a UUID is read as a chat
- * that does not exist, so it shows the same "not found" notice on the default
- * chat that an unknown UUID does, rather than silently ignoring the parameter.
- */
-const unknownThreadId = "00000000-0000-0000-0000-000000000000";
 
 /**
  * Keeps a read that starts before anything awaits it from becoming an
@@ -77,6 +72,7 @@ async function SourcingSection({
   activation: activationRead,
   calibration: calibrationRead,
   importStatus: importStatusRead,
+  imports: importsRead,
   roleId,
   sourcing: sourcingRead,
   workspace: workspaceRead,
@@ -84,25 +80,19 @@ async function SourcingSection({
   activation: Promise<SourcingActivationData>;
   calibration: Promise<SourcingCalibrationData>;
   importStatus: Promise<LinkedInImportStatusData>;
+  imports: Promise<LinkedInImportsData | null>;
   roleId: string;
   sourcing: Promise<SourcingWorkspaceData>;
   workspace: Promise<RoleWorkspaceDataState>;
 }) {
-  const [workspace, loadedSourcing, importStatus, activation] =
+  const [workspace, loadedSourcing, importStatus, activation, imports] =
     await Promise.all([
       workspaceRead,
       sourcingRead,
       importStatusRead,
       activationRead,
+      importsRead,
     ]);
-  // The chat's imports are read for the chat the workspace resolved, which the
-  // URL may not name. An unreadable list is read as none: the chat's own
-  // transcript does not depend on it, and the next poll or reload corrects the
-  // page.
-  const imports =
-    loadedSourcing.status === "ready"
-      ? await loadLinkedInImportsData(roleId, loadedSourcing.view.threadId)
-      : null;
   const importDisplays =
     imports?.status === "ready"
       ? toLinkedInImportDisplays(imports.imports)
@@ -232,6 +222,18 @@ export default async function RoleSourcingPage(
   const sourcing = started(loadSourcingWorkspaceData(roleId, threadId));
   const activation = started(loadSourcingActivationData(roleId, threadId));
   const importStatus = started(loadLinkedInImportStatusData(roleId));
+  // The chat's imports are read for the chat the workspace resolved, which the
+  // URL may not name, so this starts as soon as that read answers and overlaps
+  // the other reads. An unreadable list is read as none: the chat's own
+  // transcript does not depend on it, and the next poll or reload corrects the
+  // page.
+  const imports = started(
+    sourcing.then((read) =>
+      read.status === "ready"
+        ? loadLinkedInImportsData(roleId, read.view.threadId)
+        : null,
+    ),
+  );
   // Role-wide: the same samples whichever chat is in view. Its own Suspense
   // boundary below keeps it from holding up the transcript.
   const calibration = started(loadSourcingCalibrationData(roleId, null));
@@ -246,6 +248,7 @@ export default async function RoleSourcingPage(
           activation={activation}
           calibration={calibration}
           importStatus={importStatus}
+          imports={imports}
           roleId={roleId}
           sourcing={sourcing}
           workspace={workspace}

@@ -5,12 +5,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  diagnoseReadFailure: vi.fn(),
   loadRoleSourcingActivation: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   loadSourcingWorkspace: vi.fn(),
   loadUnfinishedCandidateReviewRuns: vi.fn(),
   requireActiveMember: vi.fn(),
+  sourcingReadReporter: vi.fn(),
   toSourcingWorkspaceView: vi.fn(),
+  webLoggerError: vi.fn(),
+  webLoggerWarn: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("react", async (importOriginal) => ({
@@ -19,6 +23,7 @@ vi.mock("react", async (importOriginal) => ({
     .cache,
 }));
 vi.mock("@provena/application", () => ({
+  diagnoseReadFailure: mocks.diagnoseReadFailure,
   loadRoleSourcingActivation: mocks.loadRoleSourcingActivation,
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingWorkspace: mocks.loadSourcingWorkspace,
@@ -32,7 +37,10 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
 vi.mock("@/lib/sourcing-read-diagnostics", () => ({
-  sourcingReadReporter: async () => undefined,
+  sourcingReadReporter: mocks.sourcingReadReporter,
+}));
+vi.mock("@/observability", () => ({
+  webLogger: { error: mocks.webLoggerError, warn: mocks.webLoggerWarn },
 }));
 vi.mock("@/features/roles/sourcing-view-model", () => ({
   toSourcingWorkspaceView: mocks.toSourcingWorkspaceView,
@@ -45,6 +53,7 @@ import {
   loadSourcingWorkspaceData,
   readSourcingWorkspace,
   readSourcingWorkspaceForThread,
+  unknownThreadId,
 } from "./sourcing-data";
 
 const database = { close: mocks.close };
@@ -62,6 +71,12 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
     memoisingReactCache.reset();
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
+    mocks.diagnoseReadFailure.mockReset().mockReturnValue({
+      diagnostic: { category: "database_timeout", code: "57014" },
+    });
+    mocks.sourcingReadReporter.mockReset().mockResolvedValue(undefined);
+    mocks.webLoggerError.mockReset();
+    mocks.webLoggerWarn.mockReset();
     mocks.loadRoleSourcingActivation.mockReset();
     mocks.loadSourcingRunResultsPage.mockReset();
     mocks.loadSourcingWorkspace.mockReset();
@@ -131,6 +146,29 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
 
       expect(mocks.loadSourcingWorkspace).toHaveBeenNthCalledWith(
         2,
+        database,
+        session,
+        "role-id",
+        null,
+      );
+      expect(read).toMatchObject({
+        result: { ok: true },
+        threadNotFound: true,
+      });
+    });
+
+    it("reads the default chat once, without asking the door first, for the id no chat has", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+
+      const read = await readSourcingWorkspaceForThread(
+        database as never,
+        session,
+        "role-id",
+        unknownThreadId,
+      );
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledOnce();
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
         database,
         session,
         "role-id",
@@ -332,51 +370,74 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
         );
       });
 
-      it("walks the Role's later pages for this chat's older searches, up to four pages", async () => {
+      it("reads the Role's unfinished searches in one call, even when the door says there are more", async () => {
         mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
-        mocks.loadUnfinishedCandidateReviewRuns.mockImplementation(
-          async (
-            _database: unknown,
-            command: { beforeRunNumber: number | null },
-          ) => ({
-            hasMore: true,
-            outcome: "loaded",
-            runs: [summary((command.beforeRunNumber ?? 100) - 1, otherChat, 1)],
-          }),
-        );
+        mocks.loadUnfinishedCandidateReviewRuns.mockResolvedValue({
+          hasMore: true,
+          outcome: "loaded",
+          runs: [summary(9, otherChat, 1), summary(8, chatId, 2)],
+        });
 
-        await loadSourcingWorkspaceData("role-id", chatId);
+        const data = await loadSourcingWorkspaceData("role-id", chatId);
 
-        expect(mocks.loadUnfinishedCandidateReviewRuns).toHaveBeenCalledTimes(
-          4,
+        expect(mocks.loadUnfinishedCandidateReviewRuns).toHaveBeenCalledOnce();
+        expect(mocks.loadUnfinishedCandidateReviewRuns).toHaveBeenCalledWith(
+          database,
+          expect.objectContaining({ beforeRunNumber: null, limit: 25 }),
         );
-        expect(
-          mocks.loadUnfinishedCandidateReviewRuns.mock.calls.map(
-            ([, command]) => command.beforeRunNumber,
-          ),
-        ).toEqual([null, 99, 98, 97]);
+        expect(data).toMatchObject({
+          view: {
+            options: {
+              earlierRuns: [
+                { runId: "run-8", runNumber: 8, undecidedCount: 2 },
+              ],
+            },
+          },
+        });
       });
 
-      it.each([
-        [
-          "a refusal",
-          () =>
+      describe("when the read does not answer with runs", () => {
+        const correlationIdPattern =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+        it.each(["actor_forbidden", "role_not_found", "invalid_request"])(
+          "logs a %s refusal once, with a correlation id and no content, and still builds the view",
+          async (refusal) => {
+            mocks.loadSourcingWorkspace.mockResolvedValue({
+              ok: true,
+              snapshot,
+            });
             mocks.loadUnfinishedCandidateReviewRuns.mockResolvedValue({
-              outcome: "actor_forbidden",
-            }),
-        ],
-        [
-          "a read that throws",
-          () =>
-            mocks.loadUnfinishedCandidateReviewRuns.mockRejectedValue(
-              new Error("db"),
-            ),
-        ],
-      ])(
-        "reads %s as no earlier searches and still builds the view",
-        async (_name, arrange) => {
+              outcome: refusal,
+            });
+
+            const data = await loadSourcingWorkspaceData("role-id", chatId);
+
+            expect(data).toMatchObject({
+              status: "ready",
+              view: { options: { earlierRuns: [] } },
+            });
+            expect(mocks.webLoggerWarn).toHaveBeenCalledOnce();
+            expect(mocks.webLoggerWarn).toHaveBeenCalledWith(
+              {
+                correlation_id: expect.stringMatching(correlationIdPattern),
+                operation: "earlier_card_runs",
+                outcome: refusal,
+              },
+              "sourcing_earlier_runs_unavailable",
+            );
+            expect(mocks.webLoggerError).not.toHaveBeenCalled();
+            expect(mocks.sourcingReadReporter).toHaveBeenCalledWith(
+              mocks.webLoggerWarn.mock.calls[0]?.[0].correlation_id,
+            );
+            expect(mocks.close).toHaveBeenCalled();
+          },
+        );
+
+        it("logs a read that throws once, with its category and code but not its message, and still builds the view", async () => {
           mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
-          arrange();
+          const failure = new Error("secret-detail");
+          mocks.loadUnfinishedCandidateReviewRuns.mockRejectedValue(failure);
 
           const data = await loadSourcingWorkspaceData("role-id", chatId);
 
@@ -384,9 +445,66 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
             status: "ready",
             view: { options: { earlierRuns: [] } },
           });
+          expect(mocks.webLoggerError).toHaveBeenCalledOnce();
+          const [fields, message] = mocks.webLoggerError.mock.calls[0] ?? [];
+          expect(fields).toEqual({
+            category: "database_timeout",
+            code: "57014",
+            correlation_id: expect.stringMatching(correlationIdPattern),
+            operation: "earlier_card_runs",
+            outcome: "failed",
+          });
+          expect(message).toBe("sourcing_earlier_runs_unavailable");
+          expect(JSON.stringify(mocks.webLoggerError.mock.calls)).not.toContain(
+            "secret-detail",
+          );
+          expect(mocks.diagnoseReadFailure).toHaveBeenCalledWith(
+            failure,
+            undefined,
+            "earlier_card_runs",
+            "loader",
+            expect.any(Number),
+          );
+          expect(mocks.sourcingReadReporter).toHaveBeenCalledWith(
+            fields.correlation_id,
+          );
+          expect(mocks.webLoggerWarn).not.toHaveBeenCalled();
           expect(mocks.close).toHaveBeenCalled();
-        },
-      );
+        });
+
+        it("logs once per request when two loaders share the read", async () => {
+          mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+          mocks.loadUnfinishedCandidateReviewRuns.mockResolvedValue({
+            outcome: "actor_forbidden",
+          });
+
+          await Promise.all([
+            loadSourcingWorkspaceData("role-id", chatId),
+            loadSourcingWorkspaceData("role-id", chatId),
+          ]);
+
+          expect(
+            mocks.loadUnfinishedCandidateReviewRuns,
+          ).toHaveBeenCalledOnce();
+          expect(mocks.webLoggerWarn).toHaveBeenCalledOnce();
+        });
+
+        it("lets the Member guard's redirect through before the earlier-runs read opens a database", async () => {
+          mocks.loadSourcingWorkspace.mockResolvedValue({ ok: true, snapshot });
+          mocks.requireActiveMember
+            .mockResolvedValueOnce(actor)
+            .mockRejectedValue(new Error("NEXT_REDIRECT"));
+
+          await expect(
+            loadSourcingWorkspaceData("role-id", chatId),
+          ).rejects.toThrow("NEXT_REDIRECT");
+          expect(mocks.createDatabase).toHaveBeenCalledOnce();
+          expect(
+            mocks.loadUnfinishedCandidateReviewRuns,
+          ).not.toHaveBeenCalled();
+          expect(mocks.webLoggerError).not.toHaveBeenCalled();
+        });
+      });
 
       it("reads nothing for a Role with no chat", async () => {
         mocks.loadSourcingWorkspace.mockResolvedValue({
@@ -439,6 +557,30 @@ describe("reading a Role's workspace for one chat (PRO-327)", () => {
             },
           },
         });
+      });
+
+      it("starts the earlier-runs read without waiting for the evaluation job", async () => {
+        mocks.loadSourcingWorkspace.mockResolvedValue({
+          ok: true,
+          snapshot: scoringIncomplete,
+        });
+        let release!: (value: unknown) => void;
+        mocks.loadSourcingRunResultsPage.mockReturnValue(
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+        );
+
+        const pending = loadSourcingWorkspaceData("role-id", chatId);
+        await vi.waitFor(() => {
+          expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledOnce();
+          expect(
+            mocks.loadUnfinishedCandidateReviewRuns,
+          ).toHaveBeenCalledOnce();
+        });
+        release({ ok: false, error: { code: "x" } });
+
+        await expect(pending).resolves.toMatchObject({ status: "ready" });
       });
 
       it.each([
