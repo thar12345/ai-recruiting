@@ -1,12 +1,6 @@
-import {
-  act,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { useTranslations } from "next-intl";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
@@ -395,46 +389,32 @@ describe("CandidateCard", () => {
   describe("provider photo", () => {
     const photoUrl = "https://images.example.test/river.jpg";
     const photoSelector = `img[data-slot="avatar-image"][src="${photoUrl}"]`;
-    let preloads: { referrerPolicy: string; src: string }[];
 
-    beforeEach(() => {
-      preloads = [];
-      // jsdom never loads an image, and Base UI mounts the `<img>` only once
-      // its own preload reports `load`, so stand in for the preload.
-      class LoadingImage {
-        complete = false;
-        crossOrigin: string | null = null;
-        naturalWidth = 0;
-        onerror: (() => void) | null = null;
-        onload: (() => void) | null = null;
-        referrerPolicy = "";
-        sizes = "";
-        srcset = "";
-        set src(value: string) {
-          preloads.push({ referrerPolicy: this.referrerPolicy, src: value });
-          queueMicrotask(() => this.onload?.());
-        }
-      }
-      vi.stubGlobal("Image", LoadingImage);
-    });
-
-    afterEach(() => {
-      vi.unstubAllGlobals();
-    });
-
-    it("shows the photo without a referrer and hides the initials", async () => {
+    it("mounts a lazy photo without a referrer, then hides the initials once it loads", () => {
       const { container } = renderWithIntl(<Harness />);
-      await waitFor(() => {
-        expect(container.querySelector(photoSelector)).not.toBeNull();
-      });
-      const image = container.querySelector(photoSelector);
+      const image = container.querySelector(photoSelector)!;
       expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
       expect(image).toHaveAttribute("alt", "");
-      // The folded history preloads no employer logo until it is opened.
-      expect(preloads).toEqual([
-        { referrerPolicy: "no-referrer", src: photoUrl },
-      ]);
+      expect(image).toHaveAttribute("loading", "lazy");
+      expect(image).toHaveAttribute("decoding", "async");
+      expect(image).toHaveAttribute("width", "40");
+      expect(image).toHaveAttribute("height", "40");
+      // The folded history draws no employer logo until it is opened.
+      expect(container.querySelectorAll("img")).toHaveLength(1);
+      expect(screen.getByText("RB")).toBeInTheDocument();
+
+      fireEvent.load(image);
+
       expect(screen.queryByText("RB")).not.toBeInTheDocument();
+    });
+
+    it("keeps the initials when the photo fails to load, as an expired signed URL does", () => {
+      const { container } = renderWithIntl(<Harness />);
+
+      fireEvent.error(container.querySelector(photoSelector)!);
+
+      expect(container.querySelector(photoSelector)).toBeNull();
+      expect(screen.getByText("RB")).toBeVisible();
     });
 
     it("keeps the initials when the provider saved no photo, as an Exa profile does", () => {
@@ -782,6 +762,11 @@ describe("CandidateCard", () => {
     expect(
       screen.queryByText(/Overview|Contact information|Maybe/u),
     ).toBeNull();
-    expect(container.querySelectorAll("img")).toHaveLength(0);
+    // The candidate's own photo is the only image: no employer logo.
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(container.querySelectorAll("img")[0]).toHaveAttribute(
+      "src",
+      riverProfile.photoUrl,
+    );
   });
 });

@@ -131,8 +131,6 @@ export function CandidateExperience({
                     <AvatarImage
                       alt=""
                       className="rounded-md object-contain"
-                      decoding="async"
-                      loading="lazy"
                       referrerPolicy="no-referrer"
                       src={group.logoUrl}
                     />
@@ -303,7 +301,6 @@ export function CandidateProfileCard({
             <Avatar size="lg">
               <AvatarImage
                 alt=""
-                decoding="async"
                 referrerPolicy="no-referrer"
                 src={profile?.photoUrl ?? undefined}
               />

@@ -69,6 +69,11 @@ const crustEraSpec = Object.freeze({
   sort: "stable",
 });
 
+const onePixelPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 const sixMatches = exaCardRows("Match Person", "match", 6);
 const twoNearMisses = exaCardRows("Near Person", "near_miss", 2);
 
@@ -131,6 +136,74 @@ test.describe("the Sourcing chat's candidate cards", () => {
     const narrowSecond = await cardPosition(page, "Match Person 2");
     expect(Math.abs(narrowFirst.x - narrowSecond.x)).toBeLessThan(2);
     expect(narrowSecond.y).toBeGreaterThan(narrowFirst.y);
+  });
+
+  test("loads candidate photos only near the viewport and keeps the initials for one that fails", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const photoHost = "https://photos.example.test";
+    const brokenSlug = "ada-failing";
+    const rows = exaCardRows("Photo Person", "match", 40).map((row, index) => ({
+      ...row,
+      ...(index === 0 ? { name: "Ada Failing", slug: brokenSlug } : {}),
+      photoUrl: `${photoHost}/${index === 0 ? brokenSlug : row.slug}.png`,
+    }));
+    const lastName = rows[rows.length - 1]!.name;
+    const requested = new Set<string>();
+    await page.route(`${photoHost}/**`, (route) => {
+      const url = route.request().url();
+      requested.add(url);
+      return url.endsWith(`/${brokenSlug}.png`)
+        ? route.fulfill({ status: 404 })
+        : route.fulfill({
+            body: onePixelPng,
+            contentType: "image/png",
+            headers: { "access-control-allow-origin": "*" },
+          });
+    });
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedExaCardsChat(fixture.roleId, fixture.memberId, rows);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await openSourcingChat(page, fixture.roleId);
+    await expect(matchesList(page).getByRole("article")).toHaveCount(
+      rows.length,
+    );
+
+    // A photo that loaded proves hydration finished; the preload this replaced
+    // asked for every photo at that moment.
+    const firstLoaded = candidateCard(page, rows[1]!.name).locator(
+      'img[data-slot="avatar-image"][data-status="loaded"]',
+    );
+    await expect(firstLoaded).toHaveCount(1);
+    expect(requested.size).toBeGreaterThan(0);
+    expect(requested.size).toBeLessThan(rows.length);
+    const requestedAtLoad = requested.size;
+
+    const lastCard = candidateCard(page, lastName);
+    const lastPhoto = `${photoHost}/${rows[rows.length - 1]!.slug}.png`;
+    expect(requested.has(lastPhoto)).toBe(false);
+    await lastCard.scrollIntoViewIfNeeded();
+    await expect.poll(() => requested.has(lastPhoto)).toBe(true);
+    expect(requested.size).toBeGreaterThan(requestedAtLoad);
+    await expect(
+      lastCard.locator('img[data-slot="avatar-image"][data-status="loaded"]'),
+    ).toHaveCount(1);
+
+    // A photo that answers 404 leaves the initials, as an expired signed URL does.
+    const brokenCard = candidateCard(page, "Ada Failing");
+    await brokenCard.scrollIntoViewIfNeeded();
+    await expect(brokenCard.getByText("AF", { exact: true })).toBeVisible();
+    await expect(
+      brokenCard.locator('img[data-slot="avatar-image"]'),
+    ).toHaveCount(0);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-cards-photos-1280-axe",
+      page,
+      testInfo,
+    });
   });
 
   test("shows an Exa candidate's saved profile, not an unavailable one", async ({
