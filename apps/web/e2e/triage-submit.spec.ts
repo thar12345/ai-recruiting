@@ -571,7 +571,8 @@ test.describe("Triage submit", () => {
       preview.getByText(cardCopy.imagesUnverified, { exact: true }),
     ).toBeVisible();
 
-    // The thread, as the version-2 formatter posts it: raw bodies, inert.
+    // The thread, as the readable version-3 formatter posts it: provider HTML
+    // laid out as text with inert links, and quoted history left out.
     const thread = preview.getByRole("region", {
       name: /in the card.s thread$/u,
     });
@@ -583,8 +584,12 @@ test.describe("Triage submit", () => {
         ),
       ),
     ).toBeVisible();
-    await expect(thread.getByText(/<p>Hi Jordan,<\/p>/u).first()).toBeVisible();
-    await expect(thread.getByText(/> Open to a quick chat\?/u)).toBeVisible();
+    await expect(
+      thread.getByText(/quick chat \(https:\/\/example\.test\/role\)/u),
+    ).toBeVisible();
+    await expect(thread.getByText(/<p>/u)).toHaveCount(0);
+    await expect(thread.getByText(/^Thursday works\./u)).toBeVisible();
+    await expect(thread.getByText(/> Open to a quick chat\?/u)).toHaveCount(0);
     await expect(preview.getByRole("img")).toHaveCount(2);
 
     // Candidate text in the note stays inert: it is drawn, never parsed.
