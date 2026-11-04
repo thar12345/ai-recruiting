@@ -105,7 +105,7 @@ after capture is in [triage.md](triage.md).
 | Area                  | Tables                                                                                                                                                                                                                                       |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Mailboxes and domains | `company_sending_domains`, `sending_domains`, `sending_inboxes`, `sending_warmup_policy`, `sending_policy`                                                                                                                                   |
-| Campaign and copy     | `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_memberships`, `campaign_batch_dismissals`                                                                              |
+| Campaign and copy     | `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_memberships`, `campaign_batch_dismissals`, `campaign_bounce_acknowledgements`                                          |
 | Contacts              | `contact_methods`, `contact_bounce_applications`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                         |
 | Enrichment            | `enrichment_policy`, `enrichment_work_items`, `enrichment_attempts`, `enrichment_call_gate`                                                                                                                                                  |
 | Provider campaigns    | `provider_campaigns`, `provider_campaign_transitions`, `provider_campaign_serializations`, `provider_campaign_control_requests`, `provider_campaign_control_settlement_receipts`                                                             |
@@ -262,6 +262,18 @@ environment-wide concurrency 1.
   membership identifiers and sending status refinements separately from the
   page's personal details. The repository computes bucket totals in the same
   repeatable-read snapshot, so changing pages does not change sending totals.
+- The Members card shows Attention while any member is failed, blocked or
+  bounced. `projectCampaignMembersAttention` in
+  `packages/domain/src/campaign-bounce-attention.ts` decides the tag and its
+  acknowledgement control. Bounces are the only reason a Member can acknowledge.
+- A trigger advances `campaign_memberships.bounce_generation` each time a
+  membership enters the `email_bounced` blocked state. A bounce is one
+  membership and generation, so a member who bounces again is a new bounce.
+- `private.load_campaign_bounce_acknowledgements` reads the bounces in the same
+  snapshot and returns a token naming the unacknowledged ones.
+  `private.acknowledge_campaign_bounces` writes `campaign_bounce_acknowledgements`
+  for the whole Role only when the token still names exactly the current
+  unacknowledged set, and audits the write. It never changes a membership.
 
 ## Invariants
 

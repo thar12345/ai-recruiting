@@ -75,6 +75,13 @@ export type HeyReachExportHistoryRow = Readonly<{
   objectPath: string;
 }>;
 
+/** Whole-campaign bounce acknowledgement state; never derived from a visible page. */
+export type CampaignBounceAcknowledgementRead = Readonly<{
+  acknowledgedCount: number;
+  unacknowledgedCount: number;
+  /** Names exactly the unacknowledged bounces; null when there are none. */
+  token: string | null;
+}>;
 export type CampaignMembersOptionalRead<T> =
   Readonly<{ kind: "available"; value: T }> | Readonly<{ kind: "unavailable" }>;
 export type CampaignMembersFacetQuery = CampaignPublicationActor &
@@ -135,6 +142,8 @@ export type CampaignMembersSnapshot<
   sending: CampaignMembersOptionalRead<S>;
   /** Computed from the full scoped snapshot, independently of the paginated rows. */
   buckets: CampaignMemberSummaryCounts;
+  /** Read in the same transaction and reconciled with the bounced members it counts. */
+  bounceAcknowledgement: CampaignMembersOptionalRead<CampaignBounceAcknowledgementRead>;
 }>;
 
 /**

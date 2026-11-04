@@ -14,7 +14,7 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20261104020100'
+    where revision.revision = '20261104210100'
       and revision.minimum_runtime_revision = '20261101021046'
       and revision.release_sha is null
   ),
@@ -73,39 +73,39 @@ create function pg_temp.rid(n integer) returns uuid language sql immutable as $f
   select ('00000000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid
 $function$;
 
-insert into auth.users (id) values (pg_temp.rid(263001));
+insert into auth.users (id) values (pg_temp.rid(264001));
 
 set local role provena_migrator;
 
 insert into app.members (id, auth_user_id, email, display_name)
-values (pg_temp.rid(263011), pg_temp.rid(263001), 'page-found-by@example.test', 'Page Found By');
+values (pg_temp.rid(264011), pg_temp.rid(264001), 'page-found-by@example.test', 'Page Found By');
 
 insert into app.companies (id, name, slug, time_zone, created_by_member_id)
-values (pg_temp.rid(263021), 'Page Found By Fixture', 'page-found-by-fixture',
-  'America/New_York', pg_temp.rid(263011));
+values (pg_temp.rid(264021), 'Page Found By Fixture', 'page-found-by-fixture',
+  'America/New_York', pg_temp.rid(264011));
 
 insert into app.roles (id, company_id, title, status, time_zone, created_by_member_id)
-values (pg_temp.rid(263031), pg_temp.rid(263021), 'Head of Growth', 'active',
-  'America/New_York', pg_temp.rid(263011));
+values (pg_temp.rid(264031), pg_temp.rid(264021), 'Head of Growth', 'active',
+  'America/New_York', pg_temp.rid(264011));
 
 insert into app.role_brains (id, role_id)
-values (pg_temp.rid(263041), pg_temp.rid(263031));
+values (pg_temp.rid(264041), pg_temp.rid(264031));
 
 insert into app.role_brain_versions (
   id, role_brain_id, version_number, source, schema_version,
   content_checksum, section_coverage_json, created_by_member_id
 )
-values (pg_temp.rid(263051), pg_temp.rid(263041), 1,
+values (pg_temp.rid(264051), pg_temp.rid(264041), 1,
   'human_edit'::app.brain_version_source, 1,
-  'page-found-by-fixture-checksum', '{}'::jsonb, pg_temp.rid(263011));
+  'page-found-by-fixture-checksum', '{}'::jsonb, pg_temp.rid(264011));
 
 update app.role_brains
-set current_version_id = pg_temp.rid(263051),
-  latest_approved_version_id = pg_temp.rid(263051)
-where id = pg_temp.rid(263041);
+set current_version_id = pg_temp.rid(264051),
+  latest_approved_version_id = pg_temp.rid(264051)
+where id = pg_temp.rid(264041);
 
 insert into app.strategies (id, role_id, thread_number, title)
-select pg_temp.rid(263060 + chat.thread_number), pg_temp.rid(263031),
+select pg_temp.rid(264060 + chat.thread_number), pg_temp.rid(264031),
   chat.thread_number, chat.title
 from (values (1, 'First chat'), (2, null), (3, 'Kept chat')) as chat(thread_number, title);
 
@@ -114,22 +114,22 @@ insert into app.strategy_versions (
   filters_json, filters_display_text, criteria_display_text, change_reason,
   created_by_member_id
 )
-select pg_temp.rid(263070 + thread_number), pg_temp.rid(263060 + thread_number), 1,
-  'human_edit'::app.strategy_version_source, pg_temp.rid(263051),
+select pg_temp.rid(264070 + thread_number), pg_temp.rid(264060 + thread_number), 1,
+  'human_edit'::app.strategy_version_source, pg_temp.rid(264051),
   '{"filters":[],"ranking":[],"sort":"stable"}'::jsonb,
   'No filters', 'No ranking criteria', 'Synthetic page-scoped found-by fixture.',
-  pg_temp.rid(263011)
+  pg_temp.rid(264011)
 from pg_catalog.generate_series(1, 3) as thread_number;
 
 insert into app.job_runs (
   id, job_type, workload_lane, subject_type, subject_id, status,
   attempt_number, idempotency_key, input_json, correlation_id, completed_at
 )
-select pg_temp.rid(263080 + run_number), 'execute-sourcing-run-v1', 'bulk',
-  'sourcing_run', pg_temp.rid(263090 + run_number),
+select pg_temp.rid(264080 + run_number), 'execute-sourcing-run-v1', 'bulk',
+  'sourcing_run', pg_temp.rid(264090 + run_number),
   case when run_number = 2 then 'cancelled' else 'succeeded' end::app.work_status,
   1, pg_catalog.format('page-found-by-job-%s', run_number), '{}'::jsonb,
-  pg_temp.rid(263140 + run_number), pg_catalog.transaction_timestamp()
+  pg_temp.rid(264140 + run_number), pg_catalog.transaction_timestamp()
 from pg_catalog.generate_series(1, 3) as run_number;
 
 insert into app.sourcing_runs (
@@ -137,16 +137,16 @@ insert into app.sourcing_runs (
   role_brain_version_id, requested_batch_size, status, requested_by_member_id,
   job_run_id, correlation_id, completed_at
 )
-select pg_temp.rid(263090 + run_number), pg_temp.rid(263031),
-  pg_temp.rid(263060 + run_number), run_number, 'crust_search'::app.run_source,
-  pg_temp.rid(263070 + run_number), pg_temp.rid(263051), 100,
+select pg_temp.rid(264090 + run_number), pg_temp.rid(264031),
+  pg_temp.rid(264060 + run_number), run_number, 'crust_search'::app.run_source,
+  pg_temp.rid(264070 + run_number), pg_temp.rid(264051), 100,
   case when run_number = 2 then 'cancelled' else 'completed' end::app.run_status,
-  pg_temp.rid(263011), pg_temp.rid(263080 + run_number),
-  pg_temp.rid(263140 + run_number), pg_catalog.transaction_timestamp()
+  pg_temp.rid(264011), pg_temp.rid(264080 + run_number),
+  pg_temp.rid(264140 + run_number), pg_catalog.transaction_timestamp()
 from pg_catalog.generate_series(1, 3) as run_number;
 
 insert into app.people (id, full_name)
-select pg_temp.rid(263110 + person_number),
+select pg_temp.rid(264110 + person_number),
   pg_catalog.format('Page Person %s', pg_catalog.lpad(person_number::text, 2, '0'))
 from pg_catalog.generate_series(1, 10) as person_number;
 
@@ -154,7 +154,7 @@ insert into app.person_profile_snapshots (
   id, person_id, profile_schema_version, full_name, profile_json,
   content_checksum, observed_at
 )
-select pg_temp.rid(263120 + person_number), pg_temp.rid(263110 + person_number),
+select pg_temp.rid(264120 + person_number), pg_temp.rid(264110 + person_number),
   2, pg_catalog.format('Page Person %s', pg_catalog.lpad(person_number::text, 2, '0')),
   '{"schemaVersion":2}'::jsonb,
   pg_catalog.repeat(pg_catalog.to_hex(person_number), 64),
@@ -165,7 +165,7 @@ create temporary table page_candidacy on commit drop as
 select person_number, opened.candidacy_id
 from pg_catalog.generate_series(1, 10) as person_number
 cross join lateral private.open_candidacy(
-  pg_temp.rid(263031), pg_temp.rid(263110 + person_number),
+  pg_temp.rid(264031), pg_temp.rid(264110 + person_number),
   'system'::app.actor_kind, null, null, null, null,
   'sourcing_run_result', pg_catalog.gen_random_uuid(),
   '2026-10-01 12:00:00+00'::timestamptz
@@ -178,10 +178,10 @@ insert into app.sourcing_run_results (
   profile_snapshot_id, provider_rank, signal_scores_json, is_net_new, eligibility,
   review_disposition
 )
-select pg_temp.rid(263090 + placement.run_number), pg_temp.rid(263031),
-  pg_temp.rid(263070 + placement.run_number),
-  pg_temp.rid(263110 + placement.person_number), candidacy.candidacy_id,
-  pg_temp.rid(263120 + placement.person_number), placement.person_number,
+select pg_temp.rid(264090 + placement.run_number), pg_temp.rid(264031),
+  pg_temp.rid(264070 + placement.run_number),
+  pg_temp.rid(264110 + placement.person_number), candidacy.candidacy_id,
+  pg_temp.rid(264120 + placement.person_number), placement.person_number,
   '{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}'::jsonb,
   true, 'eligible', 'pending'
 from (
@@ -198,7 +198,7 @@ insert into app.review_actions (
   sourcing_run_result_id, candidacy_id, action, actor_member_id, occurred_at
 )
 select result_row.id, result_row.candidacy_id, 'approve'::app.review_action,
-  pg_temp.rid(263011), pg_catalog.transaction_timestamp()
+  pg_temp.rid(264011), pg_catalog.transaction_timestamp()
 from app.sourcing_run_results as result_row
 where result_row.candidacy_id = (select candidacy_id from page_candidacy where person_number = 5);
 
@@ -207,9 +207,9 @@ reset role;
 -- The door is granted to the web runtime only, so every read is made as
 -- provena_web. Results are kept in psql variables, which the postgres role
 -- asserts on after the role is reset.
-\set actor_member 00000000-0000-4000-8000-000000263011
-\set actor_auth 00000000-0000-4000-8000-000000263001
-\set role_id 00000000-0000-4000-8000-000000263031
+\set actor_member 00000000-0000-4000-8000-000000264011
+\set actor_auth 00000000-0000-4000-8000-000000264001
+\set role_id 00000000-0000-4000-8000-000000264031
 
 grant provena_web to postgres with inherit false, set true;
 set local role provena_web;
