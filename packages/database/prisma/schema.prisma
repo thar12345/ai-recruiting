@@ -3940,6 +3940,7 @@ model sending_outbound_evidence_acknowledgements {
   provider_connections          provider_connections @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_outbound_evidence_connection_fkey")
 
   @@unique([provider_connection_id, provider_resource_id], map: "sending_outbound_evidence_resource_key")
+  @@index([provider_connection_id, observation_ids], map: "sending_outbound_evidence_connection_observations_idx")
   @@index([acknowledged_at, provider_connection_id, id], map: "sending_outbound_evidence_unresolved_idx", where: raw("(disposition = 'unresolved'::text)"))
   @@index([retention_expires_at, id], map: "sending_outbound_evidence_retention_idx", where: raw("(content_redacted_at IS NULL)"))
   @@index([attribution_retry_at, occurred_at, id], map: "sending_outbound_evidence_retry_idx", where: raw("((disposition = 'unresolved'::text) AND (content_redacted_at IS NULL))"))
