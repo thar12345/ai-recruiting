@@ -495,9 +495,10 @@ select is(
   -- judgement signal schema; v21 routes a named place to a pool filter;
   -- v22 adds a job-fit judgement requirement for a type-of-job search; v23
   -- lets code narrow the pool by a named employer; v24 answers in the search-provider envelope;
-  -- v25 warns when a requirement may leave people unconfirmed.
-  '25:openai:gpt-6-sol',
-  'the active prompt is version 25 on the reviewed provider and model'
+  -- v25 warns when a requirement may leave people unconfirmed; v26 names the
+  -- cut job description.
+  '26:openai:gpt-6-sol',
+  'the active prompt is version 26 on the reviewed provider and model'
 );
 
 select ok(

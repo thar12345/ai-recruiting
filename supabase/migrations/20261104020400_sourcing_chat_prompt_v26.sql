@@ -19,8 +19,10 @@ set search_path = '';
 -- Every other paragraph of the template is byte-identical to v25, the output
 -- schema is v25's byte for byte (envelope version 6, so schema_version
 -- stays), and the model (gpt-6-sol) and reasoning effort (medium) are v25's.
--- Retires v25 through retire-then-activate. The floor moves to this revision,
--- as with every sourcing chat prompt.
+-- Retires v25 through retire-then-activate. The runtime floor stays at v25's:
+-- no deployed build misreads this row, because an adapter takes the template
+-- from the row and a build that predates the cut sends the full input, which
+-- the new paragraph reads as not cut, since jobDescriptionCut is then absent.
 -- ---------------------------------------------------------------------------
 
 do $prompt_v26$
@@ -180,7 +182,7 @@ end
 $check$;
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261104005113', '20261104005113', null);
+values ('20261104020400', '20261101021046', null);
 
 reset search_path;
 reset role;

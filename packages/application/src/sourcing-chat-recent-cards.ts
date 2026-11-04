@@ -23,11 +23,11 @@ import {
 } from "@provena/contracts";
 
 /** The most characters one earlier turn's cards render to. */
-export const recentTurnCardsMaximumLength = 1_500;
+export const recentTurnCardsMaximumLength = 1_000;
 
 /** The most characters the cards of every earlier turn render to together:
- * ten turns at the per-turn bound would be three times this. */
-export const recentTurnsCardsMaximumLength = 6_000;
+ * ten turns at the per-turn bound would be over three times this. */
+export const recentTurnsCardsMaximumLength = 3_000;
 
 export const recentTurnCardsTruncationMarker = "[truncated]";
 export const recentTurnCardsOmittedMarker =

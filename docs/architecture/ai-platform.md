@@ -224,7 +224,7 @@ Live and local, owner-approved only, never in CI. The procedure is the
 What reaches the model:
 
 - Sourcing chat: role title, company name, the job description text (at most a
-  bounded length), Brain lines, the current persona text, spec and query plan,
+  bounded length, and cut to its opening once the thread holds a persona), Brain lines, the current persona text, spec and query plan,
   recent turns, the new message, the Member's answers by their words and wrapped
   tool results. A stored analysis turn sent only earlier message turns, the turn
   kind and the stored sample counts, and its stored message is a fixed sentence.

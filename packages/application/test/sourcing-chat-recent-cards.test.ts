@@ -179,6 +179,23 @@ describe("renderRecentTurnsCards", () => {
     ).toBe(true);
   });
 
+  it("holds ten turns of cards to 3,000 characters, 1,000 for any one", () => {
+    expect(recentTurnCardsMaximumLength).toBe(1_000);
+    expect(recentTurnsCardsMaximumLength).toBe(3_000);
+    const rendered = renderRecentTurnsCards(
+      Array.from({ length: 10 }, () => ({ components: big })),
+    );
+    const kept = rendered.filter(
+      (entry) => entry !== null && entry !== recentTurnCardsOmittedMarker,
+    );
+    expect(
+      kept.reduce((sum, entry) => sum + (entry?.length ?? 0), 0),
+    ).toBeLessThanOrEqual(3_000);
+    for (const entry of rendered) {
+      expect(entry?.length ?? 0).toBeLessThanOrEqual(1_000);
+    }
+  });
+
   it("is deterministic", () => {
     const turns = Array.from({ length: 6 }, () => ({ components: big }));
     expect(renderRecentTurnsCards(turns)).toEqual(
