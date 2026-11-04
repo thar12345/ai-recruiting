@@ -2534,34 +2534,40 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261104205550",
   }),
   Object.freeze({
-    filename: "20261104210000_check_suppression_once_in_review_reads.sql",
-    name: "check_suppression_once_in_review_reads",
+    filename: "20261104221555_slack_card_preview_and_logo_removal.sql",
+    name: "slack_card_preview_and_logo_removal",
     statements: Object.freeze(["select 374"]),
-    version: "20261104210000",
+    version: "20261104221555",
   }),
   Object.freeze({
-    filename: "20261104210100_role_candidates_page_scoped_found_by.sql",
-    name: "role_candidates_page_scoped_found_by",
+    filename: "20261104233000_check_suppression_once_in_review_reads.sql",
+    name: "check_suppression_once_in_review_reads",
     statements: Object.freeze(["select 375"]),
-    version: "20261104210100",
+    version: "20261104233000",
   }),
   Object.freeze({
-    filename: "20261104210200_check_suppression_once_per_persist_chunk.sql",
-    name: "check_suppression_once_per_persist_chunk",
+    filename: "20261104233100_role_candidates_page_scoped_found_by.sql",
+    name: "role_candidates_page_scoped_found_by",
     statements: Object.freeze(["select 376"]),
-    version: "20261104210200",
+    version: "20261104233100",
   }),
   Object.freeze({
-    filename: "20261104210300_sourcing_judgement_batch_budget.sql",
-    name: "sourcing_judgement_batch_budget",
+    filename: "20261104233200_check_suppression_once_per_persist_chunk.sql",
+    name: "check_suppression_once_per_persist_chunk",
     statements: Object.freeze(["select 377"]),
-    version: "20261104210300",
+    version: "20261104233200",
   }),
   Object.freeze({
-    filename: "20261104210400_sourcing_chat_prompt_v26.sql",
-    name: "sourcing_chat_prompt_v26",
+    filename: "20261104233300_sourcing_judgement_batch_budget.sql",
+    name: "sourcing_judgement_batch_budget",
     statements: Object.freeze(["select 378"]),
-    version: "20261104210400",
+    version: "20261104233300",
+  }),
+  Object.freeze({
+    filename: "20261104233400_sourcing_chat_prompt_v26.sql",
+    name: "sourcing_chat_prompt_v26",
+    statements: Object.freeze(["select 379"]),
+    version: "20261104233400",
   }),
 ]);
 
@@ -4409,7 +4415,7 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261104210400");
+    assert.equal(MAX_SCHEMA_REVISION, "20261104233400");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

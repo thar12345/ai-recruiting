@@ -6,7 +6,7 @@ begin;
 select plan(34);
 
 select ok(exists (select 1 from app.schema_revisions
-  where revision='20261104210300'
+  where revision='20261104233300'
     and minimum_runtime_revision='20261101021046'
     and release_sha is null),
   'the batch budget revision keeps the previous runtime floor');
@@ -25,69 +25,69 @@ select function_privs_are('private','plan_sourcing_judgement_batches',
   array['uuid','text','integer','integer'],'anon',array[]::text[],
   'the anonymous role cannot call the batch planner');
 
-insert into auth.users(id) values ('00000000-0000-4000-8000-000000026601');
+insert into auth.users(id) values ('00000000-0000-4000-8000-000000026701');
 set local role provena_migrator;
 insert into app.members(id,auth_user_id,email,display_name)
-values ('00000000-0000-4000-8000-000000026611',
-  '00000000-0000-4000-8000-000000026601',
-  'budget-266@example.test','Budget 266');
+values ('00000000-0000-4000-8000-000000026711',
+  '00000000-0000-4000-8000-000000026701',
+  'budget-267@example.test','Budget 267');
 insert into app.companies(id,name,slug,time_zone,created_by_member_id)
-values ('00000000-0000-4000-8000-000000026621',
-  'Budget 266 Co','budget-266-co','America/Toronto',
-  '00000000-0000-4000-8000-000000026611');
+values ('00000000-0000-4000-8000-000000026721',
+  'Budget 267 Co','budget-267-co','America/Toronto',
+  '00000000-0000-4000-8000-000000026711');
 insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
 values
-  ('00000000-0000-4000-8000-000000026631','00000000-0000-4000-8000-000000026621','Crust 266','active','America/Toronto','00000000-0000-4000-8000-000000026611'),
-  ('00000000-0000-4000-8000-000000026632','00000000-0000-4000-8000-000000026621','Mixed 266','active','America/Toronto','00000000-0000-4000-8000-000000026611'),
-  ('00000000-0000-4000-8000-000000026633','00000000-0000-4000-8000-000000026621','Exa 266','active','America/Toronto','00000000-0000-4000-8000-000000026611');
+  ('00000000-0000-4000-8000-000000026731','00000000-0000-4000-8000-000000026721','Crust 267','active','America/Toronto','00000000-0000-4000-8000-000000026711'),
+  ('00000000-0000-4000-8000-000000026732','00000000-0000-4000-8000-000000026721','Mixed 267','active','America/Toronto','00000000-0000-4000-8000-000000026711'),
+  ('00000000-0000-4000-8000-000000026733','00000000-0000-4000-8000-000000026721','Exa 267','active','America/Toronto','00000000-0000-4000-8000-000000026711');
 insert into app.role_brains(id,role_id) values
-  ('00000000-0000-4000-8000-000000026641','00000000-0000-4000-8000-000000026631'),
-  ('00000000-0000-4000-8000-000000026642','00000000-0000-4000-8000-000000026632'),
-  ('00000000-0000-4000-8000-000000026643','00000000-0000-4000-8000-000000026633');
+  ('00000000-0000-4000-8000-000000026741','00000000-0000-4000-8000-000000026731'),
+  ('00000000-0000-4000-8000-000000026742','00000000-0000-4000-8000-000000026732'),
+  ('00000000-0000-4000-8000-000000026743','00000000-0000-4000-8000-000000026733');
 insert into app.role_brain_versions(id,role_brain_id,version_number,source,
     schema_version,content_checksum,section_coverage_json,created_by_member_id)
 values
-  ('00000000-0000-4000-8000-000000026651','00000000-0000-4000-8000-000000026641',1,'human_edit',1,'budget-266-1','{}','00000000-0000-4000-8000-000000026611'),
-  ('00000000-0000-4000-8000-000000026652','00000000-0000-4000-8000-000000026642',1,'human_edit',1,'budget-266-2','{}','00000000-0000-4000-8000-000000026611'),
-  ('00000000-0000-4000-8000-000000026653','00000000-0000-4000-8000-000000026643',1,'human_edit',1,'budget-266-3','{}','00000000-0000-4000-8000-000000026611');
-update app.role_brains set current_version_id='00000000-0000-4000-8000-000000026651',
-  latest_approved_version_id='00000000-0000-4000-8000-000000026651'
-where id='00000000-0000-4000-8000-000000026641';
-update app.role_brains set current_version_id='00000000-0000-4000-8000-000000026652',
-  latest_approved_version_id='00000000-0000-4000-8000-000000026652'
-where id='00000000-0000-4000-8000-000000026642';
-update app.role_brains set current_version_id='00000000-0000-4000-8000-000000026653',
-  latest_approved_version_id='00000000-0000-4000-8000-000000026653'
-where id='00000000-0000-4000-8000-000000026643';
+  ('00000000-0000-4000-8000-000000026751','00000000-0000-4000-8000-000000026741',1,'human_edit',1,'budget-267-1','{}','00000000-0000-4000-8000-000000026711'),
+  ('00000000-0000-4000-8000-000000026752','00000000-0000-4000-8000-000000026742',1,'human_edit',1,'budget-267-2','{}','00000000-0000-4000-8000-000000026711'),
+  ('00000000-0000-4000-8000-000000026753','00000000-0000-4000-8000-000000026743',1,'human_edit',1,'budget-267-3','{}','00000000-0000-4000-8000-000000026711');
+update app.role_brains set current_version_id='00000000-0000-4000-8000-000000026751',
+  latest_approved_version_id='00000000-0000-4000-8000-000000026751'
+where id='00000000-0000-4000-8000-000000026741';
+update app.role_brains set current_version_id='00000000-0000-4000-8000-000000026752',
+  latest_approved_version_id='00000000-0000-4000-8000-000000026752'
+where id='00000000-0000-4000-8000-000000026742';
+update app.role_brains set current_version_id='00000000-0000-4000-8000-000000026753',
+  latest_approved_version_id='00000000-0000-4000-8000-000000026753'
+where id='00000000-0000-4000-8000-000000026743';
 insert into app.strategies(id,role_id,current_version_id,latest_approved_version_id)
 values
-  ('00000000-0000-4000-8000-000000026661','00000000-0000-4000-8000-000000026631','00000000-0000-4000-8000-000000026671','00000000-0000-4000-8000-000000026671'),
-  ('00000000-0000-4000-8000-000000026662','00000000-0000-4000-8000-000000026632','00000000-0000-4000-8000-000000026672','00000000-0000-4000-8000-000000026672'),
-  ('00000000-0000-4000-8000-000000026663','00000000-0000-4000-8000-000000026633','00000000-0000-4000-8000-000000026673','00000000-0000-4000-8000-000000026673');
+  ('00000000-0000-4000-8000-000000026761','00000000-0000-4000-8000-000000026731','00000000-0000-4000-8000-000000026771','00000000-0000-4000-8000-000000026771'),
+  ('00000000-0000-4000-8000-000000026762','00000000-0000-4000-8000-000000026732','00000000-0000-4000-8000-000000026772','00000000-0000-4000-8000-000000026772'),
+  ('00000000-0000-4000-8000-000000026763','00000000-0000-4000-8000-000000026733','00000000-0000-4000-8000-000000026773','00000000-0000-4000-8000-000000026773');
 insert into app.strategy_versions(id,strategy_id,version_number,source,
     role_brain_version_id,filters_json,filters_display_text,
     criteria_display_text,change_reason,created_by_member_id)
 values
-  ('00000000-0000-4000-8000-000000026671','00000000-0000-4000-8000-000000026661',1,'human_edit','00000000-0000-4000-8000-000000026651',
+  ('00000000-0000-4000-8000-000000026771','00000000-0000-4000-8000-000000026761',1,'human_edit','00000000-0000-4000-8000-000000026751',
     '{"filters":[{"field":"current_title","mode":"include","values":["Engineer"],"companyIds":null,"min":null,"max":null,"radiusKm":null}],"ranking":[{"kind":"judgement","signal":null,"text":"Built payments systems","values":null,"companyIds":null,"min":null,"max":null,"weight":"high"}],"sort":"stable"}',
-    'Engineer','Built payments systems','PRO-510 synthetic judgement','00000000-0000-4000-8000-000000026611'),
-  ('00000000-0000-4000-8000-000000026672','00000000-0000-4000-8000-000000026662',1,'human_edit','00000000-0000-4000-8000-000000026652',
+    'Engineer','Built payments systems','PRO-510 synthetic judgement','00000000-0000-4000-8000-000000026711'),
+  ('00000000-0000-4000-8000-000000026772','00000000-0000-4000-8000-000000026762',1,'human_edit','00000000-0000-4000-8000-000000026752',
     '{"filters":[{"field":"current_title","mode":"include","values":["Engineer"],"companyIds":null,"min":null,"max":null,"radiusKm":null}],"ranking":[{"kind":"judgement","signal":null,"text":"Built payments systems","values":null,"companyIds":null,"min":null,"max":null,"weight":"high"}],"sort":"stable"}',
-    'Engineer','Built payments systems','PRO-510 synthetic judgement','00000000-0000-4000-8000-000000026611'),
-  ('00000000-0000-4000-8000-000000026673','00000000-0000-4000-8000-000000026663',1,'human_edit','00000000-0000-4000-8000-000000026653',
+    'Engineer','Built payments systems','PRO-510 synthetic judgement','00000000-0000-4000-8000-000000026711'),
+  ('00000000-0000-4000-8000-000000026773','00000000-0000-4000-8000-000000026763',1,'human_edit','00000000-0000-4000-8000-000000026753',
     '{"filters":[{"field":"current_title","mode":"include","values":["Engineer"],"companyIds":null,"min":null,"max":null,"radiusKm":null}],"ranking":[{"kind":"judgement","signal":null,"text":"Built payments systems","values":null,"companyIds":null,"min":null,"max":null,"weight":"high"}],"sort":"stable"}',
-    'Engineer','Built payments systems','PRO-510 synthetic judgement','00000000-0000-4000-8000-000000026611');
+    'Engineer','Built payments systems','PRO-510 synthetic judgement','00000000-0000-4000-8000-000000026711');
 
 -- Crust run: 26 profiles without profileText stay a 25+1 cut.
 select job_id,run_id from private.request_sourcing_run(
-  '00000000-0000-4000-8000-000000026611','00000000-0000-4000-8000-000000026601',
-  '00000000-0000-4000-8000-000000026631','00000000-0000-4000-8000-000000026671',
-  null,300,null,'budget-266-crust',pg_catalog.gen_random_uuid()) \gset crust_
+  '00000000-0000-4000-8000-000000026711','00000000-0000-4000-8000-000000026701',
+  '00000000-0000-4000-8000-000000026731','00000000-0000-4000-8000-000000026771',
+  null,300,null,'budget-267-crust',pg_catalog.gen_random_uuid()) \gset crust_
 select claim_token from private.claim_sourcing_run(:'crust_job_id'::uuid) \gset crust_claim_
 select outcome,persisted_count from private.persist_sourcing_run_chunk(
   :'crust_job_id'::uuid,:'crust_claim_claim_token'::uuid,
   (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'providerRank',n,'providerPersonId','budget-266-crust-'||n,
+    'providerRank',n,'providerPersonId','budget-267-crust-'||n,
     'linkedinUrl',null,'firstName',null,'lastName',null,
     'fullName','Crust Person '||n,'headline',null,'currentTitle',null,
     'currentCompanyName',null,'photoUrl',null,
@@ -118,14 +118,14 @@ select is((select pg_catalog.array_to_string(pg_catalog.array_agg(
 -- (1,600, the employer-description allowance only) and rank 8 an Exa row with
 -- 2,000 characters (3,600).
 select job_id,run_id from private.request_sourcing_run(
-  '00000000-0000-4000-8000-000000026611','00000000-0000-4000-8000-000000026601',
-  '00000000-0000-4000-8000-000000026632','00000000-0000-4000-8000-000000026672',
-  null,300,null,'budget-266-mixed',pg_catalog.gen_random_uuid()) \gset mixed_
+  '00000000-0000-4000-8000-000000026711','00000000-0000-4000-8000-000000026701',
+  '00000000-0000-4000-8000-000000026732','00000000-0000-4000-8000-000000026772',
+  null,300,null,'budget-267-mixed',pg_catalog.gen_random_uuid()) \gset mixed_
 select claim_token from private.claim_sourcing_run(:'mixed_job_id'::uuid) \gset mixed_claim_
 select outcome,persisted_count from private.persist_sourcing_run_chunk(
   :'mixed_job_id'::uuid,:'mixed_claim_claim_token'::uuid,
   (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'providerRank',n,'providerPersonId','budget-266-mixed-'||n,
+    'providerRank',n,'providerPersonId','budget-267-mixed-'||n,
     'linkedinUrl',null,'firstName',null,'lastName',null,
     'fullName','Mixed Person '||n,'headline',null,'currentTitle',null,
     'currentCompanyName',null,'photoUrl',null,
@@ -209,14 +209,14 @@ select is((select pg_catalog.string_agg(rr.provider_rank::text,',' order by rr.p
 -- Door-cut Exa run: seven 4,000-character profiles estimate 5,600 each, so the
 -- 32,000-character budget closes the first batch at five rows.
 select job_id,run_id from private.request_sourcing_run(
-  '00000000-0000-4000-8000-000000026611','00000000-0000-4000-8000-000000026601',
-  '00000000-0000-4000-8000-000000026633','00000000-0000-4000-8000-000000026673',
-  null,300,null,'budget-266-exa',pg_catalog.gen_random_uuid()) \gset exa_
+  '00000000-0000-4000-8000-000000026711','00000000-0000-4000-8000-000000026701',
+  '00000000-0000-4000-8000-000000026733','00000000-0000-4000-8000-000000026773',
+  null,300,null,'budget-267-exa',pg_catalog.gen_random_uuid()) \gset exa_
 select claim_token from private.claim_sourcing_run(:'exa_job_id'::uuid) \gset exa_claim_
 select outcome,persisted_count from private.persist_sourcing_run_chunk(
   :'exa_job_id'::uuid,:'exa_claim_claim_token'::uuid,
   (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'providerRank',n,'providerPersonId','budget-266-exa-'||n,
+    'providerRank',n,'providerPersonId','budget-267-exa-'||n,
     'linkedinUrl',null,'firstName',null,'lastName',null,
     'fullName','Exa Person '||n,'headline',null,'currentTitle',null,
     'currentCompanyName',null,'photoUrl',null,
@@ -313,14 +313,14 @@ select ok(exists (select 1 from pg_catalog.pg_locks as held
     and held.pid=pg_catalog.pg_backend_pid()
     and ((held.classid::pg_catalog.int8 << 32) | held.objid::pg_catalog.int8)
       =pg_catalog.hashtextextended(
-        'sourcing_judgement_settle:00000000-0000-4000-8000-000000026633',0)),
+        'sourcing_judgement_settle:00000000-0000-4000-8000-000000026733',0)),
   'a settle takes the advisory lock of its Role');
 select ok(not exists (select 1 from pg_catalog.pg_locks as held
   where held.locktype='advisory' and held.objsubid=1
     and held.pid=pg_catalog.pg_backend_pid()
     and ((held.classid::pg_catalog.int8 << 32) | held.objid::pg_catalog.int8)
       =pg_catalog.hashtextextended(
-        'sourcing_judgement_settle:00000000-0000-4000-8000-000000026632',0)),
+        'sourcing_judgement_settle:00000000-0000-4000-8000-000000026732',0)),
   'the lock is per Role: a Role with no settle holds none');
 
 select * from finish();

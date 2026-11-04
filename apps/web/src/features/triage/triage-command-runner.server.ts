@@ -24,6 +24,7 @@ export type TriageOperation =
   | "discard_reply_draft"
   | "dismiss_unmatched"
   | "link_unmatched"
+  | "load_card_preview"
   | "load_note_draft"
   | "load_reply_draft"
   | "open"

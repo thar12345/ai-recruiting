@@ -4,6 +4,8 @@ import {
   type CloseTriageThreadNotInterestedPortResult,
   type DeclineTriageThreadCommand,
   type DeclineTriageThreadPortResult,
+  type LoadTriageSubmissionCardPreviewPortResult,
+  type LoadTriageSubmissionCardPreviewQuery,
   type SubmitFromTriageCommand,
   type SubmitFromTriagePortResult,
   type TriageDecisionStorePort,
@@ -11,14 +13,20 @@ import {
 
 import {
   assertBareRefusal,
+  fail,
   isLockVersion,
+  isRecord,
   normalizeUuidInput,
   readActor,
   readBoolean,
   readConflict,
   readInteger,
   readMember,
+  readString,
+  readTimestampText,
   readNull,
+  readNullableString,
+  readRecord,
   readSingleRow,
   readUuid,
   type TriageErrorFactory,
@@ -207,6 +215,98 @@ function mapSubmit(value: unknown): SubmitFromTriagePortResult {
   return Object.freeze({ outcome });
 }
 
+/**
+ * An address the card links or loads must be https without credentials, the
+ * same rule the delivery reader applies to the frozen presentation.
+ */
+function readCardHttpsUrl(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || value.length > 2048) fail();
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    fail();
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
+    fail();
+  }
+  return value;
+}
+
+function mapCardPreview(
+  value: unknown,
+): LoadTriageSubmissionCardPreviewPortResult {
+  const row = readSingleRow(value, ["result"]);
+  const document = row.result;
+  if (!isRecord(document) || document.schemaVersion !== 1) fail();
+  if (document.outcome !== "loaded") {
+    readRecord(document, ["outcome", "schemaVersion"]);
+    return Object.freeze({
+      outcome: readMember(document.outcome, [
+        "actor_forbidden",
+        "invalid_request",
+        "not_found",
+        "thread_unmatched",
+      ] as const),
+    });
+  }
+  readRecord(document, ["card", "outcome", "schemaVersion", "transcript"]);
+  const card = readRecord(document.card, [
+    "candidateName",
+    "cplFirstName",
+    "headline",
+    "linkedinUrl",
+    "presentation",
+    "roleTitle",
+  ]);
+  const presentation = readRecord(card.presentation, [
+    "employerLogoUrl",
+    "employerName",
+    "photoUrl",
+  ]);
+  const transcript = readRecord(document.transcript, [
+    "formatterVersion",
+    "lines",
+  ]);
+  if (
+    (transcript.formatterVersion !== 2 &&
+      transcript.formatterVersion !== 3 &&
+      transcript.formatterVersion !== 4) ||
+    !Array.isArray(transcript.lines)
+  ) {
+    fail();
+  }
+  const lines = transcript.lines.map((value: unknown) => {
+    const line = readRecord(value, ["at", "author", "body", "direction"]);
+    return Object.freeze({
+      at: readTimestampText(line.at),
+      author: readString(line.author),
+      body: readString(line.body),
+      direction: readMember(line.direction, ["inbound", "outbound"] as const),
+    });
+  });
+  return Object.freeze({
+    card: Object.freeze({
+      candidateName: readString(card.candidateName),
+      cplFirstName: readString(card.cplFirstName),
+      headline: readNullableString(card.headline),
+      linkedinUrl: readCardHttpsUrl(card.linkedinUrl),
+      presentation: Object.freeze({
+        employerLogoUrl: readCardHttpsUrl(presentation.employerLogoUrl),
+        employerName: readNullableString(presentation.employerName),
+        photoUrl: readCardHttpsUrl(presentation.photoUrl),
+      }),
+      roleTitle: readString(card.roleTitle),
+    }),
+    outcome: "loaded",
+    transcript: Object.freeze({
+      formatterVersion: transcript.formatterVersion,
+      lines: Object.freeze(lines),
+    }),
+  });
+}
+
 export function createTriageDecisionRepository(
   execute: TriageDecisionQueryExecutor,
   createError: TriageErrorFactory = () =>
@@ -287,6 +387,7 @@ export function createTriageDecisionRepository(
         if (
           envelope === null ||
           typeof command.noteText !== "string" ||
+          typeof command.removeEmployerLogo !== "boolean" ||
           (command.sourceDraftId !== null && sourceDraftId === null)
         ) {
           return Object.freeze({ outcome: "invalid_request" as const });
@@ -303,10 +404,36 @@ export function createTriageDecisionRepository(
             ${envelope.idempotencyKey}::pg_catalog.uuid,
             ${envelope.correlationId}::pg_catalog.uuid,
             ${command.noteText}::pg_catalog.text,
-            ${sourceDraftId}::pg_catalog.uuid
+            ${sourceDraftId}::pg_catalog.uuid,
+            ${command.removeEmployerLogo}::pg_catalog.bool
           )
         `;
         return mapSubmit(rows);
+      } catch {
+        throw createError();
+      }
+    },
+
+    async loadTriageSubmissionCardPreview(
+      query: LoadTriageSubmissionCardPreviewQuery,
+    ) {
+      try {
+        const actor = readActor(query.actor);
+        if (actor === null) {
+          return Object.freeze({ outcome: "actor_forbidden" as const });
+        }
+        const conversationId = normalizeUuidInput(query.conversationId);
+        if (conversationId === null) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select private.load_triage_submission_card_preview(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${conversationId}::pg_catalog.uuid
+          ) as result
+        `;
+        return mapCardPreview(rows);
       } catch {
         throw createError();
       }

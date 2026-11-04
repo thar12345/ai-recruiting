@@ -794,6 +794,7 @@ async function submitAndHold(harness: Harness): Promise<void> {
     ),
     idempotencyKey: randomUUID(),
     noteText: note,
+    removeEmployerLogo: false,
     sourceDraftId: state.draft.draftId,
   });
   assert.equal(submitted.outcome, "submitted");
@@ -1211,6 +1212,7 @@ async function twoMembersConflict(harness: Harness): Promise<void> {
         idempotencyKey: randomUUID(),
         noteText:
           "A note written against the version the other Member replaced.",
+        removeEmployerLogo: false,
         sourceDraftId: null,
       }),
     () =>
