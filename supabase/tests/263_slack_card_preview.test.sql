@@ -1,6 +1,6 @@
 -- Slack card preview and per-submission logo removal, on synthetic Triage fixtures.
 begin;
-select plan(40);
+select plan(41);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -301,10 +301,16 @@ from pg_catalog.generate_series(1, 3) as slot;
 -- ---------------------------------------------------------------------------
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261104204732'
+  where revision.revision = '20261104221555'
     and revision.minimum_runtime_revision = '20261101021046'
     and revision.release_sha is null),
   'the preview revision keeps the serving runtime floor');
+select ok(private.slack_transcript_formatter_version() = 3
+    and pg_catalog.strpos(pg_catalog.pg_get_functiondef('private.slack_card_visuals(uuid)'::pg_catalog.regprocedure),
+      'google.com/s2/favicons') > 0
+    and pg_catalog.strpos(pg_catalog.pg_get_functiondef('private.slack_card_visuals(uuid)'::pg_catalog.regprocedure),
+      'private.is_employer_identity_domain(') > 0,
+  'new snapshots select the readable version-3 formatter and keep the favicon service and identity filter');
 select col_not_null('app', 'submissions', 'employer_logo_removed',
   'every submission records whether its logo was removed');
 select col_default_is('app', 'submissions', 'employer_logo_removed', 'false',

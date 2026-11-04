@@ -534,8 +534,8 @@ describe("schema compatibility", () => {
     // carrying logo removal. The original Submit signature remains a wrapper
     // and the frozen presentation and snapshot keep their shape, so older
     // runtimes stay served: only the web minimum moves, and the floor stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104204732");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104204732");
+    expect(MAX_SCHEMA_REVISION).toBe("20261104221555");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104221555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
