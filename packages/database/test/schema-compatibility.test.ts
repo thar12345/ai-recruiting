@@ -534,6 +534,10 @@ describe("schema compatibility", () => {
     // submissions. Every runtime the floor admits was built after the version-3
     // reader (20261026182753) and renders it with the same composer, so only
     // the head moves.
+    // The Slack card preview adds a web-only read door and a Submit overload
+    // carrying logo removal. The original Submit signature remains a wrapper
+    // and the frozen presentation and snapshot keep their shape, so older
+    // runtimes stay served: only the web minimum moves, and the floor stays.
     // The once-per-call suppression revision replaces two web-only reads with
     // the same signatures and result shapes and raises the planner cost of two
     // normalisers, so only the head moves.
@@ -557,8 +561,8 @@ describe("schema compatibility", () => {
     // it for every page and the card details call it on open, so the web
     // minimum moves to it; nothing a deployed build calls changed shape, so the
     // worker minimum and the ledger floor stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104210700");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104210700");
+    expect(MAX_SCHEMA_REVISION).toBe("20261104233700");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104233700");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
