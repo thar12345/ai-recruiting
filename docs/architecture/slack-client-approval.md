@@ -211,6 +211,14 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   changes once a snapshot can select it, because a delivery resumed by another
   build must reproduce its stored chunk text. Stored message and attribution
   evidence remain unchanged.
+- `private.slack_submission_presentation` composes the frozen presentation from
+  `private.slack_card_visuals` and the version `private.slack_transcript_formatter_version`
+  returns, and omits the employer logo when `submissions.employer_logo_removed`
+  is set. Activating a formatter version replaces only that one-literal function.
+  The snapshot freezes each transcript line through `private.slack_transcript_line`
+  over the messages `private.triage_submission_transcript` selects. Submit's
+  preview reads the same three functions, and `composeSubmissionTranscript`
+  picks the formatter for both delivery and the preview.
 - Personal data sent to Slack: candidate full name, headline, optional profile
   photo URL and employer name, the Member's note,
   LinkedIn URL snapshot, role title, the Member's first name, and the full email

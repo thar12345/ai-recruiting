@@ -40,7 +40,7 @@ select is((select count(*)::integer from normalized_calls),3,
   'each scoped identifier is normalized exactly once, including a rejected link');
 select is((select count(distinct value)::integer from normalized_calls),3,
   'normalization is not repeated by filtering or result projection');
-select alike(pg_catalog.pg_get_functiondef('private.submit_from_triage(uuid,uuid,uuid,bigint,uuid,uuid,text,uuid)'::regprocedure),
+select alike(pg_catalog.pg_get_functiondef('private.submit_from_triage(uuid,uuid,uuid,bigint,uuid,uuid,text,uuid,boolean)'::regprocedure),
   '%triage_submission_linkedin_url(candidacy_row.person_id)%','submission command uses the scoped helper');
 select ok(not pg_catalog.has_function_privilege(runtime,'private.triage_submission_linkedin_url(uuid)','EXECUTE'),
   runtime||' cannot read identifiers through the internal helper')

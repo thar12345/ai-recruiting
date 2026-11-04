@@ -64,8 +64,8 @@ Rate and credit handling in code:
 - Composition is in `apps/workflows/src/app/api/inngest/route.ts` (`createHandlers`),
   which picks real or unavailable adapters from `WorkflowsConfig` through helpers in
   `apps/workflows/src/lib/`. The web composes only `slack/ingress`,
-  `slack/interactive`, `campaign-copy/ingress` (a sanitizer with no network access)
-  and `jd-extraction`.
+  `slack/interactive`, `campaign-copy/ingress` (a sanitizer with no network access),
+  `jd-extraction` and `slack/image-check`.
 - OpenAI three-export pattern: `createOpenAI<X>FromSender(sender)` over a narrow
   `create` sender, `createOpenAI<X>(apiKey)` wrapping the SDK, and
   `unavailable<X>`. Variations: Crust factories return their unavailable value for
@@ -101,6 +101,10 @@ Rate and credit handling in code:
   with a hash and dedupe key. `process-webhook-inbox.ts` parses again and
   dead-letters mismatches.
 - JD extraction: URL policy, DNS-pinned destination policy, bounded decompression.
+- Slack image check: `packages/integrations/src/slack/image-check/index.ts` reads
+  only the status and type of a Submit card image over the JD extraction transport,
+  pinned to a public address. It returns `accepted`, `refused` or `unverified`
+  and reads no body.
 - Environment: Zod schemas in `packages/config/src/internal/runtime-env.ts`. Gates
   accept the exact literal `1`. Placeholder secrets are rejected outside local.
 
