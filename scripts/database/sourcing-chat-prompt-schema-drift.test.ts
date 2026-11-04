@@ -1232,7 +1232,7 @@ test("prompt v25 tells the agent to warn at proposal, offer a preference, say it
 // changes, to name the smaller input the adapter sends once a persona exists.
 // ---------------------------------------------------------------------------
 
-const v26File = "20261104020400_sourcing_chat_prompt_v26.sql";
+const v26File = "20261104210400_sourcing_chat_prompt_v26.sql";
 
 test("prompt v26 embeds the envelope v6 contract schema and keeps v25's schema byte for byte", async () => {
   const current = schemaPattern.exec(await readMigration(v26File));

@@ -346,6 +346,7 @@ describe("persisted Members card", () => {
             total: 101,
             counts: [{ bucket: "still_finding", count: 101 }],
             phase: "working",
+            acknowledgeBouncesToken: null,
           },
         })}
         gate="open"
