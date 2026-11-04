@@ -1,19 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { EventEmitter } from "node:events";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const probe = vi.hoisted(() => ({
   adapterOptions: [] as {
     disposeExternalPool?: boolean;
     onPoolError?: (error: Error) => void;
   }[],
-  attach: vi.fn<(pool: unknown) => void>(),
   clients: 0,
   disconnect: vi.fn<() => Promise<void>>(),
   failNextConstruction: false,
   pools: [] as unknown[],
   queryRaw: vi.fn(),
 }));
-
-vi.mock("@vercel/functions", () => ({ attachDatabasePool: probe.attach }));
 
 vi.mock("@prisma/adapter-pg", () => ({
   PrismaPg: class {
@@ -55,7 +54,6 @@ const otherConnectionString =
 describe("shared web database runtime", () => {
   beforeEach(async () => {
     await resetSharedDatabaseRuntimes();
-    probe.attach.mockReset();
     probe.clients = 0;
     probe.disconnect.mockReset().mockResolvedValue(undefined);
     probe.failNextConstruction = false;
@@ -204,24 +202,40 @@ describe("shared web database runtime", () => {
     await database.close();
   });
 
-  it("registers the pool with the Vercel runtime once", async () => {
-    const first = createDatabase(connectionString, { runtime: "web" });
-    const second = createDatabase(connectionString, { runtime: "web" });
-
-    expect(probe.attach).toHaveBeenCalledOnce();
-    expect(probe.attach).toHaveBeenCalledWith(probe.pools[0]);
-    await Promise.all([first.close(), second.close()]);
-  });
-
-  it("serves data when pool registration throws", async () => {
-    probe.attach.mockImplementation(() => {
-      throw new Error("not on Vercel");
-    });
-
+  it("attaches no listener to the shared pool", async () => {
     const database = createDatabase(connectionString, { runtime: "web" });
 
-    expect(probe.clients).toBe(1);
+    const pool = probe.pools[0] as EventEmitter;
+    expect(pool.listenerCount("release")).toBe(0);
     await database.close();
+  });
+
+  describe("under the Vercel runtime", () => {
+    const requestContext = Symbol.for("@vercel/request-context");
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.stubEnv("VERCEL_URL", "provena.example");
+      vi.stubEnv("VERCEL_REGION", "iad1");
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    });
+
+    it("a connection release schedules no after-response work", async () => {
+      const waitUntil = vi.fn();
+      vi.stubGlobal(requestContext, { get: () => ({ waitUntil }) });
+      const database = createDatabase(connectionString, { runtime: "web" });
+
+      (probe.pools[0] as EventEmitter).emit("release", undefined, {});
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(waitUntil).not.toHaveBeenCalled();
+      await database.close();
+    });
   });
 
   it("reports one database handle per facade without constructing again", async () => {
