@@ -34,15 +34,7 @@ const signalScores = Object.freeze({
   schemaVersion: 1 as const,
 });
 
-/** Full batches, the Crust shape: four of them fill one wave. */
-function fullBatches(batchCount: number): readonly number[] {
-  return Array.from({ length: batchCount }, () => 25);
-}
-
-function database(
-  batchCount: number,
-  batchRowCounts: readonly number[] = fullBatches(batchCount),
-): SourcingRunEvaluationPort {
+function database(batchCount: number): SourcingRunEvaluationPort {
   const attempts = new Map<number, number>();
   const scored = new Set<number>();
   return {
@@ -100,12 +92,9 @@ function database(
           ],
         });
       }),
-    beginSourcingRunEvaluation: vi.fn().mockResolvedValue({
-      batchCount,
-      batchRowCounts,
-      outcome: "claimed",
-      runId: ids.run,
-    }),
+    beginSourcingRunEvaluation: vi
+      .fn()
+      .mockResolvedValue({ batchCount, outcome: "claimed", runId: ids.run }),
     settleSourcingJudgementBatch: vi
       .fn()
       .mockImplementation(
@@ -328,13 +317,10 @@ describe("evaluate-sourcing-run-v1", () => {
     expect(db.finalizeSourcingRunEvaluation).toHaveBeenCalledWith(ids.job);
   });
 
-  it("runs small batches four at a time, never wider", async () => {
-    // Thirty five-row batches: the ceiling of four binds, so a short-circuit
-    // after the first wave leaves the other twenty-six untouched.
-    const db = database(
-      30,
-      Array.from({ length: 30 }, () => 5),
-    );
+  it("runs batches four at a time, never wider", async () => {
+    // Thirty batches: a short-circuit after the first wave leaves the other
+    // twenty-six untouched.
+    const db = database(30);
     const judge = {
       judge: vi
         .fn()
@@ -344,79 +330,11 @@ describe("evaluate-sourcing-run-v1", () => {
     const result = await workflow(db, judge).execute({ events: [event()] });
 
     expect(result.error).toBeUndefined();
-    expect(batchIndexes(db)).toEqual([0, 1, 2, 3]);
-  });
-
-  it("waves a mixed Crust and Exa run by the batches' stored rows", async () => {
-    // Four full Crust batches make the first wave and the four five-row Exa
-    // batches after them the second.
-    const db = database(8, [
-      ...fullBatches(4),
-      ...Array.from({ length: 4 }, () => 5),
-    ]);
-    const judge = {
-      judge: vi
-        .fn()
-        .mockImplementation((request: { rows: readonly unknown[] }) =>
-          Promise.resolve(
-            /batch-[0-3]\b/u.test(JSON.stringify(request.rows))
-              ? met
-              : failed("provider_credits_exhausted", false),
-          ),
-        ),
-    };
-
-    const result = await workflow(db, judge).execute({ events: [event()] });
-
-    expect(result.result).toMatchObject({ outcome: "failed", scoredCount: 4 });
-    expect(batchIndexes(db)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(settledBatchIndexes(db, null)).toEqual([0, 1, 2, 3]);
-  });
-
-  it("replays an old-shape begin output as waves of four", async () => {
-    // A `begin-judgement` output stored before the row counts existed has none.
-    const db = database(9);
-    (
-      db.beginSourcingRunEvaluation as ReturnType<typeof vi.fn>
-    ).mockResolvedValue({ batchCount: 9, outcome: "claimed", runId: ids.run });
-    const judge = {
-      judge: vi
-        .fn()
-        .mockResolvedValue(failed("provider_credits_exhausted", false)),
-    };
-
-    const result = await workflow(db, judge).execute({ events: [event()] });
-
-    expect(result.error).toBeUndefined();
-    expect(batchIndexes(db)).toEqual([0, 1, 2, 3]);
-  });
-
-  it("does not trust stored row counts that do not match the batches", async () => {
-    const db = database(9);
-    (
-      db.beginSourcingRunEvaluation as ReturnType<typeof vi.fn>
-    ).mockResolvedValue({
-      batchCount: 9,
-      batchRowCounts: [1, 1],
-      outcome: "claimed",
-      runId: ids.run,
-    });
-    const judge = {
-      judge: vi
-        .fn()
-        .mockResolvedValue(failed("provider_credits_exhausted", false)),
-    };
-
-    await workflow(db, judge).execute({ events: [event()] });
-
     expect(batchIndexes(db)).toEqual([0, 1, 2, 3]);
   });
 
   it("keeps the peers of a failing batch in a wave and retries only that batch", async () => {
-    const db = database(
-      4,
-      Array.from({ length: 4 }, () => 5),
-    );
+    const db = database(4);
     const judge = {
       judge: vi
         .fn()
@@ -441,6 +359,25 @@ describe("evaluate-sourcing-run-v1", () => {
     expect(
       settlements.filter(([command]) => command.batchIndex === 2),
     ).toHaveLength(3);
+  });
+
+  it("replays a begin output stored before this change as waves of four", async () => {
+    // The stored output is the claim, batch count and run; the waves need
+    // nothing beyond `batchCount`, so an output from before still works.
+    const db = database(9);
+    (
+      db.beginSourcingRunEvaluation as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({ batchCount: 9, outcome: "claimed", runId: ids.run });
+    const judge = {
+      judge: vi
+        .fn()
+        .mockResolvedValue(failed("provider_credits_exhausted", false)),
+    };
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(batchIndexes(db)).toEqual([0, 1, 2, 3]);
   });
 
   it("declares step concurrency of four per Role and eight overall", () => {

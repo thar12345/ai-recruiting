@@ -1,7 +1,6 @@
 import { eventType, type Inngest } from "inngest";
 
 import {
-  planSourcingJudgementWavesForRun,
   runSourcingJudgementBatch,
   sourcingJudgementBatchMaxAttempts,
   type CompanyFactsStorePort,
@@ -16,6 +15,10 @@ export const sourcingRunEvaluationRequestedEvent = eventType(
   "provena/sourcing-run.evaluation.requested.v1",
   { schema: sourcingRunEvaluationRequestedEnvelopeSchema, version: "1" },
 );
+
+/** Batches score in waves of this many, concurrently within a wave. The
+ * function's step concurrency (4 per Role) is what lets a wave overlap. */
+const batchWaveSize = 4;
 
 /** A batch settling unscored for either of these means the remaining
  * batches would almost certainly fail identically -- there is no point
@@ -59,8 +62,7 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
 /**
  * Scores a run's eligible rows against its judgement criteria in bounded
  * batches cut by input length (at most twenty-five rows). Batches run in
- * waves of up to four concurrent steps, sized from the stored batch row counts
- * (`planSourcingJudgementWavesForRun`). Finalization completes only with exact
+ * waves of four concurrent steps. Finalization completes only with exact
  * evaluation coverage; otherwise it retains valid evidence and marks the run
  * failed for an explicit missing-only repair. A scan that paused on
  * provisional matches and found fewer judged matches than requested finalizes
@@ -70,12 +72,15 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
  * Concurrency: Inngest's `limit` caps concurrent STEPS of a function, not
  * runs. It was 2 overall and 1 per Role, so a Role's waves of four ran one
  * batch at a time and only two batches ran system-wide. It is 4 per Role and
- * 8 overall: one evaluation can run a whole wave, and two Roles' waves can
- * overlap. Two evaluations of one Role (a repair starts a successor job) may
- * interleave their steps, which the database allows safely: a batch claim locks the job, run and batch rows, answers
- * `busy` while a lease is live, fences a settle on its claim token, and a
- * stopped, superseded or repaired run answers `stale` or `run_active`
- * (pgTAP 159, 233 and 265).
+ * 8 overall: one evaluation can run a whole wave, two Roles' waves can
+ * overlap, and at most about 64,000 input tokens are in flight at the 32,000
+ * character batch budget. The judge adapter retries nothing itself, so a rate
+ * limit surfaces as one retryable batch attempt. Two evaluations of one Role
+ * (a repair starts a successor job) may interleave their steps, which the
+ * database allows safely: a batch claim locks the job, run and batch rows,
+ * answers `busy` while a lease is live and fences a settle on its claim
+ * token, and a stopped or superseded run answers `stale` (`run_active` for a
+ * repair); see pgTAP 159, 233 and 265.
  *
  * Each provider attempt is its own `score-judgement-batch-${i}-attempt-${n}`
  * step, so one attempt may use the judge's whole provider timeout without the
@@ -163,11 +168,15 @@ export function createEvaluateSourcingRun(
       }
 
       let shortCircuited = false;
-      for (const waveBatchIndexes of planSourcingJudgementWavesForRun(
-        begin.batchCount,
-        begin.batchRowCounts,
-      )) {
-        if (shortCircuited) break;
+      for (
+        let waveStart = 0;
+        waveStart < begin.batchCount && !shortCircuited;
+        waveStart += batchWaveSize
+      ) {
+        const waveBatchIndexes = Array.from(
+          { length: Math.min(batchWaveSize, begin.batchCount - waveStart) },
+          (_, offset) => waveStart + offset,
+        );
         const waveResults = await Promise.all(
           waveBatchIndexes.map((batchIndex) =>
             scoreBatch(batchIndex)

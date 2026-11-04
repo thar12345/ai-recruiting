@@ -3,7 +3,7 @@
 -- synthetic.
 begin;
 
-select plan(38);
+select plan(30);
 
 select ok(exists (select 1 from app.schema_revisions
   where revision='20261104020300'
@@ -24,18 +24,6 @@ select function_privs_are('private','plan_sourcing_judgement_batches',
 select function_privs_are('private','plan_sourcing_judgement_batches',
   array['uuid','text','integer','integer'],'anon',array[]::text[],
   'the anonymous role cannot call the batch planner');
-
-select has_function('private','load_sourcing_judgement_batch_plan',
-  array['uuid'],'the batch plan reader exists');
-select function_privs_are('private','load_sourcing_judgement_batch_plan',
-  array['uuid'],'provena_worker',array['EXECUTE'],
-  'the worker runtime can read the batch plan');
-select function_privs_are('private','load_sourcing_judgement_batch_plan',
-  array['uuid'],'provena_web',array[]::text[],
-  'the web runtime cannot read the batch plan');
-select function_privs_are('private','load_sourcing_judgement_batch_plan',
-  array['uuid'],'authenticated',array[]::text[],
-  'the browser role cannot read the batch plan');
 
 insert into auth.users(id) values ('00000000-0000-4000-8000-000000026501');
 set local role provena_migrator;
@@ -124,10 +112,6 @@ select is((select pg_catalog.array_to_string(pg_catalog.array_agg(
   from app.sourcing_judgement_batches
   where evaluation_job_id=:'crust_eval_job_id'::uuid),
   '25:1','Crust batches keep the 25-row cut');
-select is((select pg_catalog.string_agg(batch_index::text||':'||row_count::text,'|'
-    order by batch_index)
-  from private.load_sourcing_judgement_batch_plan(:'crust_eval_job_id'::uuid)),
-  '0:25|1:1','the plan reader returns each stored batch row count in order');
 
 -- Mixed run: ranks 1, 2 and 6 are Crust rows (estimate 600). Ranks 3-5 are Exa
 -- rows with 4,000 characters of text (5,600), rank 7 an Exa row with no text
@@ -261,16 +245,6 @@ select is((select pg_catalog.array_to_string(pg_catalog.array_agg(
   from app.sourcing_judgement_batches
   where evaluation_job_id=:'exa_eval_job_id'::uuid),
   '5:2','the Exa batches hold five and two profiles');
-select is((select pg_catalog.string_agg(batch_index::text||':'||row_count::text,'|'
-    order by batch_index)
-  from private.load_sourcing_judgement_batch_plan(:'exa_eval_job_id'::uuid)),
-  '0:5|1:2','the plan reader counts the rows of the budget-cut batches');
-select is((select pg_catalog.count(*)::integer
-  from private.load_sourcing_judgement_batch_plan(:'mixed_job_id'::uuid)),
-  0,'a job that is not an evaluation job has no plan');
-select is((select pg_catalog.count(*)::integer
-  from private.load_sourcing_judgement_batch_plan(pg_catalog.gen_random_uuid())),
-  0,'an unknown job has no plan');
 
 select outcome,ai_run_id,claim_token,attempt_number,rows_json
 from private.begin_sourcing_judgement_batch(:'exa_eval_job_id'::uuid,1) \gset exa1_

@@ -25,12 +25,6 @@ set search_path = '';
 --
 -- The replaced door body is the 20260930 definition plus the Exa judging-turn
 -- write that 20261031000400 patched into it.
---
--- The worker sizes each wave from the rows its batches hold. It reads those
--- counts from the durable batch rows through load_sourcing_judgement_batch_plan,
--- which only the worker calls. A worker build that calls it needs this
--- revision, so only WORKER_MIN_SCHEMA_REVISION moves; older workers keep
--- their own wave sizing and the ledger floor stays.
 -- ---------------------------------------------------------------------------
 
 create function private.plan_sourcing_judgement_batches(
@@ -95,31 +89,6 @@ comment on function private.plan_sourcing_judgement_batches(uuid, text, integer,
 revoke all privileges on function private.plan_sourcing_judgement_batches(uuid, text, integer, integer)
 from public, anon, authenticated, service_role, authenticator,
   supabase_auth_admin, provena_web, provena_worker, provena_backup;
-
-create function private.load_sourcing_judgement_batch_plan(p_job_id uuid)
-returns table (batch_index integer, row_count integer)
-language sql
-stable
-security definer
-set search_path = ''
-as $function$
-  select b.batch_index, pg_catalog.cardinality(b.original_result_ids)
-  from app.sourcing_judgement_batches b
-  join app.job_runs j on j.id = b.evaluation_job_id
-  where b.evaluation_job_id = p_job_id
-    and j.job_type = 'evaluate-sourcing-run-v1'
-    and j.status = 'processing'::app.work_status
-  order by b.batch_index
-$function$;
-
-comment on function private.load_sourcing_judgement_batch_plan(uuid) is
-  'PRO-510. Worker-only. The batch index and row count of each durable judgement batch of one processing evaluation job, in batch order, so the worker sizes its waves from stored state. Counts only; no result ids and no profile data. An unknown, wrong-type or settled job reads as no rows.';
-
-revoke all privileges on function private.load_sourcing_judgement_batch_plan(uuid)
-from public, anon, authenticated, service_role, authenticator,
-  supabase_auth_admin, provena_web, provena_worker, provena_backup;
-grant execute on function private.load_sourcing_judgement_batch_plan(uuid)
-to provena_worker;
 
 create or replace function private.begin_sourcing_run_evaluation_unchecked(p_job_id uuid)
 returns table (outcome text, run_id uuid, batch_count integer)
@@ -234,8 +203,6 @@ begin
   if pg_catalog.to_regprocedure(
        'private.plan_sourcing_judgement_batches(uuid,text,integer,integer)') is null
     or pg_catalog.to_regprocedure(
-       'private.load_sourcing_judgement_batch_plan(uuid)') is null
-    or pg_catalog.to_regprocedure(
        'private.begin_sourcing_run_evaluation_unchecked(uuid)') is null
     or pg_catalog.to_regprocedure(
        'private.begin_sourcing_judgement_batch(uuid,integer)') is null
@@ -252,13 +219,6 @@ begin
   if not pg_catalog.has_function_privilege('provena_worker',
        'private.begin_sourcing_run_evaluation(uuid)', 'execute') then
     raise exception 'PRO-510: the worker must keep EXECUTE on begin_sourcing_run_evaluation';
-  end if;
-  if not pg_catalog.has_function_privilege('provena_worker',
-       'private.load_sourcing_judgement_batch_plan(uuid)', 'execute')
-    or pg_catalog.has_function_privilege('provena_web',
-       'private.load_sourcing_judgement_batch_plan(uuid)', 'execute')
-  then
-    raise exception 'PRO-510: only the worker may read the batch plan';
   end if;
   if pg_catalog.has_function_privilege('provena_worker',
        'private.plan_sourcing_judgement_batches(uuid,text,integer,integer)', 'execute')

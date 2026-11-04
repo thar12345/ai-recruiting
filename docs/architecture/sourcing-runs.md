@@ -271,17 +271,13 @@ Tables `app.company_facts` (key `provider_company_id`),
   32,000 characters with a 25-row cap. A row counts 600 characters of
   structure, its `profileText` length, and for an Exa profile (schema version 5) a flat 1,000 characters for the employer description the evaluation reads
   for every Exa row. So Crust rows still batch at 25 and Exa rows batch at
-  fewer. A row over the budget on its own gets its own batch. The worker reads
-  each batch's row count from the stored batches
-  (`private.load_sourcing_judgement_batch_plan`, worker only) and runs the
-  batches in waves through `planSourcingJudgementWavesForRun`: up to four
-  concurrent batches and 100 rows per wave, and waves of four when a stored
-  `begin-judgement` output predates the counts. Inngest's concurrency `limit`
-  caps concurrent steps, so `evaluate-sourcing-run-v1` allows 4 per Role and 8
-  overall, enough for one wave and for two Roles' waves at once; at most about
-  64,000 input tokens are in flight. Two evaluations of one Role may interleave
-  steps. A batch claim locks the job, run and batch rows, answers `busy` while
-  a lease is live and fences the settle on its claim token, and a stopped or
+  fewer. A row over the budget on its own gets its own batch. The worker runs
+  the batches in waves of four. Inngest's concurrency `limit` caps concurrent
+  steps, so `evaluate-sourcing-run-v1` allows 4 per Role and 8 overall, enough
+  for one wave and for two Roles' waves at once; at most about 64,000 input
+  tokens are in flight. Two evaluations of one Role may interleave steps. A
+  batch claim locks the job, run and batch rows, answers `busy` while a lease
+  is live and fences the settle on its claim token, and a stopped or
   superseded run answers `stale` (`run_active` for a repair). Claims, leases,
   the three-attempt budget and the per-attempt idempotency key stay per batch.
 - Durable state: `app.sourcing_judgement_batches` (bounded size and attempts,

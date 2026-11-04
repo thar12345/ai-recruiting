@@ -134,14 +134,7 @@ export type BeginSourcingRunEvaluationPortResult =
   | Readonly<{
       outcome: "already_settled" | "not_found" | "stale" | "role_inactive";
     }>
-  | Readonly<{
-      batchCount: number;
-      /** The row count of each durable batch, in batch order, read from the
-       * stored batches so the worker sizes its waves from database state. */
-      batchRowCounts: readonly number[];
-      outcome: "claimed";
-      runId: string;
-    }>;
+  | Readonly<{ batchCount: number; outcome: "claimed"; runId: string }>;
 
 export type SourcingJudgementBatchCriterion = Readonly<{
   /** S6 (PRO-305): non-null only for `role: "requirement"`, naming the
@@ -577,77 +570,3 @@ export async function runSourcingJudgementBatch(
  * non-retryable outcome. Exhaustion leaves successfully scored peers intact
  * and causes run finalization to fail closed. */
 export const sourcingJudgementBatchMaxAttempts = 3;
-
-/**
- * Rows in flight across one wave of judgement batches: four full batches
- * (4 x 25). Because a batch holds at most 25 rows and a wave at most
- * `sourcingJudgementWaveMaxBatches` batches, the budget is a ceiling on
- * profile text in flight that only a larger wave could reach.
- */
-export const sourcingJudgementWaveRowBudget = 100;
-
-/**
- * The most batches one wave runs at once. A wave of N batches is N concurrent
- * worker steps and provider calls. The function's step concurrency (per Role
- * 4, 8 in all, set on `evaluate-sourcing-run-v1`) is what lets them overlap:
- * Inngest's `concurrency.limit` caps concurrent steps, not runs, so this
- * ceiling matches the per-Role limit and a wave never queues behind itself.
- * Eight steps in flight system-wide hold at most about 64,000 input tokens at
- * the 32,000 character batch budget. The judge adapter retries nothing itself
- * (`maxRetries: 0`), so a rate limit surfaces as one retryable batch attempt.
- * Kept small because every member of a wave still runs after a sibling fails
- * with a short-circuit code.
- */
-export const sourcingJudgementWaveMaxBatches = 4;
-
-/**
- * Splits batch indexes into waves, in order: a wave takes batches while their
- * rows stay within `sourcingJudgementWaveRowBudget` and the count stays within
- * `sourcingJudgementWaveMaxBatches`, and always takes at least one. Full
- * batches of 25 rows make waves of four.
- */
-export function planSourcingJudgementWaves(
-  batchRowCounts: readonly number[],
-): readonly (readonly number[])[] {
-  const waves: number[][] = [];
-  let current: number[] = [];
-  let rows = 0;
-  batchRowCounts.forEach((batchRows, batchIndex) => {
-    if (
-      current.length > 0 &&
-      (current.length >= sourcingJudgementWaveMaxBatches ||
-        rows + batchRows > sourcingJudgementWaveRowBudget)
-    ) {
-      waves.push(current);
-      current = [];
-      rows = 0;
-    }
-    current.push(batchIndex);
-    rows += batchRows;
-  });
-  if (current.length > 0) waves.push(current);
-  return waves;
-}
-
-/**
- * The waves of one evaluation from its begin result. A begin output stored by
- * a worker that predates the plan door carries no `batchRowCounts`, so a
- * replay of that run, or any stored value that is not exactly one count of
- * 1 to 25 per batch, plans the batches as full ones: waves of four.
- */
-export function planSourcingJudgementWavesForRun(
-  batchCount: number,
-  batchRowCounts: unknown,
-): readonly (readonly number[])[] {
-  const stored =
-    Array.isArray(batchRowCounts) &&
-    batchRowCounts.length === batchCount &&
-    batchRowCounts.every(
-      (count) => Number.isInteger(count) && count >= 1 && count <= 25,
-    )
-      ? (batchRowCounts as readonly number[])
-      : null;
-  return planSourcingJudgementWaves(
-    stored ?? Array.from({ length: batchCount }, () => 25),
-  );
-}

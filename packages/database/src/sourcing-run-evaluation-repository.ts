@@ -201,33 +201,6 @@ const beginRunSettledOutcomes: ReadonlySet<string> = new Set([
   "role_inactive",
 ]);
 
-const batchPlanKeys = ["batchIndex", "rowCount"] as const;
-
-/** One count per batch, in batch order. Anything but exactly `batchCount`
- * contiguous batches of 1 to 25 rows is a refusal: the worker would otherwise
- * skip or double-run a batch. */
-function mapBatchPlan(value: unknown, batchCount: number): readonly number[] {
-  const rows = batchCount === 0 ? [] : exactRows(value, batchPlanKeys);
-  if (rows === null || rows.length !== batchCount) {
-    throw new Error("Invalid sourcing judgement batch plan.");
-  }
-  return Object.freeze(
-    rows.map((row, index) => {
-      const rowCount = row.rowCount;
-      if (
-        row.batchIndex !== index ||
-        typeof rowCount !== "number" ||
-        !Number.isSafeInteger(rowCount) ||
-        rowCount < 1 ||
-        rowCount > 25
-      ) {
-        throw new Error("Invalid sourcing judgement batch plan.");
-      }
-      return rowCount;
-    }),
-  );
-}
-
 function mapBeginRun(value: unknown): BeginSourcingRunEvaluationPortResult {
   const rows = exactRows(value, beginRunKeys);
   if (rows === null || rows.length !== 1) {
@@ -256,7 +229,6 @@ function mapBeginRun(value: unknown): BeginSourcingRunEvaluationPortResult {
   }
   return Object.freeze({
     batchCount: row.batchCount,
-    batchRowCounts: Object.freeze([] as number[]),
     outcome: "claimed" as const,
     runId,
   });
@@ -428,16 +400,7 @@ export function createSourcingRunEvaluationRepository(
           select outcome, run_id as "runId", batch_count as "batchCount"
           from private.begin_sourcing_run_evaluation(${canonicalJobId}::pg_catalog.uuid)
         `;
-        const begun = mapBeginRun(rows);
-        if (begun.outcome !== "claimed") return begun;
-        const plan = await execute`
-          select batch_index as "batchIndex", row_count as "rowCount"
-          from private.load_sourcing_judgement_batch_plan(${canonicalJobId}::pg_catalog.uuid)
-        `;
-        return Object.freeze({
-          ...begun,
-          batchRowCounts: mapBatchPlan(plan, begun.batchCount),
-        });
+        return mapBeginRun(rows);
       } catch {
         throw createError();
       }
