@@ -2522,9 +2522,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261104015809",
   }),
   Object.freeze({
+    filename: "20261104203823_acknowledge_bounced_attention.sql",
+    name: "acknowledge_bounced_attention",
+    statements: Object.freeze(["select 372"]),
+    version: "20261104203823",
+  }),
+  Object.freeze({
     filename: "20261104205550_activate_readable_slack_transcripts.sql",
     name: "activate_readable_slack_transcripts",
-    statements: Object.freeze(["select 372"]),
+    statements: Object.freeze(["select 373"]),
     version: "20261104205550",
   }),
 ]);
