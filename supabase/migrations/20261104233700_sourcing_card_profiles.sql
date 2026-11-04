@@ -108,7 +108,7 @@ $check$;
 -- previous head row put it. The web build that calls the door raises its own
 -- minimum in packages/database/src/schema-compatibility.ts.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261104210700', '20261101021046', null);
+values ('20261104233700', '20261101021046', null);
 
 reset search_path;
 reset role;

@@ -3664,6 +3664,7 @@ model submissions {
   slack_thread_last_listed_at                                                                    DateTime?                            @db.Timestamptz(6)
   decision_card_updated_at                                                                       DateTime?                            @db.Timestamptz(6)
   decision_notice_external_id                                                                    String?
+  employer_logo_removed                                                                          Boolean                              @default(false)
   conversations_conversations_submission_id_company_id_role_id_candidacy_idTosubmissions         conversations[]                      @relation("conversations_submission_id_company_id_role_id_candidacy_idTosubmissions")
   feedback_events                                                                                feedback_events[]
   message_drafts_message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions       message_drafts[]                     @relation("message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions")

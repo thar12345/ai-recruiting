@@ -164,12 +164,15 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
   a private pool per call. See [database-access.md](database-access.md).
 - `apps/web/eslint.config.mjs` allows only `@provena/config/web-public`,
   `web-server` and `web-readiness`, and only ingress, Slack interactive, Slack
-  compose, campaign copy ingress and `jd-extraction` integration subpaths.
-  `jd-extraction` is limited to `apps/web/src/server/job-description-resolver.ts`
-  and banned in Client Components. It bans `@provena/*/src` and generated imports,
+  compose, campaign copy ingress, `jd-extraction` and `slack/image-check`
+  integration subpaths. `jd-extraction` is limited to
+  `apps/web/src/server/job-description-resolver.ts` and banned in Client
+  Components. `slack/image-check` is limited to
+  `apps/web/src/server/slack-card-image-check.ts`. It bans `@provena/*/src` and generated imports,
   `@provena/testkit`, computed dynamic imports and re-exports of integrations.
 - Synchronous external calls from web: the credentialless job description fetch
-  (`apps/web/src/server/job-description-resolver.ts`), Slack interactive responses
+  (`apps/web/src/server/job-description-resolver.ts`), the Submit card image check
+  (`apps/web/src/server/slack-card-image-check.ts`), Slack interactive responses
   from the ingress route, and the sending-orders call
   (`apps/web/src/lib/workflows/sending-orders-client.ts`) with a short timeout and
   a strict response schema. It never throws and a fault returns `unverified`.

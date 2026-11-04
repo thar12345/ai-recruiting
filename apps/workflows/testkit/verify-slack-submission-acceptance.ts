@@ -154,6 +154,7 @@ async function duplicateSubmissionDelivery(harness: Harness): Promise<void> {
     ),
     idempotencyKey: randomUUID(),
     noteText: note,
+    removeEmployerLogo: false,
     sourceDraftId: draftState.draft.draftId,
   });
   assert.equal(submitted.outcome, "submitted");
