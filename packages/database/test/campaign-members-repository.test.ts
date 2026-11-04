@@ -87,6 +87,7 @@ function spyOnTransaction(
 function setup(
   baseValue: unknown = base,
   factories: CampaignMembersOptionalReaderFactories = {},
+  bounceValue?: unknown,
 ) {
   const calls: string[] = [];
   let poisoned = false;
@@ -105,6 +106,11 @@ function setup(
       return [{ outcome: "loaded", row: null }];
     if (statement.includes("load_heyreach_exports("))
       return [{ outcome: "loaded", row: null }];
+    if (
+      bounceValue !== undefined &&
+      statement.includes("load_campaign_bounce_acknowledgements(")
+    )
+      return bounceValue;
     if (statement === "fail facet") {
       poisoned = true;
       throw new Error("missing optional function");
@@ -1192,6 +1198,104 @@ describe("whole-campaign sending totals", () => {
           buckets: { replied: 0, status_unavailable: 1 },
         },
       });
+    },
+  );
+});
+
+describe("bounce acknowledgement in the snapshot", () => {
+  const token = "e".repeat(64);
+  const read = (
+    acknowledgement: Readonly<Record<string, unknown>>,
+    outcome = "loaded",
+  ) => [
+    {
+      outcome,
+      acknowledgement: {
+        campaignId: id(5),
+        bounces: [{ membershipId: id(11), acknowledged: false }],
+        token,
+        ...acknowledgement,
+      },
+    },
+  ];
+
+  it("reads the bounced member's acknowledgement in the same transaction", async () => {
+    const { port, transaction, calls } = setup(base, {}, read({}));
+    expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
+      outcome: "loaded",
+      snapshot: {
+        buckets: { bounced: 1 },
+        bounceAcknowledgement: {
+          kind: "available",
+          value: { acknowledgedCount: 0, unacknowledgedCount: 1, token },
+        },
+      },
+    });
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(
+      calls.find((sql) =>
+        sql.includes("private.load_campaign_bounce_acknowledgements("),
+      ),
+    ).toBeDefined();
+  });
+
+  it("reads an acknowledged bounce without a token", async () => {
+    const { port } = setup(
+      base,
+      {},
+      read({
+        bounces: [{ membershipId: id(11), acknowledged: true }],
+        token: null,
+      }),
+    );
+    expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
+      snapshot: {
+        bounceAcknowledgement: {
+          kind: "available",
+          value: { acknowledgedCount: 1, unacknowledgedCount: 0, token: null },
+        },
+      },
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ["a refused read", read({}, "actor_forbidden")],
+    ["another campaign", read({ campaignId: id(6) })],
+    ["a missing bounced member", read({ bounces: [] })],
+    [
+      "a member who is not bounced",
+      read({ bounces: [{ membershipId: id(10), acknowledged: false }] }),
+    ],
+    [
+      "a duplicate bounce",
+      read({
+        bounces: [
+          { membershipId: id(11), acknowledged: false },
+          { membershipId: id(11), acknowledged: true },
+        ],
+      }),
+    ],
+    ["an unacknowledged bounce without a token", read({ token: null })],
+    [
+      "a token with nothing unacknowledged",
+      read({ bounces: [{ membershipId: id(11), acknowledged: true }] }),
+    ],
+    ["a malformed token", read({ token: "E".repeat(64) })],
+    ["an extra key", read({ generation: 1 })],
+    ["two rows", [...read({}), ...read({})]],
+  ])(
+    "isolates %s as unavailable and keeps the other reads",
+    async (_, value) => {
+      const { port, calls } = setup(base, {}, value);
+      expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          base: { rows: [{ membershipId: id(10) }] },
+          buckets: { bounced: 1 },
+          bounceAcknowledgement: { kind: "unavailable" },
+        },
+      });
+      expect(calls).toContain("rollback to savepoint publication_read");
     },
   );
 });

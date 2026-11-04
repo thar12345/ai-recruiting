@@ -889,6 +889,37 @@ export async function clearSequenceClientReview(roleId: string): Promise<void> {
   });
 }
 
+/** Stands in for the bounce writer: the trigger records a new bounce generation. */
+export async function bounceSyntheticMembers(
+  roleId: string,
+  membershipIds: readonly string[],
+): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    await owner.query(
+      "update app.campaign_memberships set status='blocked',blocked_reason='email_bounced',selected_contact_method_id=null where role_id=$1::uuid and id=any($2::uuid[])",
+      [roleId, membershipIds],
+    );
+  });
+}
+
+export async function readBounceAcknowledgements(
+  roleId: string,
+): Promise<readonly Readonly<{ membershipId: string; memberId: string }>[]> {
+  return withMembersFixtureOwner(async (owner) => {
+    const rows = await owner.query<{
+      membership_id: string;
+      member_id: string;
+    }>(
+      "select acknowledgement.campaign_membership_id as membership_id, acknowledgement.acknowledged_by_member_id as member_id from app.campaign_bounce_acknowledgements as acknowledgement join app.campaign_memberships as membership on membership.id=acknowledgement.campaign_membership_id where membership.role_id=$1::uuid order by 1",
+      [roleId],
+    );
+    return rows.rows.map((row) => ({
+      membershipId: row.membership_id,
+      memberId: row.member_id,
+    }));
+  });
+}
+
 export async function settlePendingMembers(roleId: string): Promise<void> {
   await withMembersFixtureOwner(async (owner) => {
     await owner.query(
