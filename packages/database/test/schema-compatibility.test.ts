@@ -527,8 +527,11 @@ describe("schema compatibility", () => {
     // Full regeneration adds an operator door and preserves worker result shapes;
     // existing runtimes understand its manual-refresh job, so no floor moves.
     // Operator launch recovery is additive; deployed runtimes retain their existing floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104015809");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
+    // Bounce acknowledgement adds a table, a membership generation column and
+    // two web-only doors. The new web build reads and calls them, so only the
+    // web minimum moves; older runtimes never call them and the floor stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261104203823");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104203823");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

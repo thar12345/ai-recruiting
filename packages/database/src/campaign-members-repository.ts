@@ -1,4 +1,5 @@
 import type {
+  CampaignBounceAcknowledgementRead,
   CampaignMemberRow,
   CampaignMembersBaseRead,
   CampaignPublicationBatchRead,
@@ -18,6 +19,7 @@ import {
   parseCampaignPublicationExclusionsV1,
   projectCampaignMemberBucket,
   countCampaignMemberBuckets,
+  isCampaignBounceAcknowledgementToken,
   type CampaignMembershipState,
   type CampaignMembershipStatus,
   type CampaignMembersCampaignStatus,
@@ -151,6 +153,53 @@ function memberRow(value: unknown): CampaignMemberRow {
     exportedAt,
     otherRoleTitle: publicationNullable(row.otherRoleTitle, publicationString),
   });
+}
+/** Exactly the snapshot's bounced members, each with its current acknowledgement. */
+function parseBounceAcknowledgement(
+  value: unknown,
+  members: readonly SummaryMember[],
+  base: CampaignMembersBaseRead,
+): CampaignBounceAcknowledgementRead {
+  const rows = publicationRows(value);
+  if (rows.length !== 1) throw new TypeError("Invalid bounce acknowledgement.");
+  const head = publicationKeys(rows[0], ["outcome", "acknowledgement"]);
+  if (head.outcome !== "loaded")
+    throw new TypeError("Unavailable bounce acknowledgement.");
+  const read = publicationKeys(head.acknowledgement, [
+    "campaignId",
+    "bounces",
+    "token",
+  ]);
+  if (publicationNullable(read.campaignId, publicationUuid) !== base.campaignId)
+    throw new TypeError("Bounce acknowledgement scope mismatch.");
+  const bounced = new Set(
+    members
+      .filter(
+        (member) =>
+          member.status === "blocked" &&
+          member.blockedReason === "email_bounced",
+      )
+      .map((member) => member.membershipId),
+  );
+  if (!Array.isArray(read.bounces) || read.bounces.length !== bounced.size)
+    throw new TypeError("Incoherent bounce acknowledgement population.");
+  const seen = new Set<string>();
+  let acknowledgedCount = 0;
+  for (const item of read.bounces) {
+    const bounce = publicationKeys(item, ["membershipId", "acknowledged"]);
+    const membershipId = publicationUuid(bounce.membershipId);
+    if (!bounced.has(membershipId) || seen.has(membershipId))
+      throw new TypeError("Incoherent bounce acknowledgement population.");
+    seen.add(membershipId);
+    if (publicationBoolean(bounce.acknowledged)) acknowledgedCount += 1;
+  }
+  const unacknowledgedCount = bounced.size - acknowledgedCount;
+  const token = read.token;
+  if (unacknowledgedCount > 0 && isCampaignBounceAcknowledgementToken(token))
+    return Object.freeze({ acknowledgedCount, unacknowledgedCount, token });
+  if (unacknowledgedCount === 0 && token === null)
+    return Object.freeze({ acknowledgedCount, unacknowledgedCount, token });
+  throw new TypeError("Incoherent bounce acknowledgement token.");
 }
 function parseBase(
   value: unknown,
@@ -542,6 +591,16 @@ export function createCampaignMembersRepository(
               }),
             })),
           );
+          const bounceAcknowledgement = await isolated(execute, async () =>
+            parseBounceAcknowledgement(
+              await execute`
+          select outcome, acknowledgement_json as "acknowledgement" from private.load_campaign_bounce_acknowledgements(
+            ${query.actorMemberId}::uuid, ${query.actorAuthUserId}::uuid, ${query.roleId}::uuid)
+        `,
+              parsed.members,
+              parsed.base,
+            ),
+          );
           return {
             outcome: "loaded" as const,
             snapshot: Object.freeze({
@@ -551,6 +610,7 @@ export function createCampaignMembersRepository(
               enrichment,
               sending,
               buckets,
+              bounceAcknowledgement,
             }),
           };
         });
