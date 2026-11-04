@@ -241,29 +241,3 @@ export function parseHostedDatabaseProvisioningEnv(
     worker,
   });
 }
-
-export const HOSTED_RELEASE_RUN_ENVIRONMENT_NAMES = [
-  "GITHUB_ACTIONS",
-  "GITHUB_RUN_ID",
-  "GITHUB_RUN_ATTEMPT",
-] as const;
-
-export function parseHostedReleaseRunContext(environment: Environment) {
-  const parsed = z
-    .object({
-      GITHUB_ACTIONS: z.literal("true"),
-      GITHUB_RUN_ID: z.string().regex(/^[1-9][0-9]*$/u),
-      GITHUB_RUN_ATTEMPT: z.string().regex(/^[1-9][0-9]*$/u),
-    })
-    .safeParse(environment);
-  if (!parsed.success)
-    throw new ConfigValidationError(
-      "hosted release run",
-      issuesFromZod(parsed.error),
-    );
-  return Object.freeze({
-    githubActions: parsed.data.GITHUB_ACTIONS,
-    id: parsed.data.GITHUB_RUN_ID,
-    attempt: parsed.data.GITHUB_RUN_ATTEMPT,
-  });
-}

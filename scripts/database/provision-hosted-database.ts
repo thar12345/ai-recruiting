@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 
@@ -7,7 +6,6 @@ import { Client } from "pg";
 
 import {
   loadHostedDatabaseProvisioningConfig,
-  loadHostedReleaseRunContext,
   type HostedDatabaseProvisioningConfig,
   type HostedEnvironment,
   type HostedDatabaseSlot,
@@ -32,11 +30,6 @@ import type {
 import type { MigrationFile } from "./migration-contract.js";
 import { repositoryRoot, supabaseCliEntrypoint } from "./supabase-cli.js";
 
-import {
-  parseServingRuntimeEvidence,
-  servingRuntimeEvidenceAdmitsFloor,
-} from "./serving-runtime-evidence.js";
-
 const failureMessage = "Hosted database provisioning failed.";
 const sslPollDeadlineMilliseconds = 5 * 60_000;
 const sslPollIntervalMilliseconds = 5_000;
@@ -57,7 +50,6 @@ interface HostedDatabaseProvisioningDependencies {
     inventory: readonly MigrationFile[],
   ) => Promise<void>;
   readonly readInventory: () => Promise<readonly MigrationFile[]>;
-  readonly readServingRuntimeEvidence?: (file: string) => unknown;
   readonly runSupabase: (
     arguments_: readonly string[],
     captureOutput: boolean,
@@ -75,7 +67,6 @@ interface HostedDatabaseProvisioningDependencies {
     sourcingContractBridge?: boolean,
     reviewContractBridge?: boolean,
     outreachContractBridge?: boolean,
-    servingRuntimeEvidence?: unknown,
   ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
@@ -448,7 +439,6 @@ export async function verifyHostedReleaseCompatibility(
   sourcingContractBridge = false,
   reviewContractBridge = false,
   outreachContractBridge = false,
-  servingRuntimeEvidence?: unknown,
 ): Promise<void> {
   if (
     (emptyStagingUpgrade ||
@@ -467,15 +457,7 @@ export async function verifyHostedReleaseCompatibility(
       sourcingContractBridge,
       reviewContractBridge,
       outreachContractBridge,
-    ].filter(Boolean).length > 1 ||
-    (servingRuntimeEvidence !== undefined &&
-      (emptyStagingUpgrade ||
-        stagingContractBridge ||
-        scopedSendingContractBridge ||
-        slackContractBridge ||
-        sourcingContractBridge ||
-        reviewContractBridge ||
-        outreachContractBridge))
+    ].filter(Boolean).length > 1
   )
     fail();
   // The bridge is pinned to the one release it was reviewed for. The checked
@@ -549,8 +531,7 @@ export async function verifyHostedReleaseCompatibility(
     const discovered = discovery.rows[0];
     if (discovery.rows.length !== 1 || discovered === undefined) fail();
     if (
-      (servingRuntimeEvidence !== undefined ||
-        scopedSendingContractBridge ||
+      (scopedSendingContractBridge ||
         slackContractBridge ||
         sourcingContractBridge ||
         reviewContractBridge ||
@@ -618,18 +599,6 @@ export async function verifyHostedReleaseCompatibility(
            from private.current_schema_state() as state`,
         );
         const row = state.rows[0];
-        const servingRuntimesAdmitTarget = servingRuntimeEvidenceAdmitsFloor(
-          servingRuntimeEvidence,
-          {
-            environment: config.environment,
-            projectRef: config.projectRef,
-            head: MAX_SCHEMA_REVISION,
-            floor: MINIMUM_RUNTIME_SCHEMA_REVISION,
-          },
-          { head: row?.current_revision, floor: row?.minimum_runtime_revision },
-        );
-        if (servingRuntimeEvidence !== undefined && !servingRuntimesAdmitTarget)
-          fail();
         if (
           state.rows.length !== 1 ||
           row === undefined ||
@@ -661,7 +630,6 @@ export async function verifyHostedReleaseCompatibility(
               MINIMUM_RUNTIME_SCHEMA_REVISION,
             )) ||
           (row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION &&
-            !servingRuntimesAdmitTarget &&
             !(
               emptyStagingUpgrade &&
               isReviewedEmptyStagingUpgrade(
@@ -1697,7 +1665,6 @@ export async function runHostedDatabaseProvisioningCli(
   const normalized = normalizedArguments(arguments_);
   const environmentName = normalized[0];
   const mode = normalized[1];
-  const withServingRuntimeEvidence = mode === "--serving-runtime-evidence";
   const emptyStagingUpgrade =
     mode === "--verify-empty-staging-upgrade" ||
     mode === "--apply-empty-staging-upgrade";
@@ -1727,12 +1694,6 @@ export async function runHostedDatabaseProvisioningCli(
   if (
     (normalized.length !== 1 &&
       !(
-        normalized.length === 3 &&
-        withServingRuntimeEvidence &&
-        normalized[2] !== "" &&
-        dependencies.readServingRuntimeEvidence !== undefined
-      ) &&
-      !(
         normalized.length === 2 &&
         stagingException &&
         environmentName === "staging"
@@ -1747,7 +1708,7 @@ export async function runHostedDatabaseProvisioningCli(
     (environmentName !== "staging" && environmentName !== "production")
   ) {
     dependencies.stderr(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--serving-runtime-evidence <file>|--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
     );
     return 2;
   }
@@ -1775,9 +1736,6 @@ export async function runHostedDatabaseProvisioningCli(
       sourcingContractBridge,
       reviewContractBridge,
       outreachContractBridge,
-      ...(withServingRuntimeEvidence
-        ? [dependencies.readServingRuntimeEvidence!(normalized[2]!)]
-        : []),
     );
     if (mode === "--verify-outreach-contract-bridge") {
       dependencies.stdout(
@@ -1942,15 +1900,6 @@ if (
     runSupabase,
     stderr: (message) => console.error(message),
     stdout: (message) => console.log(message),
-    readServingRuntimeEvidence: (file) => {
-      const stats = statSync(file);
-      if (!stats.isFile() || stats.size > 65_536) fail();
-      return parseServingRuntimeEvidence(
-        parsedJson(readFileSync(file, "utf8")),
-        loadHostedReleaseRunContext(),
-        Math.floor(Date.now() / 1000),
-      );
-    },
     verifyReleaseCompatibility: verifyHostedReleaseCompatibility,
     waitForSsl: (milliseconds) =>
       new Promise((resolve) => {

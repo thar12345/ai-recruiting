@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  parseHostedDatabaseProvisioningEnv,
-  parseHostedReleaseRunContext,
-} from "../src/internal/release-env.js";
+import { parseHostedDatabaseProvisioningEnv } from "../src/internal/release-env.js";
 import { renderThrownValue } from "./fixtures.js";
 
 const projectRef = "abcdefghijklmnopqrst";
@@ -126,36 +123,5 @@ describe("hosted database provisioning environment", () => {
     expect(rendered).toContain("WEB_DATABASE_URL");
     expect(rendered).not.toContain(secret);
     expect(rendered).not.toContain(invalidUrl);
-  });
-});
-
-describe("release-run evidence context", () => {
-  const run = {
-    GITHUB_ACTIONS: "true",
-    GITHUB_RUN_ID: "1234",
-    GITHUB_RUN_ATTEMPT: "2",
-  };
-  it("returns the current GitHub run without changing ordinary provisioning requirements", () => {
-    expect(parseHostedReleaseRunContext(run)).toEqual({
-      githubActions: "true",
-      id: "1234",
-      attempt: "2",
-    });
-    expect(() =>
-      parseHostedDatabaseProvisioningEnv("staging", validEnvironment),
-    ).not.toThrow();
-  });
-  it.each([
-    {},
-    { ...run, GITHUB_ACTIONS: "false" },
-    { ...run, GITHUB_ACTIONS: "1" },
-    { ...run, GITHUB_RUN_ID: "" },
-    { ...run, GITHUB_RUN_ID: "wrong" },
-    { ...run, GITHUB_RUN_ATTEMPT: "0" },
-    { ...run, GITHUB_RUN_ATTEMPT: "2.5" },
-  ])("refuses missing or malformed release-run metadata", (invalid) => {
-    expect(() => parseHostedReleaseRunContext(invalid)).toThrow(
-      "Invalid hosted release run configuration",
-    );
   });
 });

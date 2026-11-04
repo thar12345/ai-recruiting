@@ -668,7 +668,7 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.equal(
     workflow.match(/pnpm db:hosted:provision -- production/gu)?.length,
-    4,
+    3,
   );
 });
 
@@ -1550,7 +1550,7 @@ test("production applies exactly one provisioning path after its read-only maint
   );
   assert.match(
     apply,
-    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyOutreachProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-outreach-contract-bridge\s+elif[\s\S]+--serving-runtime-evidence[\s\S]+else\s+pnpm db:hosted:provision -- production\s+fi/u,
+    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyOutreachProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-outreach-contract-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
   );
 });
 
@@ -1710,32 +1710,4 @@ fi
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
-
-test("passes both authenticated serving readiness responses to ordinary provisioning", () => {
-  const apply = step(
-    "Provision hosted database",
-    "Recheck serving web deployment after migration",
-  );
-  for (const expected of [
-    '--arg environment "production"',
-    '--arg projectRef "${SUPABASE_PROJECT_REF}"',
-    '--arg runId "${GITHUB_RUN_ID}" --arg runAttempt "${GITHUB_RUN_ATTEMPT}"',
-    '--argjson createdAt "$(date +%s)"',
-    '"${VERCEL_WORKFLOWS_ORIGIN%/}"',
-    '--arg previous_id "${PREVIOUS_WORKFLOWS_DEPLOYMENT_ID}"',
-    '--slurpfile web "${RUNNER_TEMP}/production-web-previous-readiness.json"',
-    '--slurpfile worker "${RUNNER_TEMP}/production-workflows-previous-readiness.json"',
-    'pnpm db:hosted:provision -- production --serving-runtime-evidence "${evidence_file}"',
-  ])
-    assert.ok(apply.includes(expected), expected);
-  assert.ok(
-    apply.indexOf("--slurpfile worker") <
-      apply.indexOf("--serving-runtime-evidence"),
-  );
-  assert.ok(
-    workflow.indexOf(
-      "- name: Preflight serving workflow deployment compatibility",
-    ) < workflow.indexOf("- name: Provision hosted database"),
-  );
 });

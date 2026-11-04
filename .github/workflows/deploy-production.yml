@@ -998,8 +998,6 @@ jobs:
 
       - name: Provision hosted database
         env:
-          PREVIOUS_WORKFLOWS_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
-          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
           SOURCING_CONTRACT_BRIDGE: ${{ steps.authorize.outputs.sourcing_contract_bridge }}
           APP_ENV: production
           APP_VERSION: ${{ github.sha }}
@@ -1036,14 +1034,6 @@ jobs:
           jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
             .id == $previous_id and .readyState == "READY"
           ' "${deployment_file}" > /dev/null
-          workflow_deployment_file="${RUNNER_TEMP}/production-workflows-before-database.json"
-          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
-            "${VERCEL_WORKFLOWS_ORIGIN%/}" \
-            --json \
-            --token="${VERCEL_TOKEN}" > "${workflow_deployment_file}"
-          jq --exit-status --arg previous_id "${PREVIOUS_WORKFLOWS_DEPLOYMENT_ID}" '
-            .id == $previous_id and .readyState == "READY"
-          ' "${workflow_deployment_file}" > /dev/null
           if [[ "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]; then
             node --import tsx -e '
               const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
@@ -1051,20 +1041,6 @@ jobs:
               void verifyOutreachProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("outreach_production_maintenance_preflight_failed");});
             '
             pnpm db:hosted:provision -- production --apply-outreach-contract-bridge
-          elif jq --exit-status '.status == "ready" and has("runtimeMaximumSchemaRevision")' \
-            "${RUNNER_TEMP}/production-web-previous-readiness.json" > /dev/null && \
-            jq --exit-status '.status == "ready" and has("runtimeMaximumSchemaRevision")' \
-            "${RUNNER_TEMP}/production-workflows-previous-readiness.json" > /dev/null; then
-            evidence_file="${RUNNER_TEMP}/production-serving-runtime-evidence.json"
-            jq --null-input --arg environment "production" \
-              --arg projectRef "${SUPABASE_PROJECT_REF}" \
-              --arg runId "${GITHUB_RUN_ID}" --arg runAttempt "${GITHUB_RUN_ATTEMPT}" \
-              --argjson createdAt "$(date +%s)" \
-              --slurpfile web "${RUNNER_TEMP}/production-web-previous-readiness.json" \
-              --slurpfile worker "${RUNNER_TEMP}/production-workflows-previous-readiness.json" \
-              '{runId: $runId, runAttempt: $runAttempt, createdAt: $createdAt, proof: {environment: $environment, projectRef: $projectRef, web: $web[0], worker: $worker[0]}}' \
-              > "${evidence_file}"
-            pnpm db:hosted:provision -- production --serving-runtime-evidence "${evidence_file}"
           else
             pnpm db:hosted:provision -- production
           fi
