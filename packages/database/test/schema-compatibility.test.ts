@@ -532,7 +532,8 @@ describe("schema compatibility", () => {
     // web minimum moves; older runtimes never call them and the floor stays.
     // Readable transcript activation freezes version 3 for new Slack
     // submissions. Every runtime the floor admits was built after the version-3
-    // reader (20261026182753), so only the head moves.
+    // reader (20261026182753) and renders it with the same composer, so only
+    // the head moves.
     expect(MAX_SCHEMA_REVISION).toBe("20261104205550");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104203823");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");

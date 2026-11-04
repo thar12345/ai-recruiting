@@ -194,8 +194,8 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   cannot select another company's stored logo. New snapshots emit
   `presentation.version = 3` since
   `20261104205550_activate_readable_slack_transcripts.sql`; snapshots frozen
-  earlier keep version 2. The worker reader and composer support versions 2
-  and 3. The frozen presentation selects the transcript formatter, so retries
+  earlier keep version 2. The worker reader and composer support versions 2,
+  3 and 4; no snapshot emits version 4 yet. The frozen presentation selects the transcript formatter, so retries
   preserve the formatter, receipt text and chunk boundaries. Snapshots without
   presentation retain the legacy plain-text formatter.
 - Transcript composition in `packages/integrations/src/slack/compose/transcript.ts`
@@ -203,10 +203,14 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
   renders email bodies in Slack `plain_text` sections. The version 3
   formatter uses literal text elements in Slack `rich_text` blocks to preserve
   line and paragraph spacing without interpreting candidate content as markup.
-  It converts HTML to paragraphs, single lines and bullets as a mail client
-  draws them, and links to inert `text (url)`, omits appended quoted
-  history using the Triage quote policy, and explains missing content. Stored
-  message and attribution evidence remain unchanged.
+  It converts HTML to paragraphs and inert `text (url)` links, omits appended
+  quoted history using the Triage quote policy, and explains missing content.
+  Version 4 uses the same blocks but lays HTML out as a mail client draws it:
+  `div` and `tr` break a single line, paragraphs, lists, headings and quotes
+  leave one blank line, and whitespace-only lines collapse. A formatter never
+  changes once a snapshot can select it, because a delivery resumed by another
+  build must reproduce its stored chunk text. Stored message and attribution
+  evidence remain unchanged.
 - Personal data sent to Slack: candidate full name, headline, optional profile
   photo URL and employer name, the Member's note,
   LinkedIn URL snapshot, role title, the Member's first name, and the full email

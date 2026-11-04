@@ -63,7 +63,9 @@ begin
 end $check$;
 
 -- Every runtime the current floor admits was built after the version-3 reader
--- (20261026182753), so the floor stays at the previous head's.
+-- (20261026182753) and renders version 3 with the same unchanged composer, so a
+-- delivery resumed by another build reproduces its stored chunks. The floor
+-- stays at the previous head's.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
 values ('20261104205550', '20261101021046', null);
 

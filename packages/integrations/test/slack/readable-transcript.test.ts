@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   composeFormattedTranscriptMessages,
+  composeMailClientTranscriptMessages,
   composeReadableTranscriptMessages,
 } from "../../src/slack/compose/index.ts";
 
@@ -23,6 +24,8 @@ const bodies = (
   );
 const paragraphs = (body: string) =>
   bodies(composeReadableTranscriptMessages(input(body))).join("");
+const mail = (body: string) =>
+  bodies(composeMailClientTranscriptMessages(input(body))).join("");
 
 describe("readable Slack email transcripts", () => {
   it("converts provider HTML into paragraphs and preserves useful link destinations", () => {
@@ -108,7 +111,7 @@ describe("readable Slack email transcripts", () => {
           expect(block.text.text.length).toBeLessThanOrEqual(3000);
     }
   });
-  describe("with provider-shaped bodies", () => {
+  describe("version 4 with provider-shaped bodies", () => {
     const outbound = [
       '<!DOCTYPE html><html><head><meta charset="utf-8">',
       "<title>Quick question about the Platform role</title>",
@@ -142,7 +145,7 @@ describe("readable Slack email transcripts", () => {
       "<p>&gt; Hi Synthetic,<br>&gt; Following up.</p></body></html>";
 
     it("keeps paragraphs, single line breaks, bullets and a compact signature", () => {
-      expect(paragraphs(outbound)).toBe(
+      expect(mail(outbound)).toBe(
         [
           "Hi Synthetic,",
           "",
@@ -159,21 +162,67 @@ describe("readable Slack email transcripts", () => {
           "sam@example.invalid | +1 555 0100",
         ].join("\n"),
       );
-      expect(paragraphs(followUp)).toBe(
+      expect(mail(followUp)).toBe(
         "Hi Synthetic,\n\nFollowing up on my note.\nHappy to share more.\n\nThanks,\nSam",
       );
     });
 
     it("omits quoted history in blockquote and attribution forms", () => {
-      expect(paragraphs(gmailReply)).toBe(
+      expect(mail(gmailReply)).toBe(
         "Thanks Sam, this sounds interesting.\nI am free Thursday.",
       );
-      expect(paragraphs(blockquoteReply)).toBe(
+      expect(mail(blockquoteReply)).toBe(
         "Yes, let's talk.\n\nSynthetic Candidate",
       );
-      expect(paragraphs(wroteReply)).toBe(
-        "Yes, let's talk.\n\nSynthetic Candidate",
+      expect(mail(wroteReply)).toBe("Yes, let's talk.\n\nSynthetic Candidate");
+    });
+
+    it("leaves version 3 output as already deployed runtimes render it", () => {
+      expect(paragraphs(outbound)).toContain(
+        "Best,\n\nSam Synthetic\n\nFounder, Example Labs",
       );
+      for (const body of [
+        '<p>Hi,</p><p>Build &amp; ship.<br>Read <a href="https://example.invalid/role">the role</a>.</p><script>untrusted()</script>',
+        "Happy to chat tomorrow.\n\nOn Mon, Oct 26, Sender <sender@example.invalid>\nwrote:\n\n> Earlier outreach.",
+        "Hello <!channel>, *literal*.\n\n> What time?\nTomorrow works.",
+        "<h2>Details</h2>",
+        "<p>Yes, interested.</p><blockquote><p>Earlier email</p></blockquote>",
+        "> The only content",
+        "",
+        '<p><a href="javascript:alert(1)">Read this</a></p>',
+        "<script>untrusted()</script>",
+        "No thanks. > On Mon, Oct 26, 2026 Sender <sender@example.invalid> wrote: > Earlier outreach",
+      ])
+        expect(mail(body)).toBe(paragraphs(body));
+    });
+
+    it("keeps the spaces just inside a link and separates table cells", () => {
+      expect(
+        mail(
+          '<p>Visit<a href="https://x.example.invalid/"> our site</a> today</p>',
+        ),
+      ).toBe("Visit our site (https://x.example.invalid/) today");
+      expect(
+        mail(
+          '<p>Go to<a href="https://x.example.invalid/"> https://x.example.invalid/</a></p>',
+        ),
+      ).toBe("Go to https://x.example.invalid/");
+      expect(
+        mail(
+          "<table><tr><td>Sam Synthetic</td><td>Founder</td></tr><tr><td>Example Labs</td></tr></table>",
+        ),
+      ).toBe("Sam Synthetic Founder\nExample Labs");
+    });
+
+    it("renders a body of many short lines without losing any", () => {
+      const body = Array.from(
+        { length: 20_000 },
+        (_, index) => `<div>Line ${index} </div>`,
+      ).join("");
+      const text = mail(body);
+      expect(text.split("\n")).toHaveLength(20_000);
+      expect(text.startsWith("Line 0\nLine 1\n")).toBe(true);
+      expect(text.endsWith("Line 19999")).toBe(true);
     });
 
     it("splits a long thread within Slack limits with no markup or missing-content notice", () => {
@@ -192,7 +241,7 @@ describe("readable Slack email transcripts", () => {
             ? `<p>${"A long paragraph of synthetic outreach text. ".repeat(120)}</p>`
             : sent[index % sent.length]!,
       }));
-      const messages = composeReadableTranscriptMessages({
+      const messages = composeMailClientTranscriptMessages({
         candidate: "Synthetic Candidate",
         date: "Oct 26",
         lines,
