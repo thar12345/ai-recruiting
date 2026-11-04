@@ -149,9 +149,10 @@ export function createOpenAISourcingProfileJudgeFromSender(
           {
             input: judgementInput(request),
             instructions: request.promptTemplate,
-            // Twenty-five profiles, each with a reason and one explanation per
-            // criterion, plus the reasoning tokens this budget also pays for:
-            // the classifier's 4,000 would truncate an ordinary batch.
+            // Up to twenty-five profiles, each with a reason and one
+            // explanation per criterion, plus the reasoning tokens this budget
+            // also pays for: the classifier's 4,000 would truncate an ordinary
+            // batch.
             max_output_tokens: 16_000,
             model: request.model,
             // S6 (PRO-305): threaded from the claimed prompt row, falling

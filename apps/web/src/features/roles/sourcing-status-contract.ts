@@ -1,9 +1,11 @@
 import { z } from "zod";
 
 /**
- * What `GET /api/roles/{roleId}/sourcing/status` answers, and the one
- * comparison the Sourcing tab's poller makes on it. It holds the facts whose
- * change means the rendered route is out of date; nothing here is a person's
+ * What `GET /api/roles/{roleId}/sourcing/status` answers, and the comparisons
+ * the Sourcing tab's poller makes on it. Each fact falls in one of three
+ * groups by what its change means for the page: a transition the rendered
+ * route must show at once, a count the route shows but can wait a few seconds
+ * for, or a live figure the page updates in place. Nothing here is a person's
  * data. The server and the browser both import this file, so it carries no
  * server-only code.
  */
@@ -64,7 +66,8 @@ export const sourcingStatusResponseSchema = z.strictObject({
   viewedThreadCurrentVersionId: uuid.nullable(),
   /** PRO-481. The viewed chat's newest search run: which provider ran it and
    * what it has spent, in millionths of a dollar, against its cap. The chat's
-   * run status reads these, so a change in them refreshes the page. */
+   * run status shows the spend from the poller's live figures, so spend moving
+   * does not refresh the page. */
   viewedThreadRun: z
     .strictObject({
       /** PRO-489. How many candidate cards the run shows: its matches and
@@ -93,11 +96,85 @@ export type SourcingStatusResponse = z.infer<
 >;
 
 /**
- * A string that is equal for two responses exactly when they describe the same
- * state. Every field is listed, in a fixed order, so a field added to the
- * schema without being added here fails the contract test.
+ * The figures the page updates in place from the answer, with no refresh. The
+ * ids say which run and turn they belong to, so a figure for one is never shown
+ * on another.
  */
-export function sourcingStatusSignature(status: SourcingStatusResponse) {
+export type SourcingStatusLive = Readonly<{
+  viewedThreadRun: Readonly<{
+    costCapMicroUsd: number | null;
+    costMicroUsd: number;
+    id: string;
+  }> | null;
+  viewedTurn: Readonly<{
+    id: string;
+    progressDetail: string | null;
+    progressLabel: string;
+    updatedAt: string;
+  }> | null;
+}>;
+
+export function sourcingStatusLive(
+  status: SourcingStatusResponse,
+): SourcingStatusLive {
+  const { viewedThreadRun, viewedTurn } = status;
+  return {
+    viewedThreadRun:
+      viewedThreadRun === null
+        ? null
+        : {
+            costCapMicroUsd: viewedThreadRun.costCapMicroUsd,
+            costMicroUsd: viewedThreadRun.costMicroUsd,
+            id: viewedThreadRun.id,
+          },
+    viewedTurn:
+      viewedTurn === null
+        ? null
+        : {
+            id: viewedTurn.id,
+            progressDetail: viewedTurn.progressDetail,
+            progressLabel: viewedTurn.progressLabel,
+            updatedAt: viewedTurn.updatedAt,
+          },
+  };
+}
+
+/**
+ * Equal for two responses exactly when the live figures are equal. Together
+ * with the two signatures below it names every field of the schema, so a field
+ * added to the schema without being placed in a group fails the contract test.
+ */
+export function sourcingStatusLiveSignature(status: SourcingStatusResponse) {
+  const { viewedThreadRun, viewedTurn } = sourcingStatusLive(status);
+  return JSON.stringify([
+    viewedThreadRun === null
+      ? null
+      : [
+          viewedThreadRun.id,
+          viewedThreadRun.costMicroUsd,
+          viewedThreadRun.costCapMicroUsd,
+        ],
+    viewedTurn === null
+      ? null
+      : [
+          viewedTurn.id,
+          viewedTurn.progressLabel,
+          viewedTurn.progressDetail,
+          viewedTurn.updatedAt,
+        ],
+  ]);
+}
+
+/**
+ * Equal for two responses exactly when nothing the page must show at once
+ * moved: which work is in flight and how it stands (status, a new turn, a new
+ * version, cards becoming available, a run finishing, its scoring job starting
+ * or its last pending judgement settling, an import changing status). A change
+ * here refreshes the route immediately.
+ */
+export function sourcingStatusTransitionSignature(
+  status: SourcingStatusResponse,
+) {
   return JSON.stringify([
     status.activeImport === null
       ? null
@@ -105,8 +182,6 @@ export function sourcingStatusSignature(status: SourcingStatusResponse) {
           status.activeImport.id,
           status.activeImport.runId,
           status.activeImport.status,
-          status.activeImport.settledRowCount,
-          status.activeImport.rowCount,
         ],
     status.activeRun === null
       ? null
@@ -119,19 +194,11 @@ export function sourcingStatusSignature(status: SourcingStatusResponse) {
           status.viewedThreadRun.id,
           status.viewedThreadRun.status,
           status.viewedThreadRun.source,
-          status.viewedThreadRun.costMicroUsd,
-          status.viewedThreadRun.costCapMicroUsd,
-          status.viewedThreadRun.cardCount,
+          status.viewedThreadRun.cardCount === null,
         ],
     status.viewedTurn === null
       ? null
-      : [
-          status.viewedTurn.id,
-          status.viewedTurn.status,
-          status.viewedTurn.progressLabel,
-          status.viewedTurn.progressDetail,
-          status.viewedTurn.updatedAt,
-        ],
+      : [status.viewedTurn.id, status.viewedTurn.status],
     status.run === null
       ? null
       : [
@@ -139,23 +206,44 @@ export function sourcingStatusSignature(status: SourcingStatusResponse) {
           status.run.status,
           status.run.completedAt,
           status.run.evaluationJobId,
-          status.run.pendingJudgementCount,
-          status.run.persistedRescoreBatches,
-          status.run.scoring === null
-            ? null
-            : [
-                status.run.scoring.eligibleCount,
-                status.run.scoring.scoredCount,
-                status.run.scoring.matchCount,
-                status.run.scoring.nearMissCount,
-                status.run.scoring.hiddenCount,
-              ],
+          status.run.pendingJudgementCount === 0,
+          status.run.scoring === null,
+        ],
+    status.threadRun === null
+      ? null
+      : [status.threadRun.id, status.threadRun.status],
+  ]);
+}
+
+/**
+ * Equal for two responses exactly when the counts the page shows have not
+ * moved: cards shown, scoring, scan and pending-judgement figures, rescore
+ * batches and the rows an import has settled. They move on every search page,
+ * judge batch and imported profile, so the poller refreshes for them at most
+ * once in a while.
+ */
+export function sourcingStatusCountsSignature(status: SourcingStatusResponse) {
+  const scoring = status.run?.scoring ?? null;
+  return JSON.stringify([
+    status.activeImport === null
+      ? null
+      : [status.activeImport.settledRowCount, status.activeImport.rowCount],
+    status.run === null
+      ? null
+      : [status.run.pendingJudgementCount, status.run.persistedRescoreBatches],
+    status.viewedThreadRun?.cardCount ?? null,
+    scoring === null
+      ? null
+      : [
+          scoring.eligibleCount,
+          scoring.scoredCount,
+          scoring.matchCount,
+          scoring.nearMissCount,
+          scoring.hiddenCount,
         ],
     status.threadRun === null
       ? null
       : [
-          status.threadRun.id,
-          status.threadRun.status,
           status.threadRun.scannedCount,
           status.threadRun.matchCount,
           status.threadRun.nearMissCount,

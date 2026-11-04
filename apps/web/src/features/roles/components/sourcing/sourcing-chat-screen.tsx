@@ -88,20 +88,13 @@ export function SourcingChatScreen({
         turn={
           activeTurn === null
             ? null
-            : {
-                id: activeTurn.id,
-                progressDetail: activeTurn.progressDetail,
-                progressLabel: activeTurn.progressLabel,
-                status: activeTurn.status,
-              }
+            : { id: activeTurn.id, status: activeTurn.status }
         }
         viewedThreadRun={
           view.latestRun === null
             ? null
             : {
                 cardCount: view.latestRun.cardCount,
-                costCapMicroUsd: view.latestRun.costCapMicroUsd,
-                costMicroUsd: view.latestRun.costMicroUsd,
                 id: view.latestRun.id,
                 source: view.latestRun.source,
                 status: view.latestRun.status,

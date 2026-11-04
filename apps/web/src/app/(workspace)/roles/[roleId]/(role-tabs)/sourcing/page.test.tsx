@@ -91,6 +91,7 @@ const mocks = vi.hoisted(() => ({
     throw new Error("NEXT_NOT_FOUND");
   }),
   requireMember: vi.fn(async () => undefined),
+  unknownThreadId: "00000000-0000-0000-0000-000000000000",
 }));
 
 vi.mock("@/features/roles/linkedin-import-data", () => ({
@@ -112,6 +113,7 @@ vi.mock("@/features/roles/sourcing-activation-data", () => ({
 }));
 vi.mock("@/features/roles/sourcing-data", () => ({
   loadSourcingWorkspaceData: mocks.loadSourcingWorkspaceData,
+  unknownThreadId: mocks.unknownThreadId,
 }));
 vi.mock("@/features/roles/components/sourcing/sourcing-chat-screen", () => ({
   SourcingChatScreen: (props: unknown) => ({
@@ -682,7 +684,6 @@ describe("Role Sourcing route", () => {
 
   describe("the chat the URL names (PRO-327)", () => {
     const chatId = "30000000-0000-4000-8000-000000000001";
-    const unknownThreadId = "00000000-0000-0000-0000-000000000000";
 
     async function sectionFor(
       searchParams: Readonly<Record<string, string | string[] | undefined>>,
@@ -713,7 +714,7 @@ describe("Role Sourcing route", () => {
       await sectionFor({ thread: "not-a-chat" });
       expect(mocks.loadSourcingWorkspaceData).toHaveBeenCalledWith(
         roleId,
-        unknownThreadId,
+        mocks.unknownThreadId,
       );
     });
 
@@ -757,6 +758,72 @@ describe("Role Sourcing route", () => {
       expect(mocks.loadRoleWorkspaceData).toHaveBeenCalledOnce();
       expect(mocks.loadSourcingWorkspaceData).toHaveBeenCalledOnce();
       expect(mocks.loadLinkedInImportStatusData).toHaveBeenCalledOnce();
+    });
+
+    describe("the chat's imports", () => {
+      function deferred<Value>() {
+        let resolve!: (value: Value) => void;
+        const promise = new Promise<Value>((done) => {
+          resolve = done;
+        });
+        return { promise, resolve };
+      }
+
+      it("start once the sourcing read answers, before activation and import status do, for the chat it resolved", async () => {
+        const activation = deferred<SourcingActivationData>();
+        const importStatus = deferred<LinkedInImportStatusData>();
+        mocks.loadRoleWorkspaceData.mockReset();
+        mocks.loadSourcingWorkspaceData.mockReset();
+        mocks.loadLinkedInImportsData.mockClear();
+        mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
+        mocks.loadSourcingWorkspaceData.mockResolvedValue(readySourcing);
+        mocks.loadSourcingActivationData.mockReturnValueOnce(
+          activation.promise,
+        );
+        mocks.loadLinkedInImportStatusData.mockReturnValueOnce(
+          importStatus.promise,
+        );
+
+        await renderPage();
+        await vi.waitFor(() => {
+          expect(mocks.loadLinkedInImportsData).toHaveBeenCalledOnce();
+        });
+
+        expect(mocks.loadLinkedInImportsData).toHaveBeenCalledWith(
+          roleId,
+          soleThreadView.threadId,
+        );
+        activation.resolve({ status: "unavailable" });
+        importStatus.resolve({ active: null, status: "ready" });
+      });
+
+      it.each([
+        ["not found", { status: "not_found" } as const],
+        ["unavailable", { status: "unavailable" } as const],
+      ])("are not read when the sourcing read is %s", async (_name, read) => {
+        mocks.loadRoleWorkspaceData.mockReset();
+        mocks.loadSourcingWorkspaceData.mockReset();
+        mocks.loadLinkedInImportsData.mockClear();
+        mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
+        mocks.loadSourcingWorkspaceData.mockResolvedValue(read);
+
+        await renderPage();
+        await new Promise((done) => setTimeout(done, 0));
+
+        expect(mocks.loadLinkedInImportsData).not.toHaveBeenCalled();
+      });
+
+      it("are read once per render", async () => {
+        mocks.loadRoleWorkspaceData.mockReset();
+        mocks.loadSourcingWorkspaceData.mockReset();
+        mocks.loadLinkedInImportsData.mockClear();
+        mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
+        mocks.loadSourcingWorkspaceData.mockResolvedValue(readySourcing);
+
+        await renderSection();
+
+        expect(mocks.loadLinkedInImportsData).toHaveBeenCalledOnce();
+      });
     });
 
     it("handles the rejection of a read no section awaits, so it cannot go unhandled", async () => {

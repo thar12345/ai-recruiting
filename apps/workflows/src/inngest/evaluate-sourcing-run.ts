@@ -16,8 +16,23 @@ export const sourcingRunEvaluationRequestedEvent = eventType(
   { schema: sourcingRunEvaluationRequestedEnvelopeSchema, version: "1" },
 );
 
-/** Batches score in waves of this many, concurrently within a wave. */
+/** Batches score in waves of this many, concurrently within a wave. The
+ * function's step concurrency (4 per Role) is what lets a wave overlap. */
 const batchWaveSize = 4;
+
+/**
+ * The wait before a batch's next attempt: 30 seconds per attempt already spent
+ * after a rate limit, so a per-minute token limit has time to reset before the
+ * batch's last attempt, and 5 seconds per attempt after any other retryable
+ * failure. The judge reports no retry-after hint, so the wait is fixed. It is
+ * a sleep step, not time inside an attempt, so no batch claim or lease is held.
+ */
+export function judgementRetryBackoff(
+  errorCode: string,
+  attemptsSpent: number,
+): string {
+  return `${(errorCode === "provider_rate_limited" ? 30 : 5) * attemptsSpent}s`;
+}
 
 /** A batch settling unscored for either of these means the remaining
  * batches would almost certainly fail identically -- there is no point
@@ -60,12 +75,27 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
 
 /**
  * Scores a run's eligible rows against its judgement criteria in bounded
- * batches of twenty-five, waves of four concurrently. Finalization completes
- * only with exact evaluation coverage; otherwise it retains valid evidence
- * and marks the run failed for an explicit missing-only repair. A scan that
- * paused on provisional matches and found fewer judged matches than requested
- * finalizes as `scan_resumed`: the run went back to running under a new scan
- * job, which is a finished outcome here, not a retry or a failure.
+ * batches cut by input length (at most twenty-five rows). Batches run in
+ * waves of four concurrent steps. Finalization completes only with exact
+ * evaluation coverage; otherwise it retains valid evidence and marks the run
+ * failed for an explicit missing-only repair. A scan that paused on
+ * provisional matches and found fewer judged matches than requested finalizes
+ * as `scan_resumed`: the run went back to running under a new scan job, which
+ * is a finished outcome here, not a retry or a failure.
+ *
+ * Concurrency: Inngest's `limit` caps concurrent STEPS of a function, not
+ * runs, so 4 per Role and 8 overall lets one evaluation run a whole wave and
+ * two Roles' waves overlap. That is an estimated 64,000 input tokens in flight
+ * at most (eight batches of up to 32,000 characters, about four characters a
+ * token). The judge adapter retries nothing itself, so a rate limit surfaces
+ * as one retryable batch attempt, and `judgementRetryBackoff` spaces the next
+ * attempt. Two evaluations of one Role (a LinkedIn import beside a search) may
+ * interleave their steps. The database keeps that safe: a batch claim locks
+ * the job, run and batch rows, answers `busy` while a lease is live and fences
+ * a settle on its claim token; a stopped or superseded run answers `stale`
+ * (`run_active` for a repair); and a settle takes a per-Role advisory lock
+ * before it admits anyone, so two settles of one Role run in turn (pgTAP 159,
+ * 233 and 265).
  *
  * Each provider attempt is its own `score-judgement-batch-${i}-attempt-${n}`
  * step, so one attempt may use the judge's whole provider timeout without the
@@ -88,7 +118,7 @@ export function createEvaluateSourcingRun(
 ) {
   return inngest.createFunction(
     {
-      concurrency: [{ limit: 2 }, { key: "event.data.roleId", limit: 1 }],
+      concurrency: [{ limit: 8 }, { key: "event.data.roleId", limit: 4 }],
       id: "evaluate-sourcing-run-v1",
       name: "Score a Role's sourcing run against its judgement criteria",
       onFailure: async ({ event, step }) => {
@@ -137,6 +167,12 @@ export function createEvaluateSourcingRun(
               ),
           );
           if (last.outcome !== "unscored" || !last.retryable) return last;
+          if (attempt < sourcingJudgementBatchMaxAttempts) {
+            await step.sleep(
+              `backoff-judgement-batch-${batchIndex}-attempt-${attempt}`,
+              judgementRetryBackoff(last.errorCode, attempt),
+            );
+          }
         }
         return last;
       };

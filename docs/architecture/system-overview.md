@@ -13,7 +13,7 @@ rules reject forbidden imports. All of them run in `pnpm check`.
 | `packages/domain`        | Framework-free invariants and state rules.                            | Nothing. No npm, core or `@provena/*` imports.                     |
 | `packages/contracts`     | Zod schemas for events, wire formats and AI output.                   | `domain`, `zod`.                                                   |
 | `packages/application`   | Use cases and the ports they need.                                    | `contracts`, `domain`.                                             |
-| `packages/database`      | Implements application ports over Postgres through `private.*` doors. | `application`, `domain`, Prisma, `pg`, `@vercel/functions`.        |
+| `packages/database`      | Implements application ports over Postgres through `private.*` doors. | `application`, `domain`, Prisma, `pg`.                             |
 | `packages/integrations`  | Provider adapters. No root export, only reviewed `exports` subpaths.  | `application`, `contracts`, `domain`, provider SDKs.               |
 | `packages/config`        | Zod-validated environment loading per runtime. No root export.        | Itself, `zod`, `server-only`.                                      |
 | `packages/observability` | Logging, OpenTelemetry context and Sentry helpers.                    | Itself.                                                            |
