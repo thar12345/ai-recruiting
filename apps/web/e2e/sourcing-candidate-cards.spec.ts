@@ -477,7 +477,7 @@ test.describe("the Sourcing chat's candidate cards", () => {
       score: "all",
       company: null,
       page: 1,
-      pageSize: 100,
+      pageSize: 25,
       ordinalOnPage: 1,
     });
     expect(contexts[1]).toMatchObject({
@@ -485,7 +485,7 @@ test.describe("the Sourcing chat's candidate cards", () => {
       view: "cards",
       band: "all",
       page: 1,
-      pageSize: 100,
+      pageSize: 25,
       ordinalOnPage: 2,
     });
     for (const context of contexts) {
