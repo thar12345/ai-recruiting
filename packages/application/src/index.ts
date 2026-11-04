@@ -1704,8 +1704,11 @@ export {
   sourcingProfileTextMaximumLength,
 } from "./sourcing-profile-text.ts";
 export {
+  planSourcingJudgementWaves,
   runSourcingJudgementBatch,
   sourcingJudgementBatchMaxAttempts,
+  sourcingJudgementWaveMaxBatches,
+  sourcingJudgementWaveRowBudget,
   sourcingProfileJudgementFailureCodes,
   unavailableSourcingProfileJudge,
   type BeginSourcingJudgementBatchPortResult,

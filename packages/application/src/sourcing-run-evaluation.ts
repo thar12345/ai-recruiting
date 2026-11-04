@@ -134,7 +134,14 @@ export type BeginSourcingRunEvaluationPortResult =
   | Readonly<{
       outcome: "already_settled" | "not_found" | "stale" | "role_inactive";
     }>
-  | Readonly<{ batchCount: number; outcome: "claimed"; runId: string }>;
+  | Readonly<{
+      batchCount: number;
+      /** The row count of each durable batch, in batch order, read from the
+       * stored batches so the worker sizes its waves from database state. */
+      batchRowCounts: readonly number[];
+      outcome: "claimed";
+      runId: string;
+    }>;
 
 export type SourcingJudgementBatchCriterion = Readonly<{
   /** S6 (PRO-305): non-null only for `role: "requirement"`, naming the
@@ -570,3 +577,52 @@ export async function runSourcingJudgementBatch(
  * non-retryable outcome. Exhaustion leaves successfully scored peers intact
  * and causes run finalization to fail closed. */
 export const sourcingJudgementBatchMaxAttempts = 3;
+
+/**
+ * Rows in flight across one wave of judgement batches. Equal to four full
+ * batches (4 x 25), the wave the worker ran before batches were cut by input
+ * length, so a smaller-batch run keeps the same amount of profile text in
+ * flight as before while sending it in smaller, faster provider calls.
+ */
+export const sourcingJudgementWaveRowBudget = 100;
+
+/**
+ * The most batches one wave runs at once, however small they are. A wave of
+ * N batches is N concurrent provider calls and N concurrent worker steps, and
+ * the function runs up to two evaluations at a time, so this bounds a run to
+ * twelve and the worker to twenty-four. At the 32,000 character batch budget
+ * (about 8,000 tokens) twelve calls hold about 96,000 input tokens, below the
+ * 120,000 that four full 25-row Exa batches held. The judge adapter retries
+ * nothing itself (`maxRetries: 0`), so a rate limit surfaces as one retryable
+ * batch attempt rather than a hidden storm.
+ */
+export const sourcingJudgementWaveMaxBatches = 12;
+
+/**
+ * Splits batch indexes into waves, in order: a wave takes batches while their
+ * rows stay within `sourcingJudgementWaveRowBudget` and the count stays within
+ * `sourcingJudgementWaveMaxBatches`, and always takes at least one. Crust
+ * batches of 25 rows make waves of four, as before.
+ */
+export function planSourcingJudgementWaves(
+  batchRowCounts: readonly number[],
+): readonly (readonly number[])[] {
+  const waves: number[][] = [];
+  let current: number[] = [];
+  let rows = 0;
+  batchRowCounts.forEach((batchRows, batchIndex) => {
+    if (
+      current.length > 0 &&
+      (current.length >= sourcingJudgementWaveMaxBatches ||
+        rows + batchRows > sourcingJudgementWaveRowBudget)
+    ) {
+      waves.push(current);
+      current = [];
+      rows = 0;
+    }
+    current.push(batchIndex);
+    rows += batchRows;
+  });
+  if (current.length > 0) waves.push(current);
+  return waves;
+}

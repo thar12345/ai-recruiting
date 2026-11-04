@@ -34,7 +34,15 @@ const signalScores = Object.freeze({
   schemaVersion: 1 as const,
 });
 
-function database(batchCount: number): SourcingRunEvaluationPort {
+/** Full batches, the Crust shape: four of them fill one wave. */
+function fullBatches(batchCount: number): readonly number[] {
+  return Array.from({ length: batchCount }, () => 25);
+}
+
+function database(
+  batchCount: number,
+  batchRowCounts: readonly number[] = fullBatches(batchCount),
+): SourcingRunEvaluationPort {
   const attempts = new Map<number, number>();
   const scored = new Set<number>();
   return {
@@ -92,9 +100,12 @@ function database(batchCount: number): SourcingRunEvaluationPort {
           ],
         });
       }),
-    beginSourcingRunEvaluation: vi
-      .fn()
-      .mockResolvedValue({ batchCount, outcome: "claimed", runId: ids.run }),
+    beginSourcingRunEvaluation: vi.fn().mockResolvedValue({
+      batchCount,
+      batchRowCounts,
+      outcome: "claimed",
+      runId: ids.run,
+    }),
     settleSourcingJudgementBatch: vi
       .fn()
       .mockImplementation(
@@ -315,6 +326,102 @@ describe("evaluate-sourcing-run-v1", () => {
     expect(batchIndexes(db)).toEqual([0, 1, 2, 3]);
     expect(settledBatchIndexes(db, null)).toEqual([]);
     expect(db.finalizeSourcingRunEvaluation).toHaveBeenCalledWith(ids.job);
+  });
+
+  it("runs small batches in one wide wave, capped at twelve batches", async () => {
+    // Thirty five-row batches: the 100-row budget would allow twenty, so the
+    // twelve-batch ceiling binds and only the first wave runs before the
+    // short circuit.
+    const db = database(
+      30,
+      Array.from({ length: 30 }, () => 5),
+    );
+    const judge = {
+      judge: vi
+        .fn()
+        .mockResolvedValue(failed("provider_credits_exhausted", false)),
+    };
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(batchIndexes(db)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
+  it("sizes a wave by rows when the batches are mid-sized", async () => {
+    // Nine-row batches: eleven fit the 100-row budget, the twelfth does not.
+    const db = database(
+      20,
+      Array.from({ length: 20 }, () => 9),
+    );
+    const judge = {
+      judge: vi
+        .fn()
+        .mockResolvedValue(failed("provider_credits_exhausted", false)),
+    };
+
+    await workflow(db, judge).execute({ events: [event()] });
+
+    expect(batchIndexes(db)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("waves a mixed Crust and Exa run by the rows each batch holds", async () => {
+    // Four full Crust batches fill the first wave; the twelve five-row Exa
+    // batches after them make the second, 60 rows wide.
+    const db = database(16, [
+      ...fullBatches(4),
+      ...Array.from({ length: 12 }, () => 5),
+    ]);
+    const judge = {
+      judge: vi
+        .fn()
+        .mockImplementation((request: { rows: readonly unknown[] }) =>
+          Promise.resolve(
+            /batch-[0-3]\b/u.test(JSON.stringify(request.rows))
+              ? met
+              : failed("provider_credits_exhausted", false),
+          ),
+        ),
+    };
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.result).toMatchObject({ outcome: "failed", scoredCount: 4 });
+    expect(batchIndexes(db)).toEqual(Array.from({ length: 16 }, (_, i) => i));
+    expect(settledBatchIndexes(db, null)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("keeps the peers of a failing batch in a wide wave and retries only that batch", async () => {
+    const db = database(
+      12,
+      Array.from({ length: 12 }, () => 5),
+    );
+    const judge = {
+      judge: vi
+        .fn()
+        .mockImplementation((request: { rows: readonly unknown[] }) =>
+          Promise.resolve(
+            /batch-3\b/u.test(JSON.stringify(request.rows))
+              ? failed("provider_timeout", true)
+              : met,
+          ),
+        ),
+    };
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ outcome: "failed", scoredCount: 11 });
+    expect(settledBatchIndexes(db, null)).toEqual([
+      0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11,
+    ]);
+    expect(settledBatchIndexes(db, "provider_timeout")).toEqual([3]);
+    const settlements = (
+      db.settleSourcingJudgementBatch as ReturnType<typeof vi.fn>
+    ).mock.calls as [{ batchIndex: number }][];
+    expect(
+      settlements.filter(([command]) => command.batchIndex === 3),
+    ).toHaveLength(3);
   });
 
   it("waits for an active claim before finalizing its complete run", async () => {

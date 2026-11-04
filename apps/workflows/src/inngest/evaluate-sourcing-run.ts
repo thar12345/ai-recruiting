@@ -1,6 +1,7 @@
 import { eventType, type Inngest } from "inngest";
 
 import {
+  planSourcingJudgementWaves,
   runSourcingJudgementBatch,
   sourcingJudgementBatchMaxAttempts,
   type CompanyFactsStorePort,
@@ -15,9 +16,6 @@ export const sourcingRunEvaluationRequestedEvent = eventType(
   "provena/sourcing-run.evaluation.requested.v1",
   { schema: sourcingRunEvaluationRequestedEnvelopeSchema, version: "1" },
 );
-
-/** Batches score in waves of this many, concurrently within a wave. */
-const batchWaveSize = 4;
 
 /** A batch settling unscored for either of these means the remaining
  * batches would almost certainly fail identically -- there is no point
@@ -60,12 +58,15 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
 
 /**
  * Scores a run's eligible rows against its judgement criteria in bounded
- * batches of twenty-five, waves of four concurrently. Finalization completes
- * only with exact evaluation coverage; otherwise it retains valid evidence
- * and marks the run failed for an explicit missing-only repair. A scan that
- * paused on provisional matches and found fewer judged matches than requested
- * finalizes as `scan_resumed`: the run went back to running under a new scan
- * job, which is a finished outcome here, not a retry or a failure.
+ * batches cut by input length (at most twenty-five rows). Batches run in
+ * waves sized from the stored batch row counts: up to 100 rows in flight and
+ * twelve batches, so full Crust batches still run four at a time and small
+ * Exa batches run in wider waves (`planSourcingJudgementWaves`). Finalization
+ * completes only with exact evaluation coverage; otherwise it retains valid
+ * evidence and marks the run failed for an explicit missing-only repair. A
+ * scan that paused on provisional matches and found fewer judged matches than
+ * requested finalizes as `scan_resumed`: the run went back to running under a
+ * new scan job, which is a finished outcome here, not a retry or a failure.
  *
  * Each provider attempt is its own `score-judgement-batch-${i}-attempt-${n}`
  * step, so one attempt may use the judge's whole provider timeout without the
@@ -153,15 +154,10 @@ export function createEvaluateSourcingRun(
       }
 
       let shortCircuited = false;
-      for (
-        let waveStart = 0;
-        waveStart < begin.batchCount && !shortCircuited;
-        waveStart += batchWaveSize
-      ) {
-        const waveBatchIndexes = Array.from(
-          { length: Math.min(batchWaveSize, begin.batchCount - waveStart) },
-          (_, offset) => waveStart + offset,
-        );
+      for (const waveBatchIndexes of planSourcingJudgementWaves(
+        begin.batchRowCounts,
+      )) {
+        if (shortCircuited) break;
         const waveResults = await Promise.all(
           waveBatchIndexes.map((batchIndex) =>
             scoreBatch(batchIndex)

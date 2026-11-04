@@ -527,9 +527,14 @@ describe("schema compatibility", () => {
     // Full regeneration adds an operator door and preserves worker result shapes;
     // existing runtimes understand its manual-refresh job, so no floor moves.
     // Operator launch recovery is additive; deployed runtimes retain their existing floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104015809");
+    // The judgement batch budget replaces a function with the same signature
+    // and the same result and adds an internal helper only the database calls,
+    // so older runtimes still work and the ledger floor stays. It also adds a
+    // worker door the new worker calls to size its waves, so only the worker
+    // minimum moves: a new worker refuses a database without it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261104020300");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261031090000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261104020300");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

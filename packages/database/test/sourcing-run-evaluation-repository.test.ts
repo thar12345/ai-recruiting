@@ -74,6 +74,95 @@ const settlement: SettleSourcingJudgementBatchCommand = {
 };
 
 describe("sourcing evaluation repository", () => {
+  describe("beginning an evaluation", () => {
+    function beginRepository(plan: unknown, batchCount = 3) {
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce([
+          { batchCount, outcome: "claimed", runId: ids.run },
+        ])
+        .mockResolvedValueOnce(plan);
+      return {
+        execute,
+        port: createSourcingRunEvaluationRepository(
+          execute as unknown as SourcingRunEvaluationQueryExecutor,
+        ),
+      };
+    }
+
+    it("returns the stored row count of each batch in batch order", async () => {
+      const { port, execute } = beginRepository([
+        { batchIndex: 0, rowCount: 25 },
+        { batchIndex: 1, rowCount: 7 },
+        { batchIndex: 2, rowCount: 1 },
+      ]);
+
+      await expect(port.beginSourcingRunEvaluation(ids.job)).resolves.toEqual({
+        batchCount: 3,
+        batchRowCounts: [25, 7, 1],
+        outcome: "claimed",
+        runId: ids.run,
+      });
+      expect(execute).toHaveBeenCalledTimes(2);
+    });
+
+    it("reads no plan for an evaluation that did not claim", async () => {
+      const execute = vi
+        .fn()
+        .mockResolvedValue([
+          { batchCount: null, outcome: "stale", runId: ids.run },
+        ]);
+      const port = createSourcingRunEvaluationRepository(
+        execute as unknown as SourcingRunEvaluationQueryExecutor,
+      );
+
+      await expect(port.beginSourcingRunEvaluation(ids.job)).resolves.toEqual({
+        outcome: "stale",
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["a missing batch", [{ batchIndex: 0, rowCount: 25 }]],
+      [
+        "a gap in the batch indexes",
+        [
+          { batchIndex: 0, rowCount: 25 },
+          { batchIndex: 2, rowCount: 7 },
+          { batchIndex: 3, rowCount: 1 },
+        ],
+      ],
+      [
+        "a batch over twenty-five rows",
+        [
+          { batchIndex: 0, rowCount: 26 },
+          { batchIndex: 1, rowCount: 7 },
+          { batchIndex: 2, rowCount: 1 },
+        ],
+      ],
+      [
+        "an empty batch",
+        [
+          { batchIndex: 0, rowCount: 0 },
+          { batchIndex: 1, rowCount: 7 },
+          { batchIndex: 2, rowCount: 1 },
+        ],
+      ],
+      [
+        "an extra column",
+        [
+          { batchIndex: 0, extra: 1, rowCount: 25 },
+          { batchIndex: 1, rowCount: 7 },
+          { batchIndex: 2, rowCount: 1 },
+        ],
+      ],
+    ])("refuses a plan with %s", async (_name, plan) => {
+      const { port } = beginRepository(plan);
+
+      await expect(port.beginSourcingRunEvaluation(ids.job)).rejects.toThrow();
+    });
+  });
+
   it("maps a claimed batch with its durable token and attempt", async () => {
     const { port, execute } = repository([
       {
