@@ -184,6 +184,9 @@ test.describe("outreach sending setup", () => {
         await at(sending.order.fields.firstName).fill("Sarah");
         await at(sending.order.fields.lastName).fill("Chen");
         await at(sending.order.fields.titleLabel).fill("Head of Talent");
+        await at(sending.order.fields.forwardingDomain).fill(
+          "client.example.test",
+        );
 
         await page.getByRole("button", { name: sending.order.confirm }).click();
 
@@ -249,6 +252,9 @@ test.describe("outreach sending setup", () => {
         await at(sending.order.fields.firstName).fill("Sarah");
         await at(sending.order.fields.lastName).fill("Chen");
         await at(sending.order.fields.titleLabel).fill("Head of Talent");
+        await at(sending.order.fields.forwardingDomain).fill(
+          "client.example.test",
+        );
 
         const domainField = at(sending.order.fields.domain);
         // A different lookalike from the proposal, kept unique to this fixture
@@ -1310,6 +1316,10 @@ test.describe("correcting a mailbox and replacing a refused domain", () => {
           page,
           testInfo,
         });
+
+        await at(sending.order.fields.forwardingDomain).fill(
+          "client.example.test",
+        );
 
         const replacement = `replacement-${fixture.companySlug}.example`;
         const domainField = at(sending.order.fields.domain);

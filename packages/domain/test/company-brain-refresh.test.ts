@@ -6,7 +6,10 @@ import {
   refreshableCompanyBrainSections,
   type RefreshableCompanyBrainSection,
 } from "../src/company-brain-refresh.js";
-import type { GroundedCompanyBrainDraft } from "../src/company-brain.js";
+import {
+  companyBrainSections,
+  type GroundedCompanyBrainDraft,
+} from "../src/company-brain.js";
 
 const sections: readonly RefreshableCompanyBrainSection[] = Object.freeze([
   {
@@ -49,6 +52,10 @@ const draft: GroundedCompanyBrainDraft = Object.freeze({
   canonicalContent: "canonical",
   contentState: "partial",
   coverage: Object.freeze({
+    customers_and_business_model: "unknown",
+    technology_and_engineering: "unknown",
+    growth_and_momentum: "unknown",
+    founders_and_team: "unknown",
     competitor: "unknown",
     selling_point: "unknown",
     stage_and_funding: "unknown",
@@ -92,10 +99,25 @@ describe("Company Brain refresh policy", () => {
   it("selects only machine ownership unless legacy research is explicit", () => {
     expect(
       refreshableCompanyBrainSections(sections, "scheduled_refresh"),
-    ).toEqual(["what_they_do", "talent_source"]);
+    ).toEqual([
+      "what_they_do",
+      "customers_and_business_model",
+      "technology_and_engineering",
+      "growth_and_momentum",
+      "founders_and_team",
+      "talent_source",
+    ]);
     expect(
       refreshableCompanyBrainSections(sections, "manual_legacy_reresearch"),
-    ).toEqual(["what_they_do", "talent_source", "selling_point"]);
+    ).toEqual([
+      "what_they_do",
+      "customers_and_business_model",
+      "technology_and_engineering",
+      "growth_and_momentum",
+      "founders_and_team",
+      "selling_point",
+      "talent_source",
+    ]);
   });
 
   it("keeps supported machine facts on unknown and preserves every human-owned section", () => {
@@ -106,12 +128,11 @@ describe("Company Brain refresh policy", () => {
         "competitor",
         "talent_source",
       ]).sections,
-    ).toEqual([
-      { operation: "preserve", section: "what_they_do" },
-      { operation: "preserve", section: "stage_and_funding" },
-      { operation: "preserve", section: "competitor" },
-      { operation: "replace", section: "talent_source" },
-      { operation: "preserve", section: "selling_point" },
-    ]);
+    ).toEqual(
+      companyBrainSections.map((section) => ({
+        operation: section === "talent_source" ? "replace" : "preserve",
+        section,
+      })),
+    );
   });
 });

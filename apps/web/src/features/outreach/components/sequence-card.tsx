@@ -236,7 +236,10 @@ function StepRow({ step }: Readonly<{ step: CampaignSequenceStepView }>) {
       <p className="text-sm text-muted-foreground">
         {step.subject === null
           ? t("steps.inheritedSubject")
-          : t("steps.subjectLine", { subject: step.subject })}
+          : t("steps.subjectLine", {
+              subject:
+                step.subject === "" ? t("preview.noSubject") : step.subject,
+            })}
       </p>
     </li>
   );

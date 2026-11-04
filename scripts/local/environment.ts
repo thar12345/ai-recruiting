@@ -70,6 +70,7 @@ export function createLocalEnvironmentBundle(
     TRIAGE_REPLY_SEND_ENABLED: "",
     INSTANTLY_API_KEY: "",
     INSTANTLY_WEBHOOK_SECRET: "",
+    EXA_API_KEY: "",
     SLACK_CLIENT_APPROVAL_ENABLED: "",
     SLACK_BOT_TOKEN: "",
     SLACK_SIGNING_SECRET: "",

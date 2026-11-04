@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import {
+  companyBrainResearchJsonSchema,
+  companyBrainResearchSectionNames,
+} from "../../packages/contracts/src/company-brain-research.js";
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import {
   planReviewedPromptLifecycle,
@@ -23,7 +27,7 @@ const row = {
 };
 
 test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
-  assert.equal(reviewedLocalPrompts.length, 2);
+  assert.equal(reviewedLocalPrompts.length, 3);
   assert.equal(expected.capability, "triage_reply_draft");
   assert.equal(expected.version, 1);
   assert.equal(expected.provider, "openai");
@@ -221,4 +225,230 @@ test("preview writes nothing and activation touches only the exact reply draft",
     assert.equal(committed, true);
     assert.equal(closed, true);
   }
+});
+
+function readCompanyBrainPromptMigration(version: number): string {
+  const migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261030202059_deepen_company_brain_research.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const tag = `$company_brain_prompt_v${version}$`;
+  const block = migration.split(`do ${tag}`)[1]?.split(`${tag};`)[0];
+  assert.ok(block, `Company Brain prompt version ${version} is present`);
+  return block;
+}
+
+test("Company Brain v6 pins source-first writing with unchanged native transport", () => {
+  const reviewed = {
+    id: "a3000000-0000-4000-8000-000000000006",
+    version: 6,
+    model: "gpt-6-astra",
+    templateHash:
+      "a14360f6e3647e0125f204fe124cb146bcdc2caee7c2c5aff971c4b61252dab2",
+    schemaHash:
+      "d7497c1d6cc05c9f1ad2cf2f442c77b92cc757c722065e7a965c26e91b01676a",
+  };
+  const migration = readCompanyBrainPromptMigration(6);
+  const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000006");
+  assert.equal(reviewed.version, 6);
+  assert.equal(reviewed.model, "gpt-6-astra");
+  assert.equal(hash(template), reviewed.templateHash);
+  const v4Migration = readCompanyBrainPromptMigration(4);
+  const v4Template = v4Migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const v4Schema = v4Migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(v4Template && v4Schema);
+  const coherenceInstruction =
+    "Write from evidence rather than assembling a paragraph from memory: choose an inspected source passage first, then write a bullet containing only the factual point that passage establishes. Keep independently sourced milestones, employers, dates, and publications in separate bullets; do not append them to a bullet merely because they concern the same person or Company. A comparison may use multiple pages, but each side needs its own native citation. Recruiting interpretations must be identifiable as interpretations of the cited facts, without adding new factual claims. Every material factual clause must be supported by the native citations attached to its bullet. When combining facts supported by different pages, include each supporting native citation or split the facts into separate source-coherent bullets. Cite funding rounds, prior career achievements, and publications independently: an earlier announcement does not support a later milestone, and a profile does not support an unrelated product achievement. ";
+  assert.equal(
+    template,
+    v4Template.replace(
+      "Use the web tool's native citation mechanism",
+      coherenceInstruction + "Use the web tool's native citation mechanism",
+    ),
+  );
+  assert.equal(schema, v4Schema);
+
+  const parsed: unknown = JSON.parse(schema);
+  assert.deepEqual(parsed, {
+    ...companyBrainResearchJsonSchema,
+    "x-provena-wire-format": "native-cited-sections-v1",
+  });
+  assert.equal(hash(postgresJsonText(parsed)), reviewed.schemaHash);
+  assert.match(
+    template,
+    /Public professional background and achievements are allowed/u,
+  );
+  assert.match(
+    template,
+    /not as requirements for a particular Role|never as requirements for a particular Role/u,
+  );
+  const previousMigration = readCompanyBrainPromptMigration(3);
+  const previousTemplate = previousMigration.match(
+    /\$prompt\$([\s\S]*?)\$prompt\$/,
+  )?.[1];
+  assert.ok(previousTemplate);
+  assert.equal(template.split("\n\n")[2], previousTemplate.split("\n\n")[2]);
+  assert.equal(
+    template.split("\n\n")[1],
+    previousTemplate
+      .split("\n\n")[1]
+      ?.replace(
+        "return every non-requested section as unknown with no items. If a requested section genuinely has no reliable public evidence, use unknown with no items",
+        "return every non-requested section as Unknown. If a requested section genuinely has no reliable public evidence, use Unknown",
+      ),
+  );
+  assert.equal(
+    template.split("\n\n")[3],
+    previousTemplate
+      .split("\n\n")[3]
+      ?.replace(
+        "Do not add Markdown tables, headings, nested lists,",
+        "Do not add Markdown tables, extra headings, nested lists,",
+      ),
+  );
+  assert.equal(
+    template.split("\n\n")[4]?.split("Distinguish company-reported claims")[1],
+    previousTemplate
+      .split("\n\n")[4]
+      ?.split("Distinguish company-reported claims")[1],
+  );
+  assert.match(template, /provider-native inline citations/u);
+  assert.match(
+    template,
+    /Do not type URLs, Markdown links, source identifiers/u,
+  );
+  assert.match(template, /single literal line Unknown/u);
+  assert.match(template, /1500 text characters and one to five cited sources/u);
+  assert.deepEqual(
+    template.match(/^## .+$/gmu),
+    companyBrainResearchSectionNames.map((key) => `## ${key}`),
+  );
+  assert.doesNotMatch(template, /return only the required structured JSON/u);
+  assert.equal(
+    template.match(
+      /Public professional background and achievements are allowed;[^\n]*/u,
+    )?.[0],
+    previousTemplate.match(
+      /Public professional background and achievements are allowed;[^\n]*/u,
+    )?.[0],
+  );
+  assert.match(template, /Lead with the strongest concrete fact/u);
+  assert.match(template, /one or two concise sentences/u);
+  assert.match(
+    template,
+    /Do not narrate the research process, list unavailable metrics, or advise the CPL what to verify/u,
+  );
+  assert.match(
+    template,
+    /both attributable prior work and concrete achievements building this Company/u,
+  );
+  assert.match(
+    template,
+    /rather than repeat the full fundraising or customer lists/u,
+  );
+  assert.doesNotMatch(migration, /update app\.ai_prompt_versions/iu);
+  assert.equal(
+    reviewedLocalPrompts.some(
+      (item) => item.capability === "role_brain_generation",
+    ),
+    false,
+  );
+});
+
+function postgresJsonText(value: unknown): string {
+  if (Array.isArray(value))
+    return `[${value.map(postgresJsonText).join(", ")}]`;
+  if (typeof value === "object" && value !== null) {
+    return `{${Object.entries(value)
+      .sort(
+        ([left], [right]) =>
+          Buffer.byteLength(left) - Buffer.byteLength(right) ||
+          Buffer.compare(Buffer.from(left), Buffer.from(right)),
+      )
+      .map(([key, item]) => `${JSON.stringify(key)}: ${postgresJsonText(item)}`)
+      .join(", ")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+test("Company Brain v7 retires talent research without changing the historical wire schema", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (row) => row.capability === "company_brain_generation",
+  )!;
+  const migration = readCompanyBrainPromptMigration(7);
+  const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(
+    hash(template),
+    "837fbb6e6f7effb33ff4efc821641b926e73fad2d5096d0aaddbb78a053465d3",
+  );
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.match(template, /Research only the eight current sections/u);
+  assert.match(
+    template,
+    /talent_sources is a retired compatibility field: always return Unknown/u,
+  );
+  assert.doesNotMatch(
+    template,
+    /talent_sources: Company-wide recruiting hypotheses/u,
+  );
+  assert.deepEqual(JSON.parse(schema), {
+    ...companyBrainResearchJsonSchema,
+    "x-provena-wire-format": "native-cited-sections-v1",
+  });
+});
+
+test("Company Brain v8 keeps factual bullets within one inspected source page", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (row) => row.capability === "company_brain_generation",
+  )!;
+  const migration = readCompanyBrainPromptMigration(8);
+  const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(reviewed.id, "a3000000-0000-4000-8000-000000000008");
+  assert.equal(reviewed.version, 8);
+  assert.equal(hash(template), reviewed.templateHash);
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.match(template, /Research only the eight current sections/u);
+  assert.match(
+    template,
+    /Every factual clause in that bullet must be established by that same page/u,
+  );
+  assert.match(
+    template,
+    /A related fact found on another page belongs in a separate bullet/u,
+  );
+  assert.match(template, /exactly one provider-native inline citation/u);
+  assert.match(
+    template,
+    /State a funding total only when that page reports it/u,
+  );
+  assert.match(
+    template,
+    /Do not attach an uncited second side to a comparison/u,
+  );
+  assert.doesNotMatch(
+    template,
+    /one to five cited sources|A comparison may use multiple pages/u,
+  );
+  assert.match(
+    template,
+    /talent_sources is a retired compatibility field: always return Unknown/u,
+  );
+  assert.doesNotMatch(
+    template,
+    /talent_sources: Company-wide recruiting hypotheses/u,
+  );
+  assert.deepEqual(JSON.parse(schema), {
+    ...companyBrainResearchJsonSchema,
+    "x-provena-wire-format": "native-cited-sections-v1",
+  });
 });

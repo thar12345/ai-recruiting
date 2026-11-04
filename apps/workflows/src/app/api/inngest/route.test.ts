@@ -86,6 +86,7 @@ vi.mock("@provena/database", () => ({
     applyRoleBrainDiff: vi.fn(),
     decideRoleBrainDiff: vi.fn(),
     loadRoleBrainDiffWorkspace: vi.fn(),
+    loadCompanyFacts: vi.fn().mockResolvedValue(new Map()),
   })),
 }));
 
@@ -144,10 +145,50 @@ vi.mock("@provena/integrations/triage/openai-reply-classifier", () => ({
   unavailableReplyClassifier: { classify: vi.fn() },
 }));
 
+vi.mock("../../../lib/exa-sourcing-search", () => ({
+  createExaSourcingPorts: vi.fn(() => ({
+    companyLookup: { lookup: vi.fn(), provider: "exa" },
+    peopleSearch: { provider: "exa", search: vi.fn() },
+  })),
+}));
+
 vi.mock("../../../inngest/accept-reply", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../inngest/accept-reply")>();
   return { createAcceptReply: vi.fn(actual.createAcceptReply) };
+});
+
+vi.mock("../../../inngest/respond-sourcing-chat", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/respond-sourcing-chat")
+    >();
+  return {
+    ...actual,
+    createRespondSourcingChat: vi.fn(actual.createRespondSourcingChat),
+  };
+});
+
+vi.mock("../../../inngest/evaluate-sourcing-run", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/evaluate-sourcing-run")
+    >();
+  return {
+    ...actual,
+    createEvaluateSourcingRun: vi.fn(actual.createEvaluateSourcingRun),
+  };
+});
+
+vi.mock("../../../inngest/execute-sourcing-scan", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/execute-sourcing-scan")
+    >();
+  return {
+    ...actual,
+    createExecuteSourcingScan: vi.fn(actual.createExecuteSourcingScan),
+  };
 });
 
 vi.mock("../../../inngest/send-triage-reply", async (importOriginal) => {
@@ -177,10 +218,19 @@ vi.mock("../../../observability", () => {
 });
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
+import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
+import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
+import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
+import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
+  it("leaves time to persist the longest Company Brain research response", async () => {
+    const { maxDuration } = await import("./route");
+    expect(maxDuration).toBeGreaterThanOrEqual(480 + 60);
+  });
+
   it("exposes the canary plus the exact isolated A2/A3/A4 jobs, the drafting agent, the provider reconciler, the sending provisioner, and the publication/member enrichment workers in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
@@ -253,6 +303,32 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(true);
   });
 
+  it("hands the judge evaluation the company facts store and a warning sink, and the scan the same sink", async () => {
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+
+    const database = vi.mocked(createDatabase).mock.results.at(-1)!.value as {
+      loadCompanyFacts: ReturnType<typeof vi.fn>;
+    };
+    const evaluation = vi.mocked(createEvaluateSourcingRun).mock.lastCall!;
+    const facts = evaluation[3];
+    // Without this the judge reads no employer description at all.
+    expect(facts).toBeDefined();
+    await facts!.loadCompanyFacts("exa", ["synthetic-company-1"]);
+    expect(database.loadCompanyFacts).toHaveBeenCalledWith("exa", [
+      "synthetic-company-1",
+    ]);
+    expect(typeof evaluation[4]).toBe("function");
+    expect(
+      typeof vi.mocked(createExecuteSourcingScan).mock.lastCall![4]!.warn,
+    ).toBe("function");
+  });
+
   it("keeps intake from requesting classification when the gate is on without the key", async () => {
     vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
       Object.freeze({
@@ -315,6 +391,49 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createSendTriageReply).mock.lastCall?.[1].available).toBe(
       true,
     );
+  });
+
+  it("composes the Exa sourcing ports from the loaded config, with and without the key", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+
+    expect((await get()).status).toBe(200);
+    const withoutKey = vi.mocked(createExaSourcingPorts).mock.lastCall?.[0];
+    expect(withoutKey).toBeDefined();
+    expect(withoutKey).not.toHaveProperty("exaApiKey");
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        exaApiKey: "synthetic-exa-key",
+      }),
+    );
+    expect((await get()).status).toBe(200);
+    expect(vi.mocked(createExaSourcingPorts).mock.lastCall?.[0]).toMatchObject({
+      exaApiKey: "synthetic-exa-key",
+    });
+  });
+
+  it("hands the chat agent the company lookup the Exa ports composed", async () => {
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch: { provider: "exa", search: vi.fn() },
+    });
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const tools = vi.mocked(createRespondSourcingChat).mock.lastCall?.[3];
+    expect(tools?.companyLookup).toBe(lookup);
   });
 
   it("registers exactly the function ids the deploy workflows assert", async () => {

@@ -10,14 +10,14 @@ Group roles are `NOLOGIN`, `NOINHERIT` and `NOBYPASSRLS`, with no passwords.
 `supabase/migrations/20260827114317_create_database_foundations.sql` creates
 them.
 
-| Group role                 | Purpose                                                                                                                                                                                                                                  |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                                             |
-| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                                                 |
-| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                       |
-| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                           |
-| `provena_release_operator` | Non-login. May execute granted sending-authority and send-history-correction doors. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`.          |
-| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012220000_training_dataset_reader.sql`. |
+| Group role                 | Purpose                                                                                                                                                                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                                                                |
+| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                                                                    |
+| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                                          |
+| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                                              |
+| `provena_release_operator` | Non-login. May execute granted sending-authority, send-history-correction and Company Brain regeneration doors. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`. |
+| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012220000_training_dataset_reader.sql`.                    |
 
 Each runtime connects through its own login role that inherits one group:
 `provena_web_login`, `provena_worker_login`, their `_blue` and `_green` slot
@@ -164,7 +164,7 @@ Door rules:
 | `lock_version` compare-and-swap                                 | The caller passes `p_expected_lock_version`. A mismatch returns `conflict`.                                                                                                                                        |
 | `app.idempotency_records`                                       | Insert with `on conflict (scope, idempotency_key) do nothing`, then reread `for update`. The unique claim is the lock. A different hash is `idempotency_conflict`. A completed record replays its stored response. |
 | Claim token and lease on `app.job_runs`                         | Claim locks the row. A live lease returns `busy`. Heartbeat and complete require the token and an unexpired lease, otherwise `claim_lost`. The same columns fence outbox rows and provider effects.                |
-| Partial unique indexes                                          | "One active" rules such as `ai_prompt_versions_one_active_idx`, `sequence_enrollments_one_active_idx`, `sourcing_runs_one_active_crust_idx`, `review_actions_one_terminal_idx`.                                    |
+| Partial unique indexes                                          | "One active" rules such as `ai_prompt_versions_one_active_idx`, `sequence_enrollments_one_active_idx`, `sourcing_runs_one_active_search_idx`, `review_actions_one_terminal_idx`.                                   |
 
 No migration uses `serializable` or `repeatable read`. Prisma runs at
 `ReadCommitted`. `retryPublicationSerialization` in
@@ -291,6 +291,29 @@ granted but never written to a release. `scripts/dataset/classification.ts`
 requires the live column grants and `<table>_dataset_reader_select` policies to
 equal the file, and refuses any table-level grant to the role. `pnpm local:health`
 runs the check.
+
+The export reads only classified columns, in one repeatable-read snapshot, and
+fails loudly rather than export what it does not recognise:
+
+- A decision judged under a projection version outside
+  `trainingDatasetAcceptedProjectionVersions` (`[1]`) fails the export with a
+  count, unless `--accept-projection-mismatch` is passed. The manifest
+  (`formatVersion 2`) records `projectionVersions` and `acceptProjectionMismatch`,
+  and the ledger's `selection_json` carries both, so no column was added.
+  Manifest format 1 bundles still parse and verify.
+- `rootCompletenessSql` counts terminal decisions by `as_of` whose result, run,
+  strategy version, Candidacy or Role is missing. The root query and
+  `private.load_candidate_decision_lineage` both inner join, so parity cannot
+  show such a decision. A non-zero count fails a production export and a dry
+  run, and is recorded as `rootIncompleteDecisions`.
+- A decision-context version, strategy `filters_json` top-level key, checklist
+  evidence version or profile schema version the redaction rules do not know
+  throws an `unrecognized_*` code, which the failure line names.
+- `pnpm check:training-export` seeds the local stack with Crust-era and Exa-era
+  decisions through the production doors, dry-runs the export as the dataset
+  reader, verifies the bundle and reads the coverage report per run source. It
+  runs in the Database workflow after `pnpm db:test`, takes no connection option
+  and refuses anything but the pinned local database.
 
 ## Known gaps
 

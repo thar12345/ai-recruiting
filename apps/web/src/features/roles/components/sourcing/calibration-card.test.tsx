@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ label: vi.fn() }));
@@ -102,8 +103,23 @@ function ready(overrides: Partial<SourcingCalibrationView> = {}) {
   } satisfies SourcingCalibrationData;
 }
 
+/** The frame holds which samples were labelled; this stands in for it. */
+function CardInFrame({ data }: Readonly<{ data: SourcingCalibrationData }>) {
+  const [labelled, setLabelled] = useState<readonly string[]>([]);
+  return (
+    <CalibrationCard
+      data={data}
+      labelled={labelled}
+      onLabelled={(sampleId) =>
+        setLabelled((previous) => [...previous, sampleId])
+      }
+      roleId={roleId}
+    />
+  );
+}
+
 function renderCard(data: SourcingCalibrationData) {
-  return renderWithIntl(<CalibrationCard data={data} roleId={roleId} />);
+  return renderWithIntl(<CardInFrame data={data} />);
 }
 
 function articleFor(name: string) {
@@ -134,10 +150,10 @@ describe("CalibrationCard", () => {
     vi.resetAllMocks();
   });
 
-  it("names itself, says labels never affect the pipeline and lists the samples", () => {
+  it("says labels never affect the pipeline and lists the samples in one column", () => {
     renderCard(ready());
 
-    const region = screen.getByRole("region", { name: copy.title });
+    const region = screen.getByText(copy.description).parentElement!;
     expect(within(region).getByText(copy.description)).toBeVisible();
     expect(copy.description).toMatch(/never affect the pipeline/u);
     expect(
@@ -392,6 +408,54 @@ describe("CalibrationCard", () => {
     expect(
       within(card).queryByRole("button", { name: copy.submit }),
     ).toBeNull();
+  });
+
+  it("labels a sample read from a version 5 profile, which has no headline or photo", async () => {
+    mocks.label.mockResolvedValue({
+      labelCount: 3,
+      sampleId: sample(1).sampleId,
+      status: "success",
+    });
+    const v5Profile: CandidateReviewProfile = {
+      ...profile,
+      fullName: "Synthetic Exa Person",
+      headline: null,
+      photoUrl: null,
+      schools: [
+        {
+          degree: null,
+          degreeTruncated: null,
+          description: null,
+          descriptionTruncated: null,
+          endDate: { precision: "year", value: "2018" },
+          location: null,
+          locationTruncated: null,
+          name: "Synthetic University",
+          startDate: { precision: "year", value: "2014" },
+        },
+      ],
+    };
+    renderCard(
+      ready({
+        samples: [
+          sample(1, {
+            fullName: "Synthetic Exa Person",
+            headline: null,
+            profile: v5Profile,
+          }),
+        ],
+      }),
+    );
+    const card = articleFor("Synthetic Exa Person");
+    expect(within(card).getByText(/Synthetic University/u)).toBeVisible();
+    expect(within(card).queryByRole("img")).toBeNull();
+
+    answerAll(card);
+    await act(async () => {
+      fireEvent.click(within(card).getByRole("button", { name: copy.submit }));
+    });
+    expect(mocks.label).toHaveBeenCalledOnce();
+    expect(within(card).getByRole("status")).toHaveTextContent(copy.labelled);
   });
 
   describe("empty and unavailable states", () => {

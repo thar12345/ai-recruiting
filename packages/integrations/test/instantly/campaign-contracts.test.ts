@@ -216,6 +216,42 @@ describe("campaign contracts over the pinned SDK", () => {
     expect(h.requests[0]?.url.pathname).toBe("/api/v2/campaigns");
     expect(JSON.stringify(h.requests[0]?.body)).not.toContain("_1");
   });
+  it("preserves an empty first subject through create, update and readback", async () => {
+    const copy: ProviderCampaignSerialization = {
+      ...COPY,
+      sequences: [
+        {
+          steps: COPY.sequences[0].steps.map((step) => ({
+            ...step,
+            variants: [{ ...step.variants[0], subject: "" }],
+          })),
+        },
+      ],
+    };
+    const h = harness(() =>
+      jsonResponse(campaign({ sequences: copy.sequences })),
+    );
+    expect(
+      await h.adapter.createCampaign(
+        { name: NAME, mailboxEmail: MAILBOX, copy, day: DAY },
+        context(),
+      ),
+    ).toMatchObject({ outcome: "accepted" });
+    expect(
+      await h.adapter.updateCampaignSequence(
+        { campaignId: CAMPAIGN, copy },
+        context(),
+      ),
+    ).toMatchObject({ outcome: "accepted" });
+    for (const request of h.requests) {
+      expect(request.body).toMatchObject({ sequences: copy.sequences });
+    }
+    expect(h.requests.map((request) => request.method)).toEqual([
+      "POST",
+      "PATCH",
+    ]);
+  });
+
   it.each([1, 2, 3, 999])(
     "does not certify an unexpectedly non-draft create response %i",
     async (status) => {

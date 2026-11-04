@@ -24,7 +24,7 @@
  */
 
 import {
-  isSourcingChecklistSpec,
+  isSourcingChecklistAnySpec,
   sourcingSearchSpecSchema,
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
@@ -42,6 +42,7 @@ import {
   type CompanyFactsStorePort,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
+import { readProfile } from "./sourcing-profile-facts.ts";
 import {
   requirementPassCountsForPage,
   sourcingChecklistSpecNeedsCompanyFacts,
@@ -178,7 +179,7 @@ export async function runSourcingChecklistRescoreBatch(
   options: Readonly<{ asOfDateUtc: string }>,
 ): Promise<RunSourcingChecklistRescoreBatchOutcome> {
   const parsedSpec = sourcingSearchSpecSchema.safeParse(specJson);
-  if (!parsedSpec.success || !isSourcingChecklistSpec(parsedSpec.data)) {
+  if (!parsedSpec.success || !isSourcingChecklistAnySpec(parsedSpec.data)) {
     throw new Error("Sourcing checklist rescore batch spec is invalid.");
   }
   const spec = parsedSpec.data;
@@ -195,7 +196,7 @@ export async function runSourcingChecklistRescoreBatch(
   const toEvaluate = rows.filter((row) => !row.redacted);
   const redactedRows = rows.filter((row) => row.redacted);
 
-  let companyFactsView: ReadonlyMap<number, CompanyFactsView> | undefined;
+  let companyFactsView: ReadonlyMap<string, CompanyFactsView> | undefined;
   if (
     companyFacts !== undefined &&
     toEvaluate.length > 0 &&
@@ -207,7 +208,12 @@ export async function runSourcingChecklistRescoreBatch(
     companyFactsView =
       companyIds.length === 0
         ? new Map()
-        : await companyFacts.loadCompanyFacts(companyIds);
+        : await companyFacts.loadCompanyFacts(
+            readProfile(toEvaluate[0]!.profileJson).provider === "exa"
+              ? "exa"
+              : "crust",
+            companyIds,
+          );
   }
 
   const inputRows: readonly SourcingChecklistEvaluatorInputRow[] =

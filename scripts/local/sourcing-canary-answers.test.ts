@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { SourcingChatQuestion } from "@provena/contracts";
+import type { SourcingChatOptionQuestion } from "@provena/contracts";
 
 import {
   answerSourcingChatQuestions,
@@ -13,12 +13,14 @@ function question(
   prompt: string,
   labels: readonly string[],
   defaultIndex = 0,
-): SourcingChatQuestion {
+  allowFreeText = false,
+): SourcingChatOptionQuestion {
   const options = labels.map((label, index) => ({
     id: `${id}-option-${index}`,
     label,
   }));
   return {
+    allowFreeText,
     defaultOptionId: options[defaultIndex]!.id,
     id,
     options,
@@ -116,6 +118,7 @@ describe("canary answer policy", () => {
       optionId: "promotions-option-1",
       prompt: "What does promoted once mean?",
       questionId: "promotions",
+      text: null,
     });
   });
 
@@ -188,5 +191,64 @@ describe("canary answer policy", () => {
     );
     assert.equal(answers[0]?.label, "During their tenure");
     assert.equal(defaultedCount, 1);
+  });
+
+  it("answers the last question that allows free text in its own words, and only that one", () => {
+    const open = question(
+      "employer",
+      "Which employers?",
+      ["Any", "Startups"],
+      0,
+      true,
+    );
+    const lastOpen = question(
+      "exclusions",
+      "Anything to exclude?",
+      ["None", "Agencies"],
+      0,
+      true,
+    );
+    const bundle = [growth, open, promoted, lastOpen];
+    const result = answerSourcingChatQuestions(
+      bundle,
+      "today",
+      "Keep it to people who carried a quota.",
+    );
+    assert.equal(result.freeTextCount, 1);
+    assert.deepEqual(result.answers[3], {
+      label: null,
+      optionId: null,
+      prompt: "Anything to exclude?",
+      questionId: "exclusions",
+      text: "Keep it to people who carried a quota.",
+    });
+    assert.equal(result.answers[1]?.optionId, "employer-option-0");
+    assert.equal(
+      result.answers.filter((answer) => answer.text !== null).length,
+      1,
+    );
+    // The composed message reads the words where a label would be.
+    assert.match(
+      composeAnsweredMessage(result.answers),
+      /Anything to exclude\?: Keep it to people who carried a quota\.$/u,
+    );
+  });
+
+  it("answers no question in free text when none allows it or no sentence is given", () => {
+    const closed = answerSourcingChatQuestions(
+      [growth],
+      "today",
+      "Some words.",
+    );
+    assert.equal(closed.freeTextCount, 0);
+    assert.equal(closed.answers[0]?.text, null);
+    const open = question(
+      "employer",
+      "Which employers?",
+      ["Any", "Startups"],
+      0,
+      true,
+    );
+    assert.equal(answerSourcingChatQuestions([open]).freeTextCount, 0);
   });
 });

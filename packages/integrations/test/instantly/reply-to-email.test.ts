@@ -93,6 +93,24 @@ describe("replyToEmail", () => {
     ]);
   });
 
+  it("posts an empty subject unchanged when replying to a subjectless thread", async () => {
+    const { port, requests } = harness(() =>
+      jsonResponse({
+        id: emailId,
+        thread_id: threadId,
+        message_id: "<blank-reply@example.invalid>",
+        subject: "",
+      }),
+    );
+    await expect(
+      port.replyToEmail({ ...request, subject: "" }),
+    ).resolves.toMatchObject({ outcome: "accepted" });
+    expect(requests[0]?.body).toMatchObject({
+      subject: "",
+      reply_to_uuid: inboundId,
+    });
+  });
+
   it("preserves blank lines and signature lines as escaped HTML without changing the plain text", async () => {
     const { port, requests } = harness(() =>
       jsonResponse({
@@ -212,7 +230,7 @@ describe("replyToEmail", () => {
   it.each([
     ["a mailbox that is not an address", { eaccount: "not-an-address" }],
     ["a blank body", { bodyText: "   " }],
-    ["a blank subject", { subject: "" }],
+    ["an overlong subject", { subject: "a".repeat(1001) }],
     ["a reply id that is not a provider id", { replyToUuid: "inbound-1" }],
   ])("refuses %s before any request", async (_name, override) => {
     const { events, port, requests } = harness(() => jsonResponse({}));

@@ -6,8 +6,9 @@ import {
   completedTs,
   deferred,
   effectReason,
-  postCall,
+  postCardCall,
   postEffect,
+  withoutImages,
   type SlackSubmissionMessage,
   type SlackSubmissionPorts,
   type SlackSubmissionResult,
@@ -58,18 +59,27 @@ export async function updateSubmissionDecisionCard(
       requestFingerprintToken: receipt.decision.id,
       resourceType: "slack_message",
       perform: async () => {
-        const called = await postCall(
-          () =>
+        const bare = withoutImages(state);
+        const called = await postCardCall(
+          (message) =>
             ports.slack.updateMessage({
               channelId,
               ts: cardMessageTs,
-              ...ports.decisionComposer.card(
-                state,
+              ...message,
+              plainText: true,
+            }),
+          ports.decisionComposer.card(
+            state,
+            receipt.decision,
+            receipt.deciderUserId,
+          ),
+          bare === null
+            ? null
+            : ports.decisionComposer.card(
+                bare,
                 receipt.decision,
                 receipt.deciderUserId,
               ),
-              plainText: true,
-            }),
           (seconds) => {
             retryAfterSeconds = seconds;
           },

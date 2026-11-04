@@ -112,6 +112,24 @@ describe("shared preview resolution", () => {
 });
 
 describe("canonical per-mailbox campaign serialization", () => {
+  it.each(["", null])(
+    "serializes first subject %j as an empty provider subject",
+    async (subject) => {
+      const source = input();
+      const result = await serialized({
+        ...source,
+        steps: source.steps.map((step) =>
+          step.position === 1 ? { ...step, subject } : step,
+        ),
+      });
+      expect(
+        result.sequences[0].steps.map((step) => step.variants[0].subject),
+      ).toEqual(["", "", ""]);
+      expect(result.payloadSha256).not.toBe(
+        (await serialized(source)).payloadSha256,
+      );
+    },
+  );
   it.each(sendingCopyConformanceCases)(
     "matches shared preview semantics: $name",
     async (fixture) => {

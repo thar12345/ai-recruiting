@@ -95,6 +95,9 @@ jobs:
       - name: Run database contract tests
         run: pnpm db:test
 
+      - name: Check the training dataset export against seeded data
+        run: pnpm check:training-export
+
       - name: Verify Candidate Review approval concurrency
         run: pnpm test:candidate-review-concurrency --confirm-disposable-local
 
@@ -103,6 +106,12 @@ jobs:
 
       - name: Verify shared company domain concurrency
         run: pnpm test:company-domain-concurrency
+
+      - name: Verify standalone Company creation concurrency
+        run: pnpm test:company-creation-concurrency
+
+      - name: Verify full Company Brain regeneration concurrency
+        run: pnpm test:company-brain-regeneration-concurrency
 
       - name: Reset after disposable Candidate Review concurrency
         run: pnpm local:setup

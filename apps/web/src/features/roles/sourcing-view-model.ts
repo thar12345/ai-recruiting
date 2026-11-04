@@ -1,187 +1,29 @@
 import {
-  describeSourcingSearchChips,
+  type SourcingChatTurnComponent,
+  type SourcingChatStoredTurnIntent,
   type SourcingChatTurnSnapshot,
-  type SourcingRunFindMoreSnapshot,
   type SourcingRunSummarySnapshot,
-  type SourcingSearchChip,
-  type SourcingSearchChipFormat,
+  type SourcingSearchRunSource,
   type SourcingStrategyVersionSource,
   type SourcingWorkspaceSnapshot,
 } from "@provena/application";
 import {
-  forEachSourcingChecklistPredicate,
-  isSourcingChecklistSpec,
-  sourcingChecklistAllowanceUnit,
-  sourcingChecklistDefaultAllowance,
-  sourcingFilterDisplayGroups,
-  sourcingSearchCriterionKey,
+  isSourcingChecklistV2Spec,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
+  type SourcingChatRunStatusCode,
   type SourcingChatTurnEstimate,
-  type SourcingChecklistCompanyClassPredicate,
-  type SourcingChecklistRequirementOrigin,
-  type SourcingChecklistRule,
-  type SourcingChecklistSpec,
-  type SourcingFieldKey,
-  type SourcingFilterDisplayGroup,
-  type SourcingFilterMode,
-  type SourcingSearchSpec,
-  type SourcingSearchCriterion,
-  type SourcingSearchSignal,
-  type SourcingSearchSort,
-  type SourcingStrategyAnalysisChange,
-  type SourcingStrategyAnalysisFacts,
-  type SourcingStrategyAnalysisVerdict,
+  type SourcingScanStopReason,
 } from "@provena/contracts";
 
+import type { LinkedInImportDisplay } from "@/features/roles/linkedin-import-view-model";
+
 /**
- * Server-computed view model for the Sourcing tab. Chips are grouped and
- * ordered here so the client component renders plain data -- the field
- * catalog and the compiler stay out of the client bundle, and `en.json` owns
- * every word the Member reads.
+ * Server-computed view model for the Sourcing tab. The chat is the whole tab:
+ * the view carries the chat list, the transcript and the few facts the
+ * composer and the status poller need, as plain data a client component can
+ * render. `en.json` owns every word the Member reads.
  */
-
-export type SourcingChipView = Readonly<{
-  displayGroup: SourcingFilterDisplayGroup;
-  /** S4 (PRO-304), T5 (PRO-312), PRO-460. True only for
-   * `deriveSafeNarrowing`'s own chips (`current_role_tenure_months`,
-   * `years_of_experience` and the three company keys); they have no remove
-   * control and render a "Safe narrowing" badge instead of an origin one. */
-  derived: boolean;
-  field: SourcingFieldKey;
-  format: SourcingSearchChipFormat;
-  key: string;
-  max: number | null;
-  min: number | null;
-  mode: SourcingFilterMode;
-  /** S4 (PRO-304). Null for a legacy spec's chip, or a checklist chip that
-   * carries no stamped origin. */
-  origin: SourcingChecklistRequirementOrigin | null;
-  radiusKm: number | null;
-  value: string | null;
-}>;
-
-export type SourcingFilterGroupView = Readonly<{
-  chips: readonly SourcingChipView[];
-  group: SourcingFilterDisplayGroup;
-}>;
-
-/** F7 (PRO-257) added parameter slots (`values`, `companyIds`, `min`,
- * `max`) to a signal criterion. `needsDetails` is true only for a
- * parameterized signal (`company_set`, `title_match`, `school_set`,
- * `experience_fit`) carrying none of them -- valid to store, but the scorer
- * reads it as not-yet-scorable, and the Ranking tab says so rather than
- * pretending it already ranks anything. */
-export type SourcingRankingCriterionView = Readonly<{
-  companyIds: readonly number[] | null;
-  key: string;
-  kind: "judgement" | "signal";
-  max: number | null;
-  min: number | null;
-  needsDetails: boolean;
-  signal: SourcingSearchSignal | null;
-  text: string | null;
-  values: readonly string[] | null;
-  weight: "high" | "low" | "medium";
-}>;
-
-const parameterizedSignals = new Set<SourcingSearchSignal>([
-  "company_set",
-  "title_match",
-  "school_set",
-  "experience_fit",
-]);
-
-function needsRankingDetails(criterion: SourcingSearchCriterion): boolean {
-  if (criterion.kind !== "signal" || criterion.signal === null) return false;
-  if (!parameterizedSignals.has(criterion.signal)) return false;
-  return (
-    (criterion.values === null || criterion.values.length === 0) &&
-    (criterion.companyIds === null || criterion.companyIds.length === 0) &&
-    criterion.min === null &&
-    criterion.max === null
-  );
-}
-
-/** S1 (PRO-300). One checklist requirement, server-rendered for the
- * Checklist card: `rule` is passed through as-is (already plain, JSON-safe
- * data closed by `sourcingChecklistRuleSchema`) so the client component can
- * render its own localized text through `t()`, mirroring how `chipLabel`
- * renders a legacy filter chip from plain field/value data rather than a
- * pre-rendered string. The allowance is resolved with
- * `sourcingChecklistDefaultAllowance` filled in, so the component never
- * needs to know a requirement's own stored-vs-default distinction. */
-export type SourcingChecklistRequirementView = Readonly<{
-  allowanceMaxMonths: number | null;
-  allowanceMinMonths: number | null;
-  /** S3 (PRO-302): what the allowance numbers mean -- every existing
-   * predicate tolerates months, an `employer_definition` requirement
-   * tolerates growth percentage points. S6 (PRO-305): a judgement
-   * requirement's allowance is fixed at {min:null,max:null} ("none").
-   * PRO-308: years of experience, estimated age and years since graduation
-   * tolerate "years" (the `allowance...Months` field names predate it), and
-   * an inferred-gender requirement has no allowance ("none"). */
-  allowanceUnit: "months" | "none" | "points" | "years";
-  id: string;
-  label: string;
-  origin: SourcingChecklistRequirementOrigin;
-  rule: SourcingChecklistRule;
-}>;
-
-export function toSourcingChecklistView(
-  spec: SourcingChecklistSpec,
-): readonly SourcingChecklistRequirementView[] {
-  return Object.freeze(
-    spec.requirements.map((requirement) => {
-      const defaults = sourcingChecklistDefaultAllowance(requirement.rule);
-      return Object.freeze({
-        allowanceMaxMonths: requirement.allowance.max ?? defaults.max,
-        allowanceMinMonths: requirement.allowance.min ?? defaults.min,
-        allowanceUnit: sourcingChecklistAllowanceUnit(requirement.rule),
-        id: requirement.id,
-        label: requirement.label,
-        origin: requirement.origin,
-        rule: requirement.rule,
-      });
-    }),
-  );
-}
-
-/** S3 (PRO-302): one editable company-fact definition, plus how many current
- * requirements reference it (the Checklist card's "used by N requirements"
- * line) -- computed here, server-side, rather than asking the client
- * component to walk the rule tree itself. */
-export type SourcingChecklistDefinitionView = Readonly<{
-  id: string;
-  name: string;
-  predicate: SourcingChecklistCompanyClassPredicate;
-  usedByCount: number;
-}>;
-
-export function toSourcingChecklistDefinitionsView(
-  spec: SourcingChecklistSpec,
-): readonly SourcingChecklistDefinitionView[] {
-  const usageCounts = new Map<string, number>();
-  for (const requirement of spec.requirements) {
-    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
-      if (predicate.kind !== "employer_definition") return;
-      usageCounts.set(
-        predicate.definitionId,
-        (usageCounts.get(predicate.definitionId) ?? 0) + 1,
-      );
-    });
-  }
-  return Object.freeze(
-    spec.definitions.map((definition) =>
-      Object.freeze({
-        id: definition.id,
-        name: definition.name,
-        predicate: definition.predicate,
-        usedByCount: usageCounts.get(definition.id) ?? 0,
-      }),
-    ),
-  );
-}
 
 export type SourcingVersionMetaView = Readonly<{
   createdAt: string;
@@ -190,106 +32,10 @@ export type SourcingVersionMetaView = Readonly<{
   versionNumber: number;
 }>;
 
-/**
- * F5. A pointer at an exact version, mirroring `CampaignClientReviewView`: a
- * later save or chat turn withdraws approval by arithmetic, so `stale` is
- * decided by comparing two pointers rather than reacting to an edit.
- */
-export type SourcingApprovalView =
-  | Readonly<{ kind: "unavailable" }>
-  | Readonly<{ kind: "not_approved" }>
-  | Readonly<{ at: string; byName: string | null; kind: "approved" }>
-  | Readonly<{ approvedVersionNumber: number; kind: "stale" }>;
-
-/** Why the Approve control is disabled; empty and unapproved fail closed. */
-export type SourcingApprovalBlockedReason =
-  "brain_not_approved" | "empty_strategy";
-
-/** PRO-467. Why Analyze is disabled, apart from `archived` and
- * `thread_archived`, which the footer combines in. The reasons are the
- * request door's own refusals, so a disabled button and a refused request
- * agree. */
-export type SourcingAnalyzeBlockedReason =
-  "brain_not_approved" | "empty_strategy" | "not_checklist" | "turn_active";
-
-/**
- * PRO-467. One line of the change box on a suggestion card: what the change
- * adds, excludes or removes. The word the line starts with is `label`, so the
- * card never encodes the direction by colour alone. `text` is plain data: a
- * requirement or preference label, or a pool row's values; the component
- * names the subject from its closed vocabulary through `en.json`.
- */
-export type SourcingAnalysisChangeLineView = Readonly<{
-  /** The pool field's catalog key for a `pool` line, else null. */
-  field: SourcingFieldKey | null;
-  /** True when an AI reads each profile to judge it. */
-  judged: boolean;
-  label: "add" | "exclude" | "remove";
-  /** The pool row's mode for a `pool` line, else null. */
-  mode: SourcingFilterMode | null;
-  /** The closed signal of a signal preference, else null. */
-  signal: SourcingSearchSignal | null;
-  subject: "definition" | "pool" | "preference" | "requirement";
-  text: string;
-}>;
-
-export type SourcingAnalysisSuggestionView = Readonly<{
-  appliedVersionNumber: number | null;
-  changeLines: readonly SourcingAnalysisChangeLineView[];
-  id: string;
-  impact: "narrows" | "order_only" | "widens";
-  kind:
-    | "add_preference"
-    | "add_requirement"
-    | "change_pool_filter"
-    | "remove_preference"
-    | "remove_requirement";
-  ordinal: number;
-  status: "applied" | "dismissed" | "pending";
-  title: string;
-  why: string;
-}>;
-
-/**
- * PRO-467. The chat's newest analysis, shown in the analysis dialog and
- * summarised beside the Analyze button. It is not conversation: nothing about
- * it reaches the chat transcript.
- *
- * `isCurrent` says the analysis still describes the checklist the Member is
- * looking at: it was made of the current version, or the current version is
- * one of its own applied suggestions. A current analysis reopens in the dialog
- * instead of being run again; an outdated one is replaced by a new analysis.
- */
-export type SourcingAnalysisView = Readonly<{
-  appliedCount: number;
-  /** The number of the version that was analyzed. */
-  baseVersionNumber: number | null;
-  errorCode: string | null;
-  facts: SourcingStrategyAnalysisFacts | null;
-  isCurrent: boolean;
-  /** The running turn's progress label; the dialog shows its three steps. */
-  progressLabel: string;
-  status: "failed" | "ready" | "running";
-  suggestions: readonly SourcingAnalysisSuggestionView[];
-  summary: string | null;
-  turnId: string;
-  verdict: SourcingStrategyAnalysisVerdict | null;
-}>;
-
-/** Why Undo is disabled: a search is running against this Role's strategy. */
-export type SourcingUndoBlockedReason = "run_active";
-
-/** Why the Run button itself is disabled, apart from `archived` -- which the
- * component combines in, mirroring `SourcingControlBlockedReason`.
- * PRO-327: `other_thread_run_active` is the Role's one search running in a
- * different chat; Run and Find N more here are blocked, chatting is not. */
-export type SourcingRunBlockedReason =
-  "not_approved" | "other_thread_run_active" | "run_active";
-
 /** PRO-327. Why New chat is disabled: the Role already has ten open chats. */
 export type SourcingThreadsBlockedReason = "limit_reached";
 
-/** PRO-327. One chat of the Role as the chat selector lists it. */
+/** PRO-327. One chat of the Role as the chat list shows it. */
 export type SourcingThreadView = Readonly<{
   approved: boolean;
   archivedAt: string | null;
@@ -299,8 +45,14 @@ export type SourcingThreadView = Readonly<{
   lastActivityAt: string;
   /** Decimal string: a bigint cannot cross the server/client boundary. */
   lockVersion: string;
+  /** PRO-481. The source of the chat's newest search run; null before any
+   * search. */
+  newestRunSource: SourcingSearchRunSource | null;
+  /** True while the chat has a turn in flight or owns the Role's active
+   * search: the list marks it as working. */
+  running: boolean;
   threadNumber: number;
-  /** Null until the first message names the chat; the selector reads "New chat". */
+  /** Null until the first message names the chat; the list reads "New chat". */
   title: string | null;
 }>;
 
@@ -319,62 +71,87 @@ export type SourcingActiveRunView = Readonly<{
 /** The most open chats a Role keeps (D7); archived ones do not count. */
 export const maximumOpenSourcingThreads = 10;
 
-/** F6. The Role's newest `crust_search` run, of any status. */
-export type SourcingRunSummaryView = Readonly<{
-  batchSize: number;
+/** The Role's newest search run in the viewed chat, of any status, with what
+ * it spent. The run status component reads it. */
+export type SourcingLatestRunView = Readonly<{
+  /** PRO-489. Matches and near misses together, which is how many candidate
+   * cards the run shows; null until the run has banded its rows. */
+  cardCount: number | null;
   completedAt: string | null;
+  /** PRO-481. Dollar cost so far and its cap, in millionths of a dollar. */
+  costCapMicroUsd: number | null;
+  costMicroUsd: number;
   createdAt: string;
+  /** The most recent evaluation job of a run that failed scoring, which the
+   * repair names so it only acts on the state the Member saw; null otherwise. */
+  evaluationJobId: string | null;
   failureCode: string | null;
+  /** Whether Find more may continue this run: the snapshot's own hint. */
+  findMoreAvailable: boolean;
   id: string;
-  netNewCount: number;
-  returnedCount: number;
+  queryVariantCap: number | null;
   runNumber: number;
+  source: SourcingSearchRunSource;
   status: SourcingRunSummarySnapshot["status"];
-  /** S2 (PRO-301): a checklist scan's own progress; null/empty for a legacy run. */
-  requestedMatchCount: number | null;
-  scannedCount: number | null;
-  matchCount: number | null;
-  nearMissCount: number | null;
-  hiddenCount: number | null;
-  /** S6 (PRO-305, D16): code survivors still awaiting the AI judge; the
-   * provisional match counts can still drop while this is above zero. */
-  pendingJudgementCount: number;
-  poolTotalCount: number | null;
-  creditsUsedMilli: number | null;
-  companyCreditsUsedMilli: number;
-  creditCapMilli: number | null;
-  creditsKnown: boolean;
-  stopReason: SourcingRunSummarySnapshot["stopReason"];
-  pageCount: number;
+  stopReason: SourcingScanStopReason | null;
   strategyVersionId: string;
-  /** Matched against the current version's own requirement ids; empty when
-   * the run's pinned strategyVersionId no longer equals the current one, or
-   * when no page has scanned yet. */
-  requirementPassCounts: readonly Readonly<{
-    id: string;
-    passedCount: number;
-  }>[];
-  /** S5a (PRO-303). `null` for a run with no parent -- its own lineage root. */
-  lineageKind: SourcingRunSummarySnapshot["lineageKind"];
-  parentRunId: string | null;
-  /** The UTC date this run's (or, for a continuation/rescore, its lineage's)
-   * pool was compiled for. */
-  lineageScanPoolAsOfDate: string | null;
-  /** The exact version this run's pool was compiled against. */
-  lineageScanVersionId: string;
-  /** Lineage-wide totals counted from this run's own result bands, which
-   * already include every carried row. */
-  resultMatchCount: number;
-  resultNearMissCount: number;
-  /** Rescore-only: how many of the lineage's carried rows this rescore did,
-   * and did not, re-evaluate. Null for a scan or continuation run. */
-  recheckedCount: number | null;
-  notRecheckedCount: number | null;
-  /** A best-effort hint for the Find N more control's own enablement; the
-   * request door's own checks are authoritative, in particular for
-   * `pool_changed`. */
-  findMore: SourcingRunFindMoreSnapshot;
 }>;
+
+/**
+ * PRO-489. The chat's newest search run, whose candidate cards the chat always
+ * shows when it has results. `turnId` is the newest status turn written for the
+ * run, the transcript entry the cards hang on and the turn a decision on a card
+ * is recorded against; it is null for a run with no status turn in the
+ * transcript's window (one searched before the Exa chat, one whose completion
+ * wrote none, or one more than twenty turns back), whose cards follow the last
+ * turn. `banded` says the run's rows carry Match and Near-miss bands, so the
+ * first read asks for the matches rather than for every row.
+ */
+export type SourcingCardsRunView = Readonly<{
+  banded: boolean;
+  runId: string;
+  strategyVersionId: string;
+  turnId: string | null;
+}>;
+
+/**
+ * PRO-489. An earlier search of the chat that still has candidates to decide: a
+ * refinement on a new version copies nothing forward, and a newer search that is
+ * running or failed hides the older one's cards. Its cards are read only when the
+ * Member opens the group.
+ */
+export type SourcingEarlierCardsRunView = Readonly<{
+  runId: string;
+  runNumber: number;
+  /** Where the group sits: the run's newest status turn, or null when the
+   * window holds none and the group follows the last turn. */
+  turnId: string | null;
+  undecidedCount: number;
+}>;
+
+/**
+ * PRO-491. One LinkedIn import into the viewed chat: its URLs and what became
+ * of each, and the run its imported profiles are cards of. It hangs on no turn
+ * (an import writes no status turn), so the transcript places it by the time
+ * it was requested.
+ */
+export type SourcingImportEntryView = LinkedInImportDisplay;
+
+/**
+ * The inline activation facts the proposal card needs to approve a draft Role
+ * in the same action, as the page read them. `unavailable` means the read
+ * failed: the card cannot tell whether the Role is a draft, so it will not
+ * approve rather than guess.
+ */
+export type SourcingActivationView =
+  | Readonly<{
+      status: "ready";
+      roleLockVersion: string;
+      roleStatus: "active" | "archived" | "draft" | "paused";
+      /** The zone the Role already stores; null until activation stores one. */
+      timeZone: string | null;
+    }>
+  | Readonly<{ status: "unavailable" }>;
 
 /** F9 (PRO-259). One sample profile in a kept preview -- display-only,
  * never crossed to the model. */
@@ -405,7 +182,7 @@ export type SourcingChatQuestionOptionView = Readonly<{
   label: string;
 }>;
 
-/** S4 (PRO-304). One bundled clarifying question this turn's agent asked
+/** S4 (PRO-304). One bundled clarifying question an older turn's agent asked
  * instead of guessing. */
 export type SourcingChatQuestionView = Readonly<{
   defaultOptionId: string;
@@ -417,8 +194,10 @@ export type SourcingChatQuestionView = Readonly<{
 /** S4 (PRO-304). A Member's resolved answer to one bundled question, once
  * the server has looked up its stored prompt and chosen label text. */
 export type SourcingChatAnswerView = Readonly<{
+  /** The chosen option's label, or the words the Member typed. */
   label: string;
-  optionId: string;
+  /** Null for a free-text answer. */
+  optionId: string | null;
   prompt: string;
   questionId: string;
 }>;
@@ -463,7 +242,12 @@ export type SourcingChatEstimateView = Readonly<{
   totalCountRelation: string | null;
 }>;
 
-/** One message and, once answered, the agent's reply. */
+/**
+ * One entry of the transcript. A Member's message and the agent's reply to it
+ * are one turn; a system turn (a run's lifecycle) has no Member message and
+ * only components. A turn written before the Exa chat has no components and an
+ * envelope of five or less: its extras read as they always did, read-only.
+ */
 export type SourcingChatTurnView = Readonly<{
   agentReply: string | null;
   /** S4 (PRO-304). This turn's own resolved answers to an earlier bundle, or
@@ -472,78 +256,162 @@ export type SourcingChatTurnView = Readonly<{
   answers: readonly SourcingChatAnswerView[] | null;
   /** At most eight; empty until the agent has answered. */
   assumptions: readonly string[];
+  /** PRO-481. The generative components, in order; empty for an older turn. */
+  components: readonly SourcingChatTurnComponent[];
+  /** PRO-481. What the turn spent, in millionths of a dollar. */
+  costMicroUsd: number;
   createdAt: string;
+  /** PRO-481. The envelope version that wrote the turn; null before the Exa
+   * chat. */
+  envelopeVersion: number | null;
   /** S4 (PRO-304). Non-null only when this turn's last successful
    * `estimate_checklist` call's compiled filters still matched the final
    * saved spec's own. */
   estimate: SourcingChatEstimateView | null;
   errorCode: string | null;
   id: string;
+  /** PRO-481. What the turn is; null for a turn written before the Exa chat. */
+  intent: SourcingChatStoredTurnIntent | null;
   /** Pending or processing: the composer stays closed until this settles. */
   isActive: boolean;
-  /** PRO-467. An `analysis` turn assesses the strategy and changes nothing;
-   * its stored `memberMessage` is a fixed sentence the chat never shows. */
-  kind: SourcingChatTurnSnapshot["kind"];
-  memberMessage: string;
+  /** True for a line the code wrote, which no Member sent. */
+  isSystem: boolean;
+  /** Null only for a system turn. */
+  memberMessage: string | null;
   /** F9 (PRO-259). Non-null only when a preview_people call this turn was
    * kept -- its compiled filters matched the final saved spec's own. */
   preview: SourcingChatPreviewView | null;
   /** The looking_up label's bounded query-name detail; null otherwise. */
   progressDetail: string | null;
   progressLabel: string;
+  /** PRO-488. Where a proposal turn's card stands, or null for a turn that
+   * carries no proposal. */
+  proposalState: SourcingProposalState | null;
+  /** PRO-488. This proposal's place among the transcript's proposals, from
+   * one; null for a turn that carries none. */
+  proposalNumber: number | null;
   /** S4 (PRO-304). The bundle this turn itself asked instead of guessing, or
    * null. */
   questions: readonly SourcingChatQuestionView[] | null;
+  /** PRO-488. The strategy version the turn produced; null for a turn that
+   * wrote none. The proposal card approves exactly this one. */
+  resultVersionId: string | null;
+  /** PRO-488. True on an approved proposal whose version has no search: none
+   * was ever started, or the one started was stopped. The card then offers to
+   * start it, so an approval a later step could not follow is never stranded. */
+  searchStartable: boolean;
+  /** PRO-488. The run a system turn reports, merged across every entry the
+   * run wrote; non-null only on the last system turn of that run, which is
+   * the only one the transcript draws. */
+  runStatus: SourcingRunStatusView | null;
   status: SourcingChatTurnSnapshot["status"];
   /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
    * consulted; empty when no search ran. */
   webSources: readonly SourcingChatWebSourceView[];
 }>;
 
+/**
+ * PRO-488. Where a proposal card stands against the thread's versions.
+ * `approved` and `pending` are the thread's current version; `superseded` is a
+ * card a newer proposal in the transcript replaced; `stale` is a card whose
+ * version is no longer current and has no newer proposal on the page.
+ */
+export type SourcingProposalState =
+  "approved" | "pending" | "stale" | "superseded";
+
+/** PRO-488. One row of a run's progress. */
+export type SourcingRunStatusStepView = Readonly<{
+  code: SourcingChatRunStatusCode;
+  detailCount: number | null;
+  /** True for the step the run is on right now; a finished step is ticked. */
+  inFlight: boolean;
+}>;
+
+/**
+ * PRO-488. How a run stands. `in_progress` is a queued, running or evaluating
+ * run. `ended` is an older run a later one replaced: its rows are history and
+ * it shows no outcome of its own. `stopped` is a run the Member stopped, which
+ * is never the thread's newest run and records no entry, so it is read from the
+ * run being neither active nor the newest one.
+ */
+export type SourcingRunOutcome =
+  "completed" | "ended" | "failed" | "in_progress" | "stopped";
+
+/** PRO-488. The facts of the run itself, present only for the thread's newest
+ * run, which is the only one the snapshot describes. */
+export type SourcingRunStatusRunView = Readonly<{
+  costCapMicroUsd: number | null;
+  costMicroUsd: number;
+  /** The evaluation job a scoring repair names; null when none. */
+  evaluationJobId: string | null;
+  failureCode: string | null;
+  findMoreAvailable: boolean;
+  status: SourcingRunSummarySnapshot["status"];
+  stopReason: SourcingScanStopReason | null;
+}>;
+
+export type SourcingRunStatusView = Readonly<{
+  outcome: SourcingRunOutcome;
+  run: SourcingRunStatusRunView | null;
+  runId: string;
+  /** Whether Stop search applies: the Role's active search is this run and is
+   * queued, running or being judged. */
+  stoppable: boolean;
+  steps: readonly SourcingRunStatusStepView[];
+}>;
+
+/** The viewed chat's pending or processing turn of any kind, with what the
+ * status row and the poller read. An analysis left from before the Exa chat is
+ * not in the transcript, but it keeps the composer closed while it runs, so it
+ * is the active turn all the same. */
+export type SourcingActiveTurnView = Readonly<{
+  id: string;
+  progressDetail: string | null;
+  progressLabel: string;
+  status: SourcingChatTurnSnapshot["status"];
+}>;
+
 export type SourcingWorkspaceView = Readonly<{
+  /** PRO-488. What the proposal card needs to activate a draft Role. */
+  activation: SourcingActivationView;
+  /** The pending or processing turn of the viewed chat; null when none. */
+  activeTurn: SourcingActiveTurnView | null;
+  /** PRO-489. The run whose candidate cards the transcript shows; null while
+   * the newest run has none to show (still searching, stopped, failed). */
+  cardsRun: SourcingCardsRunView | null;
+  /** PRO-489. Earlier searches of the chat with undecided candidates, oldest
+   * first; never the newest run, which `cardsRun` names. */
+  earlierCards: readonly SourcingEarlierCardsRunView[];
   /** PRO-327. The Role's one active search wherever it lives; null when none. */
   activeRun: SourcingActiveRunView | null;
-  approval: SourcingApprovalView;
-  /** PRO-467. The newest analysis in this chat; null when it has none. */
-  analysis: SourcingAnalysisView | null;
-  /** PRO-467. Null when Analyze is enabled (the footer adds the archived
-   * reasons). A running analysis does not block it: pressing Analyze then
-   * reopens the dialog. */
-  analyzeBlockedReason: SourcingAnalyzeBlockedReason | null;
-  /** Null when the current version, if any, may be approved as is. */
-  approveBlockedReason: SourcingApprovalBlockedReason | null;
   brainApproved: boolean;
-  /** S1 (PRO-300): each current-version requirement, empty for a legacy
-   * spec or when there is no strategy yet. */
-  checklistRequirements: readonly SourcingChecklistRequirementView[];
-  /** S3 (PRO-302): the current version's editable company-fact definitions;
-   * empty for a legacy spec or when there is no strategy yet. */
-  checklistDefinitions: readonly SourcingChecklistDefinitionView[];
   currentVersionId: string | null;
-  filterGroups: readonly SourcingFilterGroupView[];
-  hasStrategy: boolean;
-  /** S1 (PRO-300): true when the current version is a checklist spec --
-   * `sourcing-screen.tsx` renders `SourcingChecklist` instead of
-   * `SourcingStrategy` when this is true. */
-  isChecklist: boolean;
-  /** True while any turn is pending or processing: the composer stays closed. */
+  /** True while any turn of the viewed chat is pending or processing: the
+   * composer stays closed. */
   hasActiveTurn: boolean;
-  /** S4 (PRO-304). The newest estimate a turn on the current version produced
-   * or reused; null until any turn on the current version has estimated. The
-   * action footer re-projects it for whatever "Matches to find" count the CPL
-   * actually chooses through `projectSourcingChecklistScan`. */
-  latestEstimate: SourcingChatEstimateView | null;
-  /** Null until a `crust_search` run has ever been requested for this Role. */
-  latestRun: SourcingRunSummaryView | null;
+  /** PRO-491. The viewed chat's LinkedIn imports, oldest first. */
+  imports: readonly SourcingImportEntryView[];
+  /** PRO-488. The version the approval pointer names; null while none is
+   * approved. */
+  latestApprovedVersionId: string | null;
+  /** Null until any search has been requested in the viewed chat. */
+  latestRun: SourcingLatestRunView | null;
+  /**
+   * PRO-481 (D9). True when the viewed chat is read-only because it was made
+   * with the previous search: its current strategy is not a checklist v2 spec,
+   * or its newest search run is a `crust_search` run. It is the rule
+   * `claim_sourcing_chat_turn_v2` applies, so a thread that reads locked here is
+   * one the worker would not answer either.
+   */
+  locked: boolean;
   /** Decimal string: a bigint cannot cross the server/client boundary. */
   lockVersion: string | null;
-  ranking: readonly SourcingRankingCriterionView[];
+  /** PRO-488. The viewed chat's search that is under way before the worker has
+   * written its first entry; null otherwise. */
+  pendingRunStatus: SourcingRunStatusView | null;
   roleId: string;
-  /** Whether a search is currently running against this Role's strategy. */
+  /** Whether a search is currently running against this Role. */
   runActive: boolean;
-  /** Null when Run is enabled. */
-  runBlockedReason: SourcingRunBlockedReason | null;
-  sort: SourcingSearchSort;
   turns: readonly SourcingChatTurnView[];
   /** PRO-327. The chat this view is scoped to; null when the Role has none. */
   threadId: string | null;
@@ -561,94 +429,97 @@ export type SourcingWorkspaceView = Readonly<{
   threadsBlockedReason: SourcingThreadsBlockedReason | null;
   /** The most open chats a Role keeps; archived ones do not count. */
   threadLimit: number;
-  /** PRO-327. Another open chat whose strategy is approved, offered when the
-   * viewed one is not: activating the Role follows an approved strategy. */
-  otherApprovedThread: Readonly<{
-    id: string;
-    threadNumber: number;
-    title: string | null;
-  }> | null;
-  /** Null when there is nothing running in this chat to undo an approval
-   * against. Another chat's search does not block it. */
-  undoBlockedReason: SourcingUndoBlockedReason | null;
   versionMeta: SourcingVersionMetaView | null;
 }>;
 
-function toRunSummaryView(
+/**
+ * Whether Find more may continue the run: the workspace's own `findMore` hint,
+ * which the request door's rules back. For an Exa run that is a completed run of
+ * the approved current version whose cursor still holds a variant of its plan;
+ * the dollar cap a run stopped at does not decide it, because a continuation is
+ * a new run with a cap of its own.
+ */
+function findMoreOffered(run: SourcingRunSummarySnapshot): boolean {
+  return run.findMore.available;
+}
+
+function toLatestRunView(
   run: SourcingRunSummarySnapshot | null,
-): SourcingRunSummaryView | null {
+  evaluationJobId: string | null,
+): SourcingLatestRunView | null {
   if (run === null) return null;
   return Object.freeze({
-    batchSize: run.batchSize,
+    cardCount:
+      run.matchCount === null || run.nearMissCount === null
+        ? null
+        : run.matchCount + run.nearMissCount,
     completedAt: run.completedAt?.toISOString() ?? null,
+    costCapMicroUsd: run.costCapMicroUsd,
+    costMicroUsd: run.costMicroUsd,
     createdAt: run.createdAt.toISOString(),
-    companyCreditsUsedMilli: run.companyCreditsUsedMilli,
-    creditCapMilli: run.creditCapMilli,
-    creditsKnown: run.creditsKnown,
-    creditsUsedMilli: run.creditsUsedMilli,
+    evaluationJobId,
     failureCode: run.failureCode,
-    findMore: run.findMore,
-    hiddenCount: run.hiddenCount,
+    findMoreAvailable: findMoreOffered(run),
     id: run.id,
-    lineageKind: run.lineageKind,
-    lineageScanPoolAsOfDate: run.lineageScanPoolAsOfDate,
-    lineageScanVersionId: run.lineageScanVersionId,
-    matchCount: run.matchCount,
-    nearMissCount: run.nearMissCount,
-    netNewCount: run.netNewCount,
-    notRecheckedCount: run.notRecheckedCount,
-    pageCount: run.pageCount,
-    parentRunId: run.parentRunId,
-    pendingJudgementCount: run.pendingJudgementCount,
-    poolTotalCount: run.poolTotalCount,
-    recheckedCount: run.recheckedCount,
-    requestedMatchCount: run.requestedMatchCount,
-    requirementPassCounts: run.requirementPassCounts,
-    resultMatchCount: run.resultMatchCount,
-    resultNearMissCount: run.resultNearMissCount,
-    returnedCount: run.returnedCount,
+    queryVariantCap: run.queryVariantCap,
     runNumber: run.runNumber,
-    scannedCount: run.scannedCount,
+    source: run.source,
     status: run.status,
     stopReason: run.stopReason,
     strategyVersionId: run.strategyVersionId,
   });
 }
 
-function toChipView(chip: SourcingSearchChip): SourcingChipView {
-  return Object.freeze({
-    displayGroup: chip.displayGroup,
-    derived: chip.derived,
-    field: chip.field,
-    format: chip.format,
-    key: chip.key,
-    max: chip.max,
-    min: chip.min,
-    mode: chip.mode,
-    origin: chip.origin,
-    radiusKm: chip.radiusKm,
-    value: chip.value,
-  });
-}
+const activeTurnStatuses = Object.freeze(["pending", "processing"] as const);
 
-function toFilterGroups(
-  chips: readonly SourcingSearchChip[],
-): readonly SourcingFilterGroupView[] {
-  return Object.freeze(
-    sourcingFilterDisplayGroups
-      .map((group) =>
-        Object.freeze({
-          chips: Object.freeze(
-            chips.filter((chip) => chip.displayGroup === group).map(toChipView),
-          ),
-          group,
-        }),
-      )
-      .filter((entry) => entry.chips.length > 0),
+/**
+ * Whether a run's results are readable: the states the results door answers
+ * for. A run still scanning has none yet, a stopped or cancelled one never
+ * will, and a run that failed for any reason but unfinished judgement keeps
+ * nothing to decide.
+ */
+function showsCards(run: SourcingRunSummarySnapshot): boolean {
+  return (
+    run.status === "completed" ||
+    run.status === "evaluating" ||
+    (run.status === "failed" &&
+      run.failureCode === "sourcing_scoring_incomplete")
   );
 }
 
-const activeTurnStatuses = Object.freeze(["pending", "processing"] as const);
+/** The newest status turn written for a run, which its cards hang on. */
+function hostTurnId(
+  snapshot: SourcingWorkspaceSnapshot,
+  runId: string,
+): string | null {
+  return (
+    snapshot.turns.findLast(
+      (turn) =>
+        turn.kind === "message" &&
+        turn.turnIntent === "system" &&
+        turn.components.some(
+          (component) =>
+            component.kind === "run_status" && component.runId === runId,
+        ),
+    )?.id ?? null
+  );
+}
+
+/** The cards of the newest run and the status turn they hang on. */
+function toCardsRun(
+  snapshot: SourcingWorkspaceSnapshot,
+): SourcingCardsRunView | null {
+  const run = snapshot.latestRun;
+  if (run === null || !showsCards(run)) return null;
+  return Object.freeze({
+    banded:
+      run.resultMatchCount + run.resultNearMissCount + (run.hiddenCount ?? 0) >
+      0,
+    runId: run.id,
+    strategyVersionId: run.strategyVersionId,
+    turnId: hostTurnId(snapshot, run.id),
+  });
+}
 
 function toPreviewView(
   preview: SourcingChatTurnSnapshot["preview"],
@@ -734,7 +605,7 @@ function toAnswersView(
   return Object.freeze(
     answers.map((answer) =>
       Object.freeze({
-        label: answer.label,
+        label: answer.label ?? answer.text ?? "",
         optionId: answer.optionId,
         prompt: answer.prompt,
         questionId: answer.questionId,
@@ -744,24 +615,30 @@ function toAnswersView(
 }
 
 function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
-  const isActive = (activeTurnStatuses as readonly string[]).includes(
-    turn.status,
-  );
   return Object.freeze({
     agentReply: turn.agentReply,
     answers: toAnswersView(turn.answers),
     assumptions: turn.assumptions,
+    components: turn.components,
+    costMicroUsd: turn.costMicroUsd,
     createdAt: turn.createdAt.toISOString(),
+    envelopeVersion: turn.envelopeVersion,
     estimate: toEstimateView(turn.estimate),
     errorCode: turn.errorCode,
     id: turn.id,
-    isActive,
-    kind: turn.kind,
+    intent: turn.turnIntent,
+    isActive: (activeTurnStatuses as readonly string[]).includes(turn.status),
+    isSystem: turn.turnIntent === "system",
     memberMessage: turn.memberMessage,
     preview: toPreviewView(turn.preview),
     progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
+    proposalNumber: null,
+    proposalState: null,
     questions: toQuestionsView(turn.questions),
+    resultVersionId: turn.resultVersionId,
+    runStatus: null,
+    searchStartable: false,
     status: turn.status,
     webSources: Object.freeze(
       turn.webSources.map((source) =>
@@ -771,205 +648,291 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
   });
 }
 
+function carriesProposal(turn: SourcingChatTurnView): boolean {
+  return (
+    turn.status === "succeeded" &&
+    turn.components.some((component) => component.kind === "proposal")
+  );
+}
+
 /**
- * Decided by comparing two pointers and nothing else, mirroring
- * `toClientReview`: a save or a completed chat turn appends a version, the
- * pointers stop matching, and this reads `stale` without anything having
- * cleared a flag.
+ * PRO-488. Each proposal turn's card state, from the thread's versions and the
+ * proposals that follow it. A newer proposal in the transcript replaces an
+ * older card whatever its version; otherwise the card is the current version,
+ * approved when the approval pointer names it, or it is stale.
  */
-function toApprovalView(
+function withProposalStates(
+  turns: readonly SourcingChatTurnView[],
   snapshot: SourcingWorkspaceSnapshot,
-): SourcingApprovalView {
-  if (snapshot.currentVersion === null) {
-    return Object.freeze({ kind: "unavailable" });
-  }
-  if (snapshot.approval === null) {
-    return Object.freeze({ kind: "not_approved" });
-  }
-  if (snapshot.approval.versionId === snapshot.currentVersionId) {
+): readonly SourcingChatTurnView[] {
+  const { currentVersionId, latestApprovedVersionId } = snapshot;
+  const proposalIndexes = turns.flatMap((turn, index) =>
+    carriesProposal(turn) ? [index] : [],
+  );
+  const lastProposalIndex = proposalIndexes.at(-1) ?? -1;
+  return turns.map((turn, index) => {
+    if (!carriesProposal(turn)) return turn;
+    const isCurrent =
+      turn.resultVersionId !== null &&
+      turn.resultVersionId === currentVersionId;
+    const proposalState: SourcingProposalState =
+      index < lastProposalIndex
+        ? "superseded"
+        : !isCurrent
+          ? "stale"
+          : latestApprovedVersionId === turn.resultVersionId
+            ? "approved"
+            : "pending";
+    // A stopped search is never the newest, so a version whose only search was
+    // stopped has none the snapshot knows of.
+    const searchStartable =
+      proposalState === "approved" &&
+      snapshot.activeRun === null &&
+      (snapshot.latestRun === null ||
+        snapshot.latestRun.strategyVersionId !== turn.resultVersionId);
     return Object.freeze({
-      at: snapshot.approval.approvedAt.toISOString(),
-      byName: snapshot.approval.approvedByName,
-      kind: "approved",
+      ...turn,
+      proposalNumber: proposalIndexes.indexOf(index) + 1,
+      proposalState,
+      searchStartable,
     });
-  }
-  return Object.freeze({
-    approvedVersionNumber: snapshot.approval.versionNumber,
-    kind: "stale",
   });
 }
 
-function describeAnalysisChange(
-  kind: SourcingAnalysisSuggestionView["kind"],
-  change: SourcingStrategyAnalysisChange,
-  spec: SourcingChecklistSpec | null,
-): readonly SourcingAnalysisChangeLineView[] {
-  const line = (
-    fields: Pick<SourcingAnalysisChangeLineView, "label" | "subject" | "text"> &
-      Partial<SourcingAnalysisChangeLineView>,
-  ): SourcingAnalysisChangeLineView =>
-    Object.freeze({
-      field: null,
-      judged: false,
-      mode: null,
-      signal: null,
-      ...fields,
-    });
-  switch (kind) {
-    case "add_requirement": {
-      const requirement = change.requirement;
-      return Object.freeze([
-        ...(requirement === null
-          ? []
-          : [
-              line({
-                judged: requirement.rule.kind === "judgement",
-                label: "add",
-                subject: "requirement",
-                text: requirement.label,
-              }),
-            ]),
-        ...(change.definition === null
-          ? []
-          : [
-              line({
-                label: "add",
-                subject: "definition",
-                text: change.definition.name,
-              }),
-            ]),
-      ]);
+const terminalRunStatusCodes: ReadonlySet<SourcingChatRunStatusCode> = new Set([
+  "done",
+  "failed",
+  "stopped",
+]);
+
+const stoppableRunStatuses: ReadonlySet<string> = new Set([
+  "evaluating",
+  "queued",
+  "running",
+]);
+
+function runStatusRunId(turn: SourcingChatTurnView): string | null {
+  if (!turn.isSystem) return null;
+  const component = turn.components.find(
+    (candidate) => candidate.kind === "run_status",
+  );
+  return component === undefined || component.kind !== "run_status"
+    ? null
+    : component.runId;
+}
+
+/** The entries a run wrote, merged in the order they were written: a step that
+ * repeats (a profile count that moved) keeps its place and takes the newer
+ * count. Terminal entries are not rows; the run's outcome says how it ended. */
+function mergedRunSteps(
+  entries: readonly SourcingChatTurnView[],
+): readonly Readonly<{
+  code: SourcingChatRunStatusCode;
+  detailCount: number | null;
+}>[] {
+  const merged = new Map<
+    SourcingChatRunStatusCode,
+    { code: SourcingChatRunStatusCode; detailCount: number | null }
+  >();
+  for (const entry of entries) {
+    for (const component of entry.components) {
+      if (component.kind !== "run_status") continue;
+      for (const step of component.steps) {
+        const existing = merged.get(step.code);
+        if (existing === undefined) {
+          merged.set(step.code, {
+            code: step.code,
+            detailCount: step.detailCount,
+          });
+        } else if (step.detailCount !== null) {
+          existing.detailCount = step.detailCount;
+        }
+      }
     }
-    case "remove_requirement": {
-      const id = change.removeRequirementId;
-      const label =
-        spec?.requirements.find((requirement) => requirement.id === id)
-          ?.label ?? id;
-      return Object.freeze(
-        label === null
-          ? []
-          : [line({ label: "remove", subject: "requirement", text: label })],
-      );
-    }
-    case "change_pool_filter": {
-      const field = change.filterField;
-      const mode = change.filterMode;
-      if (field === null || mode === null) return Object.freeze([]);
-      return Object.freeze([
-        ...(change.addValues === null
-          ? []
-          : [
-              line({
-                field,
-                label: mode === "exclude" ? "exclude" : "add",
-                mode,
-                subject: "pool",
-                text: change.addValues.join(", "),
-              }),
-            ]),
-        ...(change.removeValues === null
-          ? []
-          : [
-              line({
-                field,
-                label: "remove",
-                mode,
-                subject: "pool",
-                text: change.removeValues.join(", "),
-              }),
-            ]),
-      ]);
-    }
-    case "add_preference": {
-      const preference = change.preference;
-      return Object.freeze(
-        preference === null
-          ? []
-          : [
-              line({
-                judged: preference.kind === "judgement",
-                label: "add",
-                signal: preference.signal,
-                subject: "preference",
-                text: preference.text ?? "",
-              }),
-            ],
-      );
-    }
-    case "remove_preference":
-      return Object.freeze([
-        line({
-          label: "remove",
-          signal: change.removePreferenceSignal,
-          subject: "preference",
-          text: change.removePreferenceText ?? "",
-          judged: change.removePreferenceText !== null,
-        }),
-      ]);
+  }
+  return Array.from(merged.values());
+}
+
+function outcomeFromNewestRun(
+  run: SourcingRunSummarySnapshot,
+  isActive: boolean,
+): SourcingRunOutcome {
+  if (isActive) return "in_progress";
+  if (run.failureCode !== null || run.status === "failed") return "failed";
+  switch (run.status) {
+    case "cancelled":
+      return "stopped";
+    case "completed":
+    case "partially_completed":
+      return "completed";
+    case "evaluating":
+    case "queued":
+    case "running":
+      return "in_progress";
   }
 }
 
-function toAnalysisView(
+function outcomeFromEntries(
+  codes: ReadonlySet<SourcingChatRunStatusCode>,
+  firstEntryAt: string,
+  latestRun: SourcingRunSummarySnapshot | null,
+): SourcingRunOutcome {
+  if (codes.has("failed")) return "failed";
+  if (codes.has("stopped")) return "stopped";
+  if (codes.has("done")) return "completed";
+  // The snapshot describes the newest run that was not stopped, so a run that
+  // is neither it nor active is older than it, or was stopped. One whose first
+  // entry came before the newest run was requested ended before it began and
+  // read as ended, whatever became of the newer one. One whose first entry came
+  // after it was requested later than every run the snapshot knows, and could
+  // only have left the snapshot by being stopped.
+  return latestRun !== null && new Date(firstEntryAt) <= latestRun.createdAt
+    ? "ended"
+    : "stopped";
+}
+
+/**
+ * PRO-488. Groups the system turns by the run they report, merges each run's
+ * entries into one view and keeps it on the run's last turn; the run's earlier
+ * turns leave the transcript. The terminal state comes from the snapshot's own
+ * records where they describe the run, and from the entries otherwise.
+ */
+function withRunStatuses(
+  turns: readonly SourcingChatTurnView[],
   snapshot: SourcingWorkspaceSnapshot,
-  spec: SourcingSearchSpec | null,
-): SourcingAnalysisView | null {
-  const turn = snapshot.turns.findLast((entry) => entry.kind === "analysis");
-  if (turn === undefined) return null;
-  const record = turn.analysis;
-  const suggestions = Object.freeze(
-    (record?.suggestions ?? []).map((suggestion) =>
+  evaluationJobId: string | null,
+): readonly SourcingChatTurnView[] {
+  const { activeRun, latestRun } = snapshot;
+  const entriesByRun = new Map<string, SourcingChatTurnView[]>();
+  for (const turn of turns) {
+    const runId = runStatusRunId(turn);
+    if (runId === null) continue;
+    entriesByRun.set(runId, [...(entriesByRun.get(runId) ?? []), turn]);
+  }
+  if (entriesByRun.size === 0) return turns;
+
+  const lastTurnOfRun = new Map<string, string>();
+  for (const [runId, entries] of entriesByRun) {
+    lastTurnOfRun.set(runId, entries[entries.length - 1]!.id);
+  }
+
+  const views = new Map<string, SourcingRunStatusView>();
+  for (const [runId, entries] of entriesByRun) {
+    const allSteps = mergedRunSteps(entries);
+    const codes = new Set(allSteps.map((step) => step.code));
+    const isActiveRun = activeRun?.runId === runId;
+    const isNewestRun = latestRun?.id === runId;
+    const outcome = isNewestRun
+      ? outcomeFromNewestRun(latestRun, isActiveRun)
+      : isActiveRun
+        ? "in_progress"
+        : outcomeFromEntries(codes, entries[0]!.createdAt, latestRun);
+    const rows = allSteps.filter(
+      (step) => !terminalRunStatusCodes.has(step.code),
+    );
+    const stoppable =
+      isActiveRun &&
+      activeRun !== null &&
+      stoppableRunStatuses.has(activeRun.status);
+    views.set(
+      runId,
       Object.freeze({
-        appliedVersionNumber: suggestion.appliedVersionNumber,
-        changeLines: describeAnalysisChange(
-          suggestion.kind,
-          suggestion.change,
-          spec !== null && isSourcingChecklistSpec(spec) ? spec : null,
+        outcome,
+        run: isNewestRun
+          ? Object.freeze({
+              costCapMicroUsd: latestRun.costCapMicroUsd,
+              costMicroUsd: latestRun.costMicroUsd,
+              evaluationJobId,
+              failureCode: latestRun.failureCode,
+              findMoreAvailable: findMoreOffered(latestRun),
+              status: latestRun.status,
+              stopReason: latestRun.stopReason,
+            })
+          : null,
+        runId,
+        steps: Object.freeze(
+          rows.map((step, index) =>
+            Object.freeze({
+              code: step.code,
+              detailCount: step.detailCount,
+              inFlight: outcome === "in_progress" && index === rows.length - 1,
+            }),
+          ),
         ),
-        id: suggestion.id,
-        impact: suggestion.impact,
-        kind: suggestion.kind,
-        ordinal: suggestion.ordinal,
-        status: suggestion.status,
-        title: suggestion.title,
-        why: suggestion.why,
+        stoppable,
       }),
-    ),
-  );
-  const appliedVersionIds = new Set(
-    (record?.suggestions ?? []).flatMap((suggestion) =>
-      suggestion.appliedVersionId === null ? [] : [suggestion.appliedVersionId],
-    ),
-  );
-  const currentVersionId = snapshot.currentVersionId;
-  const isCurrent =
-    currentVersionId !== null &&
-    (turn.baseVersionId === currentVersionId ||
-      appliedVersionIds.has(currentVersionId));
-  const status =
-    turn.status === "pending" || turn.status === "processing"
-      ? ("running" as const)
-      : turn.status === "succeeded" && record !== null
-        ? ("ready" as const)
-        : ("failed" as const);
+    );
+  }
+
+  return turns.flatMap((turn) => {
+    const runId = runStatusRunId(turn);
+    if (runId === null) return [turn];
+    if (lastTurnOfRun.get(runId) !== turn.id) return [];
+    return [Object.freeze({ ...turn, runStatus: views.get(runId) ?? null })];
+  });
+}
+
+/**
+ * PRO-488. The viewed chat's newest search when the transcript has no entry of
+ * its own for it: one the Member just started, which the worker has not written
+ * a line for yet and which can be stopped, or one that failed before the worker
+ * ever claimed it, which has nothing to say but how it failed and can be tried
+ * again. Null once an entry exists, and for a search that is none of those.
+ */
+function pendingRunStatus(
+  turns: readonly SourcingChatTurnView[],
+  snapshot: SourcingWorkspaceSnapshot,
+  evaluationJobId: string | null,
+): SourcingRunStatusView | null {
+  const { activeRun, latestRun, strategyId } = snapshot;
+  const runView = (run: SourcingRunSummarySnapshot) =>
+    Object.freeze({
+      costCapMicroUsd: run.costCapMicroUsd,
+      costMicroUsd: run.costMicroUsd,
+      evaluationJobId,
+      failureCode: run.failureCode,
+      findMoreAvailable: findMoreOffered(run),
+      status: run.status,
+      stopReason: run.stopReason,
+    });
+  if (activeRun !== null && activeRun.strategyId === strategyId) {
+    if (turns.some((turn) => runStatusRunId(turn) === activeRun.runId)) {
+      return null;
+    }
+    return Object.freeze({
+      outcome: "in_progress" as const,
+      run: latestRun?.id === activeRun.runId ? runView(latestRun) : null,
+      runId: activeRun.runId,
+      steps: Object.freeze([
+        Object.freeze({
+          code: "searching" as const,
+          detailCount: null,
+          inFlight: true,
+        }),
+      ]),
+      stoppable: stoppableRunStatuses.has(activeRun.status),
+    });
+  }
+  if (
+    latestRun === null ||
+    latestRun.source !== "exa_search" ||
+    outcomeFromNewestRun(latestRun, false) !== "failed" ||
+    turns.some((turn) => runStatusRunId(turn) === latestRun.id)
+  ) {
+    return null;
+  }
   return Object.freeze({
-    appliedCount: suggestions.filter(
-      (suggestion) => suggestion.status === "applied",
-    ).length,
-    baseVersionNumber: turn.baseVersionNumber,
-    errorCode: status === "failed" ? turn.errorCode : null,
-    facts: record?.facts ?? null,
-    isCurrent,
-    progressLabel: turn.progressLabel,
-    status,
-    suggestions,
-    summary: record?.summary ?? null,
-    turnId: turn.id,
-    verdict: record?.verdict ?? null,
+    outcome: "failed" as const,
+    run: runView(latestRun),
+    runId: latestRun.id,
+    steps: Object.freeze([]),
+    stoppable: false,
   });
 }
 
 function toThreadView(
   thread: SourcingWorkspaceSnapshot["threads"][number],
+  activeRunStrategyId: string | null,
 ): SourcingThreadView {
   return Object.freeze({
     approved: thread.approved,
@@ -979,25 +942,154 @@ function toThreadView(
     id: thread.id,
     lastActivityAt: thread.lastActivityAt.toISOString(),
     lockVersion: thread.lockVersion.toString(),
+    newestRunSource: thread.newestRunSource,
+    running: thread.hasActiveTurn || thread.id === activeRunStrategyId,
     threadNumber: thread.threadNumber,
     title: thread.title,
   });
 }
 
+const noImports: readonly SourcingImportEntryView[] = Object.freeze([]);
+
+/**
+ * PRO-481 (D9). Whether the chat is read-only because it was made with the
+ * previous search: its current strategy is not a checklist v2 spec, or its
+ * newest search run is a `crust_search` run. The view and the import action
+ * both read it here, so a chat that reads locked is one an import is refused
+ * for too, however the request arrives.
+ */
+export function isSourcingThreadLocked(
+  snapshot: SourcingWorkspaceSnapshot,
+): boolean {
+  const storedSpec = snapshot.currentVersion?.spec ?? null;
+  const viewedThread =
+    snapshot.threads.find((thread) => thread.id === snapshot.strategyId) ??
+    null;
+  return (
+    (storedSpec !== null && !isSourcingChecklistV2Spec(storedSpec)) ||
+    viewedThread?.newestRunSource === "crust_search"
+  );
+}
+
+/**
+ * PRO-491. The view with the Role's imports that belong to the viewed chat.
+ * Their runs leave `earlierCards`, so an import's candidates are drawn once,
+ * with the import.
+ */
+export function withSourcingImports(
+  view: SourcingWorkspaceView,
+  imports: readonly LinkedInImportDisplay[],
+): SourcingWorkspaceView {
+  const mine = imports
+    .filter((entry) => entry.strategyId === view.threadId)
+    .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
+  if (mine.length === 0) return view;
+  const importRunIds = new Set(mine.map((entry) => entry.runId));
+  return Object.freeze({
+    ...view,
+    earlierCards: Object.freeze(
+      view.earlierCards.filter((run) => !importRunIds.has(run.runId)),
+    ),
+    imports: Object.freeze(mine),
+  });
+}
+
+/** One place in the transcript: a turn, or an import between turns. */
+export type SourcingTranscriptItem =
+  | Readonly<{ kind: "import"; entry: SourcingImportEntryView }>
+  | Readonly<{ kind: "turn"; turn: SourcingChatTurnView }>;
+
+/**
+ * PRO-491. The transcript in the order things were asked: an import sits
+ * before the first turn created after it, and after every turn when none was.
+ * Both lists are already oldest first.
+ */
+export function interleaveSourcingImports(
+  turns: readonly SourcingChatTurnView[],
+  imports: readonly SourcingImportEntryView[],
+): readonly SourcingTranscriptItem[] {
+  const items: SourcingTranscriptItem[] = [];
+  let next = 0;
+  for (const turn of turns) {
+    while (
+      next < imports.length &&
+      imports[next]!.createdAt <= turn.createdAt
+    ) {
+      items.push({ entry: imports[next]!, kind: "import" });
+      next += 1;
+    }
+    items.push({ kind: "turn", turn });
+  }
+  for (; next < imports.length; next += 1) {
+    items.push({ entry: imports[next]!, kind: "import" });
+  }
+  return Object.freeze(items);
+}
+
+const unavailableActivation: SourcingActivationView = Object.freeze({
+  status: "unavailable",
+});
+
+/** PRO-488. The view with the activation facts the page read beside it. */
+export function withSourcingActivation(
+  view: SourcingWorkspaceView,
+  activation: SourcingActivationView,
+): SourcingWorkspaceView {
+  return Object.freeze({ ...view, activation });
+}
+
 export function toSourcingWorkspaceView(
   snapshot: SourcingWorkspaceSnapshot,
   roleId: string,
-  options: Readonly<{ threadNotFound?: boolean }> = {},
+  options: Readonly<{
+    /** The evaluation job a scoring repair names, read only for a run that
+     * failed scoring. */
+    evaluationJobId?: string | null;
+    /** PRO-489. The chat's earlier completed searches that still have
+     * candidates to decide, as the unfinished-reviews door lists them. */
+    earlierRuns?: readonly Readonly<{
+      runId: string;
+      runNumber: number;
+      undecidedCount: number;
+    }>[];
+    threadNotFound?: boolean;
+  }> = {},
 ): SourcingWorkspaceView {
-  const spec = snapshot.currentVersion?.spec ?? null;
-  const chips = spec === null ? [] : describeSourcingSearchChips(spec);
-  const turns = Object.freeze(snapshot.turns.map(toTurnView));
-  const hasFilters = (spec?.filters.length ?? 0) > 0;
-  const isChecklist = spec !== null && isSourcingChecklistSpec(spec);
-  const isApproved =
-    snapshot.approval !== null &&
-    snapshot.approval.versionId === snapshot.currentVersionId;
-  const threads = Object.freeze(snapshot.threads.map(toThreadView));
+  const cardsRun = toCardsRun(snapshot);
+  const evaluationJobId = options.evaluationJobId ?? null;
+  const conversation = snapshot.turns
+    // An analysis is not conversation: no surface asks for one any more, and
+    // one left from before only keeps the thread busy while it runs.
+    .filter((turn) => turn.kind === "message")
+    .map(toTurnView)
+    // PRO-489: the cards hang on the run's newest status turn, which is the one
+    // entry the run's merged status keeps in the transcript.
+    .map((turn) =>
+      cardsRun === null || turn.id !== cardsRun.turnId
+        ? turn
+        : Object.freeze({
+            ...turn,
+            components: Object.freeze([
+              ...turn.components,
+              {
+                kind: "candidate_cards" as const,
+                runId: cardsRun.runId,
+                strategyVersionId: cardsRun.strategyVersionId,
+              },
+            ]),
+          }),
+    );
+  const turns = Object.freeze(
+    withRunStatuses(
+      withProposalStates(conversation, snapshot),
+      snapshot,
+      evaluationJobId,
+    ),
+  );
+  const activeRunStrategyId = snapshot.activeRun?.strategyId ?? null;
+  const threads = Object.freeze(
+    snapshot.threads.map((thread) => toThreadView(thread, activeRunStrategyId)),
+  );
   const viewedThread =
     threads.find((thread) => thread.id === snapshot.strategyId) ?? null;
   const openThreadCount = threads.filter(
@@ -1016,84 +1108,49 @@ export function toSourcingWorkspaceView(
           threadNumber: snapshot.activeRun.threadNumber,
           threadTitle: snapshot.activeRun.threadTitle,
         });
-  const otherApprovedThread = isApproved
-    ? null
-    : (threads.find(
-        (thread) =>
-          thread.id !== snapshot.strategyId &&
-          thread.archivedAt === null &&
-          thread.approved,
-      ) ?? null);
+
+  const activeTurnSnapshot = snapshot.turns.find((turn) =>
+    (activeTurnStatuses as readonly string[]).includes(turn.status),
+  );
 
   return Object.freeze({
+    activation: unavailableActivation,
     activeRun,
-    analysis: toAnalysisView(snapshot, spec),
-    analyzeBlockedReason: !snapshot.roleBrainApproved
-      ? ("brain_not_approved" as const)
-      : snapshot.currentVersion === null
-        ? ("empty_strategy" as const)
-        : !isChecklist
-          ? ("not_checklist" as const)
-          : turns.some((turn) => turn.isActive && turn.kind === "message")
-            ? ("turn_active" as const)
-            : null,
-    approval: toApprovalView(snapshot),
-    approveBlockedReason: !snapshot.roleBrainApproved
-      ? ("brain_not_approved" as const)
-      : !hasFilters
-        ? ("empty_strategy" as const)
-        : null,
-    brainApproved: snapshot.roleBrainApproved,
-    checklistDefinitions:
-      spec !== null && isSourcingChecklistSpec(spec)
-        ? toSourcingChecklistDefinitionsView(spec)
-        : Object.freeze([]),
-    checklistRequirements:
-      spec !== null && isSourcingChecklistSpec(spec)
-        ? toSourcingChecklistView(spec)
-        : Object.freeze([]),
-    currentVersionId: snapshot.currentVersionId,
-    filterGroups: toFilterGroups(chips),
-    hasActiveTurn: turns.some((turn) => turn.isActive),
-    hasStrategy: snapshot.currentVersion !== null,
-    isChecklist,
-    latestEstimate: toEstimateView(snapshot.latestEstimate),
-    latestRun: toRunSummaryView(snapshot.latestRun),
-    lockVersion: snapshot.lockVersion?.toString() ?? null,
-    ranking: Object.freeze(
-      (spec?.ranking ?? []).map((criterion) =>
-        Object.freeze({
-          companyIds: criterion.companyIds,
-          key: sourcingSearchCriterionKey(criterion),
-          kind: criterion.kind,
-          max: criterion.max,
-          min: criterion.min,
-          needsDetails: needsRankingDetails(criterion),
-          signal: criterion.signal,
-          text: criterion.text,
-          values: criterion.values,
-          weight: criterion.weight,
-        }),
-      ),
+    cardsRun,
+    earlierCards: Object.freeze(
+      (options.earlierRuns ?? [])
+        .filter((run) => run.runId !== snapshot.latestRun?.id)
+        .toSorted((left, right) => left.runNumber - right.runNumber)
+        .map((run) =>
+          Object.freeze({
+            runId: run.runId,
+            runNumber: run.runNumber,
+            turnId: hostTurnId(snapshot, run.runId),
+            undecidedCount: run.undecidedCount,
+          }),
+        ),
     ),
-    otherApprovedThread:
-      otherApprovedThread === null
+    activeTurn:
+      activeTurnSnapshot === undefined
         ? null
         : Object.freeze({
-            id: otherApprovedThread.id,
-            threadNumber: otherApprovedThread.threadNumber,
-            title: otherApprovedThread.title,
+            id: activeTurnSnapshot.id,
+            progressDetail: activeTurnSnapshot.progressDetail,
+            progressLabel: activeTurnSnapshot.progressLabel,
+            status: activeTurnSnapshot.status,
           }),
+    brainApproved: snapshot.roleBrainApproved,
+    currentVersionId: snapshot.currentVersionId,
+    hasActiveTurn:
+      activeTurnSnapshot !== undefined || viewedThread?.hasActiveTurn === true,
+    imports: noImports,
+    latestApprovedVersionId: snapshot.latestApprovedVersionId,
+    latestRun: toLatestRunView(snapshot.latestRun, evaluationJobId),
+    locked: isSourcingThreadLocked(snapshot),
+    lockVersion: snapshot.lockVersion?.toString() ?? null,
+    pendingRunStatus: pendingRunStatus(turns, snapshot, evaluationJobId),
     roleId,
     runActive: snapshot.runActive,
-    runBlockedReason: snapshot.runActive
-      ? activeRun !== null && !activeRun.ownedByViewedThread
-        ? ("other_thread_run_active" as const)
-        : ("run_active" as const)
-      : !isApproved
-        ? ("not_approved" as const)
-        : null,
-    sort: spec?.sort ?? "stable",
     threadArchived: viewedThread?.archivedAt != null,
     threadId: snapshot.strategyId,
     threadLockVersion: viewedThread?.lockVersion ?? null,
@@ -1107,11 +1164,6 @@ export function toSourcingWorkspaceView(
         ? ("limit_reached" as const)
         : null,
     turns,
-    // Another chat's search does not block withdrawing this chat's approval.
-    undoBlockedReason:
-      activeRun !== null && activeRun.ownedByViewedThread
-        ? ("run_active" as const)
-        : null,
     versionMeta:
       snapshot.currentVersion === null
         ? null

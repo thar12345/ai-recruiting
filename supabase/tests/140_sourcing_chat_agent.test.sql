@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(36);
+select plan(41);
 
 select ok(
   exists (
@@ -128,6 +128,13 @@ select is(
   'the v22 prompt is retired rather than deleted'
 );
 
+select is(
+  (select count(*) from app.ai_prompt_versions where capability = 'sourcing_chat_turn'
+    and version_number = 23 and retired_at is not null),
+  1::bigint,
+  'the v23 prompt is retired rather than deleted'
+);
+
 -- Prompt v1 retired, v2 activated exactly once, then retired by F7's v3
 -- (20260919120000)
 -- ---------------------------------------------------------------------------
@@ -162,9 +169,22 @@ select is(
   -- v18; M7 (PRO-322) retires v18 and activates v19; v20 corrects the
   -- judgement signal schema; v21 routes a named place to a pool filter;
   -- v22 adds a job-fit judgement requirement for a type-of-job search; v23
-  -- lets code narrow the pool by a named employer.
-  '23:openai:gpt-6-sol',
-  'the active prompt is version 23 on the reviewed provider and model'
+  -- lets code narrow the pool by a named employer; v24 answers in the search-provider envelope;
+  -- v25 warns when a requirement may leave people unconfirmed.
+  '25:openai:gpt-6-sol',
+  'the active prompt is version 25 on the reviewed provider and model'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 24
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v24 prompt is retired rather than deleted'
 );
 
 select ok(
@@ -461,8 +481,8 @@ cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
 
 select is(
   (select claimed.schema_version::text from first_turn_claim as claimed limit 1),
-  '5',
-  'the claim reports schema version 5'
+  '6',
+  'the claim reports schema version 6'
 );
 
 select is(
@@ -650,6 +670,44 @@ select private.fail_sourcing_chat_turn(
   'provider_refused', false
 );
 
+insert into app.company_brain_versions (
+  id, company_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id, parent_version_id
+)
+select
+  '00000000-0000-4000-8000-000000014953',
+  '00000000-0000-4000-8000-000000014942',
+  2, 'human_edit'::app.brain_version_source, 3,
+  pg_catalog.repeat('c', 64),
+  pg_catalog.jsonb_object_agg(section_name, pg_catalog.jsonb_build_object(
+    'coverage', 'supported', 'provenance', 'cpl_edited',
+    'researched_at', null, 'human_edit_reason', 'Synthetic sourcing compatibility fixture'
+  )),
+  '00000000-0000-4000-8000-000000014911',
+  '00000000-0000-4000-8000-000000014952'
+from pg_catalog.unnest(array[
+  'what_they_do', 'customers_and_business_model', 'competitor',
+  'technology_and_engineering', 'stage_and_funding', 'growth_and_momentum',
+  'founders_and_team', 'selling_point', 'talent_source'
+]) as section_name;
+
+insert into app.company_brain_items (
+  company_brain_version_id, section, display_text, ordinal,
+  stable_key, origin_kind, created_by_member_id
+)
+select version_row.id, section_row.key,
+  'Synthetic ' || section_row.key || ' fact ' || item_ordinal::text,
+  item_ordinal, section_row.key || ':sourcing-' || item_ordinal::text,
+  'human_authored', '00000000-0000-4000-8000-000000014911'
+from app.company_brain_versions as version_row
+cross join lateral pg_catalog.jsonb_each(version_row.section_coverage_json) as section_row
+cross join pg_catalog.generate_series(0, 1) as item_ordinal
+where version_row.id = '00000000-0000-4000-8000-000000014953';
+
+update app.company_brains
+set current_version_id = '00000000-0000-4000-8000-000000014953'
+where id = '00000000-0000-4000-8000-000000014942';
+
 create temporary table third_turn_request on commit drop as
 select *
 from private.request_sourcing_chat_turn(
@@ -697,6 +755,32 @@ select is(
     )
   ),
   'the remembered turns are exactly the two succeeded ones, oldest first'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from third_turn_claim
+   where source_kind = 'company_brain'),
+  18,
+  'sourcing receives both bullets from every section of the current nine-section Brain'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from third_turn_claim
+   where source_kind = 'role_brain' and source_section = 'must_have'
+     and source_text = 'Founding sales experience'),
+  1,
+  'richer Company Brain context leaves the Role Brain source unchanged'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer
+   from app.ai_run_sources as source_row
+   join third_turn_request as created on created.ai_run_id = source_row.ai_run_id
+   where source_row.source_type = 'company_brain_version'
+     and source_row.source_id = '00000000-0000-4000-8000-000000014953'
+     and source_row.content_checksum = pg_catalog.repeat('c', 64)),
+  1,
+  'the sourcing turn pins the new nine-section version and its checksum'
 );
 
 select * from finish();

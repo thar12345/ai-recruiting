@@ -5,16 +5,16 @@ description: "Proves a prompt, model or reasoning-effort change in provena-os wi
 
 # Running AI evals
 
-The user ran this skill by hand. That is not approval for a live run. Live runs spend OpenAI and Crust money and write evidence that later runs depend on. Provider-free tests are always allowed. Everything live needs the user's explicit, task-specific approval that names the budget (`AGENTS.md`, "Security and authority").
+The user ran this skill by hand. That is not approval for a live run. Live runs spend OpenAI and Exa money and write evidence that later runs depend on. Provider-free tests are always allowed. Everything live needs the user's explicit, task-specific approval that names the budget (`AGENTS.md`, "Security and authority").
 
 Local only. Never aim these scripts at a hosted database or account.
 
 ## Never
 
 - Never start a live recording, comparison, canary or rehearsal without approval that names the command, the exact commit and the caps.
-- Never raise a cap, edit a price, or skip a guard so a run can finish. Caps live in `scripts/local/sourcing-chat-eval-core.ts`, `scripts/local/sourcing-canary-core.ts`, `scripts/local/ai-account-canary-core.ts` and `scripts/local/openai-model-prices.ts`.
+- Never raise a cap, edit a price, or skip a guard so a run can finish. Caps live in `scripts/local/sourcing-chat-eval-core.ts`, `scripts/local/sourcing-canary-core.ts`, `scripts/local/exa-spend-ledger.ts` (the $5 Exa session cap), `scripts/local/ai-account-canary-core.ts` and `scripts/local/openai-model-prices.ts`. The Exa cap moves only with an explicit `--exa-cap-usd <dollars>` flag the user typed or approved by value.
 - Never retry past the built-in retry. A provider, credit or rate failure is a blocker: report it.
-- Never print, paste, log or pass a credential on a command line. Never read `apps/workflows/.env.local`. Never run `pnpm local:ai:configure` yourself: it needs the user at a terminal.
+- Never print, paste, log or pass a credential on a command line. Never read `apps/workflows/.env.local`, and never look for `EXA_API_KEY`: the user exports it. Never run `pnpm local:ai:configure` yourself: it needs the user at a terminal.
 - Never paste raw provider responses or candidate data into the conversation or a PR.
 - Never hand-edit, reformat, move or delete an evidence file. Never delete one to reopen a one-shot guard.
 - Never edit a recorded fixture output, or loosen a fixture assertion, to make a test pass.
@@ -43,7 +43,7 @@ Local only. Never aim these scripts at a hosted database or account.
 
    When unsure, stop at provider-free proof and ask.
 
-3. **Obtain approval, then preview.** Ask for approval that states the commands, the commit, and the Crust credit and USD caps. Read the current caps from preview output, not memory. Preview is the default mode and makes no network or database call:
+3. **Obtain approval, then preview.** Ask for approval that states the commands, the commit, and the Exa and OpenAI USD caps. Read the current caps from preview output, not memory. Preview is the default mode and makes no network or database call:
    - `pnpm local:ai:sourcing-chat:record`
    - `pnpm local:sourcing:canary -- preview` and `pnpm local:ai:canary -- preview`
 
@@ -62,7 +62,7 @@ Local only. Never aim these scripts at a hosted database or account.
 
    Report pass rate, p50 and p95 latency, and cost per turn for each model and effort. After a re-recording, review the fixture diff for personal data and run step 1 again. Update the provenance literals the fixture test pins, and say why in the PR.
 
-6. **Run a canary only when the change touches account, credential or pipeline behaviour.** Read `references/canaries.md`. Canaries are one-shot: a phase whose evidence file exists is blocked. The user owns credentials. Check readiness with `pnpm local:ai:status` (local, read-only). For cheap sourcing iteration use `rehearse`, which never writes evidence.
+6. **Run a canary only when the change touches account, credential or pipeline behaviour.** Read `references/canaries.md`. Canaries are one-shot: a phase whose evidence file exists is blocked, and the Exa cohort's evidence chain starts at `execute` (attempt 1) under the `-v2` formats. The user owns credentials. Check readiness with `pnpm local:ai:status` (local, read-only). For cheap sourcing iteration use `rehearse`, which never writes evidence.
 
 7. **Write and verify the evidence file.** A canary writes `scripts/local/canary-evidence/LOCAL_*_EVIDENCE.json` itself. Read `references/evidence-format.md`. Confirm the status, the commit, the prompt pins and the predecessor hash. Confirm the file holds identifiers and metrics only: no recruiter text, candidate names or message bodies. Leave the bytes untouched; `.prettierignore` excludes the whole directory because the chain pins exact bytes.
 

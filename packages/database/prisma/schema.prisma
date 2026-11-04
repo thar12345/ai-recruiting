@@ -2109,6 +2109,7 @@ model person_profile_snapshots {
   photo_url                                                              String?
   evidence_scope                                                         String                   @default("search")
   profile_redacted_at                                                    DateTime?                @db.Timestamptz(6)
+  provider                                                               String?
   candidacies                                                            candidacies[]
   candidate_evaluations                                                  candidate_evaluations[]
   people_people_current_profile_snapshot_id_idToperson_profile_snapshots people[]                 @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
@@ -3009,15 +3010,15 @@ model sourcing_chat_turns {
   role_id                                                                                String                                   @db.Uuid
   company_id                                                                             String                                   @db.Uuid
   strategy_id                                                                            String                                   @db.Uuid
-  member_message                                                                         String
+  member_message                                                                         String?
   agent_reply                                                                            String?
   status                                                                                 String                                   @default("pending")
   progress_label                                                                         String                                   @default("queued")
   base_version_id                                                                        String?                                  @db.Uuid
   result_version_id                                                                      String?                                  @db.Uuid
   error_code                                                                             String?
-  ai_run_id                                                                              String                                   @unique(map: "sourcing_chat_turns_ai_run_key") @db.Uuid
-  job_run_id                                                                             String                                   @unique(map: "sourcing_chat_turns_job_run_key") @db.Uuid
+  ai_run_id                                                                              String?                                  @unique(map: "sourcing_chat_turns_ai_run_key") @db.Uuid
+  job_run_id                                                                             String?                                  @unique(map: "sourcing_chat_turns_job_run_key") @db.Uuid
   role_brain_version_id                                                                  String                                   @db.Uuid
   company_brain_version_id                                                               String?                                  @db.Uuid
   credits_used_milli                                                                     Int                                      @default(0)
@@ -3038,40 +3039,50 @@ model sourcing_chat_turns {
   active_strategy_id                                                                     String?                                  @unique(map: "sourcing_chat_turns_one_active_key") @default(dbgenerated("\nCASE\n    WHEN (status = ANY (ARRAY['pending'::text, 'processing'::text])) THEN strategy_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
   kind                                                                                   String                                   @default("message")
   analysis_json                                                                          Json?
-  ai_runs                                                                                ai_runs                                  @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_ai_run_fkey")
+  envelope_version                                                                       Int?
+  turn_intent                                                                            String?
+  components_json                                                                        Json?
+  cost_micro_usd                                                                         BigInt                                   @default(0)
+  system_run_id                                                                          String?                                  @db.Uuid
+  system_entry_digest                                                                    String?
+  ai_runs                                                                                ai_runs?                                 @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_ai_run_fkey")
   strategy_versions_sourcing_chat_turns_base_version_id_strategy_idTostrategy_versions   strategy_versions?                       @relation("sourcing_chat_turns_base_version_id_strategy_idTostrategy_versions", fields: [base_version_id, strategy_id], references: [id, strategy_id], onUpdate: NoAction, map: "sourcing_chat_turns_base_version_fkey")
   company_brain_versions                                                                 company_brain_versions?                  @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_company_brain_version_fkey")
   companies                                                                              companies                                @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_company_fkey")
   members                                                                                members                                  @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_creator_fkey")
-  job_runs                                                                               job_runs                                 @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_job_run_fkey")
+  job_runs                                                                               job_runs?                                @relation(fields: [job_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_job_run_fkey")
   strategy_versions_sourcing_chat_turns_result_version_id_strategy_idTostrategy_versions strategy_versions?                       @relation("sourcing_chat_turns_result_version_id_strategy_idTostrategy_versions", fields: [result_version_id, strategy_id], references: [id, strategy_id], onUpdate: NoAction, map: "sourcing_chat_turns_result_version_fkey")
   role_brain_versions                                                                    role_brain_versions                      @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_role_brain_version_fkey")
   roles                                                                                  roles                                    @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_role_fkey")
   strategies                                                                             strategies                               @relation(fields: [strategy_id], references: [id], onUpdate: NoAction, map: "sourcing_chat_turns_strategy_fkey")
+  sourcing_runs                                                                          sourcing_runs?                           @relation(fields: [system_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_chat_turns_system_run_fkey")
   sourcing_strategy_analysis_suggestions                                                 sourcing_strategy_analysis_suggestions[]
 
+  @@unique([system_run_id, system_entry_digest], map: "sourcing_chat_turns_system_entry_key", where: raw("(system_run_id IS NOT NULL)"))
   @@index([role_id, created_at(sort: Desc), id(sort: Desc)], map: "sourcing_chat_turns_role_created_idx")
   @@index([strategy_id, created_at(sort: Desc), id(sort: Desc)], map: "sourcing_chat_turns_strategy_created_idx")
   @@schema("app")
 }
 
 model sourcing_run_pages {
-  id                           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sourcing_run_id              String        @db.Uuid
-  page_ordinal                 Int
-  cursor_in                    String?
-  cursor_out                   String?
-  cursor_state                 String?
-  status                       String        @default("claimed")
-  credits_used_milli           BigInt?
-  returned_count               Int?
-  pool_total_count             Int?
-  failure_code                 String?
-  requirement_pass_counts_json Json?
-  claimed_at                   DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at                   DateTime?     @db.Timestamptz(6)
-  company_credits_used_milli   BigInt        @default(0)
-  sourcing_runs                sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
+  id                              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_id                 String        @db.Uuid
+  page_ordinal                    Int
+  cursor_in                       String?
+  cursor_out                      String?
+  cursor_state                    String?
+  status                          String        @default("claimed")
+  credits_used_milli              BigInt?
+  returned_count                  Int?
+  pool_total_count                Int?
+  failure_code                    String?
+  requirement_pass_counts_json    Json?
+  claimed_at                      DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                      DateTime?     @db.Timestamptz(6)
+  company_credits_used_milli      BigInt        @default(0)
+  cost_micro_usd                  BigInt?
+  suppressed_before_storage_count Int           @default(0)
+  sourcing_runs                   sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
 
   @@unique([sourcing_run_id, page_ordinal], map: "sourcing_run_pages_run_ordinal_key")
   @@index([sourcing_run_id, page_ordinal], map: "sourcing_run_pages_run_idx")
@@ -3102,7 +3113,7 @@ model sourcing_rescore_batches {
 /// after 30 days) plus whether/when its weekly headcount history has been
 /// fetched. Worker-written only.
 model company_facts {
-  provider_company_id                                          BigInt                      @id
+  provider_company_id                                          String
   name                                                         String?
   year_founded                                                 Int?
   headcount_total                                              BigInt?
@@ -3128,12 +3139,16 @@ model company_facts {
   created_at                                                   DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                   DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   logo_url                                                     String?
+  provider                                                     String                      @default("crust")
+  description                                                  String?
+  description_observed_at                                      DateTime?                   @db.Timestamptz(6)
   sourcing_runs                                                sourcing_runs?              @relation(fields: [history_requested_by_run_id], references: [id], onUpdate: NoAction)
   job_runs_company_facts_history_reserved_by_job_idTojob_runs  job_runs?                   @relation("company_facts_history_reserved_by_job_idTojob_runs", fields: [history_reserved_by_job_id], references: [id], onUpdate: NoAction)
   job_runs_company_facts_snapshot_reserved_by_job_idTojob_runs job_runs?                   @relation("company_facts_snapshot_reserved_by_job_idTojob_runs", fields: [snapshot_reserved_by_job_id], references: [id], onUpdate: NoAction)
   company_funding_rounds                                       company_funding_rounds[]
   company_headcount_history                                    company_headcount_history[]
 
+  @@id([provider, provider_company_id])
   @@index([history_requested_by_run_id], map: "company_facts_history_requested_by_run_idx", where: raw("(history_requested_by_run_id IS NOT NULL)"))
   @@index([snapshot_observed_at], map: "company_facts_snapshot_stale_idx", where: raw("(snapshot_observed_at IS NOT NULL)"))
   @@schema("app")
@@ -3142,27 +3157,29 @@ model company_facts {
 /// S3 (PRO-302). Weekly headcount observations from `/company/enrich`,
 /// append-only and permanent.
 model company_headcount_history {
-  provider_company_id BigInt
+  provider_company_id String
   observed_on         DateTime      @db.Date
   headcount           BigInt
   created_at          DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  company_facts       company_facts @relation(fields: [provider_company_id], references: [provider_company_id], onUpdate: NoAction)
+  provider            String        @default("crust")
+  company_facts       company_facts @relation(fields: [provider, provider_company_id], references: [provider, provider_company_id], onUpdate: NoAction, map: "company_headcount_history_provider_company_id_fkey")
 
-  @@id([provider_company_id, observed_on])
+  @@id([provider, provider_company_id, observed_on])
   @@schema("app")
 }
 
 /// S3 (PRO-302). Dated funding rounds from `/company/enrich`, append-only and
 /// permanent.
 model company_funding_rounds {
-  provider_company_id BigInt
+  provider_company_id String
   announced_on        DateTime      @db.Date
   round_type          String
   amount_usd          BigInt?
   created_at          DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  company_facts       company_facts @relation(fields: [provider_company_id], references: [provider_company_id], onUpdate: NoAction)
+  provider            String        @default("crust")
+  company_facts       company_facts @relation(fields: [provider, provider_company_id], references: [provider, provider_company_id], onUpdate: NoAction, map: "company_funding_rounds_provider_company_id_fkey")
 
-  @@id([provider_company_id, announced_on, round_type])
+  @@id([provider, provider_company_id, announced_on, round_type])
   @@schema("app")
 }
 
@@ -3263,7 +3280,7 @@ model sourcing_label_samples {
 
 model sourcing_runs {
   id                                                                                             String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_id                                                                                        String                         @unique(map: "sourcing_runs_one_active_crust_idx", where: raw("((source = 'crust_search'::app.run_source) AND (status = ANY (ARRAY['queued'::app.run_status, 'running'::app.run_status, 'evaluating'::app.run_status, 'partially_completed'::app.run_status])))")) @db.Uuid
+  role_id                                                                                        String                         @unique(map: "sourcing_runs_one_active_search_idx", where: raw("(private.is_search_run_source(source) AND (status = ANY (ARRAY['queued'::app.run_status, 'running'::app.run_status, 'evaluating'::app.run_status, 'partially_completed'::app.run_status])))")) @db.Uuid
   run_number                                                                                     Int
   source                                                                                         run_source
   source_import_id                                                                               String?                        @db.Uuid
@@ -3305,8 +3322,12 @@ model sourcing_runs {
   carried_requirement_pass_counts_json                                                           Json?
   strategy_id                                                                                    String                         @db.Uuid
   label_samples_drawn_at                                                                         DateTime?                      @db.Timestamptz(6)
+  cost_micro_usd                                                                                 BigInt                         @default(0)
+  cost_cap_micro_usd                                                                             BigInt?
+  query_variant_cap                                                                              Int?
   company_facts                                                                                  company_facts[]
   review_bulk_operations                                                                         review_bulk_operations[]
+  sourcing_chat_turns                                                                            sourcing_chat_turns[]
   sourcing_judgement_batches                                                                     sourcing_judgement_batches[]
   sourcing_label_samples                                                                         sourcing_label_samples[]
   sourcing_rescore_batches                                                                       sourcing_rescore_batches[]
@@ -3527,6 +3548,8 @@ model strategy_versions {
   ai_run_id                                                                                               String?                                  @db.Uuid
   created_by_member_id                                                                                    String?                                  @db.Uuid
   created_at                                                                                              DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  prompt_text                                                                                             String?
+  query_plan_json                                                                                         Json?
   candidate_evaluations                                                                                   candidate_evaluations[]
   criterion_verdict_corrections                                                                           criterion_verdict_corrections[]
   feedback_events                                                                                         feedback_events[]
@@ -4506,6 +4529,17 @@ model provider_campaign_control_settlement_receipts {
   @@schema("app")
 }
 
+model exa_rate_gate {
+  singleton         Boolean   @id @default(true)
+  last_admission_id String?   @db.Uuid
+  last_endpoint     String?
+  last_admitted_at  DateTime? @db.Timestamptz(6)
+  next_allowed_at   DateTime  @default(dbgenerated("'-infinity'::timestamp with time zone")) @db.Timestamptz(6)
+  cooldown_until    DateTime? @db.Timestamptz(6)
+
+  @@schema("app")
+}
+
 model crust_token_rate_gate {
   singleton                   Boolean   @id @default(true)
   last_admission_id           String?   @db.Uuid
@@ -4997,6 +5031,7 @@ enum run_source {
   crust_search
   candidate_csv
   linkedin_url_import
+  exa_search
 
   @@schema("app")
 }
@@ -5290,12 +5325,13 @@ model submission_decision_corrections {
 }
 
 model company_sending_domains {
-  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id      String            @db.Uuid
-  domain_name     String            @unique(map: "company_sending_domains_name_key") @db.Citext
-  created_at      DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  companies       companies         @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "company_sending_domains_company_fkey")
-  sending_domains sending_domains[]
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id        String            @db.Uuid
+  domain_name       String            @unique(map: "company_sending_domains_name_key") @db.Citext
+  created_at        DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  forwarding_domain String?
+  companies         companies         @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "company_sending_domains_company_fkey")
+  sending_domains   sending_domains[]
 
   @@unique([id, company_id, domain_name], map: "company_sending_domains_identity_key")
   @@schema("app")

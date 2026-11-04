@@ -250,6 +250,8 @@ values (
   'America/New_York',
   '00000000-0000-4000-8000-000000000811'
 );
+update app.companies set primary_domain = slug::text || '.example.test' where primary_domain is null;
+
 
 insert into app.roles (
   id,

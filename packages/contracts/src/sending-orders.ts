@@ -1,6 +1,8 @@
 import {
   normalizeInboxLocalPart,
   normalizeSendingDomainName,
+  normalizeSendingForwardingDomain,
+  isSendingForwardingDomainSelfReference,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -44,6 +46,21 @@ const inboxLocalPartSchema = z
     return normalized.value;
   });
 
+const forwardingDomainSchema = z
+  .string()
+  .max(2_048)
+  .transform((value, context) => {
+    const normalized = normalizeSendingForwardingDomain(value);
+    if (normalized === null) {
+      context.addIssue({
+        code: "custom",
+        message: "invalid_forwarding_domain",
+      });
+      return z.NEVER;
+    }
+    return normalized;
+  });
+
 const personNameSchema = z.string().trim().min(1).max(maximumPersonNameLength);
 
 export const sendingOrderMailboxProducts = ["airmail", "google"] as const;
@@ -57,21 +74,34 @@ export const sendingOrderRequestSchema = z.discriminatedUnion("mode", [
     domainName: sendingDomainNameSchema,
     mode: z.literal("suggestions"),
   }),
-  z.strictObject({
-    domainName: sendingDomainNameSchema,
-    mailboxes: z
-      .array(
-        z.strictObject({
-          firstName: personNameSchema,
-          lastName: personNameSchema,
-          localPart: inboxLocalPartSchema,
-        }),
-      )
-      .min(1)
-      .max(maximumMailboxesPerOrder),
-    mode: z.literal("simulate"),
-    product: z.enum(sendingOrderMailboxProducts),
-  }),
+  z
+    .strictObject({
+      domainName: sendingDomainNameSchema,
+      forwardingDomain: forwardingDomainSchema,
+      mailboxes: z
+        .array(
+          z.strictObject({
+            firstName: personNameSchema,
+            lastName: personNameSchema,
+            localPart: inboxLocalPartSchema,
+          }),
+        )
+        .min(1)
+        .max(maximumMailboxesPerOrder),
+      mode: z.literal("simulate"),
+      product: z.enum(sendingOrderMailboxProducts),
+    })
+    .refine(
+      (request) =>
+        !isSendingForwardingDomainSelfReference(
+          request.forwardingDomain,
+          request.domainName,
+        ),
+      {
+        message: "self_forwarding_domain",
+        path: ["forwardingDomain"],
+      },
+    ),
 ]);
 
 export type SendingOrderRequest = z.output<typeof sendingOrderRequestSchema>;

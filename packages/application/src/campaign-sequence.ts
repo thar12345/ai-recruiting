@@ -4,7 +4,7 @@
  *
  * The database owns the invariants -- two or three steps, day zero first,
  * offsets strictly increasing to at most day fourteen, `position` ranked by day
- * offset, a subject on the first step and none on a follow-up -- and refuses
+ * offset, an optional first subject and none on a follow-up -- and refuses
  * anything else whoever is writing. This layer normalises what the editor
  * posted, sanitises every body through the port, and maps the command's nine
  * outcomes onto a typed result the screen can name.
@@ -548,7 +548,7 @@ export function prepareCampaignSequence(
           dayOffset: entry.dayOffset,
           subject:
             positionByDayOffset.get(entry.dayOffset) === 1
-              ? entry.subject
+              ? (entry.subject ?? "")
               : null,
           variables: entry.variables,
         } satisfies CampaignSequencePortStep),

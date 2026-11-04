@@ -1,3 +1,4 @@
+import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
 import { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
@@ -43,6 +44,7 @@ import type {
   LinkedInImportRequestPort,
   LinkedInImportRunPort,
   SourcingReviewFacetsPort,
+  SourcingVersionRequirementLabelsPort,
   SourcingStatusPort,
   CandidateStagePort,
   RoleCandidatesPort,
@@ -58,6 +60,8 @@ import type {
   SourcingAnalysisPort,
   SourcingWorkspacePort,
   RoleSourcingActivationPort,
+  SourcingChatExaAdmission,
+  SourcingChatTurnEnvelopeStore,
   SourcingChatTurnPort,
   SourcingChecklistRescorePort,
   SourcingRunPort,
@@ -70,6 +74,7 @@ import type {
   CompanyBrainOutboxDispatchPort,
   CompanyBrainReadPort,
   CompanyBrainRecoveryPort,
+  CompanyCreationPort,
   CompanyDataUsePolicyPort,
   CompanyLogoPort,
   MemberAccessPort,
@@ -177,7 +182,12 @@ import { createCampaignSendingStateRepository } from "./campaign-sending-state-r
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
 import { createRoleSourcingActivationRepository } from "./role-sourcing-activation-repository.ts";
-import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
+import { createSourcingChatExaAdmission } from "./sourcing-chat-exa-admission.ts";
+import {
+  createSourcingChatTurnEnvelopeRepository,
+  createSourcingChatTurnRepository,
+} from "./sourcing-chat-turn-repository.ts";
+import { createSourcingExaRunRepository } from "./sourcing-exa-run-repository.ts";
 import {
   createSourcingRunRepository,
   type SourcingLabelSampleStore,
@@ -186,6 +196,8 @@ import {
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createLinkedInImportRepository } from "./linkedin-import-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
+import { createSourcingVersionRequirementLabelsRepository } from "./sourcing-version-requirement-labels-repository.ts";
+import { type SourcingExaRunStore } from "./sourcing-exa-run-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
 import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
 import { createRoleCandidatesRepository } from "./role-candidates-repository.ts";
@@ -362,16 +374,27 @@ export interface Database
     SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleSourcingActivationPort,
+    SourcingChatExaAdmission,
+    SourcingChatTurnEnvelopeStore,
     SourcingChatTurnPort,
     SourcingChecklistRescorePort,
     SourcingRunPort,
     SourcingRunScanPort,
+    Pick<
+      SourcingExaRunStore,
+      | "admitExaRequest"
+      | "ensureGlobalProviderConnectionId"
+      | "persistExaSourcingRunChunk"
+      | "recordExaRateCooldown"
+      | "settleExaSourcingRunPage"
+    >,
     LinkedInImportRequestPort,
     LinkedInImportReadPort,
     Omit<LinkedInImportRunPort, "persistSourcingRunChunk">,
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingReviewFacetsPort,
+    SourcingVersionRequirementLabelsPort,
     SourcingStatusPort,
     CandidateStagePort,
     RoleCandidatesPort,
@@ -384,6 +407,7 @@ export interface Database
     CompanyBrainOutboxDispatchPort,
     CompanyBrainReadPort,
     CompanyBrainRecoveryPort,
+    CompanyCreationPort,
     CompanyDataUsePolicyPort,
     CompanyLogoPort,
     MemberAccessPort,
@@ -750,6 +774,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const companyCreation = createCompanyCreationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const companyBrainRead = createCompanyBrainReadRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -798,6 +826,16 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const sourcingChatTurnEnvelope = createSourcingChatTurnEnvelopeRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingExaRun = createSourcingExaRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingChatExaAdmission =
+    createSourcingChatExaAdmission(sourcingExaRun);
   const sourcingRun = createSourcingRunRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -818,6 +856,11 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const sourcingVersionRequirementLabels =
+    createSourcingVersionRequirementLabelsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
   const sourcingStatus = createSourcingStatusRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -3554,6 +3597,72 @@ export function createDatabase(
       }
       return sourcingChatTurn.recordSourcingChatTurnProgress(...arguments_);
     },
+    claimSourcingChatTurnV2: async (
+      ...arguments_: Parameters<
+        SourcingChatTurnEnvelopeStore["claimSourcingChatTurnV2"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurnEnvelope.claimSourcingChatTurnV2(...arguments_);
+    },
+    completeSourcingChatTurnEnvelope: async (
+      ...arguments_: Parameters<
+        SourcingChatTurnEnvelopeStore["completeSourcingChatTurnEnvelope"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurnEnvelope.completeSourcingChatTurnEnvelope(
+        ...arguments_,
+      );
+    },
+    recordSourcingChatTurnSpend: async (
+      ...arguments_: Parameters<
+        SourcingChatTurnEnvelopeStore["recordSourcingChatTurnSpend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurnEnvelope.recordSourcingChatTurnSpend(
+        ...arguments_,
+      );
+    },
+    recordSourcingSystemTurn: async (
+      ...arguments_: Parameters<
+        SourcingChatTurnEnvelopeStore["recordSourcingSystemTurn"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatTurnEnvelope.recordSourcingSystemTurn(...arguments_);
+    },
+    admitExaCompanyLookup: async (
+      ...arguments_: Parameters<
+        SourcingChatExaAdmission["admitExaCompanyLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatExaAdmission.admitExaCompanyLookup(...arguments_);
+    },
+    recordExaCompanyLookupCooldown: async (
+      ...arguments_: Parameters<
+        SourcingChatExaAdmission["recordExaCompanyLookupCooldown"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingChatExaAdmission.recordExaCompanyLookupCooldown(
+        ...arguments_,
+      );
+    },
     requestSourcingRun: async (
       ...arguments_: Parameters<SourcingRunPort["requestSourcingRun"]>
     ) => {
@@ -3593,6 +3702,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
+    },
+    loadSourcingVersionRequirementLabels: async (
+      ...arguments_: Parameters<
+        SourcingVersionRequirementLabelsPort["loadSourcingVersionRequirementLabels"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingVersionRequirementLabels.loadSourcingVersionRequirementLabels(
+        ...arguments_,
+      );
     },
     loadSourcingStatus: async (
       ...arguments_: Parameters<SourcingStatusPort["loadSourcingStatus"]>
@@ -3734,6 +3853,50 @@ export function createDatabase(
       }
       return sourcingRun.deadLetterSourcingScan(...arguments_);
     },
+    admitExaRequest: async (
+      ...arguments_: Parameters<SourcingExaRunStore["admitExaRequest"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.admitExaRequest(...arguments_);
+    },
+    ensureGlobalProviderConnectionId: async (
+      ...arguments_: Parameters<
+        SourcingExaRunStore["ensureGlobalProviderConnectionId"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.ensureGlobalProviderConnectionId(...arguments_);
+    },
+    persistExaSourcingRunChunk: async (
+      ...arguments_: Parameters<
+        SourcingExaRunStore["persistExaSourcingRunChunk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.persistExaSourcingRunChunk(...arguments_);
+    },
+    recordExaRateCooldown: async (
+      ...arguments_: Parameters<SourcingExaRunStore["recordExaRateCooldown"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.recordExaRateCooldown(...arguments_);
+    },
+    settleExaSourcingRunPage: async (
+      ...arguments_: Parameters<SourcingExaRunStore["settleExaSourcingRunPage"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingExaRun.settleExaSourcingRunPage(...arguments_);
+    },
     requestLinkedInImport: async (
       ...arguments_: Parameters<
         LinkedInImportRequestPort["requestLinkedInImport"]
@@ -3747,6 +3910,14 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return linkedInImport.loadLinkedInImports(...arguments_);
+    },
+    loadLinkedInImportsByThread: async (
+      ...arguments_: Parameters<
+        LinkedInImportReadPort["loadLinkedInImportsByThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInImport.loadLinkedInImportsByThread(...arguments_);
     },
     loadLinkedInImportStatus: async (
       ...arguments_: Parameters<
@@ -4194,6 +4365,12 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return roleDashboard.updateRoleSchedulingUrl(...arguments_);
+    },
+    createCompany: async (
+      ...arguments_: Parameters<CompanyCreationPort["createCompany"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyCreation.createCompany(...arguments_);
     },
     startCompanyBrainGeneration: async (
       ...arguments_: Parameters<

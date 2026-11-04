@@ -641,12 +641,20 @@ async function insertDispatchFixture(
       [fixture.roleId, fixture.companyId, fixture.memberId],
     );
     await owner.query(
+      `insert into app.company_sending_domains (
+         id, company_id, domain_name, forwarding_domain
+       ) values (
+         $1::uuid, $2::uuid, $3::extensions.citext, 'https://client.example.invalid/'
+       )`,
+      [fixture.aggregateId, fixture.companyId, fixture.domainName],
+    );
+    await owner.query(
       `insert into app.sending_domains (
          id, company_id, role_id, domain_name, status, ordered_at,
-         created_by_member_id
+         created_by_member_id, company_sending_domain_id
        ) values (
          $1::uuid, $2::uuid, $3::uuid, $4::text, 'requested',
-         pg_catalog.transaction_timestamp(), $5::uuid
+         pg_catalog.transaction_timestamp(), $5::uuid, $1::uuid
        )`,
       [
         fixture.aggregateId,
@@ -872,7 +880,7 @@ async function removeDispatchFixture(
 
 interface ProviderConnectionRow {
   readonly id: string;
-  readonly provider: "instantly" | "crust";
+  readonly provider: "instantly" | "crust" | "exa";
   readonly last_error_code: string | null;
   readonly status: string;
   readonly has_admission_proof: boolean;
@@ -889,11 +897,11 @@ async function readGlobalConnections(
       `select id,provider::text,status::text,last_error_code,
        config_json ? 'contactEnrichmentAdmissionV1' as has_admission_proof,
        coalesce(config_json->'contactEnrichmentDiscoveryV1'->>'phase'='settled',false) as discovery_settled
-       from app.provider_connections where provider in ('instantly','crust')
+       from app.provider_connections where provider in ('instantly','crust','exa')
        and scope_type='global' and scope_key='global' order by provider`,
     );
     await owner.query("commit");
-    if (result.rows.length > 2) throw new Error(failureMessage);
+    if (result.rows.length > 3) throw new Error(failureMessage);
     return result.rows;
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
@@ -914,8 +922,9 @@ async function verifyReconcileRun(runId: string): Promise<void> {
     throw new Error(failureMessage);
 }
 
-/** Both canonical connections must be absent before this process starts the
- * provider-free cron. Cleanup runs only after its owned servers have stopped. */
+/** The global Instantly, Crust and Exa connections and the contact, Crust and
+ * Exa rate gates must be absent before this process starts the provider-free
+ * cron. Cleanup runs only after its owned servers have stopped. */
 async function openProviderReconcileFixture() {
   const prepared = prepareLocalSupabaseSession();
   if (!("session" in prepared)) throw new Error(failureMessage);
@@ -938,7 +947,8 @@ async function openProviderReconcileFixture() {
       await owner.query("set local role provena_migrator");
       const gate = await owner.query<{ count: string }>(
         `select ((select count(*) from app.enrichment_call_gate) +
-          (select count(*) from app.crust_token_rate_gate))::text as count`,
+          (select count(*) from app.crust_token_rate_gate) +
+          (select count(*) from app.exa_rate_gate))::text as count`,
       );
       if (gate.rows[0]?.count !== "0") throw new Error(failureMessage);
       await owner.query("commit");
@@ -966,10 +976,14 @@ async function openProviderReconcileFixture() {
       await verifyReconcileRun(await invokeFunction(reconcilerFunctionId));
       const rows = await readGlobalConnections(owner);
       for (const row of rows) observedIds.set(row.provider, row.id);
+      // The reconciler creates the Instantly and Crust rows only; the Exa row
+      // is created lazily by a scan or chat lookup, which this lane never
+      // runs, so one here is residue of another lane and a failure.
       if (
         rows.length !== 2 ||
         rows.some(
           (row) =>
+            row.provider === "exa" ||
             row.status !== "disconnected" ||
             row.last_error_code !== "provider_not_configured" ||
             row.has_admission_proof ||
@@ -1056,6 +1070,10 @@ async function openProviderReconcileFixture() {
               select 1 from app.enrichment_call_gate
               where permit_id is not null
             )`);
+          // The Exa gate is lazy too (admit_exa_request creates it). Remove
+          // only an idle singleton: no cooldown and no pacing still ahead.
+          await owner.query(`delete from app.exa_rate_gate where singleton
+            and cooldown_until is null and next_allowed_at<=clock_timestamp()`);
           // Health evaluation and Sending command recovery each own a fair
           // cursor even with no candidates. Both belong to this fixture's newly
           // created connection; remove only those idle cursors, and only a
@@ -1086,7 +1104,8 @@ async function openProviderReconcileFixture() {
               (select count(*) from app.audit_events where resource_type='provider_connection' and resource_id=any($1::uuid[])) +
               (select count(*) from app.integration_sync_cursors where provider_connection_id=any($1::uuid[])) +
               (select count(*) from app.enrichment_call_gate) +
-              (select count(*) from app.crust_token_rate_gate))::text as count`,
+              (select count(*) from app.crust_token_rate_gate) +
+              (select count(*) from app.exa_rate_gate))::text as count`,
             [ids],
           );
           if (residue.rows[0]?.count !== "0") throw new Error(failureMessage);
@@ -1602,7 +1621,9 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     // removes again in its own teardown.
     await verifySourcingChat();
     // Last: it creates, then fully removes, the same shared global Crust
-    // provider_connections row and crust_token_rate_gate singleton
+    // provider_connections row and crust_token_rate_gate singleton (the Exa
+    // row and exa_rate_gate singleton are removed by the testkit lanes that
+    // create them)
     // verifyEnrichment's own exclusivity proof and provider-reconcile-
     // preflight each require to be absent when they start. Running after
     // both also keeps verifyEnrichment's fixed-clock discovery-timing

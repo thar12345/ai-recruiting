@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { expectHydrated } from "./hydration";
 
 const decision = englishMessages.Product.Role.sourcing.results.decision;
 const approveDialog = decision.approveDialog;
@@ -26,6 +27,8 @@ export async function openApprovalDialog(
   page: Page,
   trigger: Locator,
 ): Promise<Locator> {
+  // The card is server-rendered; until it hydrates the click opens nothing.
+  await expectHydrated(trigger);
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: approveDialog.title });
   await expect(dialog).toBeVisible();
@@ -143,6 +146,7 @@ export async function rejectCandidate(
   standard: string,
 ): Promise<void> {
   const saved = nextDecisionResponse(page);
+  await expectHydrated(trigger);
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: rejection.title });
   await expect(dialog).toBeVisible();

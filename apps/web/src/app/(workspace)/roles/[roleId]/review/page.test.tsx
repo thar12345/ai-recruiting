@@ -29,38 +29,28 @@ function render(searchParams: Record<string, string | string[]>) {
 beforeEach(() => vi.clearAllMocks());
 
 describe("review route redirect", () => {
-  it.each<[string, Record<string, string | string[]>, string]>([
-    ["a run", { run }, `/roles/${roleId}/sourcing?run=${run}`],
+  it.each<[string, Record<string, string | string[]>]>([
+    ["no query", {}],
+    ["a run", { run }],
+    ["a run and a chat", { run, thread }],
     [
-      "an upper-case run with the old pass, candidate and cursor dropped",
-      {
-        run: run.toUpperCase(),
-        pass: "skipped",
-        candidate: thread,
-        after: thread,
-      },
-      `/roles/${roleId}/sourcing?run=${run}`,
+      "the old pass, candidate and cursor",
+      { run, pass: "skipped", candidate: thread, after: thread },
     ],
-    [
-      "a run and a chat",
-      { run, thread },
-      `/roles/${roleId}/sourcing?thread=${thread}&run=${run}`,
-    ],
-    [
-      "a run and a malformed chat",
-      { run, thread: "not-a-chat" },
-      `/roles/${roleId}/sourcing?run=${run}`,
-    ],
-    ["no run", {}, `/roles/${roleId}/sourcing`],
-    ["a malformed run", { run: "not-a-run" }, `/roles/${roleId}/sourcing`],
-    ["a repeated run", { run: [run, run] }, `/roles/${roleId}/sourcing`],
-  ])("lands %s on Sourcing", async (_name, searchParams, expected) => {
-    await expect(render(searchParams)).rejects.toThrow("NEXT_REDIRECT");
-    expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(expected);
-    expect(mocks.requireMember).toHaveBeenCalledOnce();
-  });
+    ["a malformed run", { run: "not-a-run" }],
+    ["a repeated run", { run: [run, run] }],
+  ])(
+    "lands %s on the Sourcing tab with no query",
+    async (_name, searchParams) => {
+      await expect(render(searchParams)).rejects.toThrow("NEXT_REDIRECT");
+      expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(
+        `/roles/${roleId}/sourcing`,
+      );
+      expect(mocks.requireMember).toHaveBeenCalledOnce();
+    },
+  );
 
-  it("requires a Member before reading the URL", async () => {
+  it("requires a Member before redirecting", async () => {
     mocks.requireMember.mockRejectedValueOnce(
       new Error("NEXT_REDIRECT /login"),
     );

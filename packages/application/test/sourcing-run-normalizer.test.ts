@@ -218,6 +218,9 @@ describe("normalizeSourcingSearchRow", () => {
               },
               { company_website: { url: "stripe.com" }, name: "Plaid" },
               { company_website: "javascript:alert(1)", name: "Brex" },
+              { company_website: "https://bit.ly/3xyz", name: "Shortened" },
+              { company_website: "careers.linkedin.com", name: "Job Board" },
+              { company_website: "https://linkedin.com", name: "LinkedIn" },
             ],
           },
         },
@@ -232,7 +235,14 @@ describe("normalizeSourcingSearchRow", () => {
         (entry) => entry.employerDomain,
       );
     expect(domains(profile.currentEmployment)).toEqual(["ramp.com"]);
-    expect(domains(profile.pastEmployment)).toEqual([null, null, null]);
+    expect(domains(profile.pastEmployment)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      "linkedin.com",
+    ]);
     expect(JSON.stringify(profile)).not.toContain("company_website");
     const modelInput = JSON.stringify(toModelPreviewSample(profile));
     expect(modelInput).not.toContain("employerDomain");

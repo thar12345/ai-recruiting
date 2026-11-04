@@ -17,11 +17,35 @@ export type LoadRoleCandidatesCommand = CandidateStageActor &
     state: CandidatePipelineState | null;
   }>;
 
+/** The sourcing runs that name a chat; a CSV import names none. */
+export const roleCandidateFoundBySources = [
+  "crust_search",
+  "linkedin_url_import",
+  "exa_search",
+] as const;
+
+export type RoleCandidateFoundBySource =
+  (typeof roleCandidateFoundBySources)[number];
+
+/**
+ * The chat (thread) of the earliest kept sourcing run that holds the
+ * candidacy. The chat is named, not the run, because a chat may run several
+ * times. Null when no kept run names a chat, as for a CSV import.
+ */
+export type RoleCandidateFoundBy = Readonly<{
+  source: RoleCandidateFoundBySource;
+  threadId: string;
+  threadNumber: number;
+  /** Null while the chat is untitled. */
+  title: string | null;
+}>;
+
 export type RoleCandidateRow = Readonly<{
   candidacyId: string;
   currentCompanyName: string | null;
   currentState: CandidatePipelineState;
   currentTitle: string | null;
+  foundBy: RoleCandidateFoundBy | null;
   fullName: string;
   /** True when a campaign membership of the candidacy is LinkedIn only. */
   linkedinOnly: boolean;
@@ -97,6 +121,7 @@ export type RoleCandidateDetail = Readonly<{
   currentCompanyName: string | null;
   currentState: CandidatePipelineState;
   currentTitle: string | null;
+  foundBy: RoleCandidateFoundBy | null;
   fullName: string;
   headline: string | null;
   /** Oldest first; the last event is the current state. */

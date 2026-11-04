@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  sourcingChecklistEvidenceV6Schema,
+  sourcingChecklistEvidenceV7Schema,
   sourcingSearchSpecSchema,
   type SourcingChecklistSpec,
 } from "@provena/contracts";
@@ -133,6 +133,8 @@ const passingEmployer = {
 function facts(): CompanyFactsView {
   return {
     acquisitionStatus: null,
+    description: null,
+    descriptionObservedAt: null,
     fundingRounds: [],
     growthPctTwelveMonthToday: 80,
     headcountTotal: null,
@@ -141,7 +143,8 @@ function facts(): CompanyFactsView {
     ipoOn: null,
     lastFundraiseOn: null,
     lastRoundType: null,
-    providerCompanyId: RAMP,
+    provider: "crust",
+    providerCompanyId: String(RAMP),
     snapshotObservedAt: "2025-12-01T00:00:00.000Z",
     totalInvestmentUsd: null,
     yearFounded: 2015,
@@ -152,7 +155,7 @@ function only(rules: readonly Record<string, unknown>[], definitions = []) {
   const [result] = evaluateSourcingChecklist(
     spec(rules, definitions),
     [row()],
-    { asOfDateUtc, companyFacts: new Map([[RAMP, facts()]]) },
+    { asOfDateUtc, companyFacts: new Map([[String(RAMP), facts()]]) },
   );
   return result!;
 }
@@ -164,13 +167,13 @@ describe("new predicate kinds read as unverified (PRO-308)", () => {
   ])("$kind alone is unverified with all-null v6 evidence", (rule) => {
     const result = only([passingEmployer, rule]);
     const evidence = result.checklistEvidence;
-    expect(evidence.schemaVersion).toBe(6);
+    expect(evidence.schemaVersion).toBe(7);
     const entry = evidence.requirements[1]!;
     expect(entry.status).toBe("unverified");
     expect(entry.closeness).toBeNull();
     expect(entry.evidence).toEqual(allNullDetail);
     expect(result.band).toBe("near_miss");
-    expect(sourcingChecklistEvidenceV6Schema.safeParse(evidence).success).toBe(
+    expect(sourcingChecklistEvidenceV7Schema.safeParse(evidence).success).toBe(
       true,
     );
   });
@@ -219,7 +222,7 @@ describe("company stage, size and minimum stint (PRO-311)", () => {
       [row()],
       {
         asOfDateUtc,
-        companyFacts: new Map([[RAMP, { ...facts(), ...overrides }]]),
+        companyFacts: new Map([[String(RAMP), { ...facts(), ...overrides }]]),
       },
     );
     return result!.checklistEvidence.requirements[0]!;
@@ -289,7 +292,7 @@ describe("company stage, size and minimum stint (PRO-311)", () => {
       {
         asOfDateUtc,
         companyFacts: new Map([
-          [RAMP, { ...facts(), acquisitionStatus: "acquired" }],
+          [String(RAMP), { ...facts(), acquisitionStatus: "acquired" }],
         ]),
       },
     );
@@ -304,11 +307,13 @@ describe("company stage, size and minimum stint (PRO-311)", () => {
       [row()],
       {
         asOfDateUtc,
-        companyFacts: new Map([[RAMP, { ...facts(), headcountTotal: 50 }]]),
+        companyFacts: new Map([
+          [String(RAMP), { ...facts(), headcountTotal: 50 }],
+        ]),
       },
     );
     expect(
-      sourcingChecklistEvidenceV6Schema.safeParse(result!.checklistEvidence)
+      sourcingChecklistEvidenceV7Schema.safeParse(result!.checklistEvidence)
         .success,
     ).toBe(true);
   });
@@ -341,7 +346,7 @@ describe("raised within (PRO-317)", () => {
       [row()],
       {
         asOfDateUtc,
-        companyFacts: new Map([[RAMP, { ...facts(), ...overrides }]]),
+        companyFacts: new Map([[String(RAMP), { ...facts(), ...overrides }]]),
       },
     );
     return result!;
@@ -357,7 +362,7 @@ describe("raised within (PRO-317)", () => {
     expect(entry.evidence.stageMeasured).toBeNull();
     expect(entry.evidence.companyHeadcount).toBeNull();
     expect(
-      sourcingChecklistEvidenceV6Schema.safeParse(result.checklistEvidence)
+      sourcingChecklistEvidenceV7Schema.safeParse(result.checklistEvidence)
         .success,
     ).toBe(true);
   });
@@ -428,10 +433,14 @@ describe("raised within (PRO-317)", () => {
       {
         asOfDateUtc,
         companyFacts: new Map([
-          [RAMP, { ...facts(), ...seriesC("2023-06-01") }],
+          [String(RAMP), { ...facts(), ...seriesC("2023-06-01") }],
           [
-            BREX,
-            { ...facts(), ...seriesC("2025-09-01"), providerCompanyId: BREX },
+            String(BREX),
+            {
+              ...facts(),
+              ...seriesC("2025-09-01"),
+              providerCompanyId: String(BREX),
+            },
           ],
         ]),
       },
@@ -510,7 +519,7 @@ describe("raised within (PRO-317)", () => {
       {
         asOfDateUtc,
         companyFacts: new Map([
-          [RAMP, { ...facts(), ...seriesC("2023-06-01") }],
+          [String(RAMP), { ...facts(), ...seriesC("2023-06-01") }],
         ]),
       },
     );
@@ -547,11 +556,11 @@ describe("a spec with every new predicate parses, compiles and evaluates unverif
 
     const [result] = evaluateSourcingChecklist(full, [row()], {
       asOfDateUtc,
-      companyFacts: new Map([[RAMP, facts()]]),
+      companyFacts: new Map([[String(RAMP), facts()]]),
     });
     expect(
       result!.checklistEvidence.requirements.map((entry) => entry.status),
     ).toEqual(["near", "unverified", "unverified", "unverified"]);
-    expect(result!.checklistEvidence.schemaVersion).toBe(6);
+    expect(result!.checklistEvidence.schemaVersion).toBe(7);
   });
 });

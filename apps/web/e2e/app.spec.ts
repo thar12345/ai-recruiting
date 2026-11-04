@@ -255,7 +255,7 @@ test.describe("application shell", () => {
     ).toBeHidden();
   });
 
-  test("exposes state seams for review decisions and the Sourcing tab", async ({
+  test("exposes state seams for the Sourcing tab", async ({
     page,
     syntheticSession,
   }) => {
@@ -265,43 +265,30 @@ test.describe("application shell", () => {
     );
 
     await page.goto(`/roles/${storedRole.roleId}/sourcing`);
+    // A Role with no stored strategy shows the chat's empty state rather than
+    // sample chips. This Role's Brain is not approved, so the composer stays
+    // closed with a named reason, and the chat list still offers a new persona.
     await expect(
       page.getByRole("heading", {
-        name: role.sourcing.chat.title,
+        name: role.sourcing.chat.emptyTitle,
         exact: true,
       }),
     ).toBeVisible();
-    // A Role with no stored strategy shows an honest empty state rather than
-    // sample chips. This Role's Brain is not approved, so chat stays closed
-    // with a named reason; approval and running a search remain disabled,
-    // honest surfaces until F5 and F6 land.
+    await expect(
+      page.getByLabel(role.sourcing.chat.inputLabel, { exact: true }),
+    ).toBeDisabled();
     await expect(
       page.getByText(role.sourcing.chat.notEditableBrainNotApproved, {
         exact: true,
       }),
     ).toBeVisible();
     await expect(
-      page.getByText(role.sourcing.strategy.filtersEmptyDescription, {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", {
-        name: role.sourcing.approval.approve,
-        exact: true,
-      }),
-    ).toBeDisabled();
-    await expect(
-      page.getByRole("button", {
-        name: role.sourcing.footer.runSearch,
-        exact: true,
-      }),
-    ).toBeDisabled();
-    await page
-      .getByRole("tab", { name: new RegExp(role.sourcing.strategy.rankingTab) })
-      .click();
-    await expect(
-      page.getByText(role.sourcing.strategy.rankingEmpty, { exact: true }),
+      page
+        .getByRole("navigation", {
+          exact: true,
+          name: role.sourcing.threads.navLabel,
+        })
+        .getByRole("button", { exact: true, name: role.sourcing.threads.new }),
     ).toBeVisible();
   });
 

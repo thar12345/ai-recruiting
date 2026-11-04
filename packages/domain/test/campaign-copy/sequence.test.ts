@@ -89,20 +89,20 @@ describe("validateCampaignSequenceShape", () => {
     ]);
   });
 
-  it("requires a subject on the first step and forbids one on a follow-up", () => {
+  it("permits a blank first subject and forbids one on a follow-up", () => {
     expect(
       validateCampaignSequenceShape([step(0, "  "), step(3, "Re: mine")]),
-    ).toStrictEqual([
-      { code: "subject_missing", stepNumber: 1 },
-      { code: "follow_up_has_subject", stepNumber: 2 },
-    ]);
+    ).toStrictEqual([{ code: "follow_up_has_subject", stepNumber: 2 }]);
   });
 
-  it("names the step the day offsets made first, not the array's first", () => {
-    expect(
-      validateCampaignSequenceShape([step(3, null), step(0, null)]),
-    ).toStrictEqual([{ code: "subject_missing", stepNumber: 1 }]);
-  });
+  it.each([null, "", "   "])(
+    "accepts first subject %j regardless of array order",
+    (subject) => {
+      expect(
+        validateCampaignSequenceShape([step(3, null), step(0, subject)]),
+      ).toStrictEqual([]);
+    },
+  );
 
   it("bounds the subject", () => {
     const subject = "a".repeat(campaignSubjectMaximumCharacters + 1);

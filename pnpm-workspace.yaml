@@ -17,7 +17,7 @@ allowBuilds:
 overrides:
   # Keep transitive runtime and tooling packages above their audited floors.
   # The October 2026 advisories reach the lockfile through Next, Inngest,
-  # Sentry, Pino, and the shadcn CLI.
+  # Sentry, and Pino.
   sharp: "0.35.5"
   source-map-js: "1.2.2"
   proxy-addr: "2.0.8"
@@ -33,17 +33,16 @@ overrides:
   # hono below 4.13.7 renders plain strings unescaped in a jsx boundary
   # (GHSA-hxh3-vqpv-xpqv), and below 4.13.11 serveStatic decodes the request
   # path twice (GHSA-5r4p-p66f-jhc7); it reaches the lockfile through the
-  # Inngest SDK and the shadcn CLI's MCP SDK.
+  # Inngest SDK.
   hono: "4.13.11"
   # Prisma 7.10 pins a version affected by GHSA-ggr8-5vv4-36mx.
   "@prisma/config@7.10.0>deepmerge-ts": "8.0.2"
   # Prisma 7.10 bundles a MySQL driver affected by GHSA-3f6p-5ww8-9rcr. Provena is
   # PostgreSQL-only and never loads it, but the audit gate reads the lockfile.
   "prisma@7.10.0>mysql2": "3.24.2"
-  # Express 5.2 and its body parser pin a qs affected by GHSA-x5fp-wj9c-mxmx and
-  # GHSA-4mjr-xmp4-gh2g. Express reaches the lockfile only through the shadcn CLI
-  # and the Inngest SDK; no Provena code serves an HTTP request through it.
-  "express@5.2.1>qs": "6.16.0"
+  # Express 5.2 pins qs below the fix for GHSA-6pq8-jhm2-2vcw.
+  # Express reaches the lockfile through Inngest; Provena does not serve requests through it.
+  "express@5.2.1>qs": "6.16.1"
   # GHSA-27r3-jxmh-p828 fixes compressed-body trailing-byte handling.
   "body-parser@>=2.0.0 <2.4.0": "2.4.0"
   # Keep URI normalization and HTTP response parsing patched for the
@@ -61,6 +60,13 @@ overrides:
   "brace-expansion@>=2.0.0 <2.1.7": "2.1.7"
   "brace-expansion@>=4.0.0 <5.0.12": "5.0.12"
   "@grpc/grpc-js@>=1.14.0 <1.14.5": "1.14.5"
+  # Inngest's host metrics pull systeminformation below the fixes for
+  # GHSA-3f7j-7jwc-fxfj, GHSA-7648-jmwf-vw7j, and GHSA-4vjg-vx72-qq4g.
+  "systeminformation@>=5.0.0 <5.33.16": "5.33.16"
+  # GHSA-3g3m-2fjr-6pw4 fixes traversal continuing after cancellation.
+  "glob@>=9.0.0 <14.0.2": "14.0.2"
+  # GHSA-g3hv-75wg-m249 fixes optimizer amplification in modern minimatch.
+  "minimatch@>=9.0.0 <11.0.1": "11.0.1"
   # The Playwright MCP server ships against a prerelease Playwright with its own
   # Chromium build. Pinning it to the browser suite's Playwright lets agents drive
   # the Chromium that `pnpm test:e2e:install` already installs.
@@ -71,9 +77,14 @@ auditConfig:
   ignoreGhsas:
     # braces 3.0.3 is the newest release and GHSA-vfj7-8cjw-p6xm names no
     # patched version. It reaches the lockfile only through micromatch in
-    # eslint-config-next's fast-glob and the shadcn CLI's ts-morph: development
-    # tooling that never runs on a request path.
+    # eslint-config-next's fast-glob, development tooling that never runs on a request path.
     - GHSA-vfj7-8cjw-p6xm
+    # The pinned minimatch 3.1.5 used by ESLint/plugins has no optimizationLevel
+    # or firstPhasePreProcess path described by GHSA-g3hv-75wg-m249:
+    # https://github.com/isaacs/minimatch/blob/v3.1.5/minimatch.js
+    # dependency-audit-contract.test.ts permits only that exact legacy version
+    # or patched modern versions, preserving the legacy callable API.
+    - GHSA-g3hv-75wg-m249
 
 minimumReleaseAgeExclude:
   - "@next/env@16.4.1"

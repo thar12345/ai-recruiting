@@ -131,6 +131,8 @@ values (
   'America/New_York',
   '00000000-0000-4000-8000-000000002911'
 );
+update app.companies set primary_domain = slug::text || '.example.test' where primary_domain is null;
+
 
 -- One Role per state the launch command distinguishes, so no assertion has to
 -- undo another one's setup.
@@ -537,10 +539,7 @@ select is(
   'one step is not a sequence'
 );
 
--- Version 3 held a first step whose subject was whitespace, and reached the
--- gate as unsendable. Since 20260904100000 that row cannot be written at all,
--- so the coverage moves to the constraint that stops it. The gate still counts
--- the subject: neither check alone is trusted with a launch.
+-- An empty string deliberately means no subject; a null first subject is malformed.
 select throws_ok(
   $$insert into app.campaign_steps (
       campaign_version_id, position, day_offset,
@@ -548,11 +547,11 @@ select throws_ok(
     )
     values (
       '00000000-0000-4000-8000-0000000029a3', 1, 0,
-      '   ', '<p>Opening with nothing in the subject line.</p>', '{}'::jsonb
+      null, '<p>Opening with nothing in the subject line.</p>', '{}'::jsonb
     )$$,
   '23514',
   null,
-  'a blank opening subject cannot be written, so the gate never sees one'
+  'a null opening subject cannot be written; blank subjects use an empty string'
 );
 
 update app.campaigns

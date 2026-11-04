@@ -61,23 +61,23 @@ insert into app.company_facts (
   provider_company_id, name, year_founded, headcount_total, last_round_type,
   last_fundraise_on, snapshot_observed_at, history_status
 ) values
-  (181001, 'Synthetic Stage Co', 2019, 180, 'series_c', '2024-06-01',
+  ('181001', 'Synthetic Stage Co', 2019, 180, 'series_c', '2024-06-01',
    pg_catalog.transaction_timestamp(), 'complete'),
-  (181002, 'Synthetic Snapshot Co', 2020, 40, 'seed', '2022-03-15',
+  ('181002', 'Synthetic Snapshot Co', 2020, 40, 'seed', '2022-03-15',
    pg_catalog.transaction_timestamp(), 'none'),
-  (181003, null, null, null, null, null,
+  ('181003', null, null, null, null, null,
    pg_catalog.transaction_timestamp(), 'none');
 
 insert into app.company_funding_rounds (
   provider_company_id, announced_on, round_type, amount_usd
 ) values
-  (181001, '2023-02-15', 'series_c', 40000000),
-  (181001, '2021-05-15', 'series_b', null),
-  (181001, '2021-05-15', 'series_a', 8000000);
+  ('181001', '2023-02-15', 'series_c', 40000000),
+  ('181001', '2021-05-15', 'series_b', null),
+  ('181001', '2021-05-15', 'series_a', 8000000);
 
 insert into app.company_headcount_history (
   provider_company_id, observed_on, headcount
-) values (181001, '2023-02-13', 120);
+) values ('181001', '2023-02-13', 120);
 
 reset role;
 
@@ -180,15 +180,15 @@ set local role provena_migrator;
 insert into app.company_facts (
   provider_company_id, name, snapshot_observed_at
 ) values
-  (181010, null, pg_catalog.transaction_timestamp()),
-  (181011, 'Synthetic Named Co', pg_catalog.transaction_timestamp());
+  ('181010', null, pg_catalog.transaction_timestamp()),
+  ('181011', 'Synthetic Named Co', pg_catalog.transaction_timestamp());
 
 update app.company_facts
 set snapshot_observed_at = least(
       snapshot_observed_at,
       pg_catalog.transaction_timestamp() - interval '31 days'
     )
-where provider_company_id in (181010, 181011)
+where provider_company_id in ('181010', '181011')
   and snapshot_observed_at is not null
   and name is null
   and headcount_total is null
@@ -198,9 +198,9 @@ where provider_company_id in (181010, 181011)
 reset role;
 
 select ok(
-  (select snapshot_observed_at from app.company_facts where provider_company_id = 181010)
+  (select snapshot_observed_at from app.company_facts where provider_company_id = '181010')
     < pg_catalog.transaction_timestamp() - interval '30 days'
-  and (select snapshot_observed_at from app.company_facts where provider_company_id = 181011)
+  and (select snapshot_observed_at from app.company_facts where provider_company_id = '181011')
     >= pg_catalog.transaction_timestamp(),
   'the ageing statement backdates only snapshots with none of the four fields'
 );
@@ -260,7 +260,7 @@ from private.load_company_facts(array[181020]::bigint[]) as loaded
 reset role;
 
 select is(:'written_snapshots'::integer, 1, 'record_company_fact_snapshots writes the snapshot');
-select is((select logo_url from app.company_facts where provider_company_id=181020),'https://media.example.invalid/company.jpg','company snapshots retain the provider logo');
+select is((select logo_url from app.company_facts where provider_company_id='181020'),'https://media.example.invalid/company.jpg','company snapshots retain the provider logo');
 
 select is(:'written_history'::text, 'recorded', 'record_company_history writes the history and the round');
 

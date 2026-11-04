@@ -18,11 +18,13 @@ const copy = englishMessages.Product.Role.candidates;
 const detailCopy = copy.detail;
 const roleId = "11111111-1111-4111-8111-111111111111";
 const candidacyId = "00000000-0000-4000-8000-000000000001";
+const threadId = "22222222-2222-4222-8222-222222222222";
 
 const row: CandidateRowView = {
   candidacyId,
   currentCompanyName: "Northwind",
   currentTitle: "Staff Engineer",
+  foundBy: { kind: "chat", threadId, title: "SDRs from competitors" },
   fullName: "Ada Pipeline",
   linkedinOnly: false,
   score: 87.5,
@@ -46,6 +48,12 @@ const body = (overrides: Partial<DetailBody> = {}): DetailBody => ({
   currentCompanyName: "Northwind",
   currentState: "cpl_approved",
   currentTitle: "Staff Engineer",
+  foundBy: {
+    source: "crust_search",
+    threadId,
+    threadNumber: 2,
+    title: "SDRs from competitors",
+  },
   fullName: "Ada Pipeline",
   headline: "Builds distributed systems",
   history: [
@@ -155,6 +163,60 @@ describe("CandidateDetailSheet", () => {
       }),
     ).toBeNull();
   });
+
+  it("names the chat that found the candidate, as a link, before and after the detail loads", async () => {
+    fetchMock.mockImplementation(() => new Promise(() => undefined));
+    const { dialog } = await renderSheet();
+
+    const link = within(dialog).getByRole("link", {
+      name: "SDRs from competitors",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?thread=${threadId}`,
+    );
+    expect(within(dialog).getByText(copy.foundBy.column)).toBeVisible();
+  });
+
+  it("keeps the found-by line once the detail has loaded", async () => {
+    const { dialog } = await renderSheet();
+
+    expect(
+      within(dialog).getByRole("link", { name: "SDRs from competitors" }),
+    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+  });
+
+  it.each([
+    ["no search found it", null, copy.foundBy.none],
+    [
+      "an import with no chat title found it",
+      {
+        source: "linkedin_url_import" as const,
+        threadId,
+        threadNumber: 4,
+        title: null,
+      },
+      copy.foundBy.import,
+    ],
+  ])(
+    "says so in words, with no link, when %s",
+    async (_name, foundBy, words) => {
+      respondWith(body({ foundBy }));
+      const { dialog } = await renderSheet({
+        row: {
+          ...row,
+          foundBy: foundBy === null ? { kind: "none" } : { kind: "import" },
+        },
+      });
+
+      expect(within(dialog).getByText(words)).toBeVisible();
+      expect(
+        within(dialog)
+          .queryAllByRole("link")
+          .filter((link) => link.getAttribute("href")?.includes("/sourcing")),
+      ).toHaveLength(0);
+    },
+  );
 
   it("has only a generic title while a candidate that is not on the page loads", async () => {
     fetchMock.mockImplementation(() => new Promise(() => undefined));

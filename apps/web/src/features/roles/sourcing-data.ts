@@ -1,6 +1,10 @@
 import "server-only";
 
-import { loadSourcingWorkspace } from "@provena/application";
+import {
+  loadSourcingRunResultsPage,
+  loadSourcingWorkspace,
+  loadUnfinishedCandidateReviewRuns,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { cache } from "react";
@@ -97,6 +101,110 @@ export const readSourcingWorkspace = cache(async function readSourcingWorkspace(
   }
 });
 
+/**
+ * PRO-488. The evaluation job the scoring repair names, read only for a run
+ * that failed scoring: the repair door refuses a request that does not name
+ * the run's latest evaluation job, so the Member's Try again carries the one
+ * the page shows. Any failure to read it is null, and the door then refuses
+ * the repair honestly rather than acting on a guess.
+ */
+async function readEvaluationJobId(
+  roleId: string,
+  strategyId: string,
+  runId: string,
+): Promise<string | null> {
+  const actor = await requireActiveMember();
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
+    });
+    const result = await loadSourcingRunResultsPage(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      band: "all",
+      company: null,
+      page: 1,
+      pageSize: 25,
+      review: "all",
+      roleId,
+      runId,
+      score: "all",
+      strategyId,
+      tier: "all",
+    });
+    await database.close();
+    return result.ok ? result.run.evaluationJobId : null;
+  } catch {
+    await database?.close().catch(() => undefined);
+    return null;
+  }
+}
+
+/** An earlier search of a chat with candidates left to decide. */
+export type EarlierCardsRun = Readonly<{
+  runId: string;
+  runNumber: number;
+  undecidedCount: number;
+}>;
+
+/** The most pages of the Role's unfinished searches one render reads: the door
+ * lists the whole Role newest first, so a chat's earlier searches are filtered
+ * from it, and a Role with many other chats' searches does not cost more. */
+const maximumUnfinishedPages = 4;
+
+/**
+ * The chat's earlier completed searches that still have candidates to decide,
+ * through the unfinished-reviews door: it lists a Role's completed searches with
+ * an undecided, decidable candidate, newest first, and leaves out one a newer
+ * search carried forward. Read once per request and chat. A failed read is none:
+ * the newest search's cards do not depend on it.
+ */
+export const readEarlierCardRuns = cache(async function readEarlierCardRuns(
+  roleId: string,
+  strategyId: string,
+): Promise<readonly EarlierCardsRun[]> {
+  const actor = await requireActiveMember();
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
+    });
+    const found: EarlierCardsRun[] = [];
+    let before: number | null = null;
+    for (let page = 0; page < maximumUnfinishedPages; page += 1) {
+      const outcome = await loadUnfinishedCandidateReviewRuns(database, {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        beforeRunNumber: before,
+        limit: 25,
+        roleId,
+      });
+      if (outcome.outcome !== "loaded") return [];
+      for (const run of outcome.runs) {
+        if (run.strategyId !== strategyId) continue;
+        found.push(
+          Object.freeze({
+            runId: run.runId,
+            runNumber: run.runNumber,
+            undecidedCount: run.pendingCount + run.skippedCount,
+          }),
+        );
+      }
+      const last = outcome.runs.at(-1);
+      if (!outcome.hasMore || last === undefined) break;
+      before = last.runNumber;
+    }
+    return Object.freeze(found);
+  } catch {
+    return [];
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+});
+
 export type SourcingWorkspaceData =
   | Readonly<{ status: "ready"; view: SourcingWorkspaceView }>
   | Readonly<{ status: "not_found" }>
@@ -120,10 +228,27 @@ export async function loadSourcingWorkspaceData(
   if (read.status === "failed") return Object.freeze({ status: "unavailable" });
   if (!read.result.ok) return Object.freeze({ status: "not_found" });
 
+  const snapshot = read.result.snapshot;
+  const evaluationJobId =
+    snapshot.latestRun?.failureCode === "sourcing_scoring_incomplete" &&
+    snapshot.strategyId !== null
+      ? await readEvaluationJobId(
+          roleId,
+          snapshot.strategyId,
+          snapshot.latestRun.id,
+        )
+      : null;
+  const earlierRuns =
+    snapshot.strategyId === null
+      ? []
+      : await readEarlierCardRuns(roleId, snapshot.strategyId);
+
   try {
     return Object.freeze({
       status: "ready",
-      view: toSourcingWorkspaceView(read.result.snapshot, roleId, {
+      view: toSourcingWorkspaceView(snapshot, roleId, {
+        earlierRuns,
+        evaluationJobId,
         threadNotFound: read.threadNotFound,
       }),
     });

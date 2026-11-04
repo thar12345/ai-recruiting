@@ -286,7 +286,10 @@ function mapStep(value: unknown, position: number): CampaignStepSnapshot {
     position: readPosition,
     subject:
       readPosition === 1
-        ? readText(value.subject, maximumSubjectLength)
+        ? typeof value.subject === "string" &&
+          value.subject.length <= maximumSubjectLength
+          ? value.subject
+          : fail()
         : value.subject === null
           ? null
           : fail(),

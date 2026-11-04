@@ -12,7 +12,7 @@ import {
 import {
   sourcingChecklistSpecJsonSchema,
   sourcingChecklistSpecSchema,
-  sourcingSearchSpecSchema,
+  sourcingCrustSearchSpecSchema,
 } from "./sourcing-checklist.ts";
 
 /**
@@ -34,6 +34,9 @@ export const sourcingResolveKinds = Object.freeze([
 ] as const);
 export type SourcingResolveKind = (typeof sourcingResolveKinds)[number];
 
+/**
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
+ */
 export const resolveToolName = "resolve" as const;
 
 const maximumResolveQueriesPerCall = 10;
@@ -52,6 +55,9 @@ const resolveQuerySchema = z
       "A resolve query must be trim-stable NFC, control-free, pipe-free, and at most 200 code points.",
   });
 
+/**
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
+ */
 export const resolveToolArgumentsSchema = z
   .object({
     kind: z.enum(sourcingResolveKinds),
@@ -70,6 +76,8 @@ export type ResolveToolArguments = z.infer<typeof resolveToolArgumentsSchema>;
  * `additionalProperties: false`, every property in `required`, no
  * `uniqueItems` (OpenAI strict rejects it; duplicate queries are a harmless,
  * de-duplicated no-op for the tool executor rather than a refusal).
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const resolveToolJsonSchema = Object.freeze({
   additionalProperties: false,
@@ -94,6 +102,9 @@ export const resolveToolJsonSchema = Object.freeze({
  * enforces both in code, independently of whatever the model or the OpenAI
  * adapter's own `max_tool_calls` would otherwise allow. */
 export const sourcingChatToolMaximumCallsPerTurn = 8 as const;
+/** The search-provider agent's own per-turn budget: ten company lookups and two
+ * hosted web searches. The SQL progress door holds the same bound. */
+export const sourcingChatToolMaximumCallsPerTurnV6 = 12 as const;
 export const sourcingChatToolMaximumQueriesPerTurn = 25 as const;
 
 /**
@@ -103,6 +114,8 @@ export const sourcingChatToolMaximumQueriesPerTurn = 25 as const;
  * the agent can test a draft spec against the real dataset -- how many people
  * match, the provider's own zero-result `remarks`, and a handful of real
  * sample profiles -- and repair it in the same turn rather than guessing.
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const previewPeopleToolName = "preview_people" as const;
 
@@ -111,6 +124,9 @@ export const sourcingChatToolMaximumPreviewsPerTurn = 3 as const;
 const minimumPreviewSample = 1;
 const maximumPreviewSample = 10;
 
+/**
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
+ */
 export const previewPeopleToolArgumentsSchema = z
   .object({
     sample: z
@@ -118,7 +134,7 @@ export const previewPeopleToolArgumentsSchema = z
       .int()
       .min(minimumPreviewSample)
       .max(maximumPreviewSample),
-    spec: sourcingSearchSpecSchema,
+    spec: sourcingCrustSearchSpecSchema,
   })
   .strict();
 
@@ -134,6 +150,8 @@ export type PreviewPeopleToolArguments = z.infer<
  * how deep `spec` is nested, so promoting the shared `$defs` here is enough.
  * `additionalProperties: false`, every property in `required`, no
  * `uniqueItems` -- the same conventions `resolveToolJsonSchema` follows.
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const previewPeopleToolJsonSchema = Object.freeze({
   $defs: sourcingSearchSpecJsonSchema.$defs,
@@ -228,6 +246,8 @@ export type SourcingChatTurnPreview = z.infer<
  * owner's standing decision for that outcome, this tool ships as
  * `explore_values(field, query)` with no `scope` argument rather than one
  * that might silently do nothing.
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const exploreValuesToolName = "explore_values" as const;
 
@@ -273,6 +293,8 @@ export type SourcingExplorableFieldKey =
  * the model may legally name any catalog field, and a non-explorable one is
  * refused by the tool executor as a readable `unsupported_field` status with
  * no provider call, never a schema-level tool-call failure.
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const exploreValuesToolArgumentsSchema = z
   .object({
@@ -298,6 +320,8 @@ export type ExploreValuesToolArguments = z.infer<
  * following `resolveToolJsonSchema`'s conventions: `additionalProperties:
  * false`, every property in `required`, and `query`'s nullability expressed
  * as an OpenAI-strict-compatible `type` union rather than `anyOf`.
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const exploreValuesToolJsonSchema = Object.freeze({
   additionalProperties: false,
@@ -330,6 +354,8 @@ export const exploreValuesToolJsonSchema = Object.freeze({
  * (`sourcing-search-spec.ts`'s `maximumFilterValues`) independently of this
  * tool, so 25 is the largest result the model could ever turn into one
  * prunable filter without a spec-schema change.
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const findCompaniesToolName = "find_companies" as const;
 
@@ -391,6 +417,9 @@ export type FindCompaniesToolFilter = z.infer<
   typeof findCompaniesToolFilterSchema
 >;
 
+/**
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
+ */
 export const findCompaniesToolArgumentsSchema = z
   .object({
     filters: z
@@ -410,6 +439,8 @@ export type FindCompaniesToolArguments = z.infer<
  * following `previewPeopleToolJsonSchema`'s and `exploreValuesToolJsonSchema`'s
  * conventions: `additionalProperties: false`, every property in `required`,
  * nullability as a `type` union rather than `anyOf`, no `uniqueItems`.
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const findCompaniesToolJsonSchema = Object.freeze({
   additionalProperties: false,
@@ -454,6 +485,62 @@ export const findCompaniesToolJsonSchema = Object.freeze({
     },
   },
   required: ["filters", "limit"],
+  type: "object",
+} as const);
+
+/**
+ * The search-provider agent's company tool, `company_lookup(query, numResults)`:
+ * one company search the tool executor runs on the model's behalf, at most
+ * `sourcingChatToolMaximumCompanyLookupsPerTurn` times per turn. It replaces
+ * `resolve`, `explore_values`, `preview_people`, `estimate_checklist` and
+ * `find_companies`, which stay exported for reading old turns.
+ */
+export const companyLookupToolName = "company_lookup" as const;
+
+export const sourcingChatToolMaximumCompanyLookupsPerTurn = 10 as const;
+
+const maximumCompanyLookupQueryLength = 200;
+const maximumCompanyLookupResults = 10;
+
+export const companyLookupToolArgumentsSchema = z
+  .object({
+    query: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumCompanyLookupQueryLength)
+      .refine(isCanonicalWireLiteral, {
+        message:
+          "A company_lookup query must be trim-stable NFC, control-free, pipe-free, and at most 200 code points.",
+      }),
+    numResults: z.number().int().min(1).max(maximumCompanyLookupResults),
+  })
+  .strict();
+
+export type CompanyLookupToolArguments = z.infer<
+  typeof companyLookupToolArgumentsSchema
+>;
+
+/**
+ * Hand-written strict JSON Schema for the `company_lookup` function tool,
+ * following `resolveToolJsonSchema`'s conventions: `additionalProperties:
+ * false`, every property in `required`, no `uniqueItems`.
+ */
+export const companyLookupToolJsonSchema = Object.freeze({
+  additionalProperties: false,
+  properties: {
+    numResults: {
+      maximum: maximumCompanyLookupResults,
+      minimum: 1,
+      type: "integer",
+    },
+    query: {
+      maxLength: maximumCompanyLookupQueryLength,
+      minLength: 1,
+      type: "string",
+    },
+  },
+  required: ["query", "numResults"],
   type: "object",
 } as const);
 
@@ -515,6 +602,8 @@ export const sourcingChatWebSourcesSchema = z
  * preference are fetched too, trimmed to a fixed credit ceiling
  * (`sourcingChatEstimateCeilingMilli`) so the estimate itself never spends
  * more than a small, predictable amount.
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const estimateChecklistToolName = "estimate_checklist" as const;
 
@@ -529,6 +618,9 @@ export const sourcingChatEstimatePeoplePagePriceMilli = 3_000 as const;
  * mirroring `admit_company_fact_fetch`'s own per-call pricing. */
 export const sourcingChatEstimateCompanySnapshotPriceMilli = 30 as const;
 
+/**
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
+ */
 export const estimateChecklistToolArgumentsSchema = z
   .object({ spec: sourcingChecklistSpecSchema })
   .strict();
@@ -541,6 +633,8 @@ export type EstimateChecklistToolArguments = z.infer<
  * Hand-written strict JSON Schema for the `estimate_checklist` function tool,
  * reusing `sourcingChecklistSpecJsonSchema`'s own `$defs` and `spec` shape
  * exactly the way `previewPeopleToolJsonSchema` reuses the legacy ones.
+ *
+ * @deprecated The Crust-era agent tools are replaced by `company_lookup`; removed in release 2.
  */
 export const estimateChecklistToolJsonSchema = Object.freeze({
   $defs: sourcingChecklistSpecJsonSchema.$defs,

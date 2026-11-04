@@ -195,6 +195,27 @@ describe("reading a stored sequence", () => {
     });
   });
 
+  it("reads an intentionally empty first subject without treating it as missing data", async () => {
+    const { port } = repository([
+      {
+        ...loadedRow,
+        currentVersion: {
+          ...storedVersion,
+          steps: storedVersion.steps.map((step) => ({
+            ...step,
+            subject: step.position === 1 ? "" : null,
+          })),
+        },
+      },
+    ]);
+    const result = await port.loadCampaignSequence(actor, roleId);
+    expect(
+      result.outcome === "loaded"
+        ? result.snapshot.currentVersion?.steps.map((step) => step.subject)
+        : null,
+    ).toEqual(["", null]);
+  });
+
   // SC9. Both are facts about the Role rather than about its copy, so a Role
   // with a pasted job description and a Company with no domain read as absent
   // rather than as a read that could not answer.

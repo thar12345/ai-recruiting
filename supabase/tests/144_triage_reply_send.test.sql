@@ -31,7 +31,7 @@
 --   same way);
 -- - an elapsed lease and a send queued a day ago (time passing).
 begin;
-select plan(160);
+select plan(166);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -453,6 +453,26 @@ select private.record_sending_mailbox_identity_observation(id,identity_revision,
  email,first_name,last_name,clock_timestamp()) from triage_identity_fixture;
 set local role provena_migrator;
 
+-- The correction fixture needs an earlier send in the reply's policy day;
+-- subtracting a fixed minute crosses that boundary just after midnight.
+create function pg_temp.policy_day_prior_send(p_at timestamptz,p_zone text)
+returns timestamptz language sql as $fn$
+ select day_start+(p_at-day_start)/2
+ from (select date_trunc('day',p_at at time zone p_zone) at time zone p_zone as day_start) bounds;
+$fn$;
+create temporary table tr_history_clock as
+ select pg_temp.policy_day_prior_send(now(),policy.send_time_zone) as prior_at
+ from private.current_sending_policy() policy;
+grant select on tr_history_clock to provena_worker;
+select ok((select bool_and(prior_at<at_time
+ and (prior_at at time zone zone_name)::date=(at_time at time zone zone_name)::date)
+ from (values
+  ('2026-10-31T05:00:36Z'::timestamptz,'America/Chicago'),
+  ('2026-10-31T00:00:36Z'::timestamptz,'UTC'),
+  ('2026-10-31T23:59:59Z'::timestamptz,'UTC')) samples(at_time,zone_name)
+ cross join lateral (select pg_temp.policy_day_prior_send(at_time,zone_name) as prior_at) earlier),
+ 'the sequence fixture stays earlier within the reply policy day, including just after midnight');
+
 create function pg_temp.outbound_history(p_slot integer,p_resource text,p_at timestamptz default now())
 returns text language sql as $fn$
  select outcome from ts slot cross join lateral private.recover_outbound_history_send(
@@ -813,6 +833,27 @@ select ok(
     "replySendBlockedBySiblingThread": null, "submissionInFlight": null}'::jsonb,
   'reply sending is available, and an unmatched thread has no reply-send facts');
 
+savepoint blank_reply_subject;
+update app.messages set subject='' where conversation_id=pg_temp.k('c1');
+update app.conversations set subject_snapshot='' where id=pg_temp.k('c1');
+select is(private.triage_reply_subject(pg_temp.k('c1'),pg_temp.m('r1')), '', 'known empty thread subject remains empty for a reply');
+set local role provena_web;
+insert into tr select 'rs-blank', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.k('c1'), pg_temp.kn('c1'), pg_temp.tid(6190), pg_temp.tid(900),
+  'Thanks for asking.', null, true) as r;
+set local role provena_migrator;
+select is(pg_temp.dv('rs-blank','outcome'),'queued','an authorized reply can be queued on a subjectless thread');
+select is((select subject from app.triage_reply_sends where id=pg_temp.du('rs-blank','send_id')),'','the frozen reply intent preserves the empty subject');
+set local role provena_worker;
+select is((select subject from private.claim_triage_reply_send(pg_temp.du('rs-blank','send_id'))),'','the claimed reply carries the same empty subject');
+set local role provena_migrator;
+rollback to savepoint blank_reply_subject;
+savepoint missing_reply_subject;
+update app.messages set subject=null where conversation_id=pg_temp.k('c1');
+update app.conversations set subject_snapshot=null where id=pg_temp.k('c1');
+select is(private.triage_reply_subject(pg_temp.k('c1'),pg_temp.m('r1')), null::text, 'unknown subject evidence still fails closed');
+rollback to savepoint missing_reply_subject;
+
 set local role provena_web;
 insert into tr select 'rs-1', to_jsonb(r) from private.request_triage_reply_send(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.k('c1'), pg_temp.kn('c1'), pg_temp.tid(6100), pg_temp.tid(900),
@@ -898,11 +939,13 @@ select ok(
 -- ---------------------------------------------------------------------------
 
 set local role provena_worker;
-select is(pg_temp.outbound_history(1,'sequence-before-reply',now()-interval '1 minute'),'recorded',
+select is(pg_temp.outbound_history(1,'sequence-before-reply',
+ (select prior_at from tr_history_clock)),'recorded',
  'an ordinary sequence resource is recorded before the queued reply dispatch');
 insert into tr select 'claim-1', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.k('send-1')) as c;
 insert into tr select 'claim-1-busy', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.k('send-1')) as c;
-select is(pg_temp.outbound_history(1,'sequence-before-reply',now()-interval '1 minute'),'duplicate',
+select is(pg_temp.outbound_history(1,'sequence-before-reply',
+ (select prior_at from tr_history_clock)),'duplicate',
  'later uncertain reply cannot hold an already accounted sequence resource replay');
 select is(pg_temp.outbound_history(1,'provider-email-1'),'deferred',
  'poll before reply receipt defers without treating a Member reply as a sequence send');

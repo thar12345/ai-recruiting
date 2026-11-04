@@ -10,6 +10,7 @@ export {
 } from "./company-brain-edit.ts";
 export {
   companyBrainSections,
+  companyBrainLegacySections,
   deriveCompanyBrainContentState,
   groundCompanyBrainResearch,
   normalizeCompanyBrainSourceUrl,
@@ -53,7 +54,16 @@ export {
   type ParsedCompanyLogo,
 } from "./company-logo.ts";
 export { normalizePublicSourceUrl } from "./public-source-url.ts";
-export { normalizeCompanyWebsiteDomain } from "./company-website-domain.ts";
+export {
+  isEmployerIdentityDomain,
+  linkShortenerDomains,
+  nonEmployerHosts,
+  normalizeCompanyWebsiteDomain,
+} from "./company-website-domain.ts";
+export {
+  normalizeSendingForwardingDomain,
+  isSendingForwardingDomainSelfReference,
+} from "./sending-forwarding-domain.ts";
 export {
   calendarDayMonthsBefore,
   partialDateDayBounds,
@@ -408,6 +418,7 @@ export {
 export {
   findPersonalDataMatches,
   findUnsafeEventValues,
+  personalDataPhonePattern,
   type PersonalDataKind,
   type PersonalDataMatch,
   type UnsafeValueFinding,
@@ -426,6 +437,7 @@ export {
   overlayTrainingDatasetProfile,
   partitionTrainingDatasetEvidence,
   partitionTrainingDatasetStrategyFilters,
+  pseudonymizeTrainingDatasetEmployerKeys,
   projectTrainingDatasetJudgeOutput,
   scrubTrainingDatasetFreeText,
   trainingDatasetEntityScopes,
@@ -447,6 +459,7 @@ export {
   type TrainingDatasetProfileOverlay,
   type TrainingDatasetProtectedEvidence,
   type TrainingDatasetProtectedRule,
+  type TrainingDatasetQueryPlanStructure,
   type TrainingDatasetPseudonymizer,
   type TrainingDatasetSchool,
   type TrainingDatasetScrubReason,

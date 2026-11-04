@@ -7,7 +7,7 @@ import {
 import { sourcingProfileSnapshotSchema } from "./sourcing-profile.ts";
 import {
   sourcingChecklistBands,
-  sourcingChecklistEvidenceV6Schema,
+  sourcingChecklistEvidenceV7Schema,
 } from "./sourcing-checklist.ts";
 
 /**
@@ -99,6 +99,27 @@ export const sourcingRunDefaultCreditCapMilli = 250_000 as const;
 
 export const sourcingRunMinimumCreditCapMilli = 1_000 as const;
 export const sourcingRunMaximumCreditCapMilli = 1_000_000 as const;
+
+/** An Exa run is capped in dollars, in micro-dollars (PRO-481): $2.50 by
+ * default, $10 at most, and $0.10 at least so one 100-result query always
+ * fits. `private.request_sourcing_run` enforces the same range. */
+export const sourcingRunDefaultCostCapMicroUsd = 2_500_000 as const;
+export const sourcingRunMinimumCostCapMicroUsd = 100_000 as const;
+export const sourcingRunMaximumCostCapMicroUsd = 10_000_000 as const;
+
+/** The most query variants one Exa run may issue; each variant is one page. */
+export const sourcingRunQueryVariantCap = 25 as const;
+
+/** Refusals only an Exa run request can get: the approved version carries no
+ * query plan, or a Find more request names a run whose plan has no variant
+ * left to issue. */
+export const sourcingRunRequestRefusalCodes = Object.freeze([
+  "plan_missing",
+  "plan_exhausted",
+] as const);
+
+export type SourcingRunRequestRefusalCode =
+  (typeof sourcingRunRequestRefusalCodes)[number];
 
 /** Why a checklist scan stopped issuing pages. `failed` covers a provider
  * failure or an ambiguous page -- `sourcing_runs.failure_code` names it.
@@ -383,7 +404,7 @@ export type SourcingSignalScores = z.infer<typeof sourcingSignalScoresSchema>;
 export const sourcingRunScoredRowSchema = z
   .object({
     band: z.enum(sourcingChecklistBands).nullable(),
-    checklistEvidence: sourcingChecklistEvidenceV6Schema.nullable(),
+    checklistEvidence: sourcingChecklistEvidenceV7Schema.nullable(),
     contentChecksum: z.string().regex(sha256HexPattern),
     currentCompanyName: z.string().trim().min(1).max(300).nullable(),
     currentTitle: z.string().trim().min(1).max(300).nullable(),

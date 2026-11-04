@@ -21,6 +21,7 @@ const idle: SourcingStatusResponse = {
   run: null,
   threadRun: null,
   viewedThreadCurrentVersionId: null,
+  viewedThreadRun: null,
   viewedTurn: null,
 };
 const busy: SourcingStatusResponse = {
@@ -31,7 +32,7 @@ const busy: SourcingStatusResponse = {
     settledRowCount: 4,
     status: "running",
   },
-  activeRun: { id: ids.active, status: "running" },
+  activeRun: { id: ids.active, source: "exa_search", status: "running" },
   otherThreadTurnActive: true,
   run: {
     completedAt: "2026-10-14T11:00:00.000Z",
@@ -61,6 +62,14 @@ const busy: SourcingStatusResponse = {
     status: "running",
   },
   viewedThreadCurrentVersionId: ids.version,
+  viewedThreadRun: {
+    cardCount: 8,
+    costCapMicroUsd: 2_500_000,
+    costMicroUsd: 97_000,
+    id: ids.active,
+    source: "exa_search",
+    status: "running",
+  },
   viewedTurn: {
     id: ids.turn,
     progressDetail: "ramp",
@@ -81,7 +90,10 @@ describe("sourcing status response schema", () => {
     ["a missing key", { ...idle, run: undefined }],
     [
       "a bad identifier",
-      { ...idle, activeRun: { id: "x", status: "running" } },
+      {
+        ...idle,
+        activeRun: { id: "x", source: "exa_search", status: "running" },
+      },
     ],
     [
       "a status that is not a Role's turn status",
@@ -98,6 +110,32 @@ describe("sourcing status response schema", () => {
       "a timestamp that is not a date",
       { ...busy, viewedTurn: { ...busy.viewedTurn, updatedAt: "soon" } },
     ],
+    [
+      "a run source outside the search set",
+      {
+        ...busy,
+        viewedThreadRun: {
+          ...busy.viewedThreadRun,
+          source: "linkedin_url_import",
+        },
+      },
+    ],
+    [
+      "a negative cost",
+      {
+        ...busy,
+        viewedThreadRun: { ...busy.viewedThreadRun, costMicroUsd: -1 },
+      },
+    ],
+    [
+      "an extra key inside the viewed chat's run",
+      { ...busy, viewedThreadRun: { ...busy.viewedThreadRun, cardNames: [] } },
+    ],
+    [
+      "a negative card count",
+      { ...busy, viewedThreadRun: { ...busy.viewedThreadRun, cardCount: -1 } },
+    ],
+    ["a missing viewed chat run", { ...idle, viewedThreadRun: undefined }],
     [
       "an extra key inside a search",
       { ...busy, threadRun: { ...busy.threadRun, candidateNames: [] } },
@@ -154,7 +192,48 @@ describe("sourcingStatusSignature", () => {
       { ...busy, activeImport: { ...busy.activeImport!, id: ids.active } },
       { ...busy, activeImport: { ...busy.activeImport!, runId: ids.active } },
       { ...busy, activeRun: null },
-      { ...busy, activeRun: { id: ids.active, status: "evaluating" } },
+      {
+        ...busy,
+        activeRun: {
+          id: ids.active,
+          source: "exa_search",
+          status: "evaluating",
+        },
+      },
+      {
+        ...busy,
+        activeRun: {
+          id: ids.active,
+          source: "crust_search",
+          status: "running",
+        },
+      },
+      { ...busy, viewedThreadRun: null },
+      {
+        ...busy,
+        viewedThreadRun: { ...busy.viewedThreadRun!, status: "completed" },
+      },
+      {
+        ...busy,
+        viewedThreadRun: { ...busy.viewedThreadRun!, source: "crust_search" },
+      },
+      {
+        ...busy,
+        viewedThreadRun: { ...busy.viewedThreadRun!, costMicroUsd: 98_000 },
+      },
+      {
+        ...busy,
+        viewedThreadRun: { ...busy.viewedThreadRun!, costCapMicroUsd: null },
+      },
+      {
+        ...busy,
+        viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: 9 },
+      },
+      {
+        ...busy,
+        viewedThreadRun: { ...busy.viewedThreadRun!, cardCount: null },
+      },
+      { ...busy, viewedThreadRun: { ...busy.viewedThreadRun!, id: ids.run } },
       { ...busy, otherThreadTurnActive: false },
       { ...busy, viewedThreadCurrentVersionId: null },
       { ...busy, viewedTurn: null },
@@ -224,6 +303,7 @@ describe("sourcingStatusSignature", () => {
       "run",
       "threadRun",
       "viewedThreadCurrentVersionId",
+      "viewedThreadRun",
       "viewedTurn",
     ]);
   });

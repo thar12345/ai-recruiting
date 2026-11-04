@@ -28,7 +28,7 @@ on:
         default: false
         type: boolean
       slack_contract_bridge:
-        description: Bridge the exact October 4 staging schema to the reviewed October 8 head after snapshot and worker retirement
+        description: Bridge the reviewed blank-subject schema after snapshot, worker retirement and maintenance preparation
         required: true
         default: false
         type: boolean
@@ -140,6 +140,7 @@ jobs:
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
           INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -555,8 +556,8 @@ jobs:
           if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            test "${TARGET_SCHEMA_HEAD}" = "20261021042258"
-            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261021042258"
+            test "${TARGET_SCHEMA_HEAD}" = "20261102070056"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261101021046"
             test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"
             test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
             test "${EXPECTED_SENDING_RELEASE_ENABLED}" != "1"
@@ -620,62 +621,8 @@ jobs:
           fi
 
           if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
-            for runtime in web workflows; do
-              if [[ "${runtime}" == "web" ]]; then
-                source_id="${PREVIOUS_WEB_DEPLOYMENT_ID}"
-                bridge_id="${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"
-                source_origin="${VERCEL_WEB_ORIGIN%/}"
-                source_project_id="${VERCEL_WEB_PROJECT_ID}"
-                target_minimum="${TARGET_WEB_RUNTIME_MINIMUM}"
-              else
-                source_id="${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}"
-                bridge_id="${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}"
-                source_origin="${VERCEL_WORKFLOWS_ORIGIN%/}"
-                source_project_id="${VERCEL_WORKFLOWS_PROJECT_ID}"
-                target_minimum="${TARGET_RUNTIME_MINIMUM}"
-              fi
-              if [[ "${source_id}" == "${bridge_id}" ]]; then continue; fi
-              source_file="${RUNNER_TEMP}/slack-staging-source-${runtime}.json"
-              expected_sha="5e73c7bdacf47c5fae60786c72d7e2083559a8fb"
-              curl --silent --show-error --fail \
-                --connect-timeout 10 --max-time 30 \
-                --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
-                --output "${source_file}" "${source_origin}/api/ready"
-              if jq --exit-status '
-                .status == "ready" and
-                .schemaRevision == "20261004050000" and
-                .minimumRuntimeSchemaRevision == "20261004050000" and
-                .runtimeMinimumSchemaRevision == "20261004050000" and
-                .runtimeMaximumSchemaRevision == "20261004050000" and
-                .sendingReleaseEnabled == true and
-                .slackClientApprovalEnabled == false
-              ' "${source_file}" > /dev/null; then
-                :
-              else
-                expected_sha="${GITHUB_SHA}"
-                jq --exit-status --arg minimum "${target_minimum}" '
-                  .status == "ready" and
-                  .schemaRevision == "20261021042258" and
-                  .minimumRuntimeSchemaRevision == "20261021042258" and
-                  .runtimeMinimumSchemaRevision == $minimum and
-                  .runtimeMaximumSchemaRevision == "20261021042258" and
-                  .sendingReleaseEnabled == false and
-                  .slackClientApprovalEnabled == false
-                ' "${source_file}" > /dev/null
-              fi
-              source_deployment_file="${RUNNER_TEMP}/slack-staging-source-${runtime}-deployment.json"
-              pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
-                "/v13/deployments/${source_id}" --raw --token="${VERCEL_TOKEN}" \
-                > "${source_deployment_file}"
-              jq --exit-status --arg deployment_id "${source_id}" \
-                --arg sha "${expected_sha}" \
-                --arg project_id "${source_project_id}" '
-                .id == $deployment_id and .projectId == $project_id and
-                .readyState == "READY" and .target == "production" and
-                .meta.githubCommitRef == "main" and
-                .meta.githubCommitSha == $sha
-              ' "${source_deployment_file}" > /dev/null
-            done
+            test "${PREVIOUS_WEB_DEPLOYMENT_ID}" = "${VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID}"
+            test "${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}" = "${VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID}"
           elif [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
             for runtime in web workflows; do
               if [[ "${runtime}" == "web" ]]; then
@@ -1611,6 +1558,7 @@ jobs:
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
           INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -1657,6 +1605,7 @@ jobs:
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
+            --env="EXA_API_KEY=${EXA_API_KEY}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INSTANTLY_WEBHOOK_SECRET=${INSTANTLY_WEBHOOK_SECRET}" \
             --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \

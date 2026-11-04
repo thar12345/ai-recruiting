@@ -30,6 +30,17 @@ import type {
 } from "@provena/application";
 
 import {
+  readSourcingLatestRunExaKeys,
+  readSourcingThreadExaKeys,
+  readSourcingTurnExaKeys,
+  readSourcingVersionExaKeys,
+  requireMemberMessageUnlessSystem,
+  sourcingExaLatestRunKeys,
+  sourcingExaThreadKeys,
+  sourcingExaTurnKeys,
+  sourcingExaVersionKeys,
+} from "./sourcing-exa-reads.ts";
+import {
   hasExactKeys,
   isRecord,
   normalizeUuidInput,
@@ -93,6 +104,7 @@ const threadKeys = Object.freeze([
   "approved",
   "hasActiveTurn",
   "lastActivityAt",
+  ...sourcingExaThreadKeys,
 ] as const);
 
 const activeRunKeys = Object.freeze([
@@ -141,6 +153,7 @@ const latestRunKeys = Object.freeze([
   "recheckedCount",
   "notRecheckedCount",
   "findMore",
+  ...sourcingExaLatestRunKeys,
 ] as const);
 
 const findMoreKeys = Object.freeze(["available", "reason"] as const);
@@ -182,6 +195,7 @@ const turnKeys = Object.freeze([
   "createdAt",
   "completedAt",
   "analysis",
+  ...sourcingExaTurnKeys,
 ] as const);
 
 const maximumAssumptionCount = 8;
@@ -206,6 +220,7 @@ const versionKeys = Object.freeze([
   "changeReason",
   "createdAt",
   "createdByName",
+  ...sourcingExaVersionKeys,
 ] as const);
 
 const loadOutcomes = Object.freeze([
@@ -449,6 +464,7 @@ function mapVersion(value: unknown): SourcingWorkspacePortVersion | null {
       maximumDisplayTextLength,
     ),
     id: readUuid(value.id),
+    ...readSourcingVersionExaKeys(value),
     // The source enum is a business vocabulary the application layer owns;
     // this adapter only proves it is some non-empty string.
     source: readText(value.source, maximumSourceLength),
@@ -466,6 +482,8 @@ function readAssumptions(value: unknown): readonly string[] {
 
 function mapTurn(value: unknown): SourcingWorkspacePortTurn {
   if (!isRecord(value) || !hasExactKeys(value, turnKeys)) fail();
+  const exa = readSourcingTurnExaKeys(value);
+  requireMemberMessageUnlessSystem(value.memberMessage, exa.turnIntent);
   return Object.freeze({
     agentReply: readNullableText(value.agentReply, maximumDisplayTextLength),
     // PRO-467. Opaque jsonb (or null): the application layer parses it
@@ -484,14 +502,20 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
     ),
     completedAt:
       value.completedAt === null ? null : readIsoDate(value.completedAt),
+    components: exa.components,
+    costMicroUsd: exa.costMicroUsd,
     createdAt: readIsoDate(value.createdAt),
+    envelopeVersion: exa.envelopeVersion,
     // S4 (PRO-304). Opaque jsonb (or null): the application layer parses it
     // against `sourcingChatTurnEstimateSchema`, exactly like `preview`.
     estimate: value.estimate,
     errorCode: readNullableText(value.errorCode, maximumSourceLength),
     id: readUuid(value.id),
     kind: readText(value.kind, maximumSourceLength),
-    memberMessage: readText(value.memberMessage, maximumDisplayTextLength),
+    memberMessage: readNullableText(
+      value.memberMessage,
+      maximumDisplayTextLength,
+    ),
     // Opaque jsonb (or null): the application layer parses it against
     // `sourcingChatTurnPreviewSchema`, a business contract this adapter has
     // no reason to know, exactly like the version's own `spec` field.
@@ -506,6 +530,7 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
     questions: value.questions,
     resultVersionId: readNullableUuid(value.resultVersionId),
     status: readText(value.status, maximumSourceLength),
+    turnIntent: exa.turnIntent,
     // F12 (PRO-262). Opaque jsonb array the loader handed back, still to be
     // parsed against `sourcingChatWebSourcesSchema`, exactly like `preview`.
     webSources: value.webSources,
@@ -585,10 +610,13 @@ function mapFindMore(
 function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
   if (value === null) return null;
   if (!isRecord(value) || !hasExactKeys(value, latestRunKeys)) fail();
+  const exa = readSourcingLatestRunExaKeys(value);
   return Object.freeze({
     batchSize: readInteger(value.batchSize, 1, maximumBatchSize),
     completedAt:
       value.completedAt === null ? null : readIsoDate(value.completedAt),
+    costCapMicroUsd: exa.costCapMicroUsd,
+    costMicroUsd: exa.costMicroUsd,
     createdAt: readIsoDate(value.createdAt),
     creditCapMilli: readNullableInteger(
       value.creditCapMilli,
@@ -633,6 +661,7 @@ function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
       maximumCount,
     ),
     poolTotalCount: readNullableInteger(value.poolTotalCount, 0, maximumCount),
+    queryVariantCap: exa.queryVariantCap,
     recheckedCount: readNullableInteger(value.recheckedCount, 0, maximumCount),
     requestedMatchCount: readNullableInteger(
       value.requestedMatchCount,
@@ -651,6 +680,7 @@ function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
     returnedCount: readInteger(value.returnedCount, 0, maximumCount),
     runNumber: readInteger(value.runNumber, 1, maximumRunNumber),
     scannedCount: readNullableInteger(value.scannedCount, 0, maximumCount),
+    source: exa.source,
     status: readText(value.status, maximumSourceLength),
     stopReason: readNullableText(value.stopReason, maximumSourceLength),
     strategyVersionId: readUuid(value.strategyVersionId),
@@ -673,6 +703,7 @@ function mapThread(value: unknown): SourcingWorkspacePortThread {
     lastActivityAt: readIsoDate(value.lastActivityAt),
     // The lock crosses jsonb as a number; an integer past 2^53 is not one.
     lockVersion: readBigInt(value.lockVersion),
+    newestRunSource: readSourcingThreadExaKeys(value).newestRunSource,
     threadNumber: readInteger(value.threadNumber, 1, maximumThreadNumber),
     title: readNullableText(value.title, maximumThreadTitleLength),
   });
@@ -858,7 +889,7 @@ export function createSourcingWorkspaceRepository(
             loaded.latest_estimate_json as "latestEstimate",
             loaded.threads_json as "threads",
             loaded.active_run_json as "activeRun"
-          from private.load_sourcing_workspace(
+          from private.load_sourcing_workspace_v2(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
             ${normalizedRoleId}::pg_catalog.uuid,

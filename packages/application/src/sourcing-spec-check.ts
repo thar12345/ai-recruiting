@@ -10,7 +10,8 @@ import {
   isSourcingChecklistSpec,
   sourcingChecklistSpecSchema,
   sourcingSearchLegacySpecSchema,
-  sourcingSearchSpecSchema,
+  sourcingCrustSearchSpecSchema,
+  type SourcingCrustSearchSpec,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
@@ -86,7 +87,7 @@ export function zodIssuesToRepairIssues(
 }
 
 type SourcingSpecParseResult =
-  | Readonly<{ data: SourcingSearchSpec; ok: true }>
+  | Readonly<{ data: SourcingCrustSearchSpec; ok: true }>
   | Readonly<{
       issues: ReadonlyArray<
         Readonly<{
@@ -104,12 +105,13 @@ type SourcingSpecParseResult =
  * `invalid_union` at the root and hides which rule broke, which is exactly
  * what a checklist spec's many `superRefine` rules need named: a spec whose
  * `kind` is `"checklist"` is judged by the checklist schema alone, anything
- * else by the legacy one.
+ * else by the legacy one. A checklist v2 spec fails here: its pool is a query
+ * plan this check cannot ground, narrow or compile.
  */
 function parseSourcingSpecWithBranchIssues(
   value: unknown,
 ): SourcingSpecParseResult {
-  const parsed = sourcingSearchSpecSchema.safeParse(value);
+  const parsed = sourcingCrustSearchSpecSchema.safeParse(value);
   if (parsed.success) return Object.freeze({ data: parsed.data, ok: true });
   const claimsChecklist =
     typeof value === "object" &&
@@ -136,7 +138,7 @@ const compileErrorRepairMessages = Object.freeze({
 export type SourcingSpecCheck =
   | Readonly<{
       compiled: CompiledSourcingSearch;
-      groundedSpec: SourcingSearchSpec;
+      groundedSpec: SourcingCrustSearchSpec;
       ok: true;
     }>
   | Readonly<{

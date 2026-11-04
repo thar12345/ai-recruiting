@@ -5,13 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
-  loadLinkedInImports: vi.fn(),
+  loadLinkedInImportsByThread: vi.fn(),
   loadLinkedInImportStatus: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
-  loadLinkedInImports: mocks.loadLinkedInImports,
+  loadLinkedInImportsByThread: mocks.loadLinkedInImportsByThread,
   loadLinkedInImportStatus: mocks.loadLinkedInImportStatus,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
@@ -32,6 +32,7 @@ const actor = {
   id: "00000000-0000-4000-8000-000000000101",
 };
 const roleId = "00000000-0000-4000-8000-000000000201";
+const threadId = "00000000-0000-4000-8000-000000000401";
 const active = {
   importId: "00000000-0000-4000-8000-000000000301",
   rowCount: 4,
@@ -50,15 +51,17 @@ beforeEach(() => {
 describe.each([
   [
     "loadLinkedInImportsData",
-    loadLinkedInImportsData,
-    () => mocks.loadLinkedInImports,
+    (role: string) => loadLinkedInImportsData(role, threadId),
+    () => mocks.loadLinkedInImportsByThread,
+    { strategyId: threadId },
   ],
   [
     "loadLinkedInImportStatusData",
     loadLinkedInImportStatusData,
     () => mocks.loadLinkedInImportStatus,
+    {},
   ],
-] as const)("%s", (_name, load, port) => {
+] as const)("%s", (_name, load, port, extra) => {
   it("reads as the Member through the web runtime and closes the database", async () => {
     port().mockResolvedValue({ active: null, imports: [], ok: true });
 
@@ -73,6 +76,7 @@ describe.each([
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       roleId,
+      ...extra,
     });
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -122,11 +126,23 @@ describe.each([
 
 describe("what each read returns", () => {
   it("returns the imports as read", async () => {
-    mocks.loadLinkedInImports.mockResolvedValue({ imports: [], ok: true });
-    await expect(loadLinkedInImportsData(roleId)).resolves.toEqual({
+    mocks.loadLinkedInImportsByThread.mockResolvedValue({
+      imports: [],
+      ok: true,
+    });
+    await expect(loadLinkedInImportsData(roleId, threadId)).resolves.toEqual({
       imports: [],
       status: "ready",
     });
+  });
+
+  it("reads no imports, and opens no database, for a Role with no chat yet", async () => {
+    await expect(loadLinkedInImportsData(roleId, null)).resolves.toEqual({
+      imports: [],
+      status: "ready",
+    });
+    expect(mocks.requireActiveMember).toHaveBeenCalledOnce();
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
   it("returns the one import in flight, or none", async () => {

@@ -183,6 +183,8 @@ values (
   'America/New_York',
   '00000000-0000-4000-8000-000000002611'
 );
+update app.companies set primary_domain = slug::text || '.example.test' where primary_domain is null;
+
 
 -- One Role per position the two commands can meet: a refused order to retire,
 -- a domain whose mailbox has already sent, a Role with nothing set up, an
