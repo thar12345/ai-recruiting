@@ -3226,7 +3226,6 @@ model sourcing_run_results {
   @@unique([sourcing_run_id, match_rank], map: "sourcing_run_results_run_match_rank_key")
   @@unique([sourcing_run_id, carried_from_result_id], map: "sourcing_run_results_run_carried_key")
   @@index([sourcing_run_id, eligibility, review_disposition, provider_rank], map: "sourcing_run_results_review_queue_idx")
-  @@index([created_at, profile_snapshot_id], map: "sourcing_run_results_filtered_snapshot_idx", where: raw("(eligibility = 'filtered'::text)"))
   @@index([candidacy_id], map: "sourcing_run_results_candidacy_idx", where: raw("(candidacy_id IS NOT NULL)"))
   @@schema("app")
 }
@@ -3249,7 +3248,6 @@ model sourcing_judgement_batches {
 
   @@id([evaluation_job_id, batch_index])
   @@index([lease_expires_at], map: "sourcing_judgement_batches_due_idx", where: raw("(status = 'processing'::text)"))
-  @@index([run_id, evaluation_job_id], map: "sourcing_judgement_batches_run_idx")
   @@schema("app")
 }
 
@@ -3353,7 +3351,6 @@ model sourcing_runs {
   @@unique([role_id, run_number], map: "sourcing_runs_role_run_number_key")
   @@index([role_id, run_number(sort: Desc)], map: "sourcing_runs_role_run_number_idx")
   @@index([status, created_at], map: "sourcing_runs_status_created_idx")
-  @@index([lineage_root_run_id], map: "sourcing_runs_lineage_root_idx", where: raw("(lineage_root_run_id IS NOT NULL)"))
   @@index([completed_at, id], map: "sourcing_runs_label_sample_sweep_idx", where: raw("((status = 'completed'::app.run_status) AND (label_samples_drawn_at IS NULL))"))
   @@index([strategy_id, run_number(sort: Desc)], map: "sourcing_runs_strategy_run_number_idx")
   @@schema("app")
