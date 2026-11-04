@@ -81,9 +81,10 @@ select is(
   (select prompt_row.id::text || ':' || prompt_row.version_number::text
     from app.ai_prompt_versions as prompt_row
     where prompt_row.capability = 'sourcing_chat_turn'
-      and prompt_row.activated_at is not null and prompt_row.retired_at is null),
+      and prompt_row.version_number = 25
+      and prompt_row.activated_at is not null),
   'c7000000-0000-4000-8000-000000000025:25',
-  'chat prompt v25 is the one active sourcing chat prompt'
+  'chat prompt v25 keeps its reviewed id and was activated (the active prompt is pinned in the suites that follow it)'
 );
 
 select ok(

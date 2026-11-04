@@ -2522,9 +2522,51 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261104015809",
   }),
   Object.freeze({
+    filename: "20261104020000_check_suppression_once_in_review_reads.sql",
+    name: "check_suppression_once_in_review_reads",
+    statements: Object.freeze(["select 372"]),
+    version: "20261104020000",
+  }),
+  Object.freeze({
+    filename: "20261104020100_role_candidates_page_scoped_found_by.sql",
+    name: "role_candidates_page_scoped_found_by",
+    statements: Object.freeze(["select 373"]),
+    version: "20261104020100",
+  }),
+  Object.freeze({
+    filename: "20261104020200_check_suppression_once_per_persist_chunk.sql",
+    name: "check_suppression_once_per_persist_chunk",
+    statements: Object.freeze(["select 374"]),
+    version: "20261104020200",
+  }),
+  Object.freeze({
+    filename: "20261104020300_sourcing_judgement_batch_budget.sql",
+    name: "sourcing_judgement_batch_budget",
+    statements: Object.freeze(["select 375"]),
+    version: "20261104020300",
+  }),
+  Object.freeze({
+    filename: "20261104020400_sourcing_chat_prompt_v26.sql",
+    name: "sourcing_chat_prompt_v26",
+    statements: Object.freeze(["select 376"]),
+    version: "20261104020400",
+  }),
+  Object.freeze({
+    filename: "20261104020500_speed_up_sending_reconciliation.sql",
+    name: "speed_up_sending_reconciliation",
+    statements: Object.freeze(["select 377"]),
+    version: "20261104020500",
+  }),
+  Object.freeze({
+    filename: "20261104020600_drop_unused_sourcing_indexes.sql",
+    name: "drop_unused_sourcing_indexes",
+    statements: Object.freeze(["select 378"]),
+    version: "20261104020600",
+  }),
+  Object.freeze({
     filename: "20261104020700_sourcing_card_profiles.sql",
     name: "sourcing_card_profiles",
-    statements: Object.freeze(["select 372"]),
+    statements: Object.freeze(["select 379"]),
     version: "20261104020700",
   }),
 ]);
