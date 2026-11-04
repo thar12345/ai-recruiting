@@ -24,6 +24,7 @@ provider credentials except the Slack pair.
 | `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.        |
 | `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).               |
 | `/api/roles/[roleId]/sourcing/cards`                 | `api/roles/[roleId]/sourcing/cards/route.ts`              | Read-only page of the chat's candidate cards. See [sourcing.md](sourcing.md). |
+| `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                |
 | `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                  |
 | `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).      |
 

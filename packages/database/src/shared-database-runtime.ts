@@ -1,5 +1,3 @@
-import { attachDatabasePool } from "@vercel/functions";
-
 import type { PrismaClient } from "./generated/prisma/client.ts";
 import type { ReadDiagnosticPool } from "./read-diagnostic-pool.ts";
 
@@ -54,14 +52,6 @@ export function acquireSharedDatabaseRuntime(
   const runtime = construct();
   state.runtimes.set(key, runtime);
   state.constructions += 1;
-  if (runtime.pool !== undefined) {
-    try {
-      attachDatabasePool(runtime.pool);
-    } catch {
-      // Keeping the function alive for idle-connection cleanup is an
-      // optimisation; it must never fail a data read.
-    }
-  }
   return runtime;
 }
 

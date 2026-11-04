@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   readRecentTurnComponents,
-  recentTurnCardsMaximumLength,
+  recentTurnCardsCompactBounds,
+  recentTurnCardsFullBounds,
   recentTurnCardsOmittedMarker,
   recentTurnCardsTruncationMarker,
-  recentTurnsCardsMaximumLength,
   renderRecentTurnCards,
   renderRecentTurnsCards,
 } from "../src/sourcing-chat-recent-cards.ts";
@@ -122,7 +122,9 @@ describe("renderRecentTurnCards", () => {
       title: null,
     };
     const rendered = renderRecentTurnCards(components(many))!;
-    expect(rendered.length).toBeLessThanOrEqual(recentTurnCardsMaximumLength);
+    expect(rendered.length).toBeLessThanOrEqual(
+      recentTurnCardsFullBounds.perTurn,
+    );
     expect(rendered.endsWith(`\n${recentTurnCardsTruncationMarker}`)).toBe(
       true,
     );
@@ -166,7 +168,8 @@ describe("renderRecentTurnsCards", () => {
     );
     expect(rendered).toHaveLength(10);
     expect(total).toBeLessThanOrEqual(
-      recentTurnsCardsMaximumLength + 10 * recentTurnCardsOmittedMarker.length,
+      recentTurnCardsFullBounds.total +
+        10 * recentTurnCardsOmittedMarker.length,
     );
     // The newest turn keeps the most it can; the oldest are omitted by name.
     expect(rendered[9]!.length).toBeGreaterThan(rendered[0]!.length - 1);
@@ -177,6 +180,42 @@ describe("renderRecentTurnsCards", () => {
         entry?.endsWith(recentTurnCardsTruncationMarker),
       ),
     ).toBe(true);
+  });
+
+  it("holds the bounds a prompt before v26 was written for at 1,500 and 6,000", () => {
+    expect(recentTurnCardsFullBounds).toEqual({ perTurn: 1_500, total: 6_000 });
+    const rendered = renderRecentTurnsCards(
+      Array.from({ length: 10 }, () => ({ components: big })),
+    );
+    const kept = rendered.filter(
+      (entry) => entry !== null && entry !== recentTurnCardsOmittedMarker,
+    );
+    const total = kept.reduce((sum, entry) => sum + (entry?.length ?? 0), 0);
+    expect(total).toBeLessThanOrEqual(6_000);
+    expect(total).toBeGreaterThan(3_000);
+    const single = renderRecentTurnCards(big)!;
+    expect(single.length).toBeLessThanOrEqual(1_500);
+    expect(single.length).toBeGreaterThan(1_000);
+  });
+
+  it("holds ten turns of cards to 3,000 characters, 1,000 for any one, under the compact bounds", () => {
+    expect(recentTurnCardsCompactBounds).toEqual({
+      perTurn: 1_000,
+      total: 3_000,
+    });
+    const rendered = renderRecentTurnsCards(
+      Array.from({ length: 10 }, () => ({ components: big })),
+      recentTurnCardsCompactBounds,
+    );
+    const kept = rendered.filter(
+      (entry) => entry !== null && entry !== recentTurnCardsOmittedMarker,
+    );
+    expect(
+      kept.reduce((sum, entry) => sum + (entry?.length ?? 0), 0),
+    ).toBeLessThanOrEqual(3_000);
+    for (const entry of rendered) {
+      expect(entry?.length ?? 0).toBeLessThanOrEqual(1_000);
+    }
   });
 
   it("is deterministic", () => {

@@ -196,7 +196,9 @@ order with each event's actor kind and, for a Member, display name. It never
 returns `candidate_state_events.reason`, which holds Member notes. Both reads leave
 out a Candidacy that only stopped searches hold
 (`private.candidacy_held_only_by_stopped_searches`): the page neither lists nor
-counts it and the detail answers `not_found`. None of these
+counts it and the detail answers `not_found`. The list door inlines that
+helper's four conditions as anti-joins so they are evaluated as sets, so a change
+to the helper must change `private.load_role_candidates_v2` with it. None of these
 doors touches the weekly approval count, which reads the latest state of each
 approved candidacy and keeps counting one that has been hired, has declined an
 offer or has been rejected by the client; only a correction to `client_passed`
