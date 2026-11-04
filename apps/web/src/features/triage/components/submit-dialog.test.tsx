@@ -12,6 +12,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const actions = vi.hoisted(() => ({
+  loadSubmitCardPreviewAction: vi.fn(),
   loadSubmitNoteDraftStateAction: vi.fn(),
   requestSubmitNoteDraftAction: vi.fn(),
   submitFromTriageAction: vi.fn(),
@@ -23,6 +24,7 @@ import englishMessages from "../../../../messages/en.json";
 
 import type {
   LoadSubmitNoteDraftStateActionState,
+  SubmitCardPreview,
   SubmitNoteDraftView,
   SubmitNoteIncluded,
 } from "../triage-action-state";
@@ -191,6 +193,38 @@ function loaded(
   };
 }
 
+const previewCard: SubmitCardPreview = Object.freeze({
+  candidateName: "Dana Fox",
+  cplFirstName: "Sam",
+  headline: "SDR II at Plaid",
+  linkedinUrl: "https://linkedin.com/in/danafox",
+  presentation: Object.freeze({
+    employerLogoUrl: "https://plaid.example.test/favicon.ico",
+    employerName: "Plaid",
+    photoUrl: "https://media.example.test/dana.jpg",
+  }),
+  roleTitle: "Sr SDR",
+});
+
+const cardCopy = englishMessages.Product.Triage.submit.card;
+
+const previewImageChecks = Object.freeze({
+  logo: "accepted",
+  photo: "accepted",
+} as const);
+
+const previewTranscript = Object.freeze({
+  formatterVersion: 2,
+  lines: [
+    {
+      at: "2026-09-02T09:00:00.000Z",
+      author: "Sarah Chen",
+      body: "Hi Dana, I'm building out the founding team.",
+      direction: "outbound",
+    },
+  ],
+} as const);
+
 const props = {
   onConflict: vi.fn(),
   onOpenChange: vi.fn(),
@@ -240,38 +274,237 @@ function submitButton(dialog: HTMLElement) {
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  actions.loadSubmitCardPreviewAction.mockResolvedValue({
+    card: previewCard,
+    imageChecks: previewImageChecks,
+    status: "loaded",
+    transcript: previewTranscript,
+  });
 });
+
+async function cardPreview(dialog: HTMLElement) {
+  return within(dialog).findByRole("region", { name: cardCopy.title });
+}
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
 describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
-  it("previews the generated Markdown and updates the preview as the Member edits", async () => {
-    const markdownDraft = {
-      ...draftA,
-      text: "## Relevant experience\n- Built **outbound** at Example Labs.",
-    };
+  it("previews the Slack card from the real composer and updates it as the Member edits", async () => {
     actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
-      loaded({ draft: markdownDraft, kind: "idle" }),
+      loaded({
+        draft: {
+          ...draftA,
+          text: "## Relevant experience\n- Built *outbound* at Example Labs.",
+        },
+        kind: "idle",
+      }),
     );
     const { dialog } = await openDialog();
-    const preview = await within(dialog).findByRole("region", {
-      name: englishMessages.Product.Triage.submit.notePreview,
+    const preview = await cardPreview(dialog);
+    expect(actions.loadSubmitCardPreviewAction).toHaveBeenCalledWith(
+      conversationId,
+    );
+    await waitFor(() =>
+      expect(
+        within(preview).getByText("Relevant experience", {
+          selector: "strong",
+        }),
+      ).toBeVisible(),
+    );
+    const outbound = within(preview).getByText("outbound", {
+      selector: "strong",
     });
+    expect(outbound.closest("p")).toHaveTextContent(
+      "Relevant experience • Built outbound at Example Labs.",
+    );
     expect(
-      within(preview).getByRole("heading", { name: "Relevant experience" }),
+      within(preview).getByText("Sr SDR · submitted by Sam at Provena"),
     ).toBeVisible();
-    expect(within(preview).getAllByRole("listitem")).toHaveLength(1);
+    expect(
+      within(preview).getByText("Dana Fox", { selector: "strong" }),
+    ).toBeVisible();
+    expect(
+      within(preview).getByText("SDR II at Plaid", { exact: false }),
+    ).toBeVisible();
+    expect(
+      within(preview).getByRole("img", { name: "Photo of Dana Fox" }),
+    ).toHaveAttribute("src", previewCard.presentation.photoUrl);
+    expect(
+      within(preview).getByRole("img", { name: "Plaid logo" }),
+    ).toHaveAttribute("src", previewCard.presentation.employerLogoUrl);
+    expect(
+      within(preview).getByRole("link", { name: "LinkedIn" }),
+    ).toHaveAttribute("href", "https://linkedin.com/in/danafox");
+    expect(
+      within(preview).getByRole("button", { name: "Approve intro" }),
+    ).toBeDisabled();
+    expect(
+      within(preview).getByRole("button", { name: "Pass" }),
+    ).toBeDisabled();
+
     fireEvent.change(note(dialog), {
       target: { value: "## Candidate interest\n- Available next week." },
     });
     expect(
-      within(preview).getByRole("heading", { name: "Candidate interest" }),
+      within(preview).getByText("Candidate interest", { selector: "strong" }),
     ).toBeVisible();
+    expect(within(preview).queryByText("Relevant experience")).toBeNull();
+  });
+
+  it("draws candidate text as inert text, never as markup", async () => {
+    actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
+      loaded({
+        draft: {
+          ...draftA,
+          text: '<img src=x onerror="alert(1)"> & <https://evil.example|click>',
+        },
+        kind: "idle",
+      }),
+    );
+    const { dialog } = await openDialog();
+    const preview = await cardPreview(dialog);
+    await waitFor(() =>
+      expect(
+        within(preview).getByText(
+          '<img src=x onerror="alert(1)"> & <https://evil.example|click>',
+        ),
+      ).toBeVisible(),
+    );
+    expect(within(preview).queryByRole("link", { name: "click" })).toBeNull();
+    expect(within(preview).getAllByRole("img")).toHaveLength(2);
+  });
+
+  it("removes the logo for this card, can undo it, and submits the choice", async () => {
+    actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
+      loaded({ draft: draftA, kind: "idle" }),
+    );
+    actions.submitFromTriageAction.mockResolvedValue({
+      status: "submitted",
+      triageLockVersion: 5,
+    });
+    const { dialog } = await openDialog();
+    const preview = await cardPreview(dialog);
+    await waitFor(() => expect(note(dialog)).toHaveValue(draftA.text));
+    fireEvent.click(
+      within(preview).getByRole("button", { name: cardCopy.removeLogo }),
+    );
     expect(
-      within(preview).queryByRole("heading", { name: "Relevant experience" }),
+      within(preview).queryByRole("img", { name: "Plaid logo" }),
     ).toBeNull();
+    expect(within(preview).getByText("Plaid")).toBeVisible();
+    expect(
+      within(preview).getByText(
+        "Logo removed from this card only. It will show Plaid without a logo.",
+      ),
+    ).toBeVisible();
+
+    fireEvent.click(
+      within(preview).getByRole("button", { name: cardCopy.keepLogo }),
+    );
+    expect(
+      within(preview).getByRole("img", { name: "Plaid logo" }),
+    ).toBeVisible();
+    fireEvent.click(
+      within(preview).getByRole("button", { name: cardCopy.removeLogo }),
+    );
+
+    fireEvent.click(submitButton(dialog));
+    await waitFor(() =>
+      expect(actions.submitFromTriageAction).toHaveBeenCalledWith(
+        expect.objectContaining({ removeEmployerLogo: true }),
+      ),
+    );
+  });
+
+  it("offers no logo control when the card has no logo", async () => {
+    actions.loadSubmitCardPreviewAction.mockResolvedValue({
+      imageChecks: { ...previewImageChecks, logo: null },
+      transcript: previewTranscript,
+      card: {
+        ...previewCard,
+        presentation: { ...previewCard.presentation, employerLogoUrl: null },
+      },
+      status: "loaded",
+    });
+    actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
+      loaded({ draft: draftA, kind: "idle" }),
+    );
+    const { dialog } = await openDialog();
+    const preview = await cardPreview(dialog);
+    await waitFor(() =>
+      expect(within(preview).getByText("Plaid")).toBeVisible(),
+    );
+    expect(
+      within(preview).queryByRole("button", { name: cardCopy.removeLogo }),
+    ).toBeNull();
+  });
+
+  it("previews the card Slack gets when the logo does not load, and recovers it by removing the logo", async () => {
+    actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
+      loaded({ draft: draftA, kind: "idle" }),
+    );
+    actions.submitFromTriageAction.mockResolvedValue({
+      status: "submitted",
+      triageLockVersion: 5,
+    });
+    const { dialog } = await openDialog();
+    const preview = await cardPreview(dialog);
+    fireEvent.error(within(preview).getByRole("img", { name: "Plaid logo" }));
+    expect(
+      within(preview).queryByRole("img", { name: "Photo of Dana Fox" }),
+    ).toBeNull();
+    expect(within(preview).getByRole("status")).toHaveTextContent(
+      cardCopy.imagesDropped,
+    );
+    fireEvent.click(
+      within(preview).getByRole("button", { name: cardCopy.removeLogo }),
+    );
+    expect(
+      within(preview).getByRole("img", { name: "Photo of Dana Fox" }),
+    ).toBeVisible();
+    expect(within(preview).queryByText(cardCopy.imagesDropped)).toBeNull();
+  });
+
+  it("shows loading, then a retryable failure, without blocking the note", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    actions.loadSubmitCardPreviewAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
+      loaded({ draft: draftA, kind: "idle" }),
+    );
+    const { dialog } = await openDialog();
+    const preview = await cardPreview(dialog);
+    expect(preview).toHaveAttribute("aria-busy", "true");
+    expect(within(preview).getByText(cardCopy.loading)).toBeInTheDocument();
+    await act(async () => answer({ code: "unavailable", status: "error" }));
+    expect(await within(dialog).findByText(cardCopy.failed)).toBeVisible();
+    await waitFor(() => expect(submitButton(dialog)).toBeEnabled());
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: cardCopy.tryAgain }),
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("img", { name: "Photo of Dana Fox" }),
+      ).toBeVisible(),
+    );
+  });
+
+  it("settles as stale when the preview finds the thread gone", async () => {
+    actions.loadSubmitCardPreviewAction.mockResolvedValue({
+      code: "not_found",
+      status: "error",
+    });
+    actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
+      loaded({ draft: draftA, kind: "idle" }),
+    );
+    await openDialog();
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledWith("stale"));
   });
 
   it("asks for a first draft, waits with Submit off, then fills the grounded note", async () => {
@@ -379,6 +612,7 @@ describe("drafting the note (TS39, TS40, flows S1–S2)", () => {
         expectedLockVersion: 4,
         idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
         noteText: "  Dana runs outbound at Plaid.  ",
+        removeEmployerLogo: false,
         sourceDraftId: null,
       }),
     );
@@ -522,8 +756,8 @@ describe("regenerate and write it myself (TS41, flows S4–S5)", () => {
     );
     expect(note(dialog)).toHaveAttribute("readonly");
     expect(
-      within(dialog).queryByRole("region", { name: "Client note preview" }),
-    ).toBeNull();
+      within(await cardPreview(dialog)).getByText(cardCopy.noteEmpty),
+    ).toBeVisible();
     expect(submitButton(dialog)).toBeDisabled();
 
     actions.loadSubmitNoteDraftStateAction.mockResolvedValue(
@@ -849,6 +1083,7 @@ describe("what goes with it and the press (flows S3, S7–S10)", () => {
       expectedLockVersion: 4,
       idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
       noteText: draftA.text,
+      removeEmployerLogo: false,
       sourceDraftId: draftA.draftId,
     });
     await act(async () => {
