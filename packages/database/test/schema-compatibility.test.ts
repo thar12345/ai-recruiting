@@ -527,6 +527,9 @@ describe("schema compatibility", () => {
     // Full regeneration adds an operator door and preserves worker result shapes;
     // existing runtimes understand its manual-refresh job, so no floor moves.
     // Operator launch recovery is additive; deployed runtimes retain their existing floor.
+    // Bounce acknowledgement adds a table, a membership generation column and
+    // two web-only doors. The new web build reads and calls them, so only the
+    // web minimum moves; older runtimes never call them and the floor stays.
     // The Slack card preview adds a web-only read door and a Submit overload
     // carrying logo removal. The original Submit signature remains a wrapper
     // and the frozen presentation and snapshot keep their shape, so older
