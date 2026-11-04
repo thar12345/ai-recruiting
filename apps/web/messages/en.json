@@ -2327,6 +2327,19 @@
           "unavailable": "Status unavailable",
           "archived": "Archived"
         },
+        "acknowledgeBounces": {
+          "action": "Acknowledge bounces",
+          "pending": "Acknowledging bounces…",
+          "success": "Bounces acknowledged. The tag returns if another email bounces.",
+          "error": {
+            "invalid": "The bounces could not be acknowledged. Refresh members and try again.",
+            "unavailable": "The bounces could not be acknowledged. Try again; nothing changed.",
+            "notFound": "This Role is no longer available. Refresh members.",
+            "archived": "This Role is archived. Its history remains readable.",
+            "forbidden": "Your membership could not be confirmed. Reload the page.",
+            "stale": "Something changed since this page loaded. Review the refreshed members, then acknowledge again."
+          }
+        },
         "counts": {
           "emailEligible": "{count, number} email-eligible",
           "stillFinding": "{count, number} still finding",
