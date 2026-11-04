@@ -1,90 +1,60 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-  sourcingRunSearchWireRequest,
-  toModelCompany,
-} from "./sourcing-local-tools.js";
+  unavailableExaSourcingRunSearch,
+  unavailableSourcingCompanyLookup,
+} from "@provena/application";
 
-/**
- * PRO-299 (P0b). `toModelCompany` mirrors
- * `apps/workflows/src/lib/sourcing-chat-find-companies.ts`'s own function of
- * the same name exactly: a nameless observation is dropped uncounted, and a
- * named observation whose canonical name fails the filter-value literal
- * rule is dropped too. Named directly (not through
- * `createLocalSourcingChatFindCompanies`) because this module's dynamic
- * `@provena/integrations/crust` import trips `server-only` under
- * `tsx --test`.
- */
+import { createLocalExaSourcingPorts } from "./sourcing-local-tools.js";
 
-function cleanObservation() {
-  return {
-    acquisitionStatus: null,
-    companyName: "Synthetic Clean Co",
-    headcountGrowth12mBp: 22_000,
-    headcountGrowth1mBp: 1_200,
-    headcountGrowth3mBp: 4_000,
-    headcountGrowth6mBp: 9_000,
-    headcountTotal: 120,
-    lastFundingRoundType: "series_a",
-    lastFundraiseOn: "2026-03-12",
-    providerCompanyId: 900_412,
-  };
-}
-
-test("toModelCompany drops a pipe-named observation, keeping a clean one projected", () => {
-  const pipeNamed = {
-    ...cleanObservation(),
-    companyName:
-      "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts",
-    providerCompanyId: 900_411,
-  };
-  assert.equal(toModelCompany(pipeNamed), null);
-
-  const projected = toModelCompany(cleanObservation());
-  assert.deepEqual(projected, {
-    acquisitionStatus: null,
-    companyId: 900_412,
-    growth12mPercent: 220,
-    growth3mPercent: 40,
-    growth6mPercent: 90,
-    headcount: 120,
-    lastFundingRoundType: "series_a",
-    lastFundraiseOn: "2026-03-12",
-    name: "Synthetic Clean Co",
-  });
+const context = Object.freeze({
+  correlationId: "synthetic-correlation",
+  deadline: new Date("2026-10-31T00:00:00.000Z"),
 });
 
-test("toModelCompany drops a nameless observation too", () => {
-  assert.equal(
-    toModelCompany({ ...cleanObservation(), companyName: null }),
-    null,
+test("without EXA_API_KEY both ports are the unavailable ones", async () => {
+  const ports = await createLocalExaSourcingPorts(undefined);
+  // The composition says so itself.
+  assert.equal(ports.configured, false);
+  assert.equal(ports.companyLookup, unavailableSourcingCompanyLookup);
+  assert.equal(ports.peopleSearch, unavailableExaSourcingRunSearch);
+
+  const lookup = await ports.companyLookup.lookup(
+    { numResults: 5, query: "synthetic" },
+    context,
   );
+  assert.equal(lookup.outcome, "failed");
+  assert.equal(
+    lookup.outcome === "failed" ? lookup.errorCode : null,
+    "provider_not_configured",
+  );
+  assert.equal(lookup.outcome === "failed" ? lookup.dispatched : null, false);
+
+  const search = await ports.peopleSearch.search(
+    { numResults: 10, query: "synthetic" },
+    context,
+  );
+  assert.equal(search.outcome, "failed");
+  assert.equal(
+    search.outcome === "failed" ? search.errorCode : null,
+    "provider_not_configured",
+  );
+  assert.equal(search.outcome === "failed" ? search.dispatched : null, false);
 });
 
-const compiledSearch = Object.freeze({
-  filters: Object.freeze({ field: "current_title" }),
-  sorts: Object.freeze([{ direction: "asc", field: "id" }]),
-}) as unknown as Parameters<typeof sourcingRunSearchWireRequest>[0]["compiled"];
-
-test("sourcingRunSearchWireRequest forwards the provider's page cursor, as the workflows adapter does", () => {
-  const wire = sourcingRunSearchWireRequest(
-    { compiled: compiledSearch, cursor: "opaque-page-two-cursor", limit: 100 },
-    ["crustdata_person_id"],
-  ) as unknown as Record<string, unknown>;
-  assert.equal(wire["cursor"], "opaque-page-two-cursor");
-  assert.equal(wire["limit"], 100);
-  assert.deepEqual(wire["fields"], ["crustdata_person_id"]);
-});
-
-test("sourcingRunSearchWireRequest omits the cursor on page one, whether null or absent", () => {
-  for (const request of [
-    { compiled: compiledSearch, cursor: null, limit: 100 },
-    { compiled: compiledSearch, limit: 100 },
-  ]) {
-    const wire = sourcingRunSearchWireRequest(request, [
-      "crustdata_person_id",
-    ]) as unknown as Record<string, unknown>;
-    assert.equal("cursor" in wire, false);
-  }
+test("the module imports the Exa adapters only behind a key", () => {
+  const source = readFileSync(
+    new URL("./sourcing-local-tools.ts", import.meta.url),
+    "utf8",
+  );
+  // `@provena/integrations/exa` is `server-only`: a static value import would
+  // make this module unloadable under `tsx --test` and in preview mode.
+  assert.doesNotMatch(
+    source,
+    /^import (?!type)[^;]*from "@provena\/integrations\/exa/mu,
+  );
+  assert.match(source, /import\("@provena\/integrations\/exa"\)/u);
+  assert.doesNotMatch(source, /@provena\/integrations\/crust/u);
 });

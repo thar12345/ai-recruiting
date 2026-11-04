@@ -178,6 +178,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.exa_rate_gate",
+      "disposition": "exported"
+    },
+    {
       "name": "app.export_rows",
       "disposition": "exported"
     },

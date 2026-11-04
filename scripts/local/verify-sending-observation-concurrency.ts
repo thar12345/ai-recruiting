@@ -5,6 +5,7 @@ import { Client } from "pg";
 
 import { verifyCapacityAmendmentRace } from "./sending-capacity-amendment-concurrency.ts";
 import { verifyHistoryRepairRace } from "./sending-history-repair-concurrency.ts";
+import { verifyLaunchRetryRace } from "./sending-launch-retry-concurrency.ts";
 
 const databasePortArgument = "--database-port=";
 const failureMessage = "SND-12 observation concurrency verification failed.";
@@ -522,8 +523,9 @@ async function main(): Promise<void> {
       fixture.connectionId,
     );
     await verifyCapacityAmendmentRace(owner, first, second, id);
+    await verifyLaunchRetryRace(owner, first, second, id);
     console.log(
-      "SND-12 observation concurrency verification passed: duplicate evidence converged; conflicting attribution stayed provisional; two reports of one physical email blocked then converged to one delivery; concurrent historical repairs debit once; current-day capacity amendments serialize and replay once.",
+      "SND-12 observation concurrency verification passed: duplicate evidence converged; conflicting attribution stayed provisional; two reports of one physical email blocked then converged to one delivery; concurrent historical repairs debit once; current-day capacity amendments and unattempted launch retries serialize and replay once.",
     );
   } catch (cause) {
     await first.query("rollback").catch(() => undefined);

@@ -7,8 +7,8 @@
  * `step.run` and its result carries identifiers and counts only -- never a
  * fragment of the message or the spec, because Inngest persists step outputs.
  *
- * The agent's returned spec is parsed against the same closed
- * `sourcingSearchSpecSchema` a human edit writes through; there is one
+ * The agent's returned spec is parsed against the same closed spec schema a
+ * human edit writes through; there is one
  * definition of a legal strategy and the agent is not a privileged writer, so
  * output the schema refuses is `sourcing_chat_output_invalid` and no version
  * is persisted.
@@ -17,13 +17,19 @@
 import {
   sourcingChatQuestionsSchema,
   sourcingChatTurnEstimateSchema,
-  sourcingSearchSpecSchema,
+  sourcingChecklistSpecV2Schema,
+  sourcingCrustSearchSpecSchema,
   type SourcingChatAnswer,
+  type SourcingChatComponent,
+  type SourcingChatOptionQuestion,
   type SourcingChatQuestion,
   type SourcingChatResolvedAnswer,
   type SourcingChatTurnEstimate,
+  type SourcingChatTurnOutputLenientV6,
   type SourcingChatTurnPreview,
   type SourcingChatWebSource,
+  type SourcingChecklistSpecV2,
+  type SourcingCrustSearchSpec,
   type SourcingSearchSpec,
   type SourcingStrategyAnalysisFacts,
   type SourcingStrategyAnalysisRawOutput,
@@ -34,8 +40,19 @@ import {
 
 import {
   createSourcingChatToolExecutor,
+  type SourcingChatExaAdmission,
   type SourcingChatToolSet,
+  type SourcingChatTurnSpendPort,
 } from "./sourcing-chat-tools.ts";
+import {
+  checkSourcingChatEnvelopeV6,
+  lockedSourcingChatTurnComponents,
+  lockedSourcingChatTurnReply,
+} from "./sourcing-chat-turn-v6.ts";
+import {
+  unavailableSourcingCompanyLookup,
+  type SourcingCompanyLookupPort,
+} from "./sourcing-company-lookup-port.ts";
 import {
   unavailableSourcingExploreValues,
   type SourcingExploreValuesPort,
@@ -69,17 +86,23 @@ import {
   type SourcingResolvePort,
 } from "./sourcing-resolve-port.ts";
 import type { SourcingRunScanCompanyFactsPorts } from "./sourcing-run-scan.ts";
-import { renderSourcingStrategyText } from "./sourcing-workspace.ts";
+import {
+  renderSourcingChecklistV2Text,
+  renderSourcingStrategyText,
+} from "./sourcing-workspace.ts";
 
-/** The four tool ports a turn may exercise. Any or all may be the
- * unavailable sentinel; `runSourcingChatTurn` offers the agent no tool loop
- * at all only when every one is. */
+/** The tool ports a turn may exercise. Any or all may be the unavailable
+ * sentinel; `runSourcingChatTurn` offers the agent no tool loop at all only
+ * when every one the turn's envelope uses is. */
 export type SourcingChatTurnTools = Readonly<{
   /** S4 (PRO-304). Null exactly when company-facts ports are unconfigured --
    * `estimate_checklist` is offered only when this and `preview` are both
    * available, following `SourcingChatToolExecutor`'s own `| null`
    * convention for this bundle of ports. */
   companyFacts: SourcingRunScanCompanyFactsPorts | null;
+  /** The Exa company lookup a search-provider turn offers. The unavailable
+   * sentinel offers the agent no tool at all on such a turn. */
+  companyLookup: SourcingCompanyLookupPort;
   explore: SourcingExploreValuesPort;
   findCompanies: SourcingFindCompaniesPort;
   preview: SourcingPeoplePreviewPort;
@@ -149,6 +172,20 @@ export const sourcingChatTurnFailureReasons = [
   // naming no option).
   "questions_with_spec",
   "questions_invalid",
+  // PRO-484: a search-provider (envelope v6) answer. `envelope_kind_mismatch`
+  // is a kind whose questions or proposal do not fit it; the `proposal_*`
+  // reasons, the two `query_plan_*` ones and `spec_protected_attribute` (an age
+  // or gender condition outside a requirement the Member asked for) are
+  // `checkSourcingProposalForSave`'s own, and `component_company_ungrounded` is a company list naming an id no
+  // lookup of the turn returned.
+  "envelope_kind_mismatch",
+  "proposal_schema_invalid",
+  "proposal_company_ungrounded",
+  "proposal_regrounded_invalid",
+  "query_plan_protected_attribute",
+  "query_plan_over_cost_cap",
+  "spec_protected_attribute",
+  "component_company_ungrounded",
 ] as const;
 
 export type SourcingChatTurnFailureReason =
@@ -168,8 +205,10 @@ export type SourcingChatTurnFailureIssue = Readonly<{
  * tool result.
  */
 export type SourcingChatTurnFailureDetail = Readonly<{
-  /** The offending provider company ids (`spec_company_ungrounded`), bounded. */
-  companyIds?: readonly number[];
+  /** The offending provider company ids (`spec_company_ungrounded`, or
+   * `proposal_company_ungrounded` and `component_company_ungrounded` for the
+   * search provider's string ids), bounded. */
+  companyIds?: readonly (number | string)[];
   /** First ten zod issues (schema failures) or the compiler's own error
    * (`spec_compile_failed`). */
   issues?: readonly SourcingChatTurnFailureIssue[];
@@ -199,6 +238,13 @@ export type SourcingChatRepairIssue = Readonly<{
  */
 export type SourcingChatEnvelopeValidator = (
   envelope: Readonly<{ questions: unknown; spec: unknown }>,
+) => readonly SourcingChatRepairIssue[] | null;
+
+/** The same repair hook for a search-provider envelope: the kind's payload
+ * rules, the question bundle, company grounding and the proposal's checks.
+ * Null means the envelope is acceptable. */
+export type SourcingChatEnvelopeV6Validator = (
+  envelope: SourcingChatTurnOutputLenientV6,
 ) => readonly SourcingChatRepairIssue[] | null;
 
 /** PRO-467. Names the suggestions of a parsed analysis that do not apply to
@@ -266,6 +312,12 @@ export const sourcingChatTurnProgressLabels = [
   "finding_companies",
   "estimating",
   "previewing_people",
+  // PRO-484: the search-provider turn's own states.
+  "reading_context",
+  "looking_up_companies",
+  "searching_web",
+  "drafting_proposal",
+  "answering",
 ] as const;
 
 export type SourcingChatTurnProgressLabel =
@@ -344,9 +396,15 @@ export type SourcingChatRecentTurn = Readonly<{
   agentReply: string;
   /** S4 (PRO-304). This turn's own answers to an earlier bundle, or null. */
   answers: readonly SourcingChatResolvedAnswer[] | null;
+  /** The information this turn showed (its text, company lists and fact
+   * lists), read back from its stored components; null or absent when it
+   * showed none or was stored before components existed. Rendered for the
+   * model by `renderRecentTurnsCards`. */
+  components?: readonly SourcingChatComponent[] | null;
   memberMessage: string;
   /** S4 (PRO-304). The bundle this turn itself asked, or null. */
-  questions: readonly SourcingChatQuestion[] | null;
+  questions:
+    readonly (SourcingChatOptionQuestion | SourcingChatQuestion)[] | null;
 }>;
 
 export type SourcingChatTurnClaim = Readonly<{
@@ -433,8 +491,10 @@ export type CompleteSourcingChatTurnCommand = Readonly<{
   analysis: SourcingChatTurnAnalysisPayload | null;
   /** S4 (PRO-304). A bundle of up to three questions this turn's agent asked
    * instead of guessing, or null -- requires a null `spec`, never together
-   * with `estimate`. */
-  questions: readonly SourcingChatQuestion[] | null;
+   * with `estimate`. A search-provider turn's questions (PRO-484) may carry no
+   * default and allow free text. */
+  questions:
+    readonly (SourcingChatOptionQuestion | SourcingChatQuestion)[] | null;
   /** Null for a first-turn clarifying question that changes nothing. */
   spec: SourcingSearchSpec | null;
   /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
@@ -488,15 +548,7 @@ export type RecordSourcingChatTurnProgressCommand = Readonly<{
   creditsUsedMilli: number;
   jobId: string;
   progressDetail: string | null;
-  progressLabel: Extract<
-    SourcingChatTurnProgressLabel,
-    | "drafting_filters"
-    | "estimating"
-    | "exploring_values"
-    | "finding_companies"
-    | "looking_up"
-    | "previewing_people"
-  >;
+  progressLabel: Exclude<SourcingChatTurnProgressLabel, "queued">;
   toolCallCount: number;
 }>;
 
@@ -552,6 +604,74 @@ export interface SourcingChatTurnPort {
   ) => Promise<StopSourcingChatTurnPortResult>;
 }
 
+/** What the agent's reply is (PRO-481): the four kinds it can complete a turn as. */
+export type SourcingChatTurnIntent =
+  "acknowledge" | "answer" | "clarify" | "proposal";
+
+/** What a stored turn is: the agent's four kinds, or `system` for a line the
+ * code wrote (a run's lifecycle) rather than the Member or the agent. */
+export type SourcingChatStoredTurnIntent = SourcingChatTurnIntent | "system";
+
+/** PRO-481. One component of a stored turn. `unsupported` stands for one this
+ * build cannot describe, so the transcript can say so. */
+export type SourcingChatTurnComponent =
+  SourcingChatComponent | Readonly<{ kind: "unsupported" }>;
+
+/** What the claim adds about the thread the turn runs in (PRO-481). */
+export type SourcingChatTurnThreadContext = Readonly<{
+  jobDescriptionText: string | null;
+  /** True when the thread was made with the previous search: its current
+   * version is not a checklist v2 spec, or its newest search run is Crust's. */
+  locked: boolean;
+  newestRunSource: "crust_search" | "exa_search" | null;
+  promptText: string | null;
+  queryPlan: Readonly<Record<string, unknown>> | null;
+}>;
+
+export type ClaimSourcingChatTurnV2Result = Readonly<{
+  claim: ClaimSourcingChatTurnPortResult;
+  /** Null unless the claim was made. */
+  thread: SourcingChatTurnThreadContext | null;
+}>;
+
+/** The envelope columns a completed turn stores (PRO-481), added to the
+ * existing completion command. `queryPlan` is a copy of the spec's own
+ * `queryPlan`; the database refuses one that differs. */
+export type SourcingChatTurnEnvelopeCompletion =
+  CompleteSourcingChatTurnCommand &
+    Readonly<{
+      components: readonly Readonly<{ kind: string }>[] | null;
+      costMicroUsd: number;
+      envelopeVersion: number | null;
+      promptText: string | null;
+      queryPlan: unknown;
+      turnIntent: SourcingChatTurnIntent | null;
+    }>;
+
+/**
+ * The doors the Exa chat uses beyond the port the deployed worker called: the
+ * claim that carries the thread, the completion that stores the envelope, and
+ * the worker's run lifecycle entry.
+ */
+export interface SourcingChatTurnEnvelopeStore extends SourcingChatTurnSpendPort {
+  readonly claimSourcingChatTurnV2: (
+    jobId: string,
+  ) => Promise<ClaimSourcingChatTurnV2Result>;
+  readonly completeSourcingChatTurnEnvelope: (
+    command: SourcingChatTurnEnvelopeCompletion,
+  ) => Promise<CompleteSourcingChatTurnPortResult>;
+  /** The id of the recorded entry, or null when the job's claim no longer
+   * fences the run. */
+  readonly recordSourcingSystemTurn: (
+    command: Readonly<{
+      claimToken: string;
+      components: readonly Readonly<{ kind: "run_status" }>[];
+      jobId: string;
+      runId: string;
+    }>,
+  ) => Promise<string | null>;
+}
+
 /** One stored turn, as the Sourcing tab's chat transcript needs it. */
 export type SourcingChatTurnSnapshot = Readonly<{
   agentReply: string | null;
@@ -564,14 +684,22 @@ export type SourcingChatTurnSnapshot = Readonly<{
   /** PRO-467. The number of the version this turn stood on. */
   baseVersionNumber: number | null;
   completedAt: Date | null;
+  /** PRO-481. Empty for a turn written before the Exa chat. */
+  components: readonly SourcingChatTurnComponent[];
+  /** PRO-481. What the turn spent, in millionths of a dollar. */
+  costMicroUsd: number;
   createdAt: Date;
+  /** PRO-481. The envelope version that wrote the turn; null before the Exa
+   * chat. A version of five or less is the Crust-era shape. */
+  envelopeVersion: number | null;
   errorCode: string | null;
   id: string;
   /** PRO-467. An `analysis` turn never has a result version or a question
    * bundle and is not part of the conversation; its member message is a fixed
    * sentence the UI never shows. */
   kind: SourcingChatTurnKind;
-  memberMessage: string;
+  /** Null only for a system turn, which no Member wrote. */
+  memberMessage: string | null;
   progressLabel: string;
   /** The looking_up label's bounded, sanitized query-name detail; null except
    * while `progressLabel` is `looking_up`. */
@@ -588,6 +716,8 @@ export type SourcingChatTurnSnapshot = Readonly<{
   questions: readonly SourcingChatQuestion[] | null;
   resultVersionId: string | null;
   status: SourcingChatTurnStatus;
+  /** PRO-481. Null for a turn written before the Exa chat. */
+  turnIntent: SourcingChatStoredTurnIntent | null;
   /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
    * consulted; empty when no search ran. */
   webSources: readonly SourcingChatWebSource[];
@@ -598,6 +728,7 @@ export type RequestSourcingChatTurnResult =
   | Readonly<{
       error: Readonly<{
         code:
+          | "sourcing_chat_turn_analysis_retired"
           | "sourcing_chat_turn_answers_invalid"
           | "sourcing_chat_turn_conflict"
           | "sourcing_chat_turn_forbidden"
@@ -716,6 +847,19 @@ export async function requestSourcingChatTurn(
   port: SourcingChatTurnPort,
   command: RequestSourcingChatTurnCommand,
 ): Promise<RequestSourcingChatTurnResult> {
+  // Analysis is retired: the agent proposes a persona instead of assessing a
+  // strategy, and no new `analysis` turn is written. Refused here, before the
+  // database, because the request door still accepts the kind until the
+  // Crust-era code is removed.
+  if ((command.kind ?? "message") === "analysis") {
+    return Object.freeze({
+      error: Object.freeze({
+        code: "sourcing_chat_turn_analysis_retired" as const,
+        kind: "conflict" as const,
+      }),
+      ok: false,
+    });
+  }
   if (!validRequest(command)) {
     return Object.freeze({
       error: Object.freeze({
@@ -862,6 +1006,17 @@ export async function stopSourcingChatTurn(
 
 export type SourcingChatAgentOutcome =
   | Readonly<{
+      /** PRO-484. A search-provider turn's answer, its fixed keys read
+       * against `sourcingChatTurnOutputLenientSchemaV6`; its questions and
+       * proposal are judged by `runSourcingChatTurn`, never trusted here. */
+      costMinor: number;
+      envelope: SourcingChatTurnOutputLenientV6;
+      inputTokenCount: number;
+      outcome: "answered";
+      outputTokenCount: number;
+      repairRoundUsed?: boolean;
+    }>
+  | Readonly<{
       /** PRO-467. The model's analysis, already parsed against
        * `sourcingStrategyAnalysisOutputSchema`; its suggestions are checked
        * against the analyzed spec by `runSourcingChatTurn`. */
@@ -914,10 +1069,17 @@ export type SourcingChatAgentRequest = Readonly<{
   baseEstimate: SourcingChatTurnEstimate | null;
   baseSpec: unknown;
   companyName: string;
+  /** PRO-484. The Role's job description text, or null when it has none;
+   * untrusted text the adapter quotes to the model, never instructions. */
+  jobDescriptionText: string | null;
   memberMessage: string;
   model: string;
   outputSchema: unknown;
+  /** PRO-484. The persona text the thread currently holds, or null. */
+  promptText: string | null;
   promptTemplate: string;
+  /** PRO-484. The query plan the thread's current version carries, or null. */
+  queryPlan: unknown;
   recentTurns: readonly SourcingChatRecentTurn[];
   /** The active prompt row's stored reasoning effort (S1, PRO-300); null for
    * an older prompt row that predates the column. */
@@ -938,6 +1100,8 @@ export type SourcingChatAgentRequest = Readonly<{
    * repair of an answer `runSourcingChatTurn` would reject. Absent or null
    * means no repair is ever attempted. */
   validateEnvelope?: SourcingChatEnvelopeValidator | null;
+  /** PRO-484. The repair hook of a search-provider turn. */
+  validateEnvelopeV6?: SourcingChatEnvelopeV6Validator | null;
 }>;
 
 export interface SourcingChatAgentPort {
@@ -1051,10 +1215,11 @@ function completedRunResult(
 /**
  * The base spec if it parses, or null. The claim's `baseSpec` is either a
  * previously stored, previously validated spec or null for a first turn, so
- * a parse failure is treated exactly like "no base" rather than thrown.
+ * a parse failure is treated exactly like "no base" rather than thrown. A
+ * checklist v2 spec is not one this turn can build on, so it reads as no base.
  */
-function parsedBaseSpec(baseSpec: unknown): SourcingSearchSpec | null {
-  const parsed = sourcingSearchSpecSchema.safeParse(baseSpec);
+function parsedBaseSpec(baseSpec: unknown): SourcingCrustSearchSpec | null {
+  const parsed = sourcingCrustSearchSpecSchema.safeParse(baseSpec);
   return parsed.success ? parsed.data : null;
 }
 
@@ -1107,6 +1272,329 @@ function checkAgentQuestions(
 }
 
 /**
+ * One search-provider (envelope v6) attempt. A locked thread -- one made with
+ * the previous search -- is answered with the locked notice and no model call
+ * at all, which is the server's own protection of such a thread: the chat's
+ * composer is locked in the UI only. Otherwise the agent answers with one of
+ * four kinds, and a proposal alone writes a strategy version.
+ */
+async function runSearchProviderTurn(
+  port: SourcingChatTurnPort &
+    SourcingChatTurnEnvelopeStore &
+    SourcingChatExaAdmission,
+  agent: SourcingChatAgentPort,
+  tools: SourcingChatTurnTools,
+  claim: SourcingChatTurnClaim,
+  thread: SourcingChatTurnThreadContext,
+  clock: Readonly<{ now: () => Date }>,
+): Promise<RunSourcingChatTurnResult> {
+  const { jobId } = claim;
+
+  if (thread.locked) {
+    const locked = await port.completeSourcingChatTurnEnvelope({
+      agentReply: lockedSourcingChatTurnReply,
+      aiRunId: claim.aiRunId,
+      analysis: null,
+      assumptions: [],
+      claimToken: claim.claimToken,
+      components: lockedSourcingChatTurnComponents,
+      costMicroUsd: 0,
+      costMinor: 0,
+      criteriaDisplayText: null,
+      envelopeVersion: 6,
+      estimate: null,
+      filtersDisplayText: null,
+      inputTokenCount: 0,
+      jobId,
+      output: Object.freeze({ kind: "acknowledge", locked: true }),
+      outputTokenCount: 0,
+      preview: null,
+      promptText: null,
+      queryPlan: null,
+      questions: null,
+      spec: null,
+      turnIntent: "acknowledge",
+      webSources: [],
+    });
+    return completedRunResult(locked, jobId, claim.turnId, 0, false);
+  }
+
+  const parsedBase = sourcingChecklistSpecV2Schema.safeParse(claim.baseSpec);
+  const baseSpec: SourcingChecklistSpecV2 | null = parsedBase.success
+    ? parsedBase.data
+    : null;
+
+  const executor =
+    tools.companyLookup === unavailableSourcingCompanyLookup
+      ? null
+      : createSourcingChatToolExecutor({
+          baseSpec,
+          baseVersionEstimated: false,
+          claim: { claimToken: claim.claimToken, jobId },
+          clock,
+          companyFacts: null,
+          companyLookup: tools.companyLookup,
+          exaAdmission: port,
+          explore: tools.explore,
+          findCompanies: tools.findCompanies,
+          port,
+          preview: tools.preview,
+          resolve: tools.resolve,
+          spend: port,
+          v6: true,
+        });
+  const toolCallCount = (): number => executor?.toolCallCount() ?? 0;
+  const grounded = (): ReadonlyMap<string, string> =>
+    executor?.groundedProviderCompanies() ?? new Map<string, string>();
+
+  const stale = (): RunSourcingChatTurnResult =>
+    safeRunResult(jobId, "stale", {
+      strategyId: claim.strategyId,
+      toolCallCount: toolCallCount(),
+      turnId: claim.turnId,
+    });
+
+  // The first progress write is also the claim fence: a turn that was stopped
+  // or taken over is not worth a model call.
+  const reading = await port.recordSourcingChatTurnProgress({
+    claimToken: claim.claimToken,
+    creditsUsedMilli: 0,
+    jobId,
+    progressDetail: null,
+    progressLabel: "reading_context",
+    toolCallCount: 0,
+  });
+  if (reading.outcome !== "recorded") return stale();
+
+  let repairRoundUsed = false;
+  const terminalFailure = async (
+    errorCode: SourcingChatTurnFailureCode,
+    errorDetail: SourcingChatTurnFailureDetail,
+    output: unknown,
+  ): Promise<RunSourcingChatTurnResult> => {
+    const settled = await port.failSourcingChatTurn({
+      aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
+      errorCode,
+      errorDetail,
+      jobId,
+      output: boundedFailureOutput(output),
+      retryable: false,
+    });
+    return safeRunResult(
+      jobId,
+      settled.outcome === "stale"
+        ? "stale"
+        : settled.outcome === "recoverable" || settled.outcome === "not_found"
+          ? "retryable_failure"
+          : "failed",
+      {
+        errorCode,
+        failureReason: errorDetail.reason,
+        repairRoundUsed,
+        toolCallCount: toolCallCount(),
+        turnId: claim.turnId,
+      },
+    );
+  };
+
+  // The server's own fact that this message answers a question bundle: the
+  // table allows a turn to answer one or to ask a fresh one, never both.
+  const checkContext = () =>
+    Object.freeze({
+      answeringQuestions: claim.answers !== null,
+      baseSpec,
+      grounded: grounded(),
+    });
+
+  let answered: SourcingChatAgentOutcome;
+  try {
+    answered = await agent.respond({
+      answers: claim.answers,
+      baseEstimate: null,
+      baseSpec: claim.baseSpec,
+      companyName: claim.companyName,
+      jobDescriptionText: thread.jobDescriptionText,
+      memberMessage: claim.memberMessage,
+      model: claim.model,
+      outputSchema: claim.outputSchema,
+      promptTemplate: claim.promptTemplate,
+      promptText: thread.promptText,
+      queryPlan: thread.queryPlan,
+      reasoningEffort: claim.reasoningEffort,
+      recentTurns: claim.recentTurns,
+      roleTitle: claim.roleTitle,
+      schemaVersion: claim.schemaVersion,
+      sources: claim.sources,
+      tools: executor?.toolSet ?? null,
+      turnKind: claim.kind,
+      validateEnvelopeV6: (envelope) => {
+        const checked = checkSourcingChatEnvelopeV6(envelope, checkContext());
+        return checked.ok ? null : checked.repairIssues;
+      },
+    });
+  } catch {
+    answered = Object.freeze({
+      errorCode: "provider_unknown_failure",
+      outcome: "failed",
+      retryable: true,
+    });
+  }
+
+  if (executor?.isStale() === true) return stale();
+
+  if (answered.outcome === "failed") {
+    const settled = await port.failSourcingChatTurn({
+      aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
+      errorCode: answered.errorCode,
+      errorDetail: answered.failureDetail ?? null,
+      jobId,
+      output: null,
+      retryable: answered.retryable,
+    });
+    if (settled.outcome === "stale") return stale();
+    const settlementNeedsRecovery =
+      settled.outcome === "recoverable" || settled.outcome === "not_found";
+    return safeRunResult(
+      jobId,
+      settlementNeedsRecovery ||
+        (settled.outcome === "failed" && answered.retryable)
+        ? "retryable_failure"
+        : "failed",
+      {
+        errorCode: answered.errorCode,
+        failureReason: answered.failureDetail?.reason ?? null,
+        repairRoundUsed: answered.repairRoundUsed ?? false,
+        toolCallCount: toolCallCount(),
+        turnId: claim.turnId,
+      },
+    );
+  }
+
+  repairRoundUsed = answered.repairRoundUsed ?? false;
+
+  // The adapter answers this turn's envelope or fails; any other outcome is a
+  // protocol violation by a port that was handed the wrong prompt.
+  if (answered.outcome !== "answered") {
+    return terminalFailure(
+      "sourcing_chat_output_invalid",
+      Object.freeze({ reason: "envelope_schema_invalid" as const }),
+      null,
+    );
+  }
+
+  const checked = checkSourcingChatEnvelopeV6(
+    answered.envelope,
+    checkContext(),
+  );
+  if (!checked.ok) {
+    return terminalFailure(
+      "sourcing_chat_output_invalid",
+      checked.detail,
+      answered.envelope,
+    );
+  }
+  const { accepted } = checked;
+  const spec = accepted.proposal?.groundedSpec ?? null;
+  const texts = spec === null ? null : renderSourcingChecklistV2Text(spec);
+
+  const completed = await port.completeSourcingChatTurnEnvelope({
+    agentReply: accepted.reply,
+    aiRunId: claim.aiRunId,
+    analysis: null,
+    assumptions: accepted.assumptions,
+    claimToken: claim.claimToken,
+    components: accepted.components,
+    costMicroUsd: executor?.costMicroUsd() ?? 0,
+    costMinor: answered.costMinor,
+    criteriaDisplayText: texts?.criteriaDisplayText ?? null,
+    envelopeVersion: 6,
+    estimate: null,
+    filtersDisplayText: texts?.filtersDisplayText ?? null,
+    inputTokenCount: answered.inputTokenCount,
+    jobId,
+    output: Object.freeze({
+      assumptions: accepted.assumptions,
+      components: accepted.components,
+      kind: accepted.intent,
+      proposal:
+        accepted.proposal === null
+          ? null
+          : Object.freeze({
+              promptText: accepted.proposal.promptText,
+              spec: accepted.proposal.groundedSpec,
+            }),
+      questions: accepted.questions,
+      reply: accepted.reply,
+      schemaVersion: 6,
+    }),
+    outputTokenCount: answered.outputTokenCount,
+    preview: null,
+    promptText: accepted.proposal?.promptText ?? null,
+    queryPlan: spec?.queryPlan ?? null,
+    questions: accepted.questions,
+    spec,
+    turnIntent: accepted.intent,
+    webSources: executor?.webSources() ?? [],
+  });
+
+  return completedRunResult(
+    completed,
+    jobId,
+    claim.turnId,
+    toolCallCount(),
+    repairRoundUsed,
+  );
+}
+
+/** The failure door keeps a rejected envelope only as an object whose
+ * `jsonb` text is at most 20,000 bytes; this leaves headroom under that. */
+const maximumFailureOutputBytes = 19_000;
+
+const textEncoder = new TextEncoder();
+
+/** The byte length of the text PostgreSQL gives a `jsonb` value: JSON with one
+ * space after every colon and comma, which `JSON.stringify` does not write. */
+function jsonbTextBytes(value: unknown): number {
+  if (Array.isArray(value)) {
+    return (
+      2 +
+      value.reduce<number>((sum, item) => sum + jsonbTextBytes(item), 0) +
+      2 * Math.max(0, value.length - 1)
+    );
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value).filter(
+      ([, item]) => item !== undefined,
+    );
+    return (
+      2 +
+      entries.reduce(
+        (sum, [key, item]) =>
+          sum +
+          textEncoder.encode(JSON.stringify(key)).length +
+          2 +
+          jsonbTextBytes(item),
+        0,
+      ) +
+      2 * Math.max(0, entries.length - 1)
+    );
+  }
+  return textEncoder.encode(JSON.stringify(value) ?? "null").length;
+}
+
+/** What a terminal failure stores of the envelope it rejected: the envelope
+ * when it fits the failure door's bound, otherwise nothing. The door refuses
+ * a larger one outright, which would leave the turn unsettled. */
+function boundedFailureOutput(output: unknown): unknown {
+  if (typeof output !== "object" || output === null || Array.isArray(output)) {
+    return null;
+  }
+  return jsonbTextBytes(output) <= maximumFailureOutputBytes ? output : null;
+}
+
+/**
  * Run one attempt to answer a chat turn.
  *
  * Every exit records its reason on the turn row before returning, so a
@@ -1115,14 +1603,16 @@ function checkAgentQuestions(
  * so Inngest can run another fenced attempt before its failure handler acts.
  */
 export async function runSourcingChatTurn(
-  port: SourcingChatTurnPort,
+  port: SourcingChatTurnPort &
+    SourcingChatTurnEnvelopeStore &
+    SourcingChatExaAdmission,
   agent: SourcingChatAgentPort,
   tools: SourcingChatTurnTools,
   jobId: string,
   clock: Readonly<{ now: () => Date }>,
 ): Promise<RunSourcingChatTurnResult> {
   if (!uuidPattern.test(jobId)) return safeRunResult(jobId, "not_found");
-  const claimed = await port.claimSourcingChatTurn(jobId);
+  const { claim: claimed, thread } = await port.claimSourcingChatTurnV2(jobId);
   if (claimed.outcome !== "claimed") {
     return safeRunResult(
       jobId,
@@ -1132,6 +1622,19 @@ export async function runSourcingChatTurn(
   }
 
   const { claim } = claimed;
+  // The search-provider envelope (PRO-484). The previous message envelope and
+  // the analysis below stay until the Crust-era code is removed, because a
+  // turn requested before that prompt version was activated still carries it.
+  if (claim.kind === "message" && claim.schemaVersion === 6) {
+    if (thread === null) {
+      // A claim always carries its thread; one that does not is a fault to
+      // retry, not a turn to guess an answer for.
+      return safeRunResult(jobId, "retryable_failure", {
+        turnId: claim.turnId,
+      });
+    }
+    return runSearchProviderTurn(port, agent, tools, claim, thread, clock);
+  }
   const basePreviousSpec = parsedBaseSpec(claim.baseSpec);
   const isAnalysis = claim.kind === "analysis";
   const parsedBaseEstimate = sourcingChatTurnEstimateSchema.safeParse(
@@ -1176,7 +1679,7 @@ export async function runSourcingChatTurn(
       errorCode,
       errorDetail,
       jobId,
-      output,
+      output: boundedFailureOutput(output),
       retryable: false,
     });
     // A stale settlement means the turn was stopped or taken over while the
@@ -1211,10 +1714,13 @@ export async function runSourcingChatTurn(
       baseEstimate,
       baseSpec: claim.baseSpec,
       companyName: claim.companyName,
+      jobDescriptionText: null,
       memberMessage: claim.memberMessage,
       model: claim.model,
       outputSchema: claim.outputSchema,
       promptTemplate: claim.promptTemplate,
+      promptText: null,
+      queryPlan: null,
       recentTurns: claim.recentTurns,
       reasoningEffort: claim.reasoningEffort,
       roleTitle: claim.roleTitle,
@@ -1310,7 +1816,10 @@ export async function runSourcingChatTurn(
   // written; the only thing it persists beyond its assessment is the estimate
   // of the unchanged base, because the tool executor dispatches an estimate on
   // an analysis turn only for that exact spec.
-  if (isAnalysis !== (answered.outcome === "analyzed")) {
+  if (
+    answered.outcome === "answered" ||
+    isAnalysis !== (answered.outcome === "analyzed")
+  ) {
     return terminalFailure(
       "sourcing_chat_output_invalid",
       Object.freeze({ reason: "envelope_schema_invalid" as const }),
@@ -1537,6 +2046,7 @@ export async function runSourcingChatTurn(
  */
 export type {
   SourcingChatAnswer,
+  SourcingChatOptionQuestion,
   SourcingChatQuestion,
   SourcingChatResolvedAnswer,
   SourcingChatTurnEstimate,

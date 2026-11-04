@@ -5,30 +5,45 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { approveCandidate } from "./candidate-decision";
 import {
-  approveAndNextButton,
-  openCandidate,
-  openReviewStep,
-  sourcingWorkspace,
-} from "./sourcing-review-locators";
+  candidateCard,
+  cardsRegion,
+  matchesHeading,
+  nearMissToggle,
+  openSourcingChat,
+} from "./sourcing-cards-locators";
 import {
+  exaCardRows,
+  seedExaCardsChat,
+  type ExaCardRow,
+} from "./sourcing-cards-fixture";
+import {
+  composer,
+  hasHorizontalOverflow,
+  sendButton,
+  sendMessage,
+  sourcingWorkspace,
+  transcript,
+} from "./sourcing-chat-locators";
+import {
+  approveCurrentSourcingVersion,
   createSourcingFixture,
-  finishSourcingScanRun,
   readCandidacyFootprintByFullName,
+  readCandidateDecisionContexts,
   seedSourcingStrategy,
   settleLinkedInImport,
-  settleSourcingScanPage,
+  settleSourcingRunEvaluation,
   suppressLinkedInProfileForRole,
+  withOwnerClient,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
-const imports = sourcing.linkedinImport;
+const imports = sourcing.components.import;
+const decision = sourcing.results.decision;
 
-/** One requirement, so a current Account Executive is an unambiguous Match and
- * anyone else is judged against it and found short. */
-const checklistSpec = Object.freeze({
-  kind: "checklist" as const,
-  schemaVersion: 1 as const,
+/** A strategy the previous release saved: a plain filter and no checklist, so
+ * a chat built on it is read as made with the previous search. */
+const crustEraSpec = Object.freeze({
   filters: Object.freeze([
     Object.freeze({
       companyIds: null,
@@ -37,66 +52,12 @@ const checklistSpec = Object.freeze({
       min: null,
       mode: "include",
       radiusKm: null,
-      values: Object.freeze(["Account Executive"]),
-    }),
-    Object.freeze({
-      companyIds: null,
-      field: "past_title",
-      max: null,
-      min: null,
-      mode: "include",
-      radiusKm: null,
-      values: Object.freeze(["Sales Development Representative"]),
+      values: Object.freeze(["Founding Account Executive"]),
     }),
   ]),
   ranking: Object.freeze([]),
-  sort: "stable" as const,
-  requirements: Object.freeze([
-    Object.freeze({
-      id: "title-held",
-      label: "Currently an Account Executive",
-      rule: Object.freeze({
-        kind: "title_held" as const,
-        scope: "current" as const,
-        values: Object.freeze(["Account Executive"]),
-      }),
-      allowance: Object.freeze({ min: null, max: null }),
-      origin: "agent" as const,
-    }),
-  ]),
-  definitions: Object.freeze([]),
-  notes: Object.freeze({
-    assumptions: Object.freeze([]),
-    answers: Object.freeze([]),
-  }),
+  sort: "stable",
 });
-
-function accountExecutive(
-  fullName: string,
-): Omit<SourcingRunResultFixtureRow, "linkedinUrl" | "providerRank"> {
-  return {
-    currentCompanyName: "Ramp",
-    currentTitle: "Account Executive",
-    employment: {
-      current: [{ employerName: "Ramp", title: "Account Executive" }],
-    },
-    fullName,
-    headline: "Account Executive at Ramp",
-    profileSchemaVersion: 4,
-  };
-}
-
-function searchRow(
-  fullName: string,
-  slug: string,
-  providerRank: number,
-): SourcingRunResultFixtureRow {
-  return {
-    ...accountExecutive(fullName),
-    linkedinUrl: `https://www.linkedin.com/in/${slug}`,
-    providerRank,
-  };
-}
 
 const sophia = "Sophia Armitano";
 const sophiaUrl = "https://www.linkedin.com/in/sophia-armitano";
@@ -104,101 +65,86 @@ const caseyUrl = "https://www.linkedin.com/in/casey-offtitle";
 const blockedUrl = "https://www.linkedin.com/in/blocked-person";
 const missingUrl = "https://www.linkedin.com/in/missing-person";
 
-async function seedApprovedChecklistRole(
-  page: Page,
-  roleId: string,
-  memberId: string,
-): Promise<void> {
-  await seedSourcingStrategy(
-    roleId,
-    memberId,
-    checklistSpec,
-    "Current title includes Account Executive",
-    "Requirements: Currently an Account Executive",
-  );
-  await page.goto(`/roles/${roleId}/sourcing`);
-  await page
-    .getByRole("button", { name: sourcing.footer.approveChecklist })
-    .click();
-  await expect(
-    page.getByRole("button", { name: sourcing.approval.undo }),
-  ).toBeVisible();
+const searchRows: readonly ExaCardRow[] = [
+  { band: "match", name: sophia, slug: "sophia-armitano" },
+  { band: "match", name: "Riley Searchmate", slug: "riley-searchmate" },
+];
+
+function monthsAgo(months: number): Readonly<{
+  precision: "day";
+  value: string;
+}> {
+  const date = new Date();
+  date.setUTCMonth(date.getUTCMonth() - months);
+  return { precision: "day", value: date.toISOString().slice(0, 10) };
 }
 
-async function requestSearch(page: Page): Promise<void> {
-  const actionResponse = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname.endsWith("/sourcing"),
-  );
-  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
-  expect((await actionResponse).ok()).toBe(true);
+/** A profile the provider returns for an import, held its current role for
+ * `tenureMonths`: the persona asks for two years, so 40 months is a Match and
+ * 3 months falls short. */
+function importedProfile(
+  fullName: string,
+  tenureMonths: number,
+): Omit<SourcingRunResultFixtureRow, "linkedinUrl" | "providerRank"> {
+  return {
+    currentCompanyName: "Ramp",
+    currentTitle: "Account Executive",
+    employment: {
+      current: [
+        {
+          employerName: "Ramp",
+          startDate: monthsAgo(tenureMonths),
+          title: "Account Executive",
+        },
+      ],
+    },
+    fullName,
+    headline: "Account Executive at Ramp",
+    profileSchemaVersion: 4,
+  };
 }
 
-/** The run picker while an import run is in view: it names the run an import. */
-function importRunPicker(page: Page): Locator {
-  return page.getByRole("button", { name: /^Import \d+ · / });
+/** The Import action of the composer, named with the count. */
+function importButton(page: Page, count: number): Locator {
+  return page.getByRole("button", {
+    exact: true,
+    name: `Import ${String(count)} ${count === 1 ? "profile" : "profiles"}`,
+  });
 }
 
-function importButton(page: Page): Locator {
-  return page.getByRole("button", { name: imports.action, exact: true });
-}
-
-function importDialog(page: Page): Locator {
-  return page.getByRole("dialog", { name: imports.dialog.title });
-}
-
-async function submitImport(page: Page, dialog: Locator): Promise<void> {
-  const actionResponse = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname.endsWith("/sourcing"),
-  );
-  await dialog.getByRole("button", { name: imports.dialog.submit }).click();
-  expect((await actionResponse).ok()).toBe(true);
-}
-
-/** One import's section of the Imports card, newest first. */
-function importSection(page: Page, index = 0): Locator {
-  return page
-    .getByRole("region", {
-      name: new RegExp(`^${imports.card.sourceLabel}`, "u"),
-    })
+/** One import's entry in the transcript, oldest first. */
+function importEntry(page: Page, index = 0): Locator {
+  return transcript(page)
+    .getByRole("region", { name: /^Manual LinkedIn import, run \d+$/u })
     .nth(index);
 }
 
-function importRow(section: Locator, text: string | RegExp): Locator {
-  return section.getByRole("listitem").filter({ hasText: text });
+function importRow(entry: Locator, text: string | RegExp): Locator {
+  return entry.getByRole("listitem").filter({ hasText: text });
 }
 
-test.describe("importing LinkedIn profiles into a Role's review queue", () => {
-  test("reuses an approved person, records each URL's outcome and retries only the failed one", async ({
+/** Presses Import and waits for the action's own answer. */
+async function pressImport(page: Page, count: number): Promise<void> {
+  const answered = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/sourcing"),
+  );
+  await importButton(page, count).click();
+  expect((await answered).ok()).toBe(true);
+}
+
+test.describe("importing LinkedIn profiles through the composer (PRO-491)", () => {
+  test("offers Import for pasted URLs, records each URL's outcome as cards in the chat and retries only the failed one", async ({
     page,
     syntheticSession,
   }, testInfo) => {
     test.setTimeout(300_000);
     const memberId = syntheticSession.ids.memberId;
     const fixture = await createSourcingFixture(memberId);
-    await seedApprovedChecklistRole(page, fixture.roleId, memberId);
-
-    // A search finds Sophia, and she is approved for the Role.
-    await requestSearch(page);
-    await settleSourcingScanPage(fixture.roleId, 1, [
-      searchRow(sophia, "sophia-armitano", 1),
-      searchRow("Riley Searchmate", "riley-searchmate", 2),
-    ]);
-    expect((await finishSourcingScanRun(fixture.roleId, 2)).stopReason).toBe(
-      "pool_exhausted",
-    );
-    await page.goto(`/roles/${fixture.roleId}/sourcing?step=review`);
-    await openCandidate(page, sophia);
-    await approveCandidate(page, approveAndNextButton(page));
-    const approved = await readCandidacyFootprintByFullName(
-      fixture.roleId,
-      sophia,
-    );
-    expect(approved).toMatchObject({ candidacies: 1, state: "cpl_approved" });
-
+    // A persona with a finished search, approved: the chat can import.
+    const chat = await seedExaCardsChat(fixture.roleId, memberId, searchRows);
+    await approveCurrentSourcingVersion(chat.strategyId);
     await suppressLinkedInProfileForRole(
       fixture.roleId,
       memberId,
@@ -206,26 +152,29 @@ test.describe("importing LinkedIn profiles into a Role's review queue", () => {
       "blocked-person",
     );
 
-    // A line that is not a profile address refuses the whole paste, names the
-    // line, keeps what was typed and stores nothing.
-    await expect(importButton(page)).toBeEnabled();
-    await importButton(page).click();
-    const dialog = importDialog(page);
-    await expect(dialog).toBeVisible();
-    const field = dialog.getByLabel(imports.dialog.label);
-    const refused = [sophiaUrl, "https://example.com/in/not-linkedin"].join(
-      "\n",
+    // Sophia is found by the search and approved for the Role.
+    await page.setViewportSize({ width: 1280, height: 1800 });
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(2))).toBeVisible();
+    await approveCandidate(
+      page,
+      candidateCard(page, sophia).getByRole("button", {
+        exact: true,
+        name: decision.approve,
+      }),
     );
-    await field.fill(refused);
-    await dialog.getByRole("button", { name: imports.dialog.submit }).click();
-    await expect(dialog.getByRole("alert")).toHaveText(
-      "Line 2 is not a LinkedIn profile URL.",
-    );
-    await expect(field).toHaveValue(refused);
-    await expect(dialog.getByText(imports.dialog.consequence)).toBeVisible();
+    expect(
+      await readCandidacyFootprintByFullName(fixture.roleId, sophia),
+    ).toMatchObject({ candidacies: 1, state: "cpl_approved" });
 
-    // Fixed, with a repeated address and a tracking suffix that normalize away.
-    await field.fill(
+    // Nothing offers Import until the draft is only profile URLs.
+    await expect(importButton(page, 1)).toHaveCount(0);
+    await composer(page).fill(`Who is ${sophiaUrl}?`);
+    await expect(sendButton(page)).toBeEnabled();
+    await expect(page.getByRole("button", { name: /^Import/u })).toHaveCount(0);
+
+    // Six tokens, one repeated and one with a tracking suffix: five profiles.
+    await composer(page).fill(
       [
         sophiaUrl,
         "linkedin.com/in/Jordan-Importer/?utm_source=share",
@@ -235,44 +184,45 @@ test.describe("importing LinkedIn profiles into a Role's review queue", () => {
         "https://www.linkedin.com/in/jordan-importer",
       ].join("\n"),
     );
-    await submitImport(page, dialog);
-    await expect(dialog).toBeHidden();
+    await expect(importButton(page, 5)).toBeEnabled();
+    // Send stays, as the secondary action, to ask the agent about them.
+    await expect(
+      page.getByRole("button", { exact: true, name: imports.sendInstead }),
+    ).toBeEnabled();
+    await testInfo.attach("composer-import-1280", {
+      body: await page.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+
+    await pressImport(page, 5);
 
     // The request is stored and shown while the worker has done nothing yet:
-    // every URL waits, and a second import cannot start.
-    await expect(importSection(page).getByRole("status")).toHaveText(
-      "0 of 5 processed",
+    // every URL waits, the draft is cleared, and nothing was decided.
+    const entry = importEntry(page);
+    await expect(entry.getByText("0 of 5 processed")).toBeVisible();
+    await expect(importRow(entry, "missing-person")).toContainText(
+      imports.outcome.pending,
     );
-    await expect(
-      importRow(importSection(page), "missing-person"),
-    ).toContainText(imports.outcome.pending);
-    await expect(importButton(page)).toBeDisabled();
-    await expect(
-      importSection(page).getByText(/^Imported by .+ on /u),
-    ).toBeVisible();
-    // Importing alone changes no decision.
+    await expect(composer(page)).toHaveValue("");
     expect(
       await readCandidacyFootprintByFullName(fixture.roleId, sophia),
     ).toMatchObject({ candidacies: 1, state: "cpl_approved" });
+
+    // A second import while one is in flight is refused and keeps the draft.
+    await composer(page).fill(missingUrl);
+    await pressImport(page, 1);
+    await expect(
+      page.getByRole("alert").filter({ hasText: imports.errors.importActive }),
+    ).toBeVisible();
+    await expect(composer(page)).toHaveValue(missingUrl);
+    await composer(page).fill("");
 
     // The worker settles each URL on its own step. Sophia is already on the
     // Role and the blocked person is suppressed, so neither is fetched.
     const settled = await settleLinkedInImport(fixture.roleId, [
       { kind: "stopped" },
-      { kind: "imported", row: accountExecutive("Jordan Importer") },
-      {
-        kind: "imported",
-        row: {
-          currentCompanyName: "Pipes Inc",
-          currentTitle: "Plumber",
-          employment: {
-            current: [{ employerName: "Pipes Inc", title: "Plumber" }],
-          },
-          fullName: "Casey Offtitle",
-          headline: "Plumber at Pipes Inc",
-          profileSchemaVersion: 4,
-        },
-      },
+      { kind: "imported", row: importedProfile("Jordan Importer", 40) },
+      { kind: "imported", row: importedProfile("Casey Offtitle", 3) },
       { kind: "stopped" },
       { errorCode: "profile_not_found", kind: "failed" },
     ]);
@@ -285,26 +235,36 @@ test.describe("importing LinkedIn profiles into a Role's review queue", () => {
     ]);
     expect(settled.completion).toBe("completed");
 
-    await page.goto(`/roles/${fixture.roleId}/sourcing?step=review`);
-    const section = importSection(page);
-    await expect(section.getByRole("status")).toHaveText(
-      "2 imported · 1 already on this role · 1 suppressed · 1 failed",
-    );
-    await expect(importRow(section, sophia)).toContainText(
+    // The page follows the import by itself: the status poll sees it finish and
+    // refreshes the chat, with no reload, so the entry moves from progress to
+    // its summary and the cards arrive.
+    const done = importEntry(page);
+    await expect(
+      done.getByText(
+        "2 imported · 1 already on this role · 1 suppressed · 1 failed",
+      ),
+    ).toBeVisible({ timeout: 20_000 });
+
+    // The imported people are cards under the import's own heading, the one
+    // who fell short in the near-miss group; the URLs that were not imported
+    // are a list with each reason in words.
+    await expect(cardsRegion(page, "2 imported profiles")).toBeVisible();
+    await expect(candidateCard(page, "Jordan Importer")).toBeVisible();
+    const toggle = nearMissToggle(page, 1);
+    await toggle.click();
+    await expect(candidateCard(page, "Casey Offtitle")).toBeVisible();
+    await expect(importRow(done, "sophia-armitano")).toContainText(
       imports.outcome.alreadyApproved,
     );
-    await expect(importRow(section, "Jordan Importer")).toContainText(
-      imports.outcome.readyToReview,
-    );
-    await expect(importRow(section, "Casey Offtitle")).toContainText(
-      imports.outcome.readyToReview,
-    );
-    await expect(importRow(section, "blocked-person")).toContainText(
+    await expect(importRow(done, "blocked-person")).toContainText(
       imports.outcome.suppressed,
     );
-    await expect(importRow(section, "missing-person")).toContainText(
+    await expect(importRow(done, "missing-person")).toContainText(
       imports.failed.profileNotFound,
     );
+    await expect(
+      done.getByRole("list", { name: imports.listLabel }),
+    ).toBeVisible();
     // Neither the approved person nor anyone else was duplicated or reset.
     expect(
       await readCandidacyFootprintByFullName(fixture.roleId, sophia),
@@ -315,80 +275,71 @@ test.describe("importing LinkedIn profiles into a Role's review queue", () => {
     expect(
       await readCandidacyFootprintByFullName(fixture.roleId, "Casey Offtitle"),
     ).toMatchObject({ candidacies: 1, state: "surfaced" });
-    await expect(importButton(page)).toBeEnabled();
+    await testInfo.attach("import-entry-1280", {
+      body: await done.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
 
-    // The imported people are in the ordinary Review queue, with their
-    // evidence, undecided; the run is named for what it is.
-    await importRow(section, "Jordan Importer")
-      .getByRole("link", { name: /Review/u })
-      .click();
-    await expect(importRunPicker(page)).toHaveText(
-      /^Import 2 · .+ · 2 undecided$/u,
+    // Approving is the Member's own decision, stored with the page the card
+    // sat on because an import hangs on no turn.
+    await approveCandidate(
+      page,
+      candidateCard(page, "Jordan Importer").getByRole("button", {
+        exact: true,
+        name: decision.approve,
+      }),
     );
-    await expect(
-      page.getByText(
-        /^Import 2 · Manual LinkedIn import by .+ on .+ · 1 matches · 1 near misses$/u,
-      ),
-    ).toBeVisible();
-    const detail = await openCandidate(page, "Jordan Importer");
-    await expect(
-      detail.getByText("Currently an Account Executive"),
-    ).toBeVisible();
-
-    // Casey is judged short of the checklist, yet still reviewable: the
-    // import floors a Hidden verdict at Near miss and keeps the evidence.
-    await page.getByRole("tab", { name: /^Near misses/u }).click();
-    await expect(
-      page.getByRole("button", { name: /^Casey Offtitle/u }),
-    ).toBeVisible();
-
-    // Approving is the Member's separate decision, and reaches the normal path.
-    await page.getByRole("tab", { name: /^Matches/u }).click();
-    await openCandidate(page, "Jordan Importer");
-    await approveCandidate(page, approveAndNextButton(page));
     expect(
       await readCandidacyFootprintByFullName(fixture.roleId, "Jordan Importer"),
     ).toMatchObject({ candidacies: 1, state: "cpl_approved" });
     expect(
       await readCandidacyFootprintByFullName(fixture.roleId, "Casey Offtitle"),
     ).toMatchObject({ state: "surfaced" });
+    const contexts = await readCandidateDecisionContexts(fixture.roleId);
+    expect(contexts).toHaveLength(2);
+    expect(contexts[1]).toMatchObject({
+      band: "match",
+      schemaVersion: 2,
+      view: "cards",
+    });
 
     // Retry re-submits only the failed URL, as a new import.
-    await page.goto(`/roles/${fixture.roleId}/sourcing?step=review`);
-    await page
-      .getByRole("button", { name: "Retry 1 failed URL", exact: true })
-      .click();
-    const retry = importDialog(page);
-    await expect(retry.getByLabel(imports.dialog.label)).toHaveValue(
-      missingUrl,
+    const retry = done.getByRole("button", {
+      exact: true,
+      name: "Retry 1 failed URL",
+    });
+    const answered = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
     );
+    await retry.click();
+    expect((await answered).ok()).toBe(true);
     await expect(
-      retry.getByText(imports.dialog.retryDescription),
+      importEntry(page, 1).getByText("0 of 1 processed"),
     ).toBeVisible();
-    await submitImport(page, retry);
-    await expect(retry).toBeHidden();
-    await expect(importSection(page, 0).getByRole("status")).toHaveText(
-      "0 of 1 processed",
-    );
 
     const retried = await settleLinkedInImport(fixture.roleId, [
-      { kind: "imported", row: accountExecutive("Missing Person") },
+      { kind: "imported", row: importedProfile("Missing Person", 40) },
     ]);
     expect(retried.claims).toEqual(["row"]);
     expect(retried.completion).toBe("completed");
-    await page.goto(`/roles/${fixture.roleId}/sourcing?step=review`);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
 
-    // Newest first; the earlier import keeps its record, and no one who
-    // succeeded the first time was fetched or created again.
-    await expect(importSection(page, 0).getByRole("status")).toHaveText(
-      "1 imported · 0 already on this role · 0 suppressed · 0 failed",
-    );
+    // The earlier import keeps its record, and no one who succeeded the first
+    // time was fetched or created again.
     await expect(
-      importRow(importSection(page, 0), "Missing Person"),
-    ).toContainText(imports.outcome.readyToReview);
-    await expect(importSection(page, 1).getByRole("status")).toHaveText(
-      "2 imported · 1 already on this role · 1 suppressed · 1 failed",
-    );
+      importEntry(page, 0).getByText(
+        "2 imported · 1 already on this role · 1 suppressed · 1 failed",
+      ),
+    ).toBeVisible();
+    await expect(
+      importEntry(page, 1).getByText(
+        "1 imported · 0 already on this role · 0 suppressed · 0 failed",
+      ),
+    ).toBeVisible();
+    await expect(candidateCard(page, "Missing Person")).toBeVisible();
     for (const name of [sophia, "Jordan Importer", "Casey Offtitle"]) {
       expect(
         (await readCandidacyFootprintByFullName(fixture.roleId, name))
@@ -396,13 +347,130 @@ test.describe("importing LinkedIn profiles into a Role's review queue", () => {
       ).toBe(1);
     }
 
-    await page.setViewportSize({ width: 320, height: 800 });
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(await sourcingWorkspace(page)).toBeVisible();
+    expect(await hasHorizontalOverflow(page)).toBe(false);
+    await testInfo.attach("import-entry-390", {
+      body: await importEntry(page, 0).screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
     await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-linkedin-import-mobile-axe-results",
+      attachmentName: "sourcing-linkedin-import-axe-results",
+      include: '[data-slot="import-entry"]',
       page,
       testInfo,
     });
-    await openReviewStep(page);
+  });
+
+  test("a URL with other words sends to the agent and a locked chat offers no import", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.slow();
+    const memberId = syntheticSession.ids.memberId;
+    const fixture = await createSourcingFixture(memberId);
+    const chat = await seedExaCardsChat(fixture.roleId, memberId, searchRows);
+    await approveCurrentSourcingVersion(chat.strategyId);
+
+    // A URL beside any other word is a message to the agent, not an import.
+    await openSourcingChat(page, fixture.roleId);
+    const question = `Who is ${sophiaUrl} and where did she work before?`;
+    await composer(page).fill(question);
+    await expect(page.getByRole("button", { name: /^Import/u })).toHaveCount(0);
+    await expect(sendButton(page)).toBeEnabled();
+    await sendMessage(page, fixture.roleId, question);
+    await expect(transcript(page).getByText(question)).toBeVisible();
+    await expect(importEntry(page)).toHaveCount(0);
+
+    // A chat made with the previous search is read-only: nothing is typed, so
+    // nothing is offered, and the hint says an import starts a new persona.
+    const legacy = await createSourcingFixture(memberId);
+    const crust = await seedSourcingStrategy(
+      legacy.roleId,
+      memberId,
+      crustEraSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+    );
+    await approveCurrentSourcingVersion(crust.strategyId);
+    await openSourcingChat(page, legacy.roleId);
+    await expect(composer(page)).toBeDisabled();
+    await expect(page.getByText(sourcing.chat.notEditableLocked)).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Import/u })).toHaveCount(0);
+  });
+
+  test("an import whose judging ran out keeps its people, says they were not scored and offers Try again", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.setTimeout(300_000);
+    const memberId = syntheticSession.ids.memberId;
+    const fixture = await createSourcingFixture(memberId);
+    // A judged persona: its requirement is one only the judge can decide.
+    const chat = await seedExaCardsChat(
+      fixture.roleId,
+      memberId,
+      exaCardRows("Judged Search", "match", 2),
+      { judged: true },
+    );
+    await settleSourcingRunEvaluation(fixture.roleId);
+    await approveCurrentSourcingVersion(chat.strategyId);
+    await openSourcingChat(page, fixture.roleId);
+    await composer(page).fill(
+      "https://www.linkedin.com/in/judged-import-person",
+    );
+    await pressImport(page, 1);
+    const settled = await settleLinkedInImport(fixture.roleId, [
+      { kind: "imported", row: importedProfile("Judged Import Person", 40) },
+    ]);
+    expect(settled.completion).toBe("evaluating");
+
+    // While the judge has not finished, the person reads Scoring….
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+    const entry = importEntry(page);
+    await expect(
+      candidateCard(page, "Judged Import Person").getByText(
+        sourcing.results.status.scoring,
+      ),
+    ).not.toHaveCount(0);
+
+    // The run then ends with its judging unfinished, as the finaliser ends it.
+    await withOwnerClient("pro-491-import-scoring-failed", async (owner) => {
+      await owner.query("begin");
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `update app.sourcing_runs
+         set status = 'failed'::app.run_status,
+           failure_code = 'sourcing_scoring_incomplete',
+           completed_at = coalesce(completed_at, now())
+         where id = $1::uuid`,
+        [settled.runId],
+      );
+      await owner.query("commit");
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await sourcingWorkspace(page);
+
+    await expect(entry.getByText(imports.judgingIncomplete)).toBeVisible();
+    await expect(
+      entry.getByRole("button", {
+        exact: true,
+        name: sourcing.components.runStatus.tryAgain,
+      }),
+    ).toBeVisible();
+    // The person is still a card, and it says it was not scored: one static
+    // line, never a Scoring… that tells the Member judging is under way.
+    const card = candidateCard(page, "Judged Import Person");
+    await expect(card).toBeVisible();
+    await expect(
+      card.getByText(sourcing.results.status.scoringIncomplete, {
+        exact: true,
+      }),
+    ).toHaveCount(1);
+    await expect(
+      entry.getByText(sourcing.results.status.scoring, { exact: true }),
+    ).toHaveCount(0);
+    await expect(entry.locator("svg.lucide-loader-circle")).toHaveCount(0);
   });
 });

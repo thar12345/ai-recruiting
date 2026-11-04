@@ -87,6 +87,21 @@ const trajectoryLabelKeys = {
   steady: "results.trajectory.steady",
 } as const;
 
+/**
+ * Whether a run can still produce the verdicts a candidate awaits. A run that
+ * has ended (failed with its judging unfinished, cancelled or completed) never
+ * will, so a candidate still awaiting one is not scored, not scoring: showing a
+ * spinner for it would tell the Member work is under way when it has stopped.
+ */
+export function scoringInProgress(runStatus: string): boolean {
+  return (
+    runStatus === "queued" ||
+    runStatus === "running" ||
+    runStatus === "evaluating" ||
+    runStatus === "partially_completed"
+  );
+}
+
 export function eligibilityText(
   t: Translate,
   eligibility: SourcingResultsRowView["eligibility"],
@@ -96,7 +111,13 @@ export function eligibilityText(
   // S6 (PRO-305): a checklist survivor of a judgement-bearing version reads
   // "Scoring…" while awaiting its verdict, the same copy an eligible row
   // shows mid-evaluation.
-  if (eligibility === "awaiting_judgement") return t("results.status.scoring");
+  if (eligibility === "awaiting_judgement") {
+    return t(
+      scoringInProgress(runStatus)
+        ? "results.status.scoring"
+        : "results.status.scoringIncomplete",
+    );
+  }
   if (eligibility === "eligible" && runStatus === "evaluating") {
     if (fullyScored) return t("results.status.scoredRunIncomplete");
     return t("results.status.scoring");
@@ -141,8 +162,7 @@ export function AlsoInStatus({
     return <>{t("results.alsoIn.unknown")}</>;
   }
   const decision = t(alsoInDecisionKeys[alsoIn.decision]);
-  const href =
-    `/roles/${roleId}/sourcing?thread=${alsoIn.strategyId}&run=${alsoIn.runId}` as Route;
+  const href = `/roles/${roleId}/sourcing?thread=${alsoIn.strategyId}` as Route;
   const link = (chunks: React.ReactNode) =>
     linked ? (
       <Link className="underline underline-offset-2" href={href}>
@@ -315,8 +335,23 @@ const growthMeasuredKey = {
   while_there: "results.why.growthWhileThere",
 } as const satisfies Record<"today" | "while_there", string>;
 
-/** PRO-313: the same two-label lookup for a company stage and a headcount, so
- * the label is whatever `stageMeasured` says and never an assumption. */
+/** PRO-313: the words for each funding stage by its stored token, as a literal
+ * table so the locale-catalog lint rule can verify every key. */
+const fundingStageKey = {
+  pre_seed: "results.why.stages.pre_seed",
+  seed: "results.why.stages.seed",
+  series_a: "results.why.stages.series_a",
+  series_b: "results.why.stages.series_b",
+  series_c: "results.why.stages.series_c",
+  series_d: "results.why.stages.series_d",
+  series_e: "results.why.stages.series_e",
+  series_f: "results.why.stages.series_f",
+  series_g: "results.why.stages.series_g",
+  series_h: "results.why.stages.series_h",
+  growth: "results.why.stages.growth",
+  ipo: "results.why.stages.ipo",
+} as const;
+
 const stageMeasuredKey = {
   today: "results.why.stageToday",
   while_there: "results.why.stageWhileThere",
@@ -381,7 +416,7 @@ export function whyDetails(
           ? t("results.why.lastRaisedUntyped", { date })
           : t("results.why.lastRaisedStage", {
               date,
-              stage: t(`checklist.definitions.stages.${roundStage}`),
+              stage: t(fundingStageKey[roundStage]),
             }),
       );
     } else {
@@ -390,12 +425,12 @@ export function whyDetails(
           ? t("results.why.raisedUntyped", { date })
           : t("results.why.raisedStage", {
               date,
-              stage: t(`checklist.definitions.stages.${roundStage}`),
+              stage: t(fundingStageKey[roundStage]),
             }),
       );
     }
   } else if (evidence.companyStage !== null) {
-    const stage = t(`checklist.definitions.stages.${evidence.companyStage}`);
+    const stage = t(fundingStageKey[evidence.companyStage]);
     details.push(
       measured === null ? stage : t(stageMeasuredKey[measured], { stage }),
     );
@@ -467,6 +502,7 @@ function requirementReading(
   item: ChecklistRequirementEvidence,
   label: string,
   currentYear: number,
+  scoringEnded: boolean,
 ): Readonly<{ text: string; caption: string | null }> {
   if (item.judgement !== null) {
     return {
@@ -478,7 +514,7 @@ function requirementReading(
     };
   }
   const status =
-    item.status === "pending_judgement" && row.notFullyScored
+    item.status === "pending_judgement" && (row.notFullyScored || scoringEnded)
       ? t("results.why.notJudged")
       : t(whyStatusKey[item.status]);
   const growthPercent = item.evidence.growthPctPerYear;
@@ -501,6 +537,60 @@ function requirementReading(
     currentYear,
   );
   return { text, caption: details.length === 0 ? null : details.join(" · ") };
+}
+
+/**
+ * PRO-489. The requirements a near-miss row falls short of, each as the Why
+ * chip reads it (label and status, or the judge's verdict), in the checklist's
+ * own order. Empty for a row with no checklist evidence or one that met every
+ * requirement it was checked against.
+ */
+export function shortfallReadings(
+  t: Translate,
+  format: Format,
+  row: SourcingResultsRowView,
+  requirementLabels: Readonly<Record<string, string>>,
+): string[] {
+  if (row.checklistEvidence === null) return [];
+  const currentYear = new Date().getUTCFullYear();
+  return row.checklistEvidence.requirements
+    .filter((item) => item.status === "near" || item.status === "fail")
+    .map(
+      (item) =>
+        requirementReading(
+          t,
+          format,
+          row,
+          item,
+          requirementLabels[item.id] ?? item.id,
+          currentYear,
+          false,
+        ).text,
+    );
+}
+
+/**
+ * The requirements a near-miss row could not be decided on, by label, in the
+ * checklist's own order, split by why. A requirement the judge read the profile
+ * for and could not decide is one the profile does not say enough about; a code
+ * rule left unverified lacked the data to be checked (an employer's facts that
+ * were never fetched, an employment history cut short), which says nothing
+ * about the profile. Neither is a shortfall, but the Member needs each open
+ * requirement named, in words that are true of it, to decide the person.
+ */
+export function unconfirmedLabels(
+  row: SourcingResultsRowView,
+  requirementLabels: Readonly<Record<string, string>>,
+): Readonly<{ unchecked: string[]; undecided: string[] }> {
+  const open = (row.checklistEvidence?.requirements ?? []).filter(
+    (item) => item.status === "unverified",
+  );
+  const label = (item: (typeof open)[number]) =>
+    requirementLabels[item.id] ?? item.id;
+  return {
+    unchecked: open.filter((item) => item.judgement === null).map(label),
+    undecided: open.filter((item) => item.judgement !== null).map(label),
+  };
 }
 
 type RowCriterion = SourcingResultsReviewRowView["criteria"][number];
@@ -605,6 +695,7 @@ export function WhyChips({
   corrections,
   requirementLabels,
   row,
+  runStatus,
   t,
 }: Readonly<{
   /** PRO-347. Where a Member's disagreement with a verdict is held until the
@@ -612,13 +703,17 @@ export function WhyChips({
   corrections?: RowCriterionCorrections;
   requirementLabels: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
+  /** The run's status. A run that has ended leaves no "Scoring…" chip: the
+   * status line says the row was not scored. */
+  runStatus?: string;
   t: Translate;
 }>) {
   const format = useFormatter();
   // S6 (PRO-305): a survivor awaiting the AI judge carries no stored
   // evidence yet -- one "Scoring…" chip stands in for the whole row.
   if (row.checklistEvidence === null) {
-    return row.scoringState === "pending" ? (
+    return row.scoringState === "pending" &&
+      (runStatus === undefined || scoringInProgress(runStatus)) ? (
       <ul className="flex flex-wrap gap-1.5">
         <li>
           <Badge variant="outline">{t("results.why.pending")}</Badge>
@@ -627,6 +722,7 @@ export function WhyChips({
     ) : null;
   }
   const currentYear = new Date().getUTCFullYear();
+  const scoringEnded = runStatus !== undefined && !scoringInProgress(runStatus);
   return (
     <ul className="flex flex-wrap gap-1.5">
       {row.checklistEvidence.requirements.map((item) => {
@@ -637,6 +733,7 @@ export function WhyChips({
           item,
           requirementLabels[item.id] ?? item.id,
           currentYear,
+          scoringEnded,
         );
         const label = requirementLabels[item.id] ?? item.id;
         const correction = criterionCorrectionOf(row, item, corrections);
@@ -694,17 +791,22 @@ export function ChecklistEvidenceList({
   corrections,
   requirementLabels,
   row,
+  runStatus,
   t,
 }: Readonly<{
   /** PRO-347. Held verdict corrections, as for the Why chips. */
   corrections?: RowCriterionCorrections;
   requirementLabels: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
+  /** The run's status. A run that has ended leaves no spinning "Scoring…"
+   * line: the status line says the row was not scored. */
+  runStatus?: string;
   t: Translate;
 }>) {
   const format = useFormatter();
   if (row.checklistEvidence === null) {
     if (row.scoringState !== "pending") return null;
+    if (runStatus !== undefined && !scoringInProgress(runStatus)) return null;
     const { Icon, className } = requirementIcons.pending_judgement;
     return (
       <ul className="space-y-2">
@@ -719,6 +821,7 @@ export function ChecklistEvidenceList({
     );
   }
   const currentYear = new Date().getUTCFullYear();
+  const scoringEnded = runStatus !== undefined && !scoringInProgress(runStatus);
   return (
     <ul className="space-y-2">
       {row.checklistEvidence.requirements.map((item) => {
@@ -729,8 +832,15 @@ export function ChecklistEvidenceList({
           item,
           requirementLabels[item.id] ?? item.id,
           currentYear,
+          scoringEnded,
         );
-        const { Icon, className } = requirementIcons[item.status];
+        // A verdict that will never come is not spinning: it reads Not judged
+        // with the shape of "not known".
+        const { Icon, className } =
+          item.status === "pending_judgement" &&
+          (row.notFullyScored || scoringEnded)
+            ? requirementIcons.unverified
+            : requirementIcons[item.status];
         const label = requirementLabels[item.id] ?? item.id;
         const correction = criterionCorrectionOf(row, item, corrections);
         return (

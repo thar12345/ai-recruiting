@@ -12,6 +12,7 @@
 import {
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
+  sourcingJudgeBaseProjectionVersion,
   sourcingJudgeProfileProjectionVersion,
   type SourcingSearchCriterionWeight,
   type SourcingSignalScores,
@@ -22,7 +23,13 @@ import {
   blendSourcingJudgement,
   type SourcingCriterionEvaluationOutcome,
 } from "./sourcing-judgement-blend.ts";
-import { toModelPreviewSample } from "./sourcing-profile-projection.ts";
+import type { CompanyFactsStorePort } from "./sourcing-company-facts.ts";
+import type { SourcingEvidenceWarningSink } from "./sourcing-evidence-warning.ts";
+import {
+  toJudgeProfile,
+  toModelPreviewSample,
+} from "./sourcing-profile-projection.ts";
+import { currentEmployerEntry, readProfile } from "./sourcing-profile-facts.ts";
 import {
   validateSourcingJudgementOutput,
   type SourcingJudgementDiagnostics,
@@ -227,7 +234,7 @@ export type SettleSourcingJudgementBatchCommand = Readonly<{
   inputTokenCount: number;
   jobId: string;
   outputTokenCount: number;
-  /** The `toModelPreviewSample` projection version the batch was judged on. */
+  /** The `toJudgeProfile` projection version the batch was judged on. */
   projectionVersion: number;
   retryable: boolean;
   rows: readonly SourcingJudgementSettleRowCommand[];
@@ -307,6 +314,54 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * What the cache holds about each row's current employer, as the judge reads
+ * it: one description per row index, null where there is none. Only an Exa
+ * profile has one. A cache that cannot be read means no descriptions, since
+ * the judge can answer without them and a batch is not worth a paid attempt
+ * to retry for a cache read.
+ */
+async function currentEmployerDescriptions(
+  rows: readonly SourcingJudgementBatchRow[],
+  companyFacts: Pick<CompanyFactsStorePort, "loadCompanyFacts"> | undefined,
+  onUnreadable: () => void,
+): Promise<readonly (string | null)[]> {
+  const ids = rows.map((row) => {
+    const profile = readProfile(row.profileJson);
+    return profile.provider === "exa"
+      ? (currentEmployerEntry(profile)?.providerCompanyId ?? null)
+      : null;
+  });
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (companyFacts === undefined || wanted.length === 0) {
+    return ids.map(() => null);
+  }
+  try {
+    const facts = await companyFacts.loadCompanyFacts("exa", wanted);
+    return ids.map((id) =>
+      id === null ? null : (facts.get(id)?.description ?? null),
+    );
+  } catch {
+    onUnreadable();
+    return ids.map(() => null);
+  }
+}
+
+/**
+ * Whether the run's pinned judge prompt describes the evidence fields. A run is
+ * pinned to the prompt version that was active when its evaluation began, and
+ * the claim carries the pinned template but not its version number, so the
+ * template itself is the record of what it was written to read: only a prompt
+ * that names both `profileText` and `currentEmployerDescription` is sent them,
+ * and an older pin is sent exactly the input it was written for.
+ */
+export function judgePromptReadsEvidence(promptTemplate: string): boolean {
+  return (
+    promptTemplate.includes("profileText") &&
+    promptTemplate.includes("currentEmployerDescription")
+  );
+}
+
+/**
  * Runs one batch attempt to completion: begin, judge, validate, blend,
  * persist. Every exit -- scored, already scored, stale, or a settled
  * failure -- returns a value; nothing here throws for an expected outcome,
@@ -320,6 +375,8 @@ export async function runSourcingJudgementBatch(
   judge: SourcingProfileJudgePort,
   jobId: string,
   batchIndex: number,
+  companyFacts?: Pick<CompanyFactsStorePort, "loadCompanyFacts">,
+  warn?: SourcingEvidenceWarningSink,
 ): Promise<RunSourcingJudgementBatchOutcome> {
   const begin = await port.beginSourcingJudgementBatch({ batchIndex, jobId });
   if (begin.outcome !== "claimed") {
@@ -347,6 +404,18 @@ export async function runSourcingJudgementBatch(
   const resultIdByRef = new Map(
     rows.map((row, index) => [batchRef(index), row.resultId]),
   );
+  const evidenceInInput = judgePromptReadsEvidence(promptTemplate);
+  const employerDescriptions = evidenceInInput
+    ? await currentEmployerDescriptions(rows, companyFacts, () =>
+        warn?.(
+          Object.freeze({
+            code: "judge_description_cache_unreadable" as const,
+            jobId,
+            lookupsMade: null,
+          }),
+        ),
+      )
+    : rows.map(() => null);
   let judged: SourcingProfileJudgeOutcome;
   try {
     judged = await judge.judge({
@@ -356,9 +425,13 @@ export async function runSourcingJudgementBatch(
       promptTemplate,
       reasoningEffort,
       rows: rows.map((row, index) => ({
-        profileJson: toModelPreviewSample(
-          isRecord(row.profileJson) ? row.profileJson : {},
-        ),
+        profileJson: evidenceInInput
+          ? toJudgeProfile(isRecord(row.profileJson) ? row.profileJson : {}, {
+              currentEmployerDescription: employerDescriptions[index] ?? null,
+            })
+          : toModelPreviewSample(
+              isRecord(row.profileJson) ? row.profileJson : {},
+            ),
         ref: batchRef(index),
       })),
     });
@@ -469,7 +542,9 @@ export async function runSourcingJudgementBatch(
     inputTokenCount: judged.inputTokenCount ?? 0,
     jobId,
     outputTokenCount: judged.outputTokenCount ?? 0,
-    projectionVersion: sourcingJudgeProfileProjectionVersion,
+    projectionVersion: evidenceInInput
+      ? sourcingJudgeProfileProjectionVersion
+      : sourcingJudgeBaseProjectionVersion,
     retryable: judged.outcome === "succeeded" || judged.retryable,
     rows: commandRows,
   });

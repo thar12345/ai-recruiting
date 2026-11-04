@@ -8,7 +8,7 @@ import {
   companyBrainSections,
   type CompanyBrainSection,
 } from "@provena/domain";
-import { InfoIcon } from "lucide-react";
+import { InfoIcon, LoaderCircleIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -28,6 +28,10 @@ import { CompanyBrainEditor } from "@/features/company-brain/components/company-
 
 const sectionMessageKeys = Object.freeze({
   competitor: "competitors",
+  customers_and_business_model: "customersBusinessModel",
+  technology_and_engineering: "technologyEngineering",
+  growth_and_momentum: "growthMomentum",
+  founders_and_team: "foundersTeam",
   selling_point: "sellPoints",
   stage_and_funding: "stageFunding",
   talent_source: "talentPool",
@@ -53,13 +57,31 @@ function originKey(section: CompanyBrainSectionSnapshot) {
   return "machineResearched" as const;
 }
 
-function ResearchNotice({ research }: { research: CompanyBrainResearchView }) {
+function researchIsActive(research: CompanyBrainResearchView) {
+  return (
+    research.state === "pending" ||
+    research.state === "processing" ||
+    research.state === "retrying"
+  );
+}
+
+function ResearchNotice({
+  research,
+  initialResearch = false,
+}: {
+  research: CompanyBrainResearchView;
+  initialResearch?: boolean;
+}) {
   const format = useFormatter();
   const t = useTranslations("Product.Company.brain");
   if (research.state === "idle") return null;
 
-  const title = t(`research.states.${research.state}.title`);
-  let description = t(`research.states.${research.state}.description`);
+  const title = initialResearch
+    ? t("research.preparing.title")
+    : t(`research.states.${research.state}.title`);
+  let description = initialResearch
+    ? t("research.preparing.description")
+    : t(`research.states.${research.state}.description`);
   if (
     (research.state === "failed" || research.state === "dead_lettered") &&
     research.failureKind !== null
@@ -71,13 +93,21 @@ function ResearchNotice({ research }: { research: CompanyBrainResearchView }) {
 
   return (
     <Alert
+      role={researchIsActive(research) ? "status" : "alert"}
       variant={
         research.state === "failed" || research.state === "dead_lettered"
           ? "destructive"
           : "default"
       }
     >
-      <InfoIcon />
+      {researchIsActive(research) ? (
+        <LoaderCircleIcon
+          aria-hidden="true"
+          className="motion-safe:animate-spin"
+        />
+      ) : (
+        <InfoIcon />
+      )}
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription className="flex flex-col gap-1">
         <span>{description}</span>
@@ -106,35 +136,38 @@ function ResearchNotice({ research }: { research: CompanyBrainResearchView }) {
   );
 }
 
-function SourceList({ section }: { section: CompanyBrainSectionSnapshot }) {
+function ItemSources({
+  item,
+  sectionLabel,
+}: {
+  item: CompanyBrainSectionSnapshot["items"][number];
+  sectionLabel: string;
+}) {
   const t = useTranslations("Product.Company.brain");
+  if (item.sources.length === 0) return null;
   return (
-    <ul
-      aria-label={t("sources.label", {
-        section: t(`sections.${sectionMessageKeys[section.section]}`),
-      })}
-      className="flex flex-col gap-1"
+    <div
+      aria-label={t("sources.label", { section: sectionLabel })}
+      className="mt-1 flex flex-col gap-1"
+      role="group"
     >
-      {section.items.flatMap((item) =>
-        item.sources.map((source) => (
-          <li key={`${item.itemId}:${source.sourceId}`}>
-            <a
-              className="text-link type-caption underline-offset-4 hover:underline"
-              href={source.url}
-              rel="noreferrer noopener"
-              target="_blank"
-            >
-              {source.publisher === null
-                ? source.title
-                : t("sources.named", {
-                    publisher: source.publisher,
-                    title: source.title,
-                  })}
-            </a>
-          </li>
-        )),
-      )}
-    </ul>
+      {item.sources.map((source) => (
+        <a
+          className="text-link type-caption break-words underline-offset-4 hover:underline"
+          href={source.url}
+          key={source.sourceId}
+          rel="noreferrer noopener"
+          target="_blank"
+        >
+          {source.publisher === null
+            ? source.title
+            : t("sources.named", {
+                publisher: source.publisher,
+                title: source.title,
+              })}
+        </a>
+      ))}
+    </div>
   );
 }
 
@@ -148,7 +181,6 @@ function BrainSection({
   const format = useFormatter();
   const t = useTranslations("Product.Company.brain");
   const label = t(`sections.${sectionMessageKeys[section.section]}`);
-  const hasSources = section.items.some((item) => item.sources.length > 0);
 
   return (
     <section
@@ -157,7 +189,7 @@ function BrainSection({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2
-          className="type-table-heading font-semibold tracking-table-heading text-muted-foreground uppercase"
+          className="type-section-title font-semibold"
           id={`company-brain-${section.section}`}
         >
           {label}
@@ -173,14 +205,16 @@ function BrainSection({
       ) : (
         <ul
           aria-label={t("factsLabel", { section: label })}
-          className="flex flex-col gap-2"
+          className="flex list-disc flex-col gap-3 pl-5"
         >
           {section.items.map((item) => (
-            <li key={item.itemId}>{item.text}</li>
+            <li className="break-words whitespace-pre-line" key={item.itemId}>
+              <p>{item.text}</p>
+              <ItemSources item={item} sectionLabel={label} />
+            </li>
           ))}
         </ul>
       )}
-      {hasSources ? <SourceList section={section} /> : null}
       {section.researchedAt === null ? null : (
         <p className="type-caption text-muted-foreground">
           {t("researched", {
@@ -221,6 +255,36 @@ function CompanyBrainContent({
     view.content.state === "absent"
       ? unavailableSections()
       : view.content.sections;
+  const visibleSections = sections.filter(
+    (section) => section.section !== "talent_source",
+  );
+  if (view.content.state === "absent" && researchIsActive(view.research)) {
+    return (
+      <>
+        <ResearchNotice research={view.research} initialResearch />
+        <div
+          role="region"
+          aria-label={t("research.preparing.sections")}
+          aria-busy="true"
+          className="flex flex-col gap-6"
+        >
+          {visibleSections.map((section) => (
+            <div
+              key={section.section}
+              aria-hidden="true"
+              className="flex flex-col gap-3"
+            >
+              <p className="type-section-title font-semibold">
+                {t(`sections.${sectionMessageKeys[section.section]}`)}
+              </p>
+              <Skeleton className="h-4 w-full motion-reduce:animate-none" />
+              <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
   const canRefresh =
     view.content.state !== "absent" &&
     (view.refresh.state === "due" ||
@@ -299,7 +363,7 @@ function CompanyBrainContent({
         />
       )}
       <div className="flex flex-col gap-3">
-        {sections.map((section, index) => (
+        {visibleSections.map((section, index) => (
           <div className="flex flex-col gap-3" key={section.section}>
             {index === 0 ? null : <Separator />}
             <BrainSection
@@ -327,7 +391,7 @@ export function CompanyBrainPanel({
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex min-w-0 flex-col gap-6">
         {state.status === "unavailable" ? (
           <Alert variant="destructive">
             <InfoIcon />
@@ -350,13 +414,15 @@ export function CompanyBrainPanelSkeleton() {
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {companyBrainSections.map((section) => (
-          <div className="flex flex-col gap-2" key={section}>
-            <Skeleton className="h-3 w-32" />
-            <Skeleton className="h-4 w-full" />
-          </div>
-        ))}
+      <CardContent className="flex min-w-0 flex-col gap-6">
+        {companyBrainSections
+          .filter((section) => section !== "talent_source")
+          .map((section) => (
+            <div className="flex flex-col gap-2" key={section}>
+              <Skeleton className="h-3 w-32" />
+              <Skeleton className="h-4 w-full" />
+            </div>
+          ))}
       </CardContent>
     </Card>
   );

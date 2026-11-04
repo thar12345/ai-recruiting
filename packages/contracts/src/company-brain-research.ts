@@ -1,11 +1,23 @@
 import { z } from "zod";
 
-export const companyBrainResearchSectionNames = [
+const legacySectionNames = [
   "what_they_do",
   "stage_and_funding",
   "competitors",
   "talent_sources",
   "selling_points",
+] as const;
+
+export const companyBrainResearchSectionNames = [
+  "what_they_do",
+  "customers_and_business_model",
+  "competitors",
+  "technology_and_engineering",
+  "stage_and_funding",
+  "growth_and_momentum",
+  "founders_and_team",
+  "selling_points",
+  "talent_sources",
 ] as const;
 
 export const companyBrainResearchCoverageSchema = z.enum([
@@ -82,13 +94,27 @@ function sectionSchema(maxItems: number) {
 const singletonSectionSchema = sectionSchema(1);
 const listSectionSchema = sectionSchema(10);
 
-export const companyBrainResearchOutputSchema = z
+export const legacyCompanyBrainResearchOutputSchema = z
   .object({
     competitors: listSectionSchema,
     selling_points: listSectionSchema,
     stage_and_funding: singletonSectionSchema,
     talent_sources: listSectionSchema,
     what_they_do: singletonSectionSchema,
+  })
+  .strict();
+
+export const companyBrainResearchOutputSchema = z
+  .object({
+    what_they_do: listSectionSchema,
+    customers_and_business_model: listSectionSchema,
+    competitors: listSectionSchema,
+    technology_and_engineering: listSectionSchema,
+    stage_and_funding: listSectionSchema,
+    growth_and_momentum: listSectionSchema,
+    founders_and_team: listSectionSchema,
+    selling_points: listSectionSchema,
+    talent_sources: listSectionSchema,
   })
   .strict();
 
@@ -118,7 +144,7 @@ const itemJsonSchema = Object.freeze({
 } as const);
 
 /** Immutable schema stored with the prompt and used to validate provider output. */
-export const companyBrainResearchJsonSchema = Object.freeze({
+export const legacyCompanyBrainResearchJsonSchema = Object.freeze({
   $defs: {
     item: itemJsonSchema,
     list_section: {
@@ -156,6 +182,21 @@ export const companyBrainResearchJsonSchema = Object.freeze({
     talent_sources: { $ref: "#/$defs/list_section" },
     what_they_do: { $ref: "#/$defs/singleton_section" },
   },
+  required: legacySectionNames,
+  type: "object",
+} as const);
+
+export const companyBrainResearchJsonSchema = Object.freeze({
+  $defs: legacyCompanyBrainResearchJsonSchema.$defs,
+  additionalProperties: false,
+  properties: Object.freeze(
+    Object.fromEntries(
+      companyBrainResearchSectionNames.map((section) => [
+        section,
+        { $ref: "#/$defs/list_section" },
+      ]),
+    ),
+  ),
   required: companyBrainResearchSectionNames,
   type: "object",
 } as const);

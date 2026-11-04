@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   sourcingChatAnswerSchema,
   sourcingChatAnswersSchema,
+  sourcingChatResolvedAnswerSchema,
   sourcingChatQuestionSchema,
   sourcingChatQuestionsSchema,
   sourcingChatTurnOutputSchema,
+  sourcingChatTurnOutputSchemaV6,
   sourcingFieldKeys,
   sourcingFilterModes,
   sourcingSearchCriterionKey,
@@ -917,6 +919,56 @@ describe("sourcingChatAnswerSchema / sourcingChatAnswersSchema", () => {
     ).toBe(true);
   });
 
+  it("accepts a free-text answer and fills the missing option as null", () => {
+    expect(
+      sourcingChatAnswerSchema.safeParse({
+        questionId: "remote-ok",
+        text: "  Only candidates near Boston  ",
+      }).data,
+    ).toEqual({
+      optionId: null,
+      questionId: "remote-ok",
+      text: "Only candidates near Boston",
+    });
+  });
+
+  it("fills a legacy two-key answer with a null text", () => {
+    expect(
+      sourcingChatAnswerSchema.safeParse({
+        optionId: "yes",
+        questionId: "remote-ok",
+      }).data,
+    ).toEqual({ optionId: "yes", questionId: "remote-ok", text: null });
+  });
+
+  it("names exactly one of an option and text", () => {
+    const base = { questionId: "remote-ok" };
+    expect(sourcingChatAnswerSchema.safeParse(base).success).toBe(false);
+    expect(
+      sourcingChatAnswerSchema.safeParse({
+        ...base,
+        optionId: "yes",
+        text: "Yes",
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingChatAnswerSchema.safeParse({
+        ...base,
+        optionId: null,
+        text: null,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("bounds free text at 500 characters and refuses blanks and control characters", () => {
+    const answer = (text: string) =>
+      sourcingChatAnswerSchema.safeParse({ questionId: "q", text }).success;
+    expect(answer("a".repeat(500))).toBe(true);
+    expect(answer("a".repeat(501))).toBe(false);
+    expect(answer("   ")).toBe(false);
+    expect(answer("two\nlines")).toBe(false);
+  });
+
   it("refuses an answer with extra keys", () => {
     expect(
       sourcingChatAnswerSchema.safeParse({
@@ -944,5 +996,98 @@ describe("sourcingChatAnswerSchema / sourcingChatAnswersSchema", () => {
         answer(3),
       ]).success,
     ).toBe(false);
+  });
+});
+
+describe("sourcingChatResolvedAnswerSchema", () => {
+  it("reads an answer stored before free text existed", () => {
+    expect(
+      sourcingChatResolvedAnswerSchema.safeParse({
+        label: "Yes",
+        optionId: "yes",
+        prompt: "Remote?",
+        questionId: "remote-ok",
+      }).data,
+    ).toEqual({
+      label: "Yes",
+      optionId: "yes",
+      prompt: "Remote?",
+      questionId: "remote-ok",
+      text: null,
+    });
+  });
+
+  it("reads a free-text answer with no option or label", () => {
+    expect(
+      sourcingChatResolvedAnswerSchema.safeParse({
+        label: null,
+        optionId: null,
+        prompt: "Remote?",
+        questionId: "remote-ok",
+        text: "Hybrid is fine",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses an answer that is both or neither, or a label without an option", () => {
+    const base = { prompt: "Remote?", questionId: "remote-ok" };
+    expect(
+      sourcingChatResolvedAnswerSchema.safeParse({
+        ...base,
+        label: "Yes",
+        optionId: "yes",
+        text: "Yes",
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingChatResolvedAnswerSchema.safeParse({
+        ...base,
+        label: null,
+        optionId: null,
+        text: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingChatResolvedAnswerSchema.safeParse({
+        ...base,
+        label: "Hybrid",
+        optionId: null,
+        text: "Hybrid",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("a stored v5 envelope", () => {
+  const storedChecklistSpec = {
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [baseFilter()],
+    ranking: [],
+    sort: "stable",
+    requirements: [],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  };
+  const stored = {
+    assumptions: ['Read "senior" as the Senior seniority level.'],
+    questions: null,
+    reply: "I set up a search for account executives.",
+    spec: storedChecklistSpec,
+  };
+
+  it("still parses unchanged, with no schemaVersion key, and its checklist v1 spec parses through the public union", () => {
+    const envelope = sourcingChatTurnOutputSchema.parse(stored);
+    expect(envelope).toEqual(stored);
+    expect(Object.keys(envelope)).not.toContain("schemaVersion");
+    expect(sourcingSearchSpecSchema.parse(envelope.spec)).toEqual(
+      storedChecklistSpec,
+    );
+  });
+
+  it("is not mistaken for a v6 envelope", () => {
+    expect(sourcingChatTurnOutputSchemaV6.safeParse(stored).success).toBe(
+      false,
+    );
   });
 });

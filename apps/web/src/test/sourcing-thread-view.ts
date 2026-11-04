@@ -4,8 +4,15 @@ import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model
 export const soleThreadViewId = "99999999-9999-4999-8999-999999999999";
 
 export const soleThreadView = Object.freeze({
+  activation: Object.freeze({ status: "unavailable" }),
   activeRun: null,
-  otherApprovedThread: null,
+  activeTurn: null,
+  cardsRun: null,
+  earlierCards: Object.freeze([]),
+  imports: Object.freeze([]),
+  latestApprovedVersionId: null,
+  locked: false,
+  pendingRunStatus: null,
   threadArchived: false,
   threadId: soleThreadViewId,
   threadLimit: 10,
@@ -22,6 +29,8 @@ export const soleThreadView = Object.freeze({
       id: soleThreadViewId,
       lastActivityAt: "2026-09-17T00:00:00.000Z",
       lockVersion: "0",
+      newestRunSource: null,
+      running: false,
       threadNumber: 1,
       title: "Fintech SDRs",
     }),
@@ -29,8 +38,15 @@ export const soleThreadView = Object.freeze({
   threadsBlockedReason: null,
 }) satisfies Pick<
   SourcingWorkspaceView,
+  | "activation"
   | "activeRun"
-  | "otherApprovedThread"
+  | "activeTurn"
+  | "cardsRun"
+  | "earlierCards"
+  | "imports"
+  | "latestApprovedVersionId"
+  | "locked"
+  | "pendingRunStatus"
   | "threadArchived"
   | "threadId"
   | "threadLimit"

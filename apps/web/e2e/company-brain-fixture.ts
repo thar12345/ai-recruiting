@@ -1,3 +1,5 @@
+import { companyBrainSections } from "@provena/domain";
+
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -13,6 +15,7 @@ export type CompanyBrainFixtureState =
   | "full"
   | "legacy"
   | "machine"
+  | "nine"
   | "partial"
   | "pending"
   | "processing"
@@ -32,32 +35,42 @@ const sections = Object.freeze([
   "selling_point",
 ]);
 
-function coverageFor(state: "empty" | "full" | "machine" | "partial") {
+function coverageFor(state: "empty" | "full" | "machine" | "nine" | "partial") {
+  const currentSections = state === "nine" ? companyBrainSections : sections;
   return Object.fromEntries(
-    sections.map((section, index) => [
+    currentSections.map((section, index) => [
       section,
       {
         coverage:
           state === "full" ||
           state === "machine" ||
+          state === "nine" ||
           (state === "partial" && index < 2)
             ? "supported"
             : "unknown",
         human_edit_reason:
-          state === "machine" ? null : "Synthetic browser fixture",
-        provenance: state === "machine" ? "ai_researched" : "cpl_edited",
-        researched_at: state === "machine" ? "2026-09-01T00:00:00Z" : null,
+          state === "machine" || state === "nine"
+            ? null
+            : "Synthetic browser fixture",
+        provenance:
+          state === "machine" || state === "nine"
+            ? "ai_researched"
+            : "cpl_edited",
+        researched_at:
+          state === "machine" || state === "nine"
+            ? "2026-09-01T00:00:00Z"
+            : null,
       },
     ]),
   );
 }
 
-async function insertVersion(
+export async function insertCompanyBrainFixtureVersion(
   owner: Client,
   input: Readonly<{
     brainId: string;
     memberId: string;
-    state: "empty" | "full" | "legacy" | "machine" | "partial";
+    state: "empty" | "full" | "legacy" | "machine" | "nine" | "partial";
   }>,
 ) {
   const versionId = randomUUID();
@@ -92,7 +105,7 @@ async function insertVersion(
          id, company_brain_id, version_number, source, schema_version,
          content_checksum, section_coverage_json, created_by_member_id
        ) values (
-         $1::uuid, $2::uuid, 1, 'human_edit', 2, $3::text, $4::jsonb,
+         $1::uuid, $2::uuid, 1, 'human_edit', $6::integer, $3::text, $4::jsonb,
          $5::uuid
        )`,
       [
@@ -101,9 +114,12 @@ async function insertVersion(
         "b".repeat(64),
         JSON.stringify(coverageFor(input.state)),
         input.memberId,
+        input.state === "nine" ? 3 : 2,
       ],
     );
-    for (const [index, section] of sections.entries()) {
+    const currentSections =
+      input.state === "nine" ? companyBrainSections : sections;
+    for (const [index, section] of currentSections.entries()) {
       if (
         input.state === "empty" ||
         (input.state === "partial" && index >= 2)
@@ -124,11 +140,15 @@ async function insertVersion(
           section,
           `Persisted ${input.state} ${section}`,
           `${section}:browser`,
-          input.state === "machine" ? "web_researched" : "human_authored",
-          input.state === "machine" ? null : input.memberId,
+          input.state === "machine" || input.state === "nine"
+            ? "web_researched"
+            : "human_authored",
+          input.state === "machine" || input.state === "nine"
+            ? null
+            : input.memberId,
         ],
       );
-      if (input.state === "machine") {
+      if (input.state === "machine" || input.state === "nine") {
         const item = await owner.query<{ id: string }>(
           `select id::text from app.company_brain_items
            where company_brain_version_id = $1::uuid and section = $2::text`,
@@ -289,9 +309,10 @@ export async function createCompanyBrainFixture(
         state === "full" ||
         state === "legacy" ||
         state === "machine" ||
+        state === "nine" ||
         state === "partial"
       ) {
-        await insertVersion(owner, {
+        await insertCompanyBrainFixtureVersion(owner, {
           brainId,
           memberId,
           state,

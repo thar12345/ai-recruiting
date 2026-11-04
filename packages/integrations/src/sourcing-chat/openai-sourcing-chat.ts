@@ -1,6 +1,7 @@
 import "server-only";
 
 import {
+  renderRecentTurnsCards,
   zodIssuesToFailureIssues,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
@@ -13,6 +14,7 @@ import {
   findCompaniesToolName,
   renderSourcingCompanyFieldCatalogPrompt,
   sourcingChatToolMaximumCallsPerTurn,
+  sourcingChatTurnOutputLenientSchemaV6,
   sourcingChatTurnOutputSchema,
   sourcingStrategyAnalysisRawOutputSchema,
 } from "@provena/contracts";
@@ -132,6 +134,7 @@ type SourcingChatOpenAIToolFreeRequest = Readonly<{
 }>;
 
 type SourcingChatOpenAIFunctionToolEntry = Readonly<{
+  description: string;
   name: string;
   parameters: Record<string, unknown>;
   strict: true;
@@ -246,12 +249,23 @@ function repairIssuesForOutcome(
       ? null
       : request.validateAnalysis(outcome.analysis);
   }
-  if (request.validateEnvelope == null) return null;
+  if (outcome.outcome === "answered") {
+    return request.validateEnvelopeV6 == null
+      ? null
+      : request.validateEnvelopeV6(outcome.envelope);
+  }
+  const hasRepairHook =
+    request.schemaVersion === 6
+      ? request.validateEnvelopeV6 != null
+      : request.validateEnvelope != null;
+  if (!hasRepairHook) return null;
   if (outcome.outcome === "drafted") {
-    return request.validateEnvelope({
-      questions: outcome.questions,
-      spec: outcome.spec,
-    });
+    return (
+      request.validateEnvelope?.({
+        questions: outcome.questions,
+        spec: outcome.spec,
+      }) ?? null
+    );
   }
   if (outcome.errorCode !== "sourcing_chat_output_invalid") return null;
   if (outcome.failureDetail?.reason === "envelope_json_invalid") {
@@ -460,10 +474,88 @@ function analysisInput(request: SourcingChatAgentRequest): string {
   });
 }
 
+/** A job description is the Member's own pasted text and can be long; the
+ * model reads at most this many characters of it. */
+const maximumJobDescriptionCharacters = 20_000;
+
+function boundedJobDescription(text: string | null): string | null {
+  if (text === null) return null;
+  const characters = Array.from(text);
+  return characters.length <= maximumJobDescriptionCharacters
+    ? text
+    : characters.slice(0, maximumJobDescriptionCharacters).join("");
+}
+
+/** What the model reads of a Member's answer: the question's own words and
+ * what they chose or typed, never the identifiers the stored bundle uses. */
+function answerLines(request: SourcingChatAgentRequest["answers"]) {
+  return request === null
+    ? null
+    : request.map((answer) => ({
+        label: answer.label,
+        prompt: answer.prompt,
+        text: answer.text,
+      }));
+}
+
+/**
+ * The search-provider chat's input (envelope v6): the Role and Company Brain,
+ * the Role's job description, the persona the thread holds now (text, spec
+ * and query plan), the conversation so far and the new message, all quoted as
+ * untrusted data. The job description is the Member's own text and can say
+ * anything, so it sits inside the wrapper with the rest.
+ */
+function searchProviderChatInput(request: SourcingChatAgentRequest): string {
+  // The turn is pinned to the prompt it was requested under, and only a prompt
+  // that names `cardsShown` is sent it: an older pin gets the input it was
+  // written for, byte for byte.
+  const cards = request.promptTemplate.includes("cardsShown")
+    ? renderRecentTurnsCards(request.recentTurns)
+    : request.recentTurns.map(() => null);
+  const recentTurnsWithCards = request.recentTurns.map((turn, index) => ({
+    cards: cards[index] ?? null,
+    turn,
+  }));
+  const sourceLines = (kind: "company_brain" | "role_brain") =>
+    request.sources
+      .filter((line) => line.kind === kind)
+      .map((line) => ({
+        ordinal: line.ordinal,
+        section: line.section,
+        text: line.text,
+      }));
+  return JSON.stringify({
+    untrustedRequest: {
+      roleTitle: request.roleTitle,
+      companyName: request.companyName,
+      jobDescription: boundedJobDescription(request.jobDescriptionText),
+      roleBrain: sourceLines("role_brain"),
+      companyBrain: sourceLines("company_brain"),
+      currentPersona: {
+        promptText: request.promptText,
+        spec: request.baseSpec,
+        queryPlan: request.queryPlan,
+      },
+      recentTurns: recentTurnsWithCards.map(({ cards, turn }) => ({
+        agentReply: turn.agentReply,
+        answers: answerLines(turn.answers),
+        // What the turn showed (text, companies, facts), as bounded plain
+        // text; the key is absent for a turn that showed nothing.
+        ...(cards === null ? {} : { cardsShown: cards }),
+        memberMessage: turn.memberMessage,
+        questions: turn.questions,
+      })),
+      newMessage: request.memberMessage,
+      answers: answerLines(request.answers),
+    },
+  });
+}
+
 /** The first user message of a turn: a chat turn's input, or an analysis's. */
 function turnInput(request: SourcingChatAgentRequest): string {
-  return request.turnKind === "analysis"
-    ? analysisInput(request)
+  if (request.turnKind === "analysis") return analysisInput(request);
+  return request.schemaVersion === 6
+    ? searchProviderChatInput(request)
     : chatInput(request);
 }
 
@@ -475,7 +567,7 @@ function parsedOutcome(
   inputTokenCount: number,
   outputTokenCount: number,
   repairRoundUsed = false,
-  turnKind: SourcingChatAgentRequest["turnKind"] = "message",
+  request: Pick<SourcingChatAgentRequest, "schemaVersion" | "turnKind">,
 ): SourcingChatAgentOutcome {
   let rawOutput: unknown;
   try {
@@ -488,7 +580,7 @@ function parsedOutcome(
       repairRoundUsed,
     );
   }
-  if (turnKind === "analysis") {
+  if (request.turnKind === "analysis") {
     const analysis =
       sourcingStrategyAnalysisRawOutputSchema.safeParse(rawOutput);
     if (!analysis.success) {
@@ -507,6 +599,31 @@ function parsedOutcome(
       costMinor: 0,
       inputTokenCount,
       outcome: "analyzed" as const,
+      outputTokenCount,
+      ...(repairRoundUsed ? { repairRoundUsed: true } : {}),
+    });
+  }
+  if (request.schemaVersion === 6) {
+    // Only the envelope's fixed keys are read here; `runSourcingChatTurn`
+    // judges its questions and proposal, where it knows what the turn
+    // grounded, and says why in the one repair round.
+    const envelope = sourcingChatTurnOutputLenientSchemaV6.safeParse(rawOutput);
+    if (!envelope.success) {
+      return failure(
+        "sourcing_chat_output_invalid",
+        false,
+        {
+          issues: zodIssuesToFailureIssues(envelope.error.issues),
+          reason: "envelope_schema_invalid",
+        },
+        repairRoundUsed,
+      );
+    }
+    return Object.freeze({
+      costMinor: 0,
+      envelope: envelope.data,
+      inputTokenCount,
+      outcome: "answered" as const,
       outputTokenCount,
       ...(repairRoundUsed ? { repairRoundUsed: true } : {}),
     });
@@ -607,7 +724,7 @@ export function createOpenAISourcingChatAgentFromSender(
           response.usage?.input_tokens ?? 0,
           response.usage?.output_tokens ?? 0,
           false,
-          request.turnKind,
+          request,
         );
         const issues = repairIssuesForOutcome(request, first);
         if (issues === null || issues.length === 0) return first;
@@ -656,7 +773,7 @@ export function createOpenAISourcingChatAgentFromSender(
           (response.usage?.output_tokens ?? 0) +
             (repairedResponse.usage?.output_tokens ?? 0),
           true,
-          request.turnKind,
+          request,
         );
         return repaired.outcome === "failed" ? original : repaired;
       }
@@ -666,8 +783,11 @@ export function createOpenAISourcingChatAgentFromSender(
       if (tools.definitions.length === 0) {
         return failure("configuration_unavailable", false);
       }
+      const maximumCalls =
+        tools.maximumCalls ?? sourcingChatToolMaximumCallsPerTurn;
       const toolDefinitions = tools.definitions.map((definition) =>
         Object.freeze({
+          description: definition.description,
           name: definition.name,
           parameters: definition.parameters,
           strict: true as const,
@@ -724,7 +844,7 @@ export function createOpenAISourcingChatAgentFromSender(
               ],
               instructions: request.promptTemplate,
               max_output_tokens: 6_000,
-              max_tool_calls: sourcingChatToolMaximumCallsPerTurn,
+              max_tool_calls: maximumCalls,
               model: request.model,
               parallel_tool_calls: true,
               reasoning: { effort: reasoningEffortOf(request) },
@@ -777,7 +897,7 @@ export function createOpenAISourcingChatAgentFromSender(
           inputTokenCount,
           outputTokenCount,
           true,
-          request.turnKind,
+          request,
         );
         return repaired.outcome === "failed" ? original : repaired;
       };
@@ -815,7 +935,7 @@ export function createOpenAISourcingChatAgentFromSender(
           : (["reasoning.encrypted_content"] as const);
         const roundMaxToolCalls = offerHostedWebSearch
           ? hostedWebSearchRemaining
-          : sourcingChatToolMaximumCallsPerTurn;
+          : maximumCalls;
 
         let response: Response;
         try {
@@ -878,9 +998,7 @@ export function createOpenAISourcingChatAgentFromSender(
             // returned here; this failure is never observed.
             return failure("provider_unavailable", true);
           }
-          if (
-            hostedResult.toolCallCount >= sourcingChatToolMaximumCallsPerTurn
-          ) {
+          if (hostedResult.toolCallCount >= maximumCalls) {
             capsReached = true;
           }
         }
@@ -896,7 +1014,7 @@ export function createOpenAISourcingChatAgentFromSender(
             totalInputTokens,
             totalOutputTokens,
             false,
-            request.turnKind,
+            request,
           );
           return repairFinalAnswer(answer, response);
         }
@@ -933,7 +1051,7 @@ export function createOpenAISourcingChatAgentFromSender(
           // returned here; this failure is never observed.
           return failure("provider_unavailable", true);
         }
-        if (result.toolCallCount >= sourcingChatToolMaximumCallsPerTurn) {
+        if (result.toolCallCount >= maximumCalls) {
           capsReached = true;
         }
 

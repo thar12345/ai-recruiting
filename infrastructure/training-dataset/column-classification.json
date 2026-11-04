@@ -624,6 +624,10 @@
         {
           "name": "profile_schema_version",
           "disposition": "include"
+        },
+        {
+          "name": "provider",
+          "disposition": "include"
         }
       ]
     },
@@ -997,6 +1001,14 @@
           "precision": "day"
         },
         {
+          "name": "cost_cap_micro_usd",
+          "disposition": "include"
+        },
+        {
+          "name": "cost_micro_usd",
+          "disposition": "include"
+        },
+        {
           "name": "created_at",
           "disposition": "coarsen",
           "precision": "day"
@@ -1240,6 +1252,10 @@
           "name": "parent_version_id",
           "disposition": "pseudonymize",
           "scope": "strategy_version"
+        },
+        {
+          "name": "prompt_text",
+          "disposition": "gate"
         },
         {
           "name": "role_brain_version_id",

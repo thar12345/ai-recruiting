@@ -158,6 +158,8 @@ const requestRefusals: ReadonlySet<string> = new Set([
   "continuation_unavailable",
   "invalid_request",
   "not_approved",
+  "plan_exhausted",
+  "plan_missing",
   "pool_changed",
   "role_brain_not_approved",
   "role_locked",
@@ -607,8 +609,8 @@ const checklistJudgementStates: ReadonlySet<string> = new Set([
  * Accepts a historical v1 row (no growth or definition keys), a v2 row, a v3
  * row (S6: a per-requirement `judgement` and a top-level `judgement.state`)
  * a v4 row (PRO-308: eight more per-requirement detail keys), a v5 row
- * (PRO-316: `companyRoundOn`) or the current v6 row (PRO-343: the envelope's
- * `evaluatorVersion`).
+ * (PRO-316: `companyRoundOn`), a v6 row (PRO-343: the envelope's
+ * `evaluatorVersion`) or a v7 row (PRO-481), which is returned unchanged.
  * Every older row is upgraded to v6 at this one read boundary -- new detail
  * keys null, `evaluatorVersion` null (the evaluator was not versioned yet),
  * and for v1/v2 every requirement's `judgement` null with top-level state
@@ -623,7 +625,8 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
       value.schemaVersion !== 3 &&
       value.schemaVersion !== 4 &&
       value.schemaVersion !== 5 &&
-      value.schemaVersion !== 6) ||
+      value.schemaVersion !== 6 &&
+      value.schemaVersion !== 7) ||
     typeof value.closeness !== "number" ||
     value.closeness < 0 ||
     value.closeness > 1 ||
@@ -655,11 +658,19 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
         typeof value.evaluatorVersion === "number" &&
         Number.isSafeInteger(value.evaluatorVersion) &&
         value.evaluatorVersion >= 1
+      )) ||
+    (value.schemaVersion === 7 &&
+      !(
+        typeof value.evaluatorVersion === "number" &&
+        Number.isSafeInteger(value.evaluatorVersion) &&
+        value.evaluatorVersion >= 2
       ))
   ) {
     throw new Error("Invalid checklist evidence.");
   }
-  if (value.schemaVersion === 6) {
+  // Version 7 (PRO-481) is passed through whole: its shape belongs to the
+  // contracts that write it, and nothing here needs to upgrade it.
+  if (value.schemaVersion === 6 || value.schemaVersion === 7) {
     return value as unknown as SourcingChecklistEvidence;
   }
   return upgradeChecklistEvidenceToV6(value, {
@@ -1129,7 +1140,10 @@ const scanClaimKeys = [
   "stopReason",
   "nextEligibleAt",
   "poolAsOfDate",
+  "queryVariant",
+  "remainingCostMicroUsd",
   "remainingCreditMilli",
+  "variantIndex",
 ] as const;
 
 const poolAsOfDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
@@ -1193,6 +1207,7 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
       jobId,
       outcome: "stop" as const,
       runId,
+      specJson: isRecord(row.specJson) ? row.specJson : null,
       stopReason: row.stopReason as SourcingScanStopReason,
     });
   }
@@ -1218,14 +1233,11 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
     !isRecord(row.specJson) ||
     (row.poolAsOfDate !== null &&
       (typeof row.poolAsOfDate !== "string" ||
-        !poolAsOfDatePattern.test(row.poolAsOfDate))) ||
-    typeof row.remainingCreditMilli !== "number" ||
-    !Number.isSafeInteger(row.remainingCreditMilli) ||
-    row.remainingCreditMilli < 0
+        !poolAsOfDatePattern.test(row.poolAsOfDate)))
   ) {
     throw new Error("Invalid sourcing scan page claim result.");
   }
-  return Object.freeze({
+  const page = {
     claimToken,
     companyId,
     cursorIn: row.cursorIn as string | null,
@@ -1235,10 +1247,57 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
     pageOrdinal: row.pageOrdinal,
     pageSize: row.pageSize,
     poolAsOfDate: row.poolAsOfDate as string | null,
-    remainingCreditMilli: row.remainingCreditMilli,
     roleId,
     runId,
     specJson: row.specJson,
+  };
+  // A Crust page names its credit headroom and no variant; an Exa page names
+  // its dollar headroom and the query variant it issues, and the two never mix.
+  if (row.variantIndex === null) {
+    if (
+      row.queryVariant !== null ||
+      row.remainingCostMicroUsd !== null ||
+      typeof row.remainingCreditMilli !== "number" ||
+      !Number.isSafeInteger(row.remainingCreditMilli) ||
+      row.remainingCreditMilli < 0
+    ) {
+      throw new Error("Invalid sourcing scan page claim result.");
+    }
+    return Object.freeze({
+      ...page,
+      remainingCostMicroUsd: null,
+      remainingCreditMilli: row.remainingCreditMilli,
+      variant: null,
+    });
+  }
+  const remainingCostMicroUsd = Number(row.remainingCostMicroUsd);
+  const variant = row.queryVariant;
+  if (
+    row.remainingCreditMilli !== null ||
+    typeof row.variantIndex !== "number" ||
+    !Number.isSafeInteger(row.variantIndex) ||
+    row.variantIndex < 0 ||
+    !Number.isSafeInteger(remainingCostMicroUsd) ||
+    remainingCostMicroUsd < 0 ||
+    !isRecord(variant) ||
+    typeof variant.query !== "string" ||
+    variant.query === "" ||
+    typeof variant.numResults !== "number" ||
+    !Number.isSafeInteger(variant.numResults) ||
+    variant.numResults < 1 ||
+    variant.numResults > 100
+  ) {
+    throw new Error("Invalid sourcing scan page claim result.");
+  }
+  return Object.freeze({
+    ...page,
+    remainingCostMicroUsd,
+    remainingCreditMilli: null,
+    variant: Object.freeze({
+      index: row.variantIndex,
+      numResults: variant.numResults,
+      query: variant.query,
+    }),
   });
 }
 
@@ -1677,6 +1736,9 @@ export function createSourcingRunRepository(
         }
         const requestedMatchCount = command.requestedMatchCount ?? null;
         const creditCapMilli = command.creditCapMilli ?? null;
+        const source = command.source ?? "crust_search";
+        const costCapMicroUsd = command.costCapMicroUsd ?? null;
+        const queryVariantCap = command.queryVariantCap ?? null;
         const rows = await execute`
           select outcome, run_id as "runId", job_id as "jobId",
             run_number as "runNumber", role_id as "roleId",
@@ -1702,7 +1764,10 @@ export function createSourcingRunRepository(
             ${creditCapMilli}::pg_catalog.int8,
             ${parentRunId}::pg_catalog.uuid,
             ${command.poolAsOfDateUtc}::pg_catalog.date,
-            ${identifiers[5]}::pg_catalog.uuid
+            ${identifiers[5]}::pg_catalog.uuid,
+            ${source}::pg_catalog.text,
+            ${costCapMicroUsd}::pg_catalog.int8,
+            ${queryVariantCap}::pg_catalog.int4
           )
         `;
         return mapRequest(rows);
@@ -1975,8 +2040,10 @@ export function createSourcingRunRepository(
             lease_expires_at as "leaseExpiresAt", stop_reason as "stopReason",
             next_eligible_at as "nextEligibleAt",
             pool_as_of_date::pg_catalog.text as "poolAsOfDate",
-            remaining_credit_milli as "remainingCreditMilli"
-          from private.claim_sourcing_run_page(
+            remaining_credit_milli as "remainingCreditMilli",
+            remaining_cost_micro_usd as "remainingCostMicroUsd",
+            variant_index as "variantIndex", query_variant as "queryVariant"
+          from private.claim_sourcing_run_page_v2(
             ${canonicalJobId}::pg_catalog.uuid,
             ${pageOrdinal}::pg_catalog.int4
           )

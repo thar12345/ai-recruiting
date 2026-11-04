@@ -1,83 +1,10 @@
 /**
- * What removing a filter chip tells the Member who removed it.
+ * What each Sourcing action tells the Member who ran it.
  *
- * It exists apart from `sourcing-actions.ts` so the client component can
- * import the union without dragging that module's `server-only` imports into
- * the browser bundle, following `sequence-action-state.ts`.
+ * It exists apart from `sourcing-actions.ts` so a client component can import
+ * the unions without dragging that module's `server-only` imports into the
+ * browser bundle, following `sequence-action-state.ts`.
  */
-
-export type SourcingActionErrorCode =
-  | "conflict"
-  | "invalid-request"
-  | "not-found"
-  | "role-brain-not-approved"
-  | "role-locked"
-  | "run-active"
-  | "unavailable";
-
-export type SourcingActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ code: SourcingActionErrorCode; status: "error" }>
-  | Readonly<{
-      lockVersion: string;
-      status: "success";
-      versionId: string;
-      versionNumber: number;
-    }>;
-
-export const idleSourcingActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingActionState);
-
-/**
- * S5a (PRO-303). What saving a checklist tuning edit (an allowance, a
- * preference weight, or a definition) tells the Member who saved it. Shares
- * `SourcingActionErrorCode` exactly, since `save_sourcing_checklist_tuning`
- * reuses `save_sourcing_strategy_edit`'s own compare-and-swap; `success`
- * additionally names whether the save also triggered a zero-cost rescore of
- * the Role's newest completed checklist run, so the card can say "re-checking
- * scanned people" only when that actually happened.
- */
-export type SourcingChecklistTuningActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ code: SourcingActionErrorCode; status: "error" }>
-  | Readonly<{
-      lockVersion: string;
-      rescoreTriggered: boolean;
-      status: "success";
-      versionId: string;
-      versionNumber: number;
-    }>;
-
-export const idleSourcingChecklistTuningActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingChecklistTuningActionState);
-
-/**
- * What approving or withdrawing approval tells the Member who acted.
- *
- * `success` carries which direction landed rather than replaying the request:
- * a stale conflict already refreshes the page before this is read, following
- * `removeSourcingStrategyFilterAction`.
- */
-export type SourcingApprovalActionErrorCode =
-  | "conflict"
-  | "invalid-request"
-  | "not-found"
-  | "role-brain-not-approved"
-  | "role-locked"
-  | "run-active"
-  | "strategy-empty"
-  | "unavailable";
-
-export type SourcingApprovalActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ code: SourcingApprovalActionErrorCode; status: "error" }>
-  | Readonly<{ approved: boolean; status: "success" }>;
-
-export const idleSourcingApprovalActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingApprovalActionState);
 
 /**
  * What sending a chat message tells the Member who sent it. `sent` carries
@@ -126,64 +53,6 @@ export const idleSourcingChatStopActionState = Object.freeze({
 } as const satisfies SourcingChatStopActionState);
 
 /**
- * PRO-467. What asking for an analysis of the current strategy tells the
- * Member who asked. Like `sent` on a chat message it carries nothing: the
- * analysis is a persisted turn that the Sourcing tab's poller follows, and its
- * progress and result appear in the analysis dialog, not in the chat.
- * `strategy-empty` is the refusal unique to an analysis: a chat with no saved
- * strategy has nothing to assess.
- */
-export type SourcingAnalysisActionErrorCode =
-  | "invalid-request"
-  | "not-found"
-  | "role-brain-not-approved"
-  | "role-locked"
-  | "strategy-empty"
-  | "strategy-not-checklist"
-  | "turn-in-flight"
-  | "unavailable";
-
-export type SourcingAnalysisActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ code: SourcingAnalysisActionErrorCode; status: "error" }>
-  | Readonly<{ status: "sent" }>;
-
-export const idleSourcingAnalysisActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingAnalysisActionState);
-
-/**
- * PRO-467. What applying, dismissing or restoring one suggestion tells the
- * Member. `stale` is the refusal that matters: the checklist changed since the
- * analysis, the change no longer fits it, and nothing was written. The card
- * shows its status from the next page read, so success carries only what the
- * button needs to say meanwhile.
- */
-export type SourcingAnalysisSuggestionActionErrorCode =
-  | "applied"
-  | "conflict"
-  | "dismissed"
-  | "invalid-request"
-  | "not-found"
-  | "role-brain-not-approved"
-  | "role-locked"
-  | "stale"
-  | "unavailable";
-
-export type SourcingAnalysisSuggestionActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{
-      code: SourcingAnalysisSuggestionActionErrorCode;
-      status: "error";
-    }>
-  | Readonly<{ result: "applied"; status: "success"; versionNumber: number }>
-  | Readonly<{ result: "dismissed" | "restored"; status: "success" }>;
-
-export const idleSourcingAnalysisSuggestionActionState = Object.freeze({
-  status: "idle",
-} as const satisfies SourcingAnalysisSuggestionActionState);
-
-/**
  * S4 (PRO-304). What answering a bundled clarifying question tells the
  * Member who answered it. `question-turn-stale` and `answers-invalid` are the
  * two refusals unique to `private.request_sourcing_chat_turn`'s answering
@@ -213,30 +82,22 @@ export const idleSourcingChatAnswerActionState = Object.freeze({
  * carries nothing but confirmation: the route revalidates and the workspace
  * shell's poller picks up the persisted run, mirroring the chat action's `sent`.
  *
- * S5a (PRO-303): `continuation-unavailable` and `pool-changed` are unreachable
- * through `runSourcingSearchAction` (it never posts a `parentRunId`) but are
- * reachable through `findMoreSourcingMatchesAction`, which shares this same
- * state type and its `run.error.*` copy.
+ * `plan-exhausted` and `continuation-unavailable` are the two ways Find more
+ * is refused: every query variant of the search plan has been issued, or the
+ * parent run can no longer be continued. `plan-missing` is a version that has
+ * no query plan to search with.
  */
 export type SourcingRunActionErrorCode =
   | "conflict"
-  /** S4 (PRO-304). The server's own re-projection of the chosen "Matches to
-   * find" count exceeds the run's credit cap and the request carried no
-   * acknowledgement -- the Run confirmation dialog exists to supply one. */
-  | "credit-cap-acknowledgement-required"
+  | "continuation-unavailable"
   | "invalid-request"
   | "not-found"
+  | "plan-exhausted"
+  | "plan-missing"
   | "role-brain-not-approved"
   | "role-locked"
   | "run-active"
   | "strategy-not-approved"
-  /** S5a (PRO-303). The named parent is no longer the Role's newest
-   * completed run, has no more_available cursor, or its lineage's newest
-   * paged run did not stop target_reached/credit_cap/page_cap. */
-  | "continuation-unavailable"
-  /** S5a (PRO-303). The compiled pool no longer matches the lineage's own
-   * paged query -- a filter or requirement changed since the last scan. */
-  | "pool-changed"
   | "unavailable";
 
 export type SourcingRunActionState =
@@ -296,27 +157,57 @@ export const idleSourcingRescoreActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingRescoreActionState);
 
-export type SourcingActivationActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ status: "success" }>
-  | Readonly<{
-      status: "error";
-      code:
-        | "invalid-request"
-        | "conflict"
-        | "not-found"
-        | "role-inactive"
-        | "company-inactive"
-        | "time-zone-missing"
-        | "role-brain-not-approved"
-        | "strategy-not-approved"
-        | "strategy-empty"
-        | "unavailable";
-    }>;
+/**
+ * What approving a proposal card tells the Member who pressed Approve or Start
+ * search. One action approves the version, activates a draft Role and requests
+ * the search. What can be known beforehand is refused before anything is
+ * written; a refusal after an earlier step landed leaves the version approved,
+ * which the card reads from the refreshed page, and `search-not-started` says
+ * the search is what did not start.
+ *
+ * `activation-failed` names the activation door's refusal in `reason`;
+ * `other-thread-run-active` is the Role's one active search belonging to a
+ * different chat.
+ */
+export type SourcingProposalActivationFailureReason =
+  | "company-inactive"
+  | "conflict"
+  | "role-brain-not-approved"
+  | "role-inactive"
+  | "strategy-not-approved"
+  | "time-zone-missing";
 
-export const idleSourcingActivationActionState = Object.freeze({
+export type SourcingProposalApproveActionErrorCode =
+  | "company-inactive"
+  | "invalid-request"
+  | "not-current-version"
+  | "not-found"
+  | "other-thread-run-active"
+  | "plan-missing"
+  | "role-brain-not-approved"
+  | "role-changed"
+  | "role-locked"
+  | "run-active"
+  | "search-not-started"
+  | "turn-in-flight"
+  | "unavailable";
+
+export type SourcingProposalApproveActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{
+      code: SourcingProposalApproveActionErrorCode;
+      status: "error";
+    }>
+  | Readonly<{
+      code: "activation-failed";
+      reason: SourcingProposalActivationFailureReason;
+      status: "error";
+    }>
+  | Readonly<{ status: "success" }>;
+
+export const idleSourcingProposalApproveActionState = Object.freeze({
   status: "idle",
-} as const satisfies SourcingActivationActionState);
+} as const satisfies SourcingProposalApproveActionState);
 
 /**
  * PRO-327. What opening, renaming, archiving or restoring a chat tells the

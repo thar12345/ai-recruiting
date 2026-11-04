@@ -16,6 +16,7 @@ import {
   lineageParityHolds,
   readLineageDecisionIds,
   replyLabelsSql,
+  rootCompletenessSql,
   trainingDatasetQueryName,
 } from "./selection.js";
 
@@ -50,6 +51,66 @@ test("selects terminal decisions made and recorded by as_of, joined as the linea
     /private\.company_training_use_allowed_at\(role_row\.company_id, pg_catalog\.now\(\)\)/u,
   );
   assert.match(lateDecisionsSql, /review\.recorded_at > \$1::timestamptz/u);
+});
+
+test("counts the terminal decisions the root joins would silently drop", () => {
+  assert.equal(
+    trainingDatasetQueryName(rootCompletenessSql),
+    "root_completeness",
+  );
+  assert.match(rootCompletenessSql, /review\.occurred_at <= \$1::timestamptz/u);
+  assert.match(rootCompletenessSql, /review\.recorded_at <= \$1::timestamptz/u);
+  assert.match(
+    rootCompletenessSql,
+    /review\.action in \('approve'::app\.review_action, 'reject'::app\.review_action\)/u,
+  );
+  assert.equal(rootCompletenessSql.includes("$2"), false);
+  for (const join of [
+    "left join app.sourcing_run_results as result",
+    "result.candidacy_id = review.candidacy_id",
+    "left join app.roles as role_row on role_row.id = result.role_id",
+    "left join app.sourcing_runs as run on run.id = result.sourcing_run_id",
+    "left join app.strategy_versions as strategy_version",
+    "left join app.candidacies as candidacy on candidacy.id = review.candidacy_id",
+  ]) {
+    assert.ok(rootCompletenessSql.includes(join), join);
+  }
+  for (const missing of [
+    "result.id is null",
+    "role_row.id is null",
+    "run.id is null",
+    "strategy_version.id is null",
+    "candidacy.id is null",
+  ]) {
+    assert.ok(rootCompletenessSql.includes(missing), missing);
+  }
+});
+
+test("the root completeness probe reads only columns the dataset reader is granted", () => {
+  const columnsOf = new Map(
+    classification.tables.map((table) => [
+      table.name,
+      new Set(table.columns.map((column) => column.name)),
+    ]),
+  );
+  const aliases: Readonly<Record<string, string>> = {
+    candidacy: "app.candidacies",
+    result: "app.sourcing_run_results",
+    review: "app.review_actions",
+    role_row: "app.roles",
+    run: "app.sourcing_runs",
+    strategy_version: "app.strategy_versions",
+  };
+  const references = [
+    ...rootCompletenessSql.matchAll(
+      /\b(candidacy|result|review|role_row|run|strategy_version)\.([a-z_]+)\b/gu,
+    ),
+  ];
+  assert.ok(references.length > 0);
+  for (const [, alias, column] of references) {
+    const table = aliases[alias ?? ""] ?? "";
+    assert.ok(columnsOf.get(table)?.has(column ?? ""), `${table}.${column}`);
+  }
 });
 
 test("reads exactly the classified columns of every table it selects", () => {

@@ -32,6 +32,8 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.workflows.SND06_INACTIVE_CAMPAIGN_ENABLED, "");
   assert.equal("OPENAI_API_KEY" in bundle.web, false);
   assert.equal("SND06_INACTIVE_CAMPAIGN_ENABLED" in bundle.web, false);
+  assert.equal(bundle.workflows.EXA_API_KEY, "");
+  assert.equal("EXA_API_KEY" in bundle.web, false);
   assert.equal(bundle.workflows.TRIAGE_CLASSIFIER_ENABLED, "");
   // Both apps read the classifier gate; only the web reads the inbox gate.
   // Local setup writes both closed, and each browser suite pins its own.

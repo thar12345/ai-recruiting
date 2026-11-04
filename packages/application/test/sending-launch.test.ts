@@ -146,13 +146,14 @@ async function harness(
   kind: "launch" | "join" = "launch",
   inbox = 6,
   scoped = false,
+  initialSource = source(inbox),
 ) {
-  const frozen = await prepare(source(inbox), identity(kind, inbox));
+  const frozen = await prepare(initialSource, identity(kind, inbox));
   const intent = frozen.intent,
     events: string[] = [];
   let time = initialTime,
     externalId: string | null = null;
-  let sourceValue = source(inbox),
+  let sourceValue = initialSource,
     mode: "perform" | "reconcile" = "perform",
     receipt: SendingControlReceipt | null = null;
   const fence: SendingControlFence = {
@@ -318,6 +319,33 @@ async function harness(
 }
 
 describe("Launch and later-ready join preparation", () => {
+  it.each(["launch", "join"] as const)(
+    "%s preserves an approved blank first subject through create and readback",
+    async (kind) => {
+      const original = source();
+      const h = await harness(kind, 6, false, {
+        ...original,
+        copy: {
+          ...original.copy,
+          steps: original.copy.steps.map((step) =>
+            step.position === 1 ? { ...step, subject: "" } : step,
+          ),
+        },
+      });
+      expect(await h.run()).toMatchObject({
+        outcome: "settled",
+        resolution: "confirmed",
+      });
+      expect(h.launch.recordSerialization).toHaveBeenCalledOnce();
+      expect(h.provider.createCampaign).toHaveBeenCalledExactlyOnceWith(
+        h.frozen.createInput,
+        expect.anything(),
+      );
+      expect(
+        h.frozen.serialization.sequences[0].steps[0]?.variants[0].subject,
+      ).toBe("");
+    },
+  );
   it.each(["launch", "join"] as const)(
     "%s serializes before one inactive create and readback",
     async (kind) => {

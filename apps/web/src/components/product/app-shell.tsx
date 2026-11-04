@@ -212,7 +212,7 @@ export function AppShell({
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset className="min-w-0 overflow-clip">
+      <SidebarInset className="min-w-0 overflow-clip lg:has-data-[slot=role-sourcing-page]:h-svh">
         <div className="flex min-h-12 items-center gap-2 border-b bg-card px-3 md:hidden">
           <SidebarTrigger label={t("mobile.toggle")} />
           <div className="flex items-center gap-2 font-heading font-semibold">

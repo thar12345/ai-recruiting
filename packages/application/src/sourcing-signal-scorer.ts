@@ -24,7 +24,7 @@ import {
   sourcingSearchCriterionKey,
   type SourcingSearchCriterion,
   type SourcingSearchSignal,
-  type SourcingSearchSpec,
+  type SourcingCrustSearchSpec,
 } from "@provena/contracts";
 import type {
   SourcingSignalCriterionScore,
@@ -50,6 +50,7 @@ import {
   growthWhileThere,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
+import { titleCloseness } from "./sourcing-title-match.ts";
 
 export type ScoreSourcingRunRowsOptions = Readonly<{ asOfDateUtc: string }>;
 
@@ -150,8 +151,17 @@ function normalizedText(value: string): string {
   return value.trim().toLowerCase();
 }
 
+/** A ranking criterion of either checklist version: the id lists differ only
+ * in being numbers (Crust) or strings (Exa). */
+type ScorerCriterion = Omit<SourcingSearchCriterion, "companyIds"> &
+  Readonly<{ companyIds: readonly (number | string)[] | null }>;
+
+function targetCompanyIds(criterion: ScorerCriterion): ReadonlySet<string> {
+  return new Set((criterion.companyIds ?? []).map(String));
+}
+
 function scoreCompanySet(
-  criterion: SourcingSearchCriterion,
+  criterion: ScorerCriterion,
   profile: ScorerProfile,
 ): SignalOutcome {
   const hasCompanyIds =
@@ -159,13 +169,18 @@ function scoreCompanySet(
   const hasValues = criterion.values !== null && criterion.values.length > 0;
   if (!hasCompanyIds && !hasValues) return notScorable;
 
-  const targetIds = new Set(criterion.companyIds ?? []);
+  const targetIds = targetCompanyIds(criterion);
   const targetNames = new Set(
     (criterion.values ?? []).map((value) => normalizedText(value)),
   );
 
   const matches = (entry: ScorerEmploymentEntry): boolean => {
-    if (entry.companyId !== null && targetIds.has(entry.companyId)) return true;
+    if (
+      entry.providerCompanyId !== null &&
+      targetIds.has(entry.providerCompanyId)
+    ) {
+      return true;
+    }
     if (
       entry.employerName !== null &&
       targetNames.has(normalizedText(entry.employerName))
@@ -187,15 +202,19 @@ function scoreCompanySet(
 }
 
 function scoreTitleMatch(
-  criterion: SourcingSearchCriterion,
+  criterion: ScorerCriterion,
   profile: ScorerProfile,
 ): SignalOutcome {
   if (criterion.values === null || criterion.values.length === 0)
     return notScorable;
-  const targets = criterion.values.map(normalizedText);
-  const titleMatches = (entry: ScorerEmploymentEntry): boolean =>
-    entry.title !== null &&
-    targets.some((target) => normalizedText(entry.title!).includes(target));
+  const values = criterion.values;
+  const closenessOf = (entries: readonly ScorerEmploymentEntry[]): number =>
+    Math.max(
+      0,
+      ...entries.map((entry) =>
+        entry.title === null ? 0 : titleCloseness(entry.title, values),
+      ),
+    );
 
   const currentTitles = profile.currentEmployment.filter(
     (entry) => entry.title !== null,
@@ -204,13 +223,13 @@ function scoreTitleMatch(
     (entry) => entry.title !== null,
   );
   if (currentTitles.length === 0 && pastTitles.length === 0) return unknown;
-  if (currentTitles.some(titleMatches)) return scored(1);
-  if (pastTitles.some(titleMatches)) return scored(0.5);
-  return scored(0);
+  const current = closenessOf(currentTitles);
+  if (current > 0) return scored(current);
+  return scored(closenessOf(pastTitles) * 0.5);
 }
 
 function scoreSchoolSet(
-  criterion: SourcingSearchCriterion,
+  criterion: ScorerCriterion,
   profile: ScorerProfile,
 ): SignalOutcome {
   if (criterion.values === null || criterion.values.length === 0)
@@ -237,7 +256,7 @@ function bandFulfilment(
 }
 
 function scoreExperienceFit(
-  criterion: SourcingSearchCriterion,
+  criterion: ScorerCriterion,
   spanMonths: number | null,
 ): SignalOutcome {
   if (criterion.min === null && criterion.max === null) return notScorable;
@@ -308,7 +327,7 @@ function scorePromotedIntoCurrentRole(profile: ScorerProfile): SignalOutcome {
  * listed company, 0.6 when every matching stint's title reads as an
  * internship on the seniority ladder, 0 when nothing matches. */
 function scoreNamedCompanyExperience(
-  criterion: SourcingSearchCriterion,
+  criterion: ScorerCriterion,
   profile: ScorerProfile,
 ): SignalOutcome {
   const hasCompanyIds =
@@ -316,12 +335,17 @@ function scoreNamedCompanyExperience(
   const hasValues = criterion.values !== null && criterion.values.length > 0;
   if (!hasCompanyIds && !hasValues) return notScorable;
 
-  const targetIds = new Set(criterion.companyIds ?? []);
+  const targetIds = targetCompanyIds(criterion);
   const targetNames = new Set(
     (criterion.values ?? []).map((value) => normalizedText(value)),
   );
   const matchesEmployer = (entry: ScorerEmploymentEntry): boolean => {
-    if (entry.companyId !== null && targetIds.has(entry.companyId)) return true;
+    if (
+      entry.providerCompanyId !== null &&
+      targetIds.has(entry.providerCompanyId)
+    ) {
+      return true;
+    }
     if (
       entry.employerName !== null &&
       targetNames.has(normalizedText(entry.employerName))
@@ -366,13 +390,13 @@ function employerGrowthFulfilment(growthPctPerYear: number): number {
  */
 function scoreEmployerGrowth(
   stints: readonly EmployerStint[],
-  companyFacts: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts: ReadonlyMap<string, CompanyFactsView>,
   asOf: PartialCalendarDate,
 ): SignalOutcome {
   let best: number | null = null;
   for (const stint of stints) {
-    if (stint.companyId === null) continue;
-    const facts = companyFacts.get(stint.companyId);
+    if (stint.providerCompanyId === null) continue;
+    const facts = companyFacts.get(stint.providerCompanyId);
     if (facts === undefined || facts.snapshotObservedAt === null) continue;
     const growth =
       growthWhileThere(facts.history, stint, asOf) ?? growthToday(facts);
@@ -410,12 +434,12 @@ function scoreCurrentCompanyTenureSweetSpot(
 
 function scoreSignal(
   signal: SourcingSearchSignal,
-  criterion: SourcingSearchCriterion,
+  criterion: ScorerCriterion,
   profile: ScorerProfile,
   facts: SourcingSignalScoreFacts,
   stints: readonly EmployerStint[],
   asOf: PartialCalendarDate,
-  companyFacts: ReadonlyMap<number, CompanyFactsView>,
+  companyFacts: ReadonlyMap<string, CompanyFactsView>,
 ): SignalOutcome {
   switch (signal) {
     case "company_set":
@@ -465,10 +489,10 @@ export const weightMagnitude = Object.freeze({
  * path rather than a restated one.
  */
 export function scoreSourcingSignalsForRow(
-  spec: SourcingSearchSpec,
+  spec: Readonly<{ ranking: readonly ScorerCriterion[] }>,
   profileJson: unknown,
   asOf: PartialCalendarDate,
-  companyFacts: ReadonlyMap<number, CompanyFactsView> = new Map(),
+  companyFacts: ReadonlyMap<string, CompanyFactsView> = new Map(),
 ): SourcingSignalScores {
   const profile = readProfile(profileJson);
   const stints = buildEmployerStints(profile, asOf);
@@ -539,7 +563,7 @@ export function matchScoreFromSignalScores(
  * degenerates to `providerRank`'s own order.
  */
 export function scoreSourcingRunRows(
-  spec: SourcingSearchSpec,
+  spec: SourcingCrustSearchSpec,
   rows: readonly SourcingSignalScorerInputRow[],
   options: ScoreSourcingRunRowsOptions,
 ): readonly SourcingSignalScorerOutputRow[] {

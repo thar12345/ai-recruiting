@@ -47,3 +47,47 @@ export function normalizeCompanyWebsiteDomain(value: unknown): string | null {
   }
   return domain;
 }
+
+/**
+ * Hosts that a provider reports as a company website but that name a link
+ * shortener or a job board rather than the employer. Any subdomain of these
+ * is a shortener too, because shorteners hand out branded subdomains.
+ * `private.is_employer_identity_domain` mirrors this list in SQL, and
+ * `scripts/database/employer-identity-domain-drift.test.ts` fails when they differ.
+ */
+export const linkShortenerDomains: readonly string[] = [
+  "bit.ly",
+  "buff.ly",
+  "goo.gle",
+  "gtnr.it",
+  "linktr.ee",
+  "lnkd.in",
+  "ow.ly",
+  "r-7.co",
+  "rebrand.ly",
+  "t.co",
+  "tinyurl.com",
+];
+
+/**
+ * Employer-neutral subdomains of an otherwise real employer host. Only the
+ * exact host is refused: `linkedin.com` is a fair icon for LinkedIn itself.
+ */
+export const nonEmployerHosts: ReadonlySet<string> = new Set([
+  "careers.linkedin.com",
+]);
+
+/**
+ * Whether a canonical bare domain can stand for an employer's identity, for
+ * example to draw its icon. A shortener or job-board host reads as unknown.
+ * This is deliberately separate from `normalizeCompanyWebsiteDomain`: stored
+ * profile snapshots refine against that function's output, so tightening it
+ * would make a snapshot that already holds such a host fail to parse.
+ */
+export function isEmployerIdentityDomain(domain: string): boolean {
+  const host = domain.toLowerCase();
+  if (nonEmployerHosts.has(host)) return false;
+  return !linkShortenerDomains.some(
+    (shortener) => host === shortener || host.endsWith(`.${shortener}`),
+  );
+}

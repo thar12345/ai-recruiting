@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type {
+  RoleCandidateFoundBy,
   RoleCandidateRow,
   RoleCandidatesSummary,
 } from "@provena/application";
@@ -11,10 +12,12 @@ import {
   candidatePipelineStateBadgeVariant,
   candidatePipelineStateCopyKey,
   candidatesHref,
+  foundByHref,
   moreFilterStates,
   parseCandidatesPage,
   parseCandidatesStateFilter,
   primaryFilterStates,
+  toCandidateFoundByView,
   toRoleCandidatesView,
 } from "./role-candidates-view-model";
 
@@ -129,6 +132,7 @@ describe("toRoleCandidatesView", () => {
     currentCompanyName: null,
     currentState: "in_sequence",
     currentTitle: "Designer",
+    foundBy: null,
     fullName: "Ada Pipeline",
     linkedinOnly: true,
     lockVersion: "4",
@@ -160,6 +164,7 @@ describe("toRoleCandidatesView", () => {
         candidacyId: row.candidacyId,
         currentCompanyName: null,
         currentTitle: "Designer",
+        foundBy: { kind: "none" },
         fullName: "Ada Pipeline",
         linkedinOnly: true,
         score: 12.3456,
@@ -167,6 +172,22 @@ describe("toRoleCandidatesView", () => {
         tier: 3,
       },
     ]);
+  });
+
+  it("names the chat that found a row", () => {
+    const foundBy: RoleCandidateFoundBy = {
+      source: "crust_search",
+      threadId: "44444444-4444-4444-8444-444444444444",
+      threadNumber: 2,
+      title: "SDRs from competitors",
+    };
+    const view = toRoleCandidatesView(summary, [{ ...row, foundBy }], null);
+
+    expect(view.rows[0]?.foundBy).toEqual({
+      kind: "chat",
+      threadId: foundBy.threadId,
+      title: "SDRs from competitors",
+    });
   });
 
   it("keeps an unscored row unscored", () => {
@@ -177,5 +198,45 @@ describe("toRoleCandidatesView", () => {
     );
 
     expect(view.rows[0]).toMatchObject({ score: null, tier: null });
+  });
+});
+
+describe("found-by", () => {
+  const threadId = "44444444-4444-4444-8444-444444444444";
+  const found = (
+    source: RoleCandidateFoundBy["source"],
+    title: string | null,
+  ): RoleCandidateFoundBy => ({ source, threadId, threadNumber: 3, title });
+
+  it("links to the chat on the Sourcing tab with only a thread", () => {
+    expect(foundByHref(roleId, threadId)).toBe(
+      `/roles/${roleId}/sourcing?thread=${threadId}`,
+    );
+  });
+
+  it.each([
+    ["no search", null, { kind: "none" }],
+    [
+      "a titled search",
+      found("crust_search", "SDRs"),
+      { kind: "chat", threadId, title: "SDRs" },
+    ],
+    [
+      "an untitled search",
+      found("exa_search", null),
+      { kind: "chat", threadId, title: null },
+    ],
+    [
+      "a titled import",
+      found("linkedin_url_import", "Import chat"),
+      { kind: "chat", threadId, title: "Import chat" },
+    ],
+    [
+      "an untitled import",
+      found("linkedin_url_import", null),
+      { kind: "import" },
+    ],
+  ] as const)("reads %s", (_name, foundBy, expected) => {
+    expect(toCandidateFoundByView(foundBy)).toEqual(expected);
   });
 });

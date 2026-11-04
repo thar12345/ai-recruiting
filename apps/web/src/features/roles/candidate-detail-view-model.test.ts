@@ -367,6 +367,12 @@ const response: CandidateDetailResponse = {
   currentCompanyName: "Northwind",
   currentState: "published",
   currentTitle: "Staff Engineer",
+  foundBy: {
+    source: "crust_search",
+    threadId: "44444444-4444-4444-8444-444444444444",
+    threadNumber: 2,
+    title: "SDRs from competitors",
+  },
   fullName: "Ada Pipeline",
   headline: "Builds distributed systems",
   history: [
@@ -436,12 +442,23 @@ describe("toCandidateDetailView", () => {
     expect(view.history[1]?.actor).toEqual({ kind: "member", name: null });
   });
 
+  it("reads a candidacy no search found as having no chat", () => {
+    expect(
+      toCandidateDetailView({ ...response, foundBy: null }, now).header.foundBy,
+    ).toEqual({ kind: "none" });
+  });
+
   it("carries the header facts, the score as a number and the state's start", () => {
     const view = toCandidateDetailView(response, now);
 
     expect(view.header).toEqual({
       currentCompanyName: "Northwind",
       currentTitle: "Staff Engineer",
+      foundBy: {
+        kind: "chat",
+        threadId: "44444444-4444-4444-8444-444444444444",
+        title: "SDRs from competitors",
+      },
       fullName: "Ada Pipeline",
       headline: "Builds distributed systems",
       linkedinOnly: true,
@@ -626,6 +643,7 @@ describe("candidateHeaderFromRow", () => {
         candidacyId,
         currentCompanyName: "Northwind",
         currentTitle: null,
+        foundBy: { kind: "none" },
         fullName: "Ada Pipeline",
         linkedinOnly: false,
         score: 87.5,
@@ -635,6 +653,7 @@ describe("candidateHeaderFromRow", () => {
     ).toEqual({
       currentCompanyName: "Northwind",
       currentTitle: null,
+      foundBy: { kind: "none" },
       fullName: "Ada Pipeline",
       headline: null,
       linkedinOnly: false,

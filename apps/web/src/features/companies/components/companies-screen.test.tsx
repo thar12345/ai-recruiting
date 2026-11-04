@@ -51,7 +51,7 @@ describe("CompaniesScreen", () => {
     expect(screen.queryByText("Preview data")).not.toBeInTheDocument();
   });
 
-  it("draws an uploaded logo by its version instead of the favicon", () => {
+  it("draws an uploaded logo by its version instead of the favicon service icon", () => {
     const { container } = renderWithIntl(
       <CompaniesScreen
         state={{

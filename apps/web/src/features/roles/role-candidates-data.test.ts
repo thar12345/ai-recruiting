@@ -53,6 +53,12 @@ function loaded(
         currentCompanyName: "Northwind",
         currentState: "cpl_approved",
         currentTitle: "Staff Engineer",
+        foundBy: {
+          source: "crust_search",
+          threadId: "00000000-0000-4000-8000-000000000501",
+          threadNumber: 1,
+          title: "SDRs from competitors",
+        },
         fullName: "Ada Pipeline",
         linkedinOnly: true,
         lockVersion: "0",
@@ -99,7 +105,18 @@ describe("loadRoleCandidatesData", () => {
         filteredTotal: 1,
         page: 1,
         pageCount: 1,
-        rows: [{ fullName: "Ada Pipeline", linkedinOnly: true, score: 87.5 }],
+        rows: [
+          {
+            foundBy: {
+              kind: "chat",
+              threadId: "00000000-0000-4000-8000-000000000501",
+              title: "SDRs from competitors",
+            },
+            fullName: "Ada Pipeline",
+            linkedinOnly: true,
+            score: 87.5,
+          },
+        ],
         total: 1,
       },
     });

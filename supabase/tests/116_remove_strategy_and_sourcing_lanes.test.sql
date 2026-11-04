@@ -11,7 +11,9 @@
 -- code_checklist_evidence_json on `sourcing_run_results` (20260930000000), and
 -- PRO-326's five thread columns on `strategies` and `strategy_id` on
 -- `sourcing_runs` (20261008000000), and PRO-350's label_samples_drawn_at on
--- `sourcing_runs` (20261012150700).
+-- `sourcing_runs` (20261012150700), and PRO-481's prompt_text and
+-- query_plan_json on `strategy_versions` and three cost and budget columns on
+-- `sourcing_runs` (20261031000100).
 begin;
 
 select no_plan();
@@ -171,6 +173,8 @@ values
   ('strategy_versions', 14, 'ai_run_id'),
   ('strategy_versions', 15, 'created_by_member_id'),
   ('strategy_versions', 16, 'created_at'),
+  ('strategy_versions', 17, 'prompt_text'),
+  ('strategy_versions', 18, 'query_plan_json'),
   ('strategy_criteria', 1, 'id'),
   ('strategy_criteria', 2, 'strategy_version_id'),
   ('strategy_criteria', 3, 'criterion_key'),
@@ -258,6 +262,9 @@ values
   ('sourcing_runs', 41, 'carried_requirement_pass_counts_json'),
   ('sourcing_runs', 42, 'strategy_id'),
   ('sourcing_runs', 43, 'label_samples_drawn_at'),
+  ('sourcing_runs', 44, 'cost_micro_usd'),
+  ('sourcing_runs', 45, 'cost_cap_micro_usd'),
+  ('sourcing_runs', 46, 'query_variant_cap'),
   ('sourcing_run_results', 1, 'id'),
   ('sourcing_run_results', 2, 'sourcing_run_id'),
   ('sourcing_run_results', 3, 'role_id'),

@@ -1,30 +1,15 @@
 import type { CandidateReviewProfile } from "@provena/application";
 
-import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
-import type { SourcingResultsReviewData } from "@/features/roles/sourcing-results-data";
-import {
-  focusSelection,
-  type SourcingResultsPageQuery,
-  type SourcingResultsReviewRowView,
-  type SourcingResultsRowView,
-  type SourcingResultsReviewRunView,
+import type {
+  SourcingResultsReviewRowView,
+  SourcingResultsReviewRunView,
 } from "@/features/roles/sourcing-results-view-model";
 
-/** Shared fixtures for the Review step's list, detail, cards, filters, evidence and shell tests. */
+/** Shared fixtures for the candidate cards, decision controls, evidence and profile tests. */
 
 export const roleId = "11111111-1111-4111-8111-111111111111";
 export const runId = "33333333-3333-4333-8333-333333333333";
 export const idsOtherRun = "44444444-4444-4444-8444-444444444444";
-export const query: SourcingResultsPageQuery = Object.freeze({
-  page: 1,
-  pageSize: 25,
-  company: null,
-  tier: "all",
-  score: "all",
-  band: "all",
-  review: "all",
-  view: "focus",
-});
 export const signalScores = Object.freeze({
   tenure: Object.freeze({ averageMonths: 35, currentMonths: 35, employers: 1 }),
   trajectory: Object.freeze({
@@ -84,55 +69,6 @@ export const run = Object.freeze({
   requestedByName: null,
   source: "crust_search" as const,
 });
-export function data(
-  overrides: Partial<
-    NonNullable<Extract<SourcingResultsData, { status: "ready" }>["view"]>
-  > = {},
-  requirementLabels: Readonly<Record<string, string>> = {},
-  review: SourcingResultsReviewData = reviewReady(),
-): SourcingResultsData {
-  const rows = (overrides as { rows?: readonly SourcingResultsRowView[] })
-    .rows ?? [row];
-  // What the loader hands a Focus page: the profile of the candidate it opens
-  // on, from the rows' own facets here.
-  const opensOn = focusSelection(rows, null).selectedId;
-  const opensOnProfile = rows.find((item) => item.resultId === opensOn)?.review
-    ?.profile;
-  return {
-    status: "ready",
-    requirementLabels,
-    review,
-    threadId,
-    asOfUtc: "2026-01-15",
-    selectedProfile:
-      opensOn === null ||
-      opensOnProfile === null ||
-      opensOnProfile === undefined
-        ? null
-        : { profile: opensOnProfile, resultId: opensOn },
-    view: {
-      outcome: "loaded",
-      rows: [row],
-      run,
-      companyOptions: [
-        { value: "name:Ramp", label: "Ramp" },
-        { value: "unknown", label: "Company not recorded" },
-      ],
-      pagination: {
-        page: 1,
-        pageSize: 25,
-        totalCount: 1,
-        totalPages: 1,
-        rangeStart: 1,
-        rangeEnd: 1,
-        hasPrevious: false,
-        hasNext: false,
-      },
-      ...overrides,
-    },
-  };
-}
-
 export const idsReviewRow = Object.freeze({
   candidacy: "22222222-2222-4222-8222-222222222222",
   profileSnapshot: "55555555-5555-4555-8555-555555555555",
@@ -163,12 +99,6 @@ export const reviewRun: SourcingResultsReviewRunView = Object.freeze({
     brain: Object.freeze([]),
   }),
 });
-
-export function reviewReady(
-  overrides: Partial<SourcingResultsReviewRunView> = {},
-): SourcingResultsReviewData {
-  return { status: "ready", run: { ...reviewRun, ...overrides } };
-}
 
 /** A row's review facet: reviewable and undecided unless overridden. */
 export function reviewRow(

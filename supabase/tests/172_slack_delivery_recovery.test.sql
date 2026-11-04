@@ -1,6 +1,6 @@
 -- SLK-07 recovery uses synthetic persisted Triage fixtures from suite 171.
 begin;
-select plan(42);
+select plan(47);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -279,7 +279,7 @@ values (pg_temp.tid(1030), pg_temp.s(1, 'person_id'), 1, 'Delivery person 1',
   '{"summary": {"value": "Built a build system at Example Tooling.", "source": "fixture"}, "currentEmployment":[{"companyId":205001,"employerName":"Example Tooling"}]}',
   pg_catalog.repeat('a', 64), now() - interval '1 day', 'https://media.example.invalid/person.jpg');
 update app.people set current_profile_snapshot_id=pg_temp.tid(1030) where id=pg_temp.s(1,'person_id');
-insert into app.company_facts(provider_company_id,name,logo_url) values(205001,'Example Tooling','https://media.example.invalid/company.jpg');
+insert into app.company_facts(provider_company_id,name,logo_url) values('205001','Example Tooling','https://media.example.invalid/company.jpg');
 insert into app.person_identifiers(person_id, kind, raw_value, normalized_value, is_primary,
   first_seen_at, last_seen_at)
 values (pg_temp.s(1, 'person_id'), 'linkedin_url', 'https://www.linkedin.com/in/delivery-one',
@@ -348,8 +348,8 @@ from app.person_profile_snapshots where id=pg_temp.tid(1030);
 update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1032) where id=pg_temp.s(1,'candidacy_id');
 select is(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'photoUrl','https://media.example.invalid/scoped.jpg',
   'a role-specific profile takes precedence over the person fallback');
-select is(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl','https://tooling.example.test/favicon.ico',
-  'a saved employer domain supplies the same favicon as the profile drawer when provider facts are absent');
+select is(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl','https://www.google.com/s2/favicons?domain=tooling.example.test&sz=64',
+  'a saved employer domain supplies the same favicon-service URL as the web app when provider facts are absent');
 insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
   current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
 select pg_temp.tid(1033),person_id,profile_schema_version,full_name,
@@ -362,6 +362,60 @@ select ok(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'photoUrl'
   'unsafe profile photo URLs are omitted');
 select ok(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl' is null,
   'noncanonical employer domains cannot become image URLs');
+insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
+select pg_temp.tid(1034),person_id,profile_schema_version,full_name,
+  current_headline,current_company_name,current_title,
+  '{"currentEmployment":[{"employerName":"Example Tooling","employerDomain":"rippling.com"}]}',
+  pg_catalog.repeat('e',64),now(),null
+from app.person_profile_snapshots where id=pg_temp.tid(1030);
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1034) where id=pg_temp.s(1,'candidacy_id');
+select is(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl','https://www.google.com/s2/favicons?domain=rippling.com&sz=64',
+  'an employer domain with no stored logo gets the favicon-service URL');
+insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
+select pg_temp.tid(1035),person_id,profile_schema_version,full_name,
+  current_headline,current_company_name,current_title,
+  '{"currentEmployment":[{"employerName":"Example Tooling","employerDomain":"bit.ly"}]}',
+  pg_catalog.repeat('f',64),now(),null
+from app.person_profile_snapshots where id=pg_temp.tid(1030);
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1035) where id=pg_temp.s(1,'candidacy_id');
+select ok(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl' is null
+  and private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerName'='Example Tooling',
+  'a link shortener domain has no logo and keeps the employer name');
+insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
+select pg_temp.tid(1036),person_id,profile_schema_version,full_name,
+  current_headline,current_company_name,current_title,
+  '{"currentEmployment":[{"employerName":"Example Tooling","employerDomain":"go.bit.ly"}]}',
+  pg_catalog.repeat('1',64),now(),null
+from app.person_profile_snapshots where id=pg_temp.tid(1030);
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1036) where id=pg_temp.s(1,'candidacy_id');
+select ok(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl' is null
+  and private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerName'='Example Tooling',
+  'a subdomain of a link shortener has no logo and keeps the employer name');
+insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
+select pg_temp.tid(1037),person_id,profile_schema_version,full_name,
+  current_headline,current_company_name,current_title,
+  '{"currentEmployment":[{"employerName":"Example Tooling","employerDomain":"careers.linkedin.com"}]}',
+  pg_catalog.repeat('2',64),now(),null
+from app.person_profile_snapshots where id=pg_temp.tid(1030);
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1037) where id=pg_temp.s(1,'candidacy_id');
+select ok(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl' is null
+  and private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerName'='Example Tooling',
+  'the job-board host has no logo and keeps the employer name');
+insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
+select pg_temp.tid(1038),person_id,profile_schema_version,full_name,
+  current_headline,current_company_name,current_title,
+  '{"currentEmployment":[{"employerName":"Example Tooling","employerDomain":"www.rippling.com"}]}',
+  pg_catalog.repeat('3',64),now(),null
+from app.person_profile_snapshots where id=pg_temp.tid(1030);
+update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1038) where id=pg_temp.s(1,'candidacy_id');
+select ok(private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerLogoUrl' is null
+  and private.slack_submission_presentation(pg_temp.k('sub-1'))->>'employerName'='Example Tooling',
+  'a www-prefixed domain has no logo and keeps the employer name');
 update app.person_profile_snapshots set profile_json='{"redacted":true}',profile_redacted_at=now() where id=pg_temp.tid(1032);
 update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1032) where id=pg_temp.s(1,'candidacy_id');
 select is(private.slack_submission_presentation(pg_temp.k('sub-1')),
@@ -386,7 +440,7 @@ select pg_temp.tid(1031), person_id, profile_schema_version, full_name,
   current_headline, current_company_name, current_title, profile_json, pg_catalog.repeat('b',64), now(), 'https://media.example.invalid/changed.jpg'
 from app.person_profile_snapshots where id=pg_temp.tid(1030);
 update app.candidacies set current_profile_snapshot_id=pg_temp.tid(1031) where id=pg_temp.s(1,'candidacy_id');
-update app.company_facts set logo_url='https://media.example.invalid/changed-company.jpg' where provider_company_id=205001;
+update app.company_facts set logo_url='https://media.example.invalid/changed-company.jpg' where provider_company_id='205001';
 select is(private.load_submission_delivery(pg_temp.k('sub-1'))->'presentation',pg_temp.d('load-1')->'presentation',
   'later profile or employer changes cannot rewrite a delivery snapshot');
 select throws_ok(format('update app.submissions set delivery_channel_id=null where id=%L',pg_temp.k('sub-1')),

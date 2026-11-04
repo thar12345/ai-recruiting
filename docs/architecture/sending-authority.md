@@ -124,6 +124,19 @@ uuid>`, for example `v1|instantly_leads_add|<batch id>`. Orders use
 - Adapter: `packages/integrations/src/outreach/instantly/client.ts` over the
   official SDK. See [providers-and-integrations.md](providers-and-integrations.md).
 
+An exhausted initial launch can be retried only through
+`private.retry_unattempted_sending_launch`, granted to `provena_release_operator`.
+It requires an active Member identity, the expected generation, the unchanged
+reviewed version and an active campaign and mailbox. It refuses serialization,
+provider mappings, dispatch, effect claims, settlement receipts and competing
+work. The original failed transition stays terminal. The command abandons its
+untouched control and atomically records a new generation, launch outbox event,
+idempotency receipt and audit link. Ordinary worker readiness and effect
+admission still apply. Late callbacks from the failed generation cannot change
+the successor. The command is defined in
+`supabase/migrations/20261104015809_retry_unattempted_sending_launch.sql`.
+Neither migrations nor workers invoke it automatically.
+
 ## Webhooks
 
 - Route: `apps/workflows/src/app/api/webhooks/instantly/[connectionPublicId]/handler.ts`.

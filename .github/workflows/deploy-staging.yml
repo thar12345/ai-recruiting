@@ -140,6 +140,7 @@ jobs:
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
           INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -555,8 +556,8 @@ jobs:
           if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            test "${TARGET_SCHEMA_HEAD}" = "20261028000544"
-            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261028000544"
+            test "${TARGET_SCHEMA_HEAD}" = "20261102070056"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261101021046"
             test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"
             test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
             test "${EXPECTED_SENDING_RELEASE_ENABLED}" != "1"
@@ -1533,6 +1534,7 @@ jobs:
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
           INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -1579,6 +1581,7 @@ jobs:
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
+            --env="EXA_API_KEY=${EXA_API_KEY}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INSTANTLY_WEBHOOK_SECRET=${INSTANTLY_WEBHOOK_SECRET}" \
             --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \

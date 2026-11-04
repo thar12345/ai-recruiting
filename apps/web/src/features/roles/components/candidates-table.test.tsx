@@ -46,6 +46,7 @@ function row(
     candidacyId: `00000000-0000-4000-8000-00000000000${index}`,
     currentCompanyName: "Northwind",
     currentTitle: "Staff Engineer",
+    foundBy: { kind: "none" },
     fullName: `Candidate ${index}`,
     linkedinOnly: false,
     score: 87.5,
@@ -129,6 +130,56 @@ describe("CandidatesTable", () => {
     expect(within(second).getByText("Contoso")).toBeVisible();
     expect(within(second).getByText("12.346 · Tier 3")).toBeVisible();
     expect(within(second).getByText(copy.states.inSequence)).toBeVisible();
+  });
+
+  it("draws a Found by column between Company and role and Tier", () => {
+    renderTable(ready());
+
+    expect(
+      within(screen.getByRole("table"))
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual([
+      copy.table.columns.candidate,
+      copy.table.columns.companyRole,
+      copy.foundBy.column,
+      copy.table.columns.tier,
+      copy.table.columns.state,
+    ]);
+  });
+
+  it("links a candidate to the chat that found them, and words the rest", () => {
+    const threadId = "22222222-2222-4222-8222-222222222222";
+    renderTable(
+      ready({
+        rows: [
+          row(1, {
+            foundBy: { kind: "chat", threadId, title: "SDRs from competitors" },
+          }),
+          row(2, { foundBy: { kind: "chat", threadId, title: null } }),
+          row(3, { foundBy: { kind: "import" } }),
+          row(4),
+        ],
+      }),
+    );
+
+    const table = screen.getByRole("table");
+    const first = within(table).getByRole("row", { name: /Candidate 1/u });
+    expect(
+      within(first).getByRole("link", { name: "SDRs from competitors" }),
+    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+    const second = within(table).getByRole("row", { name: /Candidate 2/u });
+    expect(
+      within(second).getByRole("link", {
+        name: englishMessages.Product.Role.sourcing.threads.untitled,
+      }),
+    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+    const third = within(table).getByRole("row", { name: /Candidate 3/u });
+    expect(within(third).getByText(copy.foundBy.import)).toBeVisible();
+    expect(within(third).queryByRole("link")).toBeNull();
+    const fourth = within(table).getByRole("row", { name: /Candidate 4/u });
+    expect(within(fourth).getByText(copy.foundBy.none)).toBeVisible();
+    expect(within(fourth).queryByRole("link")).toBeNull();
   });
 
   it("shows no sample candidate or count it was not given", () => {
@@ -418,6 +469,7 @@ const detailBody = (overrides: Partial<DetailBody> = {}): DetailBody => ({
   currentCompanyName: "Northwind",
   currentState: "cpl_approved",
   currentTitle: "Staff Engineer",
+  foundBy: null,
   fullName: "Candidate 1",
   headline: "Builds distributed systems",
   history: [

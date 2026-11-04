@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,8 +12,9 @@ vi.mock("next/navigation", () => ({
 
 import {
   SourcingStatusPoller,
-  useSourcingAddressWriter,
+  useSourcingConnectionLost,
   useSourcingPollHold,
+  useSourcingPollingStalled,
   useSourcingStatusRun,
   type SourcingStatusRunRegistration,
 } from "./sourcing-status-poller";
@@ -33,16 +34,25 @@ const idle: SourcingStatusResponse = {
   run: null,
   threadRun: null,
   viewedThreadCurrentVersionId: null,
+  viewedThreadRun: null,
   viewedTurn: null,
 };
 const running: SourcingStatusResponse = {
   ...idle,
-  activeRun: { id: activeRunId, status: "running" },
+  activeRun: { id: activeRunId, source: "exa_search", status: "running" },
 };
 const runningLater: SourcingStatusResponse = {
   ...idle,
-  activeRun: { id: activeRunId, status: "evaluating" },
+  activeRun: { id: activeRunId, source: "exa_search", status: "evaluating" },
 };
+const viewedRun = {
+  cardCount: null,
+  costCapMicroUsd: 2_500_000,
+  costMicroUsd: 97_000,
+  id: activeRunId,
+  source: "exa_search",
+  status: "running",
+} as const;
 const turnRunning: SourcingStatusResponse = {
   ...idle,
   viewedTurn: {
@@ -112,6 +122,15 @@ type Props = {
   threadId?: string | null;
   /** The page shows the viewed chat's turn waiting. */
   turnActive?: boolean;
+  /** The page shows the viewed chat's newest search run. */
+  viewedThreadRun?: {
+    cardCount: number | null;
+    costCapMicroUsd: number | null;
+    costMicroUsd: number;
+    id: string;
+    source: string;
+    status: string;
+  } | null;
 };
 function Poller({
   children,
@@ -138,6 +157,7 @@ function Poller({
             }
           : null
       }
+      viewedThreadRun={null}
       {...props}
     >
       {children}
@@ -169,34 +189,16 @@ function Run({ run }: { run: SourcingStatusRunRegistration | null }) {
   return null;
 }
 
-function Writer({
-  basedOn,
-  derived = false,
-  url,
-}: {
-  basedOn?: string;
-  derived?: boolean;
-  url: string;
-}) {
-  const write = useSourcingAddressWriter();
+function ConnectionLost() {
+  const lost = useSourcingConnectionLost();
+  const stalled = useSourcingPollingStalled();
   return (
-    <button
-      type="button"
-      onClick={() =>
-        write(
-          url,
-          derived
-            ? { ...(basedOn === undefined ? {} : { basedOn }), derived: true }
-            : undefined,
-        )
-      }
-    >
-      {derived ? "write derived" : "write"}
-    </button>
+    <>
+      {lost ? <p role="status">lost</p> : null}
+      {stalled ? <p role="status">stalled</p> : null}
+    </>
   );
 }
-
-const realReplaceState = History.prototype.replaceState;
 
 async function advance(milliseconds: number) {
   await act(async () => {
@@ -205,14 +207,11 @@ async function advance(milliseconds: number) {
 }
 
 describe("SourcingStatusPoller", () => {
-  let replaceState: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
     vi.useFakeTimers();
     fetchMock.mockReset();
     mocks.refresh.mockReset();
     vi.stubGlobal("fetch", fetchMock);
-    replaceState = vi.spyOn(history, "replaceState");
   });
 
   afterEach(() => {
@@ -867,6 +866,279 @@ describe("SourcingStatusPoller", () => {
     });
   });
 
+  describe("when the connection is lost", () => {
+    it.each([401, 403, 404])(
+      "stops on a %s answer and shows the line once",
+      async (status) => {
+        fetchMock.mockResolvedValue(answer(null, status));
+        render(
+          <Poller runActive turnActive>
+            <ConnectionLost />
+          </Poller>,
+        );
+        expect(screen.queryByRole("status")).toBeNull();
+
+        await advance(30_000);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(screen.getAllByRole("status")).toHaveLength(1);
+      },
+    );
+
+    it("shows the line when the route redirects, which means the session ended", async () => {
+      fetchMock.mockResolvedValue({
+        json: async () => null,
+        ok: false,
+        status: 0,
+        type: "opaqueredirect",
+      } as Response);
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      await advance(30_000);
+
+      expect(screen.getAllByRole("status")).toHaveLength(1);
+    });
+
+    // Behaviour change: these used to stop with no word, which left a page
+    // that still showed work in flight frozen without saying so. They now ask
+    // for a reload, as a lost connection does, but with the stalled prompt
+    // because no Member loss explains them.
+    it.each([400, 410])(
+      "asks for a reload on a %s answer, which no Member loss explains",
+      async (status) => {
+        fetchMock.mockResolvedValue(answer(null, status));
+        render(
+          <Poller runActive>
+            <ConnectionLost />
+          </Poller>,
+        );
+
+        await advance(30_000);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole("status")).toHaveTextContent("stalled");
+      },
+    );
+
+    it("asks for a reload on an answer that is not the contract, as when a deploy lands", async () => {
+      fetchMock.mockResolvedValue(answer({ activeRun: "nope" }));
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+      expect(screen.queryByRole("status")).toBeNull();
+
+      await advance(30_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+    });
+
+    it("asks for a reload when the requests run out with the work still in flight", async () => {
+      fetchMock.mockResolvedValue(answer(running));
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      // Two hundred and thirty-five requests so far, five before the cap.
+      await advance(470_000);
+      expect(screen.queryByRole("status")).toBeNull();
+
+      await advance(30_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(240);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+    });
+
+    it("spends requests on a 503 and asks for a reload only once they are gone", async () => {
+      fetchMock.mockResolvedValue(answer(null, 503));
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      await advance(60_000);
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(20);
+      expect(screen.queryByRole("status")).toBeNull();
+
+      await advance(20 * 60 * 1_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(240);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+    });
+
+    it("drops the prompt once the page no longer expects a change", async () => {
+      fetchMock.mockResolvedValue(answer({ activeRun: "nope" }));
+      const view = render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+      await advance(2_000);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+
+      view.rerender(
+        <Poller runActive={false}>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("clears the prompt when a later poll is answered", async () => {
+      fetchMock.mockResolvedValueOnce(answer({ activeRun: "nope" }));
+      const view = render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+      await advance(2_000);
+      expect(screen.getByRole("status")).toHaveTextContent("stalled");
+
+      fetchMock.mockResolvedValue(answer(running));
+      view.rerender(
+        <Poller runActive turnActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+      await advance(2_000);
+
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("stays silent through a 503 or a network failure, which it tries again", async () => {
+      fetchMock
+        .mockResolvedValueOnce(answer(null, 503))
+        .mockRejectedValueOnce(new TypeError("network down"))
+        .mockResolvedValue(answer(running));
+      render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+
+      await advance(6_000);
+
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("clears the line when a later poll is answered", async () => {
+      fetchMock.mockResolvedValueOnce(answer(null, 403));
+      const view = render(
+        <Poller runActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+      await advance(2_000);
+      expect(screen.getAllByRole("status")).toHaveLength(1);
+
+      fetchMock.mockResolvedValue(answer(running));
+      // New work begins, so the poller watches again.
+      view.rerender(
+        <Poller runActive turnActive>
+          <ConnectionLost />
+        </Poller>,
+      );
+      await advance(2_000);
+
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("is false outside the poller", () => {
+      render(<ConnectionLost />);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+  });
+
+  describe("the viewed chat's run", () => {
+    const withRun = (
+      overrides: Partial<{
+        cardCount: number | null;
+        costCapMicroUsd: number | null;
+        costMicroUsd: number;
+        id: string;
+        source: "crust_search" | "exa_search";
+        status: string;
+      }> = {},
+    ) => ({
+      ...idle,
+      activeRun: running.activeRun,
+      viewedThreadRun: { ...viewedRun, ...overrides },
+    });
+
+    it("keeps polling for the search it shows and stays quiet while nothing changes", async () => {
+      fetchMock.mockResolvedValue(answer(withRun()));
+      render(<Poller runActive viewedThreadRun={viewedRun} />);
+
+      await advance(20_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(10);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it("refreshes once when what the run has spent moves", async () => {
+      fetchMock
+        .mockResolvedValueOnce(answer(withRun()))
+        .mockResolvedValueOnce(answer(withRun()))
+        .mockResolvedValue(answer(withRun({ costMicroUsd: 120_000 })));
+      render(<Poller runActive viewedThreadRun={viewedRun} />);
+
+      await advance(4_000);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      await advance(2_000);
+
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("refreshes on the first answer when the page shows no run but the chat has one", async () => {
+      fetchMock.mockResolvedValue(answer(withRun()));
+      render(<Poller runActive viewedThreadRun={null} />);
+
+      await advance(2_000);
+
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["the run's status", { status: "completed" }],
+      ["the provider", { source: "crust_search" }],
+      ["the cap", { costCapMicroUsd: null }],
+      ["the number of candidate cards", { cardCount: 8 }],
+    ] as const)(
+      "refreshes on the first answer when %s differs from the page's",
+      async (_name, override) => {
+        fetchMock.mockResolvedValue(answer(withRun(override)));
+        render(<Poller runActive viewedThreadRun={viewedRun} />);
+
+        await advance(2_000);
+
+        expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("does not refresh when the page and the answer agree", async () => {
+      fetchMock.mockResolvedValue(answer(withRun()));
+      render(<Poller runActive viewedThreadRun={viewedRun} />);
+
+      await advance(2_000);
+
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+  });
+
   describe("failures", () => {
     it.each([400, 401, 403, 404, 410])(
       "stops for good on a %s answer",
@@ -949,224 +1221,6 @@ describe("SourcingStatusPoller", () => {
       await advance(20 * 60 * 1_000);
 
       expect(fetchMock).toHaveBeenCalledTimes(240);
-    });
-  });
-
-  describe("writing the address", () => {
-    beforeEach(() => {
-      replaceState.mockImplementation(() => undefined);
-      fetchMock.mockResolvedValue(answer(running));
-    });
-
-    const urlOne = `${location.pathname}?candidate=one`;
-    const urlTwo = `${location.pathname}?candidate=two`;
-
-    it("writes at once when nothing is pending", () => {
-      const view = render(
-        <Poller runActive>
-          <Writer url={urlOne} />
-        </Poller>,
-      );
-
-      act(() => view.getByText("write").click());
-
-      expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, "", urlOne);
-    });
-
-    it("writes at once outside the poller", () => {
-      const view = render(<Writer url={urlOne} />);
-
-      act(() => view.getByText("write").click());
-
-      expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, "", urlOne);
-    });
-
-    it("keeps only the latest address while an action is pending and writes it once when that is done", () => {
-      const view = render(
-        <Poller runActive>
-          <Hold pending />
-          <Writer url={urlOne} />
-        </Poller>,
-      );
-      act(() => view.getByText("write").click());
-      expect(replaceState).not.toHaveBeenCalled();
-
-      view.rerender(
-        <Poller runActive>
-          <Hold pending />
-          <Writer url={urlTwo} />
-        </Poller>,
-      );
-      act(() => view.getByText("write").click());
-      expect(replaceState).not.toHaveBeenCalled();
-
-      view.rerender(
-        <Poller runActive>
-          <Hold pending={false} />
-          <Writer url={urlTwo} />
-        </Poller>,
-      );
-
-      expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, "", urlTwo);
-    });
-
-    describe("against the live address", () => {
-      afterEach(() => history.pushState(null, "", "/"));
-
-      it("drops a waiting address once the Member has moved within the same page", () => {
-        history.pushState(null, "", "/?band=near_miss");
-        const view = render(
-          <Poller runActive>
-            <Hold pending />
-            <Writer url="/?band=near_miss&candidate=one" />
-          </Poller>,
-        );
-        act(() => view.getByText("write").click());
-        history.pushState(null, "", "/?band=match");
-
-        view.rerender(
-          <Poller runActive>
-            <Hold pending={false} />
-            <Writer url="/?band=near_miss&candidate=one" />
-          </Poller>,
-        );
-
-        expect(replaceState).not.toHaveBeenCalled();
-      });
-
-      it("lays an address the page computed over the one waiting, and drops neither", () => {
-        history.pushState(null, "", "/?resultsPage=1");
-        const view = render(
-          <Poller runActive>
-            <Hold pending />
-            <Writer url="/?resultsPage=1&candidate=one" />
-            <Writer derived url="/?band=match&resultsPage=1" />
-          </Poller>,
-        );
-        act(() => view.getByText("write").click());
-        act(() => view.getByText("write derived").click());
-        expect(replaceState).not.toHaveBeenCalled();
-
-        view.rerender(
-          <Poller runActive>
-            <Hold pending={false} />
-            <Writer url="/?resultsPage=1&candidate=one" />
-            <Writer derived url="/?band=match&resultsPage=1" />
-          </Poller>,
-        );
-
-        expect(replaceState).toHaveBeenCalledExactlyOnceWith(
-          null,
-          "",
-          "/?band=match&resultsPage=1&candidate=one",
-        );
-      });
-
-      it("keeps a candidate just written when a stale derived address follows in the same commit", () => {
-        replaceState.mockImplementation(
-          (state: unknown, title: string, url?: string | URL | null) =>
-            realReplaceState.call(history, state, title, url),
-        );
-        history.pushState(null, "", "/?resultsPage=1");
-        const view = render(
-          <Poller runActive>
-            <Hold pending />
-            <Writer url="/?resultsPage=1&candidate=one" />
-            <Writer derived url="/?band=match&resultsPage=1" />
-          </Poller>,
-        );
-        act(() => view.getByText("write").click());
-
-        // The hold ends and the page's own effect writes an address built
-        // from the search it rendered, which has no candidate.
-        view.rerender(
-          <Poller runActive>
-            <Hold pending={false} />
-            <Writer url="/?resultsPage=1&candidate=one" />
-            <Writer derived url="/?band=match&resultsPage=1" />
-          </Poller>,
-        );
-        expect(location.search).toBe("?resultsPage=1&candidate=one");
-        act(() => view.getByText("write derived").click());
-
-        expect(location.search).toBe("?band=match&resultsPage=1&candidate=one");
-      });
-
-      it("removes what the page dropped from the search it was built from, and keeps what changed since", () => {
-        replaceState.mockImplementation(
-          (state: unknown, title: string, url?: string | URL | null) =>
-            realReplaceState.call(history, state, title, url),
-        );
-        history.pushState(
-          null,
-          "",
-          "/?step=review&resultsView=table&candidate=two",
-        );
-        const view = render(
-          <Poller runActive>
-            <Writer
-              basedOn="step=review&resultsView=table&candidate=one"
-              derived
-              url="/?step=review&candidate=one"
-            />
-          </Poller>,
-        );
-
-        act(() => view.getByText("write derived").click());
-
-        // The old view is dropped; the candidate chosen since is not undone.
-        expect(location.search).toBe("?step=review&candidate=two");
-      });
-
-      it("adds to the live address when a derived write is made with nothing waiting", () => {
-        replaceState.mockImplementation(
-          (state: unknown, title: string, url?: string | URL | null) =>
-            realReplaceState.call(history, state, title, url),
-        );
-        history.pushState(null, "", "/?candidate=one");
-        const view = render(
-          <Poller runActive>
-            <Writer derived url="/?band=match" />
-          </Poller>,
-        );
-
-        act(() => view.getByText("write derived").click());
-
-        expect(location.search).toBe("?band=match&candidate=one");
-      });
-    });
-
-    it("drops a waiting address once the Member has moved to another page", () => {
-      const view = render(
-        <Poller runActive>
-          <Hold pending />
-          <Writer url="/somewhere/else?candidate=one" />
-        </Poller>,
-      );
-      act(() => view.getByText("write").click());
-
-      view.rerender(
-        <Poller runActive>
-          <Hold pending={false} />
-          <Writer url="/somewhere/else?candidate=one" />
-        </Poller>,
-      );
-
-      expect(replaceState).not.toHaveBeenCalled();
-    });
-
-    it("drops a waiting address when the screen goes away", () => {
-      const view = render(
-        <Poller runActive>
-          <Hold pending />
-          <Writer url={urlOne} />
-        </Poller>,
-      );
-      act(() => view.getByText("write").click());
-
-      view.unmount();
-
-      expect(replaceState).not.toHaveBeenCalled();
     });
   });
 });

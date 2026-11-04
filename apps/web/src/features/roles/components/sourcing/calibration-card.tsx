@@ -1,18 +1,9 @@
 "use client";
 
-import { useId, useState } from "react";
-
 import { CircleAlertIcon, ClipboardCheckIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   Empty,
   EmptyDescription,
@@ -22,6 +13,8 @@ import {
 } from "@/components/ui/empty";
 import type { SourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
 import {
+  calibrationGivenSinceRead,
+  calibrationRemaining,
   sourcingCalibrationEmptyState,
   type SourcingCalibrationView,
 } from "@/features/roles/sourcing-calibration-view-model";
@@ -47,16 +40,19 @@ function CalibrationEmpty({
 
 function CalibrationBody({
   asOfUtc,
+  labelled,
+  onLabelled,
   roleId,
   view,
 }: Readonly<{
   asOfUtc: string;
+  labelled: readonly string[];
+  onLabelled: (sampleId: string) => void;
   roleId: string;
   view: SourcingCalibrationView;
 }>) {
   const t = useTranslations("Product.Role.sourcing.calibration");
-  const [labelled, setLabelled] = useState<readonly string[]>([]);
-  const remaining = Math.max(0, view.remainingCount - labelled.length);
+  const remaining = calibrationRemaining(view, labelled);
   const empty = sourcingCalibrationEmptyState(view);
 
   if (empty === "not_labellable") {
@@ -101,32 +97,29 @@ function CalibrationBody({
     <div className="flex flex-col gap-4">
       <p className="type-caption text-muted-foreground">
         {t("counts", {
-          labelled: view.labelledByYouCount + labelled.length,
+          labelled:
+            view.labelledByYouCount + calibrationGivenSinceRead(view, labelled),
           remaining,
         })}
       </p>
       <ul
         aria-label={t("list")}
-        className="grid list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3"
+        className="m-0 flex list-none flex-col gap-4 p-0"
       >
         {view.samples.map((sample) => (
           <li className="min-w-0" key={sample.sampleId}>
             <CalibrationSampleCard
               asOfUtc={asOfUtc}
-              onLabelled={(sampleId) =>
-                setLabelled((previous) =>
-                  previous.includes(sampleId)
-                    ? previous
-                    : [...previous, sampleId],
-                )
-              }
+              labelled={labelled.includes(sample.sampleId)}
+              onLabelled={onLabelled}
               roleId={roleId}
               sample={sample}
             />
           </li>
         ))}
       </ul>
-      {remaining === 0 ? (
+      {remaining === 0 &&
+      view.samples.every((sample) => labelled.includes(sample.sampleId)) ? (
         <p className="text-sm" role="status">
           {t("empty.allLabelled.title")}
         </p>
@@ -136,45 +129,47 @@ function CalibrationBody({
 }
 
 /**
- * PRO-351. The Calibration card on the Sourcing tab: up to five randomly
- * sampled profiles to label against the Role's criteria. It says outright that
- * labels never reach the pipeline. A failed read is drawn as unavailable, never
- * as an empty queue.
+ * PRO-351, PRO-491. The Calibration card: up to five randomly sampled profiles
+ * to label against the Role's criteria, in one column because it lives in the
+ * chat list column. It says outright that labels never reach the pipeline. The
+ * disclosure around it is its frame and names it. A failed read is drawn as
+ * unavailable, never as an empty queue.
  */
 export function CalibrationCard({
   data,
+  labelled,
+  onLabelled,
   roleId,
-}: Readonly<{ data: SourcingCalibrationData; roleId: string }>) {
+}: Readonly<{
+  data: SourcingCalibrationData;
+  /** The samples the Member has labelled since the page loaded. The frame
+   * holds them, so closing and reopening the card does not offer them again. */
+  labelled: readonly string[];
+  onLabelled: (sampleId: string) => void;
+  roleId: string;
+}>) {
   const t = useTranslations("Product.Role.sourcing.calibration");
-  const headingId = useId();
 
   if (data.status === "hidden") return null;
 
   return (
-    <section aria-labelledby={headingId} className="min-w-0">
-      <Card className="min-w-0">
-        <CardHeader>
-          <CardTitle className="type-section-title">
-            <h2 id={headingId}>{t("title")}</h2>
-          </CardTitle>
-          <CardDescription>{t("description")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {data.status === "unavailable" ? (
-            <Alert variant="destructive">
-              <CircleAlertIcon aria-hidden="true" />
-              <AlertTitle>{t("loadError.title")}</AlertTitle>
-              <AlertDescription>{t("loadError.description")}</AlertDescription>
-            </Alert>
-          ) : (
-            <CalibrationBody
-              asOfUtc={data.asOfUtc}
-              roleId={roleId}
-              view={data.view}
-            />
-          )}
-        </CardContent>
-      </Card>
-    </section>
+    <div className="flex min-w-0 flex-col gap-3" data-slot="calibration-card">
+      <p className="type-caption text-muted-foreground">{t("description")}</p>
+      {data.status === "unavailable" ? (
+        <Alert variant="destructive">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertTitle>{t("loadError.title")}</AlertTitle>
+          <AlertDescription>{t("loadError.description")}</AlertDescription>
+        </Alert>
+      ) : (
+        <CalibrationBody
+          asOfUtc={data.asOfUtc}
+          labelled={labelled}
+          onLabelled={onLabelled}
+          roleId={roleId}
+          view={data.view}
+        />
+      )}
+    </div>
   );
 }

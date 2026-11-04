@@ -180,6 +180,70 @@ describe("createSourcingLabelCalibrationRepository", () => {
       });
     });
 
+    it("reads a version 5 sample's profile, with no headline or photo", async () => {
+      const { port } = repository(
+        envelope([
+          sampleJson({
+            headline: null,
+            profile: {
+              currentCompanyName: "Northwind Synthetic",
+              currentEmployment: [
+                {
+                  companyName: "Northwind Synthetic",
+                  endDate: null,
+                  startDate: { precision: "month", value: "2025-01" },
+                  title: "Senior SDR",
+                },
+              ],
+              currentTitle: "Senior SDR",
+              fullName: "Synthetic Person",
+              location: "Synthetic City, Nowhere",
+              pastEmployment: [],
+              schemaVersion: 5,
+              schools: [
+                {
+                  endYear: 2018,
+                  name: "Synthetic University",
+                  startYear: 2014,
+                },
+              ],
+            },
+            profileSchemaVersion: 5,
+          }),
+        ]),
+      );
+      const result = await port.loadSourcingLabelQueue(queueCommand);
+      if (result.outcome !== "loaded") throw new Error("unreachable");
+      const profile = result.samples[0]?.profile;
+      expect(profile).toMatchObject({ schemaVersion: 5, status: "loaded" });
+      if (profile?.status !== "loaded") throw new Error("unreachable");
+      expect(profile.profile).toMatchObject({
+        currentTitle: "Senior SDR",
+        fullName: "Synthetic Person",
+        headline: null,
+        photoUrl: null,
+      });
+      expect(profile.profile.schools).toHaveLength(1);
+    });
+
+    it.each([
+      ["an unknown schema version", 6, { fullName: "Ada", schemaVersion: 6 }],
+      [
+        "a version 5 body that names another version",
+        5,
+        { fullName: "Ada", schemaVersion: 4 },
+      ],
+    ])("keeps %s unsupported_profile", async (_name, version, profile) => {
+      const { port } = repository(
+        envelope([sampleJson({ profile, profileSchemaVersion: version })]),
+      );
+      const result = await port.loadSourcingLabelQueue(queueCommand);
+      if (result.outcome !== "loaded") throw new Error("unreachable");
+      expect(result.samples[0]?.profile).toEqual({
+        status: "unsupported_profile",
+      });
+    });
+
     it("returns the queue alone for an empty page", async () => {
       const { port } = repository(
         envelope([], {

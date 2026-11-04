@@ -1,8 +1,25 @@
 "use client";
 
-import type { CandidateReviewProfile } from "@provena/application";
-import { useTranslations } from "next-intl";
+import { useId, useState } from "react";
 
+import type { CandidateReviewProfile } from "@provena/application";
+import { ChevronDownIcon, ExternalLinkIcon } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
+
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { buttonVariants, Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+} from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { personInitials } from "@/features/roles/candidate-card-view-model";
 import {
   candidateStatus,
   decisionControlsShown,
@@ -11,10 +28,14 @@ import {
   type SourcingResultsRowView,
   type SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
+import { cn } from "@/lib/utils";
 
 import { CandidateDecisionControls } from "./candidate-decision-controls";
 import { useCandidateDecisionSaves } from "./candidate-decision-saves";
-import { CandidateProfileCard } from "./candidate-profile-card";
+import {
+  CandidateEducation,
+  CandidateExperience,
+} from "./candidate-profile-card";
 import {
   useCriterionCorrections,
   type RowCriterionCorrections,
@@ -22,115 +43,161 @@ import {
 import {
   CandidateStatus,
   CandidateStatusIcon,
-  checklistScoreText,
+  ChecklistEvidenceList,
   matchOrScoreColumnKey,
   matchText,
   reasonText,
+  shortfallReadings,
   tenureText,
   tierText,
   trajectoryText,
-  WhyChips,
   type Translate,
+  unconfirmedLabels,
 } from "./results-evidence";
 
 export type CandidateCardProps = Readonly<{
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
-  review: SourcingResultsReviewRunView | null;
-  /** PRO-344. Where this card sits in the page, stored with a decision. */
+  review: SourcingResultsReviewRunView;
+  /** PRO-344. Where this card sits in the chat, stored with a decision. */
   presentation: SourcingResultsDecisionPresentation;
+  /** A near miss names what it falls short of in one muted line. */
+  nearMiss: boolean;
   requirementLabels: Readonly<Record<string, string>>;
   roleId: string;
   threadId: string | null;
   /** Today's UTC day, read once on the server (PRO-331, P-1). */
   asOfUtc: string;
-  /** The Focus view with this candidate selected (PRO-370). */
-  focusHref: string;
   t: Translate;
 }>;
-
-type CandidateCardTranslate = ReturnType<
-  typeof useTranslations<"Product.Role.sourcing.candidateCard">
->;
 
 const termClassName = "type-caption text-muted-foreground";
 const valueClassName = "min-w-0 break-words";
 
-function MatchEvidence({
+/** What a run written before the checklist knows of a person: its match, tier,
+ * reason and the two history facts. A banded row's evidence is the fit list. */
+function LegacyEvidence({
+  row,
+  run,
+  t,
+}: Readonly<{
+  row: SourcingResultsRowView;
+  run: SourcingResultsRunView;
+  t: Translate;
+}>) {
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+      <dt className={termClassName}>{t(matchOrScoreColumnKey(false))}</dt>
+      <dd className={valueClassName}>{matchText(t, row)}</dd>
+      <dt className={termClassName}>{t("results.columns.tier")}</dt>
+      <dd className={valueClassName}>{tierText(t, row, run.status)}</dd>
+      {run.judgementCriteriaCount > 0 ? (
+        <>
+          <dt className={termClassName}>{t("results.columns.reason")}</dt>
+          <dd className={valueClassName}>{reasonText(t, row, run.status)}</dd>
+        </>
+      ) : null}
+      <dt className={termClassName}>{t("results.columns.trajectory")}</dt>
+      <dd className={valueClassName}>{trajectoryText(t, row)}</dd>
+      <dt className={termClassName}>{t("results.columns.tenure")}</dt>
+      <dd className={valueClassName}>{tenureText(t, row)}</dd>
+    </dl>
+  );
+}
+
+function roleLine(
+  tc: ReturnType<
+    typeof useTranslations<"Product.Role.sourcing.components.cards">
+  >,
+  row: SourcingResultsRowView,
+): string | null {
+  if (row.currentTitle !== null && row.currentCompanyName !== null) {
+    return tc("roleAtCompany", {
+      company: row.currentCompanyName,
+      title: row.currentTitle,
+    });
+  }
+  return row.currentTitle ?? row.currentCompanyName;
+}
+
+/** The experience and education the saved snapshot holds, folded behind one
+ * toggle so a card stays short until a Member wants the history. */
+function CandidateDetails({
+  asOfUtc,
+  profile,
+}: Readonly<{ asOfUtc: string; profile: CandidateReviewProfile }>) {
+  const tc = useTranslations("Product.Role.sourcing.components.cards");
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible onOpenChange={setOpen} open={open}>
+      <CollapsibleTrigger
+        render={
+          <Button
+            className="-ml-2 type-caption font-semibold text-muted-foreground"
+            size="xs"
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        {tc("details")}
+        <ChevronDownIcon
+          aria-hidden="true"
+          className={open ? "rotate-180" : undefined}
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-2 flex flex-col gap-4">
+        <CandidateExperience asOfUtc={asOfUtc} profile={profile} />
+        <CandidateEducation profile={profile} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function CardFit({
   corrections,
   requirementLabels,
   row,
   run,
   t,
-  tc,
 }: Readonly<{
   corrections: RowCriterionCorrections;
   requirementLabels: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
   t: Translate;
-  tc: CandidateCardTranslate;
 }>) {
-  const isChecklist = run.kind === "checklist";
+  if (run.kind !== "checklist")
+    return <LegacyEvidence row={row} run={run} t={t} />;
   return (
-    <section className="space-y-2">
-      <h4 className="type-section-title">{tc("evidence")}</h4>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-        {isChecklist ? (
-          <>
-            <dt className={termClassName}>{t(matchOrScoreColumnKey(true))}</dt>
-            <dd className={valueClassName}>
-              {checklistScoreText(t, row)}
-              {row.notFullyScored ? (
-                <span className="block type-caption text-muted-foreground">
-                  {t("results.tier.notFullyScored")}
-                </span>
-              ) : null}
-            </dd>
-            <dt className={termClassName}>{t("results.columns.why")}</dt>
-            <dd className="min-w-0">
-              <WhyChips
-                corrections={corrections}
-                requirementLabels={requirementLabels}
-                row={row}
-                t={t}
-              />
-            </dd>
-          </>
-        ) : (
-          <>
-            <dt className={termClassName}>{t(matchOrScoreColumnKey(false))}</dt>
-            <dd className={valueClassName}>{matchText(t, row)}</dd>
-            <dt className={termClassName}>{t("results.columns.tier")}</dt>
-            <dd className={valueClassName}>{tierText(t, row, run.status)}</dd>
-            {run.judgementCriteriaCount > 0 ? (
-              <>
-                <dt className={termClassName}>{t("results.columns.reason")}</dt>
-                <dd className={valueClassName}>
-                  {reasonText(t, row, run.status)}
-                </dd>
-              </>
-            ) : null}
-          </>
-        )}
-        <dt className={termClassName}>{t("results.columns.trajectory")}</dt>
-        <dd className={valueClassName}>{trajectoryText(t, row)}</dd>
-        <dt className={termClassName}>{t("results.columns.tenure")}</dt>
-        <dd className={valueClassName}>{tenureText(t, row)}</dd>
-      </dl>
-    </section>
+    <>
+      <ChecklistEvidenceList
+        corrections={corrections}
+        requirementLabels={requirementLabels}
+        row={row}
+        runStatus={run.status}
+        t={t}
+      />
+      {row.notFullyScored ? (
+        <p className="type-caption text-muted-foreground">
+          {t("results.tier.notFullyScored")}
+        </p>
+      ) : null}
+    </>
   );
 }
 
 /**
- * PRO-331. One candidate of the results page as a profile card: the saved,
- * run-pinned snapshot beside the row's own match evidence, with the same
- * Approve and Reject controls the Focus view mounts. The name opens the
- * candidate in the Focus view (PRO-370).
+ * One candidate as a card in the chat: initials or photo, name, "{title} at
+ * {company}", location, the fit with each requirement and the Approve and Reject
+ * controls, with the saved experience and education a toggle away. A near miss
+ * adds one muted line naming what it falls short of. The card is built from the
+ * run-pinned snapshot beside the row's own checklist evidence, so what a Member
+ * reads is what the decision is fenced to.
  */
 export function CandidateCard({
   asOfUtc,
-  focusHref,
+  nearMiss,
   presentation,
   requirementLabels,
   review,
@@ -140,22 +207,30 @@ export function CandidateCard({
   t,
   threadId,
 }: CandidateCardProps) {
-  const tc = useTranslations("Product.Role.sourcing.candidateCard");
+  const tc = useTranslations("Product.Role.sourcing.components.cards");
+  const tCard = useTranslations("Product.Role.sourcing.candidateCard");
+  const format = useFormatter();
+  const headingId = useId();
   const criterionCorrections = useCriterionCorrections();
   const saves = useCandidateDecisionSaves();
   const profile: CandidateReviewProfile | null =
     row.review?.profile?.status === "loaded"
       ? row.review.profile.profile
       : null;
+  const shortfall = nearMiss
+    ? shortfallReadings(t, format, row, requirementLabels)
+    : [];
+  const unconfirmed = nearMiss
+    ? unconfirmedLabels(row, requirementLabels)
+    : { unchecked: [], undecided: [] };
+  const role = roleLine(tc, row);
 
   // A row with a stored decision always shows it; otherwise the controls
   // appear only where the commands would accept them. A row with no control
   // still says where it stands, so the footer is never empty.
   const status = candidateStatus(row, saves.decisionFor(row.resultId));
   const footer =
-    review !== null &&
-    row.review !== null &&
-    decisionControlsShown(review, row) ? (
+    row.review !== null && decisionControlsShown(review, row) ? (
       <CandidateDecisionControls
         corrections={criterionCorrections.draftsOf(row)}
         presentation={presentation}
@@ -166,7 +241,7 @@ export function CandidateCard({
         threadId={threadId}
       />
     ) : (
-      <p className="flex items-start gap-2 text-sm">
+      <p className="flex items-start gap-2 type-body">
         <span className="mt-0.5">
           <CandidateStatusIcon status={status} />
         </span>
@@ -184,25 +259,95 @@ export function CandidateCard({
     );
 
   return (
-    <CandidateProfileCard
-      asOfUtc={asOfUtc}
-      evidence={
-        <MatchEvidence
-          corrections={criterionCorrections.forRow(row)}
-          requirementLabels={requirementLabels}
-          row={row}
-          run={run}
-          t={t}
-          tc={tc}
-        />
-      }
-      footer={footer}
-      fullName={row.fullName}
-      headline={row.headline}
-      linkedinLabel={t("results.linkedinLink", { name: row.fullName })}
-      linkedinUrl={row.linkedinUrl}
-      nameLink={{ href: focusHref, hint: t("results.view.openInFocus") }}
-      profile={profile}
-    />
+    <article
+      aria-labelledby={headingId}
+      className="flex h-full min-w-0 flex-col"
+      data-result-id={row.resultId}
+    >
+      <Card className="h-full min-w-0 break-words" size="sm">
+        <CardHeader>
+          <div className="flex min-w-0 items-start gap-3">
+            <Avatar size="lg">
+              <AvatarImage
+                alt=""
+                decoding="async"
+                referrerPolicy="no-referrer"
+                src={profile?.photoUrl ?? undefined}
+              />
+              <AvatarFallback>{personInitials(row.fullName)}</AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <h3
+                className="type-card-title break-words outline-none focus-visible:underline"
+                id={headingId}
+                tabIndex={-1}
+              >
+                {row.fullName}
+              </h3>
+              {role === null ? null : (
+                <p className="type-body break-words text-muted-foreground">
+                  {role}
+                </p>
+              )}
+              {profile === null || profile.location === null ? null : (
+                <p className="type-caption break-words text-muted-foreground">
+                  {profile.location}
+                </p>
+              )}
+            </div>
+            {row.linkedinUrl === null ? null : (
+              <a
+                aria-label={t("results.linkedinLink", { name: row.fullName })}
+                className={cn(
+                  buttonVariants({ size: "icon-sm", variant: "outline" }),
+                  "size-11 shrink-0 lg:size-7",
+                )}
+                href={row.linkedinUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                <ExternalLinkIcon aria-hidden="true" />
+              </a>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-1 flex-col gap-3">
+          <div className="flex flex-col gap-2">
+            <CardFit
+              corrections={criterionCorrections.forRow(row)}
+              requirementLabels={requirementLabels}
+              row={row}
+              run={run}
+              t={t}
+            />
+          </div>
+          {shortfall.length === 0 ? null : (
+            <p className="type-caption break-words text-muted-foreground">
+              {tc("shortfall", { items: format.list(shortfall) })}
+            </p>
+          )}
+          {unconfirmed.undecided.length === 0 ? null : (
+            <p className="type-caption break-words text-muted-foreground">
+              {tc("unconfirmed", { items: format.list(unconfirmed.undecided) })}
+            </p>
+          )}
+          {unconfirmed.unchecked.length === 0 ? null : (
+            <p className="type-caption break-words text-muted-foreground">
+              {tc("unchecked", { items: format.list(unconfirmed.unchecked) })}
+            </p>
+          )}
+          {profile === null ? (
+            <p className="type-caption text-muted-foreground">
+              {tCard("profileUnavailable")}
+            </p>
+          ) : (
+            <CandidateDetails asOfUtc={asOfUtc} profile={profile} />
+          )}
+        </CardContent>
+        <CardFooter className="flex flex-wrap items-start gap-2 bg-card">
+          {footer}
+        </CardFooter>
+      </Card>
+    </article>
   );
 }

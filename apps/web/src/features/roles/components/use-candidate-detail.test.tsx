@@ -29,6 +29,7 @@ const body = (candidacyId: string, fullName = "Ada Pipeline") =>
         toState: "surfaced",
       },
     ],
+    foundBy: null,
     linkedinOnly: false,
     profile: null,
     score: null,

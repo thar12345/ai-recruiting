@@ -260,7 +260,70 @@ describe("requestSourcingRun", () => {
     ]);
     await port.requestSourcingRun(requestCommand);
     const [, ...values] = execute.mock.calls[0]!;
-    expect(values[values.length - 1]).toBe(ids.strategy);
+    // The thread, then the source and the two Exa caps: a Crust request names
+    // `crust_search` and no cap.
+    expect(values.slice(-4)).toEqual([
+      ids.strategy,
+      "crust_search",
+      null,
+      null,
+    ]);
+    expect(
+      String((execute.mock.calls[0]![0] as readonly string[]).join("?")),
+    ).toContain("::pg_catalog.int4\n          )");
+  });
+
+  it("sends an Exa request's source and caps, and a parent run to continue", async () => {
+    const { execute, port } = repository([
+      {
+        blockingStrategyId: null,
+        companyId: null,
+        jobId: null,
+        outboxEventId: null,
+        outcome: "plan_exhausted",
+        roleId: null,
+        runId: null,
+        runNumber: null,
+        wasReplayed: false,
+      },
+    ]);
+    const result = await port.requestSourcingRun({
+      ...requestCommand,
+      costCapMicroUsd: 5_000_000,
+      parentRunId: ids.run,
+      providerQuery: null,
+      queryVariantCap: 12,
+      requestedMatchCount: 50,
+      source: "exa_search",
+    });
+    expect(result).toEqual({ outcome: "plan_exhausted" });
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values.slice(-3)).toEqual(["exa_search", 5_000_000, 12]);
+    expect(values).toContain(ids.run);
+  });
+
+  it("passes plan_missing through as its own outcome", async () => {
+    const { port } = repository([
+      {
+        blockingStrategyId: null,
+        companyId: null,
+        jobId: null,
+        outboxEventId: null,
+        outcome: "plan_missing",
+        roleId: null,
+        runId: null,
+        runNumber: null,
+        wasReplayed: false,
+      },
+    ]);
+    await expect(
+      port.requestSourcingRun({
+        ...requestCommand,
+        providerQuery: null,
+        requestedMatchCount: 50,
+        source: "exa_search",
+      }),
+    ).resolves.toEqual({ outcome: "plan_missing" });
   });
 
   it("refuses locally on a thread that is not a UUID without querying", async () => {
@@ -1310,6 +1373,37 @@ describe("loadSourcingRunResultsPage", () => {
       }
     });
 
+    it("passes a v7 row through unchanged and refuses one without evaluator version 2 or later", async () => {
+      const detail = {
+        ...v4NullDetail,
+        ...v3Detail,
+        companyRoundOn: "2026-03-15",
+        estimatedAge: 31,
+      };
+      const v7 = {
+        evaluatorVersion: 2,
+        profileSchemaVersion: 5,
+        provider: "exa",
+      };
+      const sample = stored(7, detail, { judgement: null }, v7);
+      expect(await loadEvidence(sample)).toEqual(sample.checklistEvidence);
+      for (const envelopeExtra of [
+        {},
+        { ...v7, evaluatorVersion: 1 },
+        { ...v7, evaluatorVersion: null },
+      ]) {
+        const { port } = repository(
+          envelope({
+            rowsJson: [stored(7, detail, { judgement: null }, envelopeExtra)],
+            runJson: checklistRun,
+          }),
+        );
+        await expect(
+          port.loadSourcingRunResultsPage({ ...command, band: "all" }),
+        ).rejects.toThrow();
+      }
+    });
+
     it("refuses a v6 row whose evaluator version is missing or not a positive integer", async () => {
       for (const envelopeExtra of [
         {},
@@ -1450,8 +1544,11 @@ describe("claimSourcingScanPage", () => {
         runId: ids.run,
         specJson: { kind: "checklist" },
         poolAsOfDate: null,
+        queryVariant: null,
+        remainingCostMicroUsd: null,
         remainingCreditMilli: 27000,
         stopReason: null,
+        variantIndex: null,
       },
     ]);
     const result = await port.claimSourcingScanPage(ids.job, 1);
@@ -1461,6 +1558,110 @@ describe("claimSourcingScanPage", () => {
     expect(result.pageOrdinal).toBe(1);
     expect(result.cursorIn).toBeNull();
     expect(result.remainingCreditMilli).toBe(27000);
+    expect(result.remainingCostMicroUsd).toBeNull();
+    expect(result.variant).toBeNull();
+  });
+
+  const exaPageRow = {
+    claimToken: ids.claim,
+    companyId: ids.company,
+    cursorIn: "1",
+    jobId: ids.job,
+    leaseExpiresAt: new Date("2026-09-26T00:03:00.000Z"),
+    nextEligibleAt: null,
+    outcome: "page",
+    pageId,
+    pageOrdinal: 2,
+    pageSize: 100,
+    poolAsOfDate: "2026-10-15",
+    queryVariant: { numResults: 25, query: "staff engineers formerly at Acme" },
+    remainingCostMicroUsd: "2493000",
+    remainingCreditMilli: null,
+    roleId: ids.role,
+    runId: ids.run,
+    specJson: { kind: "checklist", schemaVersion: 2 },
+    stopReason: null,
+    variantIndex: 1,
+  };
+
+  it("maps an Exa page row: its variant and its dollar headroom, and no credits", async () => {
+    const { execute, port } = repository([exaPageRow]);
+    const result = await port.claimSourcingScanPage(ids.job, 2);
+    expect(result).toMatchObject({
+      outcome: "page",
+      pageOrdinal: 2,
+      poolAsOfDate: "2026-10-15",
+      remainingCostMicroUsd: 2_493_000,
+      remainingCreditMilli: null,
+      variant: {
+        index: 1,
+        numResults: 25,
+        query: "staff engineers formerly at Acme",
+      },
+    });
+    expect(
+      String((execute.mock.calls[0]![0] as readonly string[]).join("?")),
+    ).toContain("private.claim_sourcing_run_page_v2(");
+  });
+
+  it.each([
+    ["a variant that is not an object", { queryVariant: "just a string" }],
+    [
+      "a variant with no query",
+      { queryVariant: { numResults: 10, query: "" } },
+    ],
+    [
+      "a variant asking for more than a hundred results",
+      { queryVariant: { numResults: 101, query: "q" } },
+    ],
+    ["credits beside a variant", { remainingCreditMilli: 1000 }],
+    ["a negative dollar headroom", { remainingCostMicroUsd: -1 }],
+    ["a variant index that is not a count", { variantIndex: -1 }],
+  ])("refuses an Exa page row with %s", async (_name, override) => {
+    const { port } = repository([{ ...exaPageRow, ...override }]);
+    await expect(port.claimSourcingScanPage(ids.job, 2)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it("refuses a Crust page row that carries a variant or a dollar headroom", async () => {
+    const crustRow = {
+      ...exaPageRow,
+      queryVariant: null,
+      remainingCostMicroUsd: null,
+      remainingCreditMilli: 27000,
+      variantIndex: null,
+    };
+    for (const override of [
+      { queryVariant: { numResults: 10, query: "q" } },
+      { remainingCostMicroUsd: 5 },
+    ]) {
+      const { port } = repository([{ ...crustRow, ...override }]);
+      await expect(port.claimSourcingScanPage(ids.job, 2)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    }
+  });
+
+  it("carries the pinned spec on an Exa run's stop", async () => {
+    const { port } = repository([
+      {
+        ...exaPageRow,
+        outcome: "stop",
+        pageId: null,
+        pageOrdinal: null,
+        queryVariant: null,
+        remainingCostMicroUsd: null,
+        stopReason: "pool_exhausted",
+        variantIndex: null,
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 4);
+    expect(result).toMatchObject({
+      outcome: "stop",
+      specJson: { kind: "checklist", schemaVersion: 2 },
+      stopReason: "pool_exhausted",
+    });
   });
 
   it.each([null, -1, 1.5, "27000"])(
@@ -1482,8 +1683,11 @@ describe("claimSourcingScanPage", () => {
           runId: ids.run,
           specJson: { kind: "checklist" },
           poolAsOfDate: null,
+          queryVariant: null,
+          remainingCostMicroUsd: null,
           remainingCreditMilli,
           stopReason: null,
+          variantIndex: null,
         },
       ]);
       await expect(port.claimSourcingScanPage(ids.job, 1)).rejects.toThrow(
@@ -1509,8 +1713,11 @@ describe("claimSourcingScanPage", () => {
         runId: ids.run,
         specJson: null,
         poolAsOfDate: null,
+        queryVariant: null,
+        remainingCostMicroUsd: null,
         remainingCreditMilli: null,
         stopReason: null,
+        variantIndex: null,
       },
     ]);
     const result = await port.claimSourcingScanPage(ids.job, 2);
@@ -1537,8 +1744,11 @@ describe("claimSourcingScanPage", () => {
         runId: ids.run,
         specJson: null,
         poolAsOfDate: null,
+        queryVariant: null,
+        remainingCostMicroUsd: null,
         remainingCreditMilli: null,
         stopReason: "target_reached",
+        variantIndex: null,
       },
     ]);
     const result = await port.claimSourcingScanPage(ids.job, 3);
@@ -1547,6 +1757,7 @@ describe("claimSourcingScanPage", () => {
       jobId: ids.job,
       outcome: "stop",
       runId: ids.run,
+      specJson: null,
       stopReason: "target_reached",
     });
   });
@@ -1568,8 +1779,11 @@ describe("claimSourcingScanPage", () => {
         runId: null,
         specJson: null,
         poolAsOfDate: null,
+        queryVariant: null,
+        remainingCostMicroUsd: null,
         remainingCreditMilli: null,
         stopReason: null,
+        variantIndex: null,
       },
     ]);
     const result = await port.claimSourcingScanPage(ids.job, 1);

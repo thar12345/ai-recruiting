@@ -121,6 +121,7 @@ const claimKeys = [
   "requestedSections",
   "schemaHash",
   "schemaVersion",
+  "reasoningEffort",
   "terminalStatus",
   "triggerKind",
   "versionId",
@@ -167,7 +168,12 @@ function mapClaim(value: unknown): ClaimCompanyBrainGenerationResult {
       schemaHash === null ||
       !hashPattern.test(schemaHash) ||
       row.provider !== "openai" ||
-      row.schemaVersion !== 1 ||
+      (row.schemaVersion !== 1 && row.schemaVersion !== 3) ||
+      (row.reasoningEffort !== null &&
+        row.reasoningEffort !== "low" &&
+        row.reasoningEffort !== "medium" &&
+        row.reasoningEffort !== "high") ||
+      (row.schemaVersion === 3 && row.reasoningEffort !== "high") ||
       !Number.isInteger(row.executionAttemptNumber) ||
       (row.executionAttemptNumber as number) < 1 ||
       (row.executionAttemptNumber as number) > 6 ||
@@ -221,7 +227,12 @@ function mapClaim(value: unknown): ClaimCompanyBrainGenerationResult {
           requestedSections as (typeof companyBrainSections)[number][],
         ),
         schemaHash,
-        schemaVersion: 1,
+        schemaVersion: row.schemaVersion as 1 | 3,
+        ...(row.reasoningEffort === null
+          ? {}
+          : {
+              reasoningEffort: row.reasoningEffort as "low" | "medium" | "high",
+            }),
         triggerKind:
           row.triggerKind as CompanyBrainGenerationClaim["triggerKind"],
       }),
@@ -358,9 +369,9 @@ function validInvocation(
     input.inputTokenCount >= 0 &&
     Number.isInteger(input.outputTokenCount) &&
     input.outputTokenCount >= 0 &&
-    Number.isInteger(input.toolCallCount) &&
+    Number.isSafeInteger(input.toolCallCount) &&
     input.toolCallCount >= 0 &&
-    input.toolCallCount <= 4 &&
+    input.toolCallCount <= 2_147_483_647 &&
     (input.usageMeasurementStatus === "reported" ||
       (input.usageMeasurementStatus === "unknown" &&
         input.inputTokenCount === 0 &&
@@ -439,6 +450,7 @@ export function createCompanyBrainGenerationRepository(
             claimed.provider,
             claimed.model,
             claimed.output_schema_version as "schemaVersion",
+            claimed.reasoning_effort as "reasoningEffort",
             claimed.output_schema_json as "outputSchema",
             claimed.schema_hash as "schemaHash",
             claimed.trigger_kind as "triggerKind",

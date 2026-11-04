@@ -39,12 +39,27 @@ export function readPartialCalendarDate(
 }
 
 export type SourcingProfileEmploymentEntry = Readonly<{
-  companyId: number | null;
+  /** The provider's company id as text: a v3/v4 (Crust) integer id
+   * stringified, or a v5 (Exa) `providerCompanyId`. */
+  providerCompanyId: string | null;
   employerName: string | null;
   endDate: PartialCalendarDate | null;
   startDate: PartialCalendarDate | null;
   title: string | null;
 }>;
+
+function readProviderCompanyId(raw: Record<string, unknown>): string | null {
+  if (
+    typeof raw.companyId === "number" &&
+    Number.isSafeInteger(raw.companyId)
+  ) {
+    return String(raw.companyId);
+  }
+  return typeof raw.providerCompanyId === "string" &&
+    raw.providerCompanyId.trim() !== ""
+    ? raw.providerCompanyId
+    : null;
+}
 
 function readEmploymentEntries(
   value: unknown,
@@ -55,11 +70,7 @@ function readEmploymentEntries(
     if (!isRecord(raw)) continue;
     entries.push(
       Object.freeze({
-        companyId:
-          typeof raw.companyId === "number" &&
-          Number.isSafeInteger(raw.companyId)
-            ? raw.companyId
-            : null,
+        providerCompanyId: readProviderCompanyId(raw),
         employerName:
           typeof raw.employerName === "string" && raw.employerName.trim() !== ""
             ? raw.employerName
@@ -83,6 +94,22 @@ export type SourcingProfileSchoolEntry = Readonly<{
   startDate: PartialCalendarDate | null;
 }>;
 
+/** A v5 school carries bare years, which read at year precision exactly as
+ * the v3/v4 normalizer writes its own `startDate`/`endDate`. */
+function readSchoolDate(
+  date: unknown,
+  year: unknown,
+): PartialCalendarDate | null {
+  const dated = readPartialCalendarDate(date);
+  if (dated !== null) return dated;
+  if (typeof year !== "number" || !Number.isSafeInteger(year)) return null;
+  const candidate: PartialCalendarDate = {
+    precision: "year",
+    value: String(year),
+  };
+  return partialDateDayBounds(candidate) === null ? null : candidate;
+}
+
 function readSchools(value: unknown): readonly SourcingProfileSchoolEntry[] {
   if (!Array.isArray(value)) return [];
   const schools: SourcingProfileSchoolEntry[] = [];
@@ -95,9 +122,9 @@ function readSchools(value: unknown): readonly SourcingProfileSchoolEntry[] {
             typeof raw.degree === "string" && raw.degree.trim() !== ""
               ? raw.degree
               : null,
-          endDate: readPartialCalendarDate(raw.endDate),
+          endDate: readSchoolDate(raw.endDate, raw.endYear),
           name: raw.name,
-          startDate: readPartialCalendarDate(raw.startDate),
+          startDate: readSchoolDate(raw.startDate, raw.startYear),
         }),
       );
     }
@@ -116,9 +143,19 @@ export type SourcingReadProfile = Readonly<{
    * `unverified` rather than `fail` when an unread older stint could have
    * decided it. */
   employmentTruncated: boolean | null;
+  /** The given name, when the snapshot carries one (v5). The inferred-gender
+   * check reads it before the first token of `fullName`. */
+  firstName: string | null;
   /** The display name as saved on the snapshot, or null when the snapshot has
    * none (malformed, or redacted). Read only by the inferred-gender check. */
   fullName: string | null;
+  /** The profile's own location text, or null. */
+  location: string | null;
+  /** The provider the snapshot's schema version implies: v5 is Exa, an older
+   * version Crust, and a snapshot with no readable version null. */
+  provider: "crust" | "exa" | null;
+  /** The snapshot's own `schemaVersion`, or null when absent or unreadable. */
+  schemaVersion: number | null;
 }>;
 
 const maximumFullNameLength = 300;
@@ -133,29 +170,60 @@ function readFullName(value: unknown): string | null {
     : null;
 }
 
+const maximumLocationLength = 300;
+
+function readLocation(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed !== "" && trimmed.length <= maximumLocationLength
+    ? trimmed
+    : null;
+}
+
+function readSchemaVersion(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1
+    ? value
+    : null;
+}
+
 export function readProfile(profileJson: unknown): SourcingReadProfile {
   if (!isRecord(profileJson)) {
     return Object.freeze({
       currentEmployment: Object.freeze([]),
       employmentTruncated: null,
+      firstName: null,
       fullName: null,
+      location: null,
       pastEmployment: Object.freeze([]),
+      provider: null,
+      schemaVersion: null,
       schools: Object.freeze([]),
     });
   }
+  const schemaVersion = readSchemaVersion(profileJson.schemaVersion);
   const collectionEvidence = isRecord(profileJson.collectionEvidence)
     ? profileJson.collectionEvidence
     : null;
+  // A v5 (Exa) profile carries no collection evidence because Exa returns a
+  // whole entity, and its normalizer refuses a history that would not fit;
+  // so its employment is complete, never unknown.
   const employmentTruncated =
-    collectionEvidence !== null &&
-    typeof collectionEvidence.employmentTruncated === "boolean"
-      ? collectionEvidence.employmentTruncated
-      : null;
+    schemaVersion === 5
+      ? false
+      : collectionEvidence !== null &&
+          typeof collectionEvidence.employmentTruncated === "boolean"
+        ? collectionEvidence.employmentTruncated
+        : null;
   return Object.freeze({
     currentEmployment: readEmploymentEntries(profileJson.currentEmployment),
     employmentTruncated,
+    firstName: readFullName(profileJson.firstName),
     fullName: readFullName(profileJson.fullName),
+    location: readLocation(profileJson.location),
     pastEmployment: readEmploymentEntries(profileJson.pastEmployment),
+    provider:
+      schemaVersion === null ? null : schemaVersion === 5 ? "exa" : "crust",
+    schemaVersion,
     schools: readSchools(profileJson.schools),
   });
 }
@@ -242,10 +310,11 @@ export function isPromotionTransition(
 // ---------------------------------------------------------------------------
 
 export type SourcingEmployerStint = Readonly<{
-  /** The provider company id shared by this stint's entries, when any entry
-   * carries one (S3, PRO-302: the key `planCompanyHistoryNeeds` and the
-   * `employer_definition` evaluator use to look up cached company facts). */
-  companyId: number | null;
+  /** The provider company id (as text) shared by this stint's entries, when
+   * any entry carries one (S3, PRO-302: the key `planCompanyHistoryNeeds` and
+   * the `employer_definition` evaluator use to look up cached company
+   * facts). */
+  providerCompanyId: string | null;
   /** A representative employer name for this stint, when any entry carries
    * one (S3, PRO-302: display evidence when no `companyId` is known). */
   employerName: string | null;
@@ -267,7 +336,7 @@ export type SourcingEmployerStint = Readonly<{
 export function normalizedEmployerKey(
   entry: SourcingProfileEmploymentEntry,
 ): string | null {
-  if (entry.companyId !== null) return `id:${String(entry.companyId)}`;
+  if (entry.providerCompanyId !== null) return `id:${entry.providerCompanyId}`;
   if (entry.employerName !== null) {
     return `name:${entry.employerName.trim().toLowerCase()}`;
   }
@@ -349,14 +418,15 @@ export function buildEmployerStints(
           : monthsBetween(earliestStart, latestEnd);
     }
 
-    const companyId =
-      sorted.find((entry) => entry.companyId !== null)?.companyId ?? null;
+    const providerCompanyId =
+      sorted.find((entry) => entry.providerCompanyId !== null)
+        ?.providerCompanyId ?? null;
     const employerName =
       sorted.find((entry) => entry.employerName !== null)?.employerName ?? null;
 
     stints.push(
       Object.freeze({
-        companyId,
+        providerCompanyId,
         earliestStart,
         employerName,
         isCurrent: group.hasCurrent,
@@ -435,6 +505,17 @@ export function selectCurrentRoleEntry(
     }
   }
   return selected;
+}
+
+/** The employment entry the person holds now, as the judge and the company
+ * lookups read it: the latest-started ongoing role, or the first ongoing entry
+ * when none of them carries a start date. Null when there is none. */
+export function currentEmployerEntry(
+  profile: SourcingReadProfile,
+): SourcingProfileEmploymentEntry | null {
+  return (
+    selectCurrentRoleEntry(profile) ?? profile.currentEmployment[0] ?? null
+  );
 }
 
 /**

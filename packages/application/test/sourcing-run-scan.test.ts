@@ -66,10 +66,12 @@ const pageClaim = Object.freeze({
   pageId: ids.page,
   pageOrdinal: 3,
   pageSize: 100,
+  remainingCostMicroUsd: null,
   remainingCreditMilli: 30_000 as number,
   roleId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
   runId: ids.run,
   specJson: validSpec,
+  variant: null,
 });
 
 function fakePort(
@@ -507,6 +509,8 @@ describe("runSourcingScanPage", () => {
         overrides.loaded ??
         Object.freeze({
           acquisitionStatus: null,
+          description: null,
+          descriptionObservedAt: null,
           fundingRounds: [],
           growthPctTwelveMonthToday: 25,
           headcountTotal: null,
@@ -515,7 +519,8 @@ describe("runSourcingScanPage", () => {
           ipoOn: null,
           lastFundraiseOn: null,
           lastRoundType: null,
-          providerCompanyId: 1,
+          provider: "crust" as const,
+          providerCompanyId: "1",
           snapshotObservedAt: "2026-09-25T00:00:00.000Z",
           totalInvestmentUsd: null,
           yearFounded: null,
@@ -529,7 +534,7 @@ describe("runSourcingScanPage", () => {
         loadCompanyFacts: vi
           .fn()
           .mockImplementation(
-            async (companyIds: readonly number[]) =>
+            async (_provider: string, companyIds: readonly string[]) =>
               new Map(
                 companyIds.map((id) => [
                   id,
@@ -543,8 +548,8 @@ describe("runSourcingScanPage", () => {
         reserveSnapshots: vi
           .fn()
           .mockImplementation(
-            async ({ companyIds }: { companyIds: readonly number[] }) =>
-              new Map<number, CompanyFactsReserveOutcome>(
+            async ({ companyIds }: { companyIds: readonly string[] }) =>
+              new Map<string, CompanyFactsReserveOutcome>(
                 companyIds.map((id) => [id, "reserve"]),
               ),
           ),
@@ -553,19 +558,22 @@ describe("runSourcingScanPage", () => {
         enrich: vi.fn(),
         searchByIds: vi
           .fn()
-          .mockImplementation(async (companyIds: readonly number[]) => ({
+          .mockImplementation(async (companyIds: readonly string[]) => ({
             creditsUsedMilli:
               overrides.searchCreditsUsedMilli === undefined
                 ? 30 * companyIds.length
                 : overrides.searchCreditsUsedMilli,
             results: companyIds.map((id) => ({
               acquisitionStatus: loaded.acquisitionStatus,
+              description: null,
+              descriptionObservedAt: null,
               growthPctTwelveMonthToday: loaded.growthPctTwelveMonthToday,
               headcountTotal: loaded.headcountTotal,
               ipoOn: loaded.ipoOn,
               lastFundraiseOn: loaded.lastFundraiseOn,
               lastRoundType: loaded.lastRoundType,
               name: null,
+              provider: "crust" as const,
               providerCompanyId: id,
               totalInvestmentUsd: loaded.totalInvestmentUsd,
               yearFounded: loaded.yearFounded,
@@ -627,10 +635,11 @@ describe("runSourcingScanPage", () => {
       expect(result).toEqual({ outcome: "continue" });
       expect(companyFacts.store.reserveSnapshots).toHaveBeenCalledWith({
         claimToken: ids.claim,
-        companyIds: [1],
+        companyIds: ["1"],
         jobId: ids.job,
+        provider: "crust",
       });
-      expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+      expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith(["1"]);
       // The definition is measured "today", so no history is ever needed.
       expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
       expect(companyFacts.provider.enrich).not.toHaveBeenCalled();
@@ -780,7 +789,7 @@ describe("runSourcingScanPage", () => {
         companyFacts,
       );
 
-      expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+      expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith(["1"]);
       expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith(
         expect.objectContaining({ companyCreditsUsedMilli: 30 }),
       );
@@ -883,10 +892,11 @@ describe("runSourcingScanPage", () => {
 
       expect(companyFacts.store.reserveSnapshots).toHaveBeenCalledWith({
         claimToken: ids.claim,
-        companyIds: [1],
+        companyIds: ["1"],
         jobId: ids.job,
+        provider: "crust",
       });
-      expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+      expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith(["1"]);
       const bands = vi
         .mocked(port.persistSourcingRunChunk)
         .mock.calls[0]![0].rows.map((row) => row.band);
@@ -989,10 +999,14 @@ describe("runSourcingScanPage", () => {
 
         expect(companyFacts.store.reserveSnapshots).toHaveBeenCalledWith({
           claimToken: ids.claim,
-          companyIds: [1, 2],
+          companyIds: ["1", "2"],
           jobId: ids.job,
+          provider: "crust",
         });
-        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1, 2]);
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([
+          "1",
+          "2",
+        ]);
         expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith(
           expect.objectContaining({ companyCreditsUsedMilli: 60 }),
         );
@@ -1004,11 +1018,13 @@ describe("runSourcingScanPage", () => {
 
         expect(companyFacts.store.reserveSnapshots).toHaveBeenCalledWith({
           claimToken: ids.claim,
-          companyIds: [11, 12],
+          companyIds: ["11", "12"],
           jobId: ids.job,
+          provider: "crust",
         });
         expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([
-          11, 12,
+          "11",
+          "12",
         ]);
         expect(bandsOf(port)).toEqual(["match", "match"]);
       });
@@ -1018,11 +1034,15 @@ describe("runSourcingScanPage", () => {
 
         expect(companyFacts.store.reserveSnapshots).toHaveBeenCalledWith({
           claimToken: ids.claim,
-          companyIds: [1, 2, 11, 12],
+          companyIds: ["1", "11", "12", "2"],
           jobId: ids.job,
+          provider: "crust",
         });
         expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([
-          1, 2, 11, 12,
+          "1",
+          "11",
+          "12",
+          "2",
         ]);
       });
 
@@ -1047,8 +1067,9 @@ describe("runSourcingScanPage", () => {
 
         expect(companyFacts.store.reserveSnapshots).toHaveBeenCalledWith({
           claimToken: ids.claim,
-          companyIds: [1, 2, 11, 12],
+          companyIds: ["1", "11", "12", "2"],
           jobId: ids.job,
+          provider: "crust",
         });
       });
 
@@ -1080,10 +1101,11 @@ describe("runSourcingScanPage", () => {
 
         expect(companyFacts.store.reserveSnapshots).toHaveBeenCalledWith({
           claimToken: ids.claim,
-          companyIds: [1],
+          companyIds: ["1"],
           jobId: ids.job,
+          provider: "crust",
         });
-        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith(["1"]);
         expect(bandsOf(port)).toEqual(["match", "hidden"]);
       });
     });
@@ -1141,7 +1163,7 @@ describe("runSourcingScanPage", () => {
         // back for the thirty-nine further pages at 3,000 each.
         const { companyFacts, port } = await runAtOrdinal(1);
 
-        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith(["1"]);
         expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
         expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith(
           expect.objectContaining({ companyCreditsUsedMilli: 30 }),
@@ -1156,7 +1178,7 @@ describe("runSourcingScanPage", () => {
         );
 
         expect(companyFacts.store.reserveHistory).toHaveBeenCalledWith(
-          expect.objectContaining({ companyIds: [1] }),
+          expect.objectContaining({ companyIds: ["1"] }),
         );
       });
 
@@ -1166,7 +1188,7 @@ describe("runSourcingScanPage", () => {
         const { companyFacts } = await runAtOrdinal(39);
 
         expect(companyFacts.store.reserveHistory).toHaveBeenCalledWith(
-          expect.objectContaining({ companyIds: [1] }),
+          expect.objectContaining({ companyIds: ["1"] }),
         );
       });
     });
@@ -1193,6 +1215,8 @@ describe("runSourcingScanPage", () => {
       // without the round history.
       const laterRound: CompanyFactsView = Object.freeze({
         acquisitionStatus: null,
+        description: null,
+        descriptionObservedAt: null,
         fundingRounds: [],
         growthPctTwelveMonthToday: 25,
         headcountTotal: null,
@@ -1201,7 +1225,8 @@ describe("runSourcingScanPage", () => {
         ipoOn: null,
         lastFundraiseOn: "2025-02-15",
         lastRoundType: "series_e",
-        providerCompanyId: 1,
+        provider: "crust" as const,
+        providerCompanyId: "1",
         snapshotObservedAt: "2026-09-25T00:00:00.000Z",
         totalInvestmentUsd: null,
         yearFounded: null,
@@ -1241,7 +1266,7 @@ describe("runSourcingScanPage", () => {
       it("buys snapshots but no history when the reserve leaves no surplus, leaving the stage not known", async () => {
         const { companyFacts, port } = await runStage("while_there", 1);
 
-        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith(["1"]);
         expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
         expect(companyFacts.provider.enrich).not.toHaveBeenCalled();
         expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith(
@@ -1258,7 +1283,7 @@ describe("runSourcingScanPage", () => {
       it("fetches a snapshot and never history for a today-measured definition", async () => {
         const { companyFacts } = await runStage("today", 39);
 
-        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith(["1"]);
         expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
         expect(companyFacts.provider.enrich).not.toHaveBeenCalled();
       });
@@ -1267,8 +1292,8 @@ describe("runSourcingScanPage", () => {
         const companyIds = [1, 2, 3, 4, 5];
         const views = new Map(
           companyIds.map((id) => [
-            id,
-            { ...laterRound, providerCompanyId: id },
+            String(id),
+            { ...laterRound, providerCompanyId: String(id) },
           ]),
         );
         const store = {
@@ -1281,7 +1306,7 @@ describe("runSourcingScanPage", () => {
           reserveHistory: vi
             .fn()
             .mockImplementation(
-              async (params: { companyIds: number[] }) =>
+              async (params: { companyIds: string[] }) =>
                 new Map(
                   params.companyIds.map((id) => [id, "reserve" as const]),
                 ),
@@ -1289,11 +1314,11 @@ describe("runSourcingScanPage", () => {
           reserveSnapshots: vi
             .fn()
             .mockResolvedValue(
-              new Map(companyIds.map((id) => [id, "reserve" as const])),
+              new Map(companyIds.map((id) => [String(id), "reserve" as const])),
             ),
         };
         const provider = {
-          enrich: vi.fn().mockImplementation(async (batch: number[]) => ({
+          enrich: vi.fn().mockImplementation(async (batch: string[]) => ({
             creditsUsedMilli: batch.length * 2_000,
             results: batch.map((id) => ({
               history: [],
@@ -1301,7 +1326,7 @@ describe("runSourcingScanPage", () => {
               rounds: [],
             })),
           })),
-          searchByIds: vi.fn().mockImplementation(async (batch: number[]) => ({
+          searchByIds: vi.fn().mockImplementation(async (batch: string[]) => ({
             creditsUsedMilli: batch.length * 30,
             results: [],
           })),
@@ -1341,7 +1366,7 @@ describe("runSourcingScanPage", () => {
         });
 
         const enriched = provider.enrich.mock.calls.flatMap(
-          (call) => call[0] as number[],
+          (call) => call[0] as string[],
         );
         expect(enriched).toHaveLength(2);
         const recorded = vi
@@ -1374,6 +1399,8 @@ describe("runSourcingScanPage", () => {
 
       const baseView: CompanyFactsView = Object.freeze({
         acquisitionStatus: null,
+        description: null,
+        descriptionObservedAt: null,
         fundingRounds: [],
         growthPctTwelveMonthToday: 25,
         headcountTotal: null,
@@ -1382,7 +1409,8 @@ describe("runSourcingScanPage", () => {
         ipoOn: null,
         lastFundraiseOn: null,
         lastRoundType: null,
-        providerCompanyId: 1,
+        provider: "crust" as const,
+        providerCompanyId: "1",
         snapshotObservedAt: "2026-09-25T00:00:00.000Z",
         totalInvestmentUsd: null,
         yearFounded: null,
@@ -1429,7 +1457,7 @@ describe("runSourcingScanPage", () => {
           companyFacts,
         );
 
-        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith(["1"]);
         expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
         expect(companyFacts.provider.enrich).not.toHaveBeenCalled();
         expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith(
@@ -1446,11 +1474,11 @@ describe("runSourcingScanPage", () => {
       it("buys history for a later-stage last round and decides on it", async () => {
         const companyFacts = fakeCompanyFacts({ loaded: laterStage });
         companyFacts.store.loadCompanyFacts
-          .mockResolvedValueOnce(new Map([[1, laterStage]]))
+          .mockResolvedValueOnce(new Map([["1", laterStage]]))
           .mockResolvedValueOnce(
             new Map([
               [
-                1,
+                "1",
                 {
                   ...laterStage,
                   fundingRounds: [
@@ -1471,11 +1499,11 @@ describe("runSourcingScanPage", () => {
             ]),
           );
         companyFacts.store.reserveHistory.mockResolvedValue(
-          new Map([[1, "reserve"]]),
+          new Map([["1", "reserve"]]),
         );
         companyFacts.provider.enrich.mockResolvedValue({
           creditsUsedMilli: 2_000,
-          results: [{ history: [], providerCompanyId: 1, rounds: [] }],
+          results: [{ history: [], providerCompanyId: "1", rounds: [] }],
         });
         const port = claimAt(40);
 
@@ -1489,7 +1517,7 @@ describe("runSourcingScanPage", () => {
           companyFacts,
         );
 
-        expect(companyFacts.provider.enrich).toHaveBeenCalledWith([1]);
+        expect(companyFacts.provider.enrich).toHaveBeenCalledWith(["1"]);
         const row = vi.mocked(port.persistSourcingRunChunk).mock.calls[0]![0]
           .rows[0]!;
         expect(row.band).toBe("match");
@@ -1513,7 +1541,7 @@ describe("runSourcingScanPage", () => {
           companyFacts,
         );
 
-        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith(["1"]);
         expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
         expect(companyFacts.provider.enrich).not.toHaveBeenCalled();
         const row = vi.mocked(port.persistSourcingRunChunk).mock.calls[0]![0]
@@ -1527,8 +1555,8 @@ describe("runSourcingScanPage", () => {
         const companyIds = [1, 2, 3, 4, 5];
         const views = new Map(
           companyIds.map((id) => [
-            id,
-            { ...laterStage, providerCompanyId: id },
+            String(id),
+            { ...laterStage, providerCompanyId: String(id) },
           ]),
         );
         const store = {
@@ -1541,7 +1569,7 @@ describe("runSourcingScanPage", () => {
           reserveHistory: vi
             .fn()
             .mockImplementation(
-              async (params: { companyIds: number[] }) =>
+              async (params: { companyIds: string[] }) =>
                 new Map(
                   params.companyIds.map((id) => [id, "reserve" as const]),
                 ),
@@ -1549,11 +1577,11 @@ describe("runSourcingScanPage", () => {
           reserveSnapshots: vi
             .fn()
             .mockResolvedValue(
-              new Map(companyIds.map((id) => [id, "reserve" as const])),
+              new Map(companyIds.map((id) => [String(id), "reserve" as const])),
             ),
         };
         const provider = {
-          enrich: vi.fn().mockImplementation(async (batch: number[]) => ({
+          enrich: vi.fn().mockImplementation(async (batch: string[]) => ({
             creditsUsedMilli: batch.length * 2_000,
             results: batch.map((id) => ({
               history: [],
@@ -1561,7 +1589,7 @@ describe("runSourcingScanPage", () => {
               rounds: [],
             })),
           })),
-          searchByIds: vi.fn().mockImplementation(async (batch: number[]) => ({
+          searchByIds: vi.fn().mockImplementation(async (batch: string[]) => ({
             creditsUsedMilli: batch.length * 30,
             results: [],
           })),
@@ -1601,7 +1629,7 @@ describe("runSourcingScanPage", () => {
         });
 
         const enriched = provider.enrich.mock.calls.flatMap(
-          (call) => call[0] as number[],
+          (call) => call[0] as string[],
         );
         expect(enriched).toHaveLength(2);
         const recorded = vi

@@ -8,7 +8,6 @@ import { linkedInImportRowErrorCodes } from "@provena/contracts";
 
 import { toLinkedInImportDisplays } from "./linkedin-import-view-model";
 
-const roleId = "00000000-0000-4000-8000-000000000201";
 const runId = "00000000-0000-4000-8000-000000000202";
 const strategyId = "00000000-0000-4000-8000-000000000203";
 const resultId = "00000000-0000-4000-8000-000000000204";
@@ -42,6 +41,7 @@ function importView(
     completedAt: "2026-10-19T12:00:00.000Z",
     createdAt: "2026-10-19T11:00:00.000Z",
     failedRowCount: 0,
+    failureCode: null,
     importId: "00000000-0000-4000-8000-000000000206",
     importedByName: "Synthetic Operator",
     rowCount: rows.length,
@@ -57,52 +57,30 @@ function importView(
 }
 
 function display(rows: readonly LinkedInImportRowView[]) {
-  const [first] = toLinkedInImportDisplays(roleId, [importView(rows)]);
+  const [first] = toLinkedInImportDisplays([importView(rows)]);
   if (first === undefined) throw new Error("fixture");
   return first;
 }
 
 describe("toLinkedInImportDisplays row outcomes", () => {
-  it("tells an imported, surfaced person apart and links them in Review", () => {
-    const [shown] = display([row()]).rows;
-    expect(shown).toMatchObject({
-      detail: { key: "readyToReview", kind: "outcome" },
-      fullName: "Jane Doe",
-      inFlight: false,
-      profileAddress: "linkedin.com/in/jane-doe",
-      retryable: false,
-      tone: "success",
-    });
-    expect(shown?.reviewHref).toContain(`candidate=${resultId}`);
-    expect(shown?.reviewHref).toContain(`run=${runId}`);
-    expect(shown?.reviewHref).toContain(`thread=${strategyId}`);
-    expect(shown?.reviewHref).toContain("step=review");
-  });
-
-  it("opens an imported near-miss under its own band, and Hidden under all", () => {
-    const near = display([row({ band: "near_miss" })]).rows[0]?.reviewHref;
-    const hidden = display([row({ band: "hidden" })]).rows[0]?.reviewHref;
-    expect(near).toContain("resultsBand=near_miss");
-    expect(hidden).not.toContain("resultsBand");
-  });
-
-  it("says a profile is still being judged", () => {
-    const [shown] = display([row({ eligibility: "awaiting_judgement" })]).rows;
-    expect(shown?.detail).toEqual({ key: "evaluating", kind: "outcome" });
-    expect(shown?.tone).toBe("info");
-  });
-
   it.each([
-    ["cpl_rejected", "rejected", "neutral"],
-    ["cpl_approved", "approved", "success"],
-    [null, "evaluating", "info"],
+    ["surfaced", null],
+    ["cpl_rejected", null],
+    ["cpl_approved", null],
+    [null, "awaiting_judgement"],
   ] as const)(
-    "tells an imported person in state %s as %s",
-    (candidacyState, key, tone) => {
-      const [shown] = display([row({ candidacyState })]).rows;
-      expect(shown?.detail).toEqual({ key, kind: "outcome" });
-      expect(shown?.tone).toBe(tone);
-      expect(shown?.reviewHref).toBeNull();
+    "tells an imported person in state %s as imported: a card, not a line",
+    (candidacyState, eligibility) => {
+      const [shown] = display([
+        row({ candidacyState, eligibility: eligibility ?? "eligible" }),
+      ]).rows;
+      expect(shown).toMatchObject({
+        detail: { kind: "imported" },
+        inFlight: false,
+        profileAddress: "linkedin.com/in/jane-doe",
+        retryable: false,
+        url: "https://www.linkedin.com/in/jane-doe",
+      });
     },
   );
 
@@ -119,7 +97,6 @@ describe("toLinkedInImportDisplays row outcomes", () => {
       ]).rows;
       expect(shown?.detail).toEqual({ key, kind: "outcome" });
       expect(shown?.retryable).toBe(false);
-      expect(shown?.tone).toBe("neutral");
     },
   );
 
@@ -140,31 +117,28 @@ describe("toLinkedInImportDisplays row outcomes", () => {
       detail: { key: "suppressed", kind: "outcome" },
       inFlight: false,
       retryable: false,
-      reviewHref: null,
-      tone: "warning",
     });
   });
 
-  it.each([
-    ["pending", "neutral"],
-    ["processing", "info"],
-  ] as const)("holds a %s URL in flight", (outcome, tone) => {
-    const [shown] = display([
-      row({
-        band: null,
-        candidacyId: null,
-        candidacyState: null,
-        outcome,
-        resultId: null,
-      }),
-    ]).rows;
-    expect(shown).toMatchObject({
-      detail: { key: outcome, kind: "outcome" },
-      inFlight: true,
-      retryable: false,
-      tone,
-    });
-  });
+  it.each(["pending", "processing"] as const)(
+    "holds a %s URL in flight",
+    (outcome) => {
+      const [shown] = display([
+        row({
+          band: null,
+          candidacyId: null,
+          candidacyState: null,
+          outcome,
+          resultId: null,
+        }),
+      ]).rows;
+      expect(shown).toMatchObject({
+        detail: { key: outcome, kind: "outcome" },
+        inFlight: true,
+        retryable: false,
+      });
+    },
+  );
 
   it.each(linkedInImportRowErrorCodes.filter((code) => code !== "suppressed"))(
     "tells the failure %s with its own words and offers a retry",
@@ -174,7 +148,6 @@ describe("toLinkedInImportDisplays row outcomes", () => {
       ]).rows;
       expect(shown?.detail.kind).toBe("failure");
       expect(shown?.retryable).toBe(true);
-      expect(shown?.tone).toBe("destructive");
     },
   );
 
@@ -222,7 +195,7 @@ describe("toLinkedInImportDisplays imports", () => {
   });
 
   it("counts settled rows and flags an import still running", () => {
-    const [shown] = toLinkedInImportDisplays(roleId, [
+    const [shown] = toLinkedInImportDisplays([
       importView(
         [row(), row({ outcome: "pending", resultId: null, rowNumber: 2 })],
         { runStatus: "running", status: "processing" },
@@ -239,31 +212,77 @@ describe("toLinkedInImportDisplays imports", () => {
     [{ runStatus: "completed", status: "pending" }, true],
     [{ runStatus: "completed", status: "completed" }, false],
   ] as const)("reads %j as inFlight %s", (statuses, expected) => {
-    const [shown] = toLinkedInImportDisplays(roleId, [
-      importView([row()], statuses),
-    ]);
+    const [shown] = toLinkedInImportDisplays([importView([row()], statuses)]);
     expect(shown?.inFlight).toBe(expected);
   });
 
-  it("links the whole import's run in Review and keeps who ran it and when", () => {
+  it("keeps the run, who ran the import and when", () => {
     const shown = display([row()]);
-    expect(shown.runHref).toContain(`run=${runId}`);
-    expect(shown.runHref).toContain(`thread=${strategyId}`);
+    expect(shown.runId).toBe(runId);
+    expect(shown.strategyId).toBe(strategyId);
     expect(shown.runNumber).toBe(4);
     expect(shown.importedByName).toBe("Synthetic Operator");
     expect(shown.createdAt).toBe("2026-10-19T11:00:00.000Z");
-    expect(shown.completedAt).toBe("2026-10-19T12:00:00.000Z");
+  });
+
+  it.each([
+    ["queued", "imported", false],
+    ["running", "imported", false],
+    ["evaluating", "imported", true],
+    ["completed", "imported", true],
+    ["completed", "failed", false],
+    ["completed", "already_in_role", false],
+    ["failed", "imported", false],
+  ] as const)(
+    "reads a %s run with a %s row as showing cards: %s",
+    (runStatus, outcome, expected) => {
+      const [shown] = toLinkedInImportDisplays([
+        importView([row({ outcome })], { runStatus }),
+      ]);
+      expect(shown?.showsCards).toBe(expected);
+    },
+  );
+
+  it.each([
+    ["sourcing_scoring_incomplete", true, true],
+    ["workflow_retries_exhausted", false, false],
+    [null, false, false],
+  ] as const)(
+    "reads a failed run with code %s as scoring incomplete %s, showing its cards %s",
+    (failureCode, scoringIncomplete, showsCards) => {
+      const [shown] = toLinkedInImportDisplays([
+        importView([row()], {
+          failureCode,
+          runStatus: "failed",
+          status: "failed",
+        }),
+      ]);
+      expect(shown?.scoringIncomplete).toBe(scoringIncomplete);
+      expect(shown?.showsCards).toBe(showsCards);
+      expect(shown?.inFlight).toBe(false);
+    },
+  );
+
+  it("shows no cards for a scoring-incomplete run that imported no one", () => {
+    const [shown] = toLinkedInImportDisplays([
+      importView([row({ outcome: "failed", errorCode: "profile_not_found" })], {
+        failureCode: "sourcing_scoring_incomplete",
+        runStatus: "failed",
+      }),
+    ]);
+    expect(shown?.scoringIncomplete).toBe(true);
+    expect(shown?.showsCards).toBe(false);
   });
 
   it("carries a missing imported-by name as null", () => {
-    const [shown] = toLinkedInImportDisplays(roleId, [
+    const [shown] = toLinkedInImportDisplays([
       importView([row()], { importedByName: null }),
     ]);
     expect(shown?.importedByName).toBeNull();
   });
 
   it("keeps the order it was given", () => {
-    const shown = toLinkedInImportDisplays(roleId, [
+    const shown = toLinkedInImportDisplays([
       importView([row()], { importId: "00000000-0000-4000-8000-0000000000b1" }),
       importView([row()], { importId: "00000000-0000-4000-8000-0000000000b2" }),
     ]);

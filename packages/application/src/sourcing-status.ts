@@ -12,6 +12,8 @@
  * progress label and detail are text the Member already sees in the chat.
  */
 
+import type { SourcingSearchRunSource } from "./sourcing-workspace.ts";
+
 export interface SourcingStatusActor {
   readonly actorAuthUserId: string;
   readonly actorMemberId: string;
@@ -54,6 +56,9 @@ export interface SourcingStatusViewedTurn {
  * is null where the search kind never reports it (a scan's pool, a rescore's
  * rechecked people). */
 export interface SourcingStatusThreadRun {
+  /** PRO-481. Dollar cost so far and its cap, in millionths of a dollar. */
+  readonly costCapMicroUsd: number | null;
+  readonly costMicroUsd: number;
   readonly id: string;
   readonly matchCount: number | null;
   readonly nearMissCount: number | null;
@@ -63,6 +68,8 @@ export interface SourcingStatusThreadRun {
   readonly poolTotalCount: number | null;
   readonly recheckedCount: number | null;
   readonly scannedCount: number | null;
+  /** PRO-481. The provider that ran the search. */
+  readonly source: SourcingSearchRunSource;
   readonly status: string;
 }
 
@@ -88,7 +95,11 @@ export interface SourcingStatusRun {
 }
 
 export interface SourcingStatus {
-  readonly activeRun: Readonly<{ id: string; status: string }> | null;
+  readonly activeRun: Readonly<{
+    id: string;
+    source: SourcingSearchRunSource;
+    status: string;
+  }> | null;
   readonly otherThreadTurnActive: boolean;
   /** Null when no thread is in view or its turn is not pending or running. */
   readonly viewedTurn: SourcingStatusViewedTurn | null;

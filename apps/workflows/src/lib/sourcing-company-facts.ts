@@ -2,7 +2,11 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import type { CompanyFactsProviderPort } from "@provena/application";
+import type {
+  CompanyFactsProviderPort,
+  CompanyHistoryWrite,
+  CompanySnapshotWrite,
+} from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
 import {
   createCrustCompanyEnrich,
@@ -18,9 +22,19 @@ const providerCallTimeoutMilliseconds = 30_000;
 export const unavailableSourcingCompanyFacts: CompanyFactsProviderPort =
   Object.freeze({
     enrich: async () => Object.freeze({ creditsUsedMilli: null, results: [] }),
+    name: "crust" as const,
     searchByIds: async () =>
       Object.freeze({ creditsUsedMilli: null, results: [] }),
   });
+
+/** Crust company ids are positive integers; the application carries every
+ * provider's id as text. An id that is not one is not a Crust company. */
+function crustIds(companyIds: readonly string[]): readonly number[] {
+  return companyIds.flatMap((id) => {
+    const parsed = Number(id);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? [parsed] : [];
+  });
+}
 
 /**
  * Adapts the two real Crust adapters (`company-search-by-ids.ts`,
@@ -58,20 +72,31 @@ export function createSourcingCompanyFacts(
 
   return Object.freeze({
     enrich: async (companyIds) => {
-      const result = await enrichPort.enrich(companyIds, callContext());
-      return Object.freeze({
-        creditsUsedMilli: result.creditsUsedMilli,
-        results: result.results,
-      });
-    },
-    searchByIds: async (companyIds) => {
-      const result = await searchByIdsPort.searchByIds(
-        companyIds,
+      const result = await enrichPort.enrich(
+        crustIds(companyIds),
         callContext(),
       );
       return Object.freeze({
         creditsUsedMilli: result.creditsUsedMilli,
-        results: result.results,
+        results: result.results.map((history): CompanyHistoryWrite => ({
+          ...history,
+          providerCompanyId: String(history.providerCompanyId),
+        })),
+      });
+    },
+    name: "crust" as const,
+    searchByIds: async (companyIds) => {
+      const result = await searchByIdsPort.searchByIds(
+        crustIds(companyIds),
+        callContext(),
+      );
+      return Object.freeze({
+        creditsUsedMilli: result.creditsUsedMilli,
+        results: result.results.map((snapshot): CompanySnapshotWrite => ({
+          ...snapshot,
+          provider: "crust",
+          providerCompanyId: String(snapshot.providerCompanyId),
+        })),
       });
     },
   });

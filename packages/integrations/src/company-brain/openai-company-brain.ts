@@ -5,6 +5,7 @@ import type {
   CompanyBrainResearchOutcome,
   CompanyBrainResearchPort,
 } from "@provena/application";
+import { normalizeCompanyBrainSourceUrl } from "@provena/domain";
 import OpenAI from "openai";
 import type { Response } from "openai/resources/responses/responses";
 
@@ -12,25 +13,28 @@ import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
+import { parseNativeCompanyBrainResearch } from "./native-company-brain-research.ts";
 
 type CompanyBrainOpenAIRequest = Readonly<{
   background: false;
   include: ["web_search_call.action.sources"];
   input: string;
   instructions: string;
-  max_output_tokens: 4_000;
-  max_tool_calls: 4;
+  max_output_tokens: 4_000 | 32_000;
+  max_tool_calls: 4 | 16;
   model: string;
-  reasoning: Readonly<{ effort: "low" }>;
+  reasoning: Readonly<{ effort: "low" | "medium" | "high" }>;
   store: false;
   stream: false;
   text: Readonly<{
-    format: Readonly<{
-      name: string;
-      schema: Record<string, unknown>;
-      strict: true;
-      type: "json_schema";
-    }>;
+    format:
+      | Readonly<{
+          name: string;
+          schema: Record<string, unknown>;
+          strict: true;
+          type: "json_schema";
+        }>
+      | Readonly<{ type: "text" }>;
   }>;
   tool_choice: "required";
   tools: [Readonly<{ external_web_access: true; type: "web_search" }>];
@@ -42,12 +46,12 @@ export type CompanyBrainOpenAIResponseSender = Readonly<{
     options: Readonly<{
       maxRetries: 0;
       signal: AbortSignal;
-      timeout: 30_000;
+      timeout: 30_000 | 480_000;
     }>,
   ) => Promise<Response>;
 }>;
 
-const timeoutMilliseconds = 30_000 as const;
+const timeoutMilliseconds = 480_000 as const;
 const unknownMetadata = Object.freeze({
   inputTokenCount: 0,
   outputTokenCount: 0,
@@ -161,6 +165,7 @@ function hasRefusal(response: Response): boolean | null {
 
 function consultedSources(
   response: Response,
+  includeDeepResearchSources: boolean,
 ): readonly Readonly<{ title: null; url: string }>[] | null {
   if (!Array.isArray(response.output)) return null;
   if (
@@ -180,20 +185,31 @@ function consultedSources(
   }
   if (
     calls.length < 1 ||
-    calls.length > 4 ||
-    calls.some((call) => call.status !== "completed" || !isRecord(call.action))
+    (!includeDeepResearchSources &&
+      (calls.length > 4 ||
+        calls.some(
+          (call) => call.status !== "completed" || !isRecord(call.action),
+        )))
   ) {
     return null;
   }
 
   const sources: Array<Readonly<{ title: null; url: string }>> = [];
+  let completedSearch = false;
   for (const call of calls) {
+    // A completed response can retain an unfinished exploratory tool record.
+    // Only completed provider actions contribute citation authority.
+    if (call.status !== "completed") continue;
     const action = call.action;
     if (!isRecord(action)) return null;
     if (action.type === "search") {
-      if (!Array.isArray(action.sources) || action.sources.length < 1) {
+      if (
+        !Array.isArray(action.sources) ||
+        (!includeDeepResearchSources && action.sources.length < 1)
+      ) {
         return null;
       }
+      completedSearch = true;
       for (const source of action.sources) {
         if (!isRecord(source) || typeof source.url !== "string") return null;
         sources.push(Object.freeze({ title: null, url: source.url }));
@@ -206,20 +222,79 @@ function consultedSources(
       ) {
         return null;
       }
+      if (includeDeepResearchSources && typeof action.url === "string") {
+        sources.push(Object.freeze({ title: null, url: action.url }));
+      }
     } else if (action.type === "find_in_page") {
       if (typeof action.url !== "string") return null;
+      if (includeDeepResearchSources) {
+        sources.push(Object.freeze({ title: null, url: action.url }));
+      }
     } else {
       return null;
     }
   }
-  return sources.length < 1 ? null : Object.freeze(sources);
+  // Native annotations are provider metadata; JSON source_urls never extend this set.
+  if (includeDeepResearchSources && completedSearch) {
+    for (const item of response.output) {
+      if (
+        !isRecord(item) ||
+        item.type !== "message" ||
+        item.status !== "completed"
+      )
+        continue;
+      if (!Array.isArray(item.content)) return null;
+      for (const content of item.content) {
+        if (!isRecord(content) || content.type !== "output_text") continue;
+        if (content.annotations === undefined) continue;
+        if (
+          !Array.isArray(content.annotations) ||
+          typeof content.text !== "string"
+        )
+          return null;
+        for (const annotation of content.annotations) {
+          if (!isRecord(annotation) || typeof annotation.type !== "string")
+            return null;
+          if (annotation.type !== "url_citation") continue;
+          if (
+            typeof annotation.url !== "string" ||
+            normalizeCompanyBrainSourceUrl(annotation.url) === null ||
+            typeof annotation.title !== "string" ||
+            typeof annotation.start_index !== "number" ||
+            typeof annotation.end_index !== "number" ||
+            !Number.isSafeInteger(annotation.start_index) ||
+            !Number.isSafeInteger(annotation.end_index) ||
+            annotation.start_index < 0 ||
+            annotation.end_index < annotation.start_index ||
+            annotation.end_index > content.text.length
+          )
+            return null;
+          sources.push(Object.freeze({ title: null, url: annotation.url }));
+        }
+      }
+    }
+  }
+  return sources.length < 1 && !(includeDeepResearchSources && completedSearch)
+    ? null
+    : Object.freeze(sources);
 }
 
 function companyInput(
   request: Parameters<CompanyBrainResearchPort["research"]>[0],
+  nativeCitations: boolean,
 ): string {
   return JSON.stringify({
-    requested_sections: request.requestedSections,
+    requested_sections: nativeCitations
+      ? request.requestedSections.map((section) =>
+          section === "competitor"
+            ? "competitors"
+            : section === "selling_point"
+              ? "selling_points"
+              : section === "talent_source"
+                ? "talent_sources"
+                : section,
+        )
+      : request.requestedSections,
     untrusted_company_identity: {
       domain: request.company.domain,
       name: request.company.name,
@@ -235,40 +310,56 @@ export function createOpenAICompanyBrainResearchFromSender(
     async research(
       request: Parameters<CompanyBrainResearchPort["research"]>[0],
     ) {
+      if (!isRecord(request.outputSchema))
+        return failure("configuration_unavailable", false);
+      const wireFormat = request.outputSchema["x-provena-wire-format"];
+      if (
+        wireFormat !== undefined &&
+        (wireFormat !== "native-cited-sections-v1" ||
+          request.schemaVersion !== 3)
+      )
+        return failure("configuration_unavailable", false);
+      const nativeCitations = wireFormat === "native-cited-sections-v1";
       const providerSchema = projectProviderSchema(request.outputSchema);
       if (providerSchema === null) {
         return failure("configuration_unavailable", false);
       }
 
+      const deepResearch = request.schemaVersion === 3;
+      const invocationTimeout = deepResearch ? timeoutMilliseconds : 30_000;
       let response: Response;
       try {
         response = await sender.create(
           {
             background: false,
             include: ["web_search_call.action.sources"],
-            input: companyInput(request),
+            input: companyInput(request, nativeCitations),
             instructions: request.promptTemplate,
-            max_output_tokens: 4_000,
-            max_tool_calls: 4,
+            max_output_tokens: deepResearch ? 32_000 : 4_000,
+            max_tool_calls: deepResearch ? 16 : 4,
             model: request.model,
-            reasoning: { effort: "low" },
+            reasoning: {
+              effort: deepResearch ? request.reasoningEffort : "low",
+            },
             store: false,
             stream: false,
             text: {
-              format: {
-                name: `company_brain_generation_v${request.schemaVersion}`,
-                schema: providerSchema,
-                strict: true,
-                type: "json_schema",
-              },
+              format: nativeCitations
+                ? { type: "text" }
+                : {
+                    name: `company_brain_generation_v${request.schemaVersion}`,
+                    schema: providerSchema,
+                    strict: true,
+                    type: "json_schema",
+                  },
             },
             tool_choice: "required",
             tools: [{ external_web_access: true, type: "web_search" }],
           },
           {
             maxRetries: 0,
-            signal: AbortSignal.timeout(timeoutMilliseconds),
-            timeout: timeoutMilliseconds,
+            signal: AbortSignal.timeout(invocationTimeout),
+            timeout: invocationTimeout,
           },
         );
       } catch (error) {
@@ -292,7 +383,17 @@ export function createOpenAICompanyBrainResearchFromSender(
       ) {
         return failure("provider_incomplete", false, metadata);
       }
-      const sources = consultedSources(response);
+      if (nativeCitations) {
+        const parsed = parseNativeCompanyBrainResearch(response);
+        if (!parsed.ok) return failure(parsed.errorCode, false, metadata);
+        return Object.freeze({
+          ...metadata,
+          consultedSources: parsed.consultedSources,
+          outcome: "succeeded" as const,
+          output: parsed.output,
+        });
+      }
+      const sources = consultedSources(response, deepResearch);
       if (sources === null) {
         return failure("company_brain_sources_invalid", false, metadata);
       }
@@ -321,7 +422,11 @@ export function createOpenAICompanyBrainResearch(
     timeout: timeoutMilliseconds,
   });
   return createOpenAICompanyBrainResearchFromSender({
-    create: (body, options) => client.responses.create(body, options),
+    // Receive headers before long research completes, then validate one final response.
+    create: (body, options) =>
+      client.responses
+        .stream({ ...body, stream: true }, options)
+        .finalResponse(),
   });
 }
 

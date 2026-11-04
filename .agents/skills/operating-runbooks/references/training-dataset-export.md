@@ -21,7 +21,7 @@ A request for a new de-identified training dataset release of sourcing decisions
   - Provisioning, a production export and a release check refuse unless `APP_ENV` is `production` and `SUPABASE_PROJECT_REF` is the pinned production project. A dry run and a verify without `--check-release` read no production configuration.
 - Pseudonym key: one 64-hex key kept in our own secret store and reused for every release, so pseudonyms stay stable across releases. Never rotate it to honour a withdrawal (legal decision Q1). Never print it.
 - Storage (legal decision Q6): an encrypted bucket in our own cloud account, with server-side KMS encryption, public access blocked, and a lifecycle rule that deletes objects 12 months after upload. No vendor, labelling service or third-party storage receives a bundle. Name the bucket only through its config (`<training-dataset-bucket>`).
-- Local rehearsal (approval: none): `pnpm local:setup`, then the dry run in step 1 against the local stack.
+- Local rehearsal (approval: none): `pnpm local:setup`, then the dry run in step 1 against the local stack. `pnpm check:training-export` seeds that stack with Crust-era and Exa-era decisions through the production doors, dry-runs this export against them, verifies the bundle and reads the coverage report. It runs in the Database workflow after `pnpm db:test` and refuses anything but the pinned local database.
 
 ## Steps
 
@@ -29,10 +29,13 @@ A request for a new de-identified training dataset release of sourcing decisions
    `pnpm dataset:production:export -- --dry-run --as-of <RFC3339 instant> --output <absolute directory>`
    `pnpm dataset:production:verify -- <absolute bundle directory>`
    The bundle directory is `<output>/dry-run`. Delete the local output afterwards.
+   The export fails, naming a count, rather than drop silently: when decisions were judged under a projection version outside the accepted list (`projectionVersions` in the manifest, `[1]` today), when terminal decisions have no result, run, strategy version, Candidacy or Role row (`rootIncompleteDecisions`), and when a stored row has a shape the redaction rules do not know (the failure line names the code, for example `unrecognized_decision_context`). A projection mismatch can be accepted, never a broken root or an unknown shape: with the flag the export proceeds without those decisions and records `acceptProjectionMismatch` in the manifest and in the ledger's selection. Accepting is the operator's call and needs its own approval.
+   `pnpm dataset:production:export -- --dry-run --as-of <RFC3339 instant> --output <absolute directory> --accept-projection-mismatch`
 2. Provision the dataset reader login. It creates or refreshes `provena_dataset_reader_login` with `connection limit 1`, an expiry four hours out and only the `provena_dataset_reader` grant, then checks the login's health and that its column grants equal the classification. (approval: EXPLICIT, hosted write)
    `pnpm dataset:database:provision -- production`
 3. Export. It reads one repeatable-read snapshot as the dataset reader, writes the bundle to `<output>`, records the release through `private.record_training_dataset_release` and writes `evidence.json`. Both confirmations are required and are never added on the user's behalf. The door returns `recorded` for a new manifest and `replayed` for an identical one; any other outcome exits 1 and names it. (approval: EXPLICIT, production data access and hosted write)
    `pnpm dataset:production:export -- --as-of <RFC3339 instant> --output <absolute directory> --created-by <member uuid> --confirm-project-ref <project ref> --confirm-export`
+   With `--accept-projection-mismatch` appended (only after reading the count in the failure line and approving the loss): `pnpm dataset:production:export -- --as-of <RFC3339 instant> --output <absolute directory> --created-by <member uuid> --confirm-project-ref <project ref> --confirm-export --accept-projection-mismatch`
 4. Verify the bundle and read its ledger row back while the login is still valid. (approval: EXPLICIT, hosted read)
    `pnpm dataset:production:verify -- <absolute bundle directory> --check-release`
    For a production export the bundle directory is `<output>` itself.
@@ -56,7 +59,7 @@ Close only when all hold: step 4 printed `Training dataset bundle verified.` and
 
 ## Evidence to record
 
-Release id, `as_of`, manifest checksum, code commit, schema revision, projection, evaluator and redaction versions, pseudonym key id, row counts, the operator Member pseudonym from `evidence.json`, completion time, the bucket prefix (not the bucket name) and its delete-after date. Never record the pseudonym key, a database URL, a project ref, bucket or account names, or any row content.
+Release id, `as_of`, manifest checksum, code commit, schema revision, projection, evaluator and redaction versions, the accepted projection versions and whether the projection mismatch was accepted, pseudonym key id, row counts, the operator Member pseudonym from `evidence.json`, completion time, the bucket prefix (not the bucket name) and its delete-after date. Never record the pseudonym key, a database URL, a project ref, bucket or account names, or any row content.
 
 ## Linear release note template
 
@@ -80,7 +83,8 @@ Release id, `as_of`, manifest checksum, code commit, schema revision, projection
 - Excluded by consent: <rowCounts.decisionsExcludedByConsent> decisions, <rowCounts.excludedCompanyCount> Companies (<rowCounts.companiesDeniedAtSnapshot> denied at the snapshot)
 - Calibration hold-out: <rowCounts.calibrationHoldOutDecisions>
 - Eval dropped for person overlap: <rowCounts.evalDroppedForPersonOverlap>
-- Projection version mismatch: <rowCounts.projectionVersionMismatch>
+- Projection version mismatch: <rowCounts.projectionVersionMismatch> (accepted versions <manifest.projectionVersions>, mismatch accepted: <manifest.acceptProjectionMismatch>)
+- Terminal decisions without a whole root: <rowCounts.rootIncompleteDecisions> (a release is never recorded with a non-zero count)
 - Profiles redacted: <rowCounts.profilesRedacted>; titles generalized: <rowCounts.titlesGeneralized>
 
 ### Storage

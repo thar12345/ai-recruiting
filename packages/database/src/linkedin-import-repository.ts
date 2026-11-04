@@ -122,6 +122,7 @@ const importKeys = [
   "strategyId",
   "succeededRowCount",
 ] as const;
+const importKeysByThread = [...importKeys, "failureCode"] as const;
 const importRowKeys = [
   "band",
   "candidacyId",
@@ -284,8 +285,11 @@ function readImportRow(value: unknown): LinkedInImportRowView {
   });
 }
 
-function readImport(value: unknown): LinkedInImportView {
-  if (!isRecord(value) || !hasExactKeys(value, importKeys)) {
+function readImport(value: unknown, byThread: boolean): LinkedInImportView {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, byThread ? importKeysByThread : importKeys)
+  ) {
     throw new Error("Invalid LinkedIn import.");
   }
   const rows = value.rows;
@@ -296,6 +300,7 @@ function readImport(value: unknown): LinkedInImportView {
     completedAt: readNullableIsoTimestamp(value.completedAt),
     createdAt: readIsoTimestamp(value.createdAt),
     failedRowCount: readCount(value.failedRowCount),
+    failureCode: byThread ? readNullableText(value.failureCode) : null,
     importId: readUuid(value.importId),
     importedByName: readNullableText(value.importedByName),
     rowCount: readCount(value.rowCount),
@@ -494,7 +499,60 @@ export function createLinkedInImportRepository(
           throw new Error("Invalid LinkedIn imports list.");
         }
         return Object.freeze({
-          imports: Object.freeze(imports.map(readImport)),
+          imports: Object.freeze(
+            imports.map((entry) => readImport(entry, false)),
+          ),
+          outcome: "loaded" as const,
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    async loadLinkedInImportsByThread(command) {
+      try {
+        const actorMemberId = normalizeUuid(command.actorMemberId);
+        const actorAuthUserId = normalizeUuid(command.actorAuthUserId);
+        const roleId = normalizeUuid(command.roleId);
+        const strategyId = normalizeUuid(command.strategyId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null
+        ) {
+          return Object.freeze({ outcome: "role_not_found" as const });
+        }
+        if (strategyId === null) {
+          return Object.freeze({ outcome: "thread_not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, imports_json as "importsJson"
+          from private.load_linkedin_imports_v2(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${strategyId}::pg_catalog.uuid
+          )
+        `;
+        const row = singleRow(rows, ["importsJson", "outcome"]);
+        if (
+          row.outcome === "actor_forbidden" ||
+          row.outcome === "role_not_found" ||
+          row.outcome === "thread_not_found"
+        ) {
+          return Object.freeze({ outcome: row.outcome });
+        }
+        if (row.outcome !== "loaded") {
+          throw new Error("Invalid LinkedIn imports outcome.");
+        }
+        const imports = row.importsJson;
+        if (!Array.isArray(imports) || imports.length > maximumImports) {
+          throw new Error("Invalid LinkedIn imports list.");
+        }
+        return Object.freeze({
+          imports: Object.freeze(
+            imports.map((entry) => readImport(entry, true)),
+          ),
           outcome: "loaded" as const,
         });
       } catch {

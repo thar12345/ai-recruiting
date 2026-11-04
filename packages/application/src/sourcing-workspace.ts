@@ -20,6 +20,8 @@
 import {
   forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
+  sourcingChatComponentSchema,
+  sourcingChatOptionQuestionsSchema,
   sourcingChatQuestionsSchema,
   sourcingChatResolvedAnswersSchema,
   sourcingChatTurnEstimateSchema,
@@ -27,11 +29,14 @@ import {
   sourcingChatWebSourcesSchema,
   sourcingChecklistAllowanceUnit,
   sourcingChecklistDefaultAllowance,
+  isSourcingChecklistV2Spec,
+  isSourcingCrustSearchSpec,
   sourcingRunFailureCodes,
   sourcingRunFindMoreUnavailableReasons,
   sourcingRunLineageKinds,
   sourcingRunStatuses,
   sourcingScanStopReasons,
+  sourcingCrustSearchSpecSchema,
   sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
   sourcingStrategyAnalysisRecordSchema,
@@ -40,10 +45,14 @@ import {
   type SourcingChatTurnEstimate,
   type SourcingChatTurnPreview,
   type SourcingChatWebSource,
+  type SourcingChecklistCompanyId,
   type SourcingChecklistDefinition,
+  type SourcingChecklistDefinitionV2,
   type SourcingChecklistRequirement,
   type SourcingChecklistRule,
   type SourcingChecklistSpec,
+  type SourcingChecklistSpecV2,
+  type SourcingCrustSearchSpec,
   type SourcingRunFailureCode,
   type SourcingRunFindMoreUnavailableReason,
   type SourcingRunLineageKind,
@@ -61,6 +70,8 @@ import {
 } from "./sourcing-search-compiler.ts";
 import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 import type {
+  SourcingChatTurnComponent,
+  SourcingChatStoredTurnIntent,
   SourcingChatTurnSnapshot,
   SourcingChatTurnKind,
   SourcingChatTurnStatus,
@@ -91,6 +102,11 @@ export type SourcingStrategyVersionSnapshot = Readonly<{
   criteriaDisplayText: string;
   filtersDisplayText: string;
   id: string;
+  /** PRO-481. The persona text the Member approves; null for a version made
+   * before the Exa chat. */
+  promptText: string | null;
+  /** PRO-481. The search plan stored beside the spec, still opaque here. */
+  queryPlan: Readonly<Record<string, unknown>> | null;
   source: SourcingStrategyVersionSource;
   spec: SourcingSearchSpec;
   versionNumber: number;
@@ -105,12 +121,19 @@ export type SourcingStrategyApprovalSnapshot = Readonly<{
   versionNumber: number;
 }>;
 
+/** PRO-481. The provider behind a search run. */
+export type SourcingSearchRunSource = "crust_search" | "exa_search";
+
 /** F6. The Role's newest `crust_search` run, of any status -- the tab's Run
  * card reads its own status and counts from this, independently of whether
  * that run ever completed. */
 export type SourcingRunSummarySnapshot = Readonly<{
   batchSize: number;
   completedAt: Date | null;
+  /** PRO-481. Dollar cost so far and its cap, in millionths of a dollar. Both
+   * are zero or null for a Crust search, which spends credits instead. */
+  costCapMicroUsd: number | null;
+  costMicroUsd: number;
   createdAt: Date;
   failureCode: SourcingRunFailureCode | null;
   id: string;
@@ -133,6 +156,10 @@ export type SourcingRunSummarySnapshot = Readonly<{
   creditsKnown: boolean;
   stopReason: SourcingScanStopReason | null;
   pageCount: number;
+  /** PRO-481. How many query variants the run may try; null when uncapped. */
+  queryVariantCap: number | null;
+  /** PRO-481. Which provider ran the search. */
+  source: SourcingSearchRunSource;
   strategyVersionId: string;
   requirementPassCounts: readonly SourcingRunRequirementPassCount[];
   /** S5a (PRO-303). `null` for a run with no parent -- its own lineage root. */
@@ -180,6 +207,9 @@ export type SourcingChatThreadSnapshot = Readonly<{
   lastActivityAt: Date;
   /** The thread's compare-and-swap lock, which rename takes. */
   lockVersion: bigint;
+  /** PRO-481. The source of the thread's newest search run; null before any
+   * search. A `crust_search` run makes the thread read-only. */
+  newestRunSource: SourcingSearchRunSource | null;
   threadNumber: number;
   /** Null until the first message names the thread; read as "New chat". */
   title: string | null;
@@ -233,6 +263,8 @@ export type SourcingWorkspacePortVersion = Readonly<{
   criteriaDisplayText: string;
   filtersDisplayText: string;
   id: string;
+  promptText: string | null;
+  queryPlan: Readonly<Record<string, unknown>> | null;
   source: string;
   spec: unknown;
   versionNumber: number;
@@ -243,6 +275,8 @@ export type SourcingWorkspacePortVersion = Readonly<{
 export type SourcingWorkspacePortLatestRun = Readonly<{
   batchSize: number;
   completedAt: Date | null;
+  costCapMicroUsd: number | null;
+  costMicroUsd: number;
   createdAt: Date;
   failureCode: string | null;
   id: string;
@@ -264,6 +298,8 @@ export type SourcingWorkspacePortLatestRun = Readonly<{
   creditsKnown: boolean;
   stopReason: string | null;
   pageCount: number;
+  queryVariantCap: number | null;
+  source: string;
   strategyVersionId: string;
   requirementPassCounts: readonly Readonly<{
     id: string;
@@ -305,15 +341,23 @@ export type SourcingWorkspacePortTurn = Readonly<{
   baseVersionNumber: number | null;
   completedAt: Date | null;
   createdAt: Date;
+  /** PRO-481. The turn's generative components, each still to be parsed
+   * against `sourcingChatComponentSchema`. Null for a turn that wrote none. */
+  components: readonly Readonly<{ kind: string }>[] | null;
+  /** PRO-481. What the turn spent, in millionths of a dollar. */
+  costMicroUsd: number;
   /** S4 (PRO-304). Opaque jsonb the loader handed back, still to be parsed
    * against `sourcingChatTurnEstimateSchema`. Null for a turn that never
    * estimated, or whose estimate went stale. */
   estimate: unknown;
+  /** PRO-481. Null for a turn written before the Exa chat. */
+  envelopeVersion: number | null;
   errorCode: string | null;
   id: string;
   /** PRO-467. Narrowed to `message` or `analysis` when the snapshot is built. */
   kind: string;
-  memberMessage: string;
+  /** Null only for a system turn, which no Member wrote. */
+  memberMessage: string | null;
   /** F9 (PRO-259). Opaque jsonb the loader handed back, still to be parsed
    * against `sourcingChatTurnPreviewSchema`. Null for a turn nothing kept a
    * matching preview for. */
@@ -326,6 +370,8 @@ export type SourcingWorkspacePortTurn = Readonly<{
   questions: unknown;
   resultVersionId: string | null;
   status: string;
+  /** PRO-481. Null for a turn written before the Exa chat. */
+  turnIntent: string | null;
   /** F12 (PRO-262). Opaque jsonb array the loader handed back, still to be
    * parsed against `sourcingChatWebSourcesSchema`. Empty for a turn whose
    * hosted `web_search` rounds, if any, found nothing to keep. */
@@ -342,6 +388,7 @@ export type SourcingWorkspacePortThread = Readonly<{
   id: string;
   lastActivityAt: Date;
   lockVersion: bigint;
+  newestRunSource: string | null;
   threadNumber: number;
   title: string | null;
 }>;
@@ -785,6 +832,31 @@ function readTurnKind(value: string): SourcingChatTurnKind {
   return value;
 }
 
+function readSearchRunSource(value: string): SourcingSearchRunSource {
+  if (value !== "crust_search" && value !== "exa_search") {
+    throw new Error(`Unknown sourcing search run source: ${value}`);
+  }
+  return value;
+}
+
+const chatTurnIntents = Object.freeze([
+  "acknowledge",
+  "answer",
+  "clarify",
+  "proposal",
+  "system",
+] as const);
+
+function readTurnIntent(
+  value: string | null,
+): SourcingChatStoredTurnIntent | null {
+  if (value === null) return null;
+  if (!(chatTurnIntents as readonly string[]).includes(value)) {
+    throw new Error(`Unknown sourcing chat turn intent: ${value}`);
+  }
+  return value as SourcingChatStoredTurnIntent;
+}
+
 function readRunStatus(value: string): SourcingRunStatus {
   if (!(sourcingRunStatuses as readonly string[]).includes(value)) {
     throw new Error(`Unknown sourcing run status: ${value}`);
@@ -843,6 +915,8 @@ function toLatestRunSnapshot(
     completedAt: latestRun.completedAt,
     createdAt: latestRun.createdAt,
     companyCreditsUsedMilli: latestRun.companyCreditsUsedMilli,
+    costCapMicroUsd: latestRun.costCapMicroUsd,
+    costMicroUsd: latestRun.costMicroUsd,
     creditCapMilli: latestRun.creditCapMilli,
     creditsKnown: latestRun.creditsKnown,
     creditsUsedMilli: latestRun.creditsUsedMilli,
@@ -864,6 +938,7 @@ function toLatestRunSnapshot(
     pageCount: latestRun.pageCount,
     parentRunId: latestRun.parentRunId,
     poolTotalCount: latestRun.poolTotalCount,
+    queryVariantCap: latestRun.queryVariantCap,
     recheckedCount: latestRun.recheckedCount,
     requestedMatchCount: latestRun.requestedMatchCount,
     requirementPassCounts: latestRun.requirementPassCounts,
@@ -872,6 +947,7 @@ function toLatestRunSnapshot(
     returnedCount: latestRun.returnedCount,
     runNumber: latestRun.runNumber,
     scannedCount: latestRun.scannedCount,
+    source: readSearchRunSource(latestRun.source),
     status: readRunStatus(latestRun.status),
     stopReason: readScanStopReason(latestRun.stopReason),
     strategyVersionId: latestRun.strategyVersionId,
@@ -929,13 +1005,23 @@ function toEstimateSnapshot(value: unknown): SourcingChatTurnEstimate | null {
  * S4 (PRO-304). The stored question bundle is opaque jsonb, parsed against
  * the same closed schema the agent's own envelope is validated against. A
  * document this schema refuses is a read failure, following
- * `toPreviewSnapshot`'s own precedent.
+ * `toPreviewSnapshot`'s own precedent. A search-provider bundle (PRO-484) may
+ * name no default and allow free text; this snapshot's reader has a default
+ * for every question and no free-text field, so such a question reads with its
+ * first option as the default until the chat renders the turn's components.
  */
 function toQuestionsSnapshot(
   value: unknown,
 ): readonly SourcingChatQuestion[] | null {
   if (value === null) return null;
-  return sourcingChatQuestionsSchema.parse(value);
+  const stored = sourcingChatQuestionsSchema.safeParse(value);
+  if (stored.success) return stored.data;
+  return sourcingChatOptionQuestionsSchema.parse(value).map((question) => ({
+    defaultOptionId: question.defaultOptionId ?? question.options[0]!.id,
+    id: question.id,
+    options: question.options,
+    prompt: question.prompt,
+  }));
 }
 
 function toAnalysisSnapshot(
@@ -943,6 +1029,26 @@ function toAnalysisSnapshot(
 ): SourcingStrategyAnalysisRecord | null {
   if (value === null) return null;
   return sourcingStrategyAnalysisRecordSchema.parse(value);
+}
+
+/**
+ * PRO-481. Each stored component is parsed on its own. One this build cannot
+ * describe -- a kind from a later release, or a known kind whose body no longer
+ * fits its schema -- is kept as `unsupported` so the transcript says so instead
+ * of the whole page failing.
+ */
+function toComponentsSnapshot(
+  value: SourcingWorkspacePortTurn["components"],
+): readonly SourcingChatTurnComponent[] {
+  if (value === null) return Object.freeze([]);
+  return Object.freeze(
+    value.map((component): SourcingChatTurnComponent => {
+      const parsed = sourcingChatComponentSchema.safeParse(component);
+      return parsed.success
+        ? parsed.data
+        : Object.freeze({ kind: "unsupported" as const });
+    }),
+  );
 }
 
 function toTurnSnapshot(
@@ -956,7 +1062,10 @@ function toTurnSnapshot(
     baseVersionId: turn.baseVersionId,
     baseVersionNumber: turn.baseVersionNumber,
     completedAt: turn.completedAt,
+    components: toComponentsSnapshot(turn.components),
+    costMicroUsd: turn.costMicroUsd,
     createdAt: turn.createdAt,
+    envelopeVersion: turn.envelopeVersion,
     estimate: toEstimateSnapshot(turn.estimate),
     errorCode: turn.errorCode,
     id: turn.id,
@@ -968,6 +1077,7 @@ function toTurnSnapshot(
     questions: toQuestionsSnapshot(turn.questions),
     resultVersionId: turn.resultVersionId,
     status: readTurnStatus(turn.status),
+    turnIntent: readTurnIntent(turn.turnIntent),
     webSources: toWebSourcesSnapshot(turn.webSources),
   });
 }
@@ -1003,6 +1113,10 @@ function toThreadSnapshot(
     id: thread.id,
     lastActivityAt: thread.lastActivityAt,
     lockVersion: thread.lockVersion,
+    newestRunSource:
+      thread.newestRunSource === null
+        ? null
+        : readSearchRunSource(thread.newestRunSource),
     threadNumber: thread.threadNumber,
     title: thread.title,
   });
@@ -1038,6 +1152,8 @@ function toSnapshot(
             criteriaDisplayText: result.currentVersion.criteriaDisplayText,
             filtersDisplayText: result.currentVersion.filtersDisplayText,
             id: result.currentVersion.id,
+            promptText: result.currentVersion.promptText,
+            queryPlan: result.currentVersion.queryPlan,
             source: readSource(result.currentVersion.source),
             spec: sourcingSearchSpecSchema.parse(result.currentVersion.spec),
             versionNumber: result.currentVersion.versionNumber,
@@ -1098,19 +1214,19 @@ export type RemoveSourcingSearchChipResult =
       kind: "filter";
       ok: true;
       removedChip: SourcingSearchChip;
-      spec: SourcingSearchSpec;
+      spec: SourcingCrustSearchSpec;
     }>
   | Readonly<{
       kind: "requirement";
       ok: true;
       removedRequirement: Readonly<{ id: string; label: string }>;
-      spec: SourcingSearchSpec;
+      spec: SourcingCrustSearchSpec;
     }>
   | Readonly<{
       kind: "preference";
       ok: true;
       removedPreference: Readonly<{ key: string; label: string }>;
-      spec: SourcingSearchSpec;
+      spec: SourcingCrustSearchSpec;
     }>
   | Readonly<{
       error: Readonly<{ code: "filter_not_found"; kind: "not_found" }>;
@@ -1149,7 +1265,9 @@ function pruneUnreferencedDefinitions(
  * ceiling) must keep them in lockstep with the requirements that produced
  * them. A
  * legacy spec has no requirements to derive from and is returned unchanged. */
-function withFreshSafeNarrowing(spec: SourcingSearchSpec): SourcingSearchSpec {
+function withFreshSafeNarrowing(
+  spec: SourcingCrustSearchSpec,
+): SourcingCrustSearchSpec {
   return isSourcingChecklistSpec(spec) ? deriveSafeNarrowing(spec) : spec;
 }
 
@@ -1183,6 +1301,8 @@ export function removeSourcingSearchChip(
   spec: SourcingSearchSpec,
   chipKey: string,
 ): RemoveSourcingSearchChipResult {
+  // A checklist v2 spec has a query plan, not chips.
+  if (isSourcingChecklistV2Spec(spec)) return chipNotFound;
   if (chipKey.startsWith(requirementChipPrefix)) {
     if (!isSourcingChecklistSpec(spec)) return chipNotFound;
     const id = chipKey.slice(requirementChipPrefix.length);
@@ -1204,7 +1324,7 @@ export function removeSourcingSearchChip(
           remainingRequirements,
         ),
         requirements: Object.freeze(remainingRequirements),
-      }) as SourcingSearchSpec,
+      }) as SourcingCrustSearchSpec,
     });
   }
 
@@ -1231,7 +1351,7 @@ export function removeSourcingSearchChip(
               sourcingSearchCriterionKey(criterion) !== criterionKey,
           ),
         ),
-      }) as SourcingSearchSpec,
+      }) as SourcingCrustSearchSpec,
     });
   }
 
@@ -1293,7 +1413,7 @@ export function removeSourcingSearchChip(
     spec: Object.freeze({
       ...spec,
       filters: Object.freeze(filters),
-    }) as SourcingSearchSpec,
+    }) as SourcingCrustSearchSpec,
   });
 }
 
@@ -1334,8 +1454,8 @@ function renderRankingText(ranking: SourcingSearchSpec["ranking"]): string {
  * PRO-302); a definition no longer present renders its raw id, since the
  * schema's own validation is what guarantees it exists on a persisted spec. */
 function describeChecklistRule(
-  rule: SourcingChecklistRule,
-  definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>,
+  rule: SourcingChecklistRule<SourcingChecklistCompanyId>,
+  definitionsById: ReadonlyMap<string, Readonly<{ name: string }>>,
 ): string {
   if (rule.kind === "group") {
     const parts = rule.rules.map((child) =>
@@ -1405,7 +1525,10 @@ function describeBound(
 }
 
 function describeRequirementAllowance(
-  requirement: SourcingChecklistRequirement,
+  requirement: Readonly<{
+    allowance: SourcingChecklistRequirement["allowance"];
+    rule: SourcingChecklistRule<SourcingChecklistCompanyId>;
+  }>,
 ): string {
   const defaults = sourcingChecklistDefaultAllowance(requirement.rule);
   const min = requirement.allowance.min ?? defaults.min;
@@ -1420,8 +1543,12 @@ function describeRequirementAllowance(
 }
 
 function renderRequirementsText(
-  requirements: readonly SourcingChecklistRequirement[],
-  definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>,
+  requirements: readonly Readonly<{
+    allowance: SourcingChecklistRequirement["allowance"];
+    label: string;
+    rule: SourcingChecklistRule<SourcingChecklistCompanyId>;
+  }>[],
+  definitionsById: ReadonlyMap<string, Readonly<{ name: string }>>,
 ): string {
   if (requirements.length === 0) return "No requirements yet.";
   return requirements
@@ -1488,7 +1615,7 @@ function renderDefinitionsText(
  * since the stored audit has room for exactly two text columns.
  */
 export function renderSourcingStrategyText(
-  spec: SourcingSearchSpec,
+  spec: SourcingCrustSearchSpec,
 ): Readonly<{ criteriaDisplayText: string; filtersDisplayText: string }> {
   const filtersDisplayText =
     spec.filters.length === 0
@@ -1526,6 +1653,72 @@ export function renderSourcingStrategyText(
         ),
       )}; Preferences: ${renderRankingText(spec.ranking)}${renderDefinitionsText(spec.definitions)}`
     : renderRankingText(spec.ranking);
+
+  return Object.freeze({ criteriaDisplayText, filtersDisplayText });
+}
+
+/** The company-class definition of a checklist v2 spec, for the same stored
+ * audit text: the v1 conditions a search-provider company record can answer. */
+function describeChecklistDefinitionV2(
+  definition: SourcingChecklistDefinitionV2,
+): string {
+  const predicate = definition.predicate;
+  const parts: string[] = [];
+  if (predicate.foundedAfter !== null) {
+    parts.push(`founded after ${String(predicate.foundedAfter)}`);
+  }
+  if (predicate.minTotalRaisedUsd > 0) {
+    parts.push(
+      `raised >= $${String(Math.round(predicate.minTotalRaisedUsd / 1_000_000))}M`,
+    );
+  }
+  if (predicate.raisedWithinMonths !== null) {
+    parts.push(
+      predicate.fundingStages === null
+        ? `raised an equity round in the last ${String(predicate.raisedWithinMonths)} months`
+        : `raised a round at (${predicate.fundingStages.join(", ")}) in the last ${String(predicate.raisedWithinMonths)} months`,
+    );
+  } else if (predicate.fundingStages !== null) {
+    parts.push(`funding stage in (${predicate.fundingStages.join(", ")})`);
+  }
+  if (predicate.minHeadcount !== null) {
+    parts.push(`headcount >= ${String(predicate.minHeadcount)}`);
+  }
+  if (predicate.maxHeadcount !== null) {
+    parts.push(`headcount <= ${String(predicate.maxHeadcount)}`);
+  }
+  return `${definition.name}: ${parts.length === 0 ? "any company" : parts.join(", ")}`;
+}
+
+/**
+ * The stored audit text of a checklist v2 spec, the two columns a saved
+ * version needs: `filtersDisplayText` describes the search plan (a v2 spec has
+ * no pool filters, only variants of a query) and `criteriaDisplayText` the
+ * requirements, preferences and definitions, as the v1 text does. Not UI copy.
+ */
+export function renderSourcingChecklistV2Text(
+  spec: SourcingChecklistSpecV2,
+): Readonly<{ criteriaDisplayText: string; filtersDisplayText: string }> {
+  const variants = spec.queryPlan.variants;
+  const mostResults = Math.max(
+    ...variants.map((variant) => variant.numResults),
+  );
+  const filtersDisplayText = `${String(variants.length)} search ${
+    variants.length === 1 ? "variant" : "variants"
+  }, up to ${String(mostResults)} results each`;
+
+  const definitionsText =
+    spec.definitions.length === 0
+      ? ""
+      : `; Definitions: ${spec.definitions.map(describeChecklistDefinitionV2).join("; ")}`;
+  const criteriaDisplayText = `Requirements: ${renderRequirementsText(
+    spec.requirements,
+    new Map(
+      spec.definitions.map(
+        (definition) => [definition.id, definition] as const,
+      ),
+    ),
+  )}; Preferences: ${renderRankingText(spec.ranking)}${definitionsText}`;
 
   return Object.freeze({ criteriaDisplayText, filtersDisplayText });
 }
@@ -1631,7 +1824,7 @@ export async function removeSourcingStrategyFilter(
   // Derive before the one validation: removing the requirement a derived
   // filter came from would otherwise fail the schema's check that a derived
   // filter names an existing requirement, before the orphan could be dropped.
-  const parsed = sourcingSearchSpecSchema.safeParse(
+  const parsed = sourcingCrustSearchSpecSchema.safeParse(
     withFreshSafeNarrowing(removed.spec),
   );
   if (!parsed.success) {
@@ -2007,11 +2200,11 @@ export async function saveSourcingChecklistTuning(
     return Object.freeze({ error: applied.error, ok: false });
   }
 
-  const parsedEdit = sourcingSearchSpecSchema.safeParse(applied.spec);
+  const parsedEdit = sourcingCrustSearchSpecSchema.safeParse(applied.spec);
   if (!parsedEdit.success) {
     return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }
-  const parsed = sourcingSearchSpecSchema.safeParse(
+  const parsed = sourcingCrustSearchSpecSchema.safeParse(
     withFreshSafeNarrowing(parsedEdit.data),
   );
   if (!parsed.success) {
@@ -2233,7 +2426,14 @@ export async function setSourcingStrategyApproval(
     return Object.freeze({ error: workspaceConflict, ok: false });
   }
 
-  if (command.approved && snapshot.currentVersion.spec.filters.length === 0) {
+  // A checklist v2 spec cannot be empty: its query plan has at least one
+  // variant.
+  const currentSpec = snapshot.currentVersion.spec;
+  if (
+    command.approved &&
+    isSourcingCrustSearchSpec(currentSpec) &&
+    currentSpec.filters.length === 0
+  ) {
     return Object.freeze({ error: workspaceStrategyEmpty, ok: false });
   }
 

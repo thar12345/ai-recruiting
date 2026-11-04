@@ -97,8 +97,10 @@
   `load_company_overview`, `load_company_sending_infrastructure`,
   `load_company_roles`, `load_company_brain_state`. The first two return
   `logo_version`, null when the Company has no uploaded logo.
-- The Company avatar draws the uploaded logo, else the domain's `favicon.ico`,
-  else initials. The source order is in
+- The Company avatar draws the uploaded logo, else the icon the browser loads
+  from Google's favicon service by the Company's domain with no referrer, else
+  initials. Nothing stores the icon. The URL is built in
+  `apps/web/src/lib/company-logo-url.ts` and the source order is in
   `apps/web/src/features/companies/components/company-avatar.tsx`. The logo URL
   carries `logo_version`, so a replacement is fetched at once. On the Company
   page the avatar is the upload control, in
@@ -188,18 +190,21 @@ None has a UI. They are migration-recreated in backups.
   records the next stage or the final outcome (hired, offer declined, rejected
   by client) through `recordCandidateStageAction`. A candidate at an outcome
   shows a caption and no action. Below it, the pipeline table lists every
-  candidacy of the Role from `private.load_role_candidates`
+  candidacy of the Role from `private.load_role_candidates_v2`
   (`apps/web/src/features/roles/role-candidates-data.ts`). One read returns the
   count of each of the 16 pipeline states and one page of 50 rows, so the
   filter chips and the rows cannot disagree. The state filter and the page live
-  in the address (`state`, `candidatesPage`). Rows are ordered by when the
+  in the address (`state`, `candidatesPage`). A Found by column names the chat
+  that found each candidate and links to `/roles/{roleId}/sourcing?thread={id}`;
+  an import with no chat title reads "Import" and a candidacy no chat names reads
+  "Not from a search", both without a link. Rows are ordered by when the
   current state began, newest first. A refused read answers not found, and a
   failed read shows an unavailable notice, never an empty table. A candidate's
   name opens a read-only slide-over with the saved profile as the Sourcing card
   draws it and the candidacy's place in the pipeline: the stages in order with
   the current one marked, or the stages up to the ending that replaced the rest,
   and the state history. A stage the history shows the candidacy never entered,
-  because the graph allows a shortcut, reads as skipped. The slide-over reads `private.load_role_candidate_detail`
+  because the graph allows a shortcut, reads as skipped. The slide-over reads `private.load_role_candidate_detail_v2`
   through `GET /api/roles/[roleId]/candidates/detail` when it opens, and the open
   candidate lives in the address (`candidate`), so a link reopens it. A candidate
   of another Role reads as not found.
@@ -274,23 +279,43 @@ pinning, and the triage reply drafter's selling points.
 ## Company Brain
 
 Web-researched, source-cited knowledge about a client Company. Sections are in
-`packages/domain/src/company-brain.ts`: `what_they_do`, `stage_and_funding`,
-`competitor`, `talent_source`, `selling_point`. Coverage per section is
-`supported` or `unknown`.
+`packages/domain/src/company-brain.ts`: `what_they_do`,
+`customers_and_business_model`, `competitor`, `technology_and_engineering`,
+`stage_and_funding`, `growth_and_momentum`, `founders_and_team`,
+`selling_point`. Coverage per section is `supported` or `unknown`.
+The stored contract retains `talent_source` for historical compatibility.
+The research prompt leaves that slot unknown. The panel and editor omit it;
+an unrelated edit preserves its saved contents.
 
 - Storage: `company_brains`, `company_brain_versions`, `company_brain_items`,
   `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
   approval step.
-- Grounding: `groundCompanyBrainResearch` accepts an item only when every cited
-  URL is in the completed provider `web_search` source set or is the front page
-  (`https://<host>/`) of a site in that set, which the search reports by its
-  deep pages while the model cites the site itself. An admitted front page is
-  stored as a source titled by its host. Any other unconsulted URL is rejected,
-  as is obvious personal data. Each consulted URL and title is validated before
-  repeated canonical URLs are coalesced. The first validated observation
-  supplies the stored title. Duplicate citations within an item remain invalid.
+- Contract: research populates eight sections with up to ten source-cited items
+  per section. The wire and storage contract retains the retired talent slot.
+  Historical five-section versions remain readable and editable.
+  Refresh can add missing sections while preserving human-edited sections.
+  Contract validation is in `packages/contracts/src/company-brain-research.ts`.
+- Grounding: `groundCompanyBrainResearch` requires every item citation to match
+  provider-recorded source authority or the front page of a recorded site.
+  Nine-section strict JSON includes completed search/open/find action URLs and
+  validated native citation annotations on completed output messages; annotation
+  authority also requires a completed hosted search. Model JSON URLs alone grant
+  no authority. Membership proves neither page opening nor factual accuracy.
+  Known analytics-only query aliases resolve to the actual recorded URL, keeping
+  its host, path and content parameters. Historical research keeps exact matching.
+  An admitted site front page uses its host as title. URL and title validation
+  precedes duplicate coalescing; the first valid observation supplies the title.
+  Duplicate item citations and obvious personal data remain invalid.
 - Adapter: `packages/integrations/src/company-brain/openai-company-brain.ts`,
-  one Responses call with the hosted `web_search` tool required.
+  one Responses call with hosted `web_search` required. Immutable schema metadata
+  can select native text with nine named headings and cited bullets. A
+  deterministic parser binds each provider annotation to its containing bullet,
+  strips validated citation markers and returns the existing section-item JSON.
+  Native parsing requires a completed web search or safe page action. Its source
+  URLs come from those annotations, not model-authored links or another bullet's
+  citations. Normalized duplicate annotation URLs coalesce. Unknown sections remain explicit. Unmarked prompt
+  schemas retain strict JSON output. Grounding, persistence and display use the
+  same internal contract. There is no separate composition or AI review call.
 - Paths: automatic on Company creation; manual `start_company_brain_generation`
   and `retry_company_brain_generation`; manual `request_company_brain_refresh`;
   `edit_company_brain` takes a full source-free snapshot
@@ -301,6 +326,26 @@ Web-researched, source-cited knowledge about a client Company. Sections are in
   month after the last machine research
   (`packages/domain/src/company-brain-refresh.ts`), with a monthly bucket dedupe.
   A refresh keeps human-edited sections.
+- Full regeneration: `scripts/operators/company-brain-regeneration.ts` calls
+  `private.prepare_company_brain_regeneration` as `provena_release_operator`.
+  Production invocation is manual through
+  `.github/workflows/company-brain-regeneration.yml`. It requires an immutable
+  merged candidate with successful CI and Database runs, verifies the production
+  target, and shares the release lane.
+  Inspection returns identifiers, outcomes and the lock version. A confirmed request
+  checks the active Member pair, Company, expected version and lock, and refuses
+  another active research job. It records an idempotent request and audit event,
+  then queues the existing worker through the same outbox event. The job keeps
+  `trigger_kind = manual_refresh` and `input_json.researchMode = full_regeneration`;
+  a terminal refresh retry carries that mode forward.
+- Regeneration researches every active section from the Company name and domain,
+  without passing the old Brain content to the provider. A nonempty, grounded
+  native result creates a new version containing only the fresh research;
+  unsupported sections become unknown rather than retaining prior human edits.
+  Publication requires the original current-version pointer and lock version,
+  as well as the worker claim and live lease. The previous versions and their
+  references remain intact. An empty result records `no_change` and leaves the
+  current version in place.
 - Dispatch: the A3 partition in
   `apps/workflows/src/inngest/company-brain-outbox-dispatcher.ts` is filtered to
   the generate event. `enforce_company_brain_outbox_causation` requires retry and
@@ -309,9 +354,12 @@ Web-researched, source-cited knowledge about a client Company. Sections are in
   after a human edit loses to the human version. A provider failure raises a
   `provider_failure` operator task.
 - Web: `apps/web/src/features/company-brain/` actions start, retry, refresh and
-  edit, each with an idempotency key and optimistic lock.
+  edit, each with an idempotency key and optimistic lock. The panel presents
+  section headings, bullet items, coverage labels and each item's source links.
 - Consumers: sourcing chat lines, campaign copy (refuses `company_brain_pending`
-  while research runs), the triage drafter summary, and role activation.
+  while research runs), the triage drafter summary, and role activation. These
+  consumers read the saved Company Brain. Role Brain generation receives only
+  transcript lines.
 
 ## Tasks
 

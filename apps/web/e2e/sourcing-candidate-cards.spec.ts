@@ -1,49 +1,59 @@
-import {
-  expect,
-  type Locator,
-  type Page,
-  type TestInfo,
-} from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
-import {
-  approvalTags,
-  holdDecisionPosts,
-  nextDecisionResponse,
-  openApprovalDialog,
-  rejectCandidate,
-  submitApproval,
-} from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import {
-  approvedStatus,
-  candidateDetail,
-  candidateItem,
-  expectReviewProgress,
-  openReviewStep,
-  rejectedStatus,
-  reviewCandidateList,
-  switchReviewView,
-} from "./sourcing-review-locators";
+  approvalTags,
+  approveCandidate,
+  openApprovalDialog,
+  rejectCandidate,
+} from "./candidate-decision";
+import {
+  approvedText,
+  candidateCard,
+  cardsCopy,
+  cardsRegion,
+  expectComposerClosed,
+  matchesHeading,
+  matchesList,
+  nearMissesList,
+  nearMissToggle,
+  openSourcingChat,
+  rejectedText,
+} from "./sourcing-cards-locators";
+import {
+  cardsJudgedRequirementLabel,
+  exaCardRows,
+  seedExaCardsChat,
+  seedExaContinuation,
+} from "./sourcing-cards-fixture";
+import {
+  composer,
+  hasHorizontalOverflow,
+  sourcingWorkspace,
+} from "./sourcing-chat-locators";
 import {
   createSourcingFixture,
   readCandidateApprovalFootprint,
+  readCriterionVerdictCorrections,
+  settleSourcingRunEvaluation,
+  readCandidateDecisionContexts,
   readCandidateRejectionFootprint,
   readNewestApprovalFeedback,
+  seedActiveSourcingRun,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
-  type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
 const decision = sourcing.results.decision;
-const approveDialog = decision.approveDialog;
 const rejection = englishMessages.Product.rejection;
-const view = sourcing.results.view;
-const card = sourcing.candidateCard;
 
-const oneFilterSpec = Object.freeze({
+/** A strategy the previous release saved: a plain filter and no checklist, so
+ * a chat built on it is read as made with the previous search. */
+const crustEraSpec = Object.freeze({
   filters: Object.freeze([
     Object.freeze({
       companyIds: null,
@@ -59,777 +69,583 @@ const oneFilterSpec = Object.freeze({
   sort: "stable",
 });
 
-/** Seeds an approved strategy and lands on the Sourcing tab through the real
- * F5 approval control, so Run starts enabled. */
-async function seedApprovedRole(
-  page: Page,
-  roleId: string,
-  memberId: string,
-  spec: unknown = oneFilterSpec,
-  criteriaDisplayText = "No ranking criteria yet.",
-): Promise<void> {
-  await seedSourcingStrategy(
-    roleId,
-    memberId,
-    spec,
-    "Current title includes Founding Account Executive",
-    criteriaDisplayText,
-  );
-  await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
-  await expect(
-    page.getByRole("button", { name: sourcing.approval.undo }),
-  ).toBeVisible();
+const sixMatches = exaCardRows("Match Person", "match", 6);
+const twoNearMisses = exaCardRows("Near Person", "near_miss", 2);
+
+async function cardPosition(page: Page, name: string) {
+  const box = await candidateCard(page, name).boundingBox();
+  if (box === null) throw new Error(`${name} has no box`);
+  return box;
 }
 
-async function requestRun(page: Page): Promise<void> {
-  const actionResponse = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname.endsWith("/sourcing"),
-  );
-  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
-  expect((await actionResponse).ok()).toBe(true);
-}
-
-function candidateCard(page: Page, name: string): Locator {
-  return page.getByRole("article", { name, exact: true });
-}
-
-/** The employer headings of a card's experience section, in order. */
-function employerLines(page: Page, article: Locator): Locator {
-  return article
-    .locator("section")
-    .filter({
-      has: page.getByRole("heading", { name: card.experience, exact: true }),
-    })
-    .locator("p.font-medium");
-}
-
-async function routeFixturePhotos(page: Page): Promise<void> {
-  await page.route("https://images.example.test/**", (route) =>
-    route.request().url().endsWith("/broken.jpg")
-      ? route.abort()
-      : route.fulfill({
-          status: 200,
-          contentType: "image/svg+xml",
-          body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#96704f"/></svg>',
-        }),
-  );
-}
-
-function month(value: string) {
-  return { precision: "month", value } as const;
-}
-
-const river: SourcingRunResultFixtureRow = {
-  currentCompanyName: "Rippling",
-  currentTitle: "Senior Sales Development Representative",
-  employment: {
-    current: [
-      {
-        employerDomain: "rippling.example",
-        employerName: "Rippling",
-        endDate: null,
-        startDate: month("2025-10"),
-        title: "Senior Sales Development Representative",
-      },
-    ],
-    past: [
-      {
-        employerDomain: "rippling.example",
-        employerName: "Rippling",
-        endDate: month("2025-10"),
-        startDate: month("2024-07"),
-        title: "Sales Development Representative",
-      },
-      {
-        employerDomain: "pingidentity.example",
-        employerName: "Ping Identity",
-        endDate: month("2023-11"),
-        startDate: month("2022-04"),
-        title: "Associate Account Manager",
-      },
-      {
-        employerDomain: "pingidentity.example",
-        employerName: "Ping Identity",
-        endDate: month("2022-04"),
-        startDate: month("2021-09"),
-        title: "Outbound Sales Development Representative",
-      },
-      {
-        employerDomain: "pingidentity.example",
-        employerName: "Ping Identity",
-        endDate: month("2021-09"),
-        startDate: month("2021-06"),
-        title: "Inbound Sales Development Representative",
-      },
-    ],
-  },
-  fullName: "River Bista",
-  headline: "Senior SDR",
-  linkedinUrl: "https://www.linkedin.com/in/river-bista",
-  location: "New York, New York, United States",
-  photoUrl: "https://images.example.test/river.jpg",
-  profileSchemaVersion: 4,
-  providerRank: 1,
-  schools: [
-    {
-      degree: "Bachelor of Arts - BA",
-      endDate: { precision: "year", value: "2021" },
-      name: "Baruch College",
-      startDate: { precision: "year", value: "2017" },
-    },
-  ],
-};
-
-const casey: SourcingRunResultFixtureRow = {
-  currentCompanyName: "Ping Identity",
-  currentTitle: "Account Executive",
-  employment: {
-    current: [
-      {
-        employerName: "Ping Identity",
-        endDate: null,
-        startDate: month("2024-02"),
-        title: "Account Executive",
-      },
-    ],
-    past: [
-      {
-        employerName: "Rippling",
-        endDate: month("2024-01"),
-        startDate: month("2023-01"),
-        title: "SDR",
-      },
-      {
-        employerName: "Ping Identity",
-        endDate: month("2022-12"),
-        startDate: month("2021-01"),
-        title: "BDR",
-      },
-    ],
-  },
-  fullName: "Casey Returns",
-  linkedinUrl: "https://www.linkedin.com/in/casey-returns",
-  photoUrl: "https://images.example.test/broken.jpg",
-  profileSchemaVersion: 4,
-  providerRank: 2,
-  schools: [],
-};
-
-const older: SourcingRunResultFixtureRow = {
-  fullName: "Older Snapshot",
-  linkedinUrl: "https://www.linkedin.com/in/older-snapshot",
-  profileSchemaVersion: 1,
-  providerRank: 3,
-};
-
-function plain(rank: number): SourcingRunResultFixtureRow {
-  return {
-    currentCompanyName: "Ramp",
-    currentTitle: "Founding AE",
-    fullName: `Candidate ${rank}`,
-    linkedinUrl: `https://www.linkedin.com/in/candidate-${rank}`,
-    profileSchemaVersion: 4,
-    providerRank: rank,
-  };
-}
-
-async function noHorizontalOverflow(page: Page): Promise<void> {
-  const overflow = await page
-    .locator('[data-slot="sidebar-inset"]')
-    .evaluate((element) => element.scrollWidth - element.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(1);
-}
-
-/** A picked tag must stand out from the dialog behind it and from the tags
- * left unpicked, in its fill and its border (PRO-450). */
-async function expectPickedTagStandsOut(
-  dialog: Locator,
-  picked: Locator,
-  unpicked: Locator,
-): Promise<void> {
-  await expect(picked).toHaveAttribute("aria-pressed", "true");
-  await expect(unpicked).toHaveAttribute("aria-pressed", "false");
-  const colours = (element: Locator) =>
-    element.evaluate((node) => {
-      const style = window.getComputedStyle(node);
-      return { fill: style.backgroundColor, border: style.borderTopColor };
-    });
-  const behind = await colours(dialog);
-  const plainTag = await colours(unpicked);
-  await expect
-    .poll(async () => {
-      const tag = await colours(picked);
-      return tag.fill !== behind.fill && tag.border !== plainTag.border;
-    })
-    .toBe(true);
-}
-
-async function attachScreenshot(
-  page: Page,
-  testInfo: TestInfo,
-  name: string,
-): Promise<void> {
-  const path = testInfo.outputPath(`${name}.png`);
-  await page.screenshot({ fullPage: true, path });
-  await testInfo.attach(name, { contentType: "image/png", path });
-}
-
-/** One of the header toggle's two links. */
-function viewLink(page: Page, which: "cards" | "focus"): Locator {
-  return page
-    .getByRole("group", { name: view.label, exact: true })
-    .getByRole("link", {
-      name: which === "cards" ? view.cards : view.focus,
-      exact: true,
-    });
-}
-
-function cardsUrl(roleId: string, runId?: string): string {
-  const params = new URLSearchParams();
-  if (runId !== undefined) params.set("run", runId);
-  params.set("resultsView", "cards");
-  return `/roles/${roleId}/sourcing?${params.toString()}`;
-}
-
-test.describe("the Sourcing tab's card view", () => {
-  test("renders the page as cards and carries the view in every link", async ({
-    page,
-    syntheticSession,
-  }, testInfo) => {
-    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
-    await requestRun(page);
-    await settleQueuedSourcingRun(fixture.roleId, [
-      river,
-      casey,
-      older,
-      ...Array.from({ length: 24 }, (_, index) => plain(index + 4)),
-    ]);
-    await routeFixturePhotos(page);
-    // Cards draw every profile from the page itself, so no profile is read
-    // one candidate at a time.
-    const profileRequests: string[] = [];
-    page.on("request", (request) => {
-      if (new URL(request.url()).pathname.endsWith("/sourcing/profile"))
-        profileRequests.push(request.url());
-    });
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto(cardsUrl(fixture.roleId));
-    await openReviewStep(page);
-
-    await expect(viewLink(page, "cards")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await expect(page.getByRole("table")).toHaveCount(0);
-    await expect(reviewCandidateList(page)).toHaveCount(0);
-    await expect(page.getByRole("article")).toHaveCount(25);
-
-    const riverCard = candidateCard(page, "River Bista");
-    const photo = riverCard.locator(
-      'img[src="https://images.example.test/river.jpg"]',
-    );
-    await expect(photo).toBeVisible();
-    await expect(photo).toHaveAttribute("referrerpolicy", "no-referrer");
-    expect(
-      await photo.evaluate(
-        (image: HTMLImageElement) => image.complete && image.naturalWidth > 0,
-      ),
-    ).toBe(true);
-    await expect(
-      riverCard.getByText("New York, New York, United States"),
-    ).toBeVisible();
-    const link = riverCard.getByRole("link", {
-      name: "LinkedIn profile for River Bista",
-    });
-    await expect(link).toHaveAttribute(
-      "href",
-      "https://www.linkedin.com/in/river-bista",
-    );
-    await expect(link).toHaveAttribute("target", "_blank");
-    await expect(link).toHaveAttribute("rel", "noreferrer");
-    for (const heading of [card.evidence, card.experience, card.education]) {
-      await expect(
-        riverCard.getByRole("heading", { name: heading, exact: true }),
-      ).toBeVisible();
-    }
-    await expect(employerLines(page, riverCard)).toHaveText([
-      "Rippling",
-      "Ping Identity",
-    ]);
-    expect(profileRequests).toEqual([]);
-    // Playwright aborts every `/favicon.ico` request while routing is on, as
-    // it is here for the photos, so neither employer's favicon can load: a
-    // domain whose logo cannot be fetched keeps its initials.
-    await expect(riverCard.locator('img[src$="/favicon.ico"]')).toHaveCount(0);
-    await expect(riverCard.getByText("R", { exact: true })).toBeVisible();
-    await expect(riverCard.getByText("PI", { exact: true })).toBeVisible();
-    for (const range of [
-      "Jul 2024 → Oct 2025 (1 yr 4 mos)",
-      "Apr 2022 → Nov 2023 (1 yr 8 mos)",
-      "Sep 2021 → Apr 2022 (8 mos)",
-      "Jun 2021 → Sep 2021 (4 mos)",
-    ]) {
-      await expect(riverCard.getByText(range, { exact: true })).toBeVisible();
-    }
-    await expect(riverCard.getByText(/^Oct 2025 → Now \(/u)).toBeVisible();
-    await expect(riverCard.getByText("Baruch College")).toBeVisible();
-    await expect(riverCard.getByText("Bachelor of Arts - BA")).toBeVisible();
-    await expect(riverCard.getByText("2017 → 2021")).toBeVisible();
-
-    const caseyCard = candidateCard(page, "Casey Returns");
-    await expect(caseyCard.getByText("CR", { exact: true })).toBeVisible();
-    await expect(employerLines(page, caseyCard)).toHaveText([
-      "Ping Identity",
-      "Rippling",
-      "Ping Identity",
-    ]);
-
-    const olderCard = candidateCard(page, "Older Snapshot");
-    await expect(olderCard.getByText("OS", { exact: true })).toBeVisible();
-    await expect(olderCard.getByText(card.detailsNotSaved)).toBeVisible();
-    await expect(olderCard.getByText(card.noEducation)).toBeVisible();
-    await expect(olderCard.getByText(card.noWorkHistory)).toBeVisible();
-
-    await expect(page.getByRole("checkbox")).toHaveCount(0);
-    await expect(
-      page.getByRole("article").filter({ hasText: /Overview|Contact/u }),
-    ).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Maybe" })).toHaveCount(0);
-
-    await attachScreenshot(page, testInfo, "sourcing-candidate-cards-desktop");
-    await page.setViewportSize({ width: 320, height: 900 });
-    await noHorizontalOverflow(page);
-    await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-candidate-cards-320-axe",
-      page,
-      testInfo,
-    });
-    await attachScreenshot(page, testInfo, "sourcing-candidate-cards-320");
-    await page.setViewportSize({ width: 1280, height: 900 });
-
-    // Every link keeps the view.
-    const pageSize = page.getByRole("combobox", {
-      name: sourcing.results.filters.pageSize,
-    });
-    await pageSize.click();
-    await page.getByRole("option", { name: "50", exact: true }).click();
-    await expect(page).toHaveURL(/resultsPageSize=50/u);
-    await expect(page).toHaveURL(/resultsView=cards/u);
-    await expect(page.getByRole("article")).toHaveCount(27);
-    await pageSize.click();
-    await page.getByRole("option", { name: "25", exact: true }).click();
-    await expect(page.getByRole("article")).toHaveCount(25);
-
-    const next = page.getByRole("link", {
-      name: sourcing.results.pagination.next,
-    });
-    await expect(next).toHaveAttribute("href", /resultsView=cards/u);
-    await next.click();
-    await expect(page).toHaveURL(/resultsPage=2/u);
-    await expect(page).toHaveURL(/resultsView=cards/u);
-    await expect(page.getByRole("article")).toHaveCount(2);
-
-    await page
-      .getByRole("combobox", { name: sourcing.results.filters.decision })
-      .click();
-    await page
-      .getByRole("option", {
-        name: sourcing.results.filters.decisionUndecided,
-        exact: true,
-      })
-      .click();
-    await expect(page).toHaveURL(/resultsReview=undecided/u);
-    await expect(page).toHaveURL(/resultsView=cards/u);
-
-    // The toggle, by mouse and by keyboard. Both choices are links, so Back
-    // and Forward restore them.
-    await viewLink(page, "focus").click();
-    await expect(page).not.toHaveURL(/resultsView=/u);
-    await expect(viewLink(page, "focus")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await expect(reviewCandidateList(page)).toBeVisible();
-    await expect(page.getByRole("article")).toHaveCount(0);
-    await viewLink(page, "cards").focus();
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/resultsView=cards/u);
-    await expect(page.getByRole("article").first()).toBeVisible();
-
-    await page.goBack();
-    await expect(page).not.toHaveURL(/resultsView=/u);
-    await expect(reviewCandidateList(page)).toBeVisible();
-    await page.goForward();
-    await expect(page).toHaveURL(/resultsView=cards/u);
-    await expect(page.getByRole("article").first()).toBeVisible();
-
-    await page.reload();
-    await expect(viewLink(page, "cards")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await expect(page.getByRole("article").first()).toBeVisible();
-  });
-
-  test("approves and rejects from a card with the row's footprints and keeps focus in the card", async ({
-    page,
-    syntheticSession,
-  }, testInfo) => {
-    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
-    await requestRun(page);
-    await settleQueuedSourcingRun(fixture.roleId, [
-      plain(1),
-      plain(2),
-      plain(3),
-    ]);
-    await page.goto(cardsUrl(fixture.roleId));
-    await openReviewStep(page);
-    await expectReviewProgress(page, { undecided: 3, ready: 0 });
-
-    const approvalBefore = await readCandidateApprovalFootprint(fixture.roleId);
-    const approvedTags = `${approvalTags.strong_trajectory}, ${approvalTags.target_company_match}`;
-    const sourcingUrl = page.url();
-    const first = candidateCard(page, "Candidate 1");
-    const approvalDialog = await openApprovalDialog(
-      page,
-      first.getByRole("button", { name: decision.approve }),
-    );
-    const strongTrajectory = approvalDialog.getByRole("button", {
-      name: approvalTags.strong_trajectory,
-      exact: true,
-    });
-    const approveSave = approvalDialog.getByRole("button", {
-      name: approveDialog.save,
-      exact: true,
-    });
-    // The dialog opens on its tags with nothing chosen, and cannot be saved.
-    await expect(strongTrajectory).toBeFocused();
-    await expect(
-      approvalDialog.getByRole("button", { pressed: true }),
-    ).toHaveCount(0);
-    await expect(approveSave).toBeDisabled();
-    await page.keyboard.press("Enter");
-    await expect(approvalDialog).toBeVisible();
-    expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual(
-      approvalBefore,
-    );
-    // Space picks the focused tag, the arrow keys move along the group, and
-    // Enter approves.
-    await page.keyboard.press("Space");
-    await expect(strongTrajectory).toHaveAttribute("aria-pressed", "true");
-    await page.keyboard.press("ArrowRight");
-    await page.keyboard.press("Space");
-    await expect(
-      approvalDialog.getByRole("button", {
-        name: approvalTags.target_company_match,
-        exact: true,
-      }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expectPickedTagStandsOut(
-      approvalDialog,
-      strongTrajectory,
-      approvalDialog.getByRole("button", {
-        name: approvalTags.exact_skill_match,
-        exact: true,
-      }),
-    );
-    await expect(approveSave).toBeEnabled();
-    // The decision shows, and focus follows it, before the server answers.
-    const posts = await holdDecisionPosts(page);
-    await page.keyboard.press("Enter");
-    await expect(approvalDialog).toBeHidden();
-    await expect(
-      first.getByText(approvedStatus(approvedTags), { exact: true }),
-    ).toBeVisible();
-    await expect(first.getByText(/^by Synthetic Operator ·/u)).toBeVisible();
-    await expect(page).toHaveURL(sourcingUrl);
-    await expect(
-      first.getByRole("button", { name: decision.approve }),
-    ).toHaveCount(0);
-    await expect(
-      first.getByRole("button", { name: rejection.trigger }),
-    ).toHaveCount(0);
-    await expect(first.getByRole("status")).toBeFocused();
-    await expect.poll(() => posts.held()).toBe(1);
-    expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual(
-      approvalBefore,
-    );
-    await posts.release();
-    await expect
-      .poll(() => readCandidateApprovalFootprint(fixture.roleId))
-      .toEqual({
-        approvalFeedback: approvalBefore.approvalFeedback + 1,
-        enrichmentOutbox: approvalBefore.enrichmentOutbox,
-        memberships: approvalBefore.memberships,
-        ready: approvalBefore.ready + 1,
-        reviewActions: approvalBefore.reviewActions + 1,
-      });
-    await posts.stop();
-    // The reason is stored with the approval, and the label-quality guard
-    // records which tag came first and how long the dialog was open.
-    expect(await readNewestApprovalFeedback(fixture.roleId)).toMatchObject({
-      reasonCode: "strong_trajectory",
-      reasonText: null,
-      linked: true,
-      snapshot: {
-        schemaVersion: 2,
-        sourceKind: "approval",
-        sourceCatalogVersion: 2,
-        tags: ["strong_trajectory", "target_company_match"],
-        sourceText: `${approvalTags.strong_trajectory}, ${approvalTags.target_company_match}`,
-        note: null,
-      },
-      context: {
-        schemaVersion: 2,
-        view: "cards",
-        firstReasonCode: "strong_trajectory",
-        dialogOpenMs: expect.any(Number),
-      },
-    });
-    await expectReviewProgress(page, { undecided: 2, ready: 1 });
-
-    const second = candidateCard(page, "Candidate 2");
-    // Escape cancels the approval dialog and records nothing.
-    const cancelledApproval = await openApprovalDialog(
-      page,
-      second.getByRole("button", { name: decision.approve }),
-    );
-    await cancelledApproval
-      .getByRole("button", {
-        name: approvalTags.exact_skill_match,
-        exact: true,
-      })
-      .click();
-    await page.keyboard.press("Escape");
-    await expect(cancelledApproval).toHaveCount(0);
-    await expect(
-      second.getByRole("button", { name: decision.approve }),
-    ).toBeFocused();
-    expect(
-      (await readCandidateApprovalFootprint(fixture.roleId)).reviewActions,
-    ).toBe(approvalBefore.reviewActions + 1);
-
-    const rejectionBefore = await readCandidateRejectionFootprint(
-      fixture.roleId,
-    );
-    await second.getByRole("button", { name: rejection.trigger }).click();
-    const dialog = page.getByRole("dialog", { name: rejection.title });
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
-    await expect(
-      second.getByRole("button", { name: rejection.trigger }),
-    ).toBeFocused();
-    expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual(
-      rejectionBefore,
-    );
-
-    await rejectCandidate(
-      page,
-      second.getByRole("button", { name: rejection.trigger }),
-      rejection.standards.too_senior,
-    );
-    await expect(
-      second.getByText(rejectedStatus(rejection.standards.too_senior), {
-        exact: true,
-      }),
-    ).toBeVisible();
-    expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual({
-      ...rejectionBefore,
-      rejected: rejectionBefore.rejected + 1,
-      rejectionFeedback: rejectionBefore.rejectionFeedback + 1,
-      reviewActions: rejectionBefore.reviewActions + 1,
-    });
-
-    const third = candidateCard(page, "Candidate 3");
-    await third.getByRole("button", { name: rejection.trigger }).click();
-    const customDialog = page.getByRole("dialog", { name: rejection.title });
-    await customDialog
-      .getByLabel(rejection.customLabel)
-      .fill("Missing the required customer discovery experience");
-    const customSaved = nextDecisionResponse(page);
-    await customDialog.getByRole("button", { name: rejection.save }).click();
-    await expect(
-      third.getByText("Missing the required customer discovery experience"),
-    ).toBeVisible();
-    await customSaved;
-    await expectReviewProgress(page, { undecided: 0, ready: 1 });
-
-    await page.reload();
-    await expect(
-      candidateCard(page, "Candidate 1").getByText(
-        approvedStatus(approvedTags),
-        { exact: true },
-      ),
-    ).toBeVisible();
-    await expect(
-      candidateCard(page, "Candidate 2").getByText(
-        rejection.standards.too_senior,
-      ),
-    ).toBeVisible();
-    await expect(
-      candidateCard(page, "Candidate 3").getByText(
-        "Missing the required customer discovery experience",
-      ),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: decision.approve }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: rejection.trigger }),
-    ).toHaveCount(0);
-    // A decided card says what was decided, and an eligible candidate is
-    // never "ready to publish" beside it.
-    await expect(page.getByText(/Ready to publish/u)).toHaveCount(0);
-    await attachScreenshot(page, testInfo, "sourcing-candidate-cards-decided");
-  });
-
-  test("opens a candidate in Focus from the card's name", async ({
+test.describe("the Sourcing chat's candidate cards", () => {
+  test("renders the cards under the run status with matches and a collapsed near-miss group", async ({
     page,
     syntheticSession,
   }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
-    await requestRun(page);
-    await settleQueuedSourcingRun(fixture.roleId, [
-      plain(1),
-      plain(2),
-      plain(3),
+    const chat = await seedExaCardsChat(fixture.roleId, fixture.memberId, [
+      ...sixMatches,
+      ...twoNearMisses,
     ]);
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto(cardsUrl(fixture.roleId));
-    await openReviewStep(page);
-    await expect(page.getByRole("article")).toHaveCount(3);
+    await page.setViewportSize({ width: 1280, height: 1800 });
 
-    await candidateCard(page, "Candidate 2")
-      .getByRole("link", { name: "Candidate 2", exact: true })
-      .click();
-    await expect(page).toHaveURL(/[?&]candidate=/u);
-    await expect(page).not.toHaveURL(/[?&]resultsView=/u);
-    await expect(viewLink(page, "focus")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await expect(page.getByRole("article")).toHaveCount(0);
-    await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
-      "aria-current",
-      "true",
-    );
+    await openSourcingChat(page, fixture.roleId);
+
+    const region = cardsRegion(page, matchesHeading(6));
+    await expect(region).toBeVisible();
+    // The cards hang on the run's status entry, not on a line of their own.
     await expect(
-      candidateDetail(page).getByRole("heading", {
-        level: 3,
-        name: "Candidate 2",
+      page.locator(`[data-turn-id="${chat.turnId}"]`).getByRole("region", {
+        name: matchesHeading(6),
       }),
-    ).toBeVisible();
-    // The choice is the address, so it survives a reload.
-    await page.reload();
-    await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
-      "aria-current",
-      "true",
-    );
-    await switchReviewView(page, "cards");
-    await expect(page.getByRole("article")).toHaveCount(3);
+    ).toHaveCount(1);
+    await expect(matchesList(page).getByRole("article")).toHaveCount(6);
+
+    // Two columns on a wide chat: the first two cards share a row.
+    const first = await cardPosition(page, "Match Person 1");
+    const second = await cardPosition(page, "Match Person 2");
+    expect(Math.abs(first.y - second.y)).toBeLessThan(2);
+    expect(second.x).toBeGreaterThan(first.x + first.width / 2);
+
+    const toggle = nearMissToggle(page, 2);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(nearMissesList(page)).toHaveCount(0);
+    await expectHydrated(toggle);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const nearMisses = nearMissesList(page).getByRole("article");
+    await expect(nearMisses).toHaveCount(2);
+    await expect(
+      nearMissesList(page).getByText(
+        cardsCopy.shortfall.replace(
+          "{items}",
+          `${"Held the current role for two years"} · ${sourcing.results.why.near}`,
+        ),
+      ),
+    ).toHaveCount(2);
+
+    // Narrow, the same cards fall to one column.
+    await page.setViewportSize({ width: 390, height: 1800 });
+    const narrowFirst = await cardPosition(page, "Match Person 1");
+    const narrowSecond = await cardPosition(page, "Match Person 2");
+    expect(Math.abs(narrowFirst.x - narrowSecond.x)).toBeLessThan(2);
+    expect(narrowSecond.y).toBeGreaterThan(narrowFirst.y);
   });
-});
 
-test.describe("the Sourcing tab's card view in dark mode at phone width", () => {
-  test.use({ colorScheme: "dark", viewport: { width: 320, height: 900 } });
-
-  test("keeps the cards, the stored decisions and the reason dialog readable", async ({
+  test("shows an Exa candidate's saved profile, not an unavailable one", async ({
     page,
     syntheticSession,
-  }, testInfo) => {
+  }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
-    await requestRun(page);
-    await settleQueuedSourcingRun(fixture.roleId, [river, plain(2)]);
-    await routeFixturePhotos(page);
-    await page.goto(cardsUrl(fixture.roleId));
-    await openReviewStep(page);
-    await expectReviewProgress(page, { undecided: 2, ready: 0 });
+    await seedExaCardsChat(fixture.roleId, fixture.memberId, sixMatches);
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(6))).toBeVisible();
 
-    const approval = await openApprovalDialog(
+    // The run stored a version 5 profile: the card reads its location from it
+    // and its history behind the toggle, where an unreadable one would say so.
+    const card = candidateCard(page, "Match Person 1");
+    await expect(card.getByText("Synthetic City, Nowhere")).toBeVisible();
+    await expect(
+      card.getByText(sourcing.candidateCard.profileUnavailable),
+    ).toHaveCount(0);
+    const details = card.getByRole("button", {
+      exact: true,
+      name: cardsCopy.details,
+    });
+    await expectHydrated(details);
+    await details.click();
+    await expect(card.getByText("Synthetic Exa Employer").last()).toBeVisible();
+    await expect(card.getByText("Baruch College")).toBeVisible();
+    await expect(
+      page.getByText(sourcing.candidateCard.profileUnavailable),
+    ).toHaveCount(0);
+  });
+
+  test("approves and rejects from a chat card and stores where the card sat", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const chat = await seedExaCardsChat(fixture.roleId, fixture.memberId, [
+      ...sixMatches,
+      ...twoNearMisses,
+    ]);
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(6))).toBeVisible();
+
+    await approveCandidate(
       page,
-      candidateCard(page, "River Bista").getByRole("button", {
+      candidateCard(page, "Match Person 3").getByRole("button", {
+        exact: true,
         name: decision.approve,
       }),
     );
-    const otherTag = approval.getByRole("button", {
-      name: approvalTags.other,
-      exact: true,
-    });
-    await otherTag.click();
     await expect(
-      approval.getByText(approveDialog.noteRequiredForOther),
-    ).toBeVisible();
-    await expectPickedTagStandsOut(
-      approval,
-      otherTag,
-      approval.getByRole("button", {
-        name: approvalTags.strong_trajectory,
-        exact: true,
-      }),
-    );
-    await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-candidate-cards-approve-dialog-dark-320-axe",
-      page,
-      testInfo,
-    });
-    await attachScreenshot(
-      page,
-      testInfo,
-      "sourcing-candidate-cards-approve-dialog-dark-320",
-    );
-    await submitApproval(approval, {
-      tags: [approvalTags.exact_skill_match],
-      note: "Shipped the same platform",
-    });
-    await expect(approval).toBeHidden();
-    // The badge reads the decision as one sentence: the tags and the note ride
-    // inside the status, which also names the Ready pool.
-    await expect(
-      candidateCard(page, "River Bista").getByText(
-        approvedStatus(
-          `${approvalTags.other}, ${approvalTags.exact_skill_match} — Shipped the same platform`,
-        ),
+      candidateCard(page, "Match Person 3").getByText(
+        approvedText(approvalTags.strong_trajectory),
         { exact: true },
       ),
     ).toBeVisible();
 
-    const other = candidateCard(page, "Candidate 2");
-    await other.getByRole("button", { name: rejection.trigger }).click();
-    const dialog = page.getByRole("dialog", { name: rejection.title });
-    await expect(dialog).toBeVisible();
-    await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-candidate-cards-dialog-dark-320-axe",
+    await rejectCandidate(
       page,
-      testInfo,
-    });
-    await attachScreenshot(
-      page,
-      testInfo,
-      "sourcing-candidate-cards-dialog-dark-320",
-    );
-    await dialog
-      .getByRole("button", { name: rejection.standards.too_senior })
-      .click();
-    await expect(
-      other.getByText(rejectedStatus(rejection.standards.too_senior), {
+      candidateCard(page, "Match Person 5").getByRole("button", {
         exact: true,
+        name: rejection.trigger,
       }),
+      rejection.standards.too_senior,
+    );
+    await expect(
+      candidateCard(page, "Match Person 5").getByText(
+        rejectedText(rejection.standards.too_senior),
+        { exact: true },
+      ),
     ).toBeVisible();
 
-    await noHorizontalOverflow(page);
+    // The decisions are stored with where each card sat: this chat turn, its
+    // place among the cards, and the strategy version the run was pinned to.
+    const contexts = await readCandidateDecisionContexts(fixture.roleId);
+    expect(contexts).toHaveLength(2);
+    expect(contexts[0]).toMatchObject({
+      schemaVersion: 3,
+      view: "chat",
+      turnId: chat.turnId,
+      cardOrdinal: 3,
+      cardsShown: 6,
+      band: "match",
+      promptVersionId: chat.versionId,
+      firstReasonCode: "strong_trajectory",
+    });
+    expect(contexts[1]).toMatchObject({
+      schemaVersion: 3,
+      view: "chat",
+      turnId: chat.turnId,
+      cardOrdinal: 5,
+      cardsShown: 6,
+      band: "match",
+      promptVersionId: chat.versionId,
+    });
+    const approval = await readNewestApprovalFeedback(fixture.roleId);
+    expect(approval?.context).toMatchObject({
+      schemaVersion: 3,
+      cardOrdinal: 3,
+    });
+    expect(approval?.linked).toBe(true);
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
+      approvalFeedback: 1,
+      reviewActions: 2,
+      ready: 1,
+    });
+    expect(await readCandidateRejectionFootprint(fixture.roleId)).toMatchObject(
+      {
+        rejectionFeedback: 1,
+        rejected: 1,
+      },
+    );
+
+    // The decisions survive a reload: the stored one is what the card reads.
+    await page.reload();
+    await expect(
+      candidateCard(page, "Match Person 3").getByText(
+        approvedText(approvalTags.strong_trajectory),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      candidateCard(page, "Match Person 5").getByText(
+        rejectedText(rejection.standards.too_senior),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      candidateCard(page, "Match Person 1").getByRole("button", {
+        exact: true,
+        name: decision.approve,
+      }),
+    ).toBeEnabled();
+  });
+
+  test("a judged chip's correction is stored with the decision", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedExaCardsChat(
+      fixture.roleId,
+      fixture.memberId,
+      exaCardRows("Match Person", "match", 2),
+      { judged: true },
+    );
+    // The judge answers every person "met"; the search was still being judged.
+    await settleSourcingRunEvaluation(fixture.roleId, {
+      verdicts: { p1: "met", p2: "met" },
+    });
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(2))).toBeVisible();
+
+    const card = candidateCard(page, "Match Person 1");
+    await expect(
+      card.getByText(
+        `${cardsJudgedRequirementLabel} · ${sourcing.results.why.verdict.met}`,
+      ),
+    ).toBeVisible();
+
+    // The Member disagrees with the judge on this person's chip, and the
+    // disagreement waits on the card until the decision sends it.
+    await card
+      .getByRole("button", {
+        name: sourcing.results.why.correction.disagreeFor.replace(
+          "{label}",
+          cardsJudgedRequirementLabel,
+        ),
+      })
+      .click();
+    await page
+      .getByRole("radio", { name: sourcing.results.why.verdict.not })
+      .click();
+    await page
+      .getByRole("button", { name: sourcing.results.why.correction.done })
+      .click();
+    expect(await readCriterionVerdictCorrections(fixture.roleId)).toEqual([]);
+
+    await approveCandidate(
+      page,
+      card.getByRole("button", { exact: true, name: decision.approve }),
+    );
+
+    const corrections = await readCriterionVerdictCorrections(fixture.roleId);
+    expect(corrections).toHaveLength(1);
+    expect(corrections[0]).toMatchObject({
+      action: "approve",
+      humanVerdict: "not",
+      judgeOutcome: "matched",
+      sameDecision: true,
+    });
+    // It is stored beside the chat decision, which keeps its own context.
+    expect(await readCandidateDecisionContexts(fixture.roleId)).toEqual([
+      expect.objectContaining({ schemaVersion: 3, view: "chat" }),
+    ]);
+    await page.reload();
+    await expect(
+      candidateCard(page, "Match Person 1").getByText(
+        sourcing.results.why.correction.stored.replace(
+          "{verdict}",
+          sourcing.results.why.verdict.not,
+        ),
+      ),
+    ).toBeVisible();
+  });
+
+  test("a decision on a superseded run is refused and nothing is written", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const chat = await seedExaCardsChat(
+      fixture.roleId,
+      fixture.memberId,
+      sixMatches,
+    );
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(6))).toBeVisible();
+
+    // A newer search completes while this page is open and not polling.
+    await seedExaContinuation(
+      fixture.roleId,
+      fixture.memberId,
+      chat.strategyId,
+      chat.runId,
+      exaCardRows("Newer Person", "match", 1),
+    );
+    const card = candidateCard(page, "Match Person 2");
+    const dialog = await openApprovalDialog(
+      page,
+      card.getByRole("button", { exact: true, name: decision.approve }),
+    );
+    await dialog
+      .getByRole("button", {
+        exact: true,
+        name: approvalTags.strong_trajectory,
+      })
+      .click();
+    await dialog
+      .getByRole("button", {
+        exact: true,
+        name: decision.approveDialog.save,
+      })
+      .click();
+
+    const alert = card.getByRole("alert");
+    await expect(alert).toContainText(decision.errors.superseded);
+    await expect(
+      alert.getByRole("link", { name: decision.errors.supersededLink }),
+    ).toBeVisible();
+    // The candidate is undecided again, and nothing was stored.
+    await expect(
+      card.getByRole("button", { exact: true, name: decision.approve }),
+    ).toBeVisible();
+    expect(await readCandidateDecisionContexts(fixture.roleId)).toEqual([]);
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
+      approvalFeedback: 0,
+      reviewActions: 0,
+      ready: 0,
+    });
+  });
+
+  test("a locked Crust-era chat still approves and rejects from its cards and stores a cards-view context", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      crustEraSpec,
+      "Current title includes Founding Account Executive",
+      "No ranking criteria yet.",
+    );
+    await seedActiveSourcingRun(
+      fixture.roleId,
+      fixture.memberId,
+      undefined,
+      "queued",
+    );
+    await settleQueuedSourcingRun(fixture.roleId, [
+      {
+        currentCompanyName: "Ramp",
+        currentTitle: "Founding Account Executive",
+        fullName: "Legacy Person 1",
+        linkedinUrl: "https://www.linkedin.com/in/legacy-person-1",
+        providerRank: 1,
+      },
+      {
+        currentCompanyName: "Brex",
+        currentTitle: "Founding Account Executive",
+        fullName: "Legacy Person 2",
+        linkedinUrl: "https://www.linkedin.com/in/legacy-person-2",
+        providerRank: 2,
+      },
+    ]);
+
+    await openSourcingChat(page, fixture.roleId);
+
+    // Locked for messages: the composer is closed and the notice says why.
+    await expectComposerClosed(page);
+    await expect(
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.components.locked.crustEra,
+      ),
+    ).toBeVisible();
+    // But the people it left undecided can still be decided.
+    const first = candidateCard(page, "Legacy Person 1");
+    const second = candidateCard(page, "Legacy Person 2");
+    await expect(
+      first.getByRole("button", { exact: true, name: decision.approve }),
+    ).toBeEnabled();
+    await approveCandidate(
+      page,
+      first.getByRole("button", { exact: true, name: decision.approve }),
+    );
+    await rejectCandidate(
+      page,
+      second.getByRole("button", { exact: true, name: rejection.trigger }),
+      rejection.standards.wrong_industry,
+    );
+
+    // No status turn names where these cards sat, so the stored context is the
+    // cards view of the page they were read on (version 2), never a made-up
+    // turn.
+    const contexts = await readCandidateDecisionContexts(fixture.roleId);
+    expect(contexts).toHaveLength(2);
+    expect(contexts[0]).toMatchObject({
+      schemaVersion: 2,
+      view: "cards",
+      band: "all",
+      review: "all",
+      tier: "all",
+      score: "all",
+      company: null,
+      page: 1,
+      pageSize: 100,
+      ordinalOnPage: 1,
+    });
+    expect(contexts[1]).toMatchObject({
+      schemaVersion: 2,
+      view: "cards",
+      band: "all",
+      page: 1,
+      pageSize: 100,
+      ordinalOnPage: 2,
+    });
+    for (const context of contexts) {
+      expect(context).not.toHaveProperty("turnId");
+    }
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
+      approvalFeedback: 1,
+      ready: 1,
+    });
+    expect(await readCandidateRejectionFootprint(fixture.roleId)).toMatchObject(
+      {
+        rejectionFeedback: 1,
+        rejected: 1,
+      },
+    );
+    await expectComposerClosed(page);
+  });
+
+  test("shows the first hundred matches and loads the next page in place", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedExaCardsChat(
+      fixture.roleId,
+      fixture.memberId,
+      exaCardRows("Match Person", "match", 120),
+    );
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(120))).toBeVisible();
+
+    await expect(matchesList(page).getByRole("article")).toHaveCount(100);
+    await expect(candidateCard(page, "Match Person 101")).toHaveCount(0);
+    const more = page.getByRole("button", {
+      exact: true,
+      name: cardsCopy.showMoreMatches,
+    });
+    await more.scrollIntoViewIfNeeded();
+    const pageRead = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+        `/api/roles/${fixture.roleId}/sourcing/cards`,
+    );
+    await expectHydrated(more);
+    await more.click();
+    expect((await pageRead).ok()).toBe(true);
+
+    await expect(matchesList(page).getByRole("article")).toHaveCount(120);
+    // The same list grew: the first card is still where it was, and focus
+    // moved to the first new card.
+    await expect(
+      candidateCard(page, "Match Person 101").getByRole("heading", {
+        level: 3,
+      }),
+    ).toBeFocused();
+    await expect(more).toHaveCount(0);
+    await expect(cardsRegion(page, matchesHeading(120))).toBeVisible();
+  });
+
+  test("shows the empty state with a shortcut to the composer", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedExaCardsChat(fixture.roleId, fixture.memberId, []);
+    await openSourcingChat(page, fixture.roleId);
+
+    await expect(page.getByText(cardsCopy.empty)).toBeVisible();
+    // Nothing to count, so no heading says "0 candidates".
+    await expect(
+      page.getByRole("heading", { name: /from this search/u }),
+    ).toHaveCount(0);
+    const changePrompt = page.getByRole("button", {
+      exact: true,
+      name: cardsCopy.changePrompt,
+    });
+    await expectHydrated(changePrompt);
+    await changePrompt.click();
+    await expect(composer(page)).toBeFocused();
+  });
+});
+
+async function expectReadableAt(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+): Promise<void> {
+  expect(await hasHorizontalOverflow(page)).toBe(false);
+  await expectNoAccessibilityViolations({
+    attachmentName: name,
+    page,
+    testInfo,
+  });
+}
+
+test.describe("the chat's candidate cards in dark mode at phone width", () => {
+  test.use({ colorScheme: "dark", viewport: { width: 390, height: 844 } });
+
+  test("the cards in dark mode at phone width keep the decisions and the dialog readable", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedExaCardsChat(fixture.roleId, fixture.memberId, [
+      ...exaCardRows("Match Person", "match", 3),
+      ...twoNearMisses,
+    ]);
+    await openSourcingChat(page, fixture.roleId);
+    await expect(cardsRegion(page, matchesHeading(3))).toBeVisible();
+    await expectHydrated(nearMissToggle(page, 2));
+    await nearMissToggle(page, 2).click();
+    await expect(nearMissesList(page).getByRole("article")).toHaveCount(2);
+    await expectReadableAt(page, testInfo, "sourcing-cards-dark-390-axe");
+
+    const approvalDialog = await openApprovalDialog(
+      page,
+      candidateCard(page, "Match Person 1").getByRole("button", {
+        exact: true,
+        name: decision.approve,
+      }),
+    );
     await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-candidate-cards-dark-320-axe",
+      attachmentName: "sourcing-cards-approve-dialog-dark-390-axe",
       page,
       testInfo,
     });
-    await attachScreenshot(page, testInfo, "sourcing-candidate-cards-dark-320");
+    await approvalDialog
+      .getByRole("button", {
+        exact: true,
+        name: approvalTags.exact_skill_match,
+      })
+      .click();
+    await approvalDialog
+      .getByRole("button", {
+        exact: true,
+        name: decision.approveDialog.save,
+      })
+      .click();
+    await expect(approvalDialog).toBeHidden();
+    await expect(
+      candidateCard(page, "Match Person 1").getByText(
+        approvedText(approvalTags.exact_skill_match),
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await candidateCard(page, "Match Person 2")
+      .getByRole("button", { exact: true, name: rejection.trigger })
+      .click();
+    const rejectDialog = page.getByRole("dialog", { name: rejection.title });
+    await expect(rejectDialog).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-cards-reject-dialog-dark-390-axe",
+      page,
+      testInfo,
+    });
+    await rejectDialog
+      .getByRole("button", { name: rejection.standards.too_junior })
+      .click();
+    await expect(
+      candidateCard(page, "Match Person 2").getByText(
+        rejectedText(rejection.standards.too_junior),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expectReadableAt(
+      page,
+      testInfo,
+      "sourcing-cards-decided-dark-390-axe",
+    );
   });
 });

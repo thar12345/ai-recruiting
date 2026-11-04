@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   companyBrainSections,
+  companyBrainLegacySections,
   groundCompanyBrainResearch,
   normalizeCompanyBrainSourceUrl,
 } from "../src/index.js";
 
 function output() {
   return {
+    customers_and_business_model: { coverage: "unknown" as const, items: [] },
+    technology_and_engineering: { coverage: "unknown" as const, items: [] },
+    growth_and_momentum: { coverage: "unknown" as const, items: [] },
+    founders_and_team: { coverage: "unknown" as const, items: [] },
     competitors: { coverage: "unknown" as const, items: [] },
     selling_points: { coverage: "unknown" as const, items: [] },
     stage_and_funding: { coverage: "unknown" as const, items: [] },
@@ -47,6 +52,184 @@ describe("Company Brain grounding", () => {
     expect(result.value.items[0]?.stableKey).toMatch(
       /^what_they_do:[0-9a-f]{16}$/u,
     );
+  });
+
+  it("retains the exact five-section historic grounding contract", () => {
+    const {
+      customers_and_business_model,
+      technology_and_engineering,
+      growth_and_momentum,
+      founders_and_team,
+      ...legacy
+    } = output();
+    expect([
+      customers_and_business_model,
+      technology_and_engineering,
+      growth_and_momentum,
+      founders_and_team,
+    ]).toHaveLength(4);
+    const result = groundCompanyBrainResearch(
+      legacy,
+      [{ url: "https://research.example/company" }],
+      companyBrainLegacySections,
+      1,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(JSON.parse(result.value.canonicalContent).coverage).toHaveLength(5);
+    expect(
+      groundCompanyBrainResearch(
+        legacy,
+        [{ url: "https://research.example/company" }],
+        companyBrainSections,
+        3,
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "company_brain_output_invalid" },
+    });
+  });
+
+  it("keeps an empty nine-section search result empty without admitting uncited positive claims", () => {
+    const unknown = { coverage: "unknown" as const, items: [] };
+    const research = {
+      competitors: unknown,
+      selling_points: unknown,
+      stage_and_funding: unknown,
+      talent_sources: unknown,
+      what_they_do: unknown,
+      customers_and_business_model: unknown,
+      technology_and_engineering: unknown,
+      growth_and_momentum: unknown,
+      founders_and_team: unknown,
+    };
+    const result = groundCompanyBrainResearch(
+      research,
+      [],
+      companyBrainSections,
+      3,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.contentState).toBe("empty");
+    expect(result.value.items).toEqual([]);
+    expect(result.value.sources).toEqual([]);
+    expect(
+      groundCompanyBrainResearch(output(), [], companyBrainSections, 3),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "company_brain_sources_invalid" },
+    });
+    const {
+      customers_and_business_model,
+      technology_and_engineering,
+      growth_and_momentum,
+      founders_and_team,
+      ...legacy
+    } = research;
+    expect([
+      customers_and_business_model,
+      technology_and_engineering,
+      growth_and_momentum,
+      founders_and_team,
+    ]).toHaveLength(4);
+    expect(
+      groundCompanyBrainResearch(legacy, [], companyBrainLegacySections, 1),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "company_brain_sources_invalid" },
+    });
+  });
+
+  it("validates more than 100 observations but persists only cited sources for nine-section research", () => {
+    const sources = [
+      { url: "https://research.example/company", title: "Cited company" },
+      ...Array.from({ length: 120 }, (_, i) => ({
+        url: `https://research.example/page-${i}`,
+        title: `Observed page ${i}`,
+      })),
+    ];
+    const research = output();
+    research.what_they_do.items[0]!.source_urls = [
+      "https://research.example/company",
+      "https://research.example/",
+    ];
+    const result = groundCompanyBrainResearch(
+      research,
+      sources,
+      companyBrainSections,
+      3,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.sources.map((source) => source.url)).toEqual([
+      "https://research.example/company",
+      "https://research.example/",
+    ]);
+    expect(result.value.sources[0]?.title).toBe("Cited company");
+    for (const badUrl of [
+      "https://research.example/unobserved",
+      "https://different.example/",
+    ]) {
+      research.what_they_do.items[0]!.source_urls = [badUrl];
+      expect(
+        groundCompanyBrainResearch(research, sources, companyBrainSections, 3),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "company_brain_sources_invalid" },
+      });
+    }
+    expect(
+      groundCompanyBrainResearch(
+        output(),
+        [...sources, { url: "not-a-url" }],
+        companyBrainSections,
+        3,
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "company_brain_sources_invalid" },
+    });
+    const {
+      customers_and_business_model,
+      technology_and_engineering,
+      growth_and_momentum,
+      founders_and_team,
+      ...legacy
+    } = output();
+    expect([
+      customers_and_business_model,
+      technology_and_engineering,
+      growth_and_momentum,
+      founders_and_team,
+    ]).toHaveLength(4);
+    expect(
+      groundCompanyBrainResearch(
+        legacy,
+        sources,
+        companyBrainLegacySections,
+        1,
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "company_brain_sources_invalid" },
+    });
+  });
+
+  it("bounds v3 cited sources through each item's five-citation contract", () => {
+    const research = output();
+    const sources = Array.from({ length: 6 }, (_, i) => ({
+      url: `https://research.example/page-${i}`,
+    }));
+    research.what_they_do.items[0]!.source_urls = sources.map(
+      (source) => source.url,
+    );
+    expect(
+      groundCompanyBrainResearch(research, sources, companyBrainSections, 3),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "company_brain_sources_invalid" },
+    });
   });
 
   it("coalesces repeated canonical sources after validating every observation", () => {
@@ -193,6 +376,88 @@ describe("Company Brain grounding", () => {
       });
     }
   });
+
+  it("resolves analytics-only citation differences to the exact recorded page", () => {
+    const recorded =
+      "https://research.example/company?article=1&utm_source=linkedin&trk=feed";
+    const research = output();
+    research.what_they_do.items[0]!.source_urls = [
+      "https://research.example/company?article=1",
+    ];
+    const result = groundCompanyBrainResearch(
+      research,
+      [{ url: recorded }],
+      companyBrainSections,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.items[0]?.sourceUrls).toEqual([recorded]);
+    expect(result.value.sources.map((source) => source.url)).toEqual([
+      recorded,
+    ]);
+    expect(result.value.canonicalContent).toContain(recorded);
+  });
+
+  it("does not treat a different document, host or content query as a tracking alias", () => {
+    for (const cited of [
+      "https://research.example/company?article=2",
+      "https://research.example/other?article=1",
+      "https://other.example/company?article=1",
+      "https://research.example/company?article=1&ref=other",
+    ]) {
+      const research = output();
+      research.what_they_do.items[0]!.source_urls = [cited];
+      expect(
+        groundCompanyBrainResearch(
+          research,
+          [{ url: "https://research.example/company?article=1&trk=feed" }],
+          companyBrainSections,
+        ),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "company_brain_sources_invalid" },
+      });
+    }
+  });
+
+  it("rejects two citations that resolve to the same recorded page", () => {
+    const research = output();
+    research.what_they_do.items[0]!.source_urls = [
+      "https://research.example/company",
+      "https://research.example/company?utm_source=other",
+    ];
+    expect(
+      groundCompanyBrainResearch(
+        research,
+        [{ url: "https://research.example/company?trk=feed" }],
+        companyBrainSections,
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "company_brain_sources_invalid" },
+    });
+  });
+
+  it.each([1, 2])(
+    "keeps schema %i citations exact despite tracking parameters",
+    (version) => {
+      const research = output();
+      research.what_they_do.items[0]!.source_urls = [
+        "https://research.example/company",
+      ];
+      expect(
+        groundCompanyBrainResearch(
+          research,
+          [{ url: "https://research.example/company?trk=feed" }],
+          companyBrainLegacySections,
+          version,
+        ),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "company_brain_sources_invalid" },
+      });
+    },
+  );
 
   it("rejects obvious personal contact data", () => {
     const unsafe = output();

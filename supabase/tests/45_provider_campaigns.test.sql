@@ -891,12 +891,39 @@ select is(
   0,
   'inactive preparation appends no lead-add intent');
 
+-- Serialization needs a current launch; the control tests superseded the first one.
+insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
+  (pg_temp.m9(371),pg_temp.m9(21),pg_temp.m9(32),pg_temp.m9(11));
+insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,
+    created_by_member_id,origin,content_hash) values
+  (pg_temp.m9(381),pg_temp.m9(371),pg_temp.m9(21),1,1,pg_temp.m9(11),'cpl_edited',pg_temp.sha('serialization-copy'));
+insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_template,
+    body_template,template_variables_json)
+select pg_temp.m9(381),position,day_offset,subject_template,body_template,template_variables_json
+from app.campaign_steps where campaign_version_id=pg_temp.m9(81);
+update app.campaigns set status='launched',current_version_id=pg_temp.m9(381),
+  launched_version_id=pg_temp.m9(381),launched_at=now(),
+  client_reviewed_version_id=pg_temp.m9(381),client_reviewed_by_member_id=pg_temp.m9(11),
+  client_reviewed_at=now() where id=pg_temp.m9(371);
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+    provider_connection_id,launch_state,desired_state,desired_generation) values
+  (pg_temp.m9(391),pg_temp.m9(371),pg_temp.m9(32),pg_temp.m9(21),pg_temp.m9(62),
+    pg_temp.m9(51),'queued','inactive',1);
+insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,role_id,
+    company_id,kind,step,state,desired_generation,request_hash,inputs_json,
+    created_by_member_id) values
+  (pg_temp.m9(401),pg_temp.m9(391),pg_temp.m9(371),pg_temp.m9(32),pg_temp.m9(21),
+    'launch','create','pending',1,pg_temp.sha('serialization-launch'),pg_catalog.jsonb_build_object(
+      'schemaVersion',1,'targetState','active','campaignVersionId',pg_temp.m9(381),
+      'sendingInboxId',pg_temp.m9(62),'mailboxAddress','sam@m9-a2.example',
+      'desiredGeneration',1),pg_temp.m9(11));
+
 insert into m9_results
 select 'launch-event', pg_catalog.jsonb_build_object(
   'transitionId', t.id, 'correlationId', o.correlation_id)
 from app.provider_campaign_transitions t
 join app.outbox_events o on o.id=t.outbox_event_id
-where t.kind='launch' limit 1;
+where t.id=pg_temp.m9(401);
 
 set local role provena_worker;
 insert into m9_results

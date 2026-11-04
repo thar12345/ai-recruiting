@@ -20,6 +20,7 @@ import {
   sourcingChecklistFundingStages,
   type SourcingChecklistCompanyClassPredicate,
   type SourcingChecklistDefinition,
+  type SourcingChecklistDefinitionV2,
   type SourcingChecklistEvidenceDetail,
   type SourcingChecklistFundingStage,
   type SourcingChecklistSpec,
@@ -46,6 +47,10 @@ export type CompanyFundingRound = Readonly<{
   roundType: string;
 }>;
 
+/** The company-facts providers: Crust company ids are positive integers and
+ * Exa's are opaque strings, so every id here is text. */
+export type CompanyFactsProviderName = "crust" | "exa";
+
 /** What the checklist evaluator and signal scorer need about one company,
  * assembled by `packages/database/src/company-facts-repository.ts` from
  * `app.company_facts`/`app.company_headcount_history`/
@@ -54,6 +59,16 @@ export type CompanyFundingRound = Readonly<{
  * other field is only meaningful once it is set. */
 export type CompanyFactsView = Readonly<{
   acquisitionStatus: string | null;
+  /** What the company says it does, bounded (1,000 characters, no control
+   * characters). Exa only, and null for a Crust company, a lookup that found
+   * nothing, and any snapshot cached before descriptions were stored: for it a
+   * null reads as "no description", never as "none exists". */
+  description: string | null;
+  /** When a description lookup last answered for the company (an Exa lookup
+   * that found no entity included), as an ISO instant; null for a company never
+   * looked up for one, which is what a snapshot cached before descriptions
+   * existed reads as. */
+  descriptionObservedAt: string | null;
   /** Dated rounds from the history fetch, ascending by `announcedOn`. Empty
    * until history is cached. */
   fundingRounds: readonly CompanyFundingRound[];
@@ -67,7 +82,11 @@ export type CompanyFactsView = Readonly<{
   lastFundraiseOn: string | null;
   /** The snapshot's last round, as the provider's normalised token. */
   lastRoundType: string | null;
-  providerCompanyId: number;
+  /** The provider whose id `providerCompanyId` is. An Exa record carries no
+   * acquisition status, IPO date or headcount history, so for it a null
+   * reads as "not recorded" rather than "none". */
+  provider: CompanyFactsProviderName;
+  providerCompanyId: string;
   snapshotObservedAt: string | null;
   totalInvestmentUsd: number | null;
   yearFounded: number | null;
@@ -87,18 +106,18 @@ export type SourcingCompanyFactsInputRow = Readonly<{ profileJson: unknown }>;
  * employers the spec's quantifiers do (PRO-324). */
 export function collectEmployerCompanyIds(
   rows: readonly SourcingCompanyFactsInputRow[],
-): readonly number[] {
-  const ids = new Set<number>();
+): readonly string[] {
+  const ids = new Set<string>();
   for (const row of rows) {
     const profile = readProfile(row.profileJson);
     for (const entry of [
       ...profile.currentEmployment,
       ...profile.pastEmployment,
     ]) {
-      if (entry.companyId !== null) ids.add(entry.companyId);
+      if (entry.providerCompanyId !== null) ids.add(entry.providerCompanyId);
     }
   }
-  return Object.freeze([...ids].sort((a, b) => a - b));
+  return Object.freeze([...ids].sort());
 }
 
 // ---------------------------------------------------------------------------
@@ -536,20 +555,29 @@ function andTrilean(values: readonly Trilean[]): Trilean {
   return 1;
 }
 
+/** An old v1 definition can still carry `notAcquired` and `notPublic`. A
+ * Crust record names an acquisition or an IPO when there is one, so a null
+ * means none; an Exa record names neither, so the same null is not known and
+ * the stint stays unverified. */
 function categoricalOutcome(
   predicate: SourcingChecklistCompanyClassPredicate,
   facts: CompanyFactsView,
 ): Trilean {
+  const absenceIsNone = facts.provider !== "exa";
   const notAcquired: Trilean = !predicate.notAcquired
     ? 1
-    : facts.acquisitionStatus === null
-      ? 1
-      : 0;
+    : facts.acquisitionStatus !== null
+      ? 0
+      : absenceIsNone
+        ? 1
+        : null;
   const notPublic: Trilean = !predicate.notPublic
     ? 1
-    : facts.ipoOn === null
-      ? 1
-      : 0;
+    : facts.ipoOn !== null
+      ? 0
+      : absenceIsNone
+        ? 1
+        : null;
   const foundedAfter: Trilean =
     predicate.foundedAfter === null
       ? 1
@@ -1032,6 +1060,31 @@ function stageSizeAndRoundEvidence(
   };
 }
 
+/**
+ * A v2 definition is the v1 predicate without the conditions an Exa company
+ * record cannot answer, so it reads as a v1 definition that places none of
+ * them: not required to be unacquired or private, no growth floor, measured
+ * today. The evaluator and the cache planner then have one shape to read.
+ */
+export function toChecklistDefinition(
+  definition: SourcingChecklistDefinition | SourcingChecklistDefinitionV2,
+): SourcingChecklistDefinition {
+  const predicate = definition.predicate;
+  if ("measured" in predicate) return definition as SourcingChecklistDefinition;
+  return Object.freeze({
+    id: definition.id,
+    kind: definition.kind,
+    name: definition.name,
+    predicate: Object.freeze({
+      ...predicate,
+      measured: "today" as const,
+      minHeadcountGrowthPctPerYear: 0,
+      notAcquired: false,
+      notPublic: false,
+    }),
+  });
+}
+
 type EmployerDefinitionAssessment = Readonly<{
   needsHistory: boolean;
   outcome: EmployerDefinitionOutcome;
@@ -1209,9 +1262,9 @@ export function employerDefinitionEvidence(
 export function planCompanyHistoryNeeds(
   spec: SourcingChecklistSpec,
   rows: readonly SourcingCompanyFactsInputRow[],
-  facts: ReadonlyMap<number, CompanyFactsView>,
+  facts: ReadonlyMap<string, CompanyFactsView>,
   asOf: PartialCalendarDate,
-): readonly number[] {
+): readonly string[] {
   const historyDefinitionIds = new Set(
     spec.definitions
       .filter(
@@ -1250,7 +1303,7 @@ export function planCompanyHistoryNeeds(
   if (relevantPredicates.length === 0) return [];
 
   const bestEarliestStartByCompany = new Map<
-    number,
+    string,
     PartialCalendarDate | null
   >();
 
@@ -1260,8 +1313,8 @@ export function planCompanyHistoryNeeds(
     for (const { definition, minMonths, quantifier } of relevantPredicates) {
       const scope = employerStintsForQuantifier(stints, quantifier);
       for (const stint of scope) {
-        if (stint.companyId === null) continue;
-        const snapshot = facts.get(stint.companyId);
+        if (stint.providerCompanyId === null) continue;
+        const snapshot = facts.get(stint.providerCompanyId);
         if (snapshot === undefined || snapshot.snapshotObservedAt === null)
           continue;
         if (
@@ -1277,15 +1330,23 @@ export function planCompanyHistoryNeeds(
           continue;
         }
 
-        const existing = bestEarliestStartByCompany.get(stint.companyId);
+        const existing = bestEarliestStartByCompany.get(
+          stint.providerCompanyId,
+        );
         if (existing === undefined) {
-          bestEarliestStartByCompany.set(stint.companyId, stint.earliestStart);
+          bestEarliestStartByCompany.set(
+            stint.providerCompanyId,
+            stint.earliestStart,
+          );
         } else if (
           stint.earliestStart !== null &&
           (existing === null ||
             earlierDate(existing, stint.earliestStart) === existing)
         ) {
-          bestEarliestStartByCompany.set(stint.companyId, stint.earliestStart);
+          bestEarliestStartByCompany.set(
+            stint.providerCompanyId,
+            stint.earliestStart,
+          );
         }
       }
     }
@@ -1312,20 +1373,29 @@ export function planCompanyHistoryNeeds(
 export type CompanySnapshotWrite = Readonly<{
   logoUrl?: string | null;
   acquisitionStatus: string | null;
+  /** Exa only; a Crust snapshot sends none. */
+  description?: string | null;
+  /** False for an Exa lookup that found no entity. For a company whose facts
+   * are still fresh the store then records only that the description was
+   * looked up, and leaves the facts a code rule reads as they were. Absent
+   * means true. */
+  matched?: boolean;
   growthPctTwelveMonthToday: number | null;
   headcountTotal: number | null;
   ipoOn: string | null;
   lastFundraiseOn: string | null;
   lastRoundType: string | null;
   name: string | null;
-  providerCompanyId: number;
+  provider: CompanyFactsProviderName;
+  providerCompanyId: string;
   totalInvestmentUsd: number | null;
   yearFounded: number | null;
 }>;
 
+/** Crust only: Exa returns no headcount history or dated rounds. */
 export type CompanyHistoryWrite = Readonly<{
   history: readonly CompanyHeadcountPoint[];
-  providerCompanyId: number;
+  providerCompanyId: string;
   rounds: readonly CompanyFundingRound[];
 }>;
 
@@ -1347,12 +1417,13 @@ export type CompanyFactsStorePort = Readonly<{
     endpoint: CompanyFactsAdmitEndpoint,
   ) => Promise<CompanyFactsAdmitOutcome>;
   loadCompanyFacts: (
-    companyIds: readonly number[],
-  ) => Promise<ReadonlyMap<number, CompanyFactsView>>;
+    provider: CompanyFactsProviderName,
+    companyIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, CompanyFactsView>>;
   recordHistory: (
     params: Readonly<{
       claimToken: string;
-      companyId: number;
+      companyId: string;
       jobId: string;
       status: "complete" | "unavailable";
       write: CompanyHistoryWrite | null;
@@ -1368,33 +1439,46 @@ export type CompanyFactsStorePort = Readonly<{
   reserveHistory: (
     params: Readonly<{
       claimToken: string;
-      companyIds: readonly number[];
+      companyIds: readonly string[];
       jobId: string;
       runId: string;
     }>,
-  ) => Promise<ReadonlyMap<number, CompanyFactsReserveOutcome>>;
+  ) => Promise<ReadonlyMap<string, CompanyFactsReserveOutcome>>;
   reserveSnapshots: (
     params: Readonly<{
       claimToken: string;
-      companyIds: readonly number[];
+      companyIds: readonly string[];
       jobId: string;
+      /** `description` reserves a company for a description lookup, fresh by
+       * the date one last answered rather than by its snapshot; omitted means
+       * `snapshot`. */
+      kind?: "description" | "snapshot";
+      provider: CompanyFactsProviderName;
     }>,
-  ) => Promise<ReadonlyMap<number, CompanyFactsReserveOutcome>>;
+  ) => Promise<ReadonlyMap<string, CompanyFactsReserveOutcome>>;
 }>;
 
 /** The Crust adapter surface (`apps/workflows/src/lib/sourcing-company-facts.ts`):
  * one `/company/search` by-id call and one `/company/enrich` call, each
  * already batched to the provider's own accepted size by the caller below. */
 export type CompanyFactsProviderPort = Readonly<{
-  enrich: (companyIds: readonly number[]) => Promise<
+  enrich: (companyIds: readonly string[]) => Promise<
     Readonly<{
       creditsUsedMilli: number | null;
       results: readonly CompanyHistoryWrite[];
     }>
   >;
-  searchByIds: (companyIds: readonly number[]) => Promise<
+  /** True once the provider will answer no further lookup this call (a
+   * refused one); the batches left are then skipped without an admission. */
+  halted?: () => boolean;
+  /** Which provider's ids this port resolves; Crust when omitted. */
+  name?: CompanyFactsProviderName;
+  searchByIds: (companyIds: readonly string[]) => Promise<
     Readonly<{
       creditsUsedMilli: number | null;
+      /** An Exa lookup is billed in micro-dollars, which Crust never
+       * reports. */
+      costMicroUsd?: number | null;
       results: readonly CompanySnapshotWrite[];
     }>
   >;
@@ -1407,9 +1491,11 @@ export type CompanyFactsClockPort = Readonly<{
 
 export type EnsureCompanyFactsOptions = Readonly<{
   /**
-   * S7 (PRO-306): the most this call may spend, in milli-credits. Each
+   * S7 (PRO-306): the most this call may spend, in milli-credits (Crust) or
+   * micro-dollars (Exa). Each
    * provider batch is admitted only at its worst-case price
-   * (`snapshotWorstCaseMilliPerCompany` / `historyWorstCaseMilliPerCompany`),
+   * (`snapshotWorstCaseMilliPerCompany` / `historyWorstCaseMilliPerCompany`,
+   * or `snapshotPricePerCompany` for Exa),
    * trimmed to what is still affordable, and the phase stops when not even
    * one company fits -- the unfetched companies stay unverified, which the
    * evaluator bands honestly as Near-miss or Hidden. Omitted means
@@ -1418,7 +1504,7 @@ export type EnsureCompanyFactsOptions = Readonly<{
   budgetMilli?: number;
   claimToken: string;
   clock: CompanyFactsClockPort;
-  companyIds: readonly number[];
+  companyIds: readonly string[];
   deadline: Date;
   historyBatchSize?: number;
   historyPageCap?: number;
@@ -1436,11 +1522,17 @@ export type EnsureCompanyFactsOptions = Readonly<{
    * bound to the run's spec and rows -- injected so this use case never
    * imports `@provena/contracts` types for the spec shape itself. */
   planHistory: (
-    facts: ReadonlyMap<number, CompanyFactsView>,
-  ) => readonly number[];
+    facts: ReadonlyMap<string, CompanyFactsView>,
+  ) => readonly string[];
   provider: CompanyFactsProviderPort;
   runId: string;
   snapshotBatchSize?: number;
+  /** What one snapshot lookup may cost, in the unit of `budgetMilli`. Crust's
+   * 30 milli-credits when omitted; Exa passes its 7,000 micro-dollars. */
+  snapshotPricePerCompany?: number;
+  /** `description` reserves each company for a description lookup (fresh by the
+   * date one last answered); omitted means a snapshot. */
+  reserveKind?: "description" | "snapshot";
   store: CompanyFactsStorePort;
 }>;
 
@@ -1449,7 +1541,10 @@ export type EnsureCompanyFactsResult = Readonly<{
    * would otherwise have been fetched. */
   budgetExhausted: boolean;
   companyCreditsUsedMilli: number;
-  facts: ReadonlyMap<number, CompanyFactsView>;
+  /** What an Exa lookup cost: the provider's reported micro-dollars, or the
+   * per-company price for a lookup that reported none. Zero for Crust. */
+  companyCostMicroUsd: number;
+  facts: ReadonlyMap<string, CompanyFactsView>;
   historyCalls: number;
   snapshotCalls: number;
   timedOut: boolean;
@@ -1510,13 +1605,14 @@ function chunk<T>(
  * work already recorded.
  */
 async function runAdmittedBatches(
-  batches: readonly (readonly number[])[],
+  batches: readonly (readonly string[])[],
   endpoint: CompanyFactsAdmitEndpoint,
   store: CompanyFactsStorePort,
   clock: CompanyFactsClockPort,
   deadline: Date,
-  dispatch: (batch: readonly number[]) => Promise<number | null>,
+  dispatch: (batch: readonly string[]) => Promise<number | null>,
   budget?: Readonly<{ perCompanyMilli: number; remainingMilli: number }>,
+  halted?: () => boolean,
 ): Promise<
   Readonly<{
     budgetExhausted: boolean;
@@ -1540,6 +1636,7 @@ async function runAdmittedBatches(
     timedOut,
   });
   for (const fullBatch of batches) {
+    if (halted?.() === true) return result(false);
     if (clock.now().getTime() >= deadline.getTime()) {
       return result(true);
     }
@@ -1619,12 +1716,15 @@ export async function ensureCompanyFacts(
     provider,
     runId,
     snapshotBatchSize = defaultSnapshotBatchSize,
+    snapshotPricePerCompany = snapshotWorstCaseMilliPerCompany,
     store,
   } = options;
+  const providerName: CompanyFactsProviderName = provider.name ?? "crust";
 
   let snapshotCalls = 0;
   let historyCalls = 0;
   let companyCreditsUsedMilli = 0;
+  let companyCostMicroUsd = 0;
   let budgetExhausted = false;
   let budgetChargedMilli = 0;
   let timedOut = false;
@@ -1635,12 +1735,16 @@ export async function ensureCompanyFacts(
     // than that (any real page, and S4's 100-profile estimate sample) must
     // reserve in the same provider-sized batches the fetch phase below
     // already uses, merging each batch's outcomes into one map.
-    const reservations = new Map<number, CompanyFactsReserveOutcome>();
+    const reservations = new Map<string, CompanyFactsReserveOutcome>();
     for (const batch of chunk(companyIds, snapshotBatchSize)) {
       const batchReservations = await store.reserveSnapshots({
         claimToken,
         companyIds: batch,
         jobId,
+        ...(options.reserveKind === undefined
+          ? {}
+          : { kind: options.reserveKind }),
+        provider: providerName,
       });
       for (const [id, outcome] of batchReservations) {
         reservations.set(id, outcome);
@@ -1665,26 +1769,43 @@ export async function ensureCompanyFacts(
               snapshots: response.results,
             });
           }
-          return response.creditsUsedMilli;
+          return providerName === "exa"
+            ? (response.costMicroUsd ?? null)
+            : response.creditsUsedMilli;
         },
-        budgetMilli === undefined
+        // An Exa lookup's spend is read back from the budget's own charge,
+        // so Exa always runs under one, however large.
+        budgetMilli === undefined && providerName === "crust"
           ? undefined
           : {
-              perCompanyMilli: snapshotWorstCaseMilliPerCompany,
-              remainingMilli: budgetMilli,
+              perCompanyMilli: snapshotPricePerCompany,
+              remainingMilli: budgetMilli ?? Number.POSITIVE_INFINITY,
             },
+        provider.halted,
       );
       snapshotCalls = phase1.calls;
-      companyCreditsUsedMilli += phase1.creditsUsedMilli;
+      if (providerName === "exa") {
+        // A lookup that reported no cost is charged the price it was
+        // admitted at, as a Crust batch of unknown spend is against the cap.
+        companyCostMicroUsd += phase1.chargedMilli;
+      } else {
+        companyCreditsUsedMilli += phase1.creditsUsedMilli;
+      }
       budgetChargedMilli += phase1.chargedMilli;
       budgetExhausted = phase1.budgetExhausted;
       timedOut = phase1.timedOut;
     }
   }
 
-  let facts = await store.loadCompanyFacts(companyIds);
+  let facts = await store.loadCompanyFacts(providerName, companyIds);
 
-  if (!timedOut && clock.now().getTime() < deadline.getTime()) {
+  // Exa returns no headcount history or dated rounds, so there is nothing a
+  // second, history phase could buy.
+  if (
+    providerName === "crust" &&
+    !timedOut &&
+    clock.now().getTime() < deadline.getTime()
+  ) {
     const planned = planHistory(facts).slice(0, historyPageCap);
     // History is the expensive phase, and reserving stamps the run's own
     // 100-company history budget, so trim what is affordable *before*
@@ -1745,12 +1866,13 @@ export async function ensureCompanyFacts(
         budgetExhausted = budgetExhausted || phase2.budgetExhausted;
         timedOut = timedOut || phase2.timedOut;
       }
-      facts = await store.loadCompanyFacts(companyIds);
+      facts = await store.loadCompanyFacts(providerName, companyIds);
     }
   }
 
   return Object.freeze({
     budgetExhausted,
+    companyCostMicroUsd,
     companyCreditsUsedMilli,
     facts,
     historyCalls,
