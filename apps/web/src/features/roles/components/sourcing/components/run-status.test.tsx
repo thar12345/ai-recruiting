@@ -61,7 +61,17 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
   ) => stopAction(previous, formData),
 }));
 
+const liveCost = vi.hoisted(() => ({
+  value: null as {
+    costCapMicroUsd: number | null;
+    costMicroUsd: number;
+    id: string;
+  } | null,
+}));
+
 vi.mock("../sourcing-status-poller", () => ({
+  useSourcingLiveRunCost: (runId: string) =>
+    liveCost.value?.id === runId ? liveCost.value : null,
   useSourcingPollHold: (pending: boolean) => pollHold(pending),
 }));
 
@@ -113,6 +123,7 @@ function renderStatus(
 }
 
 beforeEach(() => {
+  liveCost.value = null;
   for (const action of [
     stopAction,
     retryAction,
@@ -227,6 +238,41 @@ describe("RunStatus cost and stop reasons", () => {
       statusView({ run: runView({ costCapMicroUsd: null, costMicroUsd: 0 }) }),
     );
     expect(screen.getByText("Spent $0.00 on Exa searches")).toBeInTheDocument();
+  });
+
+  it("shows the spend the poller read for this run, over the render's", () => {
+    liveCost.value = {
+      costCapMicroUsd: 2_500_000,
+      costMicroUsd: 480_000,
+      id: runId,
+    };
+    renderStatus(statusView());
+    expect(
+      screen.getByText("Spent $0.48 of $2.50 on Exa searches"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/\$0\.21/u)).toBeNull();
+  });
+
+  it("shows the server's spend when the poller read another run's", () => {
+    liveCost.value = {
+      costCapMicroUsd: 2_500_000,
+      costMicroUsd: 480_000,
+      id: "99999999-0000-4000-8000-000000000000",
+    };
+    renderStatus(statusView());
+    expect(
+      screen.getByText("Spent $0.21 of $2.50 on Exa searches"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no cost for a run the snapshot does not describe, even with the poller's", () => {
+    liveCost.value = {
+      costCapMicroUsd: null,
+      costMicroUsd: 480_000,
+      id: runId,
+    };
+    renderStatus(statusView({ outcome: "ended", run: null }));
+    expect(screen.queryByText(/Spent/u)).not.toBeInTheDocument();
   });
 
   it("shows no cost for a run the snapshot does not describe", () => {

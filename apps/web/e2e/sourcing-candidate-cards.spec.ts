@@ -215,8 +215,9 @@ test.describe("the Sourcing chat's candidate cards", () => {
     await openSourcingChat(page, fixture.roleId);
     await expect(cardsRegion(page, matchesHeading(6))).toBeVisible();
 
-    // The run stored a version 5 profile: the card reads its location from it
-    // and its history behind the toggle, where an unreadable one would say so.
+    // The run stored a version 5 profile: the card face reads its location
+    // from it, and its history is read when the toggle opens, where an
+    // unreadable one would say so.
     const card = candidateCard(page, "Match Person 1");
     await expect(card.getByText("Synthetic City, Nowhere")).toBeVisible();
     await expect(
@@ -227,7 +228,16 @@ test.describe("the Sourcing chat's candidate cards", () => {
       name: cardsCopy.details,
     });
     await expectHydrated(details);
+    const profileRead = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+        `/api/roles/${fixture.roleId}/sourcing/profile`,
+    );
     await details.click();
+    expect((await profileRead).ok()).toBe(true);
+    await expect(
+      card.getByRole("heading", { name: sourcing.candidateCard.experience }),
+    ).toBeVisible();
     await expect(card.getByText("Synthetic Exa Employer").last()).toBeVisible();
     await expect(card.getByText("Baruch College")).toBeVisible();
     await expect(
@@ -540,7 +550,7 @@ test.describe("the Sourcing chat's candidate cards", () => {
       score: "all",
       company: null,
       page: 1,
-      pageSize: 100,
+      pageSize: 25,
       ordinalOnPage: 1,
     });
     expect(contexts[1]).toMatchObject({
@@ -548,7 +558,7 @@ test.describe("the Sourcing chat's candidate cards", () => {
       view: "cards",
       band: "all",
       page: 1,
-      pageSize: 100,
+      pageSize: 25,
       ordinalOnPage: 2,
     });
     for (const context of contexts) {
@@ -567,7 +577,7 @@ test.describe("the Sourcing chat's candidate cards", () => {
     await expectComposerClosed(page);
   });
 
-  test("shows the first hundred matches and loads the next page in place", async ({
+  test("shows the first page of matches and loads each next page in place", async ({
     page,
     syntheticSession,
   }) => {
@@ -580,30 +590,35 @@ test.describe("the Sourcing chat's candidate cards", () => {
     await openSourcingChat(page, fixture.roleId);
     await expect(cardsRegion(page, matchesHeading(120))).toBeVisible();
 
-    await expect(matchesList(page).getByRole("article")).toHaveCount(100);
-    await expect(candidateCard(page, "Match Person 101")).toHaveCount(0);
+    await expect(matchesList(page).getByRole("article")).toHaveCount(25);
+    await expect(candidateCard(page, "Match Person 26")).toHaveCount(0);
     const more = page.getByRole("button", {
       exact: true,
       name: cardsCopy.showMoreMatches,
     });
-    await more.scrollIntoViewIfNeeded();
-    const pageRead = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname ===
-        `/api/roles/${fixture.roleId}/sourcing/cards`,
-    );
-    await expectHydrated(more);
-    await more.click();
-    expect((await pageRead).ok()).toBe(true);
+    let firstNewCard = 26;
+    for (const shown of [50, 75, 100, 120]) {
+      await more.scrollIntoViewIfNeeded();
+      const pageRead = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+          `/api/roles/${fixture.roleId}/sourcing/cards`,
+      );
+      await expectHydrated(more);
+      await more.click();
+      expect((await pageRead).ok()).toBe(true);
 
-    await expect(matchesList(page).getByRole("article")).toHaveCount(120);
-    // The same list grew: the first card is still where it was, and focus
-    // moved to the first new card.
-    await expect(
-      candidateCard(page, "Match Person 101").getByRole("heading", {
-        level: 3,
-      }),
-    ).toBeFocused();
+      await expect(matchesList(page).getByRole("article")).toHaveCount(shown);
+      // The same list grew: the first card is still where it was, and focus
+      // moved to the first new card.
+      await expect(
+        candidateCard(page, `Match Person ${firstNewCard}`).getByRole(
+          "heading",
+          { level: 3 },
+        ),
+      ).toBeFocused();
+      firstNewCard = shown + 1;
+    }
     await expect(more).toHaveCount(0);
     await expect(cardsRegion(page, matchesHeading(120))).toBeVisible();
   });

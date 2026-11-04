@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
@@ -23,19 +23,41 @@ import {
   seedExaStrategy,
   settleExaScanRun,
 } from "./sourcing-cards-fixture";
+import { sourcingWorkspace } from "./sourcing-chat-locators";
 import { runProgress, submitAction } from "./sourcing-component-locators";
 import {
   countSourcingRuns,
   createSourcingFixture,
   decideSourcingResultAsAnotherMember,
+  markSourcingChatTurnProgress,
   readCandidateApprovalFootprint,
   readNewestSourcingRunFacts,
+  recordSourcingChatTurnProgress,
+  seedSourcingChatTurn,
   seedSourcingSystemTurn,
+  setExaRunSpend,
 } from "./sourcing-fixture";
 
 const decision = englishMessages.Product.Role.sourcing.results.decision;
 const runStatus = englishMessages.Product.Role.sourcing.components.runStatus;
+const chatThinking = englishMessages.Product.Role.sourcing.chat.thinking;
 const statusPollIntervalMilliseconds = 2_000;
+
+/** Counts the route renders the page asks the server for from now on. A
+ * `router.refresh()` fetches the route's RSC payload; a link's prefetch does
+ * too, and says so in a header. */
+function countRouteRenders(page: Page) {
+  let renders = 0;
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).searchParams.has("_rsc") &&
+      request.headers()["next-router-prefetch"] === undefined
+    ) {
+      renders += 1;
+    }
+  });
+  return () => renders;
+}
 
 /**
  * PRO-489. A finished search's candidates in the chat, end to end: they arrive
@@ -225,5 +247,88 @@ test.describe("the Sourcing chat's finished search", () => {
     await expect(
       page.getByRole("link", { exact: true, name: outreach }),
     ).toHaveAttribute("href", `/roles/${fixture.roleId}/outreach`);
+  });
+});
+
+/**
+ * PRO-506. While a search runs, what it spends and what the agent is doing
+ * move on every poll. Those figures update in place; the route is not rendered
+ * again for them.
+ */
+test.describe("figures that move while work is in flight", () => {
+  test("the spend line follows the run's spend without rendering the route again", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const strategy = await seedExaStrategy(fixture.roleId);
+    const runId = await queueExaScanRun(
+      fixture.roleId,
+      fixture.memberId,
+      strategy.strategyId,
+      null,
+    );
+    await seedSourcingSystemTurn(runId, [
+      { code: "searching", detailCount: null },
+    ]);
+    await page.clock.install();
+    await openSourcingChat(page, fixture.roleId);
+    const spend = (text: string) =>
+      runProgress(page).getByText(text, { exact: true });
+    await expect(spend("Spent $0.00 of $2.50 on Exa searches")).toBeVisible();
+    // Let the first answer in, so what follows is a change the poll sees.
+    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
+    const renders = countRouteRenders(page);
+
+    await setExaRunSpend(runId, 480_000);
+    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
+    await expect(spend("Spent $0.48 of $2.50 on Exa searches")).toBeVisible();
+    await setExaRunSpend(runId, 910_000);
+    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
+
+    await expect(spend("Spent $0.91 of $2.50 on Exa searches")).toBeVisible();
+    expect(renders()).toBe(0);
+
+    // The run finishing is a transition: that one does render the route.
+    await settleExaScanRun(runId, exaCardRows("Match Person", "match", 3));
+    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
+    await expect(cardsRegion(page, matchesHeading(3))).toBeVisible();
+    expect(renders()).toBeGreaterThan(0);
+  });
+
+  test("the thinking row follows the turn's progress without rendering the route again", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    const claim = await markSourcingChatTurnProgress(
+      turn.jobId,
+      "reading_context",
+    );
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    const workspace = await sourcingWorkspace(page);
+    await expect(
+      workspace.getByText(chatThinking.readingContext, { exact: true }),
+    ).toBeVisible();
+    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
+    const renders = countRouteRenders(page);
+
+    await recordSourcingChatTurnProgress(turn.jobId, claim, "searching_web");
+    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
+
+    await expect(
+      workspace.getByText(chatThinking.searchingWeb, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      workspace.getByText(chatThinking.readingContext, { exact: true }),
+    ).toHaveCount(0);
+    expect(renders()).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { useTranslations } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
@@ -37,8 +37,14 @@ const riverRow: SourcingResultsRowView = {
   fullName: "River Bista",
   headline: "Senior SDR",
   linkedinUrl: "https://www.linkedin.com/in/river-bista",
-  review: reviewRow(row.resultId, { profile: loaded() }),
+  location: riverProfile.location,
+  photoUrl: riverProfile.photoUrl,
+  review: reviewRow(row.resultId),
 };
+
+const profileFetch = vi.hoisted(() => vi.fn());
+const profileUrl = `/api/roles/${roleId}/sourcing/profile?result=${row.resultId}&run=${run.id}`;
+const profileBody = (profile: unknown = loaded()) => Response.json(profile);
 
 const decision = {
   action: "approve" as const,
@@ -156,6 +162,13 @@ function article(name = "River Bista") {
 beforeEach(() => {
   mocks.approve.mockReset();
   mocks.reject.mockReset();
+  profileFetch.mockReset();
+  profileFetch.mockImplementation(async () => profileBody());
+  vi.stubGlobal("fetch", profileFetch);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("CandidateCard", () => {
@@ -204,26 +217,174 @@ describe("CandidateCard", () => {
     expect(within(article()).getByText("Founding AE")).toBeInTheDocument();
   });
 
-  it("folds the experience and education behind one toggle", async () => {
-    renderWithIntl(<Harness />);
-    const card = within(article());
-    expect(
-      card.queryByRole("heading", { name: "Recent experience" }),
-    ).toBeNull();
-    const toggle = card.getByRole("button", {
-      name: "Experience and education",
+  describe("details", () => {
+    const openDetails = async () => {
+      const toggle = within(article()).getByRole("button", {
+        name: "Experience and education",
+      });
+      await act(async () => {
+        fireEvent.click(toggle);
+      });
+      return toggle;
+    };
+
+    it("folds the experience and education behind one toggle and reads nothing until it opens", async () => {
+      renderWithIntl(<Harness />);
+      const card = within(article());
+      expect(
+        card.queryByRole("heading", { name: "Recent experience" }),
+      ).toBeNull();
+      const toggle = card.getByRole("button", {
+        name: "Experience and education",
+      });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(profileFetch).not.toHaveBeenCalled();
+
+      await act(async () => {
+        fireEvent.click(toggle);
+      });
+
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(
+        await card.findByRole("heading", { name: "Recent experience" }),
+      ).toBeInTheDocument();
+      expect(
+        card.getByRole("heading", { name: "Education" }),
+      ).toBeInTheDocument();
+      expect(profileFetch).toHaveBeenCalledExactlyOnceWith(profileUrl, {
+        cache: "no-store",
+        credentials: "same-origin",
+        signal: expect.any(AbortSignal),
+      });
     });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await act(async () => {
-      fireEvent.click(toggle);
+
+    it("says the experience and education are loading until the profile answers", async () => {
+      let answer: (response: Response) => void = () => undefined;
+      profileFetch.mockReturnValue(
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      renderWithIntl(<Harness />);
+
+      await openDetails();
+
+      const card = within(article());
+      expect(card.getByRole("status")).toHaveTextContent(
+        "Loading experience and education",
+      );
+      expect(
+        article().querySelectorAll('[data-slot="skeleton"]').length,
+      ).toBeGreaterThan(0);
+      for (const skeleton of article().querySelectorAll(
+        '[data-slot="skeleton"]',
+      )) {
+        expect(skeleton).toHaveClass("motion-reduce:animate-none");
+      }
+      expect(
+        card.queryByRole("heading", { name: "Recent experience" }),
+      ).toBeNull();
+
+      await act(async () => {
+        answer(profileBody());
+      });
+
+      expect(
+        await card.findByRole("heading", { name: "Recent experience" }),
+      ).toBeInTheDocument();
+      expect(card.queryByText("Loading experience and education")).toBeNull();
     });
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(
-      card.getByRole("heading", { name: "Recent experience" }),
-    ).toBeInTheDocument();
-    expect(
-      card.getByRole("heading", { name: "Education" }),
-    ).toBeInTheDocument();
+
+    it("does not read the profile again when the details are closed and opened", async () => {
+      renderWithIntl(<Harness />);
+      const toggle = await openDetails();
+      await within(article()).findByRole("heading", {
+        name: "Recent experience",
+      });
+
+      await act(async () => {
+        fireEvent.click(toggle);
+      });
+      await act(async () => {
+        fireEvent.click(toggle);
+      });
+
+      expect(
+        within(article()).getByRole("heading", { name: "Recent experience" }),
+      ).toBeInTheDocument();
+      expect(profileFetch).toHaveBeenCalledOnce();
+    });
+
+    it("says the details could not be loaded and reads again when asked", async () => {
+      profileFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      renderWithIntl(<Harness />);
+
+      await openDetails();
+
+      const card = within(article());
+      expect(await card.findByRole("alert")).toHaveTextContent(
+        "Experience and education couldn't be loaded.",
+      );
+      expect(
+        card.queryByRole("heading", { name: "Recent experience" }),
+      ).toBeNull();
+
+      await act(async () => {
+        fireEvent.click(card.getByRole("button", { name: "Try again" }));
+      });
+
+      // The button is gone as the read starts; focus is on the details, not
+      // dropped to the page.
+      expect(card.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(
+        card.getByRole("group", { name: "Experience and education" }),
+      ).toHaveFocus();
+      expect(
+        await card.findByRole("heading", { name: "Recent experience" }),
+      ).toBeInTheDocument();
+      expect(
+        card.getByRole("group", { name: "Experience and education" }),
+      ).toHaveFocus();
+      expect(card.queryByRole("alert")).toBeNull();
+      expect(profileFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("treats an answer outside the contract as a failure", async () => {
+      profileFetch.mockResolvedValueOnce(Response.json({ status: "other" }));
+      renderWithIntl(<Harness />);
+
+      await openDetails();
+
+      expect(
+        await within(article()).findByRole("button", { name: "Try again" }),
+      ).toBeInTheDocument();
+    });
+
+    it.each([
+      [
+        "an unsupported profile",
+        () => profileBody({ status: "unsupported_profile" }),
+      ],
+      [
+        "a result the route does not find",
+        () => new Response(null, { status: 404 }),
+      ],
+      ["a refusal", () => new Response(null, { status: 403 })],
+    ])(
+      "says the profile is unavailable, with no retry, for %s",
+      async (_name, answer) => {
+        profileFetch.mockImplementation(async () => answer());
+        renderWithIntl(<Harness />);
+
+        await openDetails();
+
+        const card = within(article());
+        expect(
+          await card.findByText("Profile details aren't available right now"),
+        ).toBeInTheDocument();
+        expect(card.queryByRole("button", { name: "Try again" })).toBeNull();
+      },
+    );
   });
 
   it("names what a near miss falls short of in one muted line", () => {
@@ -419,14 +580,7 @@ describe("CandidateCard", () => {
 
     it("keeps the initials when the provider saved no photo, as an Exa profile does", () => {
       const { container } = renderWithIntl(
-        <Harness
-          row={{
-            ...riverRow,
-            review: reviewRow(row.resultId, {
-              profile: loaded({ ...riverProfile, photoUrl: null }),
-            }),
-          }}
-        />,
+        <Harness row={{ ...riverRow, photoUrl: null }} />,
       );
       expect(screen.getByText("RB")).toBeVisible();
       expect(container.querySelector(photoSelector)).toBeNull();
@@ -602,45 +756,35 @@ describe("CandidateCard", () => {
   });
 
   it.each([
-    [
-      "an unsupported profile",
-      { profile: { status: "unsupported_profile" as const } },
-      reviewRun,
-      true,
-    ],
-    ["no profile", { profile: null }, reviewRun, true],
-    ["no review facet on the row", null, reviewRun, false],
+    ["a review facet", reviewRow(row.resultId), true],
+    ["no review facet", null, false],
   ])(
-    "keeps the header and controls when it has %s",
-    (_label, reviewOverrides, runFacet, hasButtons) => {
-      renderWithIntl(
-        <Harness
-          review={runFacet}
-          row={{
-            ...riverRow,
-            review:
-              reviewOverrides === null
-                ? null
-                : reviewRow(row.resultId, reviewOverrides),
-          }}
-        />,
-      );
+    "keeps the header, the details toggle and the controls it has with %s",
+    (_label, review, hasButtons) => {
+      renderWithIntl(<Harness row={{ ...riverRow, review }} />);
       const card = within(article());
       expect(
         card.getByRole("heading", { name: "River Bista" }),
       ).toBeInTheDocument();
       expect(card.getByText("Founding AE at Ramp")).toBeInTheDocument();
       expect(
-        card.getByText("Profile details aren't available right now"),
+        card.getByRole("button", { name: "Experience and education" }),
       ).toBeInTheDocument();
-      expect(
-        card.queryByRole("button", { name: "Experience and education" }),
-      ).toBeNull();
       expect(card.queryByRole("button", { name: "Approve" }) !== null).toBe(
         hasButtons,
       );
     },
   );
+
+  it("shows no location line and no photo when the face has neither", () => {
+    const { container } = renderWithIntl(
+      <Harness row={{ ...riverRow, location: null, photoUrl: null }} />,
+    );
+    expect(
+      within(article()).queryByText("New York, New York, United States"),
+    ).toBeNull();
+    expect(container.querySelector('img[data-slot="avatar-image"]')).toBeNull();
+  });
 
   it("approves from the card and stores where it sat in the page", async () => {
     let settle: (value: unknown) => void = () => undefined;

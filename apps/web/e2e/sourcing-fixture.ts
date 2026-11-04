@@ -4301,3 +4301,67 @@ export async function countEvaluationJobs(runId: string): Promise<number> {
     return found.rows[0]?.count ?? 0;
   });
 }
+
+/**
+ * PRO-506. A running search spending more while the page is open, the way each
+ * Exa page leaves it: only the run's spend moves, so the poll has a figure to
+ * show in place and nothing for the route to render again.
+ */
+export async function setExaRunSpend(
+  runId: string,
+  costMicroUsd: number,
+): Promise<void> {
+  return withOwnerClient("provena_e2e_exa_run_spend", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const updated = await owner.query(
+        `update app.sourcing_runs set cost_micro_usd = $2::bigint
+         where id = $1::uuid`,
+        [runId, costMicroUsd],
+      );
+      if (updated.rowCount !== 1) fail(new Error("No run to update"));
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/**
+ * PRO-506. Records another progress label for a turn this process already
+ * claimed with markSourcingChatTurnProgress, through the same worker-only door,
+ * so the turn moves from one step to the next while the page is open.
+ */
+export async function recordSourcingChatTurnProgress(
+  jobId: string,
+  claim: SourcingChatTurnLookingUpClaim,
+  label: string,
+): Promise<void> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_chat_turn_next_progress",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const progress = await worker.query<{ outcome: string }>(
+          `select outcome from private.record_sourcing_chat_turn_progress(
+           $1::uuid, $2::uuid, $3::text, null::text, 1::int4, 0::int4
+         )`,
+          [jobId, claim.claimToken, label],
+        );
+        if (progress.rows[0]?.outcome !== "recorded") {
+          fail(
+            new Error(
+              `Could not record ${label} progress for job ${jobId}: ${progress.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}

@@ -1,8 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-import type { CandidateReviewProfile } from "@provena/application";
 import { ChevronDownIcon, ExternalLinkIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
@@ -19,6 +18,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Skeleton } from "@/components/ui/skeleton";
 import { personInitials } from "@/features/roles/candidate-card-view-model";
 import {
   candidateStatus,
@@ -54,6 +54,10 @@ import {
   type Translate,
   unconfirmedLabels,
 } from "./results-evidence";
+import {
+  useSourcingCardProfile,
+  type SourcingCardProfileState,
+} from "./use-sourcing-card-profile";
 
 export type CandidateCardProps = Readonly<{
   row: SourcingResultsRowView;
@@ -120,14 +124,92 @@ function roleLine(
   return row.currentTitle ?? row.currentCompanyName;
 }
 
+/** What the open details draw while the saved profile is read, and when it
+ * cannot be: a loading line, a note that the profile is unavailable, or a
+ * failure the Member can retry. */
+function CandidateDetailsBody({
+  asOfUtc,
+  retry,
+  state,
+}: Readonly<{
+  asOfUtc: string;
+  retry: () => void;
+  state: SourcingCardProfileState;
+}>) {
+  const tCard = useTranslations("Product.Role.sourcing.candidateCard");
+  if (state.status === "loading") {
+    return (
+      <>
+        <p className="sr-only" role="status">
+          {tCard("detailsLoading")}
+        </p>
+        <div aria-hidden="true" className="flex flex-col gap-2">
+          <Skeleton className="h-4 w-32 motion-reduce:animate-none" />
+          <Skeleton className="h-12 w-full motion-reduce:animate-none" />
+          <Skeleton className="h-4 w-24 motion-reduce:animate-none" />
+          <Skeleton className="h-8 w-full motion-reduce:animate-none" />
+        </div>
+      </>
+    );
+  }
+  if (state.status === "loaded") {
+    return (
+      <>
+        <CandidateExperience asOfUtc={asOfUtc} profile={state.profile} />
+        <CandidateEducation profile={state.profile} />
+      </>
+    );
+  }
+  if (state.status === "unavailable") {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p className="type-caption text-destructive" role="alert">
+          {tCard("detailsFailed")}
+        </p>
+        <Button onClick={retry} size="xs" type="button" variant="outline">
+          {tCard("detailsRetry")}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <p className="type-caption text-muted-foreground">
+      {tCard("profileUnavailable")}
+    </p>
+  );
+}
+
 /** The experience and education the saved snapshot holds, folded behind one
- * toggle so a card stays short until a Member wants the history. */
+ * toggle so a card stays short until a Member wants the history. The profile
+ * itself is not part of the card: it is read when the toggle first opens. */
 function CandidateDetails({
   asOfUtc,
-  profile,
-}: Readonly<{ asOfUtc: string; profile: CandidateReviewProfile }>) {
+  resultId,
+  roleId,
+  runId,
+}: Readonly<{
+  asOfUtc: string;
+  resultId: string;
+  roleId: string;
+  runId: string;
+}>) {
   const tc = useTranslations("Product.Role.sourcing.components.cards");
   const [open, setOpen] = useState(false);
+  // Read here, not in the content, which is unmounted while the details are
+  // closed: the answer then outlives a close and the next opening reads nothing.
+  const { retry, state } = useSourcingCardProfile({
+    active: open,
+    resultId,
+    roleId,
+    runId,
+  });
+  // The Try again button is replaced by the loading line as the read starts,
+  // so focus moves to the details region, which outlasts every state.
+  const region = useRef<HTMLDivElement>(null);
+  const retryAndKeepFocus = () => {
+    region.current?.focus();
+    retry();
+  };
   return (
     <Collapsible onOpenChange={setOpen} open={open}>
       <CollapsibleTrigger
@@ -146,9 +228,20 @@ function CandidateDetails({
           className={open ? "rotate-180" : undefined}
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="mt-2 flex flex-col gap-4">
-        <CandidateExperience asOfUtc={asOfUtc} profile={profile} />
-        <CandidateEducation profile={profile} />
+      <CollapsibleContent className="mt-2">
+        <div
+          aria-label={tc("details")}
+          className="flex flex-col gap-4 outline-none"
+          ref={region}
+          role="group"
+          tabIndex={-1}
+        >
+          <CandidateDetailsBody
+            asOfUtc={asOfUtc}
+            retry={retryAndKeepFocus}
+            state={state}
+          />
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -208,15 +301,10 @@ export function CandidateCard({
   threadId,
 }: CandidateCardProps) {
   const tc = useTranslations("Product.Role.sourcing.components.cards");
-  const tCard = useTranslations("Product.Role.sourcing.candidateCard");
   const format = useFormatter();
   const headingId = useId();
   const criterionCorrections = useCriterionCorrections();
   const saves = useCandidateDecisionSaves();
-  const profile: CandidateReviewProfile | null =
-    row.review?.profile?.status === "loaded"
-      ? row.review.profile.profile
-      : null;
   const shortfall = nearMiss
     ? shortfallReadings(t, format, row, requirementLabels)
     : [];
@@ -271,7 +359,7 @@ export function CandidateCard({
               <AvatarImage
                 alt=""
                 referrerPolicy="no-referrer"
-                src={profile?.photoUrl ?? undefined}
+                src={row.photoUrl ?? undefined}
               />
               <AvatarFallback>{personInitials(row.fullName)}</AvatarFallback>
             </Avatar>
@@ -288,9 +376,9 @@ export function CandidateCard({
                   {role}
                 </p>
               )}
-              {profile === null || profile.location === null ? null : (
+              {row.location === null ? null : (
                 <p className="type-caption break-words text-muted-foreground">
-                  {profile.location}
+                  {row.location}
                 </p>
               )}
             </div>
@@ -335,13 +423,12 @@ export function CandidateCard({
               {tc("unchecked", { items: format.list(unconfirmed.unchecked) })}
             </p>
           )}
-          {profile === null ? (
-            <p className="type-caption text-muted-foreground">
-              {tCard("profileUnavailable")}
-            </p>
-          ) : (
-            <CandidateDetails asOfUtc={asOfUtc} profile={profile} />
-          )}
+          <CandidateDetails
+            asOfUtc={asOfUtc}
+            resultId={row.resultId}
+            roleId={roleId}
+            runId={run.id}
+          />
         </CardContent>
         <CardFooter className="flex flex-wrap items-start gap-2 bg-card">
           {footer}

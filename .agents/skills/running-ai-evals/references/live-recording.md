@@ -39,7 +39,7 @@ Pass flags after `--`. The parser strips a leading `--`.
 | Comparison        | add `--model <id> --effort <level> --out <path>`                             | Same turns on another model or effort. Writes only the scratch file. Never touches the fixture                                              |
 | Named cases       | add `--cases <id,id,...> --out <path>`                                       | Runs only those live cases, in fixture order. Never touches the fixture                                                                     |
 
-A live case runs the real OpenAI adapter, the real Exa company lookup, the active prompt row (v25, envelope `schemaVersion` 6) and `runSourcingChatTurn` with the case's thread (job description, current persona, recent turns and answers). Adversarial cases are never re-recorded.
+A live case runs the real OpenAI adapter, the real Exa company lookup, the active prompt row (v26, envelope `schemaVersion` 6) and `runSourcingChatTurn` with the case's thread (job description, current persona, recent turns and answers). Adversarial cases are never re-recorded.
 
 ## Flags
 
