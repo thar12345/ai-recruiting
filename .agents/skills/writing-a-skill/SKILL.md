@@ -25,7 +25,7 @@ Edit only the target skill directory and its row in `references/library-index.md
 
 1. **Name and scope.** Read `references/library-index.md`. If a skill already covers the job, revise it instead of adding an overlap.
    - The directory name equals the `name` field.
-   - Use gerund form (`adding-a-migration`), lowercase, hyphens, at most 64 characters.
+   - Use gerund form (`adding-a-migration`), lowercase, hyphens, at most 64 characters. `implement` is the one exception, kept short because the owner types it as a slash command.
    - Never use "helper", "utils" or a reserved word (`anthropic`, `claude`).
 2. **Decide if it is a skill.** A skill is a procedure an agent loads on demand.
    - Always-true fact or one-line rule: `AGENTS.md`. Keep it short, because every session loads it.
