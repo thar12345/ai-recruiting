@@ -102,34 +102,56 @@ export function scoringInProgress(runStatus: string): boolean {
   );
 }
 
+function eligibilityKey(
+  eligibility: SourcingResultsRowView["eligibility"],
+  runStatus: string,
+  fullyScored: boolean,
+) {
+  // S6 (PRO-305): a checklist survivor of a judgement-bearing version reads
+  // "Scoring…" while awaiting its verdict, the same copy an eligible row
+  // shows mid-evaluation.
+  if (eligibility === "awaiting_judgement") {
+    return scoringInProgress(runStatus)
+      ? "results.status.scoring"
+      : "results.status.scoringIncomplete";
+  }
+  if (eligibility === "eligible" && runStatus === "evaluating") {
+    return fullyScored
+      ? "results.status.scoredRunIncomplete"
+      : "results.status.scoring";
+  }
+  if (eligibility === "eligible" && runStatus === "failed") {
+    return fullyScored
+      ? "results.status.scoredRunIncomplete"
+      : "results.status.scoringIncomplete";
+  }
+  return eligibilityKeys[eligibility];
+}
+
 export function eligibilityText(
   t: Translate,
   eligibility: SourcingResultsRowView["eligibility"],
   runStatus: string,
   fullyScored: boolean,
 ): string {
-  // S6 (PRO-305): a checklist survivor of a judgement-bearing version reads
-  // "Scoring…" while awaiting its verdict, the same copy an eligible row
-  // shows mid-evaluation.
-  if (eligibility === "awaiting_judgement") {
-    return t(
-      scoringInProgress(runStatus)
-        ? "results.status.scoring"
-        : "results.status.scoringIncomplete",
-    );
-  }
-  if (eligibility === "eligible" && runStatus === "evaluating") {
-    if (fullyScored) return t("results.status.scoredRunIncomplete");
-    return t("results.status.scoring");
-  }
-  if (eligibility === "eligible" && runStatus === "failed") {
-    return t(
-      fullyScored
-        ? "results.status.scoredRunIncomplete"
-        : "results.status.scoringIncomplete",
-    );
-  }
-  return t(eligibilityKeys[eligibility]);
+  return t(eligibilityKey(eligibility, runStatus, fullyScored));
+}
+
+/**
+ * Whether `CandidateStatus` reads "Scoring…" for this status, taking the same
+ * inputs as `eligibilityText` so the icon beside the words cannot drift from
+ * them.
+ */
+export function statusIsScoring(
+  status: SourcingCandidateStatusView,
+  runStatus: string,
+  fullyScored: boolean,
+): boolean {
+  return (
+    status.kind === "eligibility" &&
+    eligibilityKey(status.eligibility, runStatus, fullyScored) ===
+      "results.status.scoring"
+  );
 }
 
 /**
@@ -774,7 +796,7 @@ const requirementIcons = {
   pass: { Icon: CircleCheckIcon, className: "text-success" },
   pending_judgement: {
     Icon: LoaderCircleIcon,
-    className: "text-muted-foreground",
+    className: "text-muted-foreground animate-spin motion-reduce:animate-none",
   },
   unverified: { Icon: CircleHelpIcon, className: "text-muted-foreground" },
 } as const satisfies Record<
@@ -900,8 +922,21 @@ const candidateStatusIconClassNames = {
 /** PRO-370. The decorative shape beside a `CandidateStatus` line; the words
  * carry the meaning. */
 export function CandidateStatusIcon({
+  scoring = false,
   status,
-}: Readonly<{ status: SourcingCandidateStatusView }>) {
+}: Readonly<{
+  /** The line beside the icon reads "Scoring…"; see `statusIsScoring`. */
+  scoring?: boolean;
+  status: SourcingCandidateStatusView;
+}>) {
+  if (scoring) {
+    return (
+      <LoaderCircleIcon
+        aria-hidden="true"
+        className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+      />
+    );
+  }
   const Icon = candidateStatusIcons[status.kind];
   return (
     <Icon

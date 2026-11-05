@@ -48,6 +48,7 @@ import {
   matchText,
   reasonText,
   shortfallReadings,
+  statusIsScoring,
   tenureText,
   tierText,
   trajectoryText,
@@ -320,7 +321,10 @@ export function CandidateCard({
   const statusLine = (
     <p className="flex items-start gap-2 type-body">
       <span className="mt-0.5">
-        <CandidateStatusIcon status={status} />
+        <CandidateStatusIcon
+          scoring={statusIsScoring(status, run.status, row.fullyScored)}
+          status={status}
+        />
       </span>
       <span className="min-w-0 break-words">
         <CandidateStatus

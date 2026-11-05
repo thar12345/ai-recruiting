@@ -700,9 +700,17 @@ describe("CandidateCard", () => {
         />,
       );
       expect(screen.getAllByText("Scoring…")).toHaveLength(2);
-      expect(
-        container.querySelector("svg.lucide-loader-circle"),
-      ).not.toBeNull();
+      const loaders = container.querySelectorAll("svg.lucide-loader-circle");
+      expect(loaders).toHaveLength(2);
+      for (const loader of loaders) {
+        expect(loader).toHaveClass(
+          "animate-spin",
+          "motion-reduce:animate-none",
+        );
+      }
+      const footer = article().querySelector('[data-slot="card-footer"]');
+      expect(footer?.querySelector("svg.lucide-loader-circle")).not.toBeNull();
+      expect(footer?.querySelector("svg.lucide-circle-alert")).toBeNull();
     });
 
     it("reads one static Scoring incomplete, with no loader, once the run has failed in judging", () => {
@@ -712,6 +720,7 @@ describe("CandidateCard", () => {
       expect(screen.queryByText("Scoring…")).toBeNull();
       expect(screen.getAllByText("Scoring incomplete")).toHaveLength(1);
       expect(container.querySelector("svg.lucide-loader-circle")).toBeNull();
+      expect(container.querySelector(".animate-spin")).toBeNull();
     });
   });
 
