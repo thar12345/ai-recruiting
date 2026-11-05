@@ -14,7 +14,7 @@ vi.mock("@prisma/instrumentation", () => ({
 }));
 vi.mock("@vercel/otel", () => ({ registerOTel }));
 
-import { register, traceQueryRedactionProcessor } from "./instrumentation";
+import { register } from "./instrumentation";
 
 describe("web instrumentation", () => {
   beforeEach(() => {
@@ -37,6 +37,8 @@ describe("web instrumentation", () => {
   });
 
   it("uses the configured hosted trace exporter", async () => {
+    vi.stubEnv("APP_ENV", "staging");
+    vi.stubEnv("APP_VERSION", "release-sha");
     vi.stubEnv("OTEL_EXPORTER_OTLP_HEADERS", "x-sentry-auth=test-only");
     vi.stubEnv(
       "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -45,57 +47,19 @@ describe("web instrumentation", () => {
 
     await register();
 
-    expect(registerOTel.mock.calls[0]?.[0]).toEqual(
-      expect.objectContaining({
-        spanProcessors: [traceQueryRedactionProcessor, "auto"],
-      }),
-    );
-  });
+    const spanProcessors = registerOTel.mock.calls[0]?.[0]?.spanProcessors;
+    expect(spanProcessors).toHaveLength(2);
+    expect(typeof spanProcessors[0].onStart).toBe("function");
+    expect(typeof spanProcessors[0].onEnd).toBe("function");
+    expect(spanProcessors[1]).toBe("auto");
 
-  it("removes every query and fragment from exported URL attributes", () => {
-    const attributes = {
-      "http.referer": "https://accounts.google.com/authorize?code=secret",
-      "http.target": "/auth/callback?code=secret&sb_flow_id=secret#fragment",
-      "http.url": "https://app.example.com/roles?filter=secret",
-      "url.full": "https://app.example.com/settings#private",
-      "url.query": "code=secret",
-    };
-
-    traceQueryRedactionProcessor.onEnd({ attributes });
-
-    expect(attributes).toEqual({
-      "http.referer": "https://accounts.google.com/authorize",
-      "http.target": "/auth/callback",
-      "http.url": "https://app.example.com/roles",
-      "url.full": "https://app.example.com/settings",
-      "url.query": "",
+    const setAttribute = vi.fn();
+    spanProcessors[0].onStart({
+      attributes: {},
+      setAttribute,
+      updateName: vi.fn(),
     });
+    expect(setAttribute).toHaveBeenCalledWith("sentry.release", "release-sha");
+    expect(setAttribute).toHaveBeenCalledWith("sentry.environment", "staging");
   });
-});
-
-it("removes SQL parameters and raw exception evidence before trace export", () => {
-  const sentinel = "PRIVATE_PROFILE_CONTACT_STRATEGY_CREDENTIAL_SQL_SENTINEL";
-  const span = {
-    status: { code: 2, message: sentinel },
-    attributes: {
-      "db.statement": sentinel,
-      "db.query.text": sentinel,
-      "db.query.parameters": sentinel,
-      "db.system": "postgresql",
-      "exception.message": sentinel,
-      "exception.stacktrace": sentinel,
-    },
-    events: [
-      {
-        attributes: {
-          "exception.message": sentinel,
-          "exception.stacktrace": sentinel,
-          "exception.type": "RuntimeDatabaseError",
-        },
-      },
-    ],
-  };
-  traceQueryRedactionProcessor.onEnd(span);
-  expect(JSON.stringify(span)).not.toContain(sentinel);
-  expect(span.attributes["db.system"]).toBe("postgresql");
 });

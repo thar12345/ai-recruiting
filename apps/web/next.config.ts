@@ -30,7 +30,11 @@ const withNextIntl = createNextIntlPlugin({
   },
 });
 
+const appVersion = process.env.APP_VERSION;
+
 export default withSentryConfig(withNextIntl(nextConfig), {
+  // Pin the release to the deployed commit so server and browser telemetry share it.
+  ...(appVersion === undefined ? {} : { release: { name: appVersion } }),
   silent: true,
   sourcemaps: {
     deleteSourcemapsAfterUpload: true,
@@ -39,7 +43,6 @@ export default withSentryConfig(withNextIntl(nextConfig), {
   webpack: {
     treeshake: {
       removeDebugLogging: true,
-      removeTracing: true,
     },
   },
 });

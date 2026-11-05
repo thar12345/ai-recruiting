@@ -75,20 +75,20 @@ select is(
 select is(
   (select id::text from app.ai_prompt_versions
     where capability = 'sourcing_chat_turn' and activated_at is not null and retired_at is null),
-  'c7000000-0000-4000-8000-000000000025',
-  'the sourcing chat prompt is the reviewed v25 that retired the v24 that retired the v23 this prompt shipped beside'
+  'c7000000-0000-4000-8000-000000000026',
+  'the sourcing chat prompt is the reviewed v26 that retired the v25 that retired the v24 that retired the v23 this prompt shipped beside'
 );
 
 select is(
   (select version_number::text from app.ai_prompt_versions
     where capability = 'sourcing_chat_turn' and activated_at is not null and retired_at is null),
-  '25',
-  'the active sourcing chat prompt version is 25'
+  '26',
+  'the active sourcing chat prompt version is 26'
 );
 
 select is(
   (select count(*) from app.ai_prompt_versions
-    where capability = 'sourcing_chat_turn' and version_number > 25),
+    where capability = 'sourcing_chat_turn' and version_number > 26),
   0::bigint,
   'no later sourcing chat prompt version exists'
 );

@@ -1,19 +1,7 @@
 import { screen } from "@testing-library/react";
-import {
-  createElement,
-  type ComponentProps,
-  type PropsWithChildren,
-} from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
-
-// The real image only mounts once the browser has loaded it.
-vi.mock("@/components/ui/avatar", () => ({
-  Avatar: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  AvatarFallback: ({ children }: PropsWithChildren) => <span>{children}</span>,
-  AvatarImage: (props: ComponentProps<"img">) => createElement("img", props),
-}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),

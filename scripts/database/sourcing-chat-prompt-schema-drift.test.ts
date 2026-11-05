@@ -1226,3 +1226,55 @@ test("prompt v25 tells the agent to warn at proposal, offer a preference, say it
     assert.ok(added.includes(required), `v25's paragraph needs ${required}`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Prompt v26: the same envelope and paragraph count; only the input paragraph
+// changes, to name the smaller input the adapter sends once a persona exists.
+// ---------------------------------------------------------------------------
+
+const v26File = "20261104233400_sourcing_chat_prompt_v26.sql";
+
+test("prompt v26 embeds the envelope v6 contract schema and keeps v25's schema byte for byte", async () => {
+  const current = schemaPattern.exec(await readMigration(v26File));
+  const previous = schemaPattern.exec(await readMigration(v25File));
+  assert.ok(current && previous);
+  const embedded = JSON.parse(current[1]!) as Record<string, unknown>;
+  assert.equal(envelopeVersionOf(embedded), sourcingChatTurnEnvelopeVersion);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(embedded)),
+    JSON.parse(JSON.stringify(sourcingChatTurnOutputJsonSchemaV6)),
+  );
+  assert.deepEqual(embedded, JSON.parse(previous[1]!));
+});
+
+test("prompt v26 changes only v25's input paragraph, and that paragraph names jobDescriptionCut", async () => {
+  const v25 = await readParagraphs(v25File);
+  const v26 = await readParagraphs(v26File);
+  assert.equal(v26.length, v25.length);
+  const changed = v26.flatMap((paragraph, index) =>
+    paragraph === v25[index] ? [] : [index],
+  );
+  const inputIndex = v25.findIndex((paragraph) =>
+    paragraph.startsWith("The input is JSON under untrustedRequest"),
+  );
+  assert.ok(inputIndex > 0);
+  assert.deepEqual(changed, [inputIndex]);
+  const input = v26[inputIndex]!;
+  for (const required of [
+    "jobDescriptionCut",
+    "once the thread holds a persona",
+    "the persona and the Brains carry what mattered",
+    "[cut]",
+    "[truncated]",
+    "partial",
+  ]) {
+    assert.ok(
+      input.includes(required),
+      `v26's input paragraph needs ${required}`,
+    );
+  }
+  assert.ok(
+    !v25.join("\n\n").includes("jobDescriptionCut"),
+    "v25 does not name jobDescriptionCut, so it keeps the input it was written for",
+  );
+});

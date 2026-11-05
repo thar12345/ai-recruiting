@@ -35,6 +35,7 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
 }));
 
 vi.mock("./sourcing-status-poller", () => ({
+  useSourcingLiveRunCost: () => null,
   useSourcingPollHold: () => undefined,
   useSourcingStatusRun: () => undefined,
 }));

@@ -13,10 +13,10 @@ rules reject forbidden imports. All of them run in `pnpm check`.
 | `packages/domain`        | Framework-free invariants and state rules.                            | Nothing. No npm, core or `@provena/*` imports.                     |
 | `packages/contracts`     | Zod schemas for events, wire formats and AI output.                   | `domain`, `zod`.                                                   |
 | `packages/application`   | Use cases and the ports they need.                                    | `contracts`, `domain`.                                             |
-| `packages/database`      | Implements application ports over Postgres through `private.*` doors. | `application`, `domain`, Prisma, `pg`, `@vercel/functions`.        |
+| `packages/database`      | Implements application ports over Postgres through `private.*` doors. | `application`, `domain`, Prisma, `pg`.                             |
 | `packages/integrations`  | Provider adapters. No root export, only reviewed `exports` subpaths.  | `application`, `contracts`, `domain`, provider SDKs.               |
 | `packages/config`        | Zod-validated environment loading per runtime. No root export.        | Itself, `zod`, `server-only`.                                      |
-| `packages/observability` | Logging, OpenTelemetry context and Sentry helpers.                    | Itself.                                                            |
+| `packages/observability` | Logging, OpenTelemetry context, Sentry scrubbers and trace redaction. | Itself.                                                            |
 | `packages/testkit`       | Fakes, conformance suites and the personal-data canary.               | `application`, `contracts`, `domain`, `integrations`.              |
 | `apps/web`               | Product UI, server actions, Slack ingress, probes.                    | Every package except `testkit`. Narrow subpaths of `integrations`. |
 | `apps/workflows`         | Next.js app with no UI. Serves Inngest functions, webhooks, probes.   | `application`, `config`, `contracts`, `database`, `integrations`.  |

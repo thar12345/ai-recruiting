@@ -174,12 +174,62 @@ every release.
   workflows internal route.
 - Tracing: `apps/web/src/instrumentation.ts` and
   `apps/workflows/src/instrumentation.ts` register `@vercel/otel` with auto and
-  Prisma instrumentation. Export runs only when both OTLP names are set. Web adds
-  `traceQueryRedactionProcessor`.
+  Prisma instrumentation. Export runs only when both OTLP names are set, and both
+  put `createTraceRedactionProcessor` first
+  (`packages/observability/src/trace-redaction.ts`). On start it sets
+  `sentry.release` from `APP_VERSION` and `sentry.environment` from `APP_ENV` on
+  every span, so Sentry groups traces by release. A database span whose
+  `db.query.text` calls a `private.`, `app.` or `public.` function is renamed
+  `<schema>.<function>` and gets that value as `db.operation.name`, and nothing
+  else from the statement. An outbound HTTP span is named `<client> <METHOD> <host>`,
+  and its URL attributes and `resource.name` lose queries and fragments and have
+  long opaque, UUID and numeric path segments replaced with `[id]`, so an Inngest
+  event key in `/e/<key>` never leaves the process. On end it strips query strings
+  and fragments from URL attributes, every other `db.*` attribute and exception
+  messages and stack traces.
 - Sentry: both server configs use `scrubSentryEvent`
   (`packages/observability/src/sentry.ts`), `sendDefaultPii: false`, and attach
   pino logs. The browser config uses the same scrubber. `scrubSentryEvent` drops
   cookies, bodies, query strings, credential headers and user email, IP and name.
+  Server spans reach Sentry only through OTLP, so release tagging relies on the
+  processor, not the SDK `release`.
+- Browser tracing: `apps/web/src/instrumentation-client.ts` adds
+  `browserTracingIntegration`, which records page-load and navigation
+  transactions with web vitals. `tracesSampleRate` follows `NEXT_PUBLIC_APP_ENV`:
+  0.2 in production, 1 in staging, 0 elsewhere. `dataCollection` is
+  `privateDataCollection` (`packages/observability/src/sentry.ts`), which sets
+  every category to its private value. Setting `dataCollection` at all makes the
+  SDK resolve unset categories from permissive defaults, and a collected
+  `userInfo` makes Sentry infer client IPs, so no category is left unset.
+- Scrubbers: `scrubSentryEvent` also reduces breadcrumbs to category, level and
+  timing, because click and console messages name elements and values. A
+  navigation breadcrumb keeps a query-free path with UUIDs as `[id]`, and a
+  request breadcrumb keeps its method, status and origin only, because the server
+  SDK records every outgoing fetch and the Inngest ingest URL carries the event
+  key in its path. It keeps only the `accept`, `accept-language`, `content-type`
+  and `user-agent` request headers, so the referrer and Vercel's location and OIDC
+  headers never leave. It scrubs URL-like strings in `contexts`, such as
+  `contexts.nextjs.request_path`, which holds the raw failed request URL, and the
+  `transaction` name an error carries. `scrubSentryTransaction` applies the same
+  to a transaction and its spans. `scrubSentrySpan` is the browser
+  `beforeSendSpan`: it reaches standalone INP, LCP and layout-shift spans, which
+  skip `beforeSendTransaction` and are named after an element selector. It cuts a
+  selector at its first `aria-label`, `title`, `alt`, `name` or `type` attribute,
+  because those values are unescaped, and applies that to `lcp.element` and
+  `cls.source.N`. It drops `browser.script.invoker` from long-animation-frame
+  spans, which can name an element with a `src` URL. Only resource spans,
+  `lcp.url` and `browser.web_vital.lcp.url` are reduced to their origin when they
+  are cross-origin, and keep a templated path on the page's own origin. Every
+  other URL attribute and `code.filepath` keep a templated path. Image and
+  `other` resource spans are not recorded, because Member avatars and candidate
+  photos load from other origins. The URL templating in
+  `packages/observability/src/url-scrub.ts` replaces UUID, numeric, long opaque
+  and `%`, `@` or `=` containing path segments, such as an Instantly account
+  addressed by its encoded email, with `[id]`. The trace processor shares it.
+- Release: `withSentryConfig` in both `next.config.ts` files sets
+  `release.name` to `APP_VERSION`, which the deploy workflows set to the release
+  commit SHA at build time. The browser bundle and the server SDK report that
+  release.
 - Inngest middleware `apps/workflows/src/inngest/observability-middleware.ts`
   logs run lifecycle and captures final failures in Sentry.
 - Probes: see [system-overview.md](system-overview.md). The release workflows

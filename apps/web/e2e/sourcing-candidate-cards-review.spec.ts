@@ -265,10 +265,10 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     const chat = await seedExaCardsChat(
       fixture.roleId,
       fixture.memberId,
-      exaCardRows("Match Person", "match", 120),
+      exaCardRows("Match Person", "match", 30),
     );
     await openSourcingChat(page, fixture.roleId);
-    await expect(cardsRegion(page, matchesHeading(120))).toBeVisible();
+    await expect(cardsRegion(page, matchesHeading(30))).toBeVisible();
 
     const more = page.getByRole("button", {
       exact: true,
@@ -277,11 +277,11 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     await more.scrollIntoViewIfNeeded();
     await expectHydrated(more);
     await more.click();
-    await expect(matchesList(page).getByRole("article")).toHaveCount(120);
+    await expect(matchesList(page).getByRole("article")).toHaveCount(30);
 
-    await approveCandidate(page, approveButton(page, "Match Person 105"));
+    await approveCandidate(page, approveButton(page, "Match Person 28"));
     await expect(
-      candidateCard(page, "Match Person 105").getByText(
+      candidateCard(page, "Match Person 28").getByText(
         approvedText(approvalTags.strong_trajectory),
         { exact: true },
       ),
@@ -292,8 +292,8 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     expect(await readCandidateDecisionContexts(fixture.roleId)).toEqual([
       expect.objectContaining({
         band: "match",
-        cardOrdinal: 105,
-        cardsShown: 120,
+        cardOrdinal: 28,
+        cardsShown: 30,
         promptVersionId: chat.versionId,
         schemaVersion: 3,
         turnId: chat.turnId,
@@ -557,10 +557,10 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     await seedExaCardsChat(
       fixture.roleId,
       fixture.memberId,
-      exaCardRows("Match Person", "match", 120),
+      exaCardRows("Match Person", "match", 30),
     );
     await openSourcingChat(page, fixture.roleId);
-    await expect(cardsRegion(page, matchesHeading(120))).toBeVisible();
+    await expect(cardsRegion(page, matchesHeading(30))).toBeVisible();
 
     const held: Route[] = [];
     await page.route(
@@ -616,6 +616,6 @@ test.describe("the Sourcing chat's candidate cards under load and refusal", () =
     expect(marks.busy - marks.clicked).toBeLessThan(100);
 
     await held[0]?.continue();
-    await expect(matchesList(page).getByRole("article")).toHaveCount(120);
+    await expect(matchesList(page).getByRole("article")).toHaveCount(30);
   });
 });

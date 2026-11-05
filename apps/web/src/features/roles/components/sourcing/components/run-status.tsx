@@ -37,7 +37,10 @@ import type {
   SourcingRunStatusView,
 } from "@/features/roles/sourcing-view-model";
 
-import { useSourcingPollHold } from "../sourcing-status-poller";
+import {
+  useSourcingLiveRunCost,
+  useSourcingPollHold,
+} from "../sourcing-status-poller";
 
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
 
@@ -390,6 +393,9 @@ export function RunStatus({
       !status.steps.some((other) => other.code === "reading_profiles"),
   );
   const run = status.run;
+  // The poller's spend is newer than the render's while the run is going.
+  const liveCost = useSourcingLiveRunCost(status.runId);
+  const cost = run === null ? null : (liveCost ?? run);
   const failureKey = failureKeyOf(run?.failureCode ?? null);
   const stopReasonKey = stopReasonKeyOf(run?.stopReason ?? null);
   const canFindMore =
@@ -453,15 +459,15 @@ export function RunStatus({
         </div>
       ) : null}
 
-      {run === null ? null : (
+      {cost === null ? null : (
         <p className="type-caption text-muted-foreground">
-          {run.costCapMicroUsd === null
+          {cost.costCapMicroUsd === null
             ? t("components.runStatus.costUncapped", {
-                spent: run.costMicroUsd / microUsdPerDollar,
+                spent: cost.costMicroUsd / microUsdPerDollar,
               })
             : t("components.runStatus.cost", {
-                cap: run.costCapMicroUsd / microUsdPerDollar,
-                spent: run.costMicroUsd / microUsdPerDollar,
+                cap: cost.costCapMicroUsd / microUsdPerDollar,
+                spent: cost.costMicroUsd / microUsdPerDollar,
               })}
         </p>
       )}

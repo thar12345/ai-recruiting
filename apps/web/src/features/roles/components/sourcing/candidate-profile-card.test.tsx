@@ -1,14 +1,5 @@
 import { screen, within } from "@testing-library/react";
-import { createElement, type ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
-
-// jsdom never loads an image, so the real Avatar would never mount its <img>.
-vi.mock("@/components/ui/avatar", () => ({
-  Avatar: (props: ComponentProps<"span">) => createElement("span", props),
-  AvatarFallback: (props: ComponentProps<"span">) =>
-    createElement("span", props),
-  AvatarImage: (props: ComponentProps<"img">) => createElement("img", props),
-}));
+import { describe, expect, it } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 import {

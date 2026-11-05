@@ -202,7 +202,7 @@ Live and local, owner-approved only, never in CI. The procedure is the
 - Canaries `pnpm local:ai:canary` and `pnpm local:sourcing:canary` run real
   pipelines in one-shot phases with exclusive-create evidence files chained by
   SHA-256, pinned prompt ids, exact commit and a confirmation flag. The sourcing
-  canary runs the v25 turns (clarify, answers with free text, proposal), then a
+  canary runs the active prompt's (v26) turns (clarify, answers with free text, proposal), then a
   two-variant Exa scan through the real `runSourcingScanPage` over in-memory
   ports in `scripts/local/sourcing-canary-exa-scan.ts`, a Find more
   continuation from the next variant, judgement and a provider-free rescore.
@@ -224,7 +224,7 @@ Live and local, owner-approved only, never in CI. The procedure is the
 What reaches the model:
 
 - Sourcing chat: role title, company name, the job description text (at most a
-  bounded length), Brain lines, the current persona text, spec and query plan,
+  bounded length, and cut to its opening once the thread holds a persona), Brain lines, the current persona text, spec and query plan,
   recent turns, the new message, the Member's answers by their words and wrapped
   tool results. A stored analysis turn sent only earlier message turns, the turn
   kind and the stored sample counts, and its stored message is a fixed sentence.

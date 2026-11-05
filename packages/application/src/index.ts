@@ -1698,12 +1698,13 @@ export type {
 } from "./sourcing-evidence-warning.ts";
 export {
   readRecentTurnComponents,
-  recentTurnCardsMaximumLength,
+  recentTurnCardsCompactBounds,
+  recentTurnCardsFullBounds,
   recentTurnCardsOmittedMarker,
   recentTurnCardsTruncationMarker,
-  recentTurnsCardsMaximumLength,
   renderRecentTurnCards,
   renderRecentTurnsCards,
+  type RecentTurnCardsBounds,
   type RecentTurnCardsSource,
 } from "./sourcing-chat-recent-cards.ts";
 export {
@@ -2073,6 +2074,15 @@ export {
   type SourcingReviewFacetsRun,
   type SourcingReviewUnavailableReason,
 } from "./sourcing-review-facets.ts";
+export {
+  loadSourcingCardProfiles,
+  sourcingCardProfilesMaximumResultIds,
+  type SourcingCardFace,
+  type SourcingCardProfilesCommand,
+  type SourcingCardProfilesOutcome,
+  type SourcingCardProfilesPort,
+  type SourcingCardProfilesRow,
+} from "./sourcing-card-profiles.ts";
 export {
   loadSourcingVersionRequirementLabels,
   sourcingVersionRequirementLabelsMaximumVersionIds,

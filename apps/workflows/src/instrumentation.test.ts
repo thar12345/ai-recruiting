@@ -37,6 +37,8 @@ describe("workflow instrumentation", () => {
   });
 
   it("uses the configured hosted trace exporter", async () => {
+    vi.stubEnv("APP_ENV", "staging");
+    vi.stubEnv("APP_VERSION", "release-sha");
     vi.stubEnv("OTEL_EXPORTER_OTLP_HEADERS", "x-sentry-auth=test-only");
     vi.stubEnv(
       "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -45,8 +47,19 @@ describe("workflow instrumentation", () => {
 
     await register();
 
-    expect(registerOTel.mock.calls[0]?.[0]).not.toHaveProperty(
-      "spanProcessors",
-    );
+    const spanProcessors = registerOTel.mock.calls[0]?.[0]?.spanProcessors;
+    expect(spanProcessors).toHaveLength(2);
+    expect(typeof spanProcessors[0].onStart).toBe("function");
+    expect(typeof spanProcessors[0].onEnd).toBe("function");
+    expect(spanProcessors[1]).toBe("auto");
+
+    const setAttribute = vi.fn();
+    spanProcessors[0].onStart({
+      attributes: {},
+      setAttribute,
+      updateName: vi.fn(),
+    });
+    expect(setAttribute).toHaveBeenCalledWith("sentry.release", "release-sha");
+    expect(setAttribute).toHaveBeenCalledWith("sentry.environment", "staging");
   });
 });

@@ -1527,6 +1527,14 @@ export type EnsureCompanyFactsOptions = Readonly<{
   provider: CompanyFactsProviderPort;
   runId: string;
   snapshotBatchSize?: number;
+  /** How many snapshot batches may be in flight at once, each still admitted
+   * through the shared gate one at a time. One when omitted: the serial loop
+   * Crust, the chat estimate and the LinkedIn import keep. */
+  snapshotConcurrency?: number;
+  /** Ids reserved per `reserve_company_fact_fetches` call, which accepts 25.
+   * `snapshotBatchSize` when omitted, so a caller that fetches one id per
+   * request can still reserve a page's employers in a few calls. */
+  reserveBatchSize?: number;
   /** What one snapshot lookup may cost, in the unit of `budgetMilli`. Crust's
    * 30 milli-credits when omitted; Exa passes its 7,000 micro-dollars. */
   snapshotPricePerCompany?: number;
@@ -1603,6 +1611,18 @@ function chunk<T>(
  * exhaustion or an entitlement refusal is hit -- the caller reads whatever
  * `store.loadCompanyFacts` returns afterward, so a partially completed phase never loses
  * work already recorded.
+ *
+ * Up to `concurrency` batches are in flight at once (one, the serial loop,
+ * when omitted). Within this call admission is one at a time: a single
+ * worker polls the gate while the others wait their turn, so one page pass
+ * does not have every worker polling it, while the dispatches that follow an
+ * admission overlap. Two passes (two scan pages) can still admit at once; the
+ * gate's own SQL keeps the global rate. A batch's worst-case charge is held
+ * against the budget from before its admission until its reported spend
+ * replaces it, so racing workers can never spend past the cap. A stop (a
+ * refusal, the deadline, a halted provider, a failed dispatch) pulls no
+ * further batch and sends nothing more after an admission already granted;
+ * batches already dispatched finish and are recorded.
  */
 async function runAdmittedBatches(
   batches: readonly (readonly string[])[],
@@ -1613,6 +1633,7 @@ async function runAdmittedBatches(
   dispatch: (batch: readonly string[]) => Promise<number | null>,
   budget?: Readonly<{ perCompanyMilli: number; remainingMilli: number }>,
   halted?: () => boolean,
+  concurrency = 1,
 ): Promise<
   Readonly<{
     budgetExhausted: boolean;
@@ -1626,67 +1647,134 @@ async function runAdmittedBatches(
 > {
   let calls = 0;
   let creditsUsedMilli = 0;
+  // Settled spend plus the worst case held for batches not yet settled.
   let chargedMilli = 0;
   let budgetExhausted = false;
-  const result = (timedOut: boolean) => ({
-    budgetExhausted,
-    calls,
-    chargedMilli,
-    creditsUsedMilli,
-    timedOut,
-  });
-  for (const fullBatch of batches) {
-    if (halted?.() === true) return result(false);
-    if (clock.now().getTime() >= deadline.getTime()) {
-      return result(true);
-    }
-    let batch = fullBatch;
-    if (budget !== undefined) {
-      const affordable = Math.floor(
-        Math.max(0, budget.remainingMilli - chargedMilli) /
-          budget.perCompanyMilli,
-      );
-      if (affordable <= 0) {
-        return { ...result(false), budgetExhausted: true };
-      }
-      if (batch.length > affordable) {
-        batch = batch.slice(0, affordable);
-        budgetExhausted = true;
-      }
-    }
-    let admitted = false;
-    while (!admitted) {
-      if (clock.now().getTime() >= deadline.getTime()) {
-        return result(true);
-      }
+  let timedOut = false;
+  let stopped = false;
+  let cursor = 0;
+  let holders = 0;
+  const failures: unknown[] = [];
+  const changeWaiters: (() => void)[] = [];
+  const announceChange = () => {
+    for (const wake of changeWaiters.splice(0)) wake();
+  };
+
+  let gateTail: Promise<unknown> = Promise.resolve();
+  const atTheGate = <T>(task: () => Promise<T>): Promise<T> => {
+    const turn = gateTail.then(task);
+    gateTail = turn.catch(() => undefined);
+    return turn;
+  };
+  const admit = async (): Promise<"admitted" | "stopped" | "timed_out"> => {
+    for (;;) {
+      if (stopped || halted?.() === true) return "stopped";
+      if (clock.now().getTime() >= deadline.getTime()) return "timed_out";
       const admission = await store.admit(endpoint);
-      if (admission.outcome === "admitted") {
-        admitted = true;
-        break;
-      }
+      if (admission.outcome === "admitted") return "admitted";
       if (
         admission.outcome === "credits_exhausted" ||
         admission.outcome === "not_entitled"
       ) {
-        return result(false);
+        return "stopped";
       }
-      const waitMs = Math.min(
-        maximumAdmitWaitMilliseconds,
-        Math.max(
-          0,
-          new Date(admission.nextEligibleAt).getTime() - clock.now().getTime(),
+      await clock.sleep(
+        Math.min(
+          maximumAdmitWaitMilliseconds,
+          Math.max(
+            0,
+            new Date(admission.nextEligibleAt).getTime() -
+              clock.now().getTime(),
+          ),
         ),
       );
-      await clock.sleep(waitMs);
     }
-    const spentMilli = await dispatch(batch);
-    calls += 1;
-    if (spentMilli !== null) creditsUsedMilli += spentMilli;
-    if (budget !== undefined) {
-      chargedMilli += spentMilli ?? batch.length * budget.perCompanyMilli;
+  };
+
+  const work = async () => {
+    while (!stopped && cursor < batches.length) {
+      if (halted?.() === true) {
+        stopped = true;
+        break;
+      }
+      if (clock.now().getTime() >= deadline.getTime()) {
+        timedOut = true;
+        stopped = true;
+        break;
+      }
+      let batch = batches[cursor]!;
+      if (budget !== undefined) {
+        const affordable = Math.floor(
+          Math.max(0, budget.remainingMilli - chargedMilli) /
+            budget.perCompanyMilli,
+        );
+        if (affordable <= 0) {
+          if (holders > 0) {
+            // A batch still in flight may settle under its worst case.
+            await new Promise<void>((wake) => changeWaiters.push(wake));
+            continue;
+          }
+          budgetExhausted = true;
+          stopped = true;
+          break;
+        }
+        if (batch.length > affordable) {
+          batch = batch.slice(0, affordable);
+          budgetExhausted = true;
+        }
+      }
+      cursor += 1;
+      const heldMilli =
+        budget === undefined ? 0 : batch.length * budget.perCompanyMilli;
+      chargedMilli += heldMilli;
+      holders += 1;
+      try {
+        const turn = await atTheGate(admit);
+        if (turn !== "admitted") {
+          chargedMilli -= heldMilli;
+          stopped = true;
+          timedOut = timedOut || turn === "timed_out";
+          break;
+        }
+        if (stopped) {
+          // A stop (a failed dispatch included) reached us between this
+          // admission and its dispatch: send nothing further.
+          chargedMilli -= heldMilli;
+          break;
+        }
+        let spentMilli: number | null;
+        try {
+          spentMilli = await dispatch(batch);
+        } catch (error) {
+          stopped = true;
+          throw error;
+        }
+        calls += 1;
+        if (spentMilli !== null) creditsUsedMilli += spentMilli;
+        if (budget !== undefined) {
+          chargedMilli += (spentMilli ?? heldMilli) - heldMilli;
+        }
+      } finally {
+        holders -= 1;
+        announceChange();
+      }
     }
-  }
-  return result(false);
+    announceChange();
+  };
+
+  const workers = Array.from(
+    { length: Math.max(1, Math.min(concurrency, batches.length)) },
+    () =>
+      work().catch((error: unknown) => {
+        // Let batches already admitted finish and be recorded, then rethrow.
+        stopped = true;
+        failures.push(error);
+        announceChange();
+      }),
+  );
+  await Promise.all(workers);
+  if (failures.length > 0) throw failures[0];
+  return { budgetExhausted, calls, chargedMilli, creditsUsedMilli, timedOut };
 }
 
 /**
@@ -1716,6 +1804,8 @@ export async function ensureCompanyFacts(
     provider,
     runId,
     snapshotBatchSize = defaultSnapshotBatchSize,
+    snapshotConcurrency = 1,
+    reserveBatchSize = snapshotBatchSize,
     snapshotPricePerCompany = snapshotWorstCaseMilliPerCompany,
     store,
   } = options;
@@ -1733,10 +1823,10 @@ export async function ensureCompanyFacts(
     // `private.reserve_company_fact_fetches` refuses more than 25 ids in one
     // call, so a caller whose page or sample spans more distinct employers
     // than that (any real page, and S4's 100-profile estimate sample) must
-    // reserve in the same provider-sized batches the fetch phase below
-    // already uses, merging each batch's outcomes into one map.
+    // reserve in batches of at most that size, merging each batch's outcomes
+    // into one map.
     const reservations = new Map<string, CompanyFactsReserveOutcome>();
-    for (const batch of chunk(companyIds, snapshotBatchSize)) {
+    for (const batch of chunk(companyIds, reserveBatchSize)) {
       const batchReservations = await store.reserveSnapshots({
         claimToken,
         companyIds: batch,
@@ -1782,6 +1872,7 @@ export async function ensureCompanyFacts(
               remainingMilli: budgetMilli ?? Number.POSITIVE_INFINITY,
             },
         provider.halted,
+        snapshotConcurrency,
       );
       snapshotCalls = phase1.calls;
       if (providerName === "exa") {

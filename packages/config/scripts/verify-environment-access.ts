@@ -489,6 +489,8 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/src/features/outreach/components/unsaved-sequence-navigation.tsx",
     new Set(["addEventListener", "location", "removeEventListener"]),
   ],
+  // The browser trace scrubbers keep a path only for the page's own origin.
+  ["apps/web/src/instrumentation-client.ts", new Set(["location"])],
   // Synthetic unload events verify dirty, clean and confirmed-navigation paths.
   [
     "apps/web/src/features/outreach/components/sequence-editor.test.tsx",
@@ -541,6 +543,8 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
     "apps/web/src/instrumentation-client.ts",
     new Set(["NEXT_PUBLIC_APP_ENV", "NEXT_PUBLIC_SENTRY_DSN"]),
   ],
+  ["apps/web/next.config.ts", new Set(["APP_VERSION"])],
+  ["apps/workflows/next.config.ts", new Set(["APP_VERSION"])],
   [
     "apps/web/src/instrumentation.ts",
     new Set([

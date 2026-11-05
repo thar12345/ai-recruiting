@@ -46,13 +46,7 @@ export function CompanyAvatar({
   return (
     <Avatar>
       {logoUrl === null ? null : (
-        <AvatarImage
-          alt=""
-          decoding="async"
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          src={logoUrl}
-        />
+        <AvatarImage alt="" referrerPolicy="no-referrer" src={logoUrl} />
       )}
       <AvatarFallback>{companyInitials(name)}</AvatarFallback>
     </Avatar>
