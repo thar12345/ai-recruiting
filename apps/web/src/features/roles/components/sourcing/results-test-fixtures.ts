@@ -109,6 +109,7 @@ export function reviewRow(
 ): SourcingResultsReviewRowView {
   return {
     resultId,
+    decisionRow: null,
     candidacyId: idsReviewRow.candidacy,
     profileSnapshotId: idsReviewRow.profileSnapshot,
     strategyVersionId: idsReviewRow.strategyVersion,

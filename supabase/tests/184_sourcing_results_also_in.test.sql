@@ -6,7 +6,7 @@
 -- persist and completion doors across two threads of one Role.
 begin;
 
-select plan(36);
+select plan(35);
 
 select ok(
   exists (
@@ -289,8 +289,8 @@ from private.load_sourcing_run_results_filtered_page(
 ) \gset
 
 select is(
-  pg_catalog.jsonb_array_length(:'b_rows'::jsonb), 7,
-  'thread B lists every person its run found, duplicates included'
+  pg_catalog.jsonb_array_length(:'b_rows'::jsonb), 5,
+  'thread B lists every person its run found, undecided duplicates included'
 );
 
 select is(
@@ -302,30 +302,23 @@ select is(
     from pg_catalog.jsonb_array_elements(:'b_rows'::jsonb) as row_value
   ),
   array[
-    '1:duplicate', '2:duplicate', '3:duplicate', '4:duplicate',
-    '5:eligible', '6:suppressed', '7:duplicate'
+    '3:duplicate', '4:duplicate', '5:eligible', '6:suppressed', '7:duplicate'
   ]::text[],
   'eligibility precedence is unchanged: existing Candidacy, suppression, then new'
 );
 
+-- PRO-501: the approved and the rejected person were decided where they were
+-- first surfaced, so thread B neither lists them nor counts them as matches.
 select is(
   (
-    select row_value -> 'alsoIn' ->> 'decision'
+    select pg_catalog.count(*)::integer
     from pg_catalog.jsonb_array_elements(:'b_rows'::jsonb) as row_value
-    where (row_value ->> 'providerRank')::integer = 1
+    where (row_value ->> 'providerRank')::integer in (1, 2)
   ),
-  'approved',
-  'a person approved from thread A reads Approved on thread B'
+  0,
+  'a person approved or rejected from thread A is not listed on thread B'
 );
-select is(
-  (
-    select row_value -> 'alsoIn' ->> 'decision'
-    from pg_catalog.jsonb_array_elements(:'b_rows'::jsonb) as row_value
-    where (row_value ->> 'providerRank')::integer = 2
-  ),
-  'rejected',
-  'a rejected person reads Rejected'
-);
+
 select is(
   (
     select row_value -> 'alsoIn' ->> 'decision'
@@ -372,13 +365,13 @@ select is(
     where (row_value ->> 'providerRank')::integer between 1 and 4
   ),
   1,
-  'all four point at one thread'
+  'both undecided duplicates point at one thread'
 );
 select is(
   (
     select row_value -> 'alsoIn' ->> 'strategyId'
     from pg_catalog.jsonb_array_elements(:'b_rows'::jsonb) as row_value
-    where (row_value ->> 'providerRank')::integer = 1
+    where (row_value ->> 'providerRank')::integer = 4
   ),
   '00000000-0000-4000-8000-000000018461',
   'the facet names thread A, not the thread being read'
@@ -387,7 +380,7 @@ select is(
   (
     select row_value -> 'alsoIn' ->> 'threadTitle'
     from pg_catalog.jsonb_array_elements(:'b_rows'::jsonb) as row_value
-    where (row_value ->> 'providerRank')::integer = 1
+    where (row_value ->> 'providerRank')::integer = 4
   ),
   'Fintech SDRs',
   'the facet carries the opening thread''s title'
@@ -396,7 +389,7 @@ select is(
   (
     select (row_value -> 'alsoIn' ->> 'threadNumber')::integer
     from pg_catalog.jsonb_array_elements(:'b_rows'::jsonb) as row_value
-    where (row_value ->> 'providerRank')::integer = 1
+    where (row_value ->> 'providerRank')::integer = 4
   ),
   :'thread_a_number'::integer,
   'the facet carries the opening thread''s number'
@@ -405,7 +398,7 @@ select is(
   (
     select row_value -> 'alsoIn' ->> 'runId'
     from pg_catalog.jsonb_array_elements(:'b_rows'::jsonb) as row_value
-    where (row_value ->> 'providerRank')::integer = 1
+    where (row_value ->> 'providerRank')::integer = 4
   ),
   :'one_run_id'::text,
   'the facet links the run that opened the Candidacy, not the later same-thread run'
@@ -414,7 +407,7 @@ select is(
   (
     select (row_value -> 'alsoIn' ->> 'runNumber')::integer
     from pg_catalog.jsonb_array_elements(:'b_rows'::jsonb) as row_value
-    where (row_value ->> 'providerRank')::integer = 1
+    where (row_value ->> 'providerRank')::integer = 4
   ),
   1,
   'the run number is the lowest run holding an eligible row for the Candidacy'
@@ -476,11 +469,9 @@ select is(
   ),
   array[
     'duplicate:00000000-0000-4000-8000-000000018461:1',
-    'duplicate:00000000-0000-4000-8000-000000018461:1',
-    'duplicate:00000000-0000-4000-8000-000000018461:1',
     'duplicate:00000000-0000-4000-8000-000000018461:1'
   ]::text[],
-  'a later root run of the same thread re-finds the first run''s people and names that run'
+  'a later root run of the same thread re-finds the first run''s undecided people and names that run'
 );
 
 -- ---------------------------------------------------------------------------
@@ -522,7 +513,7 @@ set local role provena_web;
 
 select is(
   (
-    select row_value -> 'alsoIn' ->> 'decision'
+    select pg_catalog.count(*)::integer
     from private.load_sourcing_run_results_filtered_page(
       '00000000-0000-4000-8000-000000018411', '00000000-0000-4000-8000-000000018401',
       '00000000-0000-4000-8000-000000018431', :'two_run_id'::uuid, 1, 25,
@@ -531,8 +522,8 @@ select is(
     cross join pg_catalog.jsonb_array_elements(page.rows_json) as row_value
     where (row_value ->> 'providerRank')::integer = 4
   ),
-  'approved',
-  'a Candidacy that moved past approval, to published, still reads Approved'
+  0,
+  'a Candidacy that moved past approval, to published, leaves thread B''s list'
 );
 
 -- Only the selected page pays for the lookup, and filters do not move the facet.
@@ -547,7 +538,7 @@ select is(
     cross join pg_catalog.jsonb_array_elements(page.rows_json) as row_value
     where row_value -> 'alsoIn' ->> 'decision' is not null
   ),
-  4,
+  1,
   'a Company filter keeps the facet on the rows it still returns'
 );
 

@@ -2084,6 +2084,14 @@ export {
   type SourcingCardProfilesRow,
 } from "./sourcing-card-profiles.ts";
 export {
+  loadSourcingDuplicateDecisionRows,
+  sourcingDuplicateDecisionRowsMaximumResultIds,
+  type SourcingDuplicateDecisionRow,
+  type SourcingDuplicateDecisionRowsCommand,
+  type SourcingDuplicateDecisionRowsOutcome,
+  type SourcingDuplicateDecisionRowsPort,
+} from "./sourcing-duplicate-decision-rows.ts";
+export {
   loadSourcingVersionRequirementLabels,
   sourcingVersionRequirementLabelsMaximumVersionIds,
   type SourcingVersionRequirementLabels,

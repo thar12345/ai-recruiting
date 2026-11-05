@@ -3,9 +3,11 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { approvalTags, approveCandidate } from "./candidate-decision";
 import { expectHydrated } from "./hydration";
 import { seedExaCardsChat, type ExaCardRow } from "./sourcing-cards-fixture";
 import {
+  approvedText,
   candidateCard,
   cardsRegion,
   matchesHeading,
@@ -612,14 +614,26 @@ test.describe("the chat list in dark mode", () => {
   });
 });
 
+function approveButton(page: Page, name: string) {
+  return candidateCard(page, name).getByRole("button", {
+    exact: true,
+    name: decision.approve,
+  });
+}
+
 test.describe("a person another chat already found", () => {
   const shared: ExaCardRow = {
     band: "match",
     name: "Shared Person",
     slug: "shared-person",
   };
+  const decided: ExaCardRow = {
+    band: "match",
+    name: "Decided Person",
+    slug: "decided-person",
+  };
 
-  test("a person another chat already found reads Also in the chat, links there and offers no review action", async ({
+  test("a person another chat already found reads Also in the chat and is decided from here, and one already decided is left out", async ({
     page,
     syntheticSession,
   }) => {
@@ -634,15 +648,23 @@ test.describe("a person another chat already found", () => {
       fixture.memberId,
       [
         shared,
+        decided,
         { band: "match", name: "First Chat Person", slug: "first-chat" },
       ],
       { strategyId: first.id },
     );
+
+    // One person is approved in the first chat before the second one runs.
+    await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${first.id}`);
+    await expectViewedChat(page, "Fintech ICs");
+    await approveCandidate(page, approveButton(page, "Decided Person"));
+
     await seedExaCardsChat(
       fixture.roleId,
       fixture.memberId,
       [
         shared,
+        decided,
         { band: "match", name: "Second Chat Person", slug: "second-chat" },
       ],
       { strategyId: second.id },
@@ -653,12 +675,13 @@ test.describe("a person another chat already found", () => {
     await expect(cardsRegion(page, matchesHeading(2))).toBeVisible();
 
     // A run from another chat is not shown here, only what this chat's own
-    // search found.
+    // search found, and nobody it had already decided.
     await expect(candidateCard(page, "First Chat Person")).toHaveCount(0);
+    await expect(candidateCard(page, "Decided Person")).toHaveCount(0);
     await expect(candidateCard(page, "Second Chat Person")).toBeVisible();
 
-    // The person the first chat found reads where, with a link there, and the
-    // card offers nothing to decide: the decision is the Candidacy's.
+    // The undecided person the first chat found reads where, with a link
+    // there, and is decided from this card.
     const card = candidateCard(page, "Shared Person");
     await expect(card).toContainText(
       sourcing.results.alsoIn.chat
@@ -668,28 +691,42 @@ test.describe("a person another chat already found", () => {
         .replace("{decision}", sourcing.results.alsoIn.decision.pending),
     );
     await expect(
-      card.getByRole("button", { name: decision.approve }),
-    ).toHaveCount(0);
+      card.getByRole("link", { name: "“Fintech ICs”" }),
+    ).toBeVisible();
     await expect(
       card.getByRole("button", {
         name: englishMessages.Product.rejection.trigger,
       }),
-    ).toHaveCount(0);
+    ).toBeEnabled();
+    await approveCandidate(page, approveButton(page, "Shared Person"));
+    await expect(
+      card.getByText(approvedText(approvalTags.strong_trajectory)),
+    ).toBeVisible();
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
-      approvalFeedback: 0,
-      reviewActions: 0,
+      approvalFeedback: 2,
+      ready: 2,
+      reviewActions: 2,
     });
 
-    // The link lands on the chat that found them, where they can be decided.
-    await card.getByRole("link", { name: "“Fintech ICs”" }).click();
-    await expect(page).toHaveURL(new RegExp(`thread=${first.id}`, "u"));
+    // The card stays after the page renders again, with its decision.
+    await page.reload();
+    await expectViewedChat(page, "NYC sellers");
+    await expect(
+      candidateCard(page, "Shared Person").getByText(
+        approvedText(approvalTags.strong_trajectory),
+      ),
+    ).toBeVisible();
+    await expect(approveButton(page, "Shared Person")).toHaveCount(0);
+
+    // The decision is the Candidacy's: the chat that found them reads it too.
+    await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${first.id}`);
     await expectViewedChat(page, "Fintech ICs");
     await expect(
-      candidateCard(page, "Shared Person").getByRole("button", {
-        exact: true,
-        name: decision.approve,
-      }),
-    ).toBeEnabled();
-    await expect(matchesList(page).getByRole("article")).toHaveCount(2);
+      candidateCard(page, "Shared Person").getByText(
+        approvedText(approvalTags.strong_trajectory),
+      ),
+    ).toBeVisible();
+    await expect(approveButton(page, "Shared Person")).toHaveCount(0);
+    await expect(matchesList(page).getByRole("article")).toHaveCount(3);
   });
 });

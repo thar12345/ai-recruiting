@@ -136,8 +136,9 @@ export function eligibilityText(
  * PRO-327. A person this run found who already has a Candidacy on the Role.
  * The status names where that Candidacy came from -- another chat by its
  * title, or an earlier run of this same chat by its number -- and what it was
- * decided, as words, and links there. It offers no review action: the decision
- * is the Candidacy's, made once, from wherever it was surfaced.
+ * decided, as words, and links there. The decision is the Candidacy's, made
+ * once; PRO-501 lets a card offer it here while it is undecided, saved on
+ * the earlier row.
  */
 export function AlsoInStatus({
   alsoIn,

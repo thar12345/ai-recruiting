@@ -433,7 +433,12 @@ decidable in the words they were judged against.
    page and the cards route carry only the face, so a render's size follows the
    number of cards and not the size of their histories. A run that never banded
    its rows is one group of every row. A failed read of either door is
-   `unavailable` and never fails the page.
+   `unavailable` and never fails the page. When a page holds duplicates, it then
+   asks `loadSourcingDuplicateDecisionRows` which earlier row each is decided on,
+   and reads those rows' facets from their own runs. Such a card shows its
+   "Also in" line above Approve and Reject, and its decision is sent to the
+   earlier row (see [sourcing-runs.md](sourcing-runs.md)). A failure of either
+   read leaves the duplicates without controls.
 2. Show more reads the next page of one band through
    `apps/web/src/app/api/roles/[roleId]/sourcing/cards/route.ts`. Every page,
    the first and each Show more, is 25 rows, one of the sizes the results door

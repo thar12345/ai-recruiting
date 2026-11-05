@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   loadSourcingCardProfiles,
+  loadSourcingDuplicateDecisionRows,
   loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets,
   loadSourcingVersionRequirementLabels,
@@ -19,6 +20,7 @@ import {
   type SourcingCardsBand,
 } from "@/features/roles/sourcing-cards-contract";
 import {
+  toDuplicateReviewRowView,
   toSourcingResultsReviewRunView,
   toSourcingResultsView,
   type SourcingResultsPaginationView,
@@ -187,9 +189,99 @@ export async function readSourcingCardsPage(
     ok: true as const,
     pagination: view.pagination,
     review: toSourcingResultsReviewRunView(facets.run),
-    rows: view.rows,
+    rows: await withDuplicateDecisions(database, actor, {
+      roleId: input.roleId,
+      rows: view.rows,
+      runId: result.run.id,
+    }),
     run: view.run,
   });
+}
+
+/**
+ * PRO-501. A duplicate row holds no Candidacy of its own, so a person an
+ * earlier run surfaced and nobody has decided yet is decided on that earlier
+ * row: each such card takes the earlier row's review state, read from its own
+ * run through the same facets door, and its controls post there. Every fence
+ * the commands apply is the earlier run's. Once decided, the card reads the
+ * decision from the row it was stored on. A read that fails leaves the cards
+ * as they were, saying where the person was surfaced and offering no
+ * controls, rather than taking the page down.
+ */
+async function withDuplicateDecisions(
+  database: Database,
+  actor: Actor,
+  input: Readonly<{
+    roleId: string;
+    rows: readonly SourcingResultsRowView[];
+    runId: string;
+  }>,
+): Promise<readonly SourcingResultsRowView[]> {
+  const duplicates = input.rows.filter(
+    (row) => row.eligibility === "duplicate" && row.alsoIn?.runId != null,
+  );
+  if (duplicates.length === 0) return input.rows;
+  try {
+    const named = await loadSourcingDuplicateDecisionRows(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      resultIds: duplicates.map((row) => row.resultId),
+      roleId: input.roleId,
+      runId: input.runId,
+    });
+    if (named.outcome !== "loaded" || named.rows.length === 0) {
+      return input.rows;
+    }
+    const byRun = Map.groupBy(named.rows, (row) => row.decisionRunId);
+    const facetReads = await Promise.all(
+      [...byRun].map(([runId, rows]) =>
+        loadSourcingRunReviewFacets(database, {
+          actorAuthUserId: actor.authUserId,
+          actorMemberId: actor.id,
+          includeCriteria: false,
+          includeProfiles: false,
+          resultIds: rows.map((row) => row.decisionResultId),
+          roleId: input.roleId,
+          runId,
+        }),
+      ),
+    );
+    const facetsByResult = new Map(
+      facetReads.flatMap((read) =>
+        read.outcome === "loaded"
+          ? read.rows.map((facet) => [facet.resultId, facet] as const)
+          : [],
+      ),
+    );
+    const reviews = new Map(
+      named.rows.flatMap((target) => {
+        const facet = facetsByResult.get(target.decisionResultId);
+        return facet === undefined
+          ? []
+          : [
+              [
+                target.resultId,
+                toDuplicateReviewRowView(
+                  target.resultId,
+                  {
+                    resultId: target.decisionResultId,
+                    runId: target.decisionRunId,
+                  },
+                  facet,
+                ),
+              ] as const,
+            ];
+      }),
+    );
+    return Object.freeze(
+      input.rows.map((row) => {
+        const review = reviews.get(row.resultId);
+        return review === undefined ? row : Object.freeze({ ...row, review });
+      }),
+    );
+  } catch {
+    return input.rows;
+  }
 }
 
 /**

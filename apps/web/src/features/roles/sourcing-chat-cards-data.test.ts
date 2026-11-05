@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadSourcingCardProfiles: vi.fn(),
+  loadSourcingDuplicateDecisionRows: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   loadSourcingRunReviewFacets: vi.fn(),
   loadSourcingVersionRequirementLabels: vi.fn(),
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
   loadSourcingCardProfiles: mocks.loadSourcingCardProfiles,
+  loadSourcingDuplicateDecisionRows: mocks.loadSourcingDuplicateDecisionRows,
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
   loadSourcingVersionRequirementLabels:
@@ -448,6 +450,189 @@ describe("readSourcingCardsPage", () => {
         strategyId: threadId,
       }),
     ).resolves.toEqual({ ok: false, refusal: "forbidden" });
+  });
+});
+
+describe("readSourcingCardsPage duplicates (PRO-501)", () => {
+  const earlierRunId = "earlier-run-id";
+  const alsoIn = {
+    decision: "pending" as const,
+    runId: earlierRunId,
+    runNumber: 1,
+    strategyId: threadId,
+    threadNumber: 1,
+    threadTitle: null,
+  };
+  /** A page of one eligible row "a" and two duplicates "dup-1", "dup-2". */
+  function pageWithDuplicates() {
+    const result = page(["a", "dup-1", "dup-2"], "match");
+    return {
+      ...result,
+      rows: result.rows.map((row) =>
+        row.resultId === "a"
+          ? row
+          : {
+              ...row,
+              alsoIn,
+              candidacyId: null,
+              eligibility: "duplicate" as const,
+            },
+      ),
+    };
+  }
+  const read = () =>
+    readSourcingCardsPage(database as never, actor, {
+      band: "match",
+      page: 1,
+      roleId,
+      runId,
+      strategyId: threadId,
+    });
+
+  beforeEach(() => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue(pageWithDuplicates());
+    mocks.loadSourcingRunReviewFacets.mockImplementation(
+      async (_database: unknown, command: { resultIds: string[] }) => {
+        const loaded = facets(command.resultIds);
+        return {
+          ...loaded,
+          rows: loaded.rows.map((row) =>
+            row.resultId.startsWith("dup-")
+              ? {
+                  ...row,
+                  candidacyId: null,
+                  candidacyLockVersion: null,
+                  reviewable: false,
+                  reviewDisposition: "not_reviewable" as const,
+                  unavailableReason: "ineligible" as const,
+                }
+              : row,
+          ),
+        };
+      },
+    );
+  });
+
+  it("gives a duplicate the earlier row's review state and the row its decision is made on", async () => {
+    mocks.loadSourcingDuplicateDecisionRows.mockResolvedValue({
+      outcome: "loaded",
+      rows: [
+        {
+          decisionResultId: "earlier-1",
+          decisionRunId: earlierRunId,
+          resultId: "dup-1",
+        },
+      ],
+    });
+
+    const result = await read();
+
+    expect(
+      mocks.loadSourcingDuplicateDecisionRows,
+    ).toHaveBeenCalledExactlyOnceWith(database, {
+      actorAuthUserId: "auth-id",
+      actorMemberId: "member-id",
+      resultIds: ["dup-1", "dup-2"],
+      roleId,
+      runId,
+    });
+    expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+      database,
+      {
+        actorAuthUserId: "auth-id",
+        actorMemberId: "member-id",
+        includeCriteria: false,
+        includeProfiles: false,
+        resultIds: ["earlier-1"],
+        roleId,
+        runId: earlierRunId,
+      },
+    );
+    if (!result.ok) throw new Error("unreachable");
+    const [eligible, first, second] = result.rows;
+    expect(eligible?.review).toMatchObject({
+      decisionRow: null,
+      resultId: "a",
+    });
+    expect(first?.review).toMatchObject({
+      candidacyLockVersion: "0",
+      decisionRow: { resultId: "earlier-1", runId: earlierRunId },
+      resultId: "dup-1",
+      reviewDisposition: "pending",
+      reviewable: true,
+    });
+    expect(second?.review).toMatchObject({
+      decisionRow: null,
+      resultId: "dup-2",
+      reviewable: false,
+    });
+    // The run-level review state is still the run's own.
+    expect(result.review.runId).toBe(runId);
+  });
+
+  it("asks nothing more for a page with no duplicate", async () => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue(page(["a"], "match"));
+
+    await read();
+
+    expect(mocks.loadSourcingDuplicateDecisionRows).not.toHaveBeenCalled();
+    expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the duplicates undecidable when the door names none", async () => {
+    mocks.loadSourcingDuplicateDecisionRows.mockResolvedValue({
+      outcome: "loaded",
+      rows: [],
+    });
+
+    const result = await read();
+
+    expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledTimes(1);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.rows.map((row) => row.review?.decisionRow ?? null)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("offers nothing on a duplicate whose earlier run refuses the facets read", async () => {
+    mocks.loadSourcingDuplicateDecisionRows.mockResolvedValue({
+      outcome: "loaded",
+      rows: [
+        {
+          decisionResultId: "earlier-1",
+          decisionRunId: earlierRunId,
+          resultId: "dup-1",
+        },
+      ],
+    });
+    mocks.loadSourcingRunReviewFacets
+      .mockImplementationOnce(async (_database: unknown, command) =>
+        facets((command as { resultIds: string[] }).resultIds),
+      )
+      .mockResolvedValueOnce({ outcome: "run_not_found" });
+
+    const result = await read();
+
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.rows[1]?.review?.decisionRow).toBeNull();
+  });
+
+  it("keeps the page when the duplicate read fails", async () => {
+    mocks.loadSourcingDuplicateDecisionRows.mockRejectedValue(
+      new Error("database unavailable"),
+    );
+
+    const result = await read();
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.rows.map((row) => row.review?.decisionRow ?? null)).toEqual([
+      null,
+      null,
+      null,
+    ]);
   });
 });
 

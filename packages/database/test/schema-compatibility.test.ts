@@ -561,8 +561,13 @@ describe("schema compatibility", () => {
     // it for every page and the card details call it on open, so the web
     // minimum moves to it; nothing a deployed build calls changed shape, so the
     // worker minimum and the ledger floor stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261104233700");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261104233700");
+    // The pending duplicate review revision adds a web-only read the Sourcing
+    // cards call for every page that holds an undecided duplicate, so the web
+    // minimum moves to it. The results page keeps its signature and row shape
+    // and only lists fewer rows, so the worker minimum and the ledger floor
+    // stay put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261105171311");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261105171311");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

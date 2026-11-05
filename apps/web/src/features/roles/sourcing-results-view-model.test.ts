@@ -325,6 +325,7 @@ describe("candidateStatus (PRO-357)", () => {
     stored: SourcingResultsDecisionView | null = null,
   ): SourcingResultsReviewRowView => ({
     resultId,
+    decisionRow: null,
     candidacyId: null,
     profileSnapshotId: "66666666-6666-4666-8666-666666666666",
     strategyVersionId: "77777777-7777-4777-8777-777777777777",
@@ -460,6 +461,7 @@ describe("Review row helpers (PRO-370)", () => {
     overrides: Partial<SourcingResultsReviewRowView> = {},
   ): SourcingResultsReviewRowView => ({
     resultId,
+    decisionRow: null,
     candidacyId: "88888888-8888-4888-8888-888888888888",
     profileSnapshotId: "66666666-6666-4666-8666-666666666666",
     strategyVersionId: "77777777-7777-4777-8777-777777777777",

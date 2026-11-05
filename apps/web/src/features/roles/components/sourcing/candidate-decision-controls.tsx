@@ -262,10 +262,12 @@ export function CandidateDecisionControls({
   )
     return null;
 
+  // PRO-501: a duplicate is decided on the earlier row that holds its
+  // Candidacy; the save stays keyed to this card's own row.
   const common = {
     roleId,
-    runId,
-    resultId: row.resultId,
+    runId: row.decisionRow?.runId ?? runId,
+    resultId: row.decisionRow?.resultId ?? row.resultId,
     candidacyId: row.candidacyId,
     profileSnapshotId: row.profileSnapshotId,
     strategyVersionId: row.strategyVersionId,

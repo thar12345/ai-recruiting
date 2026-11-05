@@ -508,6 +508,7 @@ function databaseHandle(
     resumeMailboxSends: vi.fn(),
     loadSourcingRunReviewFacets: vi.fn(),
     loadSourcingCardProfiles: vi.fn(),
+    loadSourcingDuplicateDecisionRows: vi.fn(),
     loadSourcingVersionRequirementLabels: vi.fn(),
     loadSourcingStatus: vi.fn(),
     recordCandidateStage: vi.fn(),

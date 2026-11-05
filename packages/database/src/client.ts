@@ -45,6 +45,7 @@ import type {
   LinkedInImportRunPort,
   SourcingReviewFacetsPort,
   SourcingCardProfilesPort,
+  SourcingDuplicateDecisionRowsPort,
   SourcingVersionRequirementLabelsPort,
   SourcingStatusPort,
   CandidateStagePort,
@@ -199,6 +200,7 @@ import { createCandidateReviewRepository } from "./candidate-review-repository.t
 import { createLinkedInImportRepository } from "./linkedin-import-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
 import { createSourcingCardProfilesRepository } from "./sourcing-card-profiles-repository.ts";
+import { createSourcingDuplicateDecisionRowsRepository } from "./sourcing-duplicate-decision-rows-repository.ts";
 import { createSourcingVersionRequirementLabelsRepository } from "./sourcing-version-requirement-labels-repository.ts";
 import { type SourcingExaRunStore } from "./sourcing-exa-run-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
@@ -400,6 +402,7 @@ export interface Database
     CandidateReviewPort,
     SourcingReviewFacetsPort,
     SourcingCardProfilesPort,
+    SourcingDuplicateDecisionRowsPort,
     SourcingVersionRequirementLabelsPort,
     SourcingStatusPort,
     CandidateStagePort,
@@ -870,6 +873,11 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const sourcingDuplicateDecisionRows =
+    createSourcingDuplicateDecisionRowsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
   const sourcingVersionRequirementLabels =
     createSourcingVersionRequirementLabelsRepository(
       executeMemberAccessQuery,
@@ -3740,6 +3748,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return sourcingCardProfiles.loadSourcingCardProfiles(...arguments_);
+    },
+    loadSourcingDuplicateDecisionRows: async (
+      ...arguments_: Parameters<
+        SourcingDuplicateDecisionRowsPort["loadSourcingDuplicateDecisionRows"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingDuplicateDecisionRows.loadSourcingDuplicateDecisionRows(
+        ...arguments_,
+      );
     },
     loadSourcingVersionRequirementLabels: async (
       ...arguments_: Parameters<
