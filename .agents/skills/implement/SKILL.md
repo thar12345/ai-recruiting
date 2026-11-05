@@ -1,6 +1,6 @@
 ---
-name: implementing-a-linear-project
-description: "Delivers every ticket of a Linear project, or one Linear issue, as a validated pull request in dependency order, with a planner and an implementer agent per ticket, and never merges. Use when the user runs /implementing-a-linear-project with a project link, a project name or an issue id such as PRO-123, or asks to implement, ship or work through all the tickets in a Linear project."
+name: implement
+description: "Delivers every ticket of a Linear project, or one Linear issue, as a validated pull request in dependency order, with a planner and an implementer agent per ticket, and never merges. Use when the user runs /implement with a project link, a project name or an issue id such as PRO-123, or asks to implement, ship or work through all the tickets in a Linear project."
 ---
 
 # Implementing a Linear project
