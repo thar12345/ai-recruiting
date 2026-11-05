@@ -437,6 +437,19 @@ head and the two runtime minimums move with this feature.
   `suppressed`, not taken over. A person a kept search also found, one past
   `surfaced` and one no search refers to stay duplicates. A duplicate's "also in" facet skips stopped runs when it names the
   run that opened the Candidacy.
+- The results page leaves out a duplicate whose Candidacy had already left
+  `surfaced` when the row was written, and does not count it among the run's
+  Matches and Near misses (`private.sourcing_duplicate_decided_before_found`).
+  A duplicate decided at or after that stays listed with its decision.
+- A duplicate holds no Candidacy, so it is decided on another row.
+  `private.load_sourcing_duplicate_decision_rows`, through
+  `packages/application/src/sourcing-duplicate-decision-rows.ts`, names that
+  row for each duplicate of a run: while the Candidacy is `surfaced`, its
+  `eligible` `pending` or `skipped` row on a kept, unsuperseded run of the Role;
+  once decided, the row the latest decision was stored on. The door is web-only,
+  has the facets door's scope checks and writes nothing. The web reads that
+  row's facets from its own run and sends Approve and Reject there, so every
+  fence is that run's.
 
 ## Stopping a run
 

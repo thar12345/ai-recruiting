@@ -68,6 +68,7 @@ const reviewRowSchema = z.strictObject({
     .nullable(),
   criteria: z.array(criterionSchema).max(100),
   decision: decisionSchema.nullable(),
+  decisionRow: z.strictObject({ resultId: uuid, runId: uuid }).nullable(),
   // Always null on a card page, which reads no profile. Kept nullable only
   // because the client tests of the cards component still build rows with a
   // saved profile and send them through this schema.

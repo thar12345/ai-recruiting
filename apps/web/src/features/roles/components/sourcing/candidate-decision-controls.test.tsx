@@ -47,6 +47,7 @@ const reasons = Object.freeze({
 });
 const reviewable: SourcingResultsReviewRowView = Object.freeze({
   resultId: "33333333-3333-4333-8333-333333333333",
+  decisionRow: null,
   candidacyId: "44444444-4444-4444-8444-444444444444",
   profileSnapshotId: "55555555-5555-4555-8555-555555555555",
   strategyVersionId: "66666666-6666-4666-8666-666666666666",
@@ -209,6 +210,33 @@ describe("CandidateDecisionControls", () => {
     expect(JSON.parse(String(submission(0).criterionCorrections))).toEqual(
       drafts,
     );
+  });
+
+  it("posts a duplicate's decision to the earlier row it is made on, and keeps it on this card (PRO-501)", async () => {
+    mocks.approve.mockResolvedValue({
+      status: "success",
+      decision: approvedDecision,
+    });
+    const onConfirm = vi.fn();
+    const duplicate: SourcingResultsReviewRowView = {
+      ...reviewable,
+      decisionRow: {
+        resultId: "99999999-9999-4999-8999-999999999990",
+        runId: "99999999-9999-4999-8999-99999999999a",
+      },
+    };
+    render(duplicate, onConfirm);
+    await clickApprove();
+
+    expect(submission(0)).toMatchObject({
+      candidacyId: reviewable.candidacyId,
+      resultId: "99999999-9999-4999-8999-999999999990",
+      runId: "99999999-9999-4999-8999-99999999999a",
+    });
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(reviewable.resultId);
+    expect(
+      screen.getByText("Approved · Strong trajectory · in the Ready pool"),
+    ).toBeVisible();
   });
 
   it("offers the same controls on a skipped row, which reads as undecided", () => {

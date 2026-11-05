@@ -755,6 +755,53 @@ describe("CandidateCard", () => {
     ).toBeInTheDocument();
   });
 
+  it("decides an undecided duplicate on the earlier row and still says where it was surfaced (PRO-501)", async () => {
+    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    renderWithIntl(
+      <Harness
+        row={{
+          ...riverRow,
+          alsoIn: {
+            decision: "pending",
+            runId: "44444444-4444-4444-8444-444444444444",
+            runNumber: 1,
+            strategyId: "88888888-8888-4888-8888-888888888888",
+            threadNumber: 2,
+            threadTitle: "Fintech SDRs",
+          },
+          candidacyId: null,
+          eligibility: "duplicate",
+          review: reviewRow(row.resultId, {
+            decisionRow: {
+              resultId: "99999999-9999-4999-8999-999999999990",
+              runId: "44444444-4444-4444-8444-444444444444",
+            },
+          }),
+        }}
+      />,
+    );
+    const card = within(article());
+    expect(card.getByText(/· Pending$/u)).toBeVisible();
+    expect(card.getByRole("link", { name: "“Fintech SDRs”" })).toBeVisible();
+
+    await approveThroughDialog(card.getByRole("button", { name: "Approve" }));
+
+    expect(
+      Object.fromEntries(
+        (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+      ),
+    ).toMatchObject({
+      resultId: "99999999-9999-4999-8999-999999999990",
+      runId: "44444444-4444-4444-8444-444444444444",
+    });
+    expect(
+      card.getByText("Approved · Strong trajectory · in the Ready pool"),
+    ).toBeInTheDocument();
+    // Once decided the Also-in line gives way to the decision.
+    expect(card.queryByText(/· Pending$/u)).toBeNull();
+    expect(card.getByRole("status")).toHaveFocus();
+  });
+
   it.each([
     ["a review facet", reviewRow(row.resultId), true],
     ["no review facet", null, false],

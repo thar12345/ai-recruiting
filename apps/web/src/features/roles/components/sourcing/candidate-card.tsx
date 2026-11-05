@@ -317,7 +317,28 @@ export function CandidateCard({
   // appear only where the commands would accept them. A row with no control
   // still says where it stands, so the footer is never empty.
   const status = candidateStatus(row, saves.decisionFor(row.resultId));
-  const footer =
+  const statusLine = (
+    <p className="flex items-start gap-2 type-body">
+      <span className="mt-0.5">
+        <CandidateStatusIcon status={status} />
+      </span>
+      <span className="min-w-0 break-words">
+        <CandidateStatus
+          fullyScored={row.fullyScored}
+          roleId={roleId}
+          runStatus={run.status}
+          status={status}
+          t={t}
+          threadId={threadId}
+        />
+      </span>
+    </p>
+  );
+  // PRO-501: an undecided person an earlier run surfaced is decided here, and
+  // until then the card still says where they were first surfaced. The
+  // wrapper does not depend on the decision, so the controls keep their place
+  // (and focus) when it lands.
+  const controls =
     row.review !== null && decisionControlsShown(review, row) ? (
       <CandidateDecisionControls
         corrections={criterionCorrections.draftsOf(row)}
@@ -328,22 +349,17 @@ export function CandidateCard({
         runId={run.id}
         threadId={threadId}
       />
+    ) : null;
+  const footer =
+    controls === null ? (
+      statusLine
+    ) : row.review?.decisionRow != null ? (
+      <div className="flex w-full min-w-0 flex-col gap-2">
+        {status.kind === "also_in" ? statusLine : null}
+        {controls}
+      </div>
     ) : (
-      <p className="flex items-start gap-2 type-body">
-        <span className="mt-0.5">
-          <CandidateStatusIcon status={status} />
-        </span>
-        <span className="min-w-0 break-words">
-          <CandidateStatus
-            fullyScored={row.fullyScored}
-            roleId={roleId}
-            runStatus={run.status}
-            status={status}
-            t={t}
-            threadId={threadId}
-          />
-        </span>
-      </p>
+      controls
     );
 
   return (

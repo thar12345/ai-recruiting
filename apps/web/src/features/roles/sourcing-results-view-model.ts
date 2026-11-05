@@ -62,6 +62,12 @@ export type SourcingResultsCriterionView = Readonly<{
   }> | null;
 }>;
 
+/** PRO-501. The row of another run a duplicate's decision is made on. */
+export type SourcingResultsDecisionRowView = Readonly<{
+  runId: string;
+  resultId: string;
+}>;
+
 /** PRO-329. One row's review state, read beside the results page: the fence
  * operands the commands check, whether the row can be decided and, when not,
  * the closed reason, and the stored decision. `profile` is null unless the
@@ -69,6 +75,11 @@ export type SourcingResultsCriterionView = Readonly<{
  * its profile when its details open. */
 export type SourcingResultsReviewRowView = Readonly<{
   resultId: string;
+  /** PRO-501. Null when the row is decided on itself. On a duplicate, the
+   * earlier row its decision is made on, or was stored on: every other field
+   * is then that row's review state, read from its own run, and `resultId`
+   * stays this row's so the card keeps its own place. */
+  decisionRow: SourcingResultsDecisionRowView | null;
   candidacyId: string | null;
   profileSnapshotId: string;
   strategyVersionId: string;
@@ -137,6 +148,7 @@ export function toSourcingResultsReviewRowView(
 ): SourcingResultsReviewRowView {
   return Object.freeze({
     resultId: row.resultId,
+    decisionRow: null,
     candidacyId: row.candidacyId,
     profileSnapshotId: row.profileSnapshotId,
     strategyVersionId: row.strategyVersionId,
@@ -159,6 +171,24 @@ export function toSourcingResultsReviewRowView(
     criteria: Object.freeze(
       (row.criteria ?? []).map(toSourcingResultsCriterionView),
     ),
+  });
+}
+
+/** PRO-501. A duplicate row's review state, read from the earlier row its
+ * decision is made on. The commands are sent there, so the earlier run's
+ * fences decide whether the controls show. */
+export function toDuplicateReviewRowView(
+  resultId: string,
+  decisionRow: SourcingResultsDecisionRowView,
+  facet: SourcingReviewFacetsRow,
+): SourcingResultsReviewRowView {
+  return Object.freeze({
+    ...toSourcingResultsReviewRowView(facet),
+    resultId,
+    decisionRow: Object.freeze({
+      runId: decisionRow.runId,
+      resultId: decisionRow.resultId,
+    }),
   });
 }
 

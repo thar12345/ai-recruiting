@@ -24,6 +24,10 @@ export {
   type SourcingCardProfilesQueryExecutor,
 } from "./sourcing-card-profiles-repository.ts";
 export {
+  createSourcingDuplicateDecisionRowsRepository,
+  type SourcingDuplicateDecisionRowsQueryExecutor,
+} from "./sourcing-duplicate-decision-rows-repository.ts";
+export {
   createSourcingVersionRequirementLabelsRepository,
   type SourcingVersionRequirementLabelsQueryExecutor,
 } from "./sourcing-version-requirement-labels-repository.ts";
