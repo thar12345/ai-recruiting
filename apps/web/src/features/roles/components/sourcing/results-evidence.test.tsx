@@ -15,6 +15,7 @@ import {
   ChecklistEvidenceList,
   eligibilityText,
   reasonText,
+  statusIsScoring,
   tenureText,
   tierText,
   trajectoryText,
@@ -101,9 +102,11 @@ describe("AlsoInStatus", () => {
 });
 
 function Status({
+  fullyScored = true,
   runStatus = "completed",
   status,
 }: Readonly<{
+  fullyScored?: boolean;
   runStatus?: string;
   status: SourcingCandidateStatusView;
 }>) {
@@ -111,7 +114,7 @@ function Status({
   return (
     <p data-testid="status">
       <CandidateStatus
-        fullyScored
+        fullyScored={fullyScored}
         roleId={roleId}
         runStatus={runStatus}
         status={status}
@@ -183,9 +186,14 @@ describe("a candidate still awaiting the judge", () => {
       );
       expect(screen.getByRole("listitem")).toHaveTextContent("Scoring…");
       expect(screen.getByTestId("status")).toHaveTextContent("Scoring…");
-      expect(
-        container.querySelector("svg.lucide-loader-circle"),
-      ).not.toBeNull();
+      const loaders = container.querySelectorAll("svg.lucide-loader-circle");
+      expect(loaders).toHaveLength(1);
+      for (const loader of loaders) {
+        expect(loader).toHaveClass(
+          "animate-spin",
+          "motion-reduce:animate-none",
+        );
+      }
     },
   );
 
@@ -208,8 +216,30 @@ describe("a candidate still awaiting the judge", () => {
         "Scoring incomplete",
       );
       expect(container.querySelector("svg.lucide-loader-circle")).toBeNull();
+      expect(container.querySelector(".animate-spin")).toBeNull();
     },
   );
+
+  it("spins the loader of a requirement awaiting its verdict while the run is evaluating", () => {
+    const pending = {
+      closeness: null,
+      evidence: emptyDetail,
+      id: "attribute",
+      judgement: null,
+      status: "pending_judgement" as const,
+    };
+    const { container } = renderWithIntl(
+      <Evidence
+        form="list"
+        row={checklistRow([pending])}
+        runStatus="evaluating"
+      />,
+    );
+    expect(container.querySelector("svg.lucide-loader-circle")).toHaveClass(
+      "animate-spin",
+      "motion-reduce:animate-none",
+    );
+  });
 
   it("reads a requirement awaiting its verdict as Not judged, with the static icon, once the run ended", () => {
     const pending = {
@@ -226,6 +256,7 @@ describe("a candidate still awaiting the judge", () => {
       "Attribute · Not judged",
     );
     expect(container.querySelector("svg.lucide-loader-circle")).toBeNull();
+    expect(container.querySelector(".animate-spin")).toBeNull();
   });
 });
 
@@ -798,5 +829,91 @@ describe("CandidateStatusIcon (PRO-370)", () => {
       "aria-hidden",
       "true",
     );
+  });
+
+  it("spins a loader instead of the alert icon while the line beside it reads Scoring…", () => {
+    const { container } = renderWithIntl(
+      <CandidateStatusIcon
+        scoring
+        status={{ kind: "eligibility", eligibility: "awaiting_judgement" }}
+      />,
+    );
+    const loader = container.querySelector("svg.lucide-loader-circle");
+    expect(loader).toHaveClass("animate-spin", "motion-reduce:animate-none");
+    expect(loader).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelector("svg.lucide-circle-alert")).toBeNull();
+  });
+
+  it("keeps the alert icon, still, when the status is not scoring", () => {
+    const { container } = renderWithIntl(
+      <CandidateStatusIcon
+        status={{ kind: "eligibility", eligibility: "awaiting_judgement" }}
+      />,
+    );
+    expect(container.querySelector("svg.lucide-circle-alert")).not.toBeNull();
+    expect(container.querySelector(".animate-spin")).toBeNull();
+  });
+});
+
+describe("statusIsScoring", () => {
+  const awaitingStatus: SourcingCandidateStatusView = {
+    kind: "eligibility",
+    eligibility: "awaiting_judgement",
+  };
+  const eligibleStatus: SourcingCandidateStatusView = {
+    kind: "eligibility",
+    eligibility: "eligible",
+  };
+
+  it.each([
+    ["queued", true],
+    ["running", true],
+    ["evaluating", true],
+    ["partially_completed", true],
+    ["failed", false],
+    ["cancelled", false],
+    ["completed", false],
+  ])(
+    "reads an awaiting row in a %s run as scoring: %s",
+    (runStatus, expected) => {
+      expect(statusIsScoring(awaitingStatus, runStatus, false)).toBe(expected);
+    },
+  );
+
+  it("reads an eligible row as scoring only while evaluating and not fully scored", () => {
+    expect(statusIsScoring(eligibleStatus, "evaluating", false)).toBe(true);
+    expect(statusIsScoring(eligibleStatus, "evaluating", true)).toBe(false);
+    expect(statusIsScoring(eligibleStatus, "completed", false)).toBe(false);
+    expect(statusIsScoring(eligibleStatus, "failed", false)).toBe(false);
+  });
+
+  it.each([
+    { kind: "approved", reasonText: null },
+    { kind: "rejected", reasonText: null },
+    { kind: "undecided_eligible" },
+    { kind: "also_in", alsoIn: alsoIn("approved") },
+    { kind: "eligibility", eligibility: "suppressed" },
+  ] as const)("does not read %j as scoring", (status) => {
+    expect(statusIsScoring(status, "evaluating", false)).toBe(false);
+  });
+
+  it("agrees with the words CandidateStatus shows", () => {
+    for (const runStatus of ["queued", "evaluating", "failed", "completed"]) {
+      for (const fullyScored of [false, true]) {
+        for (const status of [awaitingStatus, eligibleStatus]) {
+          const { unmount } = renderWithIntl(
+            <Status
+              fullyScored={fullyScored}
+              runStatus={runStatus}
+              status={status}
+            />,
+          );
+          expect(statusIsScoring(status, runStatus, fullyScored)).toBe(
+            screen.getByTestId("status").textContent === "Scoring…",
+          );
+          unmount();
+        }
+      }
+    }
   });
 });
