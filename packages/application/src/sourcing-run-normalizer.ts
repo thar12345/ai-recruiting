@@ -1,4 +1,5 @@
 import {
+  findPersonalDataMatches,
   isEmployerIdentityDomain,
   normalizeCompanyWebsiteDomain,
   normalizeSuppressionLinkedInUrl,
@@ -616,6 +617,43 @@ function readExaPhotoUrl(value: string | null): string | null {
   return new URL(photoUrl).hostname === "static.licdn.com" ? null : photoUrl;
 }
 
+/** A single plain preamble line belongs to the named profile. Section bodies
+ * and ambiguous preambles are not headlines. With no headline, the current
+ * structured role supplies a display line; past roles never do. */
+function readExaHeadline(
+  markdown: string | null,
+  fullName: string,
+  currentTitle: string | null,
+  currentCompanyName: string | null,
+): string | null {
+  const lines = (markdown ?? "")
+    .trim()
+    .split(/\r\n|\r|\n/u)
+    .map((line) => line.trim());
+  if (lines[0] === `# ${fullName}`) {
+    const section = lines.findIndex(
+      (line, index) => index > 0 && /^#{1,6}\s/u.test(line),
+    );
+    const preamble = section < 0 ? [] : lines.slice(1, section).filter(Boolean);
+    const headline = preamble.length === 1 ? preamble[0] : undefined;
+    if (
+      headline &&
+      headline.length <= maxHeadlineLength &&
+      readString(headline, maxHeadlineLength) === headline &&
+      !/[\[\]<>*`\u0000-\u001f]/u.test(headline) &&
+      !/www\./iu.test(headline) &&
+      findPersonalDataMatches(headline).length === 0
+    )
+      return headline;
+  }
+  if (currentTitle === null) return null;
+  const combined =
+    currentCompanyName === null
+      ? currentTitle
+      : `${currentTitle} at ${currentCompanyName}`;
+  return combined.length <= maxHeadlineLength ? combined : currentTitle;
+}
+
 export async function normalizeExaSearchRow(
   raw: ExaSourcingRunSearchRow,
   providerRank: number,
@@ -669,6 +707,12 @@ export async function normalizeExaSearchRow(
   const selectedCurrent = selectCurrentExaEntry(currentEmployment);
   const currentTitle = selectedCurrent?.title ?? null;
   const currentCompanyName = selectedCurrent?.employerName ?? null;
+  const headline = readExaHeadline(
+    raw.text,
+    fullName,
+    currentTitle,
+    currentCompanyName,
+  );
 
   const names = resolveCandidateNames({
     firstName: readString(entity.firstName, maxNameFieldLength),
@@ -694,6 +738,7 @@ export async function normalizeExaSearchRow(
     exaPersonId,
     firstName: names.firstName,
     fullName,
+    ...(headline === null ? {} : { headline }),
     linkedinUrl,
     location: readString(entity.location, maxLocationLength),
     observedAt: readExaObservedAt(raw.publishedDate),
@@ -712,7 +757,7 @@ export async function normalizeExaSearchRow(
     currentTitle,
     firstName: names.firstName,
     fullName,
-    headline: null,
+    headline,
     lastName: names.lastName,
     linkedinUrl,
     photoUrl,

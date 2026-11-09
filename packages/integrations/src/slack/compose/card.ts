@@ -100,15 +100,19 @@ function linkAddress(url: string): string {
 }
 
 function formatSubmissionNote(note: string): string {
+  // Members paste both ordinary Markdown and Slack mrkdwn. Normalize paired
+  // double asterisks while retaining Slack's single-asterisk bold markers.
+  const inline = (text: string) =>
+    escapeMarkdown(text).replace(/(?<!\*)\*\*([^*\n]+)\*\*(?!\*)/gu, "*$1*");
   return note
     .split("\n")
     .map((line) => {
       const trimmed = line.trim();
       if (/^#{1,3}\s+/u.test(trimmed))
-        return bold(trimmed.replace(/^#{1,3}\s+/u, ""));
+        return `*${inline(trimmed.replace(/^#{1,3}\s+/u, "")).replace(/\*([^*]+)\*/gu, "$1")}*`;
       if (/^[-•]\s+/u.test(trimmed))
-        return `• ${escapeMarkdown(trimmed.replace(/^[-•]\s+/u, ""))}`;
-      return escapeMarkdown(line);
+        return `• ${inline(trimmed.replace(/^[-•]\s+/u, ""))}`;
+      return inline(line);
     })
     .join("\n");
 }

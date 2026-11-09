@@ -102,9 +102,10 @@ Rate and credit handling in code:
   dead-letters mismatches.
 - JD extraction: URL policy, DNS-pinned destination policy, bounded decompression.
 - Slack image check: `packages/integrations/src/slack/image-check/index.ts` reads
-  only the status and type of a Submit card image over the JD extraction transport,
-  pinned to a public address. It returns `accepted`, `refused` or `unverified`
-  and reads no body.
+  the status and type over the JD extraction transport, pinned to a public address.
+  For a missing or generic binary type, it retains at most eight bytes to recognize
+  PNG, JPEG or GIF signatures. It returns `accepted`, `refused` or `unverified`;
+  an interrupted read is unverified, and Slack's independent fetch can still fail.
 - Environment: Zod schemas in `packages/config/src/internal/runtime-env.ts`. Gates
   accept the exact literal `1`. Placeholder secrets are rejected outside local.
 

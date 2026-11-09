@@ -451,7 +451,7 @@ function decodeCandidateReviewProfileV5(
   );
   return Object.freeze({
     fullName,
-    headline: null,
+    headline: text(value.headline, 500),
     currentTitle: text(value.currentTitle, 300),
     currentCompanyName: text(value.currentCompanyName, 300),
     location: text(value.location, 300),

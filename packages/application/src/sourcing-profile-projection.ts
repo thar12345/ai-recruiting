@@ -9,7 +9,7 @@ import type { PartialCalendarDate } from "@provena/domain";
  *
  * A v5 (Exa) snapshot projects to the same bytes as a v4 one with the same
  * fields: it has no numeric company ids (`companyId` is null, as for a v4
- * entry without one), no headline, and school years read as year dates.
+ * entry without one), no model-visible headline, and school years read as year dates.
  *
  * The profile judge reads `toJudgeProfile` instead, which adds to these bytes;
  * this function's own output is unchanged by that and must stay so for
@@ -21,7 +21,9 @@ export function toModelPreviewSample(
     currentCompanyName: text(profileJson.currentCompanyName, 300),
     currentEmployment: employment(profileJson.currentEmployment),
     currentTitle: text(profileJson.currentTitle, 300),
-    headline: text(profileJson.headline, 500),
+    // Exa's display headline is not part of the versioned judge projection.
+    headline:
+      profileJson.schemaVersion === 5 ? null : text(profileJson.headline, 500),
     location: text(profileJson.location, 300),
     pastEmployment: employment(profileJson.pastEmployment),
     schools: education(profileJson.schools),

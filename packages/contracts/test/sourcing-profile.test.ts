@@ -322,6 +322,19 @@ describe("sourcingProfileV5Schema (Exa people search)", () => {
     expect(parsed.schools[0]?.degree).toBe("BS Computer Science");
   });
 
+  it("keeps an optional display headline and refuses blank or oversized values", () => {
+    expect(
+      sourcingProfileV5Schema.parse(baseV5({ headline: "Growth at Example" }))
+        .headline,
+    ).toBe("Growth at Example");
+    expect(sourcingProfileV5Schema.parse(baseV5()).headline).toBeUndefined();
+    for (const headline of ["", "x".repeat(501), null, 7]) {
+      expect(
+        sourcingProfileV5Schema.safeParse(baseV5({ headline })).success,
+      ).toBe(false);
+    }
+  });
+
   it("carries an optional bounded profile text, and refuses an empty or oversized one", () => {
     expect(
       sourcingProfileV5Schema.parse(baseV5({ profileText: "## About\nText." }))

@@ -147,6 +147,17 @@ describe("decodeCandidateReviewProfile", () => {
     });
   });
 
+  it("shows a saved v5 headline and still reads older snapshots without one", () => {
+    const profile = { schemaVersion: 5, fullName: "Avery Quillfeather" };
+    expect(
+      decodeCandidateReviewProfile(5, {
+        ...profile,
+        headline: "Growth at Example",
+      })?.headline,
+    ).toBe("Growth at Example");
+    expect(decodeCandidateReviewProfile(5, profile)?.headline).toBeNull();
+  });
+
   it("shows a v5 profile's photo, and only over https", () => {
     const stored = {
       schemaVersion: 5,

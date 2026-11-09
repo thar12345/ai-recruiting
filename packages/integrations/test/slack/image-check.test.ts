@@ -5,6 +5,8 @@ vi.mock("server-only", () => ({}));
 import { createSlackImageChecker } from "../../src/slack/image-check/index.ts";
 
 type Answer = Readonly<{
+  body?: AsyncIterable<Uint8Array>;
+  chunks?: readonly Uint8Array[];
   headers?: Readonly<Record<string, string>>;
   statusCode: number;
 }>;
@@ -36,7 +38,11 @@ function checker(
         throw answer ?? new Error("unexpected request");
       }
       return {
-        body: (async function* () {})(),
+        body:
+          answer.body ??
+          (async function* () {
+            for (const chunk of answer.chunks ?? []) yield chunk;
+          })(),
         close: () => closed.push(url.href),
         connectedAddress: publicAddress.address,
         headers: answer.headers ?? {},
@@ -55,6 +61,91 @@ function checker(
 const png = { "content-type": "image/png" };
 
 describe("createSlackImageChecker", () => {
+  it("stops after the bounded signature and always closes the response", async () => {
+    const readRemainder = vi.fn();
+    const { check, closed } = checker({
+      "https://images.example.test/a": {
+        body: (async function* () {
+          yield new TextEncoder().encode("notimage");
+          readRemainder();
+          yield new Uint8Array(1024);
+        })(),
+        headers: { "content-type": "application/octet-stream" },
+        statusCode: 200,
+      },
+    });
+    await expect(check("https://images.example.test/a")).resolves.toBe(
+      "refused",
+    );
+    expect(readRemainder).not.toHaveBeenCalled();
+    expect(closed).toEqual(["https://images.example.test/a"]);
+  });
+
+  it("reports a body read failure as unverified and closes the response", async () => {
+    const { check, closed } = checker({
+      "https://images.example.test/a": {
+        body: (async function* () {
+          yield Uint8Array.of(0xff);
+          throw new Error("connection lost");
+        })(),
+        headers: { "content-type": "binary/octet-stream" },
+        statusCode: 200,
+      },
+    });
+    await expect(check("https://images.example.test/a")).resolves.toBe(
+      "unverified",
+    );
+    expect(closed).toEqual(["https://images.example.test/a"]);
+  });
+  it.each(["binary/octet-stream", "application/octet-stream", undefined])(
+    "accepts a JPEG served as %s, including a signature split across chunks",
+    async (type) => {
+      const { check, closed } = checker({
+        "https://images.example.test/photo.jpg": {
+          chunks: [Uint8Array.of(0xff), Uint8Array.of(0xd8, 0xff, 0xe0)],
+          headers: type === undefined ? {} : { "content-type": type },
+          statusCode: 200,
+        },
+      });
+      await expect(
+        check("https://images.example.test/photo.jpg"),
+      ).resolves.toBe("accepted");
+      expect(closed).toEqual(["https://images.example.test/photo.jpg"]);
+    },
+  );
+
+  it.each([
+    ["PNG", Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)],
+    ["GIF87a", new TextEncoder().encode("GIF87a")],
+    ["GIF89a", new TextEncoder().encode("GIF89a")],
+  ])("accepts %s bytes with a generic content type", async (_name, bytes) => {
+    const { check } = checker({
+      "https://images.example.test/a": {
+        chunks: [bytes],
+        headers: { "content-type": "application/octet-stream" },
+        statusCode: 200,
+      },
+    });
+    await expect(check("https://images.example.test/a")).resolves.toBe(
+      "accepted",
+    );
+  });
+
+  it.each(["<html>not a photo</html>", "<svg></svg>", "GIF89", ""])(
+    "refuses an unsupported or incomplete binary body (%s)",
+    async (body) => {
+      const { check } = checker({
+        "https://images.example.test/a.jpg": {
+          chunks: [new TextEncoder().encode(body)],
+          headers: { "content-type": "binary/octet-stream" },
+          statusCode: 200,
+        },
+      });
+      await expect(check("https://images.example.test/a.jpg")).resolves.toBe(
+        "refused",
+      );
+    },
+  );
   it.each([
     ["a PNG", png],
     ["a JPEG with a charset", { "content-type": "image/jpeg; charset=binary" }],

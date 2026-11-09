@@ -380,6 +380,31 @@ describe("private reply names", () => {
 });
 
 describe("scannable Slack submissions", () => {
+  it("formats pasted Markdown bold and headings as Slack bold in every card state", () => {
+    const input = {
+      ...card,
+      note: "**Background**\n- **Growth:** Built the team.\n\n# Green flags\n• *Ownership:* Led launches.\n**<@everyone> & <script>**",
+    };
+    const messages = [
+      composeSubmissionCard(input, reference),
+      composeDecidedCard(input, {
+        kind: "approve",
+        byUserId: "UCLIENT",
+        decidedOn: "14 Oct",
+        reasonLabels: [],
+      }),
+      composeWithdrawnCard(input, "14 Oct"),
+    ];
+    for (const message of messages) {
+      expect(message.blocks).toContainEqual({
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: "*Background*\n• *Growth:* Built the team.\n\n*Green flags*\n• *Ownership:* Led launches.\n*&lt;@everyone&gt; &amp; &lt;script&gt;*",
+        },
+      });
+    }
+  });
   it("uses the frozen headshot and employer logo on every card state", () => {
     const presentation = {
       version: 2 as const,

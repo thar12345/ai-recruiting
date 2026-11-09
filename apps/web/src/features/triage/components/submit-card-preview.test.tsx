@@ -83,6 +83,37 @@ function cardMessage() {
 }
 
 describe("SubmitCardPreview", () => {
+  it("renders pasted Markdown headings and bullet labels in bold", () => {
+    renderPreview({
+      note: "**Background**\n- **Growth:** Built the team.\n\n# Green flags\n• *Ownership:* Led launches.",
+    });
+    const message = within(cardMessage());
+    for (const text of ["Background", "Growth:", "Green flags", "Ownership:"]) {
+      expect(message.getByText(text).tagName).toBe("STRONG");
+    }
+    expect(cardMessage()).not.toHaveTextContent("**");
+  });
+
+  it("keeps the photo when the source has no headline or employer logo", () => {
+    renderPreview({
+      state: loaded({
+        card: {
+          ...card,
+          presentation: {
+            ...card.presentation,
+            employerLogoUrl: null,
+            employerName: null,
+          },
+        },
+      }),
+    });
+    expect(
+      screen.getByRole("img", { name: "Photo of Dana Fox" }),
+    ).toBeVisible();
+    expect(within(cardMessage()).getAllByRole("img")).toHaveLength(1);
+    expect(screen.queryByText(copy.imagesDropped)).toBeNull();
+    expect(screen.queryByRole("button", { name: copy.removeLogo })).toBeNull();
+  });
   it("draws the card as a Provena app message with its facts", () => {
     renderPreview();
     const message = cardMessage();

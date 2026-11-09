@@ -324,7 +324,7 @@ export type SourcingProfileV4 = z.infer<typeof sourcingProfileV4Schema>;
  * v5 (PRO-481): a profile read from Exa people search, built field by field
  * from the provider's structured entity. Employers carry the provider's own
  * text company id; schools carry the degree text and plain years; there is no
- * photo or headline and no collection evidence, because Exa returns each
+ * collection evidence, because Exa returns each
  * entity whole. `exaPersonId` is the provider's stable person id,
  * `linkedinUrl` the canonical lowercase `https://www.linkedin.com/in/<slug>`
  * form that suppression also uses, and `observedAt` the provider's last-crawl
@@ -370,6 +370,7 @@ export const sourcingProfileV5Schema = z
     exaPersonId: z.string().min(1).max(200),
     firstName: z.string().min(1).max(300).nullable(),
     fullName: z.string().min(1).max(300),
+    headline: z.string().min(1).max(500).optional(),
     linkedinUrl: z
       .string()
       .regex(/^https:\/\/www\.linkedin\.com\/in\/[\p{Ll}\p{N}_-]{1,200}$/u),

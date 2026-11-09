@@ -483,10 +483,12 @@ decidable in the words they were judged against.
    with the previous search is read-only for messages, and its cards still accept
    Approve and Reject, so the people it left undecided are not stranded.
 
-`decodeCandidateReviewProfile` reads profile versions 1 to 5. A v5 snapshot (Exa)
-has no headline, school years as year-precision dates and no collection
-evidence, because the provider returns each entity whole. Its photo is the
-result's image, left out when that is LinkedIn's shared silhouette.
+`decodeCandidateReviewProfile` reads profile versions 1 to 5. An Exa snapshot
+keeps a single plain headline under its matching name heading, or a display line
+from its current title and employer, when available. It participates in the
+snapshot checksum but stays out of model projections. School years have year
+precision; collection evidence is absent because the provider returns each entity
+whole. The photo is the result's image, excluding LinkedIn's shared silhouette.
 
 ## Invariants
 

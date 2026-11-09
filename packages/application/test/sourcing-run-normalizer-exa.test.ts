@@ -63,6 +63,58 @@ async function accepted(raw: ExaSourcingRunSearchRow, rank = 1) {
 }
 
 describe("normalizeExaSearchRow", () => {
+  it("keeps a plain headline from the named profile preamble, including profiles without current employment", async () => {
+    const normalized = await accepted(
+      row({
+        entity: entity({ workHistory: [] }),
+        text: "# Avery Quillfeather\n\nConsumer | Tech\n\n## About\nBuilds products.",
+      }),
+    );
+    expect(normalized.headline).toBe("Consumer | Tech");
+    expect(normalized.profileJson).toMatchObject({
+      headline: "Consumer | Tech",
+    });
+    expect(normalized.currentCompanyName).toBeNull();
+    expect(normalized.currentTitle).toBeNull();
+  });
+
+  it("uses the current title and employer when the profile has no headline", async () => {
+    expect((await accepted(row())).headline).toBe(
+      "Senior SDR at Northwind Synthetic",
+    );
+  });
+
+  it("does not present another person's text, sections, multiple preamble lines, or a past job as the headline", async () => {
+    for (const text of [
+      "# Someone Else\n\nFounder\n\n## About\nText",
+      "# Avery Quillfeather\n\n## About\nFounder",
+      "# Avery Quillfeather\n\nFirst line\nSecond line\n\n## About\nText",
+      "# Avery Quillfeather\n\n[Website](https://example.test)\n\n## About\nText",
+      "# Avery Quillfeather\n\nCall +1 415 555 0100\n\n## About\nText",
+      "# Avery Quillfeather\n\nEmail avery@example.test\n\n## About\nText",
+      "# Avery Quillfeather\n\nGrowth\uD800\n\n## About\nText",
+      "# Avery Quillfeather\n\nGrowth\u007F\n\n## About\nText",
+    ]) {
+      const normalized = await accepted(
+        row({
+          entity: entity({ workHistory: [entity().workHistory[0]!] }),
+          text,
+        }),
+      );
+      expect(normalized.headline).toBeNull();
+      expect(normalized.profileJson).not.toHaveProperty("headline");
+    }
+  });
+
+  it("changes the snapshot checksum when only its headline changes", async () => {
+    const first = await accepted(
+      row({ text: "# Avery Quillfeather\n\nSales leader\n\n## About\nText" }),
+    );
+    const second = await accepted(
+      row({ text: "# Avery Quillfeather\n\nGrowth leader\n\n## About\nText" }),
+    );
+    expect(first.contentChecksum).not.toBe(second.contentChecksum);
+  });
   it("builds a v5 profile field by field", async () => {
     const normalized = await accepted(row());
     expect(normalized.profileJson).toEqual({
@@ -81,6 +133,7 @@ describe("normalizeExaSearchRow", () => {
       exaPersonId: "synthetic-person-1",
       firstName: "Avery",
       fullName: "Avery Quillfeather",
+      headline: "Senior SDR at Northwind Synthetic",
       linkedinUrl: "https://www.linkedin.com/in/synthetic-avery-quillfeather",
       location: "Synthetic City, Nowhere",
       observedAt: "2026-03-14T00:00:00.000Z",
@@ -111,7 +164,7 @@ describe("normalizeExaSearchRow", () => {
       currentCompanyName: "Northwind Synthetic",
       currentTitle: "Senior SDR",
       firstName: "Avery",
-      headline: null,
+      headline: "Senior SDR at Northwind Synthetic",
       lastName: "Quillfeather",
       linkedinUrl: "https://www.linkedin.com/in/synthetic-avery-quillfeather",
       photoUrl: null,

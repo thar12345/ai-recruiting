@@ -14,9 +14,9 @@ import {
  * Whether Slack is expected to accept an image it is given. Slack downloads
  * every `image_url` when a message is posted and refuses the whole message
  * when one does not load. A browser draws an image body whatever the status
- * and draws SVG, so only the response itself can say: a 2xx answer with a
- * PNG, JPEG or GIF body type is `accepted`, any other answer is `refused`,
- * and an answer that could not be had is `unverified`.
+ * and draws SVG. A supported response type or a supported file signature in
+ * a generically typed response is `accepted`; a failed read is `unverified`.
+ * This is a preflight estimate: Slack's fetch can still fail independently.
  */
 export type SlackImageVerdict = "accepted" | "refused" | "unverified";
 
@@ -25,12 +25,48 @@ export type SlackImageChecker = Readonly<{
 }>;
 
 const acceptedTypes = new Set(["image/gif", "image/jpeg", "image/png"]);
+const genericTypes = new Set([
+  "",
+  "application/octet-stream",
+  "binary/octet-stream",
+]);
+const imageSignatures = [
+  Uint8Array.of(0xff, 0xd8, 0xff),
+  Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+  new TextEncoder().encode("GIF87a"),
+  new TextEncoder().encode("GIF89a"),
+];
+const maximumSignatureBytes = 8;
 const maximumRedirects = 3;
 const connectDeadlineMs = 2_000;
 const totalDeadlineMs = 4_000;
 
 function contentType(value: string | undefined): string {
   return (value ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+/** Object stores sometimes serve image bytes as octet-stream. Keep only the
+ * signature, never the whole photo, and stop reading as soon as it is known. */
+async function checkSignature(
+  body: AsyncIterable<Uint8Array>,
+): Promise<SlackImageVerdict> {
+  const prefix = new Uint8Array(maximumSignatureBytes);
+  let length = 0;
+  for await (const chunk of body) {
+    const taken = Math.min(chunk.length, maximumSignatureBytes - length);
+    prefix.set(chunk.subarray(0, taken), length);
+    length += taken;
+    if (
+      imageSignatures.some(
+        (signature) =>
+          length >= signature.length &&
+          signature.every((byte, index) => prefix[index] === byte),
+      )
+    )
+      return "accepted";
+    if (length === maximumSignatureBytes) return "refused";
+  }
+  return "refused";
 }
 
 /** An address Slack would be refused, or that this server must not reach. */
@@ -50,9 +86,9 @@ function sendableUrl(value: string, base?: URL): URL | null {
 }
 
 /**
- * Reads only the status line and headers, over the jd-extraction transport:
+ * Reads headers and at most an eight-byte signature over the jd-extraction transport:
  * the connection is pinned to a public address resolved once, so neither a
- * private host nor a rebinding answer is ever reached. No body is read.
+ * private host nor a rebinding answer is ever reached.
  */
 export function createSlackImageChecker(
   options: Readonly<{
@@ -89,21 +125,26 @@ export function createSlackImageChecker(
         } catch {
           return "unverified";
         }
-        response.close();
-        const { statusCode } = response;
-        if (statusCode >= 300 && statusCode < 400) {
-          const location = response.headers.location;
-          if (redirects >= maximumRedirects || location === undefined) {
-            return "refused";
+        try {
+          const { statusCode } = response;
+          if (statusCode >= 300 && statusCode < 400) {
+            const location = response.headers.location;
+            if (redirects >= maximumRedirects || location === undefined) {
+              return "refused";
+            }
+            url = sendableUrl(location, url);
+            continue;
           }
-          url = sendableUrl(location, url);
-          continue;
+          if (statusCode < 200 || statusCode >= 300) return "refused";
+          const type = contentType(response.headers["content-type"]);
+          if (acceptedTypes.has(type)) return "accepted";
+          if (!genericTypes.has(type)) return "refused";
+          return await checkSignature(response.body);
+        } catch {
+          return "unverified";
+        } finally {
+          response.close();
         }
-        return statusCode >= 200 &&
-          statusCode < 300 &&
-          acceptedTypes.has(contentType(response.headers["content-type"]))
-          ? "accepted"
-          : "refused";
       }
       return "refused";
     } finally {

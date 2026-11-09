@@ -50,13 +50,14 @@ are in [slack-client-approval.md](slack-client-approval.md).
    `composeSubmissionTranscript`, the composers delivery uses. The preview reads
    the visuals, transcript lines and formatter version the snapshot would freeze
    and calls no Slack method. The server action asks each card image's host for
-   its status and type through `@provena/integrations/slack/image-check`, over
-   the pinned public-address transport of `jd-extraction`, because a browser
-   draws a 404 image body. A refused image previews the card without the photo
+   its status, type and, for a generic or missing type, bounded file signature
+   through `@provena/integrations/slack/image-check`, over the pinned public-address
+   transport of `jd-extraction`. A refused image previews the card without the photo
    and the logo, as delivery's `invalid_blocks` retry posts it. The Member may
    remove the employer logo; the choice is stored in
    `submissions.employer_logo_removed`, belongs to the command hash only when
-   chosen, and leaves `app.company_facts` unchanged.
+   chosen, and leaves `app.company_facts` unchanged. The shared card composer
+   converts Markdown headings and double-asterisk bold into Slack mrkdwn.
 10. **Late reply.** A later reply reopens a handled thread as unread and keeps the
     earlier outcome. After a confirmed intro, a reopened thread cannot submit again
     (`supabase/migrations/20261002040000_block_resubmission_after_intro.sql`).

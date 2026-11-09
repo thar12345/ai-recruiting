@@ -365,6 +365,17 @@ describe("toModelPreviewSample for a v5 snapshot", () => {
     );
   });
 
+  it("keeps Exa display headlines out of both versioned model projections", () => {
+    const withHeadline = { ...v5Fixture, headline: "Consumer | Tech" };
+    const context = { currentEmployerDescription: null };
+    expect(toModelPreviewSample(withHeadline)).toStrictEqual(
+      toModelPreviewSample(v5Fixture),
+    );
+    expect(toJudgeProfile(withHeadline, context)).toStrictEqual(
+      toJudgeProfile(v5Fixture, context),
+    );
+  });
+
   it("matches the pinned bytes, which carry no provider company id", () => {
     expect(JSON.stringify(toModelPreviewSample(v5Fixture))).toBe(
       '{"currentCompanyName":"Example Co","currentEmployment":[{"companyId":null,"employerName":"Example Co","endDate":null,"startDate":{"precision":"month","value":"2024-02"},"title":"Staff Engineer"}],"currentTitle":"Staff Engineer","headline":null,"location":"Toronto, Canada","pastEmployment":[{"companyId":null,"employerName":"Prior Co","endDate":{"precision":"month","value":"2024-01"},"startDate":{"precision":"month","value":"2020-06"},"title":"Engineer"}],"schools":[{"endDate":{"precision":"year","value":"2020"},"name":"Example University","startDate":{"precision":"year","value":"2016"}}]}',
