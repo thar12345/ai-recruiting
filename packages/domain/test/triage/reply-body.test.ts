@@ -57,6 +57,14 @@ describe("triage reply body", () => {
 });
 
 describe("normalizeTriageReplyBodyForMatch", () => {
+  it("preserves punctuation adjacent to inline links for send reconciliation", () => {
+    expect(
+      normalizeTriageReplyBodyForMatch(
+        'Book (<a href="https://example.test/intro">https://example.test/intro</a>).',
+      ),
+    ).toBe("Book (https://example.test/intro).");
+  });
+
   /**
    * Verbatim from a live Instantly run on 2026-09-17: the document
    * `GET /api/v2/emails` returned as `body.html` for a reply submitted to

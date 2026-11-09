@@ -319,14 +319,54 @@ const replyRequestSchema = z.object({
   body: z.object({ text: z.string().trim().min(1).max(8000) }),
 });
 
-/** The provider renders text-only replies as HTML and collapses their newlines. */
-function replyBodyHtml(text: string): string {
+function escapeReplyHtml(text: string): string {
   return text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;")
+    .replaceAll("'", "&#39;");
+}
+
+/** Keep prose punctuation outside links, while retaining balanced URL parentheses. */
+function replyLinkUrl(candidate: string): string {
+  let url = candidate.replace(/[.,!?;:]+$/u, "");
+  const pairs = [
+    ["(", ")"],
+    ["[", "]"],
+    ["{", "}"],
+  ] as const;
+  while (true) {
+    const pair = pairs.find(([, close]) => url.endsWith(close));
+    if (
+      pair === undefined ||
+      url.split(pair[1]).length <= url.split(pair[0]).length
+    )
+      return url;
+    url = url.slice(0, -1).replace(/[.,!?;:]+$/u, "");
+  }
+}
+
+/** Explicit anchors avoid depending on an email client's automatic URL detection. */
+function replyBodyHtml(text: string): string {
+  let html = "";
+  let position = 0;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/giu)) {
+    const url = replyLinkUrl(match[0]);
+    html += escapeReplyHtml(text.slice(position, match.index));
+    try {
+      const parsed = new URL(url);
+      if (!parsed.hostname || parsed.username || parsed.password)
+        throw new Error("invalid_link");
+      const escaped = escapeReplyHtml(url);
+      html += `<a href="${escaped}">${escaped}</a>`;
+    } catch {
+      html += escapeReplyHtml(url);
+    }
+    html += escapeReplyHtml(match[0].slice(url.length));
+    position = match.index + match[0].length;
+  }
+  return (html + escapeReplyHtml(text.slice(position)))
     .replaceAll(/\r\n?/gu, "\n")
     .replaceAll("\n", "<br/>");
 }

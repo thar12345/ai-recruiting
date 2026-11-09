@@ -1,3 +1,4 @@
+import { normalizeTriageReplyBodyForMatch } from "@provena/domain";
 import type { SendingReplyRequest } from "@provena/application";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -131,6 +132,54 @@ describe("replyToEmail", () => {
       },
     });
   });
+
+  it.each([
+    [
+      "See [(https://example.test/a)].",
+      'See [(<a href="https://example.test/a">https://example.test/a</a>)].',
+    ],
+    [
+      "Book https://cal.com/team/intro.",
+      'Book <a href="https://cal.com/team/intro">https://cal.com/team/intro</a>.',
+    ],
+    [
+      "See (https://example.test/a_(b)).",
+      'See (<a href="https://example.test/a_(b)">https://example.test/a_(b)</a>).',
+    ],
+    [
+      "https://example.test/?a=1&b=2",
+      '<a href="https://example.test/?a=1&amp;b=2">https://example.test/?a=1&amp;b=2</a>',
+    ],
+    ["javascript:alert(1) https://", "javascript:alert(1) https://"],
+    ["https://user:pass@example.test/", "https://user:pass@example.test/"],
+    [
+      'https://example.test/" onclick="bad',
+      '<a href="https://example.test/">https://example.test/</a>&quot; onclick=&quot;bad',
+    ],
+    [
+      "https://example.test/a\nhttp://example.test/b",
+      '<a href="https://example.test/a">https://example.test/a</a><br/><a href="http://example.test/b">http://example.test/b</a>',
+    ],
+  ])(
+    "renders safe clickable links without changing visible text: %s",
+    async (text, html) => {
+      const { port, requests } = harness(() =>
+        jsonResponse({
+          id: emailId,
+          thread_id: threadId,
+          message_id: "<link@example.test>",
+        }),
+      );
+      await expect(
+        port.replyToEmail({ ...request, bodyText: text }),
+      ).resolves.toMatchObject({ outcome: "accepted" });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.body).toMatchObject({ body: { text, html } });
+      expect(normalizeTriageReplyBodyForMatch(html)).toBe(
+        normalizeTriageReplyBodyForMatch(text),
+      );
+    },
+  );
 
   it.each([
     [429, "provider_rate_limited"],

@@ -85,6 +85,7 @@ export function normalizeTriageReplyBodyForMatch(value: string): string {
   let text = value
     .replaceAll(headElement, " ")
     .replaceAll(inertElement, " ")
+    .replaceAll(/<\/?a\b[^<>]*>/giu, "")
     .replaceAll(/<\/?[\p{L}!?][^<>]*>/gu, " ");
   for (const [pattern, replacement] of htmlEntities) {
     text = text.replaceAll(pattern, replacement);

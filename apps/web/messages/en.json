@@ -4100,6 +4100,7 @@
         "replyAs": "Reply as {name} · {address}",
         "senderFixed": "Sender cannot be changed",
         "bodyLabel": "Your reply",
+        "linkHint": "Paste a full web URL (https://…). It will be clickable in the email.",
         "drafting": "Drafting a reply…",
         "assistantDraft": "Assistant draft",
         "writeItMyself": "Write it myself",

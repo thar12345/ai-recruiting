@@ -246,6 +246,7 @@ export function ReplyComposer({
   const t = useTranslations("Product.Triage");
   const bodyId = useId();
   const bodyErrorId = useId();
+  const linkHintId = useId();
   const footnoteId = useId();
   const sendReasonId = useId();
   const { thread } = model;
@@ -714,7 +715,9 @@ export function ReplyComposer({
           ) : null}
           <Textarea
             aria-busy={waiting ? true : undefined}
-            aria-describedby={bodyProblem === null ? undefined : bodyErrorId}
+            aria-describedby={
+              bodyProblem === null ? linkHintId : `${linkHintId} ${bodyErrorId}`
+            }
             aria-invalid={bodyProblem === null ? undefined : true}
             className={cn(
               waiting && "animate-pulse motion-reduce:animate-none",
@@ -732,6 +735,9 @@ export function ReplyComposer({
             rows={6}
             value={composer.text}
           />
+          <p className="type-caption text-muted-foreground" id={linkHintId}>
+            {t("reply.linkHint")}
+          </p>
           {bodyProblem === null ? null : (
             <p className="type-caption text-destructive" id={bodyErrorId}>
               {bodyProblemText(bodyProblem, t)}
