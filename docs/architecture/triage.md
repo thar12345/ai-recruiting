@@ -58,6 +58,10 @@ are in [slack-client-approval.md](slack-client-approval.md).
    `submissions.employer_logo_removed`, belongs to the command hash only when
    chosen, and leaves `app.company_facts` unchanged. The shared card composer
    converts Markdown headings and double-asterisk bold into Slack mrkdwn.
+   The headline uses the newest profile headline, then the saved Person headline,
+   then the profile's current title and employer. A redacted newest profile has
+   no headline. Employer logos join the scoped profile's company id to the same
+   provider in `app.company_facts`, including Exa ids.
 10. **Late reply.** A later reply reopens a handled thread as unread and keeps the
     earlier outcome. After a confirmed intro, a reopened thread cannot submit again
     (`supabase/migrations/20261002040000_block_resubmission_after_intro.sql`).

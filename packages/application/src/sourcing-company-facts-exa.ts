@@ -110,6 +110,7 @@ function snapshotFromEntity(
   return Object.freeze({
     ...emptySnapshot(providerCompanyId, cleanName(entity.name) ?? fallbackName),
     description: boundSourcingCompanyDescription(entity.description),
+    logoUrl: entity.logoUrl ?? null,
     matched: true,
     headcountTotal: nonNegativeInteger(entity.headcount),
     lastFundraiseOn: validDay(entity.latestRound?.date),

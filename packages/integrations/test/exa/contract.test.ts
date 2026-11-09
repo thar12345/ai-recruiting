@@ -266,6 +266,24 @@ describe("Exa people search response", () => {
 });
 
 describe("Exa company search response", () => {
+  it.each([
+    ["https://cdn.example.com/logo.png", "https://cdn.example.com/logo.png"],
+    ["http://cdn.example.com/logo.png", undefined],
+    ["https://127.0.0.1/logo.png", undefined],
+    ["https://user:password@cdn.example.com/logo.png", undefined],
+    ["https://cdn.example.com/logo.png#fragment", undefined],
+    [{ url: "https://cdn.example.com/logo.png" }, undefined],
+  ])("bounds the company result image %j", (image, expected) => {
+    const result = interpretExaCompanySearchResponse({
+      results: [{ ...syntheticExaCompanySearchResponse.results[0], image }],
+    });
+    if (!result.ok) throw new Error("fixture must parse");
+    expect(result.value[0]?.logoUrl).toBe(expected);
+    expect(result.value[0]?.providerCompanyId).toBe(
+      "https://exa.ai/library/synthetic-aaaa/synthetic-bbbb",
+    );
+  });
+
   it("reads facts from entity.properties and the URL-form id from the entity", () => {
     const result = interpretExaCompanySearchResponse(
       syntheticExaCompanySearchResponse,

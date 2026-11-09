@@ -10,6 +10,7 @@ import {
   unknownExaCallMetadata,
 } from "@provena/application";
 import { z } from "zod";
+import { normalizePublicSourceUrl } from "@provena/domain";
 
 /**
  * Pure wire contract for Exa `POST /search`, shared with the testkit fakes, so
@@ -453,7 +454,16 @@ export function interpretExaCompanySearchResponse(
     if (candidate === undefined || candidate === null) continue;
     const entityParsed = exaCompanyEntitySchema.safeParse(candidate);
     if (!entityParsed.success) return malformed;
-    companies.push(companyOf(entityParsed.data));
+    const logoUrl =
+      typeof result.image === "string"
+        ? normalizePublicSourceUrl(result.image)
+        : null;
+    companies.push(
+      Object.freeze({
+        ...companyOf(entityParsed.data),
+        ...(logoUrl === null ? {} : { logoUrl }),
+      }),
+    );
   }
   return {
     ok: true,

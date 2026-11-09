@@ -197,6 +197,9 @@ Tables `app.company_facts` (key `provider_company_id`),
   `company_facts.logo_url`, keyed by the exact provider company id. Missing logos
   do not trigger a fetch. Slack cards reuse this cache; it is separate from the
   hiring Company's Brain.
+  Exa retains the public HTTPS image from the result containing the exact
+  matching company entity. This display-only image stays out of model input;
+  an absent or invalid image remains null.
 - A rescore reads the cache and never fetches.
 - Snapshots are keyed by `(provider, provider_company_id)` and the id is text, so
   an Exa entity id and a Crust numeric id never collide. An Exa snapshot comes

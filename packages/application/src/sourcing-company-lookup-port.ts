@@ -19,6 +19,8 @@ export type SourcingCompanyLookupRequest = Readonly<{
 export type SourcingCompanyLookupCompany = Readonly<{
   providerCompanyId: string | null;
   name: string | null;
+  /** Display-only image from the same provider result as this entity. */
+  logoUrl?: string | null;
   /** What the company says it does, bounded by
    * `boundSourcingCompanyDescription`; null when Exa gave none. */
   description: string | null;

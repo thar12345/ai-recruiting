@@ -1,6 +1,6 @@
 -- Slack card preview and per-submission logo removal, on synthetic Triage fixtures.
 begin;
-select plan(41);
+select plan(49);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -535,6 +535,48 @@ set local role provena_migrator;
 select ok(pg_temp.dv('pv-archived', 'outcome') = 'not_found'
   and pg_temp.dv('sub-archived', 'outcome') = 'not_found',
   'an archived Role refuses the preview exactly as it refuses Submit');
+
+
+-- Exa ids inhabit a different namespace from legacy numeric company ids.
+insert into app.company_facts(provider, provider_company_id, name, logo_url)
+values ('exa', '244001', 'Example Tooling', 'https://cdn.example.com/exa.png');
+insert into app.person_profile_snapshots(id, person_id, provider, profile_schema_version, full_name,
+  current_company_name, current_title, profile_json, content_checksum, observed_at, photo_url)
+values (pg_temp.tid(1100), pg_temp.s(1, 'person_id'), 'exa', 5, 'Preview person 1',
+  'Example Tooling', 'ML Engineer',
+  '{"currentEmployment":[{"providerCompanyId":"244001","employerName":"Example Tooling"}]}',
+  pg_catalog.repeat('b', 64), now() + interval '1 day', 'https://cdn.example.com/person.png');
+update app.candidacies set current_profile_snapshot_id = pg_temp.tid(1100)
+where id = pg_temp.s(1, 'candidacy_id');
+select is(private.slack_card_visuals(pg_temp.s(1, 'candidacy_id')) ->> 'employerLogoUrl',
+  'https://cdn.example.com/exa.png', 'Exa uses its exact provider id, even when a Crust id collides');
+select is(private.slack_card_headline(pg_temp.s(1, 'person_id')),
+  'ML Engineer at Example Tooling', 'a previously imported profile falls back to its saved current role');
+update app.people set current_headline = 'Engineering lead' where id = pg_temp.s(1, 'person_id');
+select is(private.slack_card_headline(pg_temp.s(1, 'person_id')),
+  'Engineering lead', 'the saved Person headline takes precedence over a derived role');
+select is(private.slack_card_headline(pg_temp.s(2, 'person_id')),
+  null, 'a redacted latest profile exposes no headline');
+
+insert into app.person_profile_snapshots(id, person_id, provider, profile_schema_version, full_name,
+  current_headline, current_company_name, current_title, profile_json, content_checksum, observed_at)
+values (pg_temp.tid(1101), pg_temp.s(1, 'person_id'), 'exa', 5, 'Preview person 1',
+  'Verified profile headline', 'Different Employer', 'ML Engineer',
+  '{"currentEmployment":[{"providerCompanyId":"244001","employerName":"Example Tooling"}]}',
+  pg_catalog.repeat('c', 64), now() + interval '2 days');
+update app.candidacies set current_profile_snapshot_id = pg_temp.tid(1101)
+where id = pg_temp.s(1, 'candidacy_id');
+select is(private.slack_card_visuals(pg_temp.s(1, 'candidacy_id')) ->> 'employerLogoUrl',
+  null, 'a different current employer never inherits another stint logo');
+select is(private.slack_card_headline(pg_temp.s(1, 'person_id')),
+  'Verified profile headline', 'the latest profile headline still takes precedence');
+update app.person_profile_snapshots set profile_json = '{"redacted":true}', profile_redacted_at = now()
+where id = pg_temp.tid(1101);
+select is(private.slack_card_headline(pg_temp.s(1, 'person_id')), null,
+  'redaction prevents fallback to the saved Person headline or title');
+select is(private.slack_card_visuals(pg_temp.s(1, 'candidacy_id')),
+  '{"photoUrl":null,"employerName":null,"employerLogoUrl":null}'::jsonb,
+  'a redacted Exa snapshot exposes no visuals');
 
 select * from finish();
 rollback;

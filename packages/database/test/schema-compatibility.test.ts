@@ -566,7 +566,9 @@ describe("schema compatibility", () => {
     // minimum moves to it. The results page keeps its signature and row shape
     // and only lists fewer rows, so the worker minimum and the ledger floor
     // stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261105171311");
+    // Display-only Slack fallbacks preserve the existing function contracts,
+    // so this revision moves the head without raising a runtime floor.
+    expect(MAX_SCHEMA_REVISION).toBe("20261109222547");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261105171311");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

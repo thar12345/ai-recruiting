@@ -63,6 +63,27 @@ const context = {
 };
 
 describe("createExaCompanyFactsProvider", () => {
+  it("persists the image only from the exact matching company", async () => {
+    const lookup = lookupReturning(
+      accepted([
+        company({
+          providerCompanyId: "another-company",
+          logoUrl: "https://cdn.example.com/wrong.png",
+        }),
+        company({ logoUrl: "https://cdn.example.com/right.png" }),
+      ]),
+    );
+    const provider = createExaCompanyFactsProvider(
+      lookup,
+      new Map([["synthetic-company-1", "Northwind Synthetic"]]),
+      context,
+    );
+    const result = await provider.searchByIds(["synthetic-company-1"]);
+    expect(result.results[0]?.logoUrl).toBe(
+      "https://cdn.example.com/right.png",
+    );
+  });
+
   it("accepts only the entity whose id is the stint's id and writes its facts", async () => {
     const lookup = lookupReturning(
       accepted([
