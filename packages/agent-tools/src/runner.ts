@@ -4,6 +4,7 @@ import type {
   ToolContext,
   ToolDefinition,
   ToolExecuteOptions,
+  ToolFocus,
   ToolResult,
   ToolRun,
 } from "./contract.ts";
@@ -13,6 +14,10 @@ export const modelOutputByteLimit = 4096;
 /** The shape of every `reason` that can reach the model: a token, never text. */
 const tokenPattern = /^[a-z][a-z0-9_]{0,63}$/u;
 const errorClassPattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
+const personIdPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+/** The most people one tool call may name; the database holds the same cap. */
+const subjectPersonLimit = 500;
 const encoder = new TextEncoder();
 
 function errorClassOf(error: unknown): string {
@@ -48,11 +53,42 @@ function run(
   result: ToolResult<unknown>,
   model: JsonValue,
   errorClass: string | null = null,
+  subjectPersonIds: readonly string[] = [],
+  focus: ToolFocus | null = null,
 ): ToolRun {
   return Object.freeze({
     diagnostic: errorClass === null ? null : Object.freeze({ errorClass }),
+    focus,
     model,
     result,
+    subjectPersonIds: Object.freeze([...subjectPersonIds]),
+  });
+}
+
+/** Lowercase, deduplicated person ids, or null when any is not a person id. */
+function normalizedSubjects(subjects: unknown): readonly string[] | null {
+  if (!Array.isArray(subjects)) return null;
+  const ids = new Set<string>();
+  for (const subject of subjects as readonly unknown[]) {
+    if (typeof subject !== "string" || !personIdPattern.test(subject))
+      return null;
+    ids.add(subject.toLowerCase());
+  }
+  return ids.size > subjectPersonLimit ? null : [...ids];
+}
+
+/** A focus with lowercase ids, or null when it is not a Company and Role pair. */
+function normalizedFocus(focus: unknown): ToolFocus | null {
+  if (typeof focus !== "object" || focus === null) return null;
+  const { companyId, roleId } = focus as Record<string, unknown>;
+  const valid = (value: unknown): value is string | null =>
+    value === null ||
+    (typeof value === "string" && personIdPattern.test(value));
+  if (!valid(companyId) || !valid(roleId)) return null;
+  if (roleId !== null && companyId === null) return null;
+  return Object.freeze({
+    companyId: companyId?.toLowerCase() ?? null,
+    roleId: roleId?.toLowerCase() ?? null,
   });
 }
 
@@ -150,12 +186,53 @@ async function executeGuarded<I, O, M>(
     return unavailable("model_output_too_large", null);
   }
 
+  const subjects = normalizedSubjects(subjectsOf(definition, output.data));
+  if (subjects === null) return unavailable("tool_output_invalid", null);
+
+  const focus =
+    result.status === "ok" ? focusOf(definition, output.data) : null;
+  if (focus === undefined) return unavailable("tool_output_invalid", null);
+
   return result.status === "ok"
-    ? run(Object.freeze({ ...result, data: output.data }), model)
-    : run(Object.freeze({ ...result, data: output.data }), {
-        proposalId: result.proposalId,
-        status: "proposed",
-      });
+    ? run(
+        Object.freeze({ ...result, data: output.data }),
+        model,
+        null,
+        subjects,
+        focus,
+      )
+    : run(
+        Object.freeze({ ...result, data: output.data }),
+        { proposalId: result.proposalId, status: "proposed" },
+        null,
+        subjects,
+      );
+}
+
+/** The focus an `ok` result moves to, null when none, undefined when invalid. */
+function focusOf<I, O, M>(
+  definition: ToolDefinition<I, O, M>,
+  data: O,
+): ToolFocus | null | undefined {
+  if (definition.focusAfter === undefined) return null;
+  try {
+    return normalizedFocus(definition.focusAfter(data)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the tool says its result is about; a tool that says nothing names nobody. */
+function subjectsOf<I, O, M>(
+  definition: ToolDefinition<I, O, M>,
+  data: O,
+): unknown {
+  if (definition.subjects === undefined) return [];
+  try {
+    return definition.subjects(data);
+  } catch {
+    return null;
+  }
 }
 
 function scopeRefusal<I>(

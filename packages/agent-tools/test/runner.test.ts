@@ -22,8 +22,22 @@ type Input = z.infer<typeof input>;
 type Data = { secret: string; value: string };
 type Model = { value: string };
 
+type FixtureOverrides = Partial<
+  Omit<ToolDefinition<Input, Data, Model>, "personalData" | "subjects">
+> &
+  (
+    | {
+        personalData?: "none";
+        subjects?: (data: Data) => readonly string[];
+      }
+    | {
+        personalData: "candidate" | "contact";
+        subjects: (data: Data) => readonly string[];
+      }
+  );
+
 function fixture(
-  overrides: Partial<ToolDefinition<Input, Data, Model>> = {},
+  overrides: FixtureOverrides = {},
   run: ToolDefinition<Input, Data, Model>["run"] = () =>
     Promise.resolve({
       data: { secret: "hidden", value: "shown" },
@@ -486,5 +500,297 @@ describe("the tool runner", () => {
     expect(outcome.result).toMatchObject({ reason: "tool_failed" });
     expect(outcome.diagnostic).toEqual({ errorClass: "RangeError" });
     expect(JSON.stringify(outcome)).not.toContain(synthetic);
+  });
+});
+
+describe("the people a result concerns", () => {
+  const personA = "AAAAAAAA-0000-4000-8000-000000000001";
+  const personB = "bbbbbbbb-0000-4000-8000-000000000002";
+  const candidate = (
+    subjects: (data: Data) => readonly string[],
+    run?: ToolDefinition<Input, Data, Model>["run"],
+  ) => fixture({ personalData: "candidate", subjects }, run);
+
+  it("is empty for a tool that names nobody", async () => {
+    const { tool } = fixture();
+    const outcome = await tool.execute(testContext(), valid, open);
+    expect(outcome.subjectPersonIds).toEqual([]);
+  });
+
+  it("lowercases and deduplicates the ids a candidate tool names", async () => {
+    const { tool } = candidate(() => [
+      personA,
+      personB,
+      personA.toLowerCase(),
+      personB.toUpperCase(),
+    ]);
+    const outcome = await tool.execute(testContext(), valid, open);
+    expect(outcome.result.status).toBe("ok");
+    expect(outcome.subjectPersonIds).toEqual([
+      personA.toLowerCase(),
+      personB.toLowerCase(),
+    ]);
+    expect(Object.isFrozen(outcome.subjectPersonIds)).toBe(true);
+  });
+
+  it("asks the tool about the validated output, not the raw return", async () => {
+    const subjects = vi.fn(() => [personA]);
+    const { tool } = candidate(subjects);
+    await tool.execute(testContext(), valid, open);
+    expect(subjects).toHaveBeenCalledWith({ secret: "hidden", value: "shown" });
+  });
+
+  it("names the people of a proposed result too", async () => {
+    const { tool } = candidate(
+      () => [personA],
+      () =>
+        Promise.resolve({
+          data: { secret: "summary", value: "summary" },
+          proposalId: ids.roleA,
+          status: "proposed",
+        }),
+    );
+    const outcome = await tool.execute(testContext(), valid, open);
+    expect(outcome.result.status).toBe("proposed");
+    expect(outcome.subjectPersonIds).toEqual([personA.toLowerCase()]);
+  });
+
+  it("also keeps the people of a tool that says it names nobody but returns some", async () => {
+    const { tool } = fixture({ subjects: () => [personB] });
+    const outcome = await tool.execute(testContext(), valid, open);
+    expect(outcome.subjectPersonIds).toEqual([personB]);
+  });
+
+  it("allows 500 people and refuses 501", async () => {
+    const many = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) =>
+          `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      );
+    const allowed = await candidate(() => many(500)).tool.execute(
+      testContext(),
+      valid,
+      open,
+    );
+    expect(allowed.subjectPersonIds).toHaveLength(500);
+    const refused = await candidate(() => many(501)).tool.execute(
+      testContext(),
+      valid,
+      open,
+    );
+    expect(refused.result).toEqual({
+      reason: "tool_output_invalid",
+      retryable: false,
+      status: "unavailable",
+    });
+    expect(refused.subjectPersonIds).toEqual([]);
+  });
+
+  it.each([
+    ["not a uuid", ["not-a-person-id"]],
+    ["a uuid with braces", [`{${personA}}`]],
+    ["an empty id", [""]],
+    ["a number", [1 as unknown as string]],
+  ])("refuses %s as tool_output_invalid", async (_name, subjects) => {
+    const { tool } = candidate(() => subjects);
+    const outcome = await tool.execute(testContext(), valid, open);
+    expect(outcome.result).toEqual({
+      reason: "tool_output_invalid",
+      retryable: false,
+      status: "unavailable",
+    });
+    expect(outcome.model).toEqual({
+      reason: "tool_output_invalid",
+      retryable: false,
+      status: "unavailable",
+    });
+    expect(outcome.subjectPersonIds).toEqual([]);
+  });
+
+  it("refuses a result whose subjects function throws or returns no list", async () => {
+    for (const subjects of [
+      () => {
+        throw new TypeError(`failed for ${synthetic}`);
+      },
+      () => undefined as unknown as string[],
+    ]) {
+      const outcome = await candidate(subjects).tool.execute(
+        testContext(),
+        valid,
+        open,
+      );
+      expect(outcome.result).toMatchObject({ reason: "tool_output_invalid" });
+      expect(outcome.subjectPersonIds).toEqual([]);
+      expect(JSON.stringify(outcome)).not.toContain(synthetic);
+    }
+  });
+
+  it("is empty on every path that is not ok or proposed", async () => {
+    const subjects = vi.fn(() => [personA]);
+    const returns: Record<string, ToolResult<Data>> = {
+      conflict: {
+        reason: "stale_version",
+        resource: {
+          currentLockVersion: "2",
+          expectedLockVersion: "1",
+          resourceId: ids.roleA,
+          resourceType: "role",
+        },
+        status: "conflict",
+      },
+      refused: { code: "not_found", reason: "no_such_role", status: "refused" },
+      unavailable: { reason: "later", retryable: true, status: "unavailable" },
+    };
+    for (const returned of Object.values(returns)) {
+      const outcome = await candidate(subjects, () =>
+        Promise.resolve(returned),
+      ).tool.execute(testContext(), valid, open);
+      expect(outcome.subjectPersonIds).toEqual([]);
+    }
+    const closed = await fixture({
+      gates: ["exa_search"],
+      personalData: "candidate",
+      subjects,
+    }).tool.execute(testContext(), valid, { openGates: [] });
+    expect(closed.subjectPersonIds).toEqual([]);
+    const invalid = await candidate(subjects).tool.execute(
+      testContext(),
+      { nope: true },
+      open,
+    );
+    expect(invalid.subjectPersonIds).toEqual([]);
+    const thrown = await candidate(subjects, () =>
+      Promise.reject(new Error("boom")),
+    ).tool.execute(testContext(), valid, open);
+    expect(thrown.subjectPersonIds).toEqual([]);
+    expect(subjects).not.toHaveBeenCalled();
+  });
+
+  it("requires a subjects function for a candidate or contact tool", () => {
+    expect(() =>
+      // @ts-expect-error a candidate tool must say whom its result is about
+      fixture({ personalData: "candidate" }),
+    ).not.toThrow();
+    expect(() =>
+      // @ts-expect-error a contact tool must say whom its result is about
+      fixture({ personalData: "contact" }),
+    ).not.toThrow();
+  });
+});
+
+describe("the focus a result moves to", () => {
+  const company = "AAAAAAAA-0000-4000-8000-000000000001";
+  const role = "bbbbbbbb-0000-4000-8000-000000000002";
+  const moving = (
+    focusAfter: (data: Data) => unknown,
+    run?: ToolDefinition<Input, Data, Model>["run"],
+  ) => fixture({ focusAfter: focusAfter as (data: Data) => never }, run);
+
+  it("is null for a tool that does not change it", async () => {
+    const outcome = await fixture().tool.execute(testContext(), valid, open);
+    expect(outcome.focus).toBeNull();
+  });
+
+  it("is the lowercase focus an ok result names", async () => {
+    const outcome = await moving(() => ({
+      companyId: company,
+      roleId: role,
+    })).tool.execute(testContext(), valid, open);
+    expect(outcome.result.status).toBe("ok");
+    expect(outcome.focus).toEqual({
+      companyId: company.toLowerCase(),
+      roleId: role.toLowerCase(),
+    });
+    expect(Object.isFrozen(outcome.focus)).toBe(true);
+  });
+
+  it("can clear the focus or name a Company alone", async () => {
+    expect(
+      (
+        await moving(() => ({ companyId: null, roleId: null })).tool.execute(
+          testContext(),
+          valid,
+          open,
+        )
+      ).focus,
+    ).toEqual({ companyId: null, roleId: null });
+    expect(
+      (
+        await moving(() => ({ companyId: company, roleId: null })).tool.execute(
+          testContext(),
+          valid,
+          open,
+        )
+      ).focus,
+    ).toEqual({ companyId: company.toLowerCase(), roleId: null });
+  });
+
+  it("asks the tool about the validated output", async () => {
+    const focusAfter = vi.fn(() => ({ companyId: company, roleId: null }));
+    await moving(focusAfter).tool.execute(testContext(), valid, open);
+    expect(focusAfter).toHaveBeenCalledWith({
+      secret: "hidden",
+      value: "shown",
+    });
+  });
+
+  it.each([
+    ["a Role without a Company", { companyId: null, roleId: role }],
+    ["ids that are not UUIDs", { companyId: "acme", roleId: null }],
+    ["a missing key", { companyId: company }],
+    ["no object", null],
+    ["a string", "company"],
+  ])("refuses %s as tool_output_invalid", async (_name, focus) => {
+    const outcome = await moving(() => focus).tool.execute(
+      testContext(),
+      valid,
+      open,
+    );
+    expect(outcome.result).toEqual({
+      reason: "tool_output_invalid",
+      retryable: false,
+      status: "unavailable",
+    });
+    expect(outcome.focus).toBeNull();
+  });
+
+  it("refuses a result whose focusAfter throws, without its message", async () => {
+    const outcome = await moving(() => {
+      throw new TypeError(`failed for ${synthetic}`);
+    }).tool.execute(testContext(), valid, open);
+    expect(outcome.result).toMatchObject({ reason: "tool_output_invalid" });
+    expect(outcome.focus).toBeNull();
+    expect(JSON.stringify(outcome)).not.toContain(synthetic);
+  });
+
+  it("is null on every path that is not ok", async () => {
+    const focusAfter = vi.fn(() => ({ companyId: company, roleId: null }));
+    const returns: ToolResult<Data>[] = [
+      { code: "not_found", reason: "no_such_role", status: "refused" },
+      { reason: "later", retryable: true, status: "unavailable" },
+      {
+        data: { secret: "summary", value: "summary" },
+        proposalId: ids.roleA,
+        status: "proposed",
+      },
+    ];
+    for (const returned of returns) {
+      const outcome = await moving(focusAfter, () =>
+        Promise.resolve(returned),
+      ).tool.execute(testContext(), valid, open);
+      expect(outcome.focus).toBeNull();
+    }
+    const thrown = await moving(focusAfter, () =>
+      Promise.reject(new Error("boom")),
+    ).tool.execute(testContext(), valid, open);
+    expect(thrown.focus).toBeNull();
+    const invalid = await moving(focusAfter).tool.execute(
+      testContext(),
+      { nope: true },
+      open,
+    );
+    expect(invalid.focus).toBeNull();
+    expect(focusAfter).not.toHaveBeenCalled();
   });
 });

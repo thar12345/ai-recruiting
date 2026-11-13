@@ -35,3 +35,8 @@ export {
 } from "./outcome-map.ts";
 export { defineAgentTool, modelOutputByteLimit } from "./runner.ts";
 export { selectOfferedTools } from "./select-offered-tools.ts";
+export {
+  createAgentTurnToolbox,
+  type ToolContextFactory,
+  type ToolContextRequest,
+} from "./turn-toolbox.ts";

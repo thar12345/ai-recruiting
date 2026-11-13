@@ -111,17 +111,23 @@ export type ToolTargets = Readonly<{
   roleId: string | null;
 }>;
 
-export type ToolDefinition<I, O, M> = Readonly<{
+type ToolDefinitionCommon<I, O, M> = Readonly<{
   description: string;
   gates: readonly RuntimeGate[];
   input: z.ZodType<I>;
   modelOutput: z.ZodType<M>;
   name: string;
   output: z.ZodType<O>;
-  personalData: "none" | "candidate" | "contact";
   resultKind: ToolResultKind;
   run: (ctx: ToolContext, input: I) => Promise<ToolResult<O>>;
   scope: ToolScope;
+  /**
+   * The conversation focus after an `ok` result, for a tool that changes it. The
+   * runner applies it once the call has settled, so the next step offers tools
+   * and scopes its calls for the new focus. A tool that does not change the
+   * focus leaves this out.
+   */
+  focusAfter?: (data: O) => ToolFocus;
   /** The Company and Role the input names, for the runner's scope check. */
   targets?: (input: I) => ToolTargets;
   tier: ToolTier;
@@ -129,6 +135,23 @@ export type ToolDefinition<I, O, M> = Readonly<{
   /** Bump when the input or output schema changes. */
   version: number;
 }>;
+
+/**
+ * A tool that returns candidate or contact data must name the people its result
+ * is about, so a retention or erasure job can find the stored snapshots. The
+ * runner keeps the ids that look like person ids and refuses the rest.
+ */
+export type ToolDefinition<I, O, M> = ToolDefinitionCommon<I, O, M> &
+  (
+    | Readonly<{
+        personalData: "none";
+        subjects?: (data: O) => readonly string[];
+      }>
+    | Readonly<{
+        personalData: "candidate" | "contact";
+        subjects: (data: O) => readonly string[];
+      }>
+  );
 
 export type JsonValue =
   | boolean
@@ -141,9 +164,19 @@ export type JsonValue =
 export type ToolRun = Readonly<{
   /** Only the error class name; the message is never kept. */
   diagnostic: Readonly<{ errorClass: string }> | null;
+  /**
+   * The focus the conversation moves to, set only for an `ok` result of a tool
+   * that changes it; null on every other path.
+   */
+  focus: ToolFocus | null;
   /** The only part meant for the model; at most `modelOutputByteLimit`. */
   model: JsonValue;
   result: ToolResult<unknown>;
+  /**
+   * The people an `ok` or `proposed` result concerns: lowercase, without
+   * duplicates, at most 500. Empty on every other path.
+   */
+  subjectPersonIds: readonly string[];
 }>;
 
 export type ToolExecuteOptions = Readonly<{
@@ -161,7 +194,7 @@ export type AgentTool = Readonly<{
   gates: readonly RuntimeGate[];
   input: z.ZodType;
   name: string;
-  personalData: ToolDefinition<never, never, never>["personalData"];
+  personalData: "none" | "candidate" | "contact";
   resultKind: ToolResultKind;
   scope: ToolScope;
   tier: ToolTier;
