@@ -6,27 +6,28 @@ provider credentials except the Slack pair.
 
 ## App Router structure
 
-| Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                       |
-| ---------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `/`                                                  | `page.tsx`                                                | `requireMember()` then redirect to `/roles`.                                  |
-| `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                          |
-| `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                                |
-| `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                              |
-| `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                     |
-| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs.                                                                    |
-| `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                       |
-| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                            |
-| `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                        |
-| `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                        |
-| `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                    |
-| `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                   |
-| `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                         |
-| `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.        |
-| `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).               |
-| `/api/roles/[roleId]/sourcing/cards`                 | `api/roles/[roleId]/sourcing/cards/route.ts`              | Read-only page of the chat's candidate cards. See [sourcing.md](sourcing.md). |
-| `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                |
-| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                  |
-| `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).      |
+| Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/`                                                  | `page.tsx`                                                | `requireMember()` then redirect to `/roles`.                                                                                                                 |
+| `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                                                                                                         |
+| `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                                                                                                               |
+| `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                                                                                                             |
+| `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                                                                                                    |
+| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs.                                                                                                                                                   |
+| `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                                                                                                      |
+| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                                                                                                           |
+| `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                                                                                                       |
+| `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                                                                                                       |
+| `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                                                                                                   |
+| `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                                                                                  |
+| `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                                                                                                        |
+| `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.                                                                                       |
+| `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).                                                                                              |
+| `/api/roles/[roleId]/sourcing/cards`                 | `api/roles/[roleId]/sourcing/cards/route.ts`              | Read-only page of the chat's candidate cards. See [sourcing.md](sourcing.md).                                                                                |
+| `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                                                                                               |
+| `/api/sending-domain-suggestions`                    | `api/sending-domain-suggestions/route.ts`                 | Lookalike sending-domain suggestions for Setup sending, asked of the workflows sending-orders route. See [outreach-and-sending.md](outreach-and-sending.md). |
+| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                                                                                                 |
+| `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).                                                                                     |
 
 Layouts:
 
@@ -97,10 +98,11 @@ check runs on the server.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
   page except the two auth pages calls `requireMember`, the `route.ts` inventory is
   exact, `requireActiveMember` runs before params, query and database in the
-  status, candidate detail, badges and Company logo routes, the Slack handler
-  checks gate, bounded body, signature, parse and store in that order, and the
-  `"use server"` module inventory is exact with a `requireActiveMember` call in
-  each listed exported action.
+  status, candidate detail, badges and Company logo routes, the domain
+  suggestions route calls `requireActiveMember` before it reads the body or calls
+  workflows, the Slack handler checks gate, bounded body, signature, parse and
+  store in that order, and the `"use server"` module inventory is exact with a
+  `requireActiveMember` call in each listed exported action.
 - Test users are synthetic. No Google account is involved.
 - `apps/web/e2e/synthetic-member-session.ts` inserts a Google identity, an
   active Member and a password, then turns a password grant into session

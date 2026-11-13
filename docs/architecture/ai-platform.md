@@ -242,7 +242,7 @@ is set everywhere. Events carry ids only and tool results never enter events,
 step outputs or logs. `packages/testkit/src/personal-data-canary.ts` guards
 events and logs generally.
 
-Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
+Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` and
 `TRIAGE_CLASSIFIER_ENABLED` through `packages/config/src/provider-free-test.ts`.
 `runtime-env.ts` rejects placeholder OpenAI keys outside local.
 
@@ -254,8 +254,10 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
   and drafter available only when `TRIAGE_CLASSIFIER_ENABLED` is on and a key
   exists. Intake uses the same predicate so a doomed job is never created.
   `TRIAGE_REPLY_SEND_ENABLED` gates sending, not AI.
-- Sourcing tools exist only with `CRUSTDATA_API_KEY`. Hosted web search exists
-  only when `resolve` exists.
+- A search-provider sourcing chat turn offers `company_lookup` and hosted
+  `web_search` only when `EXA_API_KEY` is set. A turn still pinned to an earlier
+  envelope offers the previous provider's tools only with `CRUSTDATA_API_KEY`,
+  and hosted web search there only when `resolve` exists.
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.
