@@ -1386,7 +1386,7 @@ $check$;
 -- no tool produced before. The web build calls the doors, so only the head and
 -- the web minimum move; the worker minimum and the ledger floor stay put.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261113150000', '20261101021046', null);
+values ('20261113230500', '20261101021046', null);
 
 reset search_path;
 reset role;
