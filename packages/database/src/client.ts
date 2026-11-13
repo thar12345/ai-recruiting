@@ -82,6 +82,7 @@ import type {
   CompanyCreationPort,
   CompanyDataUsePolicyPort,
   CompanyLogoPort,
+  ActingMemberPort,
   MemberAccessPort,
   MemberAdministrationPort,
   CompanyOverviewPort,
@@ -425,6 +426,7 @@ export interface Database
     CompanyDataUsePolicyPort,
     CompanyLogoPort,
     MemberAccessPort,
+    ActingMemberPort,
     CompanyOverviewPort,
     CompanySuppressionPort,
     MemberAdministrationPort,
@@ -1334,6 +1336,12 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return companyBrainRead.loadCompanyIdentity(...arguments_);
+    },
+    loadCompanyIdentityById: async (
+      ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyIdentityById"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyBrainRead.loadCompanyIdentityById(...arguments_);
     },
     loadCompanyDataUsePolicies: async (
       ...arguments_: Parameters<
@@ -2605,6 +2613,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return memberAccess.findActiveMember(...arguments_);
+    },
+    loadActingMember: async (
+      ...arguments_: Parameters<ActingMemberPort["loadActingMember"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return memberAccess.loadActingMember(...arguments_);
     },
     launchCampaign: async (
       ...arguments_: Parameters<OutreachSendingPort["launchCampaign"]>

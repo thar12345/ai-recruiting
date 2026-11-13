@@ -214,6 +214,9 @@ function databaseHandle(
       warmupStartedAt: null,
     }),
     listActiveMembers: vi.fn().mockResolvedValue([]),
+    loadActingMember: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadCompanyBrain: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -221,6 +224,9 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     loadCompanyIdentity: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    loadCompanyIdentityById: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     loadCompanyRoles: vi.fn().mockResolvedValue({

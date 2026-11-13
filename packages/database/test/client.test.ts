@@ -629,6 +629,19 @@ describe("runtime database client", () => {
       }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
+      database.loadCompanyIdentityById({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        companyId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadActingMember({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
       database.addRoleSendingMailbox({
         actorAuthUserId: memberIdentity.authUserId,
         actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",

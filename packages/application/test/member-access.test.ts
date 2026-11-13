@@ -9,6 +9,8 @@ import {
 import {
   authorizeActiveMember,
   bindFirstLoginMember,
+  loadActingMember,
+  type ActingMemberPort,
   type MemberAccessPort,
 } from "../src/index.js";
 
@@ -120,6 +122,72 @@ describe("Member access use cases", () => {
           bindAuthenticatedMember: vi.fn().mockRejectedValue(dependencyError),
         },
         identity,
+      ),
+    ).rejects.toBe(dependencyError);
+  });
+});
+
+describe("Acting Member read", () => {
+  const actor = Object.freeze({
+    actorAuthUserId: identity.authUserId,
+    actorMemberId: member.id,
+  });
+  const acting = Object.freeze({
+    displayName: "Provena Operator",
+    memberId: member.id,
+  });
+
+  it("returns the acting Member the door loaded", async () => {
+    const loadActingMemberPort = vi
+      .fn()
+      .mockResolvedValue({ member: acting, outcome: "loaded" });
+    const port: ActingMemberPort = {
+      loadActingMember: loadActingMemberPort,
+    };
+
+    const result = await loadActingMember(port, actor);
+
+    expect(loadActingMemberPort).toHaveBeenCalledWith(actor);
+    expect(result).toEqual({ member: acting, ok: true });
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it("returns one forbidden outcome when the pair is no longer active", async () => {
+    const result = await loadActingMember(
+      {
+        loadActingMember: vi
+          .fn()
+          .mockResolvedValue({ outcome: "actor_forbidden" }),
+      },
+      actor,
+    );
+
+    expect(result).toEqual({
+      error: { code: "member_access_denied", kind: "forbidden" },
+      ok: false,
+    });
+  });
+
+  it.each([
+    { ...actor, actorAuthUserId: "not-a-uuid" },
+    { ...actor, actorMemberId: "" },
+  ])("does not query for a malformed actor pair", async (malformed) => {
+    const port = { loadActingMember: vi.fn() };
+
+    await expect(loadActingMember(port, malformed)).resolves.toEqual({
+      error: { code: "member_access_denied", kind: "forbidden" },
+      ok: false,
+    });
+    expect(port.loadActingMember).not.toHaveBeenCalled();
+  });
+
+  it("does not relabel a dependency failure as an authorization decision", async () => {
+    const dependencyError = new Error("safe dependency failure");
+
+    await expect(
+      loadActingMember(
+        { loadActingMember: vi.fn().mockRejectedValue(dependencyError) },
+        actor,
       ),
     ).rejects.toBe(dependencyError);
   });

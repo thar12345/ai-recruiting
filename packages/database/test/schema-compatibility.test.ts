@@ -572,7 +572,10 @@ describe("schema compatibility", () => {
     // nothing calls yet and a wider ai_runs tool-call check an older build
     // never reaches, so only the head moves; the web minimum moves when the
     // streaming route that calls the doors ships.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113100000");
+    // The agent tool read doors are new web-only functions that nothing calls
+    // yet, so this revision moves the head without raising a runtime floor. The
+    // web minimum moves when a web build first calls them.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113110000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261105171311");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

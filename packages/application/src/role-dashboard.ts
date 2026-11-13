@@ -281,7 +281,7 @@ function isActorValid(actor: RoleDashboardActor): boolean {
  * a zero or hides a base dashboard failure.
  */
 export async function loadRolesDashboard(
-  roles: RoleDashboardPort,
+  roles: Pick<RoleDashboardPort, "loadRoleActivity" | "loadRoleDashboard">,
   query: RoleDashboardActor &
     Readonly<{ asOf: Date; filter: RoleDashboardFilter }>,
 ): Promise<LoadRolesDashboardResult> {
@@ -366,7 +366,7 @@ export async function loadRolesDashboard(
 }
 
 export async function loadRoleIdentity(
-  roles: RoleDashboardPort,
+  roles: Pick<RoleDashboardPort, "loadRoleIdentity">,
   query: RoleDashboardActor & Readonly<{ roleId: string }>,
 ): Promise<LoadRoleIdentityResult> {
   if (!isActorValid(query)) {
@@ -396,7 +396,7 @@ export async function loadRoleIdentity(
 }
 
 export async function searchActiveRoleCompanies(
-  roles: RoleDashboardPort,
+  roles: Pick<RoleDashboardPort, "searchActiveRoleCompanies">,
   query: RoleDashboardActor & Readonly<{ limit: number; query: string }>,
 ): Promise<SearchActiveRoleCompaniesResult> {
   if (!isActorValid(query)) {

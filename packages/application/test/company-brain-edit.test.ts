@@ -67,6 +67,7 @@ function repository(): CompanyBrainEditPort & CompanyBrainReadPort {
       },
     }),
     loadCompanyIdentity: vi.fn(),
+    loadCompanyIdentityById: vi.fn(),
     loadCompanyRoles: vi.fn(),
   };
 }

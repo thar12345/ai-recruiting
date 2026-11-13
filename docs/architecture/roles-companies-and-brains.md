@@ -17,6 +17,11 @@
   Auth user through `private.bind_authenticated_member`, called from
   `apps/web/src/app/auth/callback/route.ts` via
   `packages/application/src/member-access.ts`.
+- `private.load_acting_member` returns the acting Member's id and trimmed display
+  name for an active `(member id, Auth user id)` pair, else `actor_forbidden`.
+  It is web only and is read through `loadActingMember` in
+  `packages/application/src/member-access.ts` (`ActingMemberPort`), so a caller
+  that holds only the actor pair can name the Member without the email.
 - A revoked Member cannot sign up, fails the per-request check and gets
   `actor_forbidden` from every door. Re-adding reactivates the Member and resets
   `auth_user_id`.
@@ -94,9 +99,12 @@
   file signature, never from the browser. The sniffing lives in
   `packages/domain/src/company-logo.ts`.
 - Reads: `private.search_active_role_companies`, `load_company_identity`,
-  `load_company_overview`, `load_company_sending_infrastructure`,
-  `load_company_roles`, `load_company_brain_state`. The first two return
+  `load_company_identity_by_id`, `load_company_overview`,
+  `load_company_sending_infrastructure`, `load_company_roles`,
+  `load_company_brain_state`. The search and the two identity reads return
   `logo_version`, null when the Company has no uploaded logo.
+  `load_company_identity_by_id` has the shape and outcomes of
+  `load_company_identity` but takes a Company id, and is web only.
 - The Company avatar draws the uploaded logo, else the icon the browser loads
   from Google's favicon service by the Company's domain with no referrer, else
   initials. Nothing stores the icon. The URL is built in
