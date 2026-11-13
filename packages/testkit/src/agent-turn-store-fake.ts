@@ -464,6 +464,7 @@ export class FakeAgentTurnStore
       },
       history,
       member: { displayName: this.#displayName },
+      systemNotes: [],
       turn: {
         id: turn.id,
         memberText,

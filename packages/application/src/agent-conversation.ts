@@ -325,6 +325,15 @@ export type AgentTurnContextHistoryTurn = Readonly<{
   turnId: string;
 }>;
 
+/**
+ * A token-only line the database wrote to the conversation when a proposal or a
+ * background job settled: ids and state words, never a name or a message.
+ */
+export type AgentTurnContextSystemNote = Readonly<{
+  ordinal: number;
+  text: string;
+}>;
+
 /** Everything the runner replays; never a tool call's full result. */
 export type AgentTurnContext = Readonly<{
   conversation: Readonly<{
@@ -337,6 +346,8 @@ export type AgentTurnContext = Readonly<{
   /** Earlier turns, newest first. */
   history: readonly AgentTurnContextHistoryTurn[];
   member: Readonly<{ displayName: string | null }>;
+  /** The newest settle notes of the conversation, oldest first. */
+  systemNotes: readonly AgentTurnContextSystemNote[];
   turn: Readonly<{
     id: string;
     /** The words this turn answers; a retry returns its chain's first turn's. */

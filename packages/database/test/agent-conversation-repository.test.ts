@@ -494,6 +494,13 @@ const contextJson = {
     },
   ],
   member: { displayName: "Member" },
+  systemNotes: [
+    {
+      ordinal: 4,
+      text: `Proposed action ${id(30)} (sourcing_run_search) settled: executed.`,
+    },
+    { ordinal: 9, text: `Job sourcing_run ${id(31)} settled: done.` },
+  ],
   turn: {
     id: id(3),
     memberText: "Question",
@@ -527,6 +534,7 @@ describe("agent turn context reader", () => {
       input: null,
       modelResult: null,
     });
+    expect(result.context.systemNotes).toEqual(contextJson.systemNotes);
     expect(values[0]).toEqual([id(1), id(2), id(3), id(4), 6, 20]);
     expect(statements[0]).toContain("private.load_agent_turn_context");
   });
@@ -583,6 +591,44 @@ describe("agent turn context reader", () => {
                 items: [contextMessage],
               },
             ],
+          },
+        },
+      ],
+    ],
+    [
+      "a system note with an extra key",
+      [
+        {
+          outcome: "loaded",
+          contextJson: {
+            ...contextJson,
+            systemNotes: [{ ordinal: 1, text: "x", extra: 1 }],
+          },
+        },
+      ],
+    ],
+    [
+      "system notes that are not oldest first",
+      [
+        {
+          outcome: "loaded",
+          contextJson: {
+            ...contextJson,
+            systemNotes: [...contextJson.systemNotes].reverse(),
+          },
+        },
+      ],
+    ],
+    [
+      "a context without system notes",
+      [
+        {
+          outcome: "loaded",
+          contextJson: {
+            conversation: contextJson.conversation,
+            history: contextJson.history,
+            member: contextJson.member,
+            turn: contextJson.turn,
           },
         },
       ],

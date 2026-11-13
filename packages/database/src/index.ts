@@ -314,6 +314,10 @@ export {
   type AgentTranscriptRedactionStore,
 } from "./agent-conversation-repository.ts";
 export {
+  createAgentJobWatchRepository,
+  type AgentJobWatchQueryExecutor,
+} from "./agent-job-watch-repository.ts";
+export {
   createAgentProposedActionRepository,
   type AgentProposedActionQueryExecutor,
 } from "./agent-proposed-action-repository.ts";

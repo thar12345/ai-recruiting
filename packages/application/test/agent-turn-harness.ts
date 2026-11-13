@@ -43,6 +43,7 @@ export function emptyContext(
     },
     history: [],
     member: { displayName: "Member" },
+    systemNotes: [],
     turn: {
       id: id(3),
       memberText: "Which roles do I have?",

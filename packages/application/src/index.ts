@@ -54,6 +54,7 @@ export {
   type AgentTurnContext,
   type AgentTurnContextHistoryTurn,
   type AgentTurnContextMessage,
+  type AgentTurnContextSystemNote,
   type AgentTurnContextToolCall,
   type AgentTurnErrorCode,
   type AgentTurnPrompt,
@@ -98,6 +99,25 @@ export {
   type StopAgentTurnCommand,
   type StopAgentTurnResult,
 } from "./agent-conversation.ts";
+export {
+  agentJobWatchFailureCodes,
+  agentJobWatchLimits,
+  agentJobWatchSettledStates,
+  agentJobWatchStates,
+  isAgentJobWatchSettled,
+  listAgentWaitingJobs,
+  loadAgentJobWatches,
+  type AgentJobWatch,
+  type AgentJobWatchFailureCode,
+  type AgentJobWatchPort,
+  type AgentJobWatchSettledState,
+  type AgentJobWatchState,
+  type AgentWaitingPack,
+  type ListAgentWaitingJobsCommand,
+  type ListAgentWaitingJobsResult,
+  type LoadAgentJobWatchesCommand,
+  type LoadAgentJobWatchesResult,
+} from "./agent-job-watch.ts";
 export {
   agentProposedActionLimits,
   createAgentProposedAction,

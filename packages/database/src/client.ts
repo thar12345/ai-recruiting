@@ -39,6 +39,7 @@ import type {
   InboundObservationStorePort,
   RetryEnrichmentBatchPort,
   AgentConversationPort,
+  AgentJobWatchPort,
   AgentProposalCardPort,
   AgentProposalCreationPort,
   AgentTurnRunnerPort,
@@ -342,6 +343,7 @@ import {
   createAgentConversationRepository,
   type AgentTranscriptRedactionStore,
 } from "./agent-conversation-repository.ts";
+import { createAgentJobWatchRepository } from "./agent-job-watch-repository.ts";
 import { createAgentProposedActionRepository } from "./agent-proposed-action-repository.ts";
 import { createChatPilotRepository } from "./chat-pilot-repository.ts";
 import { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
@@ -376,6 +378,7 @@ export interface Database
     SendingDayControlRecoveryStore,
     AgentTurnRunnerPort,
     AgentConversationPort,
+    AgentJobWatchPort,
     AgentProposalCreationPort,
     AgentProposalConfirmationPort,
     AgentProposalCardPort,
@@ -784,6 +787,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const agentProposedActions = createAgentProposedActionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentJobWatches = createAgentJobWatchRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3560,6 +3567,18 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentProposedActions.dismissAgentProposedAction(...arguments_);
+    },
+    loadAgentJobWatches: async (
+      ...arguments_: Parameters<AgentJobWatchPort["loadAgentJobWatches"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentJobWatches.loadAgentJobWatches(...arguments_);
+    },
+    listAgentWaitingJobs: async (
+      ...arguments_: Parameters<AgentJobWatchPort["listAgentWaitingJobs"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentJobWatches.listAgentWaitingJobs(...arguments_);
     },
     loadChatPilotEnrollment: async (
       ...arguments_: Parameters<ChatPilotPort["loadChatPilotEnrollment"]>

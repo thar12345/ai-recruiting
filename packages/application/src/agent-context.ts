@@ -85,6 +85,25 @@ function header(
   };
 }
 
+/**
+ * What settled while the Member was away, as the database wrote it down: one
+ * wrapped message just before the Member's words, so the history before it stays
+ * the same prefix from turn to turn. Nothing is sent when nothing settled.
+ */
+function systemNotes(context: AgentTurnContext): readonly AgentModelMessage[] {
+  if (context.systemNotes.length === 0) return [];
+  return [
+    {
+      role: "user",
+      text: JSON.stringify({
+        untrustedContext: {
+          systemNotes: context.systemNotes.map((note) => note.text),
+        },
+      }),
+    },
+  ];
+}
+
 type StepGroup = {
   readonly calls: AgentTurnContextToolCall[];
   readonly message: AgentTurnContextMessage | null;
@@ -220,7 +239,8 @@ function estimatedTokens(messages: readonly AgentModelMessage[]): number {
 }
 
 /**
- * Header, then the history oldest first, then the Member's current words. The
+ * Header, then the history oldest first, then what settled meanwhile, then the
+ * Member's current words. The
  * newest `fullTurns` earlier turns replay in full, older ones as stubs. Over
  * budget, the oldest stubs go first, then the oldest full turns, down to
  * `minimumTurns`; past that the turn cannot run.
@@ -247,6 +267,7 @@ export function buildAgentTurnInput(
       ...kept.flatMap(({ stub, turn }) =>
         stub ? stubTurnMessages(turn) : fullTurnMessages(turn),
       ),
+      ...systemNotes(context),
       { role: "user", text: context.turn.memberText },
     ];
   };

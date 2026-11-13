@@ -393,7 +393,14 @@ function readControl(value: unknown): LoadAgentTurnControlResult {
 }
 
 const contextResultKeys = ["outcome", "contextJson"] as const;
-const contextKeys = ["conversation", "history", "member", "turn"] as const;
+const contextKeys = [
+  "conversation",
+  "history",
+  "member",
+  "systemNotes",
+  "turn",
+] as const;
+const systemNoteKeys = ["ordinal", "text"] as const;
 const contextConversationKeys = [
   "companyId",
   "companyName",
@@ -514,6 +521,20 @@ function readContext(value: unknown): AgentTurnContext {
     if ((history[index]?.sequence ?? 0) >= (history[index - 1]?.sequence ?? 0))
       throw new TypeError("Invalid agent conversation order.");
   }
+  const systemNotes = readArray(row.systemNotes).map((entry) => {
+    const note = exactKeys(entry, systemNoteKeys);
+    return Object.freeze({
+      ordinal: readInteger(note.ordinal, 1),
+      text: readText(note.text),
+    });
+  });
+  for (let index = 1; index < systemNotes.length; index += 1) {
+    if (
+      (systemNotes[index]?.ordinal ?? 0) <=
+      (systemNotes[index - 1]?.ordinal ?? 0)
+    )
+      throw new TypeError("Invalid agent conversation order.");
+  }
   return Object.freeze({
     conversation: Object.freeze({
       id: readUuid(conversation.id),
@@ -532,6 +553,7 @@ function readContext(value: unknown): AgentTurnContext {
       memberText: readText(turn.memberText),
     }),
     history: Object.freeze(history),
+    systemNotes: Object.freeze(systemNotes),
   });
 }
 

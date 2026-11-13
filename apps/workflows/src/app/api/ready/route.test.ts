@@ -465,6 +465,12 @@ function databaseHandle(
     dismissAgentProposedAction: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentJobWatches: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    listAgentWaitingJobs: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     listAgentConversations: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),

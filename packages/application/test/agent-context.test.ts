@@ -126,6 +126,70 @@ describe("buildAgentTurnInput", () => {
     });
   });
 
+  it("tells the model what settled meanwhile in one wrapped message just before the Member's words", () => {
+    const notes = [
+      { ordinal: 4, text: `Job sourcing_run ${id(40)} settled: done.` },
+      {
+        ordinal: 9,
+        text: `Proposed action ${id(41)} (sourcing_run_search) settled: executed.`,
+      },
+    ];
+    const messages = messagesOf(
+      buildAgentTurnInput(
+        emptyContext({
+          history: [turn(1)],
+          systemNotes: notes,
+        }),
+        options,
+      ),
+    );
+    expect(messages.at(-1)).toEqual({
+      role: "user",
+      text: "Which roles do I have?",
+    });
+    expect(JSON.parse((messages.at(-2) as { text: string }).text)).toEqual({
+      untrustedContext: { systemNotes: notes.map((note) => note.text) },
+    });
+    // The history before the notes is the same with or without them.
+    const without = messagesOf(
+      buildAgentTurnInput(emptyContext({ history: [turn(1)] }), options),
+    );
+    expect(messages.slice(0, -2)).toEqual(without.slice(0, -1));
+  });
+
+  it("sends no notes message when nothing settled", () => {
+    const messages = messagesOf(
+      buildAgentTurnInput(emptyContext({ history: [turn(1)] }), options),
+    );
+    expect(
+      messages.some((message) =>
+        "text" in message ? message.text.includes("systemNotes") : false,
+      ),
+    ).toBe(false);
+  });
+
+  it("counts the notes against the budget", () => {
+    const notes = Array.from({ length: 10 }, (_, index) => ({
+      ordinal: index + 1,
+      text: `Job sourcing_run ${id(50 + index)} settled: done.`,
+    }));
+    const bare = buildAgentTurnInput(emptyContext({ history: [] }), options);
+    if (!bare.ok) throw new Error("expected the bare context to fit");
+    const budgetTokens = Math.ceil(JSON.stringify(bare.messages).length / 4);
+    expect(
+      buildAgentTurnInput(emptyContext({ history: [] }), {
+        ...options,
+        budgetTokens,
+      }).ok,
+    ).toBe(true);
+    expect(
+      buildAgentTurnInput(emptyContext({ history: [], systemNotes: notes }), {
+        ...options,
+        budgetTokens,
+      }),
+    ).toEqual({ error: { code: "context_too_large" }, ok: false });
+  });
+
   it("bounds names in the header so a long title cannot crowd the prompt", () => {
     const messages = messagesOf(
       buildAgentTurnInput(

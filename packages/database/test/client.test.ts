@@ -1326,6 +1326,46 @@ it("serves the proposed action doors only to an open web handle", async () => {
   await worker.close();
 });
 
+it("serves the job watch reads only to an open web handle", async () => {
+  prismaClient.queryRaw.mockReset();
+  const worker = createDatabase(connectionString, { runtime: "worker" });
+  const web = createDatabase(connectionString, { runtime: "web" });
+  const actor = {
+    actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  };
+  const conversationId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const calls = (database: typeof web) => [
+    () => database.loadAgentJobWatches({ ...actor, conversationId }),
+    () => database.listAgentWaitingJobs({ ...actor, limit: 5 }),
+  ];
+
+  for (const call of calls(worker))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+  prismaClient.queryRaw.mockResolvedValueOnce([
+    { outcome: "not_found", watchesJson: null },
+  ]);
+  await expect(
+    web.loadAgentJobWatches({ ...actor, conversationId }),
+  ).resolves.toEqual({ outcome: "not_found" });
+  prismaClient.queryRaw.mockResolvedValueOnce([
+    { itemsJson: [], outcome: "loaded" },
+  ]);
+  await expect(
+    web.listAgentWaitingJobs({ ...actor, limit: 5 }),
+  ).resolves.toEqual({ outcome: "loaded", packs: [] });
+  expect(prismaClient.queryRaw).toHaveBeenCalledTimes(2);
+
+  await web.close();
+  prismaClient.queryRaw.mockClear();
+  for (const call of calls(web))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+  await worker.close();
+});
+
 it("serves the agent conversation doors only to an open web handle", async () => {
   prismaClient.queryRaw.mockReset();
   const worker = createDatabase(connectionString, { runtime: "worker" });
