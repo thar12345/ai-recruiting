@@ -38,10 +38,13 @@ import type {
   EnrollmentControlStore,
   InboundObservationStorePort,
   RetryEnrichmentBatchPort,
+  AgentAuditContext,
+  AgentAuditContextPort,
   AgentConversationPort,
   AgentJobWatchPort,
   AgentProposalCardPort,
   AgentProposalCreationPort,
+  AgentTurnAuditPort,
   AgentTurnRunnerPort,
   ChatPilotPort,
   CampaignCopyDraftPort,
@@ -344,6 +347,7 @@ import {
   type AgentTranscriptRedactionStore,
 } from "./agent-conversation-repository.ts";
 import { createAgentJobWatchRepository } from "./agent-job-watch-repository.ts";
+import { createAgentAuditScope } from "./agent-audit-context.ts";
 import { createAgentProposedActionRepository } from "./agent-proposed-action-repository.ts";
 import { createChatPilotRepository } from "./chat-pilot-repository.ts";
 import { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
@@ -376,6 +380,8 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     SendingDayControlRecoveryStore,
+    AgentAuditContextPort,
+    AgentTurnAuditPort,
     AgentTurnRunnerPort,
     AgentConversationPort,
     AgentJobWatchPort,
@@ -752,12 +758,32 @@ export function createDatabase(
   });
   let closed = false;
   let closing: Promise<void> | undefined;
+  const agentAuditScope = createAgentAuditScope(
+    () => new RuntimeDatabaseError(),
+  );
+  // Every repository's SQL goes through here, so one place carries the agent
+  // context to the doors. Under a context the setting and the query share one
+  // batch transaction: the setting is local to it, so it cannot outlive the
+  // query or reach another connection of the pool.
+  const runQuery = (
+    query: TemplateStringsArray,
+    values: readonly unknown[],
+  ): Promise<unknown> => {
+    const agentContext = agentAuditScope.current();
+    if (agentContext === undefined) return client.$queryRaw(query, ...values);
+    return client
+      .$transaction([
+        client.$executeRaw`select pg_catalog.set_config('provena.agent_context', ${agentContext}, true)`,
+        client.$queryRaw(query, ...values),
+      ])
+      .then((results) => results[1]);
+  };
   const executeMemberAccessQuery: MemberAccessQueryExecutor = (
     query,
     ...values
   ) => {
     if (options.readDiagnostics === undefined || observedPool === undefined)
-      return client.$queryRaw(query, ...values);
+      return runQuery(query, values);
     // SQL identifiers are compiled source; values and raw query text never cross.
     const name = query[0]?.match(
       /^\s*select\s+private\.([a-z][a-z0-9_]*)\s*\(/u,
@@ -770,7 +796,7 @@ export function createDatabase(
           options.readDiagnostics,
           name ?? "database_query",
           "sql",
-          () => client.$queryRaw(query, ...values),
+          () => runQuery(query, values),
         ),
     );
   };
@@ -3527,6 +3553,19 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentConversations.loadAgentConversationHead(...arguments_);
+    },
+    loadAgentTurnAudit: async (
+      ...arguments_: Parameters<AgentTurnAuditPort["loadAgentTurnAudit"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentTurnAudit(...arguments_);
+    },
+    withAgentContext: async <T>(
+      context: AgentAuditContext,
+      run: () => Promise<T>,
+    ): Promise<T> => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentAuditScope.run(context, run);
     },
     createAgentProposedAction: async (
       ...arguments_: Parameters<

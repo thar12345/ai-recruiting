@@ -9,6 +9,7 @@ export {
   agentToolCallStatuses,
   agentToolPersonalData,
   agentToolTiers,
+  agentTurnAuditVias,
   agentTurnErrorCodes,
   agentTurnStatuses,
   archiveAgentConversation,
@@ -18,6 +19,7 @@ export {
   listAgentConversations,
   loadAgentConversation,
   loadAgentConversationHead,
+  loadAgentTurnAudit,
   loadAgentTurnContext,
   loadAgentTurnControl,
   markAgentConversationViewed,
@@ -59,6 +61,8 @@ export {
   type AgentTurnErrorCode,
   type AgentTurnPrompt,
   type AgentTurnRunnerPort,
+  type AgentTurnAuditAction,
+  type AgentTurnAuditPort,
   type AgentTurnStatus,
   type AgentTurnSummary,
   type ArchiveAgentConversationCommand,
@@ -75,6 +79,8 @@ export {
   type LoadAgentConversationHeadCommand,
   type LoadAgentConversationHeadResult,
   type LoadAgentConversationResult,
+  type LoadAgentTurnAuditCommand,
+  type LoadAgentTurnAuditResult,
   type LoadAgentTurnContextCommand,
   type LoadAgentTurnContextResult,
   type LoadAgentTurnControlCommand,
@@ -146,6 +152,10 @@ export {
   type ChatPilotPort,
   type LoadChatPilotEnrollmentResult,
 } from "./chat-pilot.ts";
+export type {
+  AgentAuditContext,
+  AgentAuditContextPort,
+} from "./agent-audit-context.ts";
 export {
   agentContextLimits,
   buildAgentTurnInput,

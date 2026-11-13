@@ -517,6 +517,34 @@ export type AgentConversationHead = Readonly<{
 export type LoadAgentConversationHeadResult =
   Readonly<{ head: AgentConversationHead; outcome: "loaded" }> | ActorRefusal;
 
+export type LoadAgentTurnAuditCommand = AgentConversationActor &
+  Readonly<{ turnId: string }>;
+
+/**
+ * One audit action a turn caused: by a tool call it ran (`tool_call`), or by a
+ * confirmation of a proposal it made (`proposal`). It names what happened and
+ * to what, never the before or after content of the row.
+ */
+export type AgentTurnAuditAction = Readonly<{
+  action: string;
+  occurredAt: Date;
+  proposedActionId: string | null;
+  resourceId: string | null;
+  resourceType: string;
+  toolCallId: string | null;
+  via: "proposal" | "tool_call";
+}>;
+
+export const agentTurnAuditVias = ["tool_call", "proposal"] as const;
+
+export type LoadAgentTurnAuditResult =
+  | Readonly<{
+      /** Oldest first, at most 200. */
+      actions: readonly AgentTurnAuditAction[];
+      outcome: "loaded";
+    }>
+  | ActorRefusal;
+
 /**
  * Keyset cursor handed back by the previous page. The timestamp stays text as
  * the database printed it, because a Date would drop its microseconds and skip
@@ -625,6 +653,13 @@ export type SetAgentConversationVisibilityResult =
       outcome: "updated" | "unchanged" | "conflict";
     }>
   | ActorRefusal;
+
+/** The audit trail of one turn, read by the Member the turn answered. */
+export interface AgentTurnAuditPort {
+  readonly loadAgentTurnAudit: (
+    command: LoadAgentTurnAuditCommand,
+  ) => Promise<LoadAgentTurnAuditResult>;
+}
 
 export interface AgentConversationPort {
   readonly stopAgentTurn: (
@@ -1026,6 +1061,14 @@ export async function loadAgentConversationHead(
 ): Promise<LoadAgentConversationHeadResult> {
   if (!isActor(command) || !isUuid(command.conversationId)) return invalid;
   return port.loadAgentConversationHead(command);
+}
+
+export async function loadAgentTurnAudit(
+  port: AgentTurnAuditPort,
+  command: LoadAgentTurnAuditCommand,
+): Promise<LoadAgentTurnAuditResult> {
+  if (!isActor(command) || !isUuid(command.turnId)) return invalid;
+  return port.loadAgentTurnAudit(command);
 }
 
 export async function listAgentConversations(

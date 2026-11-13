@@ -9,6 +9,7 @@ import {
   listAgentConversations,
   loadAgentConversation,
   loadAgentConversationHead,
+  loadAgentTurnAudit,
   loadAgentTurnContext,
   loadAgentTurnControl,
   markAgentConversationViewed,
@@ -391,6 +392,26 @@ describe("agent conversation commands", () => {
           conversationId: id(5),
           ...patch,
         }),
+      ).resolves.toEqual({ outcome: "invalid_request" });
+    }
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("validates the turn audit read", async () => {
+    const call = vi.fn().mockResolvedValue(sentinel);
+    const audit = { loadAgentTurnAudit: call };
+    await expect(
+      loadAgentTurnAudit(audit, { ...actor, turnId: id(3) }),
+    ).resolves.toBe(sentinel);
+    expect(call).toHaveBeenCalledTimes(1);
+    for (const patch of [
+      { turnId: "nope" },
+      { turnId: "" },
+      { actorMemberId: "nope" },
+      { actorAuthUserId: "" },
+    ]) {
+      await expect(
+        loadAgentTurnAudit(audit, { ...actor, turnId: id(3), ...patch }),
       ).resolves.toEqual({ outcome: "invalid_request" });
     }
     expect(call).toHaveBeenCalledTimes(1);

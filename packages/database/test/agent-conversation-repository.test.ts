@@ -1171,6 +1171,107 @@ describe("agent conversation repository", () => {
     }
   });
 
+  const toolAction = {
+    action: "agent.conversation_renamed",
+    occurredAt: "2026-11-13T09:00:00.123456+00:00",
+    proposedActionId: null,
+    resourceId: id(5),
+    resourceType: "agent_conversation",
+    toolCallId: id(20),
+    via: "tool_call",
+  };
+  const proposalAction = {
+    ...toolAction,
+    action: "agent.proposed_action_settled",
+    proposedActionId: id(21),
+    resourceId: id(21),
+    resourceType: "agent_proposed_action",
+    toolCallId: null,
+    via: "proposal",
+  };
+
+  it("reads the audit actions of a turn with exact keys, in the order sent", async () => {
+    const fixture = setup([
+      { outcome: "loaded", actionsJson: [toolAction, proposalAction] },
+    ]);
+    const result = await fixture.port.loadAgentTurnAudit({
+      ...actor,
+      turnId: id(3),
+    });
+    expect(result).toEqual({
+      actions: [
+        { ...toolAction, occurredAt: expect.any(Date) },
+        { ...proposalAction, occurredAt: expect.any(Date) },
+      ],
+      outcome: "loaded",
+    });
+    expect(fixture.statements[0]).toContain("private.load_agent_turn_audit(");
+    expect(fixture.statements[0]).not.toMatch(
+      /before_json|after_json|ip_hash/u,
+    );
+    expect(fixture.values[0]).toEqual([id(1), id(2), id(3)]);
+  });
+
+  it("reads a turn with no stamped rows as an empty list", async () => {
+    const fixture = setup([{ outcome: "loaded", actionsJson: [] }]);
+    await expect(
+      fixture.port.loadAgentTurnAudit({ ...actor, turnId: id(3) }),
+    ).resolves.toEqual({ actions: [], outcome: "loaded" });
+  });
+
+  it.each([
+    ["an extra key", { ...toolAction, beforeJson: {} }],
+    ["a missing key", { ...toolAction, via: undefined }],
+    ["an unknown way", { ...toolAction, via: "stop" }],
+    [
+      "a proposal read without its proposal",
+      { ...proposalAction, proposedActionId: null },
+    ],
+    [
+      "a tool call row that names a proposal",
+      { ...toolAction, proposedActionId: id(21) },
+    ],
+    ["a malformed id", { ...toolAction, toolCallId: "nope" }],
+    ["a malformed time", { ...toolAction, occurredAt: "yesterday" }],
+    ["a number for the action", { ...toolAction, action: 5 }],
+  ])("refuses an audit list with %s", async (_name, action) => {
+    const fixture = setup([{ outcome: "loaded", actionsJson: [action] }]);
+    await expect(
+      fixture.port.loadAgentTurnAudit({ ...actor, turnId: id(3) }),
+    ).rejects.toThrow("runtime database error");
+  });
+
+  it("refuses an audit list that is not a list", async () => {
+    for (const actionsJson of [null, {}, "[]"]) {
+      const fixture = setup([{ outcome: "loaded", actionsJson }]);
+      await expect(
+        fixture.port.loadAgentTurnAudit({ ...actor, turnId: id(3) }),
+      ).rejects.toThrow("runtime database error");
+    }
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"])(
+    "reads the audit refusal %s",
+    async (outcome) => {
+      const fixture = setup([{ outcome, actionsJson: null }]);
+      await expect(
+        fixture.port.loadAgentTurnAudit({ ...actor, turnId: id(3) }),
+      ).resolves.toEqual({ outcome });
+    },
+  );
+
+  it("refuses an audit refusal that carries rows and an unknown outcome", async () => {
+    for (const row of [
+      { outcome: "not_found", actionsJson: [toolAction] },
+      { outcome: "stale", actionsJson: null },
+    ]) {
+      const fixture = setup([row]);
+      await expect(
+        fixture.port.loadAgentTurnAudit({ ...actor, turnId: id(3) }),
+      ).rejects.toThrow("runtime database error");
+    }
+  });
+
   it("reads a list page and sends the cursor as text", async () => {
     const item = {
       archivedAt: null,

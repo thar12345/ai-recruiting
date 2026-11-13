@@ -7,6 +7,7 @@ import {
   agentToolCallStatuses,
   agentToolPersonalData,
   agentToolTiers,
+  agentTurnAuditVias,
   agentTurnErrorCodes,
   agentTurnStatuses,
 } from "@provena/application";
@@ -20,6 +21,8 @@ import type {
   AgentConversationPort,
   AgentJsonObject,
   AgentJsonValue,
+  AgentTurnAuditAction,
+  AgentTurnAuditPort,
   AgentTurnContext,
   AgentTurnContextHistoryTurn,
   AgentTurnContextMessage,
@@ -33,6 +36,7 @@ import type {
   ListAgentConversationsResult,
   LoadAgentConversationHeadResult,
   LoadAgentConversationResult,
+  LoadAgentTurnAuditResult,
   LoadAgentTurnContextResult,
   LoadAgentTurnControlResult,
   MarkAgentConversationViewedResult,
@@ -964,13 +968,58 @@ function readRedaction(
   return Object.freeze({ providerStatesCleared, toolCallsRedacted });
 }
 
+const auditKeys = ["outcome", "actionsJson"] as const;
+const auditActionKeys = [
+  "action",
+  "occurredAt",
+  "proposedActionId",
+  "resourceId",
+  "resourceType",
+  "toolCallId",
+  "via",
+] as const;
+
+function readAuditAction(value: unknown): AgentTurnAuditAction {
+  const row = exactKeys(value, auditActionKeys);
+  const via = readMember(agentTurnAuditVias, row.via);
+  const proposedActionId = nullable(row.proposedActionId, readUuid);
+  // The door reads a row through its proposal exactly when it names one.
+  if ((via === "proposal") !== (proposedActionId !== null))
+    throw new TypeError("Invalid agent conversation audit row.");
+  return Object.freeze({
+    action: readText(row.action),
+    occurredAt: readDate(row.occurredAt),
+    proposedActionId,
+    resourceId: nullable(row.resourceId, readUuid),
+    resourceType: readText(row.resourceType),
+    toolCallId: nullable(row.toolCallId, readUuid),
+    via,
+  });
+}
+
+function readTurnAudit(value: unknown): LoadAgentTurnAuditResult {
+  const row = onlyRow(value, auditKeys);
+  if (row.outcome === "loaded") {
+    if (!Array.isArray(row.actionsJson))
+      throw new TypeError("Invalid agent conversation audit list.");
+    return Object.freeze({
+      outcome: "loaded",
+      actions: Object.freeze(row.actionsJson.map(readAuditAction)),
+    });
+  }
+  const outcome = refusal(actorRefusals, row.outcome);
+  allNull(row, ["actionsJson"]);
+  return Object.freeze({ outcome });
+}
+
 // ---------------------------------------------------------------------------
 // Repository
 // ---------------------------------------------------------------------------
 
 type Combined = AgentTurnRunnerPort &
   AgentConversationPort &
-  AgentTranscriptRedactionStore;
+  AgentTranscriptRedactionStore &
+  AgentTurnAuditPort;
 
 export function createAgentConversationRepository(
   execute: AgentConversationQueryExecutor,
@@ -1103,6 +1152,14 @@ export function createAgentConversationRepository(
             ${c.actorMemberId}::uuid, ${c.actorAuthUserId}::uuid,
             ${c.conversationId}::uuid)`,
         readLoadHead,
+      ),
+    loadAgentTurnAudit: (c) =>
+      run(
+        () => execute`select outcome, actions_json as "actionsJson"
+          from private.load_agent_turn_audit(
+            ${c.actorMemberId}::uuid, ${c.actorAuthUserId}::uuid,
+            ${c.turnId}::uuid)`,
+        readTurnAudit,
       ),
     listAgentConversations: (c) =>
       run(
