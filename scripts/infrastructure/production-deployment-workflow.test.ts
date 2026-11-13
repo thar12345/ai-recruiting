@@ -872,6 +872,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "APP_ORIGIN",
     "APP_VERSION",
     "DATABASE_URL",
+    "EXA_SEARCH_AVAILABLE",
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
     "INTERNAL_SERVICE_TOKEN",
@@ -913,6 +914,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
   );
   assert.doesNotMatch(deployment, /SENTRY_WORKFLOWS_(?:DSN|OTLP)/u);
   for (const gate of [
+    "EXA_SEARCH_AVAILABLE",
     "SENDING_RELEASE_ENABLED",
     "SLACK_CLIENT_APPROVAL_ENABLED",
     "TRIAGE_INBOX_ENABLED",
@@ -1069,6 +1071,10 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(
     preflight,
     /TRIAGE_INBOX_ENABLED: \$\{\{ vars[.]TRIAGE_INBOX_ENABLED \}\}/u,
+  );
+  assert.match(
+    preflight,
+    /EXA_SEARCH_AVAILABLE: \$\{\{ vars[.]EXA_SEARCH_AVAILABLE \}\}/u,
   );
   assert.match(
     preflight,

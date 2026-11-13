@@ -50,6 +50,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "SENDING_RELEASE_ENABLED",
+  "EXA_SEARCH_AVAILABLE",
   "TRIAGE_INBOX_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
   "TRIAGE_REPLY_SEND_ENABLED",
@@ -121,6 +122,7 @@ const webServerSchema = z.object({
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   SENDING_RELEASE_ENABLED: optionalEnabledSchema,
+  EXA_SEARCH_AVAILABLE: optionalEnabledSchema,
   TRIAGE_INBOX_ENABLED: optionalEnabledSchema,
   TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
   TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
@@ -192,6 +194,13 @@ export interface WebServerConfig {
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly sendingReleaseEnabled: boolean;
+  /**
+   * Exact-`1` `EXA_SEARCH_AVAILABLE` opens the `exa_search` runtime gate for the
+   * agent's paid search proposals. The web cannot see `EXA_API_KEY`, so this
+   * non-secret flag states that the workers can run a search; the confirm action
+   * still refuses when it is off, and a worker without the key cannot spend.
+   */
+  readonly exaSearchAvailable: boolean;
   /** Exact-`1` `TRIAGE_INBOX_ENABLED` opens the Triage tab, badge and actions. */
   readonly triageInboxEnabled: boolean;
   /**
@@ -415,6 +424,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
+    EXA_SEARCH_AVAILABLE: environment.EXA_SEARCH_AVAILABLE,
     TRIAGE_INBOX_ENABLED: environment.TRIAGE_INBOX_ENABLED,
     TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
     TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
@@ -544,6 +554,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
+    exaSearchAvailable: parsed.EXA_SEARCH_AVAILABLE === "1",
     triageInboxEnabled: parsed.TRIAGE_INBOX_ENABLED === "1",
     triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
     triageReplySendEnabled: parsed.TRIAGE_REPLY_SEND_ENABLED === "1",

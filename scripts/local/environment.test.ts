@@ -42,6 +42,11 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.web.TRIAGE_CLASSIFIER_ENABLED, "");
   assert.equal(bundle.web.TRIAGE_INBOX_ENABLED, "");
   assert.equal("TRIAGE_INBOX_ENABLED" in bundle.workflows, false);
+  // Only the web reads the Exa search availability flag; the workers hold the
+  // key itself. Local setup writes it closed and the chat browser suite opens it.
+  assert.equal(bundle.web.EXA_SEARCH_AVAILABLE, "");
+  assert.equal("EXA_SEARCH_AVAILABLE" in bundle.workflows, false);
+  assert.equal(bundle.root.EXA_SEARCH_AVAILABLE, "");
   assert.equal(bundle.root.TRIAGE_CLASSIFIER_ENABLED, "");
   assert.equal(bundle.root.TRIAGE_INBOX_ENABLED, "");
   assert.equal(bundle.web.SLACK_CLIENT_APPROVAL_ENABLED, "");

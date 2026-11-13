@@ -50,6 +50,7 @@ export function createLocalEnvironmentBundle(
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: supabase.publishableKey,
     NEXT_PUBLIC_SENTRY_DSN: "",
     DATABASE_URL: localWebDatabaseUrl,
+    EXA_SEARCH_AVAILABLE: "",
     TRIAGE_INBOX_ENABLED: "",
     TRIAGE_CLASSIFIER_ENABLED: "",
     TRIAGE_REPLY_SEND_ENABLED: "",
