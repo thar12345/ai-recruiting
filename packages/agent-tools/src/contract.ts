@@ -3,8 +3,15 @@ import type {
   CompanyBrainReadPort,
   RoleDashboardPort,
 } from "@provena/application";
-import type { ToolResultKind } from "@provena/contracts";
+import type { ToolResult, ToolResultKind } from "@provena/contracts";
 import type { z } from "zod";
+
+export { toolRefusalCodes } from "@provena/contracts";
+export type {
+  ConflictRef,
+  ToolRefusalCode,
+  ToolResult,
+} from "@provena/contracts";
 
 export const toolTiers = Object.freeze([
   "read",
@@ -30,20 +37,6 @@ export const runtimeGates = Object.freeze([
   "exa_search",
 ] as const);
 export type RuntimeGate = (typeof runtimeGates)[number];
-
-export const toolRefusalCodes = Object.freeze([
-  "invalid_input",
-  "actor_forbidden",
-  "not_found",
-  "scope_mismatch",
-  "gate_closed",
-  "state_conflict",
-  "suppressed",
-  "idempotency_conflict",
-  "limit_reached",
-  "not_allowed",
-] as const);
-export type ToolRefusalCode = (typeof toolRefusalCodes)[number];
 
 export type ToolActor = Readonly<{
   actorAuthUserId: string;
@@ -78,33 +71,6 @@ export type ToolContext = Readonly<{
   ports: AgentToolPorts;
   scope: ToolFocus;
 }>;
-
-export type ConflictRef = Readonly<{
-  currentLockVersion: string | null;
-  expectedLockVersion: string;
-  resourceId: string;
-  resourceType: string;
-}>;
-
-export type ToolResult<O> =
-  | Readonly<{ data: O; replayed: boolean; status: "ok" }>
-  | Readonly<{ data: O; proposalId: string; status: "proposed" }>
-  | Readonly<{
-      reason: "lock_conflict" | "stale_version";
-      resource: ConflictRef;
-      status: "conflict";
-    }>
-  | Readonly<{
-      code: ToolRefusalCode;
-      /** A lowercase token from the command; never free text. */
-      reason: string;
-      status: "refused";
-    }>
-  | Readonly<{
-      reason: string;
-      retryable: boolean;
-      status: "unavailable";
-    }>;
 
 export type ToolTargets = Readonly<{
   companyId: string | null;

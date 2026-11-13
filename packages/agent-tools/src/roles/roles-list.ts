@@ -10,6 +10,7 @@ import {
   roleStatusMatchesDashboardFilter,
   type RoleDashboardFilter,
 } from "@provena/domain";
+import { toolResultDataSchemas } from "@provena/contracts";
 import { z } from "zod";
 
 import { boundedText } from "../bounded-text.ts";
@@ -42,45 +43,8 @@ const input = z.strictObject({
   status: z.enum(roleDashboardFilters).nullable(),
 });
 
-const company = z.strictObject({
-  companyId: z.guid(),
-  name: z.string(),
-  slug: z.string(),
-});
-const counts = z.strictObject({
-  active: z.int().min(0),
-  archived: z.int().min(0),
-  draft: z.int().min(0),
-});
-
-const output = z.strictObject({
-  company: company.nullable(),
-  counts,
-  roles: z.array(
-    z.strictObject({
-      assignee: z
-        .strictObject({
-          displayName: z.string().nullable(),
-          memberId: z.guid(),
-        })
-        .nullable(),
-      company,
-      health: z
-        .strictObject({
-          approvalSignal: z.enum(["behind_target", "on_target"]),
-          approvedThisWeek: z.int().min(0),
-          pendingCount: z.int().min(0),
-          pendingSignal: z.enum(["current", "none", "overdue"]),
-          weeklyTarget: z.int().min(0),
-        })
-        .nullable(),
-      roleId: z.guid(),
-      status: z.enum(roleLifecycleStatuses),
-      title: z.string(),
-    }),
-  ),
-  status: z.enum(roleDashboardFilters),
-});
+const output = toolResultDataSchemas.role_list;
+const counts = output.shape.counts;
 
 const modelOutput = z.strictObject({
   company: z

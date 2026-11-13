@@ -3,6 +3,7 @@ import {
   loadCompanyRoles,
 } from "@provena/application";
 import { roleStatusMatchesDashboardFilter } from "@provena/domain";
+import { toolResultDataSchemas } from "@provena/contracts";
 import { z } from "zod";
 
 import { boundedText } from "../bounded-text.ts";
@@ -12,20 +13,8 @@ import { companyReadFailures } from "./company-read-failures.ts";
 
 const input = z.strictObject({ companyId: z.uuid() });
 
-const roleCounts = z.strictObject({
-  active: z.int().min(0),
-  archived: z.int().min(0),
-  draft: z.int().min(0),
-});
-
-const output = z.strictObject({
-  companyId: z.guid(),
-  logoVersion: z.string().nullable(),
-  name: z.string(),
-  primaryDomain: z.string().nullable(),
-  roleCounts,
-  slug: z.string(),
-});
+const output = toolResultDataSchemas.company_detail;
+const roleCounts = output.shape.roleCounts;
 
 const modelOutput = z.strictObject({
   companyId: z.guid(),

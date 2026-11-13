@@ -2,6 +2,7 @@ import {
   searchActiveRoleCompanies,
   type SearchActiveRoleCompaniesResult,
 } from "@provena/application";
+import { toolResultDataSchemas } from "@provena/contracts";
 import { z } from "zod";
 
 import { boundedText } from "../bounded-text.ts";
@@ -30,17 +31,7 @@ const input = z.strictObject({
   query: z.string().max(200),
 });
 
-const output = z.strictObject({
-  companies: z.array(
-    z.strictObject({
-      companyId: z.guid(),
-      logoVersion: z.string().nullable(),
-      name: z.string(),
-      primaryDomain: z.string().nullable(),
-      slug: z.string(),
-    }),
-  ),
-});
+const output = toolResultDataSchemas.company_list;
 
 const modelOutput = z.strictObject({
   companies: z

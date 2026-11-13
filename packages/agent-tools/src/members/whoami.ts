@@ -2,6 +2,7 @@ import {
   loadActingMember,
   type LoadActingMemberResult,
 } from "@provena/application";
+import { toolResultDataSchemas } from "@provena/contracts";
 import { z } from "zod";
 
 import { boundedText } from "../bounded-text.ts";
@@ -21,16 +22,8 @@ const failures = {
 
 const input = z.strictObject({});
 
-const focus = z.strictObject({
-  companyId: z.guid().nullable(),
-  roleId: z.guid().nullable(),
-});
-
-const output = z.strictObject({
-  displayName: z.string().nullable(),
-  focus,
-  memberId: z.guid(),
-});
+const output = toolResultDataSchemas.member_identity;
+const focus = output.shape.focus;
 
 const modelOutput = z.strictObject({
   displayName: z.string().max(80).nullable(),

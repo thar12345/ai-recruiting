@@ -2,7 +2,7 @@ import {
   loadRoleIdentity,
   type LoadRoleIdentityResult,
 } from "@provena/application";
-import { roleLifecycleStatuses } from "@provena/domain";
+import { toolResultDataSchemas } from "@provena/contracts";
 import { z } from "zod";
 
 import { boundedText } from "../bounded-text.ts";
@@ -23,38 +23,14 @@ const failures = {
 
 const input = z.strictObject({ roleId: z.uuid() });
 
-const company = z.strictObject({
-  companyId: z.guid(),
-  name: z.string(),
-  slug: z.string(),
-});
-
-const setup = z.strictObject({
-  hiringManagerConfigured: z.boolean(),
-  jobDescription: z
-    .strictObject({
-      sourceKind: z.enum(["pasted_text", "uploaded_file", "url"]),
-      versionId: z.guid(),
-    })
-    .nullable(),
-  schedulingConfigured: z.boolean(),
-  slackChannelConfigured: z.boolean(),
-  weeklyApprovalTarget: z.int().min(0),
-});
-
-const output = z.strictObject({
-  company,
-  roleId: z.guid(),
-  setup,
-  status: z.enum(roleLifecycleStatuses),
-  title: z.string(),
-});
+const output = toolResultDataSchemas.role_detail;
+const setup = output.shape.setup;
 
 const modelOutput = z.strictObject({
   company: z.strictObject({ companyId: z.guid(), name: z.string().max(80) }),
   roleId: z.guid(),
   setup,
-  status: z.enum(roleLifecycleStatuses),
+  status: output.shape.status,
   title: z.string().max(80),
 });
 

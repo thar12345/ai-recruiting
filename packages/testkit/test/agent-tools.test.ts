@@ -6,6 +6,7 @@ import {
   type ToolContext,
   type ToolRun,
 } from "@provena/agent-tools";
+import { toolResultDataSchemas } from "@provena/contracts";
 import { findPersonalDataMatches } from "@provena/domain";
 
 import {
@@ -290,6 +291,42 @@ describe("agent read tools over the fake ports", () => {
     });
     expect(JSON.stringify(outside)).not.toContain("Data Scientist");
     expect(inside.result.status).toBe("ok");
+  });
+});
+
+describe("agent read tool results against the contract schemas", () => {
+  const okCalls: readonly (readonly [string, unknown])[] = [
+    ["whoami", none],
+    ["companies_search", search],
+    ["companies_get", forCompany(ids.companyA)],
+    ["roles_list", rolesIn(null)],
+    ["roles_list", rolesIn(ids.companyA)],
+    ["roles_list", rolesIn(ids.companyA, "draft")],
+    ["roles_get", forRole(ids.roleA1)],
+    ["roles_get", forRole(ids.roleA2)],
+  ];
+
+  it.each(okCalls)("parses the %s data it returns", async (name, input) => {
+    const tool = agentToolCatalogue.find(
+      (candidate) => candidate.name === name,
+    );
+    const { context } = setup();
+
+    const outcome = await call(name, context, input);
+
+    expect(outcome.result.status).toBe("ok");
+    expect(tool).toBeDefined();
+    if (tool === undefined || outcome.result.status !== "ok") return;
+    expect(
+      toolResultDataSchemas[tool.resultKind].safeParse(outcome.result.data)
+        .success,
+    ).toBe(true);
+  });
+
+  it("covers every tool in the catalogue", () => {
+    expect(new Set(okCalls.map(([name]) => name))).toEqual(
+      new Set(agentToolCatalogue.map((tool) => tool.name)),
+    );
   });
 });
 
