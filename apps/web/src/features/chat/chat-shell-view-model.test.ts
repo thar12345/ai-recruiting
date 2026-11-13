@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatFocusOptions } from "./chat-focus-options-data";
 import {
+  chatIdFromPathname,
   nextFocus,
   rolesForCompany,
   toSidebarChat,
+  unreadSignature,
   withFocus,
+  withViewed,
 } from "./chat-shell-view-model";
 
 const options: ChatFocusOptions = {
@@ -202,5 +205,73 @@ describe("withFocus", () => {
     );
     expect(next.companies.at(-1)?.name).toBe("Company");
     expect(next.roles.at(-1)?.title).toBe("Role");
+  });
+});
+
+describe("chatIdFromPathname", () => {
+  it("names the chat a path opens", () => {
+    expect(chatIdFromPathname("/chat/abc")).toBe("abc");
+    expect(chatIdFromPathname("/chat/a%20b")).toBe("a b");
+  });
+
+  it.each([
+    "/chat",
+    "/chat/",
+    "/chat/abc/extra",
+    "/roles/abc",
+    "/chats/abc",
+    "/chat/%E0%A4%A",
+  ])("names none for %s", (pathname) => {
+    expect(chatIdFromPathname(pathname)).toBeNull();
+  });
+});
+
+describe("unreadSignature", () => {
+  const item = (id: string, unread: boolean) => ({
+    hasRunningTurn: false,
+    id,
+    title: null,
+    unread,
+  });
+
+  it("changes when a chat's unread mark does, and not when its title does", () => {
+    const before = unreadSignature([item("a", true), item("b", false)]);
+    expect(unreadSignature([item("a", false), item("b", false)])).not.toBe(
+      before,
+    );
+    expect(
+      unreadSignature([{ ...item("a", true), title: "New" }, item("b", false)]),
+    ).toBe(before);
+  });
+
+  it("is empty when the chats could not be read", () => {
+    expect(unreadSignature(null)).toBe("");
+    expect(unreadSignature([])).toBe("");
+  });
+});
+
+describe("withViewed", () => {
+  const chat = (id: string, unread: boolean) => ({
+    href: `/chat/${id}` as const,
+    id,
+    running: false,
+    title: id,
+    unread,
+  });
+
+  it("clears the unread mark of a chat the Member opened and leaves the rest", () => {
+    const chats = [chat("a", true), chat("b", true), chat("c", false)];
+    expect(
+      withViewed(chats, ["a", "c"]).map(({ id, unread }) => [id, unread]),
+    ).toEqual([
+      ["a", false],
+      ["b", true],
+      ["c", false],
+    ]);
+  });
+
+  it("returns the same chats when none was opened", () => {
+    const chats = [chat("a", true)];
+    expect(withViewed(chats, [])).toEqual(chats);
   });
 });

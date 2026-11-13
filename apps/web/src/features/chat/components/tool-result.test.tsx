@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { toolResultKinds } from "@provena/contracts";
 
 vi.mock("next/link", () => import("@/test/next-link-stub"));
+vi.mock("@/features/chat/conversation-actions", () => ({
+  markConversationViewedAction: vi.fn(),
+}));
 vi.mock("@/features/chat/proposal-actions", () => ({
   confirmProposedActionAction: vi.fn(),
   dismissProposedActionAction: vi.fn(),

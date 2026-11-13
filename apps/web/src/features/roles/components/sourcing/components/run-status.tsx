@@ -32,6 +32,7 @@ import {
   runSourcingSearchAction,
   stopSourcingRunAction,
 } from "@/features/roles/sourcing-actions";
+import { sourcingRunFailureMessageKey } from "@/features/roles/sourcing-run-failure";
 import type {
   SourcingRunStatusStepView,
   SourcingRunStatusView,
@@ -94,45 +95,12 @@ const rescoreErrorKeys = {
   string
 >;
 
-const failureKeys = {
-  configuration_unavailable:
-    "components.runStatus.failures.configurationUnavailable",
-  provider_authentication_failed:
-    "components.runStatus.failures.providerAuthenticationFailed",
-  provider_credits_exhausted:
-    "components.runStatus.failures.providerCreditsExhausted",
-  provider_invalid_request:
-    "components.runStatus.failures.providerInvalidRequest",
-  provider_not_entitled: "components.runStatus.failures.providerNotEntitled",
-  provider_rate_limited: "components.runStatus.failures.providerRateLimited",
-  provider_response_invalid:
-    "components.runStatus.failures.providerResponseInvalid",
-  provider_timeout: "components.runStatus.failures.providerTimeout",
-  provider_unavailable: "components.runStatus.failures.providerUnavailable",
-  requester_inactive: "components.runStatus.failures.requesterInactive",
-  role_inactive: "components.runStatus.failures.roleInactive",
-  sourcing_run_spec_invalid:
-    "components.runStatus.failures.sourcingRunSpecInvalid",
-  sourcing_scoring_incomplete:
-    "components.runStatus.failures.sourcingScoringIncomplete",
-  sourcing_search_outcome_unknown:
-    "components.runStatus.failures.sourcingSearchOutcomeUnknown",
-  workflow_retries_exhausted:
-    "components.runStatus.failures.workflowRetriesExhausted",
-} as const;
-
 const stopReasonKeys = {
   credit_cap: "components.runStatus.stopReasons.creditCap",
   page_cap: "components.runStatus.stopReasons.pageCap",
   pool_exhausted: "components.runStatus.stopReasons.poolExhausted",
   target_reached: "components.runStatus.stopReasons.targetReached",
 } as const;
-
-function failureKeyOf(code: string | null) {
-  return code !== null && Object.hasOwn(failureKeys, code)
-    ? failureKeys[code as keyof typeof failureKeys]
-    : "components.runStatus.failures.unknown";
-}
 
 function stopReasonKeyOf(reason: string | null) {
   return reason !== null && Object.hasOwn(stopReasonKeys, reason)
@@ -397,7 +365,7 @@ export function RunStatus({
   // The poller's spend is newer than the render's while the run is going.
   const liveCost = useSourcingLiveRunCost(status.runId);
   const cost = run === null ? null : (liveCost ?? run);
-  const failureKey = failureKeyOf(run?.failureCode ?? null);
+  const failureKey = sourcingRunFailureMessageKey(run?.failureCode ?? null);
   const stopReasonKey = stopReasonKeyOf(run?.stopReason ?? null);
   const canFindMore =
     !readOnly &&

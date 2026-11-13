@@ -39,11 +39,16 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import type { ChatRecentItem } from "@/features/chat/chat-shell-data";
-import { toSidebarChat } from "@/features/chat/chat-shell-view-model";
+import {
+  toSidebarChat,
+  unreadSignature,
+  withViewed,
+} from "@/features/chat/chat-shell-view-model";
 import {
   useChatList,
   type ChatListCursor,
 } from "@/features/chat/use-chat-list";
+import { useViewedChats } from "@/features/chat/use-viewed-chats";
 import type { AccountMenuMember } from "@/components/product/account-menu";
 
 export type ChatShellProps = Readonly<{
@@ -92,7 +97,8 @@ function ChatList({
   });
   const unavailable =
     list.view === "recent" && !list.searchActive && recent === null;
-  const chats = list.items.map(toSidebarChat);
+  const viewedChats = useViewedChats(pathname, unreadSignature(recent));
+  const chats = withViewed(list.items.map(toSidebarChat), viewedChats);
   const searchId = "chat-search";
 
   return (

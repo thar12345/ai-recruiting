@@ -48,6 +48,7 @@ import {
   ChatSidePanelError,
   ChatSidePanelLoading,
 } from "@/features/chat/components/chat-side-panel-states";
+import { JobStatusCardView } from "@/features/chat/components/job-status-card-view";
 import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
 import {
   ProposedActionCardView,
@@ -63,6 +64,8 @@ import {
   ToolResultView as ChatToolResultView,
 } from "@/features/chat/components/tool-result";
 import { TurnNotice } from "@/features/chat/components/turn-notice";
+import type { ChatJobWatch } from "@/features/chat/job-watch-contract";
+import { toJobStatusModel } from "@/features/chat/job-watch-view-model";
 import type { ProposedActionView } from "@/features/chat/proposal-action-state";
 import {
   toToolCallView,
@@ -80,6 +83,7 @@ type GroupId =
   | "detailsExpired"
   | "factList"
   | "interrupted"
+  | "jobStatusCard"
   | "memberIdentity"
   | "proposalCard"
   | "proposalShell"
@@ -113,6 +117,7 @@ type StateId =
   | "default"
   | "disabled"
   | "dismissed"
+  | "done"
   | "empty"
   | "enabled"
   | "ended"
@@ -121,7 +126,9 @@ type StateId =
   | "expired"
   | "failedKnown"
   | "failedUnknown"
+  | "halted"
   | "idle"
+  | "judging"
   | "loadFailed"
   | "loading"
   | "matchesAndNearMisses"
@@ -134,14 +141,18 @@ type StateId =
   | "pendingConfirming"
   | "pendingNotice"
   | "pendingViewer"
+  | "queued"
+  | "reading"
   | "ready"
   | "redacted"
   | "refusedNotFound"
   | "refusedSuppressed"
   | "retrying"
+  | "searching"
   | "setupComplete"
   | "setupIncomplete"
   | "stale"
+  | "stopped"
   | "suppressedCandidate"
   | "suppressedPerson"
   | "suppressedProfile"
@@ -149,6 +160,7 @@ type StateId =
   | "unavailableRetryable"
   | "uncheckedPerson"
   | "withLogoAndDomain"
+  | "withSpend"
   | "withoutBrains"
   | "withoutDetails"
   | "withoutDomain";
@@ -825,7 +837,104 @@ function Proposals() {
           }}
         />
       </Group>
+      <Group group="jobStatusCard">
+        <JobSample state="queued" watch={null} />
+        <JobSample state="searching" watch={{ state: "searching" }} />
+        <JobSample
+          state="reading"
+          watch={{ scannedCount: 40, state: "searching" }}
+        />
+        <JobSample
+          state="judging"
+          watch={{ scannedCount: 120, state: "judging" }}
+        />
+        <JobSample
+          state="withSpend"
+          watch={{
+            costCapMicroUsd: 500_000,
+            costMicroUsd: 21_000,
+            scannedCount: 40,
+            state: "searching",
+          }}
+        />
+        <JobSample
+          state="done"
+          watch={{
+            matchCount: 7,
+            nearMissCount: 3,
+            settledAt: specimenSettledAt,
+            state: "done",
+          }}
+        />
+        <JobSample
+          state="failedKnown"
+          watch={{
+            failureCode: "provider_timeout",
+            settledAt: specimenSettledAt,
+            state: "failed",
+          }}
+        />
+        <JobSample
+          state="failedUnknown"
+          watch={{
+            settledAt: specimenSettledAt,
+            state: "failed",
+          }}
+        />
+        <JobSample
+          state="stopped"
+          watch={{
+            settledAt: specimenSettledAt,
+            state: "stopped",
+          }}
+        />
+        <JobSample
+          halted
+          state="halted"
+          watch={{ scannedCount: 40, state: "searching" }}
+        />
+      </Group>
     </Section>
+  );
+}
+
+const specimenSettledAt = "2026-11-13T10:05:00.000Z";
+const specimenWatch: ChatJobWatch = {
+  costCapMicroUsd: null,
+  costMicroUsd: 0,
+  failureCode: null,
+  matchCount: null,
+  nearMissCount: null,
+  roleId: "00000000-0000-4000-8000-0000000000a1",
+  runId: "00000000-0000-4000-8000-0000000000a2",
+  runNumber: 3,
+  scannedCount: null,
+  settledAt: null,
+  state: "searching",
+  toolCallId: "00000000-0000-4000-8000-0000000000a3",
+  watchId: "00000000-0000-4000-8000-0000000000a4",
+};
+
+/** One search status card in one state, drawn by the view the live card uses. */
+function JobSample({
+  halted = false,
+  state,
+  watch,
+}: Readonly<{
+  halted?: boolean;
+  state: StateId;
+  /** Null is a search just confirmed, before its watch is read. */
+  watch: Partial<ChatJobWatch> | null;
+}>) {
+  return (
+    <Sample state={state}>
+      <JobStatusCardView
+        halted={halted}
+        model={toJobStatusModel(
+          watch === null ? null : { ...specimenWatch, ...watch },
+        )}
+      />
+    </Sample>
   );
 }
 

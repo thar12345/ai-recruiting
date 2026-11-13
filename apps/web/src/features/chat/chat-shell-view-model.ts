@@ -25,6 +25,38 @@ export function toSidebarChat(item: ChatRecentItem): SidebarChat {
   };
 }
 
+/** The chat a path opens, or null for any other page. */
+export function chatIdFromPathname(pathname: string): string | null {
+  const match = /^\/chat\/([^/]+)$/u.exec(pathname);
+  if (match?.[1] === undefined) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+/** What the server last said about each chat's unread mark. */
+export function unreadSignature(
+  recent: readonly ChatRecentItem[] | null,
+): string {
+  return (recent ?? [])
+    .map((item) => `${item.id}:${String(item.unread)}`)
+    .join("|");
+}
+
+/** The chats with the ones the Member has opened no longer marked unread. */
+export function withViewed(
+  chats: readonly SidebarChat[],
+  viewedIds: readonly string[],
+): readonly SidebarChat[] {
+  return chats.map((chat) =>
+    chat.unread && viewedIds.includes(chat.id)
+      ? { ...chat, unread: false }
+      : chat,
+  );
+}
+
 /** The Roles a Company's picker offers; no Company means every Role. */
 export function rolesForCompany(
   options: ChatFocusOptions,

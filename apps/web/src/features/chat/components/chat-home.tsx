@@ -15,6 +15,10 @@ import {
   EmptyMedia,
 } from "@/components/ui/empty";
 import type { ChatFocusOptions } from "@/features/chat/chat-focus-options-data";
+import type {
+  WaitingItem,
+  WaitingView,
+} from "@/features/chat/chat-waiting-view-model";
 import { roleHref } from "@/features/chat/tool-result-view-model";
 import { Composer } from "@/features/chat/components/composer";
 import {
@@ -27,6 +31,31 @@ import { useChatRuntime } from "@/features/chat/runtime/chat-runtime-provider";
 const suggestionKeys = ["attention", "drafts", "company"] as const;
 const noFocus: ChatFocusValue = { companyId: null, roleId: null };
 
+function WaitingEntry({ item }: Readonly<{ item: WaitingItem }>) {
+  const t = useTranslations("Product.Chat.shell.home.waiting");
+  const link =
+    item.kind === "pack"
+      ? t("pack.link", { company: item.companyName, role: item.roleTitle })
+      : t(`${item.kind}.link`, { count: item.count });
+  const summary =
+    item.kind === "pack"
+      ? item.count === null
+        ? t("pack.summaryUnknown", { number: item.runNumber })
+        : t("pack.summary", { count: item.count, number: item.runNumber })
+      : t(`${item.kind}.summary`);
+  return (
+    <li className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
+      <Link
+        className="w-fit max-w-full rounded-sm type-control font-semibold break-words outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+        href={item.href}
+      >
+        {link}
+      </Link>
+      <p className="type-caption text-muted-foreground">{summary}</p>
+    </li>
+  );
+}
+
 /**
  * Where a chat starts: a prompt with the Company and Role it can be about,
  * a few suggestions, the Member's active Roles and what waits on them.
@@ -34,10 +63,13 @@ const noFocus: ChatFocusValue = { companyId: null, roleId: null };
 export function ChatHome({
   messageMaximumCharacters,
   options,
+  waiting,
 }: Readonly<{
   messageMaximumCharacters: number;
   /** Null when the Companies and Roles could not be read. */
   options: ChatFocusOptions | null;
+  /** What is waiting on the Member, each item behind its own gate. */
+  waiting: WaitingView;
 }>) {
   const t = useTranslations("Product.Chat.shell.home");
   const runtime = useChatRuntime();
@@ -181,14 +213,31 @@ export function ChatHome({
         >
           {t("waiting.heading")}
         </h2>
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <InboxIcon aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyDescription>{t("waiting.empty")}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        {waiting.items.length > 0 ? (
+          <ul
+            aria-label={t("waiting.listLabel")}
+            className="flex min-w-0 flex-col divide-y rounded-xl border bg-card"
+          >
+            {waiting.items.map((item) => (
+              <WaitingEntry item={item} key={item.key} />
+            ))}
+          </ul>
+        ) : null}
+        {waiting.items.length === 0 && !waiting.unavailable ? (
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <InboxIcon aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyDescription>{t("waiting.empty")}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : null}
+        {waiting.unavailable ? (
+          <p className="type-body text-muted-foreground" role="status">
+            {t("waiting.unavailable")}
+          </p>
+        ) : null}
       </section>
     </div>
   );

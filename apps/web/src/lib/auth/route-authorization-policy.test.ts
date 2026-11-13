@@ -65,6 +65,7 @@ describe("web authorization inventory", () => {
   it("requires every Route Handler to enter the reviewed route matrix", () => {
     expect(relativeFiles(appDirectory, (name) => name === "route.ts")).toEqual([
       "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
+      "api/chat/conversations/[conversationId]/jobs/route.ts",
       "api/chat/conversations/route.ts",
       "api/chat/turns/route.ts",
       "api/companies/[companyId]/logo/route.ts",
@@ -281,6 +282,44 @@ describe("web authorization inventory", () => {
     expect(route).toContain('export const dynamic = "force-dynamic";');
     expect(route).toContain("export async function POST(");
     expect(route).not.toContain("export async function GET(");
+  });
+
+  it("authenticates the job watch read before the pilot, the id or any database", () => {
+    const source = readFileSync(
+      path.join(
+        appDirectory,
+        "api/chat/conversations/[conversationId]/jobs/handler.ts",
+      ),
+      "utf8",
+    );
+    const member = source.indexOf("await dependencies.readMember()");
+    const pilot = source.indexOf("await dependencies.readPilot(");
+    const id = source.indexOf("conversationIdSchema.safeParse(");
+    const config = source.indexOf("dependencies.loadConfig()");
+    const database = source.indexOf("dependencies.openDatabase(");
+    const load = source.indexOf("await loadAgentJobWatches(");
+    expect(member).toBeGreaterThan(-1);
+    expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
+      1,
+    );
+    expect(member).toBeLessThan(pilot);
+    expect(pilot).toBeLessThan(id);
+    expect(id).toBeLessThan(config);
+    expect(config).toBeLessThan(database);
+    expect(database).toBeLessThan(load);
+    expect(source).toContain("readMember: readActiveMember");
+    expect(source).toContain("readPilot: readChatPilot");
+    const route = readFileSync(
+      path.join(
+        appDirectory,
+        "api/chat/conversations/[conversationId]/jobs/route.ts",
+      ),
+      "utf8",
+    );
+    expect(route).toContain('export const runtime = "nodejs";');
+    expect(route).toContain('export const dynamic = "force-dynamic";');
+    expect(route).toContain("export async function GET(");
+    expect(route).not.toContain("export async function POST(");
   });
 
   it("checks the chat pilot right after the Member on the turn route", () => {

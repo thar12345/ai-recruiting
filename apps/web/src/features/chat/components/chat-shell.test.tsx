@@ -81,6 +81,111 @@ describe("ChatShell", () => {
     expect(links[2]).toHaveTextContent(/^Read already$/u);
   });
 
+  describe("the unread mark", () => {
+    const unreadId = "00000000-0000-4000-8000-000000000201";
+
+    function unreadLabels() {
+      const list = screen.getByRole("group", { name: "Chats" });
+      return within(list)
+        .getAllByRole("link")
+        .map((link) => /Unread/u.test(link.textContent ?? ""));
+    }
+
+    it("is not drawn on the chat that is open, though the layout still says unread", () => {
+      navigation.pathname = `/chat/${unreadId}`;
+      render();
+      expect(unreadLabels()).toEqual([false, false, false]);
+    });
+
+    it("is cleared once the Member opens the chat and moves on, until the layout's data changes", () => {
+      const view = render();
+      expect(unreadLabels()).toEqual([true, false, false]);
+
+      navigation.pathname = `/chat/${unreadId}`;
+      view.rerender(
+        <ChatShell
+          hasMoreRecent={false}
+          member={member}
+          recent={recent}
+          recentCursor={null}
+          tasksEnabled={false}
+          triageEnabled={false}
+        >
+          <p>conversation</p>
+        </ChatShell>,
+      );
+      expect(unreadLabels()).toEqual([false, false, false]);
+
+      navigation.pathname = "/chat";
+      view.rerender(
+        <ChatShell
+          hasMoreRecent={false}
+          member={member}
+          recent={recent}
+          recentCursor={null}
+          tasksEnabled={false}
+          triageEnabled={false}
+        >
+          <p>conversation</p>
+        </ChatShell>,
+      );
+      expect(unreadLabels()).toEqual([false, false, false]);
+    });
+
+    it("comes back when the layout's own data says a chat has something new again", () => {
+      navigation.pathname = `/chat/${unreadId}`;
+      const view = render();
+      navigation.pathname = "/chat";
+      const refreshed = recent.map((chat, index) => ({
+        ...chat,
+        unread: index === 0 || chat.unread,
+      }));
+      // The same data again keeps the chat read; data that changed replaces it.
+      view.rerender(
+        <ChatShell
+          hasMoreRecent={false}
+          member={member}
+          recent={refreshed}
+          recentCursor={null}
+          tasksEnabled={false}
+          triageEnabled={false}
+        >
+          <p>conversation</p>
+        </ChatShell>,
+      );
+      expect(unreadLabels()).toEqual([false, false, false]);
+      view.rerender(
+        <ChatShell
+          hasMoreRecent={false}
+          member={member}
+          recent={recent.map((chat, index) => ({
+            ...chat,
+            unread: index !== 0 && chat.unread,
+          }))}
+          recentCursor={null}
+          tasksEnabled={false}
+          triageEnabled={false}
+        >
+          <p>conversation</p>
+        </ChatShell>,
+      );
+      expect(unreadLabels()).toEqual([false, false, false]);
+      view.rerender(
+        <ChatShell
+          hasMoreRecent={false}
+          member={member}
+          recent={recent}
+          recentCursor={null}
+          tasksEnabled={false}
+          triageEnabled={false}
+        >
+          <p>conversation</p>
+        </ChatShell>,
+      );
+      expect(unreadLabels()).toEqual([true, false, false]);
+    });
+  });
+
   it("marks the open chat current", () => {
     navigation.pathname = "/chat/00000000-0000-4000-8000-000000000203";
     render();

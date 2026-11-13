@@ -10,6 +10,8 @@ import {
 
 import { useTranslations } from "next-intl";
 
+import { JobStatusCard } from "@/features/chat/components/job-status-card";
+import { executedRunId } from "@/features/chat/job-watch-view-model";
 import {
   ProposedActionCardView,
   type ProposedActionCardLoad,
@@ -257,28 +259,34 @@ export function ProposedActionCard({
     );
   }
 
+  // A search that started is followed under its card, where it was confirmed.
+  const runId = load.kind === "loaded" ? executedRunId(load.view) : null;
+
   return (
-    <ProposedActionCardView
-      excludedItemKeys={excluded}
-      itemLabels={itemLabels}
-      load={load}
-      notice={notice}
-      onConfirm={() => void confirm()}
-      onDismiss={() => void dismiss()}
-      onProposeAgain={() => {
-        onSend(t("proposeAgainMessage"));
-      }}
-      onRetry={() => {
-        hasLoaded.current = false;
-        setLoad({ kind: "loading" });
-        void refresh();
-      }}
-      onToggleItem={toggleItem}
-      remainingMs={remainingMs}
-      sendDisabled={sendDisabled}
-      submitting={submitting}
-    >
-      {children}
-    </ProposedActionCardView>
+    <>
+      <ProposedActionCardView
+        excludedItemKeys={excluded}
+        itemLabels={itemLabels}
+        load={load}
+        notice={notice}
+        onConfirm={() => void confirm()}
+        onDismiss={() => void dismiss()}
+        onProposeAgain={() => {
+          onSend(t("proposeAgainMessage"));
+        }}
+        onRetry={() => {
+          hasLoaded.current = false;
+          setLoad({ kind: "loading" });
+          void refresh();
+        }}
+        onToggleItem={toggleItem}
+        remainingMs={remainingMs}
+        sendDisabled={sendDisabled}
+        submitting={submitting}
+      >
+        {children}
+      </ProposedActionCardView>
+      {runId === null ? null : <JobStatusCard runId={runId} />}
+    </>
   );
 }

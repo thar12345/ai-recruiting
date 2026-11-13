@@ -80,7 +80,22 @@
           },
           "waiting": {
             "heading": "Waiting on you",
-            "empty": "Nothing is waiting on you right now."
+            "empty": "Nothing is waiting on you right now.",
+            "unavailable": "Some of what is waiting on you couldn't be loaded.",
+            "listLabel": "What is waiting on you",
+            "pack": {
+              "link": "{role} at {company}",
+              "summary": "Search {number, number} finished with {count, plural, one {# match} other {# matches}}. Open the chat to review them.",
+              "summaryUnknown": "Search {number, number} finished. Open the chat to review the candidates."
+            },
+            "triage": {
+              "link": "{count, plural, one {# new reply} other {# new replies}} to review",
+              "summary": "Open triage to read and answer them."
+            },
+            "tasks": {
+              "link": "{count, plural, one {# open task} other {# open tasks}}",
+              "summary": "Open tasks, including client decisions from Slack."
+            }
           }
         },
         "composer": {
@@ -416,6 +431,33 @@
           "matches": "Looks for up to {count, number} matches",
           "factsLabel": "What will run"
         }
+      },
+      "job": {
+        "heading": "Search status",
+        "headingNumbered": "Search {number, number} status",
+        "stepsLabel": "Progress",
+        "stepState": {
+          "done": "Done",
+          "current": "In progress",
+          "waiting": "Waiting"
+        },
+        "steps": {
+          "queued": "Starting",
+          "searching": "Searching",
+          "reading": "Reading {count, plural, one {# profile} other {# profiles}}",
+          "judging": "Judging the profiles"
+        },
+        "end": {
+          "done": "Done: {count, plural, one {# match} other {# matches}}",
+          "doneWithNearMisses": "Done: {matches, plural, one {# match} other {# matches}} and {nearMisses, plural, one {# near miss} other {# near misses}}",
+          "doneUnknown": "Done",
+          "stopped": "Stopped",
+          "failed": "Failed: {reason}"
+        },
+        "spend": "Spent {spent, number, usd} of {cap, number, usd}",
+        "spendUncapped": "Spent {spent, number, usd}",
+        "openSourcing": "Open the Sourcing tab",
+        "halted": "This status stopped updating. Reload the page to see where the search is."
       },
       "labels": {
         "suppressed": "Suppressed"
@@ -4850,7 +4892,7 @@
         },
         "proposal": {
           "title": "Proposal card",
-          "description": "The frame a proposed change sits in until the Member confirms it, and the card in every state it can be in."
+          "description": "The frame a proposed change sits in until the Member confirms it, the card in every state it can be in, and the status card of the search a confirmation started."
         },
         "panel": {
           "title": "Side panel",
@@ -4886,6 +4928,7 @@
         "unsupported": "Unsupported part",
         "proposalShell": "Proposal card shell",
         "proposalCard": "Proposed action card",
+        "jobStatusCard": "Search status card",
         "sidePanel": "Side panel"
       },
       "states": {
@@ -4939,7 +4982,15 @@
         "redacted": "Redacted",
         "withoutBrains": "Nothing saved yet",
         "withoutDetails": "Without career details",
-        "suppressedProfile": "With a suppressed person"
+        "suppressedProfile": "With a suppressed person",
+        "queued": "Queued",
+        "searching": "Searching",
+        "reading": "Reading profiles",
+        "judging": "Judging",
+        "done": "Done",
+        "stopped": "Stopped",
+        "halted": "No longer updating",
+        "withSpend": "With spend so far"
       },
       "panel": {
         "openReady": "Open panel with details",

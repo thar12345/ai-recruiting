@@ -2,6 +2,11 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => import("@/test/next-link-stub"));
+vi.mock("@/features/chat/components/job-status-card", () => ({
+  JobStatusCard: ({ runId }: { runId: string }) => (
+    <p data-testid="job-status-card">{runId}</p>
+  ),
+}));
 vi.mock("@/features/chat/proposal-actions", () => ({
   confirmProposedActionAction: vi.fn(),
   dismissProposedActionAction: vi.fn(),
@@ -611,5 +616,70 @@ describe("ProposedActionCard proposing again", () => {
     expect(
       await screen.findByRole("button", { name: "Propose again" }),
     ).toBeDisabled();
+  });
+});
+
+describe("ProposedActionCard following the search it started", () => {
+  const runId = "00000000-0000-4000-8000-000000000f01";
+
+  it("draws the job status card under an executed proposal that names its run", async () => {
+    load.mockResolvedValue(
+      loaded({
+        outcomeCode: "run_requested",
+        result: { runId, runNumber: 2 },
+        status: "executed",
+      }),
+    );
+    setup();
+    expect(await screen.findByTestId("job-status-card")).toHaveTextContent(
+      runId,
+    );
+    expect(screen.getAllByTestId("job-status-card")).toHaveLength(1);
+    expect(screen.getByText("Done. Search 2 started.")).toBeVisible();
+  });
+
+  it.each([
+    ["pending", { result: null, status: "pending" }],
+    ["failed", { outcomeCode: "run_active", result: null, status: "failed" }],
+    [
+      "executed with no run id",
+      {
+        outcomeCode: "run_requested",
+        result: { runNumber: 2 },
+        status: "executed",
+      },
+    ],
+    [
+      "executed with a run id that is not a uuid",
+      {
+        outcomeCode: "run_requested",
+        result: { runId: "r1" },
+        status: "executed",
+      },
+    ],
+  ] as const)("draws none for a proposal that is %s", async (_name, view) => {
+    load.mockResolvedValue(loaded(view));
+    setup();
+    await screen.findByText("Run the saved search");
+    expect(screen.queryByTestId("job-status-card")).not.toBeInTheDocument();
+  });
+
+  it("draws it after the Member confirms and the read says executed", async () => {
+    load.mockResolvedValueOnce(loaded());
+    confirm.mockResolvedValue({ status: "settled" });
+    setup();
+    const button = await screen.findByRole("button", { name: "Confirm" });
+    expect(screen.queryByTestId("job-status-card")).not.toBeInTheDocument();
+    load.mockResolvedValueOnce(
+      loaded({
+        outcomeCode: "run_requested",
+        result: { runId, runNumber: 1 },
+        status: "executed",
+      }),
+    );
+    fireEvent.click(button);
+    expect(await screen.findByTestId("job-status-card")).toHaveTextContent(
+      runId,
+    );
   });
 });

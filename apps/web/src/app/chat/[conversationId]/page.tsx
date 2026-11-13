@@ -6,7 +6,9 @@ import { loadChatFocusOptions } from "@/features/chat/chat-focus-options-data";
 import { requireChatPilot } from "@/features/chat/chat-pilot.server";
 import { ConversationView } from "@/features/chat/components/conversation-view";
 import { loadConversationData } from "@/features/chat/conversation-data";
+import { loadJobWatchData } from "@/features/chat/job-watch-data";
 import { toConversationView } from "@/features/chat/conversation-view-model";
+import { JobWatchPoller } from "@/features/chat/runtime/job-watch-poller";
 import { requireMember } from "@/lib/auth/require-member";
 
 export default async function ConversationPage(
@@ -26,14 +28,21 @@ export default async function ConversationPage(
   const view = toConversationView(data.page, data.focusNames);
   // Only the owner can change the focus, so only the owner needs the choices.
   const options = view.isOwner ? await loadChatFocusOptions() : null;
+  const jobs = await loadJobWatchData(id.data);
 
   return (
-    <ConversationView
-      focusOptions={options?.status === "ready" ? options.options : null}
-      messageMaximumCharacters={
-        agentConversationLimits.memberMessageMaximumCharacters
-      }
-      view={view}
-    />
+    <JobWatchPoller
+      canMarkViewed={view.isOwner}
+      conversationId={view.id}
+      initial={jobs.watches}
+    >
+      <ConversationView
+        focusOptions={options?.status === "ready" ? options.options : null}
+        messageMaximumCharacters={
+          agentConversationLimits.memberMessageMaximumCharacters
+        }
+        view={view}
+      />
+    </JobWatchPoller>
   );
 }
