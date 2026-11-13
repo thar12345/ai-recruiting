@@ -4807,6 +4807,7 @@
         "interrupted": "Interrupted turn",
         "detailsExpired": "Details expired notice",
         "suppressed": "Suppressed label",
+        "suppressionGate": "Suppression gate",
         "unsupported": "Unsupported part",
         "proposalShell": "Proposal card shell",
         "proposalCard": "Proposed action card",
@@ -4853,7 +4854,10 @@
         "expired": "Expired",
         "dismissed": "Dismissed",
         "cancelled": "Cancelled",
-        "loadFailed": "Could not be read"
+        "loadFailed": "Could not be read",
+        "suppressedPerson": "Suppressed person",
+        "allowedPerson": "Person who can be contacted",
+        "uncheckedPerson": "Not checked yet"
       },
       "panel": {
         "openReady": "Open panel with details",
@@ -4862,6 +4866,12 @@
         "openError": "Open panel with an error",
         "title": "Role details",
         "description": "Opens beside the chat on a wide screen and fills the screen on a phone."
+      },
+      "suppressionGate": {
+        "contact": "Contact",
+        "personSuppressed": "Synthetic person A",
+        "personAllowed": "Synthetic person B",
+        "personUnchecked": "Synthetic person C"
       }
     }
   }

@@ -3,54 +3,125 @@ import { describe, expect, it } from "vitest";
 import type { AgentConversationToolCallItem } from "@provena/application";
 
 import {
-  chatFixtureIds as ids,
+  companyListFixture,
+  conflictFixture,
   conversationFocusFixture,
-  memberIdentityFixture,
+  roleDetailCompleteFixture,
   sourcingRunProposalFixture,
-} from "./chat-fixtures";
+} from "@/features/chat/chat-fixtures";
+
 import { toChatToolCall } from "./stored-tool-call";
 
 const callId = "00000000-0000-4000-8000-000000000f01";
+const person = "00000000-0000-4000-8000-0000000000a1";
+const otherPerson = "00000000-0000-4000-8000-0000000000a2";
+const at = new Date("2026-11-13T09:00:00Z");
 
 function stored(
-  overrides: Partial<AgentConversationToolCallItem>,
+  overrides: Partial<{
+    -readonly [
+      K in keyof AgentConversationToolCallItem
+    ]: AgentConversationToolCallItem[K];
+  }> = {},
 ): AgentConversationToolCallItem {
   return {
-    completedAt: new Date("2026-11-13T10:00:01Z"),
+    checkedPersonIds: [],
+    completedAt: at,
     id: callId,
     kind: "tool_call",
-    ordinal: 2,
+    ordinal: 3,
     outcomeReason: null,
     personalData: "none",
-    result: null,
-    resultKind: null,
-    startedAt: new Date("2026-11-13T10:00:00Z"),
+    redactedAt: null,
+    result: { data: companyListFixture, replayed: false, status: "ok" },
+    resultKind: "company_list",
+    startedAt: at,
     status: "ok",
+    suppressedPersonIds: [],
     tier: "read",
-    toolName: "whoami",
+    toolName: "companies_search",
     toolVersion: 1,
-    turnId: ids.member,
+    turnId: "00000000-0000-4000-8000-000000000f02",
     ...overrides,
   };
 }
 
 describe("toChatToolCall", () => {
-  it("reads a settled result against its kind", () => {
+  it("maps a finished call to its typed result and carries the call id", () => {
+    expect(toChatToolCall(stored())).toEqual({
+      checkedPersonIds: [],
+      kind: "company_list",
+      state: { data: companyListFixture, replayed: false, status: "ok" },
+      suppressedPersonIds: [],
+      toolCallId: callId,
+    });
+  });
+
+  it("maps a proposed call", () => {
+    const proposalId = "00000000-0000-4000-8000-000000000e01";
     expect(
       toChatToolCall(
         stored({
           result: {
-            data: memberIdentityFixture,
-            replayed: false,
-            status: "ok",
+            data: roleDetailCompleteFixture,
+            proposalId,
+            status: "proposed",
           },
-          resultKind: "member_identity",
+          resultKind: "role_detail",
+          status: "proposed",
         }),
-      ),
+      )?.state,
     ).toEqual({
-      kind: "member_identity",
-      state: { data: memberIdentityFixture, replayed: false, status: "ok" },
-      toolCallId: callId,
+      data: roleDetailCompleteFixture,
+      proposalId,
+      status: "proposed",
+    });
+  });
+
+  it("maps a conflict, a refusal and an unavailable result", () => {
+    expect(
+      toChatToolCall(
+        stored({
+          result: {
+            reason: "stale_version",
+            resource: conflictFixture,
+            status: "conflict",
+          },
+          status: "conflict",
+        }),
+      )?.state,
+    ).toEqual({
+      reason: "stale_version",
+      resource: conflictFixture,
+      status: "conflict",
+    });
+    expect(
+      toChatToolCall(
+        stored({
+          result: {
+            code: "suppressed",
+            reason: "suppressed",
+            status: "refused",
+          },
+          status: "refused",
+        }),
+      )?.state,
+    ).toEqual({ code: "suppressed", reason: "suppressed", status: "refused" });
+    expect(
+      toChatToolCall(
+        stored({
+          result: {
+            reason: "database_unavailable",
+            retryable: true,
+            status: "unavailable",
+          },
+          status: "unavailable",
+        }),
+      )?.state,
+    ).toEqual({
+      reason: "database_unavailable",
+      retryable: true,
+      status: "unavailable",
     });
   });
 
@@ -71,12 +142,14 @@ describe("toChatToolCall", () => {
         }),
       ),
     ).toEqual({
+      checkedPersonIds: [],
       kind: "sourcing_run_proposal",
       state: {
         data: sourcingRunProposalFixture,
         proposalId,
         status: "proposed",
       },
+      suppressedPersonIds: [],
       toolCallId: callId,
     });
   });
@@ -92,51 +165,9 @@ describe("toChatToolCall", () => {
           toolName: "sourcing_run_search",
         }),
       ),
-    ).toEqual({
+    ).toMatchObject({
       kind: "sourcing_run_proposal",
       state: { status: "cancelled" },
-      toolCallId: callId,
-    });
-  });
-
-  it("reads a refusal, a conflict and an outage from their envelopes", () => {
-    for (const [status, result] of [
-      ["refused", { code: "not_found", reason: "x", status: "refused" }],
-      [
-        "unavailable",
-        { reason: "tool_failed", retryable: false, status: "unavailable" },
-      ],
-    ] as const) {
-      expect(
-        toChatToolCall(stored({ result, resultKind: "role_detail", status }))
-          ?.state.status,
-      ).toBe(status);
-    }
-  });
-
-  it("names a running call by its tool when it has no kind yet", () => {
-    expect(
-      toChatToolCall(
-        stored({
-          completedAt: null,
-          status: "running",
-          toolName: "focus_set",
-        }),
-      ),
-    ).toEqual({
-      kind: "conversation_focus",
-      state: { status: "running" },
-      toolCallId: callId,
-    });
-  });
-
-  it("maps a call stopped before it settled to cancelled", () => {
-    expect(
-      toChatToolCall(stored({ status: "cancelled", toolName: "roles_list" })),
-    ).toEqual({
-      kind: "role_list",
-      state: { status: "cancelled" },
-      toolCallId: callId,
     });
   });
 
@@ -156,42 +187,162 @@ describe("toChatToolCall", () => {
     ).toBe("conversation_focus");
   });
 
+  it("keeps a running and a cancelled call in their own states, named by their tool", () => {
+    // A call that never settled has no result kind in the database.
+    expect(
+      toChatToolCall(
+        stored({
+          completedAt: null,
+          result: null,
+          resultKind: null,
+          status: "running",
+        }),
+      ),
+    ).toMatchObject({ kind: "company_list", state: { status: "running" } });
+    expect(
+      toChatToolCall(
+        stored({ result: null, resultKind: null, status: "cancelled" }),
+      ),
+    ).toMatchObject({ kind: "company_list", state: { status: "cancelled" } });
+    expect(
+      toChatToolCall(
+        stored({
+          completedAt: null,
+          result: null,
+          resultKind: null,
+          status: "running",
+          toolName: "roles_get",
+        }),
+      ),
+    ).toMatchObject({ kind: "role_detail", state: { status: "running" } });
+  });
+
+  it("reads a redacted call as redacted, whatever its status, and never reads its payload", () => {
+    for (const status of ["ok", "proposed", "running", "cancelled"] as const) {
+      expect(
+        toChatToolCall(
+          stored({
+            personalData: "candidate",
+            redactedAt: at,
+            result: null,
+            status,
+          }),
+        )?.state,
+      ).toEqual({ status: "redacted" });
+    }
+    // A call that never settled has no result kind, and redaction still wins.
+    for (const status of ["running", "cancelled"] as const) {
+      expect(
+        toChatToolCall(
+          stored({
+            completedAt: null,
+            personalData: "contact",
+            redactedAt: at,
+            result: null,
+            resultKind: null,
+            status,
+          }),
+        ),
+      ).toMatchObject({ kind: "company_list", state: { status: "redacted" } });
+    }
+    // A payload that is not even valid does not matter once the call is redacted.
+    expect(
+      toChatToolCall(
+        stored({
+          personalData: "candidate",
+          redactedAt: at,
+          result: { garbage: true },
+        }),
+      )?.state,
+    ).toEqual({ status: "redacted" });
+  });
+
+  it("passes the checked people and the suppression flags through exactly", () => {
+    expect(
+      toChatToolCall(
+        stored({
+          checkedPersonIds: [person, otherPerson],
+          personalData: "candidate",
+          suppressedPersonIds: [person],
+        }),
+      ),
+    ).toMatchObject({
+      checkedPersonIds: [person, otherPerson],
+      suppressedPersonIds: [person],
+    });
+    expect(
+      toChatToolCall(
+        stored({
+          personalData: "candidate",
+          redactedAt: at,
+          result: null,
+          suppressedPersonIds: [],
+        }),
+      ),
+    ).toMatchObject({ checkedPersonIds: [], suppressedPersonIds: [] });
+  });
+
   it.each([
     [
-      "a tool this build does not know, still running",
-      { status: "running", toolName: "sourcing_run" },
-    ],
-    [
-      "a stored kind this build does not know",
+      "a tool this build does not know, with no result kind",
       {
-        resultKind: "sourcing_run",
-        result: { data: {}, replayed: false, status: "ok" },
+        completedAt: null,
+        result: null,
+        resultKind: null,
+        status: "running",
+        toolName: "people_search",
       },
     ],
-    [
-      "a settled call with no result",
-      { result: null, resultKind: "member_identity" },
-    ],
+    ["a result kind this build does not know", { resultKind: "people_list" }],
+    ["no result on a finished call", { result: null }],
     [
       "data that fails its schema",
       {
-        result: { data: { nope: 1 }, replayed: false, status: "ok" },
-        resultKind: "member_identity",
+        result: {
+          data: { companies: [{ companyId: "not-a-guid" }] },
+          replayed: false,
+          status: "ok",
+        },
       },
     ],
     [
-      "an envelope that disagrees with the stored status",
+      "data of another kind",
       {
-        result: { code: "not_found", reason: "x", status: "refused" },
-        resultKind: "member_identity",
-        status: "ok",
+        result: {
+          data: roleDetailCompleteFixture,
+          replayed: false,
+          status: "ok",
+        },
       },
     ],
-  ] as const)("gives null for %s", (_name, overrides) => {
+    [
+      "an envelope with an extra key",
+      {
+        result: {
+          data: companyListFixture,
+          extra: true,
+          replayed: false,
+          status: "ok",
+        },
+      },
+    ],
+    [
+      "an envelope whose status is not the row's",
+      {
+        result: { code: "not_found", reason: "not_found", status: "refused" },
+      },
+    ],
+    [
+      "a refusal code this build does not know",
+      {
+        result: { code: "mystery", reason: "x", status: "refused" },
+        status: "refused",
+      },
+    ],
+    ["a result that is not an envelope", { result: "text" }],
+  ] as const)("returns null for %s", (_name, overrides) => {
     expect(
-      toChatToolCall(
-        stored(overrides as Partial<AgentConversationToolCallItem>),
-      ),
+      toChatToolCall(stored(overrides as Parameters<typeof stored>[0])),
     ).toBeNull();
   });
 });

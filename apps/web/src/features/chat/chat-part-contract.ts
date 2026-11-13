@@ -24,9 +24,19 @@ export type ChatToolCallState<K extends ToolResultKind> =
   | Readonly<{ status: "redacted" }>
   | ToolResult<ToolResultData<K>>;
 
+/**
+ * `checkedPersonIds` are the people the call concerns that the conversation
+ * read looked up, and `suppressedPersonIds` those of them suppressed for the
+ * conversation's Company, as the read reported them. Both are absent when
+ * nobody checked, which a call streamed live always is. A component that offers
+ * a contact action shows it only for a person who is in the checked list and not
+ * in the suppressed one (`SuppressionGate`).
+ */
 export type ChatToolCall<K extends ToolResultKind> = Readonly<{
+  checkedPersonIds?: readonly string[];
   kind: K;
   state: ChatToolCallState<K>;
+  suppressedPersonIds?: readonly string[];
   toolCallId: string;
 }>;
 

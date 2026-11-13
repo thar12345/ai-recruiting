@@ -73,7 +73,7 @@ test.describe("chat component kit", () => {
           ).toBeVisible();
         }
         await expect(
-          page.getByText(chat.labels.suppressed, { exact: true }),
+          page.getByText(chat.labels.suppressed, { exact: true }).first(),
         ).toBeVisible();
         await expect(
           page
@@ -172,6 +172,63 @@ test.describe("chat component kit", () => {
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
+    });
+  }
+
+  for (const viewport of viewports) {
+    test(`suppression gate labels a suppressed person and withholds the contact action at ${String(viewport.width)} px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      await openKit(page, "light");
+
+      const sample = (state: string) =>
+        page
+          .getByRole("figure")
+          .filter({ has: page.getByText(state, { exact: true }) });
+      const suppressed = sample(kit.states.suppressedPerson);
+      const allowed = sample(kit.states.allowedPerson);
+      const unchecked = sample(kit.states.uncheckedPerson);
+      await suppressed.scrollIntoViewIfNeeded();
+
+      await expect(suppressed).toContainText(
+        kit.suppressionGate.personSuppressed,
+      );
+      await expect(
+        suppressed.getByText(chat.labels.suppressed, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        suppressed.getByRole("button", { name: kit.suppressionGate.contact }),
+      ).toHaveCount(0);
+
+      await expect(allowed).toContainText(kit.suppressionGate.personAllowed);
+      await expect(
+        allowed.getByRole("button", {
+          exact: true,
+          name: kit.suppressionGate.contact,
+        }),
+      ).toBeVisible();
+      await expect(
+        allowed.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(0);
+
+      await expect(unchecked).toContainText(
+        kit.suppressionGate.personUnchecked,
+      );
+      await expect(
+        unchecked.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        unchecked.getByRole("button", { name: kit.suppressionGate.contact }),
+      ).toHaveCount(0);
+
+      await expectNoHorizontalOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `chat-suppression-gate-${viewport.name}-axe-results`,
+        include: "main",
+        page,
+        testInfo,
+      });
     });
   }
 

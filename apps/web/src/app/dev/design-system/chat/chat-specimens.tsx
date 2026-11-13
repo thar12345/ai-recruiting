@@ -47,6 +47,7 @@ import {
 import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
 import { SuppressedLabel } from "@/features/chat/components/suppressed-label";
+import { SuppressionGate } from "@/features/chat/components/suppression-gate";
 import {
   ChatPartView,
   ToolResultView as ChatToolResultView,
@@ -80,11 +81,13 @@ type GroupId =
   | "stopped"
   | "suggestedActions"
   | "suppressed"
+  | "suppressionGate"
   | "text"
   | "unavailable"
   | "unsupported";
 
 type StateId =
+  | "allowedPerson"
   | "attachedActions"
   | "cancelled"
   | "cleared"
@@ -122,8 +125,10 @@ type StateId =
   | "setupComplete"
   | "setupIncomplete"
   | "stale"
+  | "suppressedPerson"
   | "unavailableFinal"
   | "unavailableRetryable"
+  | "uncheckedPerson"
   | "withLogoAndDomain"
   | "withoutDomain";
 
@@ -134,6 +139,73 @@ function ToolResultView({
   call,
 }: Readonly<{ call: Parameters<typeof ChatToolResultView>[0]["call"] }>) {
   return <ChatToolResultView call={call} onSend={noop} sendDisabled={false} />;
+}
+
+const suppressedPersonId = "00000000-0000-4000-8000-0000000000a1";
+const allowedPersonId = "00000000-0000-4000-8000-0000000000a2";
+const uncheckedPersonId = "00000000-0000-4000-8000-0000000000a3";
+
+/** A person row the way a candidate component will draw it: the name, then the gate. */
+function PersonRow({
+  checkedPersonIds,
+  name,
+  personId,
+  suppressedPersonIds,
+}: Readonly<{
+  checkedPersonIds: readonly string[] | undefined;
+  name: string;
+  personId: string;
+  suppressedPersonIds: readonly string[] | undefined;
+}>) {
+  const t = useTranslations("DesignSystem.chatKit.suppressionGate");
+  return (
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <span className="type-body font-semibold">{name}</span>
+      <SuppressionGate
+        checkedPersonIds={checkedPersonIds}
+        personId={personId}
+        suppressedPersonIds={suppressedPersonIds}
+      >
+        <Button onClick={noop} size="sm" type="button" variant="outline">
+          {t("contact")}
+        </Button>
+      </SuppressionGate>
+    </div>
+  );
+}
+
+function SuppressionGateSamples() {
+  const t = useTranslations("DesignSystem.chatKit.suppressionGate");
+  const checked = [suppressedPersonId, allowedPersonId];
+  const suppressed = [suppressedPersonId];
+  return (
+    <Group group="suppressionGate">
+      <Sample state="suppressedPerson">
+        <PersonRow
+          checkedPersonIds={checked}
+          name={t("personSuppressed")}
+          personId={suppressedPersonId}
+          suppressedPersonIds={suppressed}
+        />
+      </Sample>
+      <Sample state="allowedPerson">
+        <PersonRow
+          checkedPersonIds={checked}
+          name={t("personAllowed")}
+          personId={allowedPersonId}
+          suppressedPersonIds={suppressed}
+        />
+      </Sample>
+      <Sample state="uncheckedPerson">
+        <PersonRow
+          checkedPersonIds={checked}
+          name={t("personUnchecked")}
+          personId={uncheckedPersonId}
+          suppressedPersonIds={suppressed}
+        />
+      </Sample>
+    </Group>
+  );
 }
 
 function Group({
@@ -484,6 +556,7 @@ function Notices() {
           </div>
         </Sample>
       </Group>
+      <SuppressionGateSamples />
       <Group group="unsupported">
         <Sample state="default">
           <ChatPartView
