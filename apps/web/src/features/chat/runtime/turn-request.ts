@@ -72,24 +72,39 @@ async function readBoundedBytes(
   return bytes;
 }
 
+export type BoundedJsonRead =
+  | Readonly<{ json: unknown; ok: true }>
+  | Readonly<{ ok: false; reason: "invalid" | "too_large" }>;
+
 /**
- * Reads the body once, within the byte limit, as strict JSON. Nothing about a
+ * Reads a body once, within the byte limit, as UTF-8 JSON. Nothing about a
  * rejected body is returned beyond a closed reason, so nothing the Member typed
  * can reach a log or an error.
  */
-export async function readTurnRequest(
+export async function readBoundedJson(
   request: Request,
-): Promise<TurnRequestRead> {
-  const bytes = await readBoundedBytes(request, maximumTurnRequestBodyBytes);
+  maximumBytes: number,
+): Promise<BoundedJsonRead> {
+  const bytes = await readBoundedBytes(request, maximumBytes);
   if (bytes === "too_large") return { ok: false, reason: "too_large" };
   if (bytes === "invalid") return { ok: false, reason: "invalid" };
-  let json: unknown;
   try {
-    json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    return {
+      json: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
+      ok: true,
+    };
   } catch {
     return { ok: false, reason: "invalid" };
   }
-  const parsed = turnRequestSchema.safeParse(json);
+}
+
+/** Reads the turn body once, within its byte limit, as strict JSON. */
+export async function readTurnRequest(
+  request: Request,
+): Promise<TurnRequestRead> {
+  const read = await readBoundedJson(request, maximumTurnRequestBodyBytes);
+  if (!read.ok) return read;
+  const parsed = turnRequestSchema.safeParse(read.json);
   return parsed.success
     ? { ok: true, request: parsed.data }
     : { ok: false, reason: "invalid" };

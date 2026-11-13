@@ -1,0 +1,357 @@
+"use client";
+
+import { useActionState, useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { ArchiveIcon, InfoIcon, PanelRightIcon } from "lucide-react";
+
+import { DocumentTitle } from "@/components/document-title";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import type { ChatFocusOptions } from "@/features/chat/chat-focus-options-data";
+import { ChatDetailsPanel } from "@/features/chat/components/chat-details-panel";
+import { Composer } from "@/features/chat/components/composer";
+import { ConversationActionOutcome } from "@/features/chat/components/conversation-action-outcome";
+import { FailedTurnNotice } from "@/features/chat/components/failed-turn-notice";
+import { ChatPartView } from "@/features/chat/components/tool-result";
+import { TurnNotice } from "@/features/chat/components/turn-notice";
+import { idleConversationAction } from "@/features/chat/conversation-action-state";
+import { restoreConversationAction } from "@/features/chat/conversation-actions";
+import type { ConversationBlock } from "@/features/chat/conversation-blocks";
+import type {
+  ConversationTurnView,
+  ConversationView as ConversationViewModel,
+} from "@/features/chat/conversation-view-model";
+import { useChatRuntime } from "@/features/chat/runtime/chat-runtime-provider";
+import type { LiveTurn } from "@/features/chat/runtime/live-turn";
+import { RunningTurnPoller } from "@/features/chat/runtime/running-turn-poller";
+
+type DrawnTurn = ConversationTurnView;
+
+/** The saved turns, with the live turn of this tab laid over its saved twin or after them. */
+function drawnTurns(
+  view: ConversationViewModel,
+  live: LiveTurn | null,
+): readonly DrawnTurn[] {
+  if (live === null) return view.turns;
+  const saved = view.turns.find((turn) => turn.turnId === live.turnId);
+  if (saved !== undefined && saved.status !== "running") return view.turns;
+  const drawn: DrawnTurn = {
+    blocks: live.blocks,
+    errorCode: live.errorCode as DrawnTurn["errorCode"],
+    memberText: live.memberText ?? saved?.memberText ?? null,
+    retried: false,
+    sequence: live.sequence,
+    status: live.status,
+    turnId: live.turnId,
+  };
+  return saved === undefined
+    ? [...view.turns, drawn]
+    : view.turns.map((turn) => (turn.turnId === live.turnId ? drawn : turn));
+}
+
+function MemberMessage({ text }: Readonly<{ text: string }>) {
+  const t = useTranslations("Product.Chat.shell.conversation");
+  return (
+    <div className="ml-auto flex max-w-[85%] min-w-0 flex-col gap-1">
+      <p className="sr-only">{t("you")}</p>
+      <p className="rounded-xl bg-muted px-3 py-2 type-body break-words whitespace-pre-wrap">
+        {text}
+      </p>
+    </div>
+  );
+}
+
+function Block({
+  block,
+  onSend,
+  sendDisabled,
+}: Readonly<{
+  block: ConversationBlock;
+  onSend: (message: string) => void;
+  sendDisabled: boolean;
+}>) {
+  return (
+    <ChatPartView
+      onSend={onSend}
+      part={block.part}
+      sendDisabled={sendDisabled}
+    />
+  );
+}
+
+function ArchivedBanner({ view }: Readonly<{ view: ConversationViewModel }>) {
+  const t = useTranslations("Product.Chat.shell.conversation");
+  const [state, action, pending] = useActionState(
+    restoreConversationAction,
+    idleConversationAction,
+  );
+  return (
+    <Alert role="status" variant="info">
+      <ArchiveIcon aria-hidden="true" />
+      <AlertDescription>{t("archivedBanner")}</AlertDescription>
+      {view.isOwner ? (
+        <form action={action} className="col-start-2 pt-1.5">
+          <input name="conversationId" type="hidden" value={view.id} />
+          <input
+            name="expectedLockVersion"
+            type="hidden"
+            value={view.lockVersion}
+          />
+          <Button
+            aria-busy={pending}
+            disabled={pending}
+            size="sm"
+            type="submit"
+            variant="outline"
+          >
+            {pending ? t("restoring") : t("restore")}
+          </Button>
+          <ConversationActionOutcome state={state} />
+        </form>
+      ) : null}
+    </Alert>
+  );
+}
+
+/**
+ * One chat: its header with the focus it is about, the transcript, and the
+ * composer. A teammate who opened a shared chat reads it with no composer, no
+ * details and no Retry or Stop.
+ */
+export function ConversationView({
+  focusOptions,
+  messageMaximumCharacters,
+  view,
+}: Readonly<{
+  focusOptions: ChatFocusOptions | null;
+  messageMaximumCharacters: number;
+  view: ConversationViewModel;
+}>) {
+  const t = useTranslations("Product.Chat.shell");
+  const runtime = useChatRuntime();
+  const [message, setMessage] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+
+  const { live, notice, outgoing, pending } = runtime.forConversation(view.id);
+  const turns = drawnTurns(view, live);
+  const liveRunning = live !== null && live.status === "running";
+  const storedRunning = !liveRunning && view.latestTurn?.status === "running";
+  const running = pending || liveRunning || storedRunning;
+  const stopTarget = liveRunning
+    ? live.turnId
+    : storedRunning
+      ? (view.latestTurn?.id ?? null)
+      : null;
+  const latestTurnId = turns.at(-1)?.turnId ?? null;
+  const dismissLive = runtime.dismiss;
+  const clearNotice = runtime.clearNotice;
+
+  // A refusal belongs to this chat; it is not carried to the next one.
+  useEffect(() => () => clearNotice(view.id), [clearNotice, view.id]);
+
+  // Once the saved turn has settled, it replaces the live view of it.
+  useEffect(() => {
+    if (live === null) return;
+    const saved = view.turns.find((turn) => turn.turnId === live.turnId);
+    if (saved !== undefined && saved.status !== "running")
+      dismissLive(live.turnId);
+  }, [dismissLive, live, view.turns]);
+
+  const blockCount = turns.reduce((sum, turn) => sum + turn.blocks.length, 0);
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: "end" });
+  }, [blockCount, turns.length, outgoing]);
+
+  function send(text: string) {
+    void runtime.send(
+      {
+        conversationId: view.id,
+        focus: null,
+        message: text,
+        retryOfTurnId: null,
+      },
+      // The words come back unless the Member has typed something new.
+      {
+        onNotStarted: () =>
+          setMessage((current) => (current === "" ? text : current)),
+      },
+    );
+  }
+
+  function retry(turnId: string) {
+    void runtime.send({
+      conversationId: view.id,
+      focus: null,
+      message: null,
+      retryOfTurnId: turnId,
+    });
+  }
+
+  const title = view.title ?? t("newChatTitle");
+  const canReply = view.isOwner && !view.archived;
+  const sendDisabled = !canReply || running;
+
+  return (
+    <div className="flex h-[calc(100svh-3rem)] min-h-0 flex-col md:h-svh">
+      <DocumentTitle>{t("conversationDocumentTitle", { title })}</DocumentTitle>
+      <RunningTurnPoller active={storedRunning && !pending} />
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-4 py-3 sm:px-6">
+        <h1 className="min-w-0 font-heading type-page-title font-bold tracking-page-title break-words">
+          {title}
+        </h1>
+        {view.focus.companyId === null ? null : (
+          <ul className="flex min-w-0 flex-wrap gap-1.5">
+            <li>
+              <Badge variant="secondary">
+                {t("focus.companyLabel", {
+                  name: view.focus.companyName ?? t("focus.companyUnnamed"),
+                })}
+              </Badge>
+            </li>
+            {view.focus.roleId === null ? null : (
+              <li>
+                <Badge variant="secondary">
+                  {t("focus.roleLabel", {
+                    name: view.focus.roleName ?? t("focus.roleUnnamed"),
+                  })}
+                </Badge>
+              </li>
+            )}
+          </ul>
+        )}
+        {view.isOwner ? (
+          <Button
+            className="ml-auto"
+            onClick={() => setDetailsOpen(true)}
+            ref={detailsButton}
+            type="button"
+            variant="outline"
+          >
+            <PanelRightIcon aria-hidden="true" data-icon="inline-start" />
+            {t("conversation.details")}
+          </Button>
+        ) : null}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          aria-label={t("conversation.logLabel")}
+          className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6"
+          role="log"
+        >
+          {!view.isOwner ? (
+            <Alert role="status" variant="info">
+              <InfoIcon aria-hidden="true" />
+              <AlertDescription>{t("conversation.readOnly")}</AlertDescription>
+            </Alert>
+          ) : null}
+          {view.hasMore ? (
+            <p className="type-caption text-muted-foreground" role="status">
+              {t("conversation.olderNotice", { count: 200 })}
+            </p>
+          ) : null}
+          {turns.map((turn) => {
+            const turnRunning = turn.status === "running";
+            const isLatest = turn.turnId === latestTurnId;
+            return (
+              <article
+                className="flex min-w-0 flex-col gap-3"
+                key={turn.turnId}
+              >
+                {turn.memberText === null ? null : (
+                  <MemberMessage text={turn.memberText} />
+                )}
+                <div className="flex min-w-0 flex-col gap-3">
+                  {turn.blocks.map((block) => (
+                    <Block
+                      block={block}
+                      key={block.key}
+                      onSend={send}
+                      sendDisabled={sendDisabled}
+                    />
+                  ))}
+                  {turnRunning ? (
+                    <p
+                      className="type-caption text-muted-foreground"
+                      role="status"
+                    >
+                      {t("conversation.working")}
+                    </p>
+                  ) : null}
+                  {turn.status === "cancelled" ? (
+                    <TurnNotice kind="stopped" />
+                  ) : null}
+                  {turn.status === "interrupted" && !turn.retried ? (
+                    canReply && isLatest ? (
+                      <TurnNotice
+                        kind="interrupted"
+                        onRetry={() => retry(turn.turnId)}
+                        retrying={pending}
+                      />
+                    ) : (
+                      <p className="type-caption text-muted-foreground">
+                        {t("conversation.readOnlyInterrupted")}
+                      </p>
+                    )
+                  ) : null}
+                  {turn.status === "failed" && !turn.retried ? (
+                    <FailedTurnNotice
+                      errorCode={turn.errorCode}
+                      onRetry={
+                        canReply && isLatest ? () => retry(turn.turnId) : null
+                      }
+                      retrying={pending}
+                    />
+                  ) : null}
+                </div>
+              </article>
+            );
+          })}
+          {outgoing === null ? null : (
+            <div className="flex min-w-0 flex-col gap-3">
+              <MemberMessage text={outgoing.message} />
+              <p className="type-caption text-muted-foreground" role="status">
+                {t("conversation.sending")}
+              </p>
+            </div>
+          )}
+          <div ref={end} />
+        </div>
+      </div>
+      <div className="border-t bg-background px-4 py-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-3">
+          {view.archived ? <ArchivedBanner view={view} /> : null}
+          {canReply ? (
+            <Composer
+              maxLength={messageMaximumCharacters}
+              notice={notice}
+              onSend={() => {
+                const text = message;
+                setMessage("");
+                send(text);
+              }}
+              onStop={() => {
+                if (stopTarget !== null) void runtime.stop(view.id, stopTarget);
+              }}
+              onValueChange={setMessage}
+              running={running}
+              stopDisabled={stopTarget === null}
+              value={message}
+            />
+          ) : null}
+        </div>
+      </div>
+      {view.isOwner ? (
+        <ChatDetailsPanel
+          finalFocus={detailsButton}
+          onOpenChange={setDetailsOpen}
+          open={detailsOpen}
+          options={focusOptions}
+          view={view}
+        />
+      ) : null}
+    </div>
+  );
+}

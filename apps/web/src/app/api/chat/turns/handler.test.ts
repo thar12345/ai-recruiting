@@ -93,6 +93,7 @@ function setup(
     },
     openGates: () => [],
     readMember: async () => ({ member, status: "active" }),
+    readPilot: async () => "enrolled",
     schedule: (task) => {
       tasks.push(task());
     },
@@ -287,6 +288,47 @@ describe("refusals", () => {
     expect(response.status).toBe(403);
     expect((await refusal(response)).code).toBe("actor_forbidden");
     expect(opened).toEqual([]);
+  });
+
+  it("answers 404 for a Member who is not enrolled, before the body, a database or a turn", async () => {
+    const readPilot = vi.fn(async () => "not_enrolled" as const);
+    const { handle, logs, opened, store } = setup(undefined, {
+      overrides: { readPilot },
+    });
+    const response = await handle(post("not even json"));
+    expect(response.status).toBe(404);
+    expect(await refusal(response)).toEqual({
+      code: "not_found",
+      status: "refused",
+    });
+    expect(readPilot).toHaveBeenCalledExactlyOnceWith(member);
+    expect(opened).toEqual([]);
+    expect(store.requests).toEqual([]);
+    expect(store.messages).toEqual([]);
+    expect(logs).toMatchObject([{ code: "not_found", outcome: "refused" }]);
+  });
+
+  it("answers 503 when the pilot cannot be read, and starts nothing", async () => {
+    const { handle, opened, store } = setup(undefined, {
+      overrides: { readPilot: async () => "unavailable" },
+    });
+    const response = await handle(post());
+    expect(response.status).toBe(503);
+    expect((await refusal(response)).code).toBe("unavailable");
+    expect(opened).toEqual([]);
+    expect(store.requests).toEqual([]);
+  });
+
+  it("does not read the pilot for a request without a Member", async () => {
+    const readPilot = vi.fn(async () => "enrolled" as const);
+    const { handle } = setup(undefined, {
+      overrides: {
+        readMember: async () => ({ status: "unauthenticated" }),
+        readPilot,
+      },
+    });
+    await handle(post());
+    expect(readPilot).not.toHaveBeenCalled();
   });
 
   it("answers 503 when the Member check cannot run", async () => {

@@ -23,7 +23,11 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
 
-import { readChatPilot, requireChatPilot } from "./chat-pilot.server";
+import {
+  assertChatPilot,
+  readChatPilot,
+  requireChatPilot,
+} from "./chat-pilot.server";
 
 const member = {
   authUserId: "00000000-0000-4000-8000-000000000102",
@@ -139,5 +143,23 @@ describe("chat pilot gate", () => {
     mocks.requireActiveMember.mockRejectedValue(new Error("redirect"));
     await expect(requireChatPilot()).rejects.toThrow("redirect");
     expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("asserts the pilot for a Member an action already holds", async () => {
+    await expect(assertChatPilot(member)).resolves.toBeUndefined();
+    expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+
+    mocks.loadChatPilotEnrollment.mockResolvedValue({
+      enrolled: false,
+      outcome: "loaded",
+    });
+    await expect(assertChatPilot(member)).rejects.toThrow(
+      "NEXT_HTTP_ERROR_FALLBACK;404",
+    );
+
+    mocks.loadChatPilotEnrollment.mockRejectedValue(new Error("down"));
+    await expect(assertChatPilot(member)).rejects.toThrow(
+      "Chat is unavailable.",
+    );
   });
 });

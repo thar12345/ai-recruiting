@@ -37,8 +37,149 @@
     },
     "Chat": {
       "shell": {
+        "documentTitle": "Chat – Provena OS",
+        "conversationDocumentTitle": "{title} – Provena OS",
+        "newChatTitle": "New chat",
+        "sidebar": {
+          "chatsLabel": "Chats",
+          "untitled": "Untitled chat",
+          "newChat": "New chat",
+          "searchLabel": "Search chats",
+          "searchPlaceholder": "Search chats",
+          "searchHint": "Searches titles and your own messages.",
+          "searching": "Searching",
+          "searchEmpty": "No chats match that search.",
+          "listFailed": "Chats couldn't be loaded. Try again in a moment.",
+          "recent": "Recent",
+          "archived": "Archived",
+          "viewLabel": "Show chats",
+          "recentEmpty": "Your chats will appear here.",
+          "archivedEmpty": "You have no archived chats.",
+          "unread": "Unread",
+          "answering": "Answering",
+          "loadMore": "Show more",
+          "loadingMore": "Loading",
+          "recentUnavailable": "Recent chats couldn't be loaded.",
+          "moreLabel": "More",
+          "moreNavigationLabel": "More pages"
+        },
         "home": {
-          "heading": "Who are we hiring for today?"
+          "heading": "Who are we hiring for today?",
+          "suggestionsLabel": "Suggestions",
+          "suggestions": {
+            "attention": "Which of my roles need attention?",
+            "drafts": "Show me my draft roles",
+            "company": "Tell me about a company"
+          },
+          "activeRoles": {
+            "heading": "Your active roles",
+            "empty": "You have no active roles yet.",
+            "unavailable": "Your roles couldn't be loaded.",
+            "atCompany": " · {company}",
+            "allRoles": "All roles"
+          },
+          "waiting": {
+            "heading": "Waiting on you",
+            "empty": "Nothing is waiting on you right now."
+          }
+        },
+        "composer": {
+          "label": "Message",
+          "placeholder": "Ask about a role or a company",
+          "send": "Send",
+          "stop": "Stop",
+          "starting": "Starting",
+          "hint": "Enter sends. Shift and Enter adds a line.",
+          "notice": {
+            "busy": "An answer is already on its way in this chat. Wait for it, or stop it.",
+            "rateLimited": "You're sending messages quickly. Wait a moment and try again.",
+            "turnLimit": "Several of your chats are answering at once. Wait for one to finish.",
+            "archived": "This chat is archived. Restore it to continue.",
+            "notSetUp": "Chat isn't available on this server yet.",
+            "notFound": "That chat or focus couldn't be found.",
+            "retryNotAllowed": "That answer can't be retried.",
+            "tooLong": "That message is too long.",
+            "stopFailed": "That answer couldn't be stopped. Try again.",
+            "unavailable": "Something went wrong. Try again."
+          }
+        },
+        "focus": {
+          "groupLabel": "Focus",
+          "company": "Company",
+          "role": "Role",
+          "anyCompany": "Any company",
+          "anyRole": "Any role",
+          "roleWithCompany": "{role} at {company}",
+          "companyLabel": "Company: {name}",
+          "roleLabel": "Role: {name}",
+          "companyUnnamed": "Company",
+          "roleUnnamed": "Role",
+          "unavailable": "Companies and roles couldn't be loaded, so the focus can't be changed."
+        },
+        "conversation": {
+          "logLabel": "Conversation",
+          "you": "You",
+          "working": "Working",
+          "sending": "Sending",
+          "olderNotice": "Showing the newest {count, number} items. Earlier ones aren't shown.",
+          "readOnly": "A teammate shared this chat with you. You can read it but not reply.",
+          "readOnlyInterrupted": "This answer was interrupted.",
+          "archivedBanner": "This chat is archived.",
+          "restore": "Restore",
+          "restoring": "Restoring",
+          "details": "Chat details",
+          "failedRetry": "Retry",
+          "failedRetrying": "Retrying",
+          "failedTitle": "That answer didn't finish",
+          "failed": {
+            "rateLimited": "The model is busy right now. Try again in a moment.",
+            "tooSlow": "That took too long, so it was stopped.",
+            "tooLong": "This chat is too long to continue. Start a new chat.",
+            "notSetUp": "Chat isn't set up on this server.",
+            "generic": "I couldn't finish that answer."
+          }
+        },
+        "details": {
+          "description": "Change what this chat is about, its name, who can read it, and whether it is archived.",
+          "saved": "Saved.",
+          "error": {
+            "busy": "Wait for the answer to finish, or stop it, then try again.",
+            "conflict": "This chat changed in the meantime. The latest version is showing; try again.",
+            "forbidden": "You can't change this chat.",
+            "invalid": "That change wasn't valid.",
+            "not_found": "That chat or focus couldn't be found.",
+            "unavailable": "That change couldn't be saved. Try again."
+          },
+          "focus": {
+            "heading": "Focus",
+            "save": "Save focus",
+            "saving": "Saving"
+          },
+          "rename": {
+            "heading": "Name",
+            "label": "Chat name",
+            "save": "Save name",
+            "saving": "Saving"
+          },
+          "share": {
+            "heading": "Sharing",
+            "legend": "Who can read this chat",
+            "private": "Only me",
+            "link": "Teammates with the link",
+            "linkHint": "A teammate with chat access who opens the link can read the chat. They can't reply.",
+            "save": "Save sharing",
+            "saving": "Saving",
+            "copy": "Copy link",
+            "copied": "Link copied."
+          },
+          "archive": {
+            "heading": "Archive",
+            "description": "An archived chat leaves your recent chats. You can restore it later.",
+            "archive": "Archive chat",
+            "archiving": "Archiving",
+            "restore": "Restore chat",
+            "restoring": "Restoring"
+          }
         }
       },
       "display": {

@@ -43,14 +43,24 @@ export async function readCurrentMemberChatPilot(): Promise<ChatPilotRead> {
 }
 
 /**
- * The gate for every chat page. A Member who is not enrolled gets the not-found
- * page, and an unreadable pilot state raises instead of guessing. Call it after
- * the route's own `requireMember()`.
+ * The gate for a chat boundary that already holds the active Member, such as a
+ * Server Action. A Member who is not enrolled gets not found, and an unreadable
+ * pilot state raises instead of guessing.
  */
-export async function requireChatPilot(): Promise<ActiveMember> {
-  const member = await requireActiveMember();
+export async function assertChatPilot(
+  member: Pick<ActiveMember, "authUserId" | "id">,
+): Promise<void> {
   const pilot = await readChatPilot(member);
   if (pilot === "not_enrolled") notFound();
   if (pilot === "unavailable") throw new Error("Chat is unavailable.");
+}
+
+/**
+ * The gate for every chat page. Call it after the route's own
+ * `requireMember()`.
+ */
+export async function requireChatPilot(): Promise<ActiveMember> {
+  const member = await requireActiveMember();
+  await assertChatPilot(member);
   return member;
 }

@@ -65,6 +65,7 @@ describe("web authorization inventory", () => {
   it("requires every Route Handler to enter the reviewed route matrix", () => {
     expect(relativeFiles(appDirectory, (name) => name === "route.ts")).toEqual([
       "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
+      "api/chat/conversations/route.ts",
       "api/chat/turns/route.ts",
       "api/companies/[companyId]/logo/route.ts",
       "api/health/route.ts",
@@ -246,6 +247,55 @@ describe("web authorization inventory", () => {
     expect(route).toContain("after(task)");
   });
 
+  it("authenticates the chat list before the pilot, the body or any database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/chat/conversations/handler.ts"),
+      "utf8",
+    );
+    const member = source.indexOf("await dependencies.readMember()");
+    const pilot = source.indexOf("await dependencies.readPilot(");
+    const config = source.indexOf("dependencies.loadConfig()");
+    const origin = source.indexOf('request.headers.get("origin")');
+    const contentType = source.indexOf('request.headers.get("content-type")');
+    const body = source.indexOf("await readBoundedJson(");
+    const database = source.indexOf("dependencies.openDatabase(");
+    const list = source.indexOf("await listAgentConversations(");
+    expect(member).toBeGreaterThan(-1);
+    expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
+      1,
+    );
+    expect(member).toBeLessThan(pilot);
+    expect(pilot).toBeLessThan(config);
+    expect(config).toBeLessThan(origin);
+    expect(origin).toBeLessThan(contentType);
+    expect(contentType).toBeLessThan(body);
+    expect(body).toBeLessThan(database);
+    expect(database).toBeLessThan(list);
+    expect(source).toContain("readMember: readActiveMember");
+    expect(source).toContain("readPilot: readChatPilot");
+    const route = readFileSync(
+      path.join(appDirectory, "api/chat/conversations/route.ts"),
+      "utf8",
+    );
+    expect(route).toContain('export const runtime = "nodejs";');
+    expect(route).toContain('export const dynamic = "force-dynamic";');
+    expect(route).toContain("export async function POST(");
+    expect(route).not.toContain("export async function GET(");
+  });
+
+  it("checks the chat pilot right after the Member on the turn route", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/chat/turns/handler.ts"),
+      "utf8",
+    );
+    const member = source.indexOf("await dependencies.readMember()");
+    const pilot = source.indexOf("await dependencies.readPilot(");
+    const config = source.indexOf("dependencies.loadConfig()");
+    expect(pilot).toBeGreaterThan(member);
+    expect(pilot).toBeLessThan(config);
+    expect(source).toContain("readPilot: readChatPilot");
+  });
+
   it("guards the shell badges read once, before any gate or the database", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/shell/badges/route.ts"),
@@ -270,6 +320,7 @@ describe("web authorization inventory", () => {
     });
 
     expect(actionModules).toEqual([
+      "features/chat/conversation-actions.ts",
       "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/companies/company-creation-actions.ts",
       "features/companies/company-logo-actions.ts",
@@ -318,6 +369,7 @@ describe("web authorization inventory", () => {
   // trusting the page that rendered the form.
   it("re-checks the current Member inside every product Server Action", () => {
     for (const file of [
+      "features/chat/conversation-actions.ts",
       "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/company-brain/company-brain-actions.ts",
       "features/companies/company-creation-actions.ts",

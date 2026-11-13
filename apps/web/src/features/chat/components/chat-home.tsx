@@ -1,0 +1,195 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { InboxIcon } from "lucide-react";
+
+import { roleStatusMatchesDashboardFilter } from "@provena/domain";
+
+import { Button } from "@/components/ui/button";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+} from "@/components/ui/empty";
+import type { ChatFocusOptions } from "@/features/chat/chat-focus-options-data";
+import { roleHref } from "@/features/chat/tool-result-view-model";
+import { Composer } from "@/features/chat/components/composer";
+import {
+  FocusPickers,
+  type ChatFocusValue,
+} from "@/features/chat/components/focus-pickers";
+import { RoleStatusBadge } from "@/features/chat/components/role-status-badge";
+import { useChatRuntime } from "@/features/chat/runtime/chat-runtime-provider";
+
+const suggestionKeys = ["attention", "drafts", "company"] as const;
+const noFocus: ChatFocusValue = { companyId: null, roleId: null };
+
+/**
+ * Where a chat starts: a prompt with the Company and Role it can be about,
+ * a few suggestions, the Member's active Roles and what waits on them.
+ */
+export function ChatHome({
+  messageMaximumCharacters,
+  options,
+}: Readonly<{
+  messageMaximumCharacters: number;
+  /** Null when the Companies and Roles could not be read. */
+  options: ChatFocusOptions | null;
+}>) {
+  const t = useTranslations("Product.Chat.shell.home");
+  const runtime = useChatRuntime();
+  const state = runtime.forConversation(null);
+  const clearNotice = runtime.clearNotice;
+  const [message, setMessage] = useState("");
+  const [focus, setFocus] = useState<ChatFocusValue>(noFocus);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const activeRoles = (options?.roles ?? []).filter((role) =>
+    roleStatusMatchesDashboardFilter(role.status, "active"),
+  );
+
+  // A refusal belongs to this view; it is not carried to the next one.
+  useEffect(() => () => clearNotice(null), [clearNotice]);
+
+  function send() {
+    const text = message;
+    setMessage("");
+    void runtime.send(
+      {
+        conversationId: null,
+        focus:
+          focus.companyId === null
+            ? null
+            : { companyId: focus.companyId, roleId: focus.roleId },
+        message: text,
+        retryOfTurnId: null,
+      },
+      // The words come back unless the Member has typed something new.
+      {
+        onNotStarted: () =>
+          setMessage((current) => (current === "" ? text : current)),
+      },
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6">
+      <h1 className="font-heading type-page-title font-bold tracking-page-title text-balance">
+        {t("heading")}
+      </h1>
+      <section className="flex min-w-0 flex-col gap-3">
+        <Composer
+          autoFocus
+          leading={
+            options === null ? null : (
+              <FocusPickers
+                disabled={state.pending}
+                onChange={setFocus}
+                options={options}
+                value={focus}
+              />
+            )
+          }
+          maxLength={messageMaximumCharacters}
+          notice={state.notice}
+          onSend={send}
+          onStop={() => undefined}
+          onValueChange={setMessage}
+          running={state.pending}
+          stopDisabled
+          textareaRef={textarea}
+          value={message}
+        />
+        <ul
+          aria-label={t("suggestionsLabel")}
+          className="flex min-w-0 flex-wrap gap-2"
+        >
+          {suggestionKeys.map((key) => (
+            <li key={key}>
+              <Button
+                onClick={() => {
+                  setMessage(t(`suggestions.${key}`));
+                  textarea.current?.focus();
+                }}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {t(`suggestions.${key}`)}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section
+        aria-labelledby="chat-home-active-roles"
+        className="flex min-w-0 flex-col gap-3"
+      >
+        <h2
+          className="font-heading type-section-title font-semibold"
+          id="chat-home-active-roles"
+        >
+          {t("activeRoles.heading")}
+        </h2>
+        {options === null ? (
+          <p className="type-body text-muted-foreground">
+            {t("activeRoles.unavailable")}
+          </p>
+        ) : activeRoles.length === 0 ? (
+          <p className="type-body text-muted-foreground">
+            {t("activeRoles.empty")}
+          </p>
+        ) : (
+          <ul className="flex min-w-0 flex-col divide-y rounded-xl border bg-card">
+            {activeRoles.map((role) => (
+              <li
+                className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2"
+                key={role.roleId}
+              >
+                <Link
+                  className="min-w-0 rounded-sm type-control font-semibold break-words outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                  href={roleHref(role.roleId)}
+                >
+                  {role.title}
+                  <span className="font-normal text-muted-foreground">
+                    {t("activeRoles.atCompany", { company: role.companyName })}
+                  </span>
+                </Link>
+                <RoleStatusBadge status={role.status} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {options === null ? null : (
+          <Link
+            className="w-fit rounded-sm type-control text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            href="/roles"
+          >
+            {t("activeRoles.allRoles")}
+          </Link>
+        )}
+      </section>
+      <section
+        aria-labelledby="chat-home-waiting"
+        className="flex min-w-0 flex-col gap-3"
+      >
+        <h2
+          className="font-heading type-section-title font-semibold"
+          id="chat-home-waiting"
+        >
+          {t("waiting.heading")}
+        </h2>
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <InboxIcon aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyDescription>{t("waiting.empty")}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </section>
+    </div>
+  );
+}
