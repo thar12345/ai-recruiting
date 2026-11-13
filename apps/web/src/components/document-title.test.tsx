@@ -26,4 +26,18 @@ describe("DocumentTitle", () => {
 
     expect(document.title).toBe("Next document title");
   });
+
+  it("sets its title again when the previous title is written back once", async () => {
+    render(<DocumentTitle>Fallback document title</DocumentTitle>);
+
+    document.title = "Existing document title";
+    await Promise.resolve();
+
+    expect(document.title).toBe("Fallback document title");
+
+    document.title = "Existing document title";
+    await Promise.resolve();
+
+    expect(document.title).toBe("Existing document title");
+  });
 });
