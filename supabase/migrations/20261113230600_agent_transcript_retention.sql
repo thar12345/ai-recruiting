@@ -687,7 +687,7 @@ $check$;
 -- the new door, so both minimums move to this head. No deployed build calls
 -- either, which keeps the ledger floor where it was.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261113160000', '20261101021046', null);
+values ('20261113230600', '20261101021046', null);
 
 reset search_path;
 reset role;

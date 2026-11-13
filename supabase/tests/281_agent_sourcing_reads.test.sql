@@ -8,7 +8,7 @@ grant provena_web, provena_worker to postgres with inherit false, set true;
 
 -- 1. The revision row. Nothing deployed calls the doors, so the floor holds.
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261113170000'
+  where revision.revision = '20261113230700'
     and revision.minimum_runtime_revision = '20261101021046'
     and revision.release_sha is null),
   'the agent sourcing reads revision keeps the previous runtime floor');

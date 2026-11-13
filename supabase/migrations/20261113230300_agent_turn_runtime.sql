@@ -340,7 +340,7 @@ $check$;
 -- The door is web only and the prompt row is inactive, so no worker and no
 -- older build is affected: only the head and the web minimum move.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261113130000', '20261101021046', null);
+values ('20261113230300', '20261101021046', null);
 
 reset search_path;
 reset role;

@@ -488,7 +488,7 @@ $check$;
 -- The three reads are web only and nothing deployed calls them, so the ledger
 -- floor stays; the web minimum moves in the build that offers the tools.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261113170000', '20261101021046', null);
+values ('20261113230700', '20261101021046', null);
 
 reset search_path;
 reset role;

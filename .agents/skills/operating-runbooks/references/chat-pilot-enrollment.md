@@ -28,7 +28,7 @@ Outcomes: `enrolled`, `already_enrolled`, `withdrawn`, `not_enrolled` exit 0. `m
 
 Staging:
 
-1. Verify the exact Supabase project ref, application origin and deployed Git SHA, and that the schema head is `20261113140000` or later (`/api/ready`). Config names: `SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `PRODUCTION_SUPABASE_PROJECT_REF`, `SUPABASE_REGION`, `DIRECT_URL`.
+1. Verify the exact Supabase project ref, application origin and deployed Git SHA, and that the schema head is `20261113230400` or later (`/api/ready`). Config names: `SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `PRODUCTION_SUPABASE_PROJECT_REF`, `SUPABASE_REGION`, `DIRECT_URL`.
 2. Run `pnpm members:chat-pilot --email <google-email> --environment staging --enroll` from a protected operator shell. The refs must differ and `SUPABASE_PROJECT_REF` must equal the staging ref.
 
 Production: not available here. The pilot-start change adds a `workflow_dispatch` workflow modelled on `bootstrap-production-member.yml` and activates the `agent_chat_turn` prompt through a reviewed migration. Until then nobody is enrolled in production and `/chat` answers not found for everyone.
