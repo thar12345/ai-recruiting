@@ -14,6 +14,7 @@
     "members:bootstrap": "tsx scripts/members/bootstrap.ts",
     "members:chat-pilot": "tsx scripts/members/chat-pilot.ts",
     "outreach:admit-staging-ready-pool": "tsx scripts/outreach/admit-staging-ready-pool.ts",
+    "ai:spend": "tsx scripts/operators/ai-spend.ts",
     "sending-release:authority": "tsx scripts/operators/sending-release-authority.ts",
     "local:members:configure": "tsx scripts/members/local-members.ts configure",
     "local:members:require-empty": "tsx scripts/members/local-members.ts require-empty",
