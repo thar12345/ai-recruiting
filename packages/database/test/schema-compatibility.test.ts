@@ -568,7 +568,9 @@ describe("schema compatibility", () => {
     // stay put.
     // Display-only Slack fallbacks preserve the existing function contracts,
     // so this revision moves the head without raising a runtime floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261109222547");
+    // The Company Brain claim reasoning settlement replaces the worker claim
+    // with the same signature and row shape, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113220401");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261105171311");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
