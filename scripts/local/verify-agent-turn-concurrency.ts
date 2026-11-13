@@ -300,6 +300,95 @@ export async function verifyAgentTurnConcurrency(
     assert.equal(resolvedStep.result.rows[0]?.outcome, "stale");
     await second.query("commit");
 
+    // (e) A Stop that commits first leaves a waiting write that was made under
+    // the turn's audit context aborted, and nothing it changed persists. The
+    // stamp reads the turn without a lock, so this holds because the write
+    // queues behind the Stop on the conversation, not because of a lock of its
+    // own; a write that committed before the Stop keeps its attribution.
+    const contextual = winnerB.rows[0];
+    assert.ok(contextual?.turn_id && contextual.runner_token);
+    assert.ok(contextual.conversation_id);
+    const toolCallId = randomUUID();
+    await openWebTransaction(second);
+    const begunCall = await second.query<{ outcome: string }>(
+      `select outcome from private.begin_agent_tool_call(
+         $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'call-stop-race',
+         'conversation_rename', 1, 'internal_edit', 'none', '{}'::jsonb)`,
+      [
+        memberId,
+        authUserId,
+        contextual.turn_id,
+        contextual.runner_token,
+        toolCallId,
+      ],
+    );
+    assert.equal(begunCall.rows[0]?.outcome, "begun");
+    await second.query("commit");
+
+    await openWebTransaction(first);
+    const stopContextual = await first.query<{ outcome: string }>(
+      "select outcome from private.stop_agent_turn($1::uuid,$2::uuid,$3::uuid,$4::uuid)",
+      [memberId, authUserId, contextual.turn_id, randomUUID()],
+    );
+    assert.equal(stopContextual.rows[0]?.outcome, "stopped");
+    await openWebTransaction(second);
+    await second.query(
+      "select pg_catalog.set_config('provena.agent_context', $1::text, true)",
+      [
+        JSON.stringify({
+          kind: "turn",
+          runnerToken: contextual.runner_token,
+          toolCallId,
+          turnId: contextual.turn_id,
+          v: 1,
+        }),
+      ],
+    );
+    const lateWrite = second
+      .query<{ outcome: string }>(
+        `select outcome from private.rename_agent_conversation(
+           $1::uuid, $2::uuid, $3::uuid, 0, 'Written after the stop', 'agent', $4::uuid)`,
+        [memberId, authUserId, contextual.conversation_id, randomUUID()],
+      )
+      .then(
+        (result) => ({ result }),
+        (error: unknown) => ({ error }),
+      );
+    try {
+      await requireBlockedBy(owner, secondPid, firstPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await lateWrite;
+      await second.query("rollback");
+      throw error;
+    }
+    const resolvedWrite = await lateWrite;
+    assert.ok(
+      "error" in resolvedWrite &&
+        typeof resolvedWrite.error === "object" &&
+        resolvedWrite.error !== null &&
+        "code" in resolvedWrite.error &&
+        resolvedWrite.error.code === "42501",
+      "The write under a stopped turn's context must be refused.",
+    );
+    await second.query("rollback");
+
+    await owner.query("begin isolation level repeatable read read only");
+    await owner.query("set local role provena_migrator");
+    const lateState = await owner.query<{
+      renamed: number;
+      title: string | null;
+    }>(
+      `select
+         (select title from app.agent_conversations where id = $1::uuid) as title,
+         (select count(*)::integer from app.audit_events
+           where resource_id = $1::uuid and action = 'agent.conversation_renamed') as renamed`,
+      [contextual.conversation_id],
+    );
+    await owner.query("commit");
+    assert.deepEqual(lateState.rows[0], { renamed: 0, title: null });
+
     await owner.query("begin isolation level repeatable read read only");
     await owner.query("set local role provena_migrator");
     const state = await owner.query<{
@@ -322,7 +411,7 @@ export async function verifyAgentTurnConcurrency(
     assert.deepEqual(state.rows[0], {
       cancelled: true,
       assistant_messages: 0,
-      running_turns: 2,
+      running_turns: 1,
       turns: 4,
     });
     console.log("Agent turn concurrency passed.");
@@ -337,6 +426,11 @@ export async function verifyAgentTurnConcurrency(
         await owner.query("begin");
         await owner.query("set local session_replication_role = replica");
         await owner.query("set local role provena_migrator");
+        // Audit rows point at the turns and tool calls, so they go first.
+        await owner.query(
+          "delete from app.audit_events where member_id = $1::uuid",
+          [memberId],
+        );
         const turns = await owner.query<{ ai_run_id: string }>(
           "select ai_run_id from app.agent_turns where requested_by_member_id = $1::uuid",
           [memberId],
@@ -359,10 +453,6 @@ export async function verifyAgentTurnConcurrency(
         );
         await owner.query(
           "delete from app.agent_conversations where owner_member_id = $1::uuid",
-          [memberId],
-        );
-        await owner.query(
-          "delete from app.audit_events where member_id = $1::uuid",
           [memberId],
         );
         await owner.query("delete from app.members where id = $1::uuid", [

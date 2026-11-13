@@ -397,6 +397,167 @@ export async function verifyAgentProposalConcurrency(
     );
     assert.equal(lateSettle, "stale");
 
+    // (g) What a confirmation writes is attributed to its proposal, with the
+    // clicking Member as actor, while the click holds the proposal. A click that
+    // lost it to a takeover is refused by the database, and its write rolls back.
+    // The Member-audited rename door stands in for the command behind a
+    // confirmation: the trigger treats every door's audit row alike.
+    const conversationId = started.rows[0]?.conversation_id;
+    assert.ok(conversationId !== undefined);
+    const proposalContext = (proposal: { id: string }, key: string): string =>
+      JSON.stringify({
+        confirmKey: key,
+        kind: "proposal",
+        proposedActionId: proposal.id,
+        v: 1,
+      });
+    /** One door call inside its own transaction, under the given context. */
+    const writeUnder = async (
+      connection: Client,
+      context: string,
+      title: string,
+    ): Promise<{ code: string | null; outcome: string | null }> => {
+      await openTransaction(connection);
+      try {
+        await connection.query(
+          "select pg_catalog.set_config('provena.agent_context', $1::text, true)",
+          [context],
+        );
+        const head = await connection.query<{ version: string }>(
+          `select conversation_json ->> 'lockVersion' as version
+           from private.load_agent_conversation_head($1::uuid, $2::uuid, $3::uuid)`,
+          [memberId, authUserId, conversationId],
+        );
+        const renamed = await connection.query<Outcome>(
+          `select outcome from private.rename_agent_conversation(
+             $1::uuid, $2::uuid, $3::uuid, $4::bigint, $5::text, 'agent', $6::uuid)`,
+          [
+            memberId,
+            authUserId,
+            conversationId,
+            head.rows[0]?.version,
+            title,
+            randomUUID(),
+          ],
+        );
+        await connection.query("commit");
+        return { code: null, outcome: renamed.rows[0]?.outcome ?? null };
+      } catch (error) {
+        await connection.query("rollback");
+        const code =
+          typeof error === "object" && error !== null && "code" in error
+            ? String((error as { code: unknown }).code)
+            : "unknown";
+        return { code, outcome: null };
+      }
+    };
+    const stampedBy = async (proposal: { id: string }, action: string) => {
+      await owner.query("begin isolation level repeatable read read only");
+      await owner.query("set local role provena_migrator");
+      const rows = await owner.query<{
+        actor_kind: string;
+        agent_proposed_action_id: string | null;
+        agent_turn_id: string | null;
+        member_id: string | null;
+      }>(
+        `select actor_kind::text as actor_kind, member_id, agent_turn_id,
+           agent_proposed_action_id
+         from app.audit_events
+         where action = $2::text and agent_proposed_action_id = $1::uuid`,
+        [proposal.id, action],
+      );
+      await owner.query("commit");
+      return rows.rows;
+    };
+
+    const attributed = await propose();
+    const attributedKey = randomUUID();
+    assert.equal(
+      (await begin(first, attributed, attributedKey)).rows[0]?.outcome,
+      "begun",
+    );
+    assert.deepEqual(
+      await writeUnder(
+        first,
+        proposalContext(attributed, attributedKey),
+        "Attributed rename",
+      ),
+      { code: null, outcome: "renamed" },
+    );
+    assert.deepEqual(
+      await stampedBy(attributed, "agent.conversation_renamed"),
+      [
+        {
+          actor_kind: "member",
+          agent_proposed_action_id: attributed.id,
+          agent_turn_id: null,
+          member_id: memberId,
+        },
+      ],
+      "The confirmed write is attributed to the proposal and to the clicker.",
+    );
+    assert.equal(
+      (await settle(first, attributed, attributedKey)).rows[0]?.outcome,
+      "settled",
+    );
+    assert.equal(
+      (await stampedBy(attributed, "agent.proposed_action_settled")).length,
+      1,
+      "Settling names its own proposal.",
+    );
+    assert.equal(
+      (
+        await writeUnder(
+          first,
+          proposalContext(attributed, attributedKey),
+          "After settling",
+        )
+      ).code,
+      "42501",
+      "A settled proposal is no longer a confirmation to write under.",
+    );
+
+    const handedOverKeys = [randomUUID(), randomUUID()] as const;
+    const stolen = await propose();
+    assert.equal(
+      (await begin(first, stolen, handedOverKeys[0])).rows[0]?.outcome,
+      "begun",
+    );
+    await lapseLease(stolen);
+    assert.equal(
+      (await begin(second, stolen, handedOverKeys[1])).rows[0]?.outcome,
+      "begun",
+    );
+    assert.equal(
+      (
+        await writeUnder(
+          first,
+          proposalContext(stolen, handedOverKeys[0]),
+          "Stale click rename",
+        )
+      ).code,
+      "42501",
+      "The click that lost the proposal to a takeover cannot write.",
+    );
+    assert.equal(
+      (await stampedBy(stolen, "agent.conversation_renamed")).length,
+      0,
+      "The stale click's write left no audit row.",
+    );
+    assert.deepEqual(
+      await writeUnder(
+        second,
+        proposalContext(stolen, handedOverKeys[1]),
+        "Takeover rename",
+      ),
+      { code: null, outcome: "renamed" },
+    );
+    assert.equal(
+      (await stampedBy(stolen, "agent.conversation_renamed")).length,
+      1,
+      "The click that holds the proposal writes under it.",
+    );
+
     await owner.query("begin isolation level repeatable read read only");
     await owner.query("set local role provena_migrator");
     const state = await owner.query<{ status: string; count: number }>(
@@ -408,9 +569,9 @@ export async function verifyAgentProposalConcurrency(
     );
     await owner.query("commit");
     assert.deepEqual(state.rows, [
-      { count: 3, status: "confirming" },
+      { count: 4, status: "confirming" },
       { count: 1, status: "dismissed" },
-      { count: 2, status: "executed" },
+      { count: 3, status: "executed" },
     ]);
     console.log("Agent proposal concurrency passed.");
   } finally {
@@ -427,6 +588,11 @@ export async function verifyAgentProposalConcurrency(
         await owner.query("set local role provena_migrator");
         const owned =
           "(select id from app.agent_conversations where owner_member_id = $1::uuid)";
+        // Audit rows point at the turn, the tool calls and the proposals.
+        await owner.query(
+          "delete from app.audit_events where member_id = $1::uuid",
+          [memberId],
+        );
         const turns = await owner.query<{ ai_run_id: string }>(
           "select ai_run_id from app.agent_turns where requested_by_member_id = $1::uuid",
           [memberId],
@@ -453,10 +619,6 @@ export async function verifyAgentProposalConcurrency(
         );
         await owner.query(
           "delete from app.agent_conversations where owner_member_id = $1::uuid",
-          [memberId],
-        );
-        await owner.query(
-          "delete from app.audit_events where member_id = $1::uuid",
           [memberId],
         );
         await owner.query("delete from app.members where id = $1::uuid", [

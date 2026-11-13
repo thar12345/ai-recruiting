@@ -110,6 +110,22 @@ export async function createChatFixture(
           await owner.query("set local role provena_migrator");
           const owned =
             "(select id from app.agent_conversations where owner_member_id = $1::uuid)";
+          // Audit rows go first: they point at the turns, tool calls and
+          // proposals below, and a confirmed run's own row (which is not an
+          // agent.* action) names its proposal.
+          await owner.query(
+            `delete from app.audit_events
+             where (member_id = $1::uuid and action like 'agent.%')
+                or (resource_type = 'member' and resource_id = $1::uuid
+                    and action like 'member.chat_pilot_%')
+                or agent_turn_id in (
+                  select id from app.agent_turns
+                  where requested_by_member_id = $1::uuid)
+                or agent_proposed_action_id in (
+                  select id from app.agent_proposed_actions
+                  where conversation_id in ${owned})`,
+            [member.memberId],
+          );
           // A proposal and its tool call point at each other and a proposed
           // call must name its proposal, so the call is cancelled first.
           await owner.query(
@@ -153,13 +169,6 @@ export async function createChatFixture(
           );
           await owner.query(
             "delete from app.chat_pilot_members where member_id = $1::uuid",
-            [member.memberId],
-          );
-          await owner.query(
-            `delete from app.audit_events
-             where (member_id = $1::uuid and action like 'agent.%')
-                or (resource_type = 'member' and resource_id = $1::uuid
-                    and action like 'member.chat_pilot_%')`,
             [member.memberId],
           );
           await owner.query("commit");

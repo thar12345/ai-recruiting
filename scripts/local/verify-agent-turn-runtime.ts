@@ -149,6 +149,7 @@ export async function verifyAgentTurnRuntime(
     const db = database;
     const model = new FakeAgentModel(script);
     const toolbox = createAgentTurnToolbox({
+      auditContext: db,
       catalogue: agentToolCatalogue,
       createContext: ({ fence, focus }) => ({
         actor: { actorAuthUserId: authUserId, actorMemberId: memberId },
@@ -556,6 +557,191 @@ export async function verifyAgentTurnRuntime(
         "the tool result is saved with the Role it read",
       );
     }
+
+    // 7. A write tool's audit row carries the turn and the tool call. ----------
+    {
+      const started = await start(null, "Focus on the synthetic Company");
+      const { report } = run(started, [
+        {
+          toolCalls: [
+            {
+              input: { companyId, roleId: null },
+              toolName: "focus_set",
+            },
+          ],
+        },
+        { text: ["Focused."] },
+      ]);
+      assert.equal((await report).outcome, "succeeded", "write turn outcome");
+      const calls = await read<{ id: string; status: string }>(
+        "select id, status from app.agent_tool_calls where turn_id = $1::uuid",
+        [started.turnId],
+      );
+      assert.deepEqual(
+        calls.map((call) => call.status),
+        ["ok"],
+        "the focus tool call settles ok",
+      );
+      const rows = await read<{
+        action: string;
+        actor_kind: string;
+        agent_proposed_action_id: string | null;
+        agent_tool_call_id: string | null;
+        agent_turn_id: string | null;
+        member_id: string | null;
+      }>(
+        `select action, actor_kind::text as actor_kind, member_id, agent_turn_id,
+           agent_tool_call_id, agent_proposed_action_id
+         from app.audit_events
+         where resource_id = $1::uuid and action = 'agent.conversation_focus_set'`,
+        [started.conversationId],
+      );
+      assert.deepEqual(
+        rows.map((row) => [
+          row.actor_kind,
+          row.member_id,
+          row.agent_turn_id,
+          row.agent_tool_call_id,
+          row.agent_proposed_action_id,
+        ]),
+        [["member", memberId, started.turnId, calls[0]?.id, null]],
+        "the write tool's audit row carries the turn and the tool call",
+      );
+      const runnerRows = await read<{ count: string }>(
+        `select pg_catalog.count(*)::text as count from app.audit_events
+         where resource_id = $1::uuid and action = 'agent.turn_requested'
+           and agent_turn_id is null and agent_tool_call_id is null`,
+        [started.turnId],
+      );
+      assert.equal(
+        runnerRows[0]?.count,
+        "1",
+        "the runner's own doors stay unattributed",
+      );
+    }
+
+    // 8. A forged or stale context aborts the write. ----------------------------
+    {
+      assert.ok(database !== null);
+      const db = database;
+      const started = await start(null, "Rename under a forged context");
+      const toolCallId = randomUUID();
+      const begun = await db.beginAgentToolCall({
+        actorAuthUserId: authUserId,
+        actorMemberId: memberId,
+        inputJson: {},
+        personalData: "none",
+        providerCallId: "forged-context",
+        runnerToken: started.runnerToken,
+        tier: "internal_edit",
+        toolCallId,
+        toolName: "conversation_rename",
+        toolVersion: 1,
+        turnId: started.turnId,
+      });
+      assert.equal(begun.outcome, "begun", "the tool call begins");
+      const rename = async (title: string) => {
+        const head = await db.loadAgentConversationHead({
+          actorAuthUserId: authUserId,
+          actorMemberId: memberId,
+          conversationId: started.conversationId,
+        });
+        assert.equal(head.outcome, "loaded");
+        if (head.outcome !== "loaded") throw new Error("not loaded");
+        return db.renameAgentConversation({
+          actorAuthUserId: authUserId,
+          actorMemberId: memberId,
+          conversationId: started.conversationId,
+          correlationId: randomUUID(),
+          expectedLockVersion: head.head.lockVersion,
+          source: "agent",
+          title,
+        });
+      };
+      const state = async () =>
+        read<{ renamed: string; title: string | null }>(
+          `select conversation.title,
+             (select pg_catalog.count(*)::text from app.audit_events as audit
+              where audit.resource_id = conversation.id
+                and audit.action = 'agent.conversation_renamed') as renamed
+           from app.agent_conversations as conversation where conversation.id = $1::uuid`,
+          [started.conversationId],
+        );
+      const context = {
+        kind: "turn" as const,
+        runnerToken: started.runnerToken,
+        toolCallId,
+        turnId: started.turnId,
+      };
+      const refusedMessage = "The runtime database is unavailable.";
+
+      await assert.rejects(
+        db.withAgentContext({ ...context, runnerToken: randomUUID() }, () =>
+          rename("Forged token"),
+        ),
+        { message: refusedMessage },
+      );
+      assert.deepEqual(
+        (await state()).map((row) => [row.title, row.renamed]),
+        [[null, "0"]],
+        "a forged token left no title and no audit row",
+      );
+
+      const renamed = await db.withAgentContext(context, () =>
+        rename("Agent title"),
+      );
+      assert.equal(renamed.outcome, "renamed");
+      const stamped = await read<{
+        agent_tool_call_id: string | null;
+        agent_turn_id: string | null;
+      }>(
+        `select agent_turn_id, agent_tool_call_id from app.audit_events
+         where resource_id = $1::uuid and action = 'agent.conversation_renamed'`,
+        [started.conversationId],
+      );
+      assert.deepEqual(
+        stamped.map((row) => [row.agent_turn_id, row.agent_tool_call_id]),
+        [[started.turnId, toolCallId]],
+        "the valid context stamps the rename",
+      );
+
+      // The call settles, as after a timeout the runner gave up on.
+      const settled = await db.settleAgentToolCall({
+        actorAuthUserId: authUserId,
+        actorMemberId: memberId,
+        modelResultJson: null,
+        outcomeReason: "tool_failed",
+        resultJson: null,
+        resultKind: null,
+        runnerToken: started.runnerToken,
+        status: "unavailable",
+        subjectPersonIds: [],
+        toolCallId,
+        turnId: started.turnId,
+      });
+      assert.equal(settled.outcome, "settled");
+      await assert.rejects(
+        db.withAgentContext(context, () => rename("Late write")),
+        { message: refusedMessage },
+      );
+      assert.deepEqual(
+        (await state()).map((row) => [row.title, row.renamed]),
+        [["Agent title", "1"]],
+        "a late write from a settled call left nothing behind",
+      );
+
+      const completed = await db.completeAgentTurn({
+        actorAuthUserId: authUserId,
+        actorMemberId: memberId,
+        runnerToken: started.runnerToken,
+        turnId: started.turnId,
+      });
+      assert.equal(completed.outcome, "completed");
+      await assert.rejects(
+        db.withAgentContext(context, () => rename("After the turn")),
+        { message: refusedMessage },
+      );
+    }
   } finally {
     let cleanupFailed = false;
     await database?.close().catch(() => undefined);
@@ -565,6 +751,11 @@ export async function verifyAgentTurnRuntime(
         await owner.query("begin");
         await owner.query("set local session_replication_role = replica");
         await owner.query("set local role provena_migrator");
+        // Audit rows point at the turns and tool calls, so they go first.
+        await owner.query(
+          "delete from app.audit_events where member_id = $1::uuid",
+          [memberId],
+        );
         const turns = await owner.query<{ ai_run_id: string }>(
           "select ai_run_id from app.agent_turns where requested_by_member_id = $1::uuid",
           [memberId],
@@ -589,10 +780,6 @@ export async function verifyAgentTurnRuntime(
         );
         await owner.query(
           "delete from app.agent_conversations where owner_member_id = $1::uuid",
-          [memberId],
-        );
-        await owner.query(
-          "delete from app.audit_events where member_id = $1::uuid",
           [memberId],
         );
         await owner.query("delete from app.roles where company_id = $1::uuid", [
