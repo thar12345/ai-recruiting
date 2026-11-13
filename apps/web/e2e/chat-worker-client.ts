@@ -2,6 +2,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import path from "node:path";
 
 import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
+import type { RuntimeGate } from "@provena/agent-tools";
 import type { FakeAgentStep } from "@provena/testkit";
 
 const workerFailureMessage = "Synthetic chat worker failed.";
@@ -36,7 +37,11 @@ export type ChatWorkerRequest = Readonly<{ id: number }> &
         payload: {
           actor: ChatActor;
           conversationId: string | null;
+          /** The Company and Role a new chat is focused on, for a Role-scoped tool. */
+          focus?: Readonly<{ companyId: string; roleId: string }>;
           message: string | null;
+          /** The runtime gates the turn's tools see as open; none by default. */
+          openGates?: readonly RuntimeGate[];
           script: readonly FakeAgentStep[];
         };
       }

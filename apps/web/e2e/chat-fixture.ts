@@ -110,6 +110,19 @@ export async function createChatFixture(
           await owner.query("set local role provena_migrator");
           const owned =
             "(select id from app.agent_conversations where owner_member_id = $1::uuid)";
+          // A proposal and its tool call point at each other and a proposed
+          // call must name its proposal, so the call is cancelled first.
+          await owner.query(
+            `update app.agent_tool_calls
+             set status = 'cancelled', proposed_action_id = null
+             where conversation_id in ${owned}
+               and proposed_action_id is not null`,
+            [member.memberId],
+          );
+          await owner.query(
+            `delete from app.agent_proposed_actions where conversation_id in ${owned}`,
+            [member.memberId],
+          );
           await owner.query(
             `delete from app.agent_tool_calls where conversation_id in ${owned}`,
             [member.memberId],

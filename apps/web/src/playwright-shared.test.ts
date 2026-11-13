@@ -42,4 +42,38 @@ describe("Playwright server isolation", () => {
       OPENAI_API_KEY: "",
     });
   });
+
+  it("opens the web's Exa search flag but never gives a worker the key to spend", () => {
+    const config = createBrowserSuite({
+      baseURL: "http://127.0.0.1:3100",
+      command: "synthetic-command",
+      readinessPath: "/api/health",
+      reportName: "synthetic",
+    });
+    const webServer = config.webServer;
+    if (webServer === undefined || Array.isArray(webServer)) {
+      throw new Error("The suite must own one web server.");
+    }
+
+    expect(webServer.env).toMatchObject({
+      EXA_API_KEY: "",
+      EXA_SEARCH_AVAILABLE: "1",
+    });
+  });
+
+  it("lets one suite close the flag again", () => {
+    const config = createBrowserSuite({
+      baseURL: "http://127.0.0.1:3100",
+      command: "synthetic-command",
+      environment: { EXA_SEARCH_AVAILABLE: "" },
+      readinessPath: "/api/health",
+      reportName: "synthetic",
+    });
+    const webServer = config.webServer;
+    if (webServer === undefined || Array.isArray(webServer)) {
+      throw new Error("The suite must own one web server.");
+    }
+
+    expect(webServer.env).toMatchObject({ EXA_SEARCH_AVAILABLE: "" });
+  });
 });

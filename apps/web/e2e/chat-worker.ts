@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   agentToolCatalogue,
   createAgentTurnToolbox,
+  type RuntimeGate,
 } from "@provena/agent-tools";
 import {
   createAgentProposedAction,
@@ -74,6 +75,7 @@ async function runStarted(
   >,
   script: readonly FakeAgentStep[],
   sink: AgentTurnSink,
+  openGates: readonly RuntimeGate[] = [],
 ): Promise<boolean> {
   const toolbox = createAgentTurnToolbox({
     catalogue: agentToolCatalogue,
@@ -103,7 +105,7 @@ async function runStarted(
       },
       scope: focus,
     }),
-    openGates: [],
+    openGates,
   });
   const report = await runAgentTurn(
     {
@@ -137,14 +139,22 @@ async function scriptedTurn(
     ...actorFields(payload.actor),
     conversationId: payload.conversationId,
     correlationId: randomUUID(),
-    focusCompanyId: null,
-    focusRoleId: null,
+    focusCompanyId: payload.focus?.companyId ?? null,
+    focusRoleId: payload.focus?.roleId ?? null,
     idempotencyKey: randomUUID(),
     messageText: payload.message,
     retryOfTurnId: null,
   });
   if (started.outcome !== "started") throw new Error("not started");
-  if (!(await runStarted(payload.actor, started, payload.script, silentSink))) {
+  if (
+    !(await runStarted(
+      payload.actor,
+      started,
+      payload.script,
+      silentSink,
+      payload.openGates,
+    ))
+  ) {
     throw new Error("not succeeded");
   }
   return { conversationId: started.conversationId, turnId: started.turnId };
