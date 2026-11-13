@@ -95,6 +95,39 @@ export {
   type StopAgentTurnResult,
 } from "./agent-conversation.ts";
 export {
+  agentContextLimits,
+  buildAgentTurnInput,
+  untrustedToolResult,
+  type BuildAgentTurnInputOptions,
+  type BuildAgentTurnInputResult,
+} from "./agent-context.ts";
+export {
+  agentTurnRuntimeLimits,
+  type AgentModelEvent,
+  type AgentModelMessage,
+  type AgentModelPort,
+  type AgentModelStepRequest,
+  type AgentModelToolCall,
+  type AgentModelToolResult,
+  type AgentModelToolSpec,
+  type AgentModelUsage,
+  type AgentToolCallRequest,
+  type AgentToolDescriptor,
+  type AgentToolExecution,
+  type AgentToolFence,
+  type AgentTurnClock,
+  type AgentTurnFocus,
+  type AgentTurnOutcome,
+  type AgentTurnReport,
+  type AgentTurnSink,
+  type AgentTurnStart,
+  type AgentTurnToolbox,
+} from "./agent-model-port.ts";
+export {
+  runAgentTurn,
+  type AgentTurnRunnerDependencies,
+} from "./agent-turn-runner.ts";
+export {
   classifyReadFailure,
   diagnoseReadFailure,
   DiagnosedReadError,
