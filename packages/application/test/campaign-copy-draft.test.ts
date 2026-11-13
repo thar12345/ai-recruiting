@@ -125,13 +125,23 @@ function drafter(outcome: CampaignCopyDraftOutcome): CampaignCopyDrafterPort {
   return Object.freeze({ draft: vi.fn().mockResolvedValue(outcome) });
 }
 
+const usage = (inputTokens: number, outputTokens: number) =>
+  Object.freeze({
+    cachedInputTokens: 0,
+    inputTokens,
+    outputTokens,
+    reasoningTokens: 0,
+    webSearchCalls: 0,
+  });
+const clock = { now: () => new Date("2026-11-13T12:00:00.000Z") };
+
 function succeeded(steps: readonly unknown[]): CampaignCopyDraftOutcome {
   return Object.freeze({
-    costMinor: 3,
     inputTokenCount: 10,
     outcome: "succeeded" as const,
     output: { steps },
     outputTokenCount: 20,
+    usage: usage(10, 20),
   });
 }
 
@@ -260,6 +270,7 @@ describe("running one campaign copy draft attempt", () => {
       drafter(succeeded(validSteps)),
       sanitizer(),
       ids.job,
+      clock,
     );
 
     expect(result).toStrictEqual({
@@ -271,6 +282,29 @@ describe("running one campaign copy draft attempt", () => {
       versionId: ids.version,
       versionNumber: 2,
     });
+    // gpt-5.6-luna: 10 input at 200 and 20 output at 1,200 nano-USD a token.
+    expect(database.completeCampaignCopyDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cost: { costMicroUsd: 26, status: "calculated" },
+      }),
+    );
+  });
+
+  it("records a missing usage as unknown, never a calculated zero", async () => {
+    const database = port();
+    await runCampaignCopyDraft(
+      database,
+      drafter({
+        ...succeeded(validSteps),
+        usage: null,
+      } as CampaignCopyDraftOutcome),
+      sanitizer(),
+      ids.job,
+      clock,
+    );
+    expect(database.completeCampaignCopyDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ cost: { status: "unknown" } }),
+    );
   });
 
   it("reports an unchanged completion rather than claiming a new version", async () => {
@@ -442,11 +476,11 @@ describe("running one campaign copy draft attempt", () => {
     const outcome =
       steps === undefined
         ? Object.freeze({
-            costMinor: 1,
             inputTokenCount: 1,
             outcome: "succeeded" as const,
             output: "not an object",
             outputTokenCount: 1,
+            usage: usage(1, 1),
           })
         : succeeded(steps);
     const result = await runCampaignCopyDraft(

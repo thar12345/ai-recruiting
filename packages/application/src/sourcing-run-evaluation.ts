@@ -17,7 +17,13 @@ import {
   type SourcingSearchCriterionWeight,
   type SourcingSignalScores,
 } from "@provena/contracts";
+import type { AiRunCost, ModelUsage } from "@provena/domain";
 
+import {
+  priceOpenAiRun,
+  systemAiRunClock,
+  type AiRunClock,
+} from "./ai-run-cost.ts";
 import { resolveSourcingChecklistJudgement } from "./sourcing-checklist-judgement.ts";
 import {
   blendSourcingJudgement,
@@ -92,11 +98,12 @@ export type SourcingProfileJudgeRequest = Readonly<{
 
 export type SourcingProfileJudgeOutcome =
   | Readonly<{
-      costMinor: number;
       inputTokenCount: number;
       outcome: "succeeded";
       output: unknown;
       outputTokenCount: number;
+      /** What the provider reported; the command prices it. Null when none. */
+      usage: ModelUsage | null;
     }>
   | Readonly<{
       errorCode: SourcingProfileJudgementFailureCode;
@@ -105,7 +112,8 @@ export type SourcingProfileJudgeOutcome =
       diagnostics?: SourcingJudgementDiagnostics;
       inputTokenCount?: number;
       outputTokenCount?: number;
-      costMinor?: number;
+      /** Absent when the call reported nothing, as for a call that threw. */
+      usage?: ModelUsage | null;
     }>;
 
 export interface SourcingProfileJudgePort {
@@ -228,7 +236,7 @@ export type SettleSourcingJudgementBatchCommand = Readonly<{
   aiRunId: string;
   batchIndex: number;
   claimToken: string;
-  costMinor: number;
+  cost: AiRunCost;
   diagnostics: SourcingJudgementDiagnostics;
   errorCode: SourcingProfileJudgementFailureCode | null;
   inputTokenCount: number;
@@ -377,6 +385,7 @@ export async function runSourcingJudgementBatch(
   batchIndex: number,
   companyFacts?: Pick<CompanyFactsStorePort, "loadCompanyFacts">,
   warn?: SourcingEvidenceWarningSink,
+  clock: AiRunClock = systemAiRunClock,
 ): Promise<RunSourcingJudgementBatchOutcome> {
   const begin = await port.beginSourcingJudgementBatch({ batchIndex, jobId });
   if (begin.outcome !== "claimed") {
@@ -536,7 +545,7 @@ export async function runSourcingJudgementBatch(
     aiRunId,
     batchIndex,
     claimToken,
-    costMinor: judged.costMinor ?? 0,
+    cost: priceOpenAiRun(model, judged.usage ?? null, clock),
     diagnostics,
     errorCode,
     inputTokenCount: judged.inputTokenCount ?? 0,

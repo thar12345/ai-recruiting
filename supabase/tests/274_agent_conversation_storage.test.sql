@@ -944,7 +944,7 @@ select is((
   join app.agent_messages as message on message.turn_id = turn_row.id and message.author = 'assistant'
   where turn_row.id = pg_temp.trn('c6')),
   pg_catalog.jsonb_build_array('failed', 'provider_timeout', true, 'failed', 'provider_timeout',
-    'cancelled', 'half an answer', 'calculated', 0),
+    'cancelled', 'half an answer', 'unknown', 0),
   'a failed turn keeps its partial text as cancelled and fails its run');
 set local role provena_web;
 select is(pg_temp.cap('c6r', '00000000-0000-4000-8000-000000027411', pg_temp.cnv('c6'), null,

@@ -78,11 +78,17 @@ describe("OpenAI campaign copy adapter", () => {
       await createOpenAICampaignCopyDrafterFromSender(sender).draft(request);
 
     expect(result).toEqual({
-      costMinor: 0,
       inputTokenCount: 42,
       outcome: "succeeded",
       output: { steps: [] },
       outputTokenCount: 24,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 42,
+        outputTokens: 24,
+        reasoningTokens: 0,
+        webSearchCalls: 0,
+      },
     });
     expect(sender.create).toHaveBeenCalledTimes(1);
     const [body, options] = sender.create.mock.calls[0]!;

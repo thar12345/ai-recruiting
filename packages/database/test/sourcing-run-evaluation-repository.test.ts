@@ -39,7 +39,7 @@ const settlement: SettleSourcingJudgementBatchCommand = {
   aiRunId: ids.aiRun,
   batchIndex: 0,
   claimToken: ids.claim,
-  costMinor: 0,
+  cost: { costMicroUsd: 410, status: "calculated" as const },
   diagnostics: {
     expectedCount: 2,
     validCount: 1,
@@ -421,7 +421,8 @@ describe("sourcing evaluation repository", () => {
       true,
       900,
       120,
-      0,
+      410,
+      "calculated",
       1,
     ]);
   });

@@ -7,6 +7,7 @@ import type {
   RoleBrainGenerationErrorCode,
   RoleBrainGenerationPort,
 } from "@provena/application";
+import { aiRunCostArguments } from "./ai-run-cost.ts";
 
 export type RoleBrainGenerationQueryExecutor = (
   query: TemplateStringsArray,
@@ -338,6 +339,7 @@ export function createRoleBrainGenerationRepository(
       command: CompleteRoleBrainGenerationCommand,
     ) {
       try {
+        const cost = aiRunCostArguments(command.cost);
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
         const claimToken = normalizeUuid(command.claimToken);
@@ -351,8 +353,7 @@ export function createRoleBrainGenerationRepository(
           command.inputTokenCount < 0 ||
           !Number.isSafeInteger(command.outputTokenCount) ||
           command.outputTokenCount < 0 ||
-          !Number.isSafeInteger(command.costMinor) ||
-          command.costMinor < 0
+          cost === null
         ) {
           return Object.freeze({ outcome: "stale" });
         }
@@ -366,7 +367,8 @@ export function createRoleBrainGenerationRepository(
             ${JSON.stringify(command.draft)}::jsonb,
             ${command.inputTokenCount}::integer,
             ${command.outputTokenCount}::integer,
-            ${command.costMinor}::bigint
+            ${cost.costMicroUsd}::bigint,
+            ${cost.status}::text
           )
         `;
         return mapComplete(rows);

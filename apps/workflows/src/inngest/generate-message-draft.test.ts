@@ -225,11 +225,17 @@ describe("message draft workflow", () => {
   it("requests another durable attempt when a note has an unsupported sentence", async () => {
     const drafter: MessageDrafterPort = {
       draft: vi.fn().mockResolvedValue({
-        costMinor: 0,
         inputTokenCount: 10,
         outcome: "succeeded",
         output: { text: "Holds a pilot licence and speaks five languages." },
         outputTokenCount: 10,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 10,
+          outputTokens: 10,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       }),
     };
     const result = await workflow(db, drafter).execute({ events: [event()] });

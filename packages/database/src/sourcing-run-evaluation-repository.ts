@@ -10,6 +10,7 @@ import type {
   SourcingSignalScores,
 } from "@provena/application";
 import { upgradeChecklistEvidenceToV6 } from "./sourcing-checklist-evidence-upgrade.ts";
+import { aiRunCostArguments } from "./ai-run-cost.ts";
 
 /**
  * F13 (PRO-263). Adapts the five worker-only judgement doors in `private` to
@@ -438,6 +439,7 @@ export function createSourcingRunEvaluationRepository(
       command: SettleSourcingJudgementBatchCommand,
     ) {
       try {
+        const cost = aiRunCostArguments(command.cost);
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
         const claimToken = normalizeUuid(command.claimToken);
@@ -452,8 +454,7 @@ export function createSourcingRunEvaluationRepository(
           command.inputTokenCount < 0 ||
           !Number.isSafeInteger(command.outputTokenCount) ||
           command.outputTokenCount < 0 ||
-          !Number.isSafeInteger(command.costMinor) ||
-          command.costMinor < 0 ||
+          cost === null ||
           !Number.isSafeInteger(command.projectionVersion) ||
           command.projectionVersion < 1
         ) {
@@ -475,7 +476,8 @@ export function createSourcingRunEvaluationRepository(
             ${command.retryable}::pg_catalog.bool,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
-            ${command.costMinor}::pg_catalog.int8,
+            ${cost.costMicroUsd}::pg_catalog.int8,
+            ${cost.status}::pg_catalog.text,
             ${command.projectionVersion}::pg_catalog.int4
           )
         `;

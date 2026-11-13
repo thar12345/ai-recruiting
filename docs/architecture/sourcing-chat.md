@@ -292,8 +292,8 @@ Question-bundle answers are rebuilt in SQL from stored options by
 
 ## Known gaps
 
-- The sourcing chat adapters write `costMinor: 0`. No code in the repository
-  prices OpenAI usage into `ai_runs.cost_minor`. See [ai-platform.md](ai-platform.md).
+- A failed sourcing chat turn is recorded with an unknown OpenAI cost, because
+  its failure door takes no usage. See [ai-platform.md](ai-platform.md).
 - The workspace snapshot does not carry `components_json` or `turn_intent`. The
   Sourcing tab reads a search-provider question bundle in the earlier question
   shape, with the first option as the default when none is named, and renders no

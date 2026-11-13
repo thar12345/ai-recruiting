@@ -13,6 +13,7 @@ import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
+import { readResponsesUsage } from "../openai-usage.ts";
 import { parseNativeCompanyBrainResearch } from "./native-company-brain-research.ts";
 
 type CompanyBrainOpenAIRequest = Readonly<{
@@ -57,6 +58,7 @@ const unknownMetadata = Object.freeze({
   outputTokenCount: 0,
   providerResponseId: null,
   toolCallCount: 0,
+  usage: null,
   usageMeasurementStatus: "unknown",
 } as const satisfies CompanyBrainInvocationMetadata);
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -127,24 +129,19 @@ function invocationMetadata(
     response.id.length <= 255
       ? response.id
       : null;
-  const inputTokenCount = response.usage?.input_tokens;
-  const outputTokenCount = response.usage?.output_tokens;
-  const hasValidUsage =
-    Number.isSafeInteger(inputTokenCount) &&
-    (inputTokenCount ?? -1) >= 0 &&
-    Number.isSafeInteger(outputTokenCount) &&
-    (outputTokenCount ?? -1) >= 0;
+  const usage = readResponsesUsage(response);
   const toolCallCount = Array.isArray(response.output)
     ? response.output.filter(
         (item) => isRecord(item) && item.type === "web_search_call",
       ).length
     : 0;
   return Object.freeze({
-    inputTokenCount: hasValidUsage ? (inputTokenCount ?? 0) : 0,
-    outputTokenCount: hasValidUsage ? (outputTokenCount ?? 0) : 0,
+    inputTokenCount: usage?.inputTokens ?? 0,
+    outputTokenCount: usage?.outputTokens ?? 0,
     providerResponseId,
     toolCallCount,
-    usageMeasurementStatus: hasValidUsage ? "reported" : "unknown",
+    usage,
+    usageMeasurementStatus: usage === null ? "unknown" : "reported",
   });
 }
 

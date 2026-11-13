@@ -205,7 +205,13 @@ export function scriptedChatAgent(
         });
       }
       return Object.freeze({
-        costMinor: 0,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
         envelope: step.envelope,
         inputTokenCount: usage.inputTokens,
         outcome: "answered" as const,

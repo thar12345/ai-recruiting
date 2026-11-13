@@ -28,6 +28,7 @@ import type {
   StopSourcingChatTurnCommand,
   StopSourcingChatTurnPortResult,
 } from "@provena/application";
+import { aiRunCostArguments } from "./ai-run-cost.ts";
 
 export type {
   ClaimSourcingChatTurnV2Result,
@@ -872,6 +873,7 @@ export function createSourcingChatTurnRepository(
     },
     async completeSourcingChatTurn(command: CompleteSourcingChatTurnCommand) {
       try {
+        const cost = aiRunCostArguments(command.aiCost);
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
         const claimToken = normalizeUuid(command.claimToken);
@@ -883,8 +885,7 @@ export function createSourcingChatTurnRepository(
           command.inputTokenCount < 0 ||
           !Number.isSafeInteger(command.outputTokenCount) ||
           command.outputTokenCount < 0 ||
-          !Number.isSafeInteger(command.costMinor) ||
-          command.costMinor < 0
+          cost === null
         ) {
           return Object.freeze({ outcome: "stale" as const });
         }
@@ -903,12 +904,15 @@ export function createSourcingChatTurnRepository(
             ${JSON.stringify(command.output)}::pg_catalog.jsonb,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
-            ${command.costMinor}::pg_catalog.int4,
+            ${cost.costMicroUsd}::pg_catalog.int8,
+            ${cost.status}::pg_catalog.text,
             ${command.preview === null ? null : JSON.stringify(command.preview)}::pg_catalog.jsonb,
             ${JSON.stringify(command.webSources)}::pg_catalog.jsonb,
             ${command.questions === null ? null : JSON.stringify(command.questions)}::pg_catalog.jsonb,
             ${command.estimate === null ? null : JSON.stringify(command.estimate)}::pg_catalog.jsonb,
-            ${command.analysis === null ? null : JSON.stringify(command.analysis)}::pg_catalog.jsonb
+            ${command.analysis === null ? null : JSON.stringify(command.analysis)}::pg_catalog.jsonb,
+            null::pg_catalog.text, null::pg_catalog.int4, null::pg_catalog.jsonb,
+            null::pg_catalog.text, null::pg_catalog.jsonb, 0::pg_catalog.int8
           )
         `;
         return mapComplete(rows);
@@ -1125,6 +1129,7 @@ export function createSourcingChatTurnEnvelopeRepository(
       command: SourcingChatTurnEnvelopeCompletion,
     ) {
       try {
+        const cost = aiRunCostArguments(command.aiCost);
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
         const claimToken = normalizeUuid(command.claimToken);
@@ -1136,8 +1141,7 @@ export function createSourcingChatTurnEnvelopeRepository(
           command.inputTokenCount < 0 ||
           !Number.isSafeInteger(command.outputTokenCount) ||
           command.outputTokenCount < 0 ||
-          !Number.isSafeInteger(command.costMinor) ||
-          command.costMinor < 0 ||
+          cost === null ||
           !Number.isSafeInteger(command.costMicroUsd) ||
           command.costMicroUsd < 0 ||
           (command.envelopeVersion !== null &&
@@ -1161,7 +1165,8 @@ export function createSourcingChatTurnEnvelopeRepository(
             ${JSON.stringify(command.output)}::pg_catalog.jsonb,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
-            ${command.costMinor}::pg_catalog.int4,
+            ${cost.costMicroUsd}::pg_catalog.int8,
+            ${cost.status}::pg_catalog.text,
             ${command.preview === null ? null : JSON.stringify(command.preview)}::pg_catalog.jsonb,
             ${JSON.stringify(command.webSources)}::pg_catalog.jsonb,
             ${command.questions === null ? null : JSON.stringify(command.questions)}::pg_catalog.jsonb,

@@ -169,13 +169,58 @@ All adapters start with `import "server-only"` and share a shape.
 `app.ai_runs` has one row per attempt: capability, prompt version, provider,
 model, status, a unique idempotency key per capability, an ids-only
 `input_manifest_json`, `output_json`, error code, token counts (total enforced as
-the sum), `cost_minor`, `currency`, `job_run_id`, `provider_response_id`,
-`tool_call_count`, `usage_measurement_status` and `cost_calculation_status`.
-`app.ai_run_sources` records each input source id and content checksum.
+the sum), `cost_minor`, `cost_micro_usd`, `currency`, `job_run_id`,
+`provider_response_id`, `tool_call_count`, `usage_measurement_status` and
+`cost_calculation_status`. `app.ai_run_sources` records each input source id
+and content checksum.
 
-Tokens come from `response.usage`. Adapters write `costMinor: 0`.
-`packages/domain/src/ai-model-prices.ts` holds the one dated price table, read
-by the local canaries and the eval recorder. Local caps are in
+Adapters report the usage a call returned and never a price. Tokens, cached and
+reasoning tokens and each `web_search_call` item come from the response
+(`readResponsesUsage` in `packages/integrations/src/openai-usage.ts`), summed
+across the rounds of one run. A response with no usable usage reports none, and
+so does a sourcing chat answer whose one repair round threw, because that round
+may have been billed before it failed.
+
+The command that settles the run prices that usage with `priceOpenAiRun`
+(`packages/application/src/ai-run-cost.ts`) from the one dated price table in
+`packages/domain/src/ai-model-prices.ts`: nano-USD per token, selected by the
+day of the call, with a long-context tier, a rate per web search call and cached
+tokens charged at the full input rate until a dated cached rate exists. Each
+call is rounded up to micro-USD. The same table is read by the local canaries
+and the eval recorder. The status is `calculated` (an exact `cost_micro_usd`),
+`unpriced` (the model has no price in force: no amount, never a nearest match)
+or `unknown` (no usable usage, a failed call, a call cut short). `cost_minor` is
+whole cents rounded up and stays 0 without an amount.
+
+The completion doors take the amount and status in place of `cost_minor`
+(`complete_reply_classification`, `complete_message_draft`,
+`complete_campaign_copy_draft`, `complete_role_brain_generation`,
+`complete_role_brain_diff`, `settle_sourcing_judgement_batch`,
+`complete_company_brain_generation`, and the 23-argument
+`complete_sourcing_chat_turn`). A door refuses an inconsistent cost (a status it
+does not know, an amount unless the status is `calculated`, or an amount over one
+million dollars), runs the existing door, which settles the run, and then writes
+the cost itself with `private.record_ai_run_cost`. That write prices a run only
+when this very call settled it: the run was open before the door ran
+(`private.ai_run_is_open`), it is settled now with no status or `unknown`, and its
+row was written by the current transaction, so a run another transaction settled,
+one that is already priced and one the door replayed or left alone are never
+touched. Nothing is read from session state, and the helpers have no grant.
+Settlement through any other path, as every failure and dead-letter door and every
+older door signature leaves it, gets `unknown` from the update-only trigger
+`ai_runs_default_cost_status`, which fires when the status changes into a settled
+state with no cost status. It never fires on insert, so a data-only restore keeps
+the statuses it restores. Failure doors take no cost. An agent turn is priced per
+step through `record_agent_turn_step`, and `close_agent_turn` records a turn that
+is failed, stopped, interrupted or has no recorded step as `unknown`.
+
+`private.read_ai_spend_by_member_day` reads spend per UTC day, Member,
+capability and model for at most 93 days, for `provena_release_operator` only.
+The Member is the one who requested an agent turn, sourcing chat turn, campaign
+copy draft, message draft job or reply classification job; every other
+capability reports under a null Member.
+
+Local caps are in
 `scripts/local/sourcing-chat-eval-core.ts`, `sourcing-canary-core.ts` and
 `ai-account-canary-core.ts`. Local Exa spend is capped in dollars by
 `scripts/local/exa-spend-ledger.ts`, see Evaluation below. Crust spend has its
@@ -285,7 +330,19 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
 
 ## Known gaps
 
-- `cost_minor` is always zero. No code prices OpenAI usage. No hosted OpenAI
-  spend cap exists in code.
+- No hosted OpenAI spend cap exists in code. Spend is recorded and readable per
+  Member per day, never limited.
+- A failed call is recorded `unknown`, because the failure doors take no usage,
+  and an agent step cut short by a stop, a failure or an interruption is never
+  recorded on its own: its turn is `unknown`. Spend on those calls is not in
+  `cost_micro_usd`. This holds even for the steps of such a turn that were
+  already priced: a stopped, failed or interrupted turn records `unknown` and no
+  amount, so the spend read understates known spend for every turn a Member
+  stops, and shows it as an `unknown` run, never as spend.
+- Runs that settled before the cost columns carry a null `cost_micro_usd` and
+  no cost status, and are not backfilled. Prices are list prices, not billing
+  records; the table prices a cached token at the full input rate.
+- Profile judgement, Company Brain, scheduled triage and the other system
+  capabilities report under a null Member in the spend read.
 - The `reasoning_effort` column comment says only the sourcing chat adapter reads
   it. The judgement and Company Brain adapters read it too.

@@ -11,6 +11,7 @@ import OpenAI, {
   APIError,
 } from "openai";
 import type { Response } from "openai/resources/responses/responses";
+import { readResponsesUsage } from "../openai-usage.ts";
 
 /**
  * The drafting agent's provider adapter.
@@ -265,13 +266,11 @@ export function createOpenAICampaignCopyDrafterFromSender(
         return failure("campaign_copy_output_invalid", false);
       }
       return Object.freeze({
-        // Cost is priced from usage by the operations lane rather than guessed
-        // here, the way both Brain adapters leave it.
-        costMinor: 0,
         inputTokenCount: response.usage?.input_tokens ?? 0,
         outcome: "succeeded",
         output,
         outputTokenCount: response.usage?.output_tokens ?? 0,
+        usage: readResponsesUsage(response),
       });
     },
   });

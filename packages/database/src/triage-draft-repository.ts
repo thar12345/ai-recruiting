@@ -55,6 +55,7 @@ import {
   type TriageErrorFactory,
   type TriageQueryExecutor,
 } from "./triage-repository-values.ts";
+import { aiRunCostArguments } from "./ai-run-cost.ts";
 
 export type TriageDraftQueryExecutor = TriageQueryExecutor;
 
@@ -630,6 +631,7 @@ export function createTriageDraftRepository(
 
     async completeMessageDraft(command: CompleteMessageDraftCommand) {
       try {
+        const cost = aiRunCostArguments(command.cost);
         const jobId = normalizeUuidInput(command.jobId);
         const aiRunId = normalizeUuidInput(command.aiRunId);
         const claimToken = normalizeUuidInput(command.claimToken);
@@ -648,7 +650,7 @@ export function createTriageDraftRepository(
           command.inputTokenCount > maximumInteger ||
           !isCount(command.outputTokenCount) ||
           command.outputTokenCount > maximumInteger ||
-          !isCount(command.costMinor)
+          cost === null
         ) {
           return Object.freeze({ draftId: null, outcome: "stale" as const });
         }
@@ -661,7 +663,8 @@ export function createTriageDraftRepository(
             ${JSON.stringify(command.unverifiedProperNouns)}::pg_catalog.jsonb,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
-            ${command.costMinor}::pg_catalog.int8
+            ${cost.costMicroUsd}::pg_catalog.int8,
+            ${cost.status}::pg_catalog.text
           )
         `;
         return mapComplete(rows);

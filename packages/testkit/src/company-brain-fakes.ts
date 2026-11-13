@@ -3,6 +3,7 @@ import type {
   CompanyBrainResearchOutcome,
   CompanyBrainResearchPort,
 } from "@provena/application";
+import { syntheticModelUsage } from "./model-usage.ts";
 
 export type CompanyBrainFakeScenario =
   | "empty"
@@ -132,6 +133,7 @@ export class FakeCompanyBrainResearch implements CompanyBrainResearchPort {
         providerResponseId: null,
         retryable: scenario.retryable,
         toolCallCount: 0,
+        usage: null,
         usageMeasurementStatus: "unknown" as const,
       });
     }
@@ -148,6 +150,7 @@ export class FakeCompanyBrainResearch implements CompanyBrainResearchPort {
       outputTokenCount: 18,
       providerResponseId: "response_synthetic",
       toolCallCount: 1,
+      usage: syntheticModelUsage(12, 18, 1),
       usageMeasurementStatus: "reported" as const,
     }) satisfies CompanyBrainResearchOutcome;
   };

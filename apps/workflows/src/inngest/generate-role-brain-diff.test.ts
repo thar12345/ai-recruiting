@@ -105,7 +105,13 @@ describe("weekly Role Brain diff workflow", () => {
     const port = database();
     const extractor: RoleBrainDiffExtractorPort = {
       extractDiff: vi.fn().mockResolvedValue({
-        costMinor: 0,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 10,
+          outputTokens: 5,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
         inputTokenCount: 10,
         outcome: "succeeded",
         output: {
@@ -163,11 +169,17 @@ describe("weekly Role Brain diff workflow", () => {
     });
     const extractor: RoleBrainDiffExtractorPort = {
       extractDiff: vi.fn().mockResolvedValue({
-        costMinor: 0,
         inputTokenCount: 10,
         outcome: "succeeded",
         output: { proposals: [] },
         outputTokenCount: 5,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 10,
+          outputTokens: 5,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       }),
     };
     const fn = createGenerateRoleBrainDiff(

@@ -610,9 +610,14 @@ describe("schema compatibility", () => {
     // tool catalogue calls from the chat turn route, so the web minimum moves
     // to it. No worker calls them and an older web never did, so the worker
     // minimum and the ledger floor stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113230700");
+    // The AI run cost revision adds door signatures that carry a priced cost
+    // beside the existing ones. A worker that predates it still calls the old
+    // signatures and records every run unknown, so the worker minimum moves to
+    // it for the build that prices; the web minimum and the ledger floor stay
+    // put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113230800");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113230700");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113230600");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113230800");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

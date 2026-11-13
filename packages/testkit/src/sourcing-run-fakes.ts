@@ -8,6 +8,7 @@ import type {
   SourcingRunSearchRequest,
 } from "@provena/application";
 import type { SourcingProfileJudgementVerdict } from "@provena/contracts";
+import { syntheticModelUsage } from "./model-usage.ts";
 
 /**
  * What the fake sourcing run search adapter returns, named by what it
@@ -323,11 +324,11 @@ export class FakeSourcingProfileJudge implements SourcingProfileJudgePort {
     }));
 
     return Object.freeze({
-      costMinor: 0,
       inputTokenCount: 10,
       outcome: "succeeded" as const,
       output: Object.freeze({ profiles }),
       outputTokenCount: 10,
+      usage: syntheticModelUsage(10, 10),
     }) satisfies SourcingProfileJudgeOutcome;
   };
 }

@@ -1,9 +1,16 @@
 import { roleBrainGenerationOutputSchema } from "@provena/contracts";
 import {
   groundRoleBrainGeneration,
+  type AiRunCost,
   type GroundedRoleBrainDraft,
+  type ModelUsage,
 } from "@provena/domain";
 
+import {
+  priceOpenAiRun,
+  systemAiRunClock,
+  type AiRunClock,
+} from "./ai-run-cost.ts";
 import type { RoleBrainActor } from "./role-brain.ts";
 
 export const roleBrainGenerationErrorCodes = [
@@ -84,7 +91,7 @@ export type ClaimRoleBrainGenerationPortResult =
 export type CompleteRoleBrainGenerationCommand = Readonly<{
   aiRunId: string;
   claimToken: string;
-  costMinor: number;
+  cost: AiRunCost;
   draft: GroundedRoleBrainDraft;
   inputTokenCount: number;
   jobId: string;
@@ -129,11 +136,12 @@ export interface RoleBrainGenerationPort {
 
 export type RoleBrainExtractorOutcome =
   | Readonly<{
-      costMinor: number;
       inputTokenCount: number;
       outcome: "succeeded";
       output: unknown;
       outputTokenCount: number;
+      /** What the provider reported; the command prices it. Null when none. */
+      usage: ModelUsage | null;
     }>
   | Readonly<{
       errorCode: RoleBrainGenerationErrorCode;
@@ -287,6 +295,7 @@ export async function runRoleBrainGeneration(
   extractor: RoleBrainExtractorPort,
   jobId: string,
   claimToken: string,
+  clock: AiRunClock = systemAiRunClock,
 ): Promise<RunRoleBrainGenerationResult> {
   if (!uuidPattern.test(jobId) || !uuidPattern.test(claimToken)) {
     return safeRunResult(jobId, "not_found");
@@ -367,7 +376,7 @@ export async function runRoleBrainGeneration(
   const completed = await port.completeRoleBrainGeneration({
     aiRunId: claim.aiRunId,
     claimToken: claim.claimToken,
-    costMinor: extracted.costMinor,
+    cost: priceOpenAiRun(claim.model, extracted.usage, clock),
     draft: grounded.value,
     inputTokenCount: extracted.inputTokenCount,
     jobId,

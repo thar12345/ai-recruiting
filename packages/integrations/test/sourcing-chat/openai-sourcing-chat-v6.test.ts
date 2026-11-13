@@ -98,11 +98,17 @@ describe("the OpenAI sourcing chat adapter on the search-provider envelope", () 
     const result =
       await createOpenAISourcingChatAgentFromSender(sender).respond(request);
     expect(result).toEqual({
-      costMinor: 0,
       envelope: mismatched,
       inputTokenCount: 40,
       outcome: "answered",
       outputTokenCount: 20,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 40,
+        outputTokens: 20,
+        reasoningTokens: 0,
+        webSearchCalls: 0,
+      },
     });
     expect(sender.create.mock.calls[0]![0].text.format.name).toBe(
       "sourcing_chat_turn_v6",

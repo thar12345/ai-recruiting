@@ -127,7 +127,13 @@ async function run(request: Request) {
         extract: async () => {
           calls += 1;
           return Object.freeze({
-            costMinor: 0,
+            usage: {
+              cachedInputTokens: 0,
+              inputTokens: 10,
+              outputTokens: 5,
+              reasoningTokens: 0,
+              webSearchCalls: 0,
+            },
             inputTokenCount: 10,
             outcome: "succeeded" as const,
             output: Object.freeze({
@@ -207,7 +213,13 @@ async function run(request: Request) {
           throw new Error("Sourcing worker received unexpected Brain context");
         calls += 1;
         return Object.freeze({
-          costMinor: 0,
+          usage: {
+            cachedInputTokens: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            reasoningTokens: 0,
+            webSearchCalls: 0,
+          },
           envelope: {
             assumptions: [],
             components: [],

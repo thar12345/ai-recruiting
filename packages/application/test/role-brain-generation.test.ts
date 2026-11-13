@@ -72,6 +72,16 @@ function generationClaim() {
   };
 }
 
+const usage = (inputTokens: number, outputTokens: number) =>
+  Object.freeze({
+    cachedInputTokens: 0,
+    inputTokens,
+    outputTokens,
+    reasoningTokens: 0,
+    webSearchCalls: 0,
+  });
+const clock = { now: () => new Date("2026-11-13T12:00:00.000Z") };
+
 describe("Role Brain generation application", () => {
   let port: RoleBrainGenerationPort;
   let extractor: RoleBrainExtractorPort;
@@ -93,11 +103,11 @@ describe("Role Brain generation application", () => {
     };
     extractor = {
       extract: vi.fn().mockResolvedValue({
-        costMinor: 0,
         inputTokenCount: 20,
         outcome: "succeeded",
         output: generatedOutput(),
         outputTokenCount: 10,
+        usage: usage(20, 10),
       }),
     };
   });
@@ -127,7 +137,7 @@ describe("Role Brain generation application", () => {
 
   it("persists a grounded draft and returns only safe summary fields", async () => {
     await expect(
-      runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken),
+      runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken, clock),
     ).resolves.toEqual({
       itemCount: 1,
       jobId: ids.jobId,
@@ -138,6 +148,8 @@ describe("Role Brain generation application", () => {
     expect(port.completeRoleBrainGeneration).toHaveBeenCalledWith(
       expect.objectContaining({
         aiRunId: ids.aiRunId,
+        // gpt-5.6-luna: 20 input at 200 and 10 output at 1,200 nano-USD a token.
+        cost: { costMicroUsd: 16, status: "calculated" },
         draft: expect.objectContaining({
           items: [expect.objectContaining({ stableKey: "must_have:1" })],
         }),
@@ -203,11 +215,11 @@ describe("Role Brain generation application", () => {
 
   it("fails permanently when the model fabricates an evidence line", async () => {
     vi.mocked(extractor.extract).mockResolvedValueOnce({
-      costMinor: 0,
       inputTokenCount: 20,
       outcome: "succeeded",
       output: generatedOutput(99),
       outputTokenCount: 10,
+      usage: usage(20, 10),
     });
     await expect(
       runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken),
@@ -250,11 +262,11 @@ describe("Role Brain generation application", () => {
     "leaves Brain persistence untouched for %s",
     async (_case, invalidOutput, errorCode) => {
       vi.mocked(extractor.extract).mockResolvedValueOnce({
-        costMinor: 0,
         inputTokenCount: 20,
         outcome: "succeeded",
         output: invalidOutput(),
         outputTokenCount: 10,
+        usage: usage(20, 10),
       });
 
       await expect(

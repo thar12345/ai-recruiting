@@ -19,6 +19,7 @@ import {
   type CampaignRedraftComplaint,
   type CampaignRedraftFeedback,
 } from "@provena/domain";
+import { aiRunCostArguments } from "./ai-run-cost.ts";
 
 export type CampaignCopyDraftQueryExecutor = (
   query: TemplateStringsArray,
@@ -565,6 +566,7 @@ export function createCampaignCopyDraftRepository(
     },
     async completeCampaignCopyDraft(command: CompleteCampaignCopyDraftCommand) {
       try {
+        const cost = aiRunCostArguments(command.cost);
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
         const claimToken = normalizeUuid(command.claimToken);
@@ -578,8 +580,7 @@ export function createCampaignCopyDraftRepository(
           command.inputTokenCount < 0 ||
           !Number.isSafeInteger(command.outputTokenCount) ||
           command.outputTokenCount < 0 ||
-          !Number.isSafeInteger(command.costMinor) ||
-          command.costMinor < 0
+          cost === null
         ) {
           return Object.freeze({ outcome: "stale" });
         }
@@ -600,7 +601,8 @@ export function createCampaignCopyDraftRepository(
             ${JSON.stringify(command.output)}::pg_catalog.jsonb,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
-            ${command.costMinor}::pg_catalog.int8
+            ${cost.costMicroUsd}::pg_catalog.int8,
+            ${cost.status}::pg_catalog.text
           )
         `;
         return mapComplete(rows);

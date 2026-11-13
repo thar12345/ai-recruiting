@@ -243,11 +243,17 @@ async function exercise(
     extract: async () => {
       extractorCalls += 1;
       return Object.freeze({
-        costMinor: 0,
         inputTokenCount: 10,
         outcome: "succeeded" as const,
         output: extractorOutput(),
         outputTokenCount: 5,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 10,
+          outputTokens: 5,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       });
     },
   });

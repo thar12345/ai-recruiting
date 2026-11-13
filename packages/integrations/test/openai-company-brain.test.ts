@@ -104,6 +104,13 @@ describe("OpenAI Company Brain adapter", () => {
       outputTokenCount: 24,
       providerResponseId: "resp_synthetic",
       toolCallCount: 1,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 42,
+        outputTokens: 24,
+        reasoningTokens: 0,
+        webSearchCalls: 1,
+      },
       usageMeasurementStatus: "reported",
     });
     expect(sender.create).toHaveBeenCalledWith(
@@ -426,6 +433,7 @@ describe("OpenAI Company Brain adapter", () => {
         providerResponseId: null,
         retryable,
         toolCallCount: 0,
+        usage: null,
         usageMeasurementStatus: "unknown",
       });
     },

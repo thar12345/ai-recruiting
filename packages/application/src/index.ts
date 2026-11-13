@@ -1517,6 +1517,11 @@ export {
   type PendingSendingDayCommand,
   type PendingSendingDayCommandsStore,
 } from "./sending-pending-day-commands.ts";
+export {
+  priceOpenAiRun,
+  systemAiRunClock,
+  type AiRunClock,
+} from "./ai-run-cost.ts";
 export * from "./campaign-sending-state.ts";
 export {
   sendingReplyAmbiguousCodes,

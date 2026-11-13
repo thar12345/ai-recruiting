@@ -66,8 +66,17 @@ function claim(jobId: string = ids.job): ReplyClassificationClaim {
   });
 }
 
+const usage = (inputTokens: number, outputTokens: number) =>
+  Object.freeze({
+    cachedInputTokens: 0,
+    inputTokens,
+    outputTokens,
+    reasoningTokens: 0,
+    webSearchCalls: 0,
+  });
+const clock = { now: () => new Date("2026-11-13T12:00:00.000Z") };
+
 const interested: ReplyClassifierOutcome = Object.freeze({
-  costMinor: 0,
   inputTokenCount: 30,
   outcome: "succeeded",
   output: Object.freeze({
@@ -75,6 +84,7 @@ const interested: ReplyClassifierOutcome = Object.freeze({
     rationale: "  Asks to talk\non Tuesday. ",
   }),
   outputTokenCount: 12,
+  usage: usage(30, 12),
 });
 
 function classifier(
@@ -186,7 +196,7 @@ describe("runReplyClassification", () => {
     const store = storeFor();
     const port = classifier();
 
-    const result = await runReplyClassification(store, port, ids.job);
+    const result = await runReplyClassification(store, port, ids.job, clock);
 
     expect(result).toEqual({
       jobId: ids.job,
@@ -203,7 +213,8 @@ describe("runReplyClassification", () => {
     expect(store.completeReplyClassification).toHaveBeenCalledWith({
       aiRunId: ids.aiRun,
       claimToken: ids.claim,
-      costMinor: 0,
+      // gpt-5.6-luna: 30 input at 200 and 12 output at 1,200 nano-USD a token.
+      cost: { costMicroUsd: 21, status: "calculated" },
       inputTokenCount: 30,
       jobId: ids.job,
       label: "interested",
@@ -213,6 +224,30 @@ describe("runReplyClassification", () => {
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain("Tuesday");
     expect(serialized).not.toContain("interested");
+  });
+
+  it("records an unpriced model with no amount and a missing usage as unknown", async () => {
+    const unpriced = storeFor({
+      claimReplyClassification: vi.fn().mockResolvedValue({
+        claim: { ...claim(), model: "gpt-7-unlisted" },
+        outcome: "claimed",
+      }),
+    });
+    await runReplyClassification(unpriced, classifier(), ids.job, clock);
+    expect(unpriced.completeReplyClassification).toHaveBeenCalledWith(
+      expect.objectContaining({ cost: { status: "unpriced" } }),
+    );
+
+    const unreported = storeFor();
+    await runReplyClassification(
+      unreported,
+      classifier({ ...interested, usage: null } as ReplyClassifierOutcome),
+      ids.job,
+      clock,
+    );
+    expect(unreported.completeReplyClassification).toHaveBeenCalledWith(
+      expect.objectContaining({ cost: { status: "unknown" } }),
+    );
   });
 
   it("refuses a malformed job id without claiming", async () => {
@@ -323,11 +358,11 @@ describe("runReplyClassification", () => {
     const result = await runReplyClassification(
       store,
       classifier({
-        costMinor: 0,
         inputTokenCount: 1,
         outcome: "succeeded",
         output: { label: "maybe", rationale: "" },
         outputTokenCount: 1,
+        usage: usage(1, 1),
       }),
       ids.job,
     );
@@ -347,11 +382,11 @@ describe("runReplyClassification", () => {
     await runReplyClassification(
       store,
       classifier({
-        costMinor: 0,
         inputTokenCount: 1,
         outcome: "succeeded",
         output: { label: "interested", rationale: "a".repeat(201) },
         outputTokenCount: 1,
+        usage: usage(1, 1),
       }),
       ids.job,
     );

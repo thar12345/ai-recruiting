@@ -20,6 +20,7 @@ import {
   sourcingChatTurnOutputSchema,
   sourcingStrategyAnalysisRawOutputSchema,
 } from "@provena/contracts";
+import type { ModelUsage } from "@provena/domain";
 import OpenAI from "openai";
 import type {
   Response,
@@ -30,6 +31,7 @@ import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
+import { readResponsesUsage, sumModelUsage } from "../openai-usage.ts";
 
 /**
  * F4's real sourcing chat agent, F8's (PRO-258) bounded tool loop on top of
@@ -592,13 +594,15 @@ function turnInput(request: SourcingChatAgentRequest): string {
     : chatInput(request);
 }
 
-/** Parses and validates the model's final JSON envelope. `inputTokenCount`
- * and `outputTokenCount` are the caller's own running totals across every
- * round, not just this one -- usage is summed across the whole tool loop. */
+/** Parses and validates the model's final JSON envelope. `inputTokenCount`,
+ * `outputTokenCount` and `usage` are the caller's own running totals across
+ * every round, not just this one -- usage is summed across the whole tool
+ * loop, and is null when any round reported none. */
 function parsedOutcome(
   response: Response,
   inputTokenCount: number,
   outputTokenCount: number,
+  usage: ModelUsage | null,
   repairRoundUsed = false,
   request: Pick<SourcingChatAgentRequest, "schemaVersion" | "turnKind">,
 ): SourcingChatAgentOutcome {
@@ -629,10 +633,10 @@ function parsedOutcome(
     }
     return Object.freeze({
       analysis: analysis.data,
-      costMinor: 0,
       inputTokenCount,
       outcome: "analyzed" as const,
       outputTokenCount,
+      usage,
       ...(repairRoundUsed ? { repairRoundUsed: true } : {}),
     });
   }
@@ -653,11 +657,11 @@ function parsedOutcome(
       );
     }
     return Object.freeze({
-      costMinor: 0,
       envelope: envelope.data,
       inputTokenCount,
       outcome: "answered" as const,
       outputTokenCount,
+      usage,
       ...(repairRoundUsed ? { repairRoundUsed: true } : {}),
     });
   }
@@ -675,12 +679,10 @@ function parsedOutcome(
   }
   return Object.freeze({
     assumptions: parsed.data.assumptions,
-    // Cost is priced from usage by the operations lane, as every OpenAI
-    // adapter here leaves it.
-    costMinor: 0,
     inputTokenCount,
     outcome: "drafted" as const,
     outputTokenCount,
+    usage,
     // S4 (PRO-304). The model's raw `questions` value; `runSourcingChatTurn`
     // validates it against `sourcingChatQuestionsSchema` once `spec` is
     // confirmed null, never trusted at this layer.
@@ -752,10 +754,12 @@ export function createOpenAISourcingChatAgentFromSender(
         ) {
           return failure("provider_unavailable", true);
         }
+        const firstUsage = readResponsesUsage(response);
         const first = parsedOutcome(
           response,
           response.usage?.input_tokens ?? 0,
           response.usage?.output_tokens ?? 0,
+          firstUsage,
           false,
           request,
         );
@@ -787,9 +791,35 @@ export function createOpenAISourcingChatAgentFromSender(
             },
           );
         } catch {
-          return Object.freeze({ ...first, repairRoundUsed: true });
+          // The repair call may have been billed before it threw, and nothing
+          // measured it, so the turn's usage is unknown rather than only the
+          // first answer's.
+          return first.outcome === "failed"
+            ? Object.freeze({ ...first, repairRoundUsed: true })
+            : Object.freeze({ ...first, repairRoundUsed: true, usage: null });
         }
-        const original = Object.freeze({ ...first, repairRoundUsed: true });
+        // The repair call was made and billed whatever came back, so the
+        // fallback keeps its tokens and usage beside the original answer.
+        const repairedInputTokens =
+          (response.usage?.input_tokens ?? 0) +
+          (repairedResponse.usage?.input_tokens ?? 0);
+        const repairedOutputTokens =
+          (response.usage?.output_tokens ?? 0) +
+          (repairedResponse.usage?.output_tokens ?? 0);
+        const repairedUsage = sumModelUsage([
+          firstUsage,
+          readResponsesUsage(repairedResponse),
+        ]);
+        const original =
+          first.outcome === "failed"
+            ? Object.freeze({ ...first, repairRoundUsed: true })
+            : Object.freeze({
+                ...first,
+                inputTokenCount: repairedInputTokens,
+                outputTokenCount: repairedOutputTokens,
+                repairRoundUsed: true,
+                usage: repairedUsage,
+              });
         if (
           containsRefusal(repairedResponse) ||
           (repairedResponse.error !== null &&
@@ -801,10 +831,9 @@ export function createOpenAISourcingChatAgentFromSender(
         }
         const repaired = parsedOutcome(
           repairedResponse,
-          (response.usage?.input_tokens ?? 0) +
-            (repairedResponse.usage?.input_tokens ?? 0),
-          (response.usage?.output_tokens ?? 0) +
-            (repairedResponse.usage?.output_tokens ?? 0),
+          repairedInputTokens,
+          repairedOutputTokens,
+          repairedUsage,
           true,
           request,
         );
@@ -831,6 +860,7 @@ export function createOpenAISourcingChatAgentFromSender(
       const startedAt = Date.now();
       let totalInputTokens = 0;
       let totalOutputTokens = 0;
+      const roundUsages: (ModelUsage | null)[] = [];
       let replayItems: readonly ReplayInputItem[] = Object.freeze([
         Object.freeze({ content: turnInput(request), role: "user" as const }),
       ]);
@@ -894,13 +924,19 @@ export function createOpenAISourcingChatAgentFromSender(
             },
           );
         } catch {
-          return Object.freeze({ ...first, repairRoundUsed: true });
+          return first.outcome === "failed"
+            ? Object.freeze({ ...first, repairRoundUsed: true })
+            : Object.freeze({ ...first, repairRoundUsed: true, usage: null });
         }
 
         const inputTokenCount =
           totalInputTokens + (repairResponse.usage?.input_tokens ?? 0);
         const outputTokenCount =
           totalOutputTokens + (repairResponse.usage?.output_tokens ?? 0);
+        const repairUsage = sumModelUsage([
+          ...roundUsages,
+          readResponsesUsage(repairResponse),
+        ]);
         const original =
           first.outcome !== "failed"
             ? Object.freeze({
@@ -908,6 +944,7 @@ export function createOpenAISourcingChatAgentFromSender(
                 inputTokenCount,
                 outputTokenCount,
                 repairRoundUsed: true,
+                usage: repairUsage,
               })
             : failure(
                 first.errorCode,
@@ -929,6 +966,7 @@ export function createOpenAISourcingChatAgentFromSender(
           repairResponse,
           inputTokenCount,
           outputTokenCount,
+          repairUsage,
           true,
           request,
         );
@@ -1001,6 +1039,7 @@ export function createOpenAISourcingChatAgentFromSender(
 
         totalInputTokens += response.usage?.input_tokens ?? 0;
         totalOutputTokens += response.usage?.output_tokens ?? 0;
+        roundUsages.push(readResponsesUsage(response));
 
         if (containsRefusal(response)) {
           return failure("provider_refused", false);
@@ -1046,6 +1085,7 @@ export function createOpenAISourcingChatAgentFromSender(
             response,
             totalInputTokens,
             totalOutputTokens,
+            sumModelUsage(roundUsages),
             false,
             request,
           );

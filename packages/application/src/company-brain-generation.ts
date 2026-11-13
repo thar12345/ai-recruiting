@@ -4,11 +4,20 @@ import {
 } from "@provena/contracts";
 import {
   groundCompanyBrainResearch,
+  isModelUsage,
+  type AiRunCost,
   type CompanyBrainContentState,
   type CompanyBrainSection,
   type ConsultedCompanyBrainSource,
   type GroundedCompanyBrainDraft,
+  type ModelUsage,
 } from "@provena/domain";
+
+import {
+  priceOpenAiRun,
+  systemAiRunClock,
+  type AiRunClock,
+} from "./ai-run-cost.ts";
 
 export const companyBrainGenerationErrorCodes = [
   "configuration_unavailable",
@@ -33,6 +42,9 @@ export type CompanyBrainInvocationMetadata = Readonly<{
   outputTokenCount: number;
   providerResponseId: string | null;
   toolCallCount: number;
+  /** What the provider reported, for the command to price; null exactly when
+   * `usageMeasurementStatus` is `unknown`. */
+  usage: ModelUsage | null;
   usageMeasurementStatus: "reported" | "unknown";
 }>;
 
@@ -285,15 +297,18 @@ export type ClaimCompanyBrainGenerationResult =
       versionId: string;
     }>;
 
-export type CompleteCompanyBrainGenerationCommand =
-  CompanyBrainInvocationMetadata &
-    Readonly<{
-      aiRunId: string;
-      claimToken: string;
-      draft: GroundedCompanyBrainDraft;
-      jobId: string;
-      output: unknown;
-    }>;
+export type CompleteCompanyBrainGenerationCommand = Omit<
+  CompanyBrainInvocationMetadata,
+  "usage"
+> &
+  Readonly<{
+    aiRunId: string;
+    claimToken: string;
+    cost: AiRunCost;
+    draft: GroundedCompanyBrainDraft;
+    jobId: string;
+    output: unknown;
+  }>;
 
 export type CompleteCompanyBrainGenerationResult = Readonly<{
   contentState: CompanyBrainContentState | null;
@@ -407,6 +422,7 @@ const unknownInvocationMetadata: CompanyBrainInvocationMetadata = Object.freeze(
     outputTokenCount: 0,
     providerResponseId: null,
     toolCallCount: 0,
+    usage: null,
     usageMeasurementStatus: "unknown",
   },
 );
@@ -427,8 +443,12 @@ function validInvocationMetadata(
       (value.providerResponseId.trim() === value.providerResponseId &&
         value.providerResponseId.length >= 1 &&
         value.providerResponseId.length <= 255)) &&
-    (value.usageMeasurementStatus === "reported" ||
+    ((value.usageMeasurementStatus === "reported" &&
+      isModelUsage(value.usage) &&
+      value.usage.inputTokens === value.inputTokenCount &&
+      value.usage.outputTokens === value.outputTokenCount) ||
       (value.usageMeasurementStatus === "unknown" &&
+        value.usage === null &&
         value.inputTokenCount === 0 &&
         value.outputTokenCount === 0))
   );
@@ -444,6 +464,7 @@ export async function runCompanyBrainGeneration(
     outboxEventId: string;
     workflowRunId: string;
   }>,
+  clock: AiRunClock = systemAiRunClock,
 ): Promise<RunCompanyBrainGenerationResult> {
   if (
     !canonicalUuidPattern.test(command.claimToken) ||
@@ -584,6 +605,7 @@ export async function runCompanyBrainGeneration(
     ...researched,
     aiRunId: claim.aiRunId,
     claimToken: command.claimToken,
+    cost: priceOpenAiRun(claim.model, researched.usage, clock),
     draft: grounded.value,
     jobId: command.jobId,
   });

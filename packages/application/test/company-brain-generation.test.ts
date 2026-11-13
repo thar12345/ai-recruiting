@@ -93,6 +93,13 @@ function successResearch(): CompanyBrainResearchPort {
       outputTokenCount: 20,
       providerResponseId: "response_synthetic",
       toolCallCount: 1,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 10,
+        outputTokens: 20,
+        reasoningTokens: 0,
+        webSearchCalls: 1,
+      },
       usageMeasurementStatus: "reported",
     }),
   };
@@ -101,12 +108,23 @@ function successResearch(): CompanyBrainResearchPort {
 describe("Company Brain generation", () => {
   it("persists one grounded result after extending the fence", async () => {
     const db = database();
-    const result = await runCompanyBrainGeneration(db, successResearch(), {
-      claimToken: ids.claim,
-      jobId: ids.job,
-      outboxEventId: ids.outbox,
-      workflowRunId: "run_synthetic",
-    });
+    const result = await runCompanyBrainGeneration(
+      db,
+      successResearch(),
+      {
+        claimToken: ids.claim,
+        jobId: ids.job,
+        outboxEventId: ids.outbox,
+        workflowRunId: "run_synthetic",
+      },
+      { now: () => new Date("2026-11-13T12:00:00.000Z") },
+    );
+    // gpt-5.6-luna: 10 input at 200, 20 output at 1,200 and one web search.
+    expect(db.completeCompanyBrainGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cost: { costMicroUsd: 10_026, status: "calculated" },
+      }),
+    );
     expect(result).toEqual({
       contentState: "partial",
       itemCount: 1,
@@ -268,6 +286,7 @@ describe("Company Brain generation", () => {
           providerResponseId: null,
           retryable: true,
           toolCallCount: 0,
+          usage: null,
           usageMeasurementStatus: "unknown",
         }),
       },

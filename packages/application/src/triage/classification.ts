@@ -1,10 +1,17 @@
 import { replyClassificationOutputSchema } from "@provena/contracts";
 import type {
+  AiRunCost,
+  ModelUsage,
   ReplyClassificationInput,
   ReplyClassificationTriggerKind,
   ReplyLabel,
 } from "@provena/domain";
 
+import {
+  priceOpenAiRun,
+  systemAiRunClock,
+  type AiRunClock,
+} from "../ai-run-cost.ts";
 import type { TriageActor } from "./ports.ts";
 
 /**
@@ -66,11 +73,12 @@ export type ReplyClassificationRequest = Readonly<{
  */
 export type ReplyClassifierOutcome =
   | Readonly<{
-      costMinor: number;
       inputTokenCount: number;
       outcome: "succeeded";
       output: unknown;
       outputTokenCount: number;
+      /** What the provider reported; the command prices it. Null when none. */
+      usage: ModelUsage | null;
     }>
   | Readonly<{
       errorCode: ReplyClassificationFailureCode;
@@ -112,7 +120,7 @@ export type ClaimReplyClassificationPortResult =
 export type CompleteReplyClassificationCommand = Readonly<{
   aiRunId: string;
   claimToken: string;
-  costMinor: number;
+  cost: AiRunCost;
   inputTokenCount: number;
   jobId: string;
   label: ReplyLabel;
@@ -349,6 +357,7 @@ export async function runReplyClassification(
   >,
   classifier: ReplyClassifierPort,
   jobId: string,
+  clock: AiRunClock = systemAiRunClock,
 ): Promise<RunReplyClassificationResult> {
   if (!uuidPattern.test(jobId)) return runResult(jobId, "not_found");
   const claimed = await port.claimReplyClassification({ jobId });
@@ -413,7 +422,7 @@ export async function runReplyClassification(
   const completed = await port.completeReplyClassification({
     aiRunId: claim.aiRunId,
     claimToken: claim.claimToken,
-    costMinor: classified.costMinor,
+    cost: priceOpenAiRun(claim.model, classified.usage, clock),
     inputTokenCount: classified.inputTokenCount,
     jobId,
     label: parsed.data.label,

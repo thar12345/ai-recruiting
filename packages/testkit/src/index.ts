@@ -1,5 +1,6 @@
 // Deterministic test fakes and fixtures are exported from this boundary.
 export { TestClock, testUuid } from "./clock.ts";
+export { syntheticModelUsage } from "./model-usage.ts";
 export {
   FakeAgentModel,
   type FakeAgentCall,

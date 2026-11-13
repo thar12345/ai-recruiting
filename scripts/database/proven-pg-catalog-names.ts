@@ -104,6 +104,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "pg_auth_members",
   "pg_class",
   "pg_constraint",
+  "pg_current_xact_id",
   "pg_enum",
   "pg_extension",
   "pg_get_constraintdef",
@@ -158,4 +159,5 @@ export const provenPgCatalogNames: readonly string[] = [
   "unnest",
   "uuid",
   "websearch_to_tsquery",
+  "xid",
 ];
