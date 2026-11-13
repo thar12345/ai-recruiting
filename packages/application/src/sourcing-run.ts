@@ -942,7 +942,7 @@ function validRequest(command: RequestSourcingRunCommand): boolean {
 /** Requests one bounded provider search. Writes durable intent only; the
  * worker performs the search, never this use case or its Server Action. */
 export async function requestSourcingRun(
-  port: SourcingRunPort,
+  port: Pick<SourcingRunPort, "requestSourcingRun">,
   command: RequestSourcingRunCommand,
 ): Promise<RequestSourcingRunResult> {
   if (!validRequest(command)) {

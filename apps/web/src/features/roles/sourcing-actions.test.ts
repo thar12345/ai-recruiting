@@ -2009,6 +2009,32 @@ describe("approveSourcingProposalAction", () => {
     expect(mocks.setSourcingStrategyApproval).not.toHaveBeenCalled();
   });
 
+  it("refreshes for what landed even when the database then fails to close", async () => {
+    mocks.close.mockRejectedValue(new Error("close failed"));
+    const result = await approveSourcingProposalAction(
+      idleSourcingProposalApproveActionState,
+      proposalForm(),
+    );
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.requestSourcingRun).toHaveBeenCalledOnce();
+    // The approval and the search are stored, so the page must show them.
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("does not refresh when the database fails to close and nothing landed", async () => {
+    mocks.close.mockRejectedValue(new Error("close failed"));
+    mocks.loadRoleSourcingActivation.mockResolvedValue(
+      activationSnapshot({ roleStatus: "paused" }),
+    );
+    const result = await approveSourcingProposalAction(
+      idleSourcingProposalApproveActionState,
+      proposalForm(),
+    );
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.setSourcingStrategyApproval).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
   it("reports unavailable when the database throws, and closes it", async () => {
     mocks.requestSourcingRun.mockRejectedValue(new Error("boom"));
     const result = await approveSourcingProposalAction(

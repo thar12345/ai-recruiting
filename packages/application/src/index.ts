@@ -2545,6 +2545,17 @@ export {
   type RoleSourcingActivationPort,
   type RoleSourcingActivationSnapshot,
 } from "./role-sourcing-activation.ts";
+export {
+  approveAndRunSourcingProposal,
+  requestExaSourcingRun,
+  sourcingProposalRunSettings,
+  type ApproveAndRunLanded,
+  type ApproveAndRunPrecheckRefusalCode,
+  type ApproveAndRunSourcingProposalCommand,
+  type ApproveAndRunSourcingProposalOutcome,
+  type ApproveAndRunSourcingProposalPort,
+  type RequestExaSourcingRunRequest,
+} from "./sourcing-proposal-approval.ts";
 
 export {
   type SlackClientDecision,

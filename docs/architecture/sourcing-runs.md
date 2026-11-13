@@ -6,13 +6,17 @@ flow is in [sourcing.md](sourcing.md). Provider adapters are in
 
 ## Run request
 
-The web requests an Exa run through `requestExaRun` in
-`apps/web/src/features/roles/sourcing-actions.ts`, from three actions:
-`approveSourcingProposalAction` (Approve), `runSourcingSearchAction` (Try again,
-for the approved current version) and `findMoreSourcingMatchesAction`. Each calls
-the door `request_sourcing_run` with `source: 'exa_search'`, the default dollar
-cap, 50 requested matches, no credit cap, no provider query and no variant cap,
-so the door clamps the variants to the plan. The browser posts identifiers only.
+The application owns the Exa run request. `requestExaSourcingRun` in
+`packages/application/src/sourcing-proposal-approval.ts` builds it from
+`sourcingProposalRunSettings`, so the dollar cap lives in one place. Three web
+actions reach it: `approveSourcingProposalAction` (Approve), through
+`approveAndRunSourcingProposal` in the same file, `runSourcingSearchAction` (Try
+again, for the approved current version) and `findMoreSourcingMatchesAction`.
+Each calls the door `request_sourcing_run` with `source: 'exa_search'`, the
+default dollar cap, a batch size of 100, 50 requested matches, no credit cap, no
+provider query and no variant cap, so the door clamps the variants to the plan.
+The pool date is the UTC day by the command's clock, or the lineage's pinned date
+for Find more. The browser posts identifiers only.
 A Crust checklist run records the requested match count, page size, credit cap in
 milli-credits and `pool_as_of_date`
 (`packages/contracts/src/sourcing-run.ts`). The door inserts a `queued` run, a

@@ -5,25 +5,25 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  approveAndRunSourcingProposal,
   archiveSourcingChatThread,
-  activateRoleForSourcing,
   createSourcingChatThread,
-  loadRoleSourcingActivation,
   loadSourcingWorkspace,
   renameSourcingChatThread,
+  requestExaSourcingRun,
   requestSourcingChatTurn,
   requestSourcingRun,
   requestSourcingRunRescore,
   restoreSourcingChatThread,
-  setSourcingStrategyApproval,
   stopSourcingChatTurn,
   stopSourcingRun,
+  type ApproveAndRunPrecheckRefusalCode,
+  type SetSourcingStrategyApprovalResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import {
   isSourcingChecklistV2Spec,
   sourcingChatAnswersSchema,
-  sourcingRunDefaultCostCapMicroUsd,
   type SourcingChatAnswer,
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
@@ -128,31 +128,6 @@ function proposalApproveState(
   return Object.freeze(value);
 }
 
-type ProposalApproveFlow =
-  | Readonly<{ step: "activation_read"; outcome: string }>
-  | Readonly<{ step: "workspace_read"; code: string }>
-  | Readonly<{ step: "refused"; code: SourcingProposalApproveActionErrorCode }>
-  | Readonly<{
-      step: "approval";
-      approval: Extract<
-        Awaited<ReturnType<typeof setSourcingStrategyApproval>>,
-        { ok: false }
-      >;
-    }>
-  | Readonly<{
-      step: "activation";
-      outcome: Exclude<
-        Awaited<ReturnType<typeof activateRoleForSourcing>>["outcome"],
-        "activated" | "replayed"
-      >;
-    }>
-  | Readonly<{
-      step: "run";
-      run: Awaited<ReturnType<typeof requestSourcingRun>>;
-    }>
-  | Readonly<{ step: "time_zone_missing" }>
-  | Readonly<{ step: "done"; outboxEventId: string | null }>;
-
 const activationFailureReasons = {
   company_inactive: "company-inactive",
   conflict: "conflict",
@@ -169,18 +144,11 @@ const activationFailureReasons = {
  * the search, in one action; or, for a version that is already approved with no
  * search started, activate and start it.
  *
- * Everything the doors will refuse and the action can know is checked before
- * anything is written: the version and lock the card was drawn with, the
- * Role's status and lock, its Company, the Role Brain, a search already running
- * anywhere on the Role, an answer in flight on the chat, and a plan to search
- * with. Money is spent by the last step, so a refusal that can be foreseen
- * must not leave an approved version behind. The doors still re-check under
- * their own locks, and a refusal they give after an earlier step landed leaves
- * that step stored: the card then offers Start search, which runs the same
- * action over the approved version. A draft Role's time zone is checked first.
- *
- * The search starts with the default dollar cap and the plan's own variants:
- * the browser chooses neither.
+ * `approveAndRunSourcingProposal` owns the steps, the refusals it can foresee
+ * before writing and the run settings: the browser chooses none of them. This
+ * action parses the form, maps each outcome to the card's codes, and refreshes
+ * the page whenever a step landed that a later one could not follow, so the
+ * card then offers Start search over the approved version.
  */
 export async function approveSourcingProposalAction(
   _previousState: SourcingProposalApproveActionState,
@@ -206,251 +174,120 @@ export async function approveSourcingProposalAction(
   }
 
   const correlationId = randomUUID();
-  const session = {
-    actorAuthUserId: actor.authUserId,
-    actorMemberId: actor.id,
-  };
   const data = input.data;
+  const timeZone = data.timeZone.trim();
+
+  // Recorded inside the operation, so a database that then fails to close
+  // still leaves the page refreshed for what was written.
   let somethingLanded = false;
-
-  const flow = await executeSourcingCommand(
-    async (database): Promise<ProposalApproveFlow> => {
-      const before = await loadRoleSourcingActivation(
-        database,
-        session,
-        data.roleId,
-        data.threadId,
-      );
-      if (before.outcome !== "loaded") {
-        return Object.freeze({
-          step: "activation_read",
-          outcome: before.outcome,
-        });
-      }
-      const workspace = await loadSourcingWorkspace(
-        database,
-        session,
-        data.roleId,
-        data.threadId,
-      );
-      if (!workspace.ok) {
-        return Object.freeze({
-          step: "workspace_read",
-          code: workspace.error.code,
-        });
-      }
-      const refused = foreseeableApproveRefusal({
-        activation: before.snapshot,
-        data,
-        snapshot: workspace.snapshot,
-      });
-      if (refused !== null)
-        return Object.freeze({ step: "refused", code: refused });
-
-      const snapshot = before.snapshot;
-      const isDraft = snapshot.roleStatus === "draft";
-      if (
-        isDraft &&
-        (data.timeZone.trim() === "" || data.roleLockVersion === "")
-      ) {
-        return Object.freeze({ step: "time_zone_missing" });
-      }
-
-      // A version already approved needs no second approval: this is the card
-      // starting a search that never started, or was stopped.
-      let strategyLockVersion = workspace.snapshot.lockVersion;
-      if (workspace.snapshot.latestApprovedVersionId !== data.versionId) {
-        const approval = await setSourcingStrategyApproval(database, {
-          ...session,
-          approved: true,
-          correlationId,
-          expectedCurrentVersionId: data.versionId,
-          expectedLockVersion: BigInt(data.lockVersion),
-          roleId: data.roleId,
-          strategyId: data.threadId,
-        });
-        if (!approval.ok) return Object.freeze({ step: "approval", approval });
-        somethingLanded = true;
-        strategyLockVersion = approval.lockVersion;
-      }
-
-      if (isDraft) {
-        if (snapshot.roleBrainVersionId === null) {
-          return Object.freeze({
-            step: "activation",
-            outcome: "role_brain_not_approved",
-          });
-        }
-        const activation = await activateRoleForSourcing(database, {
-          ...session,
-          correlationId,
-          expectedCompanyBrainVersionId: snapshot.companyBrainVersionId,
-          expectedCompanyId: snapshot.companyId,
-          expectedRoleBrainVersionId: snapshot.roleBrainVersionId,
-          expectedRoleLockVersion: BigInt(data.roleLockVersion),
-          expectedStrategyId: data.threadId,
-          expectedStrategyLockVersion:
-            strategyLockVersion ?? BigInt(data.lockVersion),
-          expectedStrategyVersionId: data.versionId,
-          idempotencyKey: data.idempotencyKey,
-          reviewedTimeZone: data.timeZone.trim(),
-          roleId: data.roleId,
-        });
-        if (
-          activation.outcome !== "activated" &&
-          activation.outcome !== "replayed"
-        ) {
-          return Object.freeze({
-            step: "activation",
-            outcome: activation.outcome,
-          });
-        }
-        somethingLanded = true;
-      }
-
-      const run = await requestExaRun(database, {
-        actor: session,
+  const outcome = await executeSourcingCommand(async (database) => {
+    const result = await approveAndRunSourcingProposal(
+      database,
+      {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
         correlationId,
+        expectedLockVersion: BigInt(data.lockVersion),
+        expectedRoleLockVersion:
+          data.roleLockVersion === "" ? null : BigInt(data.roleLockVersion),
         idempotencyKey: data.idempotencyKey,
-        poolAsOfDateUtc: utcToday(),
+        reviewedTimeZone: timeZone === "" ? null : timeZone,
         roleId: data.roleId,
         strategyId: data.threadId,
         versionId: data.versionId,
-        versionLockVersion: strategyLockVersion,
-      });
-      if (!run.ok) return Object.freeze({ step: "run", run });
-      return Object.freeze({
-        step: "done",
-        outboxEventId: run.run.outboxEventId,
-      });
-    },
-  );
+      },
+      { now: () => new Date() },
+    );
+    somethingLanded =
+      "landed" in result &&
+      (result.landed.approval === "approved" ||
+        result.landed.activation === "activated" ||
+        result.landed.activation === "replayed");
+    return result;
+  });
   // Whatever was written is read from the page: refresh before saying anything
   // else, so the card shows an approval or activation a later step could not
   // follow.
   if (somethingLanded) refresh();
-  if (flow === null) {
+  if (outcome === null) {
     return proposalApproveState({ code: "unavailable", status: "error" });
   }
 
-  switch (flow.step) {
-    case "done":
-      if (flow.outboxEventId !== null) {
+  switch (outcome.outcome) {
+    case "run_requested":
+      if (outcome.run.outboxEventId !== null) {
         scheduleCommittedOutboxWake({
           correlationId,
-          outboxEventId: flow.outboxEventId,
+          outboxEventId: outcome.run.outboxEventId,
         });
       }
       // The search is stored even when no earlier step was: the page shows it.
       if (!somethingLanded) refresh();
       return proposalApproveState({ status: "success" });
-    case "refused":
+    case "read_refused":
+      return outcome.code === "actor_forbidden"
+        ? redirect("/not-authorized")
+        : proposalApproveState({ code: "not-found", status: "error" });
+    case "precheck_refused": {
+      if (outcome.code === "time_zone_missing") {
+        return proposalApproveState({
+          code: "activation-failed",
+          reason: "time-zone-missing",
+          status: "error",
+        });
+      }
       // The page the Member read is out of date for these, so show them the one
       // that is current before telling them theirs was.
-      if (flow.code === "not-current-version" || flow.code === "role-changed") {
+      if (
+        outcome.code === "not_current_version" ||
+        outcome.code === "role_changed"
+      ) {
         refresh();
       }
-      return proposalApproveState({ code: flow.code, status: "error" });
-    case "time_zone_missing":
       return proposalApproveState({
-        code: "activation-failed",
-        reason: "time-zone-missing",
+        code: precheckRefusalCodes[outcome.code],
         status: "error",
       });
-    case "activation_read":
-      return flow.outcome === "actor_forbidden"
-        ? redirect("/not-authorized")
-        : proposalApproveState({ code: "not-found", status: "error" });
-    case "workspace_read":
-      return flow.code === "sourcing_workspace_forbidden"
-        ? redirect("/not-authorized")
-        : proposalApproveState({ code: "not-found", status: "error" });
-    case "approval":
-      return proposalApprovalRefusal(flow.approval.error.code);
-    case "activation":
-      if (flow.outcome === "actor_forbidden") {
+    }
+    case "approval_refused":
+      return proposalApprovalRefusal(outcome.error.code);
+    case "activation_refused":
+      if (outcome.reason === "actor_forbidden") {
         return redirect("/not-authorized");
       }
-      if (flow.outcome === "role_not_found") {
+      if (outcome.reason === "role_not_found") {
         return proposalApproveState({ code: "not-found", status: "error" });
       }
       return proposalApproveState({
         code: "activation-failed",
-        reason: activationFailureReasons[flow.outcome],
+        reason: activationFailureReasons[outcome.reason],
         status: "error",
       });
-    case "run":
-      if (flow.run.ok) {
-        return proposalApproveState({ code: "unavailable", status: "error" });
-      }
-      return proposalRunRefusal(flow.run.error, data.threadId);
+    case "run_refused":
+      return proposalRunRefusal(outcome.error, data.threadId);
+    case "unavailable":
+      return proposalApproveState({ code: "unavailable", status: "error" });
   }
 }
 
-/**
- * What the action can see before it writes that the doors would refuse, in the
- * order the Member can fix it. Null when nothing foreseeable stands in the way.
- */
-function foreseeableApproveRefusal(
-  facts: Readonly<{
-    activation: Extract<
-      Awaited<ReturnType<typeof loadRoleSourcingActivation>>,
-      { outcome: "loaded" }
-    >["snapshot"];
-    data: Readonly<{
-      lockVersion: string;
-      roleLockVersion: string;
-      threadId: string;
-      versionId: string;
-    }>;
-    snapshot: Extract<
-      Awaited<ReturnType<typeof loadSourcingWorkspace>>,
-      { ok: true }
-    >["snapshot"];
-  }>,
-): SourcingProposalApproveActionErrorCode | null {
-  const { activation, data, snapshot } = facts;
-  if (activation.roleStatus !== "draft" && activation.roleStatus !== "active") {
-    return "role-locked";
-  }
-  if (activation.readiness === "company_inactive") return "company-inactive";
-  if (
-    snapshot.currentVersion === null ||
-    snapshot.currentVersionId !== data.versionId ||
-    snapshot.lockVersion?.toString() !== data.lockVersion
-  ) {
-    return "not-current-version";
-  }
-  if (
-    activation.roleStatus === "draft" &&
-    data.roleLockVersion !== "" &&
-    activation.roleLockVersion.toString() !== data.roleLockVersion
-  ) {
-    return "role-changed";
-  }
-  if (!snapshot.roleBrainApproved) return "role-brain-not-approved";
-  if (!isSourcingChecklistV2Spec(snapshot.currentVersion.spec)) {
-    return "plan-missing";
-  }
-  const turnInFlight =
-    snapshot.turns.some(
-      (turn) => turn.status === "pending" || turn.status === "processing",
-    ) ||
-    snapshot.threads.some(
-      (thread) => thread.id === data.threadId && thread.hasActiveTurn,
-    );
-  if (turnInFlight) return "turn-in-flight";
-  if (snapshot.activeRun !== null) {
-    return snapshot.activeRun.strategyId === data.threadId
-      ? "run-active"
-      : "other-thread-run-active";
-  }
-  return null;
-}
+const precheckRefusalCodes = {
+  company_inactive: "company-inactive",
+  not_current_version: "not-current-version",
+  other_thread_run_active: "other-thread-run-active",
+  plan_missing: "plan-missing",
+  role_brain_not_approved: "role-brain-not-approved",
+  role_changed: "role-changed",
+  role_locked: "role-locked",
+  run_active: "run-active",
+  turn_in_flight: "turn-in-flight",
+} as const satisfies Record<
+  Exclude<ApproveAndRunPrecheckRefusalCode, "time_zone_missing">,
+  SourcingProposalApproveActionErrorCode
+>;
 
 function proposalApprovalRefusal(
   code: Extract<
-    Awaited<ReturnType<typeof setSourcingStrategyApproval>>,
+    SetSourcingStrategyApprovalResult,
     { ok: false }
   >["error"]["code"],
 ): SourcingProposalApproveActionState {
@@ -960,51 +797,6 @@ function runState(
   return Object.freeze(value);
 }
 
-/** What a search is asked for when the Member presses Approve, Try again or
- * Find more: the default dollar cap, the plan's own variant count (the door
- * bounds it) and fifty matches. The browser never chooses them. */
-const exaRunRequestedMatchCount = 50 as const;
-
-type ExaRunRequest = Readonly<{
-  actor: SourcingSession;
-  correlationId: string;
-  idempotencyKey: string;
-  parentRunId?: string;
-  poolAsOfDateUtc: string;
-  roleId: string;
-  strategyId: string;
-  versionId: string;
-  versionLockVersion: bigint | null;
-}>;
-
-function requestExaRun(database: Database, request: ExaRunRequest) {
-  return requestSourcingRun(database, {
-    actorAuthUserId: request.actor.actorAuthUserId,
-    actorMemberId: request.actor.actorMemberId,
-    batchSize: 100,
-    correlationId: request.correlationId,
-    costCapMicroUsd: sourcingRunDefaultCostCapMicroUsd,
-    creditCapMilli: null,
-    idempotencyKey: request.idempotencyKey,
-    ...(request.parentRunId === undefined
-      ? {}
-      : { parentRunId: request.parentRunId }),
-    poolAsOfDateUtc: request.poolAsOfDateUtc,
-    providerQuery: null,
-    queryVariantCap: null,
-    requestedMatchCount: exaRunRequestedMatchCount,
-    roleId: request.roleId,
-    source: "exa_search",
-    strategyId: request.strategyId,
-    versionId: request.versionId,
-    versionLockVersion: request.versionLockVersion,
-  });
-}
-
-function utcToday(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function syntheticRunRefusal(
   code:
     | "sourcing_run_conflict"
@@ -1144,16 +936,19 @@ export async function runSourcingSearchAction(
     ) {
       return syntheticRunRefusal("sourcing_run_conflict");
     }
-    return requestExaRun(database, {
-      actor: session,
-      correlationId,
-      idempotencyKey: input.data.idempotencyKey,
-      poolAsOfDateUtc: utcToday(),
-      roleId: input.data.roleId,
-      strategyId: snapshot.strategyId,
-      versionId: snapshot.currentVersionId,
-      versionLockVersion: snapshot.lockVersion,
-    });
+    return requestExaSourcingRun(
+      database,
+      {
+        ...session,
+        correlationId,
+        idempotencyKey: input.data.idempotencyKey,
+        roleId: input.data.roleId,
+        strategyId: snapshot.strategyId,
+        versionId: snapshot.currentVersionId,
+        versionLockVersion: snapshot.lockVersion,
+      },
+      { now: () => new Date() },
+    );
   });
   if (result === null) {
     return runState({ code: "unavailable", status: "error" });
@@ -1224,17 +1019,21 @@ export async function findMoreSourcingMatchesAction(
     if (latestRun.id !== input.data.runId || latestRun.status !== "completed") {
       return syntheticRunRefusal("sourcing_run_conflict");
     }
-    return requestExaRun(database, {
-      actor: session,
-      correlationId,
-      idempotencyKey: input.data.idempotencyKey,
-      parentRunId: latestRun.id,
-      poolAsOfDateUtc: latestRun.lineageScanPoolAsOfDate ?? utcToday(),
-      roleId: input.data.roleId,
-      strategyId: snapshot.strategyId,
-      versionId: snapshot.currentVersionId,
-      versionLockVersion: snapshot.lockVersion,
-    });
+    return requestExaSourcingRun(
+      database,
+      {
+        ...session,
+        correlationId,
+        idempotencyKey: input.data.idempotencyKey,
+        parentRunId: latestRun.id,
+        poolAsOfDateUtc: latestRun.lineageScanPoolAsOfDate,
+        roleId: input.data.roleId,
+        strategyId: snapshot.strategyId,
+        versionId: snapshot.currentVersionId,
+        versionLockVersion: snapshot.lockVersion,
+      },
+      { now: () => new Date() },
+    );
   });
   if (result === null) {
     return runState({ code: "unavailable", status: "error" });
