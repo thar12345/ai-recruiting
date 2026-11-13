@@ -1,8 +1,9 @@
 # AI platform
 
 Every live model call goes to OpenAI through the Responses API from
-`apps/workflows` only. The web app never calls a model. `OPENAI_API_KEY` exists
-only in the workflows runtime names in `packages/config/src/internal/runtime-env.ts`.
+`apps/workflows`, except the agent chat turn, which `apps/web` runs. The web app
+makes no other model call. `OPENAI_API_KEY` is in both runtimes' names in
+`packages/config/src/internal/runtime-env.ts`.
 
 ## Capability inventory
 
@@ -12,6 +13,7 @@ effort. See each adapter for its limits.
 
 | Capability                   | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                       | Output contract (`packages/contracts/src/`)            | Function (event)                                                    | Gate                                                   |
 | ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------ |
+| `agent_chat_turn`            | `agent-chat/ai-sdk-agent-model.ts`                    | `runAgentTurn` in `agent-turn-runner.ts`                     | `agent-chat-turn.ts`                                   | `POST /api/chat/turns` (no event)                                   | Key and an activated prompt row. Seeded inactive.      |
 | `sourcing_chat_turn`         | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-chat-components.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `EXA_API_KEY`.                    |
 | `sourcing_strategy_analysis` | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-strategy-analysis.ts`                        | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Retired: no new request. Key.                          |
 | `sourcing_profile_judgement` | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatch` in `sourcing-run-evaluation.ts`  | `sourcing-profile-judgement.ts`                        | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`) | Key.                                                   |
@@ -22,6 +24,17 @@ effort. See each adapter for its limits.
 | `reply_classification`       | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`       | `triage-classification.ts`                             | `classify-reply-v1` (`triage-classification.run.requested.v1`)      | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
 | `triage_submission_note`     | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                    | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`) | Same as classifier.                                    |
 | `triage_reply_draft`         | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                            | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                         | Same as classifier. Prompt row can be seeded inactive. |
+
+The agent chat turn is the only capability that streams to a person and the only
+one the web app runs. One AI SDK `streamText` call is one model step, with
+`store: false` and encrypted reasoning kept as provider state and replayed on the
+next step of the same turn and never in a later one. The tools carry no `execute`: `runAgentTurn` owns every tool call, the
+8-step cap whose last step is forced to answer in text, the 16-call cap, the
+240-second soft deadline, the 30-second tool limit and the stop check every 1.5
+seconds, all under the turn's runner fence. `buildAgentTurnInput` replays the
+newest six turns in full and older ones as stubs inside a 48,000-token estimate.
+Tool results reach the model only as wrapped untrusted projections. The adapter
+is the one file `apps/web/src/server/agent-chat-model.ts` reaches.
 
 Company Brain returns source-cited items across product, customers and business
 model, competitors, technology and engineering, funding, growth, founders,
@@ -241,6 +254,10 @@ sourcing previews and judgement, and internal UUIDs to the judge. `store: false`
 is set everywhere. Events carry ids only and tool results never enter events,
 step outputs or logs. `packages/testkit/src/personal-data-canary.ts` guards
 events and logs generally.
+
+The agent chat turn sends the Member's messages, replayed turns and the 4 KiB
+projections of tool results. `FakeAgentModel` in the testkit replaces the model
+in web and application tests.
 
 Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
 `TRIAGE_CLASSIFIER_ENABLED` through `packages/config/src/provider-free-test.ts`.

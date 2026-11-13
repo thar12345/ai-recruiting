@@ -90,6 +90,9 @@ jobs:
       - name: Verify agent turn concurrency
         run: pnpm test:agent-turn-concurrency
 
+      - name: Verify agent turn runtime
+        run: pnpm test:agent-turn-runtime
+
       - name: Verify full Company Brain regeneration concurrency
         run: pnpm test:company-brain-regeneration-concurrency
 

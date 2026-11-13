@@ -104,14 +104,15 @@ Loaders are `packages/config/src/web-server.ts` and
 | Browser public            | `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SENTRY_DSN`                                       |
 | Inngest                   | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, `INNGEST_SIGNING_KEY_FALLBACK`, `INNGEST_DEV`, `INNGEST_BASE_URL`                                             |
 | Service tokens            | `HEALTHCHECK_TOKEN`, `INTERNAL_SERVICE_TOKEN`                                                                                                             |
-| Provider credentials      | `OPENAI_API_KEY`, `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET`, `CRUSTDATA_API_KEY` (workflows); `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET` (both apps) |
+| Provider credentials      | `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET`, `CRUSTDATA_API_KEY` (workflows); `OPENAI_API_KEY`, `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET` (both apps) |
 | Release gates             | Exact `"1"` enables, anything else fails closed. See [Gates](#gates).                                                                                     |
 | Telemetry                 | `SENTRY_DSN`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`                                                     |
 | Release-only, backup-only | Listed in `packages/config/src/internal/environment-boundary.ts`. Forbidden in every runtime.                                                             |
 
 `packages/config/src/internal/environment-boundary.ts` also rejects a hosted
 runtime that holds the other runtime's names. A missing `OPENAI_API_KEY` wires
-`unavailable*` adapters instead of failing the app, in the Inngest route. See
+`unavailable*` adapters instead of failing the app, in the Inngest route, and
+makes the chat turn route refuse before it writes anything. See
 [providers-and-integrations.md](providers-and-integrations.md) for credentials
 and [operations-and-infrastructure.md](operations-and-infrastructure.md) for the
 hosted classes.

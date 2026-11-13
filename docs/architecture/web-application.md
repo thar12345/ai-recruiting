@@ -1,32 +1,34 @@
 # Web application
 
 `apps/web` is the Next.js product app. It renders the UI, runs server actions,
-hosts the Slack ingress and exposes probes. It never calls a model and holds no
-provider credentials except the Slack pair.
+hosts the Slack ingress, streams the agent chat turn and exposes probes. Its only
+model call is that turn. It holds no provider credentials except the Slack pair
+and `OPENAI_API_KEY`.
 
 ## App Router structure
 
-| Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                       |
-| ---------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `/`                                                  | `page.tsx`                                                | `requireMember()` then redirect to `/roles`.                                  |
-| `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                          |
-| `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                                |
-| `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                              |
-| `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                     |
-| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs.                                                                    |
-| `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                       |
-| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                            |
-| `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                        |
-| `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                        |
-| `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                    |
-| `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                   |
-| `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                         |
-| `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.        |
-| `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).               |
-| `/api/roles/[roleId]/sourcing/cards`                 | `api/roles/[roleId]/sourcing/cards/route.ts`              | Read-only page of the chat's candidate cards. See [sourcing.md](sourcing.md). |
-| `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                |
-| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                  |
-| `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).      |
+| Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                                          |
+| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `/`                                                  | `page.tsx`                                                | `requireMember()` then redirect to `/roles`.                                                     |
+| `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                                             |
+| `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                                                   |
+| `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                                                 |
+| `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                                        |
+| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs.                                                                                       |
+| `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                                          |
+| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                                               |
+| `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                                           |
+| `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                                           |
+| `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                                       |
+| `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [ai-platform.md](ai-platform.md). |
+| `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                      |
+| `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                                            |
+| `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.                           |
+| `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).                                  |
+| `/api/roles/[roleId]/sourcing/cards`                 | `api/roles/[roleId]/sourcing/cards/route.ts`              | Read-only page of the chat's candidate cards. See [sourcing.md](sourcing.md).                    |
+| `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                                   |
+| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                                     |
+| `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).                         |
 
 Layouts:
 
@@ -69,10 +71,13 @@ check runs on the server.
   identity (`apps/web/src/lib/auth/google-identity.ts`), binds the first login and
   authorizes the active Member. Any failure signs out locally and redirects to
   `/not-authorized`.
-- Guards in `apps/web/src/lib/auth/require-member.ts`: `requireActiveMember`
-  (session check, claims check, Member check) and `requireMember` (shell identity
-  only, projected from `requireActiveMember`). Pages use `requireMember`. Actions,
-  loaders and the export route use `requireActiveMember`.
+- Guards in `apps/web/src/lib/auth/require-member.ts`: `readActiveMember`
+  (session check, claims check, Member check, answered as `active`,
+  `unauthenticated`, `forbidden` or `unavailable`), `requireActiveMember` (the
+  same check with redirects) and `requireMember` (shell identity only, projected
+  from `requireActiveMember`). Pages use `requireMember`. Actions, loaders and the
+  export route use `requireActiveMember`. The chat turn route uses
+  `readActiveMember` so it can answer JSON 401, 403 or 503.
 - The session check calls `getClaims()`. With asymmetric signing keys it verifies
   the signature against the cached JWKS and the expiry locally, with no Auth
   network call while the token's signing key is in the cache. With symmetric keys,
@@ -98,7 +103,9 @@ check runs on the server.
   page except the two auth pages calls `requireMember`, the `route.ts` inventory is
   exact, `requireActiveMember` runs before params, query and database in the
   status, candidate detail, badges and Company logo routes, the Slack handler
-  checks gate, bounded body, signature, parse and store in that order, and the
+  checks gate, bounded body, signature, parse and store in that order, the chat
+  turn handler checks Member, origin, content type, body, model key and database
+  in that order, and the
   `"use server"` module inventory is exact with a `requireActiveMember` call in
   each listed exported action.
 - Test users are synthetic. No Google account is involved.

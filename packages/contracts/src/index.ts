@@ -675,3 +675,8 @@ export {
 } from "./linkedin-import.ts";
 
 export { toolResultKinds, type ToolResultKind } from "./agent-tool-results.ts";
+export {
+  agentChatTurnOutputJsonSchema,
+  agentChatTurnOutputMaximumCharacters,
+  agentChatTurnOutputSchema,
+} from "./agent-chat-turn.ts";
