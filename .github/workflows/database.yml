@@ -119,6 +119,9 @@ jobs:
       - name: Verify agent proposal concurrency
         run: pnpm test:agent-proposal-concurrency
 
+      - name: Verify agent job watch concurrency
+        run: pnpm test:agent-job-watch-concurrency
+
       - name: Verify full Company Brain regeneration concurrency
         run: pnpm test:company-brain-regeneration-concurrency
 
