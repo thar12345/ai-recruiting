@@ -437,17 +437,30 @@ export type AgentConversationMessageItem = Readonly<{
   turnId: string;
 }>;
 
+/**
+ * `redactedAt` is set once retention replaced the call's payloads; a redacted
+ * call never carries a `result`, a checked person or a suppression flag.
+ * `checkedPersonIds` are the people the call concerns that this load looked up,
+ * and `suppressedPersonIds` those of them suppressed right now for the
+ * conversation's Company (any Company when it has no focus). A person who is
+ * not in `checkedPersonIds` was never checked, which is not the same as not
+ * suppressed: a screen offers a contact action only for a checked person who
+ * is not suppressed.
+ */
 export type AgentConversationToolCallItem = Readonly<{
+  checkedPersonIds: readonly string[];
   completedAt: Date | null;
   id: string;
   kind: "tool_call";
   ordinal: number;
   outcomeReason: string | null;
   personalData: AgentToolPersonalData;
+  redactedAt: Date | null;
   result: AgentJsonValue | null;
   resultKind: string | null;
   startedAt: Date;
   status: AgentToolCallStatus;
+  suppressedPersonIds: readonly string[];
   tier: AgentToolTier;
   toolName: string;
   toolVersion: number;

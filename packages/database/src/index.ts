@@ -305,6 +305,7 @@ export {
 export {
   createAgentConversationRepository,
   type AgentConversationQueryExecutor,
+  type AgentTranscriptRedactionStore,
 } from "./agent-conversation-repository.ts";
 export {
   createAgentProposedActionRepository,

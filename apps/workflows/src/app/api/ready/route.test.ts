@@ -687,6 +687,9 @@ function databaseHandle(
     retryRetainedSendingAttribution: vi.fn().mockResolvedValue("ineligible"),
     redactExpiredSendingOutboundEvidence: vi.fn().mockResolvedValue(0),
     redactExpiredFilteredProfileSnapshots: vi.fn().mockResolvedValue(0),
+    redactExpiredAgentTranscripts: vi
+      .fn()
+      .mockResolvedValue({ providerStatesCleared: 0, toolCallsRedacted: 0 }),
     drawSourcingLabelSamples: vi
       .fn()
       .mockResolvedValue({ runsDrawn: 0, samplesDrawn: 0 }),

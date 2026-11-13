@@ -658,16 +658,19 @@ const messageJson = {
   turnId: id(3),
 };
 const toolJson = {
+  checkedPersonIds: [],
   completedAt: null,
   id: id(61),
   kind: "tool_call",
   ordinal: 2,
   outcomeReason: null,
   personalData: "candidate",
+  redactedAt: null,
   result: null,
   resultKind: null,
   startedAt: "2026-11-13T09:00:02+00:00",
   status: "running",
+  suppressedPersonIds: [],
   tier: "read",
   toolName: "find_people",
   toolVersion: 1,
@@ -730,11 +733,258 @@ describe("agent conversation repository", () => {
       "an unknown item kind",
       { ...pageJson, items: [{ ...messageJson, kind: "note" }] },
     ],
+    [
+      "a tool call without the redaction key",
+      {
+        ...pageJson,
+        items: [
+          Object.fromEntries(
+            Object.entries(toolJson).filter(([key]) => key !== "redactedAt"),
+          ),
+        ],
+      },
+    ],
+    [
+      "a tool call without the checked people key",
+      {
+        ...pageJson,
+        items: [
+          Object.fromEntries(
+            Object.entries(toolJson).filter(
+              ([key]) => key !== "checkedPersonIds",
+            ),
+          ),
+        ],
+      },
+    ],
+    [
+      "a tool call without the suppression key",
+      {
+        ...pageJson,
+        items: [
+          Object.fromEntries(
+            Object.entries(toolJson).filter(
+              ([key]) => key !== "suppressedPersonIds",
+            ),
+          ),
+        ],
+      },
+    ],
+    [
+      "a redacted call that still carries a result",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            redactedAt: "2026-11-13T09:00:03+00:00",
+            result: { name: "x" },
+            status: "ok",
+          },
+        ],
+      },
+    ],
+    [
+      "a redacted call that still carries a suppression flag",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            redactedAt: "2026-11-13T09:00:03+00:00",
+            suppressedPersonIds: [id(70)],
+          },
+        ],
+      },
+    ],
+    [
+      "a redacted call that still lists a checked person",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            checkedPersonIds: [id(70)],
+            redactedAt: "2026-11-13T09:00:03+00:00",
+          },
+        ],
+      },
+    ],
+    [
+      "a flag on a call without personal data",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            checkedPersonIds: [id(70)],
+            personalData: "none",
+            suppressedPersonIds: [id(70)],
+          },
+        ],
+      },
+    ],
+    [
+      "a checked person on a call without personal data",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            checkedPersonIds: [id(70)],
+            personalData: "none",
+          },
+        ],
+      },
+    ],
+    [
+      "a suppression flag for a person that was not checked",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            checkedPersonIds: [id(71)],
+            suppressedPersonIds: [id(70)],
+          },
+        ],
+      },
+    ],
+    [
+      "a redacted call without personal data",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            personalData: "none",
+            redactedAt: "2026-11-13T09:00:03+00:00",
+          },
+        ],
+      },
+    ],
+    [
+      "a suppression flag that is not a person id",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            checkedPersonIds: ["p1"],
+            suppressedPersonIds: ["p1"],
+          },
+        ],
+      },
+    ],
+    [
+      "a duplicated suppression flag",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            checkedPersonIds: [id(70)],
+            suppressedPersonIds: [id(70), id(70)],
+          },
+        ],
+      },
+    ],
+    [
+      "a duplicated checked person",
+      {
+        ...pageJson,
+        items: [{ ...toolJson, checkedPersonIds: [id(70), id(70)] }],
+      },
+    ],
+    [
+      "more than 500 checked people",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            checkedPersonIds: Array.from({ length: 501 }, (_, n) =>
+              id(1000 + n),
+            ),
+          },
+        ],
+      },
+    ],
+    [
+      "a checked people list that is not a list",
+      { ...pageJson, items: [{ ...toolJson, checkedPersonIds: null }] },
+    ],
+    [
+      "more than 500 suppression flags",
+      {
+        ...pageJson,
+        items: [
+          {
+            ...toolJson,
+            checkedPersonIds: Array.from({ length: 501 }, (_, n) =>
+              id(1000 + n),
+            ),
+            suppressedPersonIds: Array.from({ length: 501 }, (_, n) =>
+              id(1000 + n),
+            ),
+          },
+        ],
+      },
+    ],
+    [
+      "a suppression flag list that is not a list",
+      { ...pageJson, items: [{ ...toolJson, suppressedPersonIds: null }] },
+    ],
   ])("refuses a page with %s", async (_name, page) => {
     const fixture = setup([{ outcome: "loaded", conversationJson: page }]);
     await expect(
       fixture.port.loadAgentConversation(loadCommand),
     ).rejects.toThrow("runtime database error");
+  });
+
+  it("reads the redaction time and the live suppression flags of a tool call", async () => {
+    const fixture = setup([
+      {
+        outcome: "loaded",
+        conversationJson: {
+          ...pageJson,
+          items: [
+            {
+              ...toolJson,
+              status: "ok",
+              result: { rows: [] },
+              checkedPersonIds: [id(70), id(71), id(72)],
+              suppressedPersonIds: [id(70), id(71)],
+            },
+            {
+              ...toolJson,
+              id: id(62),
+              ordinal: 3,
+              redactedAt: "2026-11-13T09:00:03+00:00",
+              status: "ok",
+            },
+          ],
+        },
+      },
+    ]);
+    const result = await fixture.port.loadAgentConversation(loadCommand);
+    if (result.outcome !== "loaded") throw new Error("expected a page");
+    const [live, redacted] = result.page.items;
+    expect(live).toMatchObject({
+      checkedPersonIds: [id(70), id(71), id(72)],
+      redactedAt: null,
+      suppressedPersonIds: [id(70), id(71)],
+    });
+    expect(redacted).toMatchObject({
+      redactedAt: new Date("2026-11-13T09:00:03+00:00"),
+      result: null,
+      checkedPersonIds: [],
+      suppressedPersonIds: [],
+    });
+    for (const key of ["checkedPersonIds", "suppressedPersonIds"] as const)
+      expect(Object.isFrozen((live as Record<string, unknown>)[key])).toBe(
+        true,
+      );
   });
 
   it.each(["actor_forbidden", "invalid_request", "not_found"])(
@@ -1009,6 +1259,80 @@ describe("agent conversation repository", () => {
   ])("refuses an archive result with %s", async (_name, row) => {
     await expect(
       setup([row]).port.archiveAgentConversation(change),
+    ).rejects.toThrow("runtime database error");
+  });
+});
+
+describe("agent transcript redaction", () => {
+  const request = { batchSize: 250, now: at };
+
+  it("calls the worker door and reads exactly its two counts", async () => {
+    const fixture = setup([{ clearedProviderStates: 3, redactedToolCalls: 2 }]);
+    await expect(
+      fixture.port.redactExpiredAgentTranscripts(request),
+    ).resolves.toEqual({ providerStatesCleared: 3, toolCallsRedacted: 2 });
+    expect(fixture.statements[0]).toContain(
+      "private.redact_expired_agent_transcripts(",
+    );
+    expect(fixture.values[0]).toEqual([250, at]);
+  });
+
+  it.each([
+    ["a zero batch", { batchSize: 0, now: at }],
+    ["a batch above 250", { batchSize: 251, now: at }],
+    ["a fractional batch", { batchSize: 1.5, now: at }],
+    ["an invalid date", { batchSize: 10, now: new Date(Number.NaN) }],
+    [
+      "a timestamp that is not a date",
+      { batchSize: 10, now: "2026-11-13" as unknown as Date },
+    ],
+  ])("refuses %s before calling the database", async (_name, bad) => {
+    const fixture = setup([{ clearedProviderStates: 0, redactedToolCalls: 0 }]);
+    await expect(
+      fixture.port.redactExpiredAgentTranscripts(bad),
+    ).rejects.toThrow("runtime database error");
+    expect(fixture.statements).toEqual([]);
+  });
+
+  it.each([
+    ["no row", []],
+    [
+      "two rows",
+      [
+        { clearedProviderStates: 0, redactedToolCalls: 0 },
+        { clearedProviderStates: 0, redactedToolCalls: 0 },
+      ],
+    ],
+    ["a missing key", [{ redactedToolCalls: 0 }]],
+    [
+      "an extra key",
+      [{ clearedProviderStates: 0, extra: 1, redactedToolCalls: 0 }],
+    ],
+    ["a negative count", [{ clearedProviderStates: 0, redactedToolCalls: -1 }]],
+    ["a text count", [{ clearedProviderStates: "0", redactedToolCalls: 0 }]],
+    [
+      "more tool calls than the batch",
+      [{ clearedProviderStates: 0, redactedToolCalls: 251 }],
+    ],
+    [
+      "more provider states than the batch",
+      [{ clearedProviderStates: 251, redactedToolCalls: 0 }],
+    ],
+  ])("refuses %s", async (_name, rows) => {
+    await expect(
+      setup(rows).port.redactExpiredAgentTranscripts(request),
+    ).rejects.toThrow("runtime database error");
+  });
+
+  it("hides a database failure behind the runtime error", async () => {
+    const failing = createAgentConversationRepository(
+      vi.fn(async () => {
+        throw new Error("CANARY-577 connection detail");
+      }),
+      () => new Error("runtime database error"),
+    );
+    await expect(
+      failing.redactExpiredAgentTranscripts(request),
     ).rejects.toThrow("runtime database error");
   });
 });

@@ -54,16 +54,19 @@ function message(
 
 function tool(n: number, turnNumber: number): AgentConversationItem {
   return {
+    checkedPersonIds: [],
     completedAt: at,
     id: id(300 + n),
     kind: "tool_call",
     ordinal: n,
     outcomeReason: null,
     personalData: "none",
+    redactedAt: null,
     result: { data: memberIdentityFixture, replayed: false, status: "ok" },
     resultKind: "member_identity",
     startedAt: at,
     status: "ok",
+    suppressedPersonIds: [],
     tier: "read",
     toolName: "whoami",
     toolVersion: 1,

@@ -1448,3 +1448,35 @@ it("serves the agent conversation doors only to an open web handle", async () =>
   expect(prismaClient.queryRaw).not.toHaveBeenCalled();
   await worker.close();
 });
+
+it("serves the agent transcript redaction door only to an open worker handle", async () => {
+  prismaClient.queryRaw.mockReset();
+  const web = createDatabase(connectionString, { runtime: "web" });
+  const worker = createDatabase(connectionString, { runtime: "worker" });
+  const request = {
+    batchSize: 250,
+    now: new Date("2026-11-13T10:00:00.000Z"),
+  };
+
+  await expect(web.redactExpiredAgentTranscripts(request)).rejects.toThrow(
+    RuntimeDatabaseError,
+  );
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+  prismaClient.queryRaw.mockResolvedValueOnce([
+    { clearedProviderStates: 1, redactedToolCalls: 2 },
+  ]);
+  await expect(worker.redactExpiredAgentTranscripts(request)).resolves.toEqual({
+    providerStatesCleared: 1,
+    toolCallsRedacted: 2,
+  });
+  expect(prismaClient.queryRaw).toHaveBeenCalledTimes(1);
+
+  await worker.close();
+  prismaClient.queryRaw.mockClear();
+  await expect(worker.redactExpiredAgentTranscripts(request)).rejects.toThrow(
+    RuntimeDatabaseError,
+  );
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+  await web.close();
+});

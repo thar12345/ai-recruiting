@@ -331,7 +331,10 @@ import { verifiedPostgresConnection } from "./transport-security.ts";
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
 
 import { createCampaignPublicationRepository } from "./campaign-publication-repository.ts";
-import { createAgentConversationRepository } from "./agent-conversation-repository.ts";
+import {
+  createAgentConversationRepository,
+  type AgentTranscriptRedactionStore,
+} from "./agent-conversation-repository.ts";
 import { createAgentProposedActionRepository } from "./agent-proposed-action-repository.ts";
 import { createChatPilotRepository } from "./chat-pilot-repository.ts";
 import { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
@@ -370,6 +373,7 @@ export interface Database
     AgentProposalConfirmationPort,
     AgentProposalCardPort,
     ChatPilotPort,
+    AgentTranscriptRedactionStore,
     Pick<
       HeyReachExportPorts,
       "loadExportReplay" | "loadExportCandidates" | "commitExport"
@@ -3595,6 +3599,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentConversations.setAgentConversationVisibility(...arguments_);
+    },
+    redactExpiredAgentTranscripts: async (
+      ...arguments_: Parameters<
+        AgentTranscriptRedactionStore["redactExpiredAgentTranscripts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return agentConversations.redactExpiredAgentTranscripts(...arguments_);
     },
     loadExportReplay: async (
       ...arguments_: Parameters<HeyReachExportPorts["loadExportReplay"]>

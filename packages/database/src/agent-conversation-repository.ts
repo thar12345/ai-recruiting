@@ -47,6 +47,18 @@ import type {
 } from "@provena/application";
 
 /**
+ * Worker-only retention sweep of agent chat: the daily cron calls it in
+ * batches and reports only the counts it returns.
+ */
+export interface AgentTranscriptRedactionStore {
+  readonly redactExpiredAgentTranscripts: (
+    request: Readonly<{ batchSize: number; now: Date }>,
+  ) => Promise<
+    Readonly<{ providerStatesCleared: number; toolCallsRedacted: number }>
+  >;
+}
+
+/**
  * Adapts the protected agent conversation doors to the application ports. Every
  * result is read with exact keys and closed outcomes, so a database revision
  * this adapter was not written for is refused instead of half-read. Nothing
@@ -576,21 +588,25 @@ const messageItemKeys = [
   "turnId",
 ] as const;
 const toolItemKeys = [
+  "checkedPersonIds",
   "completedAt",
   "id",
   "kind",
   "ordinal",
   "outcomeReason",
   "personalData",
+  "redactedAt",
   "result",
   "resultKind",
   "startedAt",
   "status",
+  "suppressedPersonIds",
   "tier",
   "toolName",
   "toolVersion",
   "turnId",
 ] as const;
+const maximumCheckedPeople = 500;
 const pageKeys = ["conversation", "hasMore", "items", "turns"] as const;
 
 function readConversation(value: unknown): AgentConversationDetail {
@@ -652,6 +668,27 @@ function readItem(value: unknown): AgentConversationItem {
   const row = exactKeys(value, toolItemKeys);
   if (row.kind !== "tool_call")
     throw new TypeError("Invalid agent conversation item.");
+  const personalData = readMember(agentToolPersonalData, row.personalData);
+  const redactedAt = nullable(row.redactedAt, readDate);
+  const result = nullable(row.result, readJson);
+  const checkedPersonIds = readPersonIds(row.checkedPersonIds);
+  const suppressedPersonIds = readPersonIds(row.suppressedPersonIds);
+  // A redacted call shows no result and checked nobody, and a call without
+  // personal data is never redacted and names nobody. A suppression flag names
+  // only a person that was checked. A payload that says otherwise is refused
+  // instead of drawn.
+  if (
+    (redactedAt !== null &&
+      (result !== null ||
+        checkedPersonIds.length > 0 ||
+        suppressedPersonIds.length > 0)) ||
+    (personalData === "none" &&
+      (redactedAt !== null ||
+        checkedPersonIds.length > 0 ||
+        suppressedPersonIds.length > 0)) ||
+    suppressedPersonIds.some((id) => !checkedPersonIds.includes(id))
+  )
+    throw new TypeError("Invalid agent conversation redaction.");
   return Object.freeze({
     kind: "tool_call",
     ordinal: readInteger(row.ordinal, 1),
@@ -662,12 +699,22 @@ function readItem(value: unknown): AgentConversationItem {
     tier: readMember(agentToolTiers, row.tier),
     status: readMember(agentToolCallStatuses, row.status),
     outcomeReason: nullable(row.outcomeReason, readText),
-    personalData: readMember(agentToolPersonalData, row.personalData),
+    personalData,
     resultKind: nullable(row.resultKind, readText),
-    result: nullable(row.result, readJson),
+    result,
+    redactedAt,
+    checkedPersonIds,
+    suppressedPersonIds,
     startedAt: readDate(row.startedAt),
     completedAt: nullable(row.completedAt, readDate),
   });
+}
+
+function readPersonIds(value: unknown): readonly string[] {
+  const ids = readArray(value).map(readUuid);
+  if (ids.length > maximumCheckedPeople || new Set(ids).size !== ids.length)
+    throw new TypeError("Invalid agent conversation people.");
+  return Object.freeze(ids);
 }
 
 function readArray(value: unknown): readonly unknown[] {
@@ -880,11 +927,27 @@ function readLoadHead(value: unknown): LoadAgentConversationHeadResult {
   return Object.freeze({ outcome });
 }
 
+const redactionKeys = ["clearedProviderStates", "redactedToolCalls"] as const;
+
+function readRedaction(
+  value: unknown,
+  batchSize: number,
+): Readonly<{ providerStatesCleared: number; toolCallsRedacted: number }> {
+  const row = onlyRow(value, redactionKeys);
+  const toolCallsRedacted = readInteger(row.redactedToolCalls, 0);
+  const providerStatesCleared = readInteger(row.clearedProviderStates, 0);
+  if (toolCallsRedacted > batchSize || providerStatesCleared > batchSize)
+    throw new TypeError("Invalid agent transcript redaction result.");
+  return Object.freeze({ providerStatesCleared, toolCallsRedacted });
+}
+
 // ---------------------------------------------------------------------------
 // Repository
 // ---------------------------------------------------------------------------
 
-type Combined = AgentTurnRunnerPort & AgentConversationPort;
+type Combined = AgentTurnRunnerPort &
+  AgentConversationPort &
+  AgentTranscriptRedactionStore;
 
 export function createAgentConversationRepository(
   execute: AgentConversationQueryExecutor,
@@ -1080,6 +1143,24 @@ export function createAgentConversationRepository(
             ${c.conversationId}::uuid)`,
         readViewed,
       ),
+    redactExpiredAgentTranscripts: async (request) => {
+      if (
+        !Number.isInteger(request.batchSize) ||
+        request.batchSize < 1 ||
+        request.batchSize > 250 ||
+        !(request.now instanceof Date) ||
+        Number.isNaN(request.now.getTime())
+      )
+        throw createError();
+      return run(
+        () => execute`select redacted_tool_calls as "redactedToolCalls",
+          cleared_provider_states as "clearedProviderStates"
+          from private.redact_expired_agent_transcripts(
+            ${request.batchSize}::pg_catalog.int4,
+            ${request.now}::pg_catalog.timestamptz)`,
+        (value) => readRedaction(value, request.batchSize),
+      );
+    },
     setAgentConversationVisibility: (c) =>
       run(
         () => execute`select outcome, lock_version::text as "lockVersion"
